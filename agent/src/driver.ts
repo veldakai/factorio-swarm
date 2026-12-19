@@ -4,6 +4,7 @@
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { contradicted, knownLines, knownNames, staleOf } from './known.ts';
+import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
 import { evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
@@ -93,7 +94,7 @@ function howCheck(g: Goal): string {
 }
 
 /** What the prompt adds from Memory: the known list, and the remembered ones a look_at should go to. */
-export type PromptExtras = { known?: string[]; hover?: string[] };
+export type PromptExtras = { known?: string[]; hover?: string[]; /** The goal is about burner machines: refuel_round settles it in one call. */ refuel?: boolean };
 
 /** The goal text one task gets: the charter, the goal, what Memory holds of what the agent built, and the short last-attempt line. */
 export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefined, lastReport?: string, outline?: string[], extras: PromptExtras = {}): string {
@@ -107,7 +108,7 @@ export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefi
   ];
   if (verdict?.status === 'unknown' && verdict.look) lines.push(`Right now it is unknown (${verdict.reason}); the look ${verdict.look} would settle it.`);
   else if (verdict) lines.push(`Right now: ${verdict.reason}.`);
-  if (extras.hover?.length) lines.push(`Look at these with look_at (name and position), they are what the check needs: ${extras.hover.join('; ')}.`);
+  if (extras.hover?.length) lines.push(`Look at these with look_at (name and position), they are what the check needs: ${extras.hover.join('; ')}.${extras.refuel ? ' Fastest: refuel_round with target 20, reserve 10 and machines [] fuels and looks at all of them in one call.' : ''}`);
   if (extras.known?.length) lines.push(...extras.known);
   if (lastReport !== undefined) lines.push(lastReport ? `last attempt reported: ${lastReport}` : 'last attempt ended without a report');
   lines.push('When you are done, or cannot go on, call finish_task with status done or blocked and a short reason (what you did and saw; for blocked, what stops you). Your claim is recorded next to what the checks say, and the task stops there. The task also ends by itself when the check turns done after one of your looks.');
@@ -200,6 +201,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (v?.status !== 'unknown' || c?.kind !== 'state' || !('entity' in c)) return [];
     return staleOf(memory, { tick: await o.clock.tick(), wall: 0 }, c.entity, await bodyAt());
   };
+  const burnerGoal = (g: Goal): boolean => { const c = g.check; return c?.kind === 'state' && 'entity' in c && BURNERS.includes(c.entity) && ['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status', 'on_resource'].includes(c.is); };
   const doneEntities = (): string[] => nodes.filter((n) => latched.has(n.g.id) && n.g.check?.kind === 'state' && 'entity' in n.g.check).map((n) => (n.g.check as { entity: string }).entity);
   const contradiction = async (reason: string): Promise<{ entity: string; list: string[] } | undefined> => {
     const now = { tick: await o.clock.tick(), wall: 0 };
@@ -296,7 +298,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) || 'the last attempt ended without a report'}`);
       }
       const hint = final ? undefined : o.planner?.hint(goal.id);
-      const text = final ? finalText(await known()) : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results), { known: await known(), hover: await hoverFor(goal, results.get(goal.id)) })
+      const text = final ? finalText(await known()) : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results), { known: await known(), hover: await hoverFor(goal, results.get(goal.id)), refuel: burnerGoal(goal) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '');
       const hooks: TaskHooks = { afterTool: async (tool) => {
         if (killed) return 'stop';

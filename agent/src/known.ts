@@ -7,6 +7,7 @@ import type { Hovered, Pos } from '../../rig/src/senses.ts';
 export type Placed = { name: string; position: Pos };
 export const KNOWN_CAP = 12;
 const SKIP_TYPES = new Set(['resource', 'tree', 'simple-entity', 'fish', 'cliff', 'character', 'item-entity']);
+const SKIP_NAMES = /^crash-site/; // the wreck the game starts with is not something the agent built
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const where = (p: Pos) => `${r1(p.x)}, ${r1(p.y)}`;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -36,7 +37,7 @@ export function knownThings(memory: Memory, now: Clock, from?: Pos): Known[] {
   const out: Known[] = [];
   for (const key of memory.keys('at')) {
     const f = memory.recall<Hovered>('at', key, now);
-    if (!f || !f.value.name || !f.value.position || SKIP_TYPES.has(f.value.type)) continue;
+    if (!f || !f.value.name || !f.value.position || SKIP_TYPES.has(f.value.type) || SKIP_NAMES.test(f.value.name)) continue;
     const h = f.value;
     const base = `${h.name} at ${where(h.position)}`;
     const what = describe(h);

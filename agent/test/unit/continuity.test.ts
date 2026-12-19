@@ -30,6 +30,7 @@ test('the known list: entity, position, what it feeds, age; stale and nearest fi
   hover(m, 20, 0, 0); // stale, nearer
   m.remember('at', 'iron-ore@3,3', { name: 'iron-ore', type: 'resource', position: { x: 3, y: 3 }, amount: 100 }, { tick: 0, wall: 0 });
   m.remember('at', 'tree@4,4', { name: 'tree-01', type: 'tree', position: { x: 4, y: 4 } }, { tick: 0, wall: 0 });
+  m.remember('at', 'crash@0,0', { name: 'crash-site-spaceship', type: 'container', position: { x: 0, y: 0 }, contents: [{ name: 'firearm-magazine', count: 8 }] }, { tick: 8000, wall: 0 });
   m.remember('placed', 'stone-furnace@5,5', { name: 'stone-furnace', position: { x: 5, y: 5 } }, { tick: 0, wall: 0 });
   m.remember('placed', `${DRILL}@10,0`, { name: DRILL, position: { x: 10, y: 0 } }, { tick: 0, wall: 0 }); // already hovered: listed once
   const lines = knownLines(m, { tick: 9000, wall: 0 }, { x: 0, y: 0 });
@@ -40,7 +41,7 @@ test('the known list: entity, position, what it feeds, age; stale and nearest fi
   assert.match(body[1], new RegExp(`${DRILL} at 20, 0: on coal; output into wooden-chest at 20, -2; no fuel; working; looked 3 min ago \\(stale: look_at it again\\)`));
   assert.match(body[2], /at 40, 0/);
   assert.match(body[3], /at 10, 0: on coal;.*fuel 4 coal.*looked 2 min ago/); // fresh last
-  assert.ok(!body.some((l) => /iron-ore|tree/.test(l)));
+  assert.ok(!body.some((l) => /iron-ore|tree|crash-site/.test(l)));
   // capped, with the rest counted
   const big = new Memory();
   for (let i = 0; i < 15; i++) hover(big, i * 10, 0, 0);
@@ -66,6 +67,7 @@ test('a task prompt carries the known list, and an unknown goal names the positi
   assert.match(text, /Look at these with look_at \(name and position\).*burner-mining-drill at 12, 3 \(last look 6 min old\); burner-mining-drill at 30, 9/);
   assert.match(text, /What you have built and know[^\n]*\n- burner-mining-drill at 12, 3: on coal.*\n- burner-mining-drill at 30, 9/);
   assert.ok(text.indexOf('burner-mining-drill at 12, 3') < text.indexOf('burner-mining-drill at 30, 9'));
+  assert.match(text, /Fastest: refuel_round with target 20, reserve 10 and machines \[\] fuels and looks at all of them in one call/);
   assert.deepEqual(staleOf(memory, { tick: 20000, wall: 0 }, DRILL, { x: 0, y: 0 }).length, 2);
   assert.deepEqual(staleOf(memory, { tick: 20000, wall: 0 }, 'lab'), []);
 });
@@ -247,4 +249,23 @@ test('the refuel_round tool: arguments are checked, a bad machine name is refuse
   const r = await tool.run(hands, { target: 20, reserve: 10, machines: [] });
   assert.equal(r.ok, false); // nothing remembered in the fake world
   assert.match((r as { reason: string }).reason, /no burner machine remembered/);
+});
+
+test('insert_into marks only the machine it filled stale: the hover facts of the others stay fresh', async () => {
+  const f = fakeHands({}, { at: async () => ({ ok: false, reason: 'off screen' }) });
+  const fact = (x: number) => ({ name: DRILL, type: 'mining-drill', position: { x, y: 4 }, status: 'working' });
+  for (const x of [4, 20, 40]) f.memory.remember('at', `${DRILL}@${x},4`, fact(x), { tick: 1, wall: 0 });
+  f.memory.invalidate('at', `${DRILL}@40,4`); // already stale before: stays stale
+  const r = await run('insert_into', f.hands, { name: DRILL, x: 4, y: 4, item: 'coal', count: 5 });
+  assert.equal(r.ok, true);
+  const now = { tick: 2, wall: 0 };
+  assert.deepEqual([4, 20, 40].map((x) => f.memory.recall('at', `${DRILL}@${x},4`, now)!.stale), [true, false, true]);
+  // take_from is the same: one machine emptied, the rest untouched
+  const g = fakeHands();
+  for (const x of [4, 20]) g.memory.remember('at', `${DRILL}@${x},4`, fact(x), { tick: 1, wall: 0 });
+  await run('take_from', g.hands, { name: DRILL, x: 20, y: 4 });
+  assert.deepEqual([4, 20].map((x) => g.memory.recall('at', `${DRILL}@${x},4`, now)!.stale), [false, true]);
+  // a mining tool still wipes every hover fact: ore tiles may be gone
+  await run('mine', g.hands, { name: 'iron-ore', x: 1, y: 1 });
+  assert.equal(g.memory.recall('at', `${DRILL}@4,4`, now)!.stale, true);
 });

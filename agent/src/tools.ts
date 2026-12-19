@@ -729,6 +729,36 @@ export function freshAfterInsert(tool: Tool): Tool {
   };
 }
 
+/**
+ * A transfer into or out of one machine changes that machine's contents and nothing else a hover shows: the other hover facts stay as
+ * true as they were. The changing() wrapper marks every hover fact stale; this puts back the ones that were fresh, except the target's.
+ */
+export function keepingOtherLooks(tool: Tool): Tool {
+  return {
+    ...tool,
+    async run(h, i) {
+      const mem = h.looks.memory;
+      const keep: { key: string; value: { name?: string; position?: { x: number; y: number } }; tick: number; wall: number }[] = [];
+      try {
+        const now = { tick: (await h.self()).tick, wall: Date.now() };
+        for (const key of mem.keys('at')) {
+          const f = mem.recall<{ name?: string; position?: { x: number; y: number } }>('at', key, now);
+          if (f && !f.stale) keep.push({ key, value: f.value, tick: f.tick, wall: f.wall });
+        }
+      } catch { /* nothing to put back */ }
+      try {
+        return await tool.run(h, i);
+      } finally {
+        for (const k of keep) {
+          const v = k.value;
+          if (v.name === i.name && v.position && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) < 1.5) continue;
+          mem.remember('at', k.key, k.value, { tick: k.tick, wall: k.wall });
+        }
+      }
+    },
+  };
+}
+
 const parseMachine = (s: string): Machine | undefined => {
   const m = /^\s*([a-z0-9-]+)\s*[@ ]\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(s);
   return m ? { name: m[1], position: { x: Number(m[2]), y: Number(m[3]) } } : undefined;
@@ -765,7 +795,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[] } = {}): Tool
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, mine, gather, pickItem, rememberingPlace(place), rotate, forgettingPickUp(pickUpEntity), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
-    openEntity, readOpened, freshAfterInsert(insertInto), takeFrom, pickFromSlot, putInSlot, refuelRoundTool,
+    openEntity, readOpened, freshAfterInsert(keepingOtherLooks(insertInto)), keepingOtherLooks(takeFrom), pickFromSlot, putInSlot, refuelRoundTool,
     lookTechnologies, startResearch, setRecipe, feedLab, lookProduction, gapReportTool(opts.rateGoals), waitSeconds, finishTask,
   );
 }
