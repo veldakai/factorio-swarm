@@ -22,6 +22,26 @@ It needs the agent's client running (`swarm status`) and Anthropic credentials
 and exits 1 (the model is built first; if the SDK can only tell on its first request, the bridge is closed and the trace file removed). One run per agent: `runtime/agents/AGENT/run.lock` holds the pid; a second run is refused at once, and a lock whose process is dead is taken over. The task also stops after 30 minutes of wall clock. It prints the outcome, cost
 and the trace file path.
 
+## Charter runs
+
+`swarm agent run a1 --charter burner-city` runs a whole charter (see [goals.md](goals.md)) instead of one task. Status: unit-tested with a scripted model; not run against the real API or a live game.
+`--goal` and `--charter` together are an error. The other options and the one-run-per-agent lock work as above.
+
+```
+evaluate charter from Memory -> all done? finish -> else next goal -> one task -> evaluate again
+```
+
+| Rule | Behaviour |
+| --- | --- |
+| Goal text | Charter text and profile, the goal title, how it is checked in plain words, the current verdict, and the look that would settle it when the verdict is unknown |
+| Fresh task | Each task starts a new conversation. Only the Memory and one line, `last attempt reported: ...` (the last final text for that goal, 400 characters), carry over |
+| Latch | A goal that was once done stays done for the run; the driver records a `goal_done` event with tick and id |
+| Stuck | The same goal handed out three times without becoming done ends the run as `stuck`, with the last report |
+| Stopped | A stopped task (budget, max_steps, timeout, refusal, model_error) ends the run with that reason. `--max-steps` and the 30 minute limit apply per task |
+
+The CLI prints the outcome line (`complete`, `stuck` or `stopped (reason)`), one line per goal with state and reason, tasks, steps and cost, and the trace path. Code: `agent/src/driver.ts`.
+Trace: a `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, tasks, steps, cost, `swarm.goal.ID` = `status: reason`) is the parent of the `task` spans. An `evaluate` span before each task and once at the end carries the same per-goal results and `swarm.goals_done`, so progress can be plotted over time.
+
 ## Outcome
 
 | Outcome | Meaning |

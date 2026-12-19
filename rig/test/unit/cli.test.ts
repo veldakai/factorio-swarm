@@ -56,6 +56,8 @@ test('agent run arguments: defaults, flags and errors', () => {
   assert.deepEqual(parseRunArgs(['a1', '--goal', 'mine iron']), { agent: 'a1', goal: 'mine iron', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50 });
   const r = parseRunArgs(['a1', '--goal', 'x', '--model', 'claude-haiku-5-5', '--cap', '0.25', '--max-steps', '7']);
   assert.deepEqual([r.model, r.capUsdPerHour, r.maxSteps], ['claude-haiku-5-5', 0.25, 7]);
+  assert.deepEqual(parseRunArgs(['a1', '--charter', 'burner-city', '--playbook', 'p']), { agent: 'a1', charter: 'burner-city', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50, playbooks: ['p'] });
+  assert.throws(() => parseRunArgs(['a1', '--goal', 'x', '--charter', 'burner-city']), /--goal or --charter, not both/);
   assert.throws(() => parseRunArgs(['a1']), /usage/);
   assert.throws(() => parseRunArgs(['--goal', 'x']), /usage/);
   assert.throws(() => parseRunArgs(['a1', '--goal', 'x', '--cap', '-1']), /--cap/);

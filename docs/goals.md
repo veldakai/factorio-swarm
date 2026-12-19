@@ -2,7 +2,7 @@
 
 A **charter** says what one run is for and holds a tree of goals. Each goal has a check
 that answers done, not done, unknown or late. Status: the file format, loader and
-evaluator work and are unit-tested. Nothing in the agent loop reads them yet.
+evaluator work and are unit-tested. `swarm agent run AGENT --charter NAME` drives a run from one (see below).
 
 Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`. First one: `burner-city`.
 
@@ -35,6 +35,10 @@ stone spent on a furnace no longer counts as carried. So never use a state check
 something its own milestone consumes; check the outcome (placed, working) instead.
 
 A node that is still unknown past its deadline is reported late, not unknown.
+
+## Driven runs
+
+`agent/src/driver.ts` (`runCharter`) evaluates the charter from the look Memory, hands the operator the next goal not done, and repeats. A done goal stays done. After three tasks on one goal without it becoming done the run ends as stuck. Details and trace spans: [agent-runtime.md](agent-runtime.md#charter-runs).
 
 ## Use
 

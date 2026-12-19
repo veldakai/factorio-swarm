@@ -1,0 +1,167 @@
+// Unit tests: the charter driver with a scripted model, a counting game clock and a hand-driven Memory.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import { Budget } from '../../src/budget.ts';
+import { runCharter, goalText, type CharterResult } from '../../src/driver.ts';
+import type { Charter, GameEvent } from '../../src/goals.ts';
+import { runTask } from '../../src/loop.ts';
+import { ModelError, ScriptedModel, calls, say } from '../../src/model.ts';
+import { executeRun } from '../../src/run.ts';
+import { defaultTools } from '../../src/tools.ts';
+import { createTracer, type SpanRecord } from '../../src/trace.ts';
+import { fakeHands } from './helpers.ts';
+
+const charter: Charter = {
+  name: 'tiny', version: 3, text: 'Collect a little.', profile: { speed: 'relaxed', preferences: ['near start', 'by hand'] },
+  goals: [{ id: 'root', title: 'Collect', kind: 'milestone', children: [
+    { id: 'wood', title: 'Carry 2 wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } },
+    { id: 'stone', title: 'Carry 3 stone', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'stone', count: 3 } },
+  ] }],
+};
+
+type Task = { say: string; look?: (look: (items: Record<string, number>) => void) => void };
+
+/** One task per entry, in order: it first "looks" (writes Memory), then the scripted model answers. */
+function rig(tasks: Task[], over: { maxAttempts?: number; model?: ScriptedModel; maxSteps?: number; cap?: number } = {}) {
+  const memory = new Memory();
+  const events: GameEvent[] = [];
+  const spans: SpanRecord[] = [];
+  const model = over.model ?? new ScriptedModel(tasks.map((t) => say(t.say)));
+  let tick = 100;
+  let i = 0;
+  const hands = fakeHands().hands;
+  const tracer = createTracer({ sink: (r) => spans.push(r) });
+  const look = (items: Record<string, number>) => memory.remember('inventory', 'me', Object.entries(items).map(([name, count]) => ({ name, count })), { tick, wall: 0 });
+  const run = (): Promise<CharterResult> => runCharter({
+    agent: 'a1', charter, memory, events, tracer, clock: { tick: async () => (tick += 10) },
+    limits: { maxAttempts: over.maxAttempts },
+    runOne: async (goal, t) => {
+      tasks[i++]?.look?.(look);
+      return runTask({ agent: 'a1', goal, system: 'S', model, tools: defaultTools(), hands, budget: new Budget({ capUsdPerHour: over.cap ?? 100 }), tracer: t, maxSteps: over.maxSteps ?? 5, timeoutMs: 5000 });
+    },
+  });
+  return { run, model, events, spans, look };
+}
+const firstGoal = (m: ScriptedModel, n: number) => (m.requests[n].messages[0].content as string);
+
+test('a charter is completed over several tasks, each handed the next unfinished goal', async () => {
+  const r = rig([
+    { say: 'got wood', look: (l) => l({ wood: 2 }) },
+    { say: 'got stone', look: (l) => l({ wood: 2, stone: 3 }) },
+  ]);
+  const out = await r.run();
+  assert.equal(out.outcome, 'complete');
+  assert.equal(out.tasks, 2);
+  assert.ok(out.steps >= 2 && out.costUsd > 0);
+  assert.match(firstGoal(r.model, 0), /Your goal now: Carry 2 wood/);
+  assert.match(firstGoal(r.model, 1), /Your goal now: Carry 3 stone/);
+  assert.deepEqual(out.goals.map((g) => [g.id, g.depth, g.status]), [['root', 0, 'done'], ['wood', 1, 'done'], ['stone', 1, 'done']]);
+});
+
+test('a goal that became done stays done when its fact later changes', async () => {
+  const r = rig([
+    { say: 'got wood', look: (l) => l({ wood: 2 }) },
+    { say: 'made a chest from the wood', look: (l) => l({ stone: 3 }) }, // wood is gone now
+  ]);
+  const out = await r.run();
+  assert.equal(out.outcome, 'complete');
+  assert.equal(out.goals.find((g) => g.id === 'wood')!.status, 'done');
+  assert.deepEqual(r.events.filter((e) => e.name === 'goal_done').map((e) => e.data!.id), ['wood', 'stone', 'root']);
+  assert.ok(r.events.every((e) => typeof e.tick === 'number'));
+  assert.equal(r.model.requests.length, 2);
+});
+
+test('an unknown goal tells the model how it is checked and which look would settle it', async () => {
+  const r = rig([{ say: 'ok', look: (l) => l({ wood: 2 }) }, { say: 'ok', look: (l) => l({ wood: 2, stone: 3 }) }]);
+  await r.run();
+  const text = firstGoal(r.model, 0);
+  assert.match(text, /Charter tiny v3: Collect a little\./);
+  assert.match(text, /Profile: speed: relaxed; preferences: near start, by hand/);
+  assert.match(text, /looked at your inventory and it holds at least 2 wood/);
+  assert.match(text, /unknown/);
+  assert.match(text, /look_inventory/);
+  const stone = goalText(charter, charter.goals[0].children![1], { status: 'not_done', reason: '1 of 3 stone in the inventory' });
+  assert.match(stone, /Right now: 1 of 3 stone/);
+  assert.doesNotMatch(stone, /last attempt/);
+});
+
+test('the same goal handed out three times without becoming done ends the run as stuck', async () => {
+  const r = rig([{ say: 'PROBLEM tried: x saw: y need: z' }, { say: 'PROBLEM again' }, { say: 'PROBLEM third failure' }]);
+  const out = await r.run();
+  assert.equal(out.outcome, 'stuck');
+  assert.equal(out.tasks, 3);
+  assert.match(out.detail, /wood not done after 3 attempts; last report: PROBLEM third failure/);
+  assert.equal(r.model.requests.length, 3);
+});
+
+test('a stopped task stops the run with its reason', async () => {
+  const budget = await rig([{ say: 'x' }], { cap: 0 }).run();
+  assert.deepEqual([budget.outcome, budget.stopReason, budget.tasks], ['stopped', 'budget', 1]);
+  const steps = await rig([{ say: '' }], { model: new ScriptedModel([calls([['glance', {}]]), calls([['glance', {}]])]), maxSteps: 1 }).run();
+  assert.deepEqual([steps.outcome, steps.stopReason], ['stopped', 'max_steps']);
+  const err = await rig([{ say: '' }], { model: new ScriptedModel([new ModelError('api', 'boom')]) }).run();
+  assert.deepEqual([err.outcome, err.stopReason], ['stopped', 'model_error']);
+  assert.match(err.detail, /boom/);
+  assert.equal(err.goals.find((g) => g.id === 'wood')!.status, 'unknown');
+});
+
+test('the last attempt report is carried into the next attempt, nothing else is', async () => {
+  const r = rig([
+    { say: 'PROBLEM tried: walking to the tree saw: water need: a way round' },
+    { say: 'got wood', look: (l) => l({ wood: 2 }) },
+    { say: 'got stone', look: (l) => l({ wood: 2, stone: 3 }) },
+  ]);
+  const out = await r.run();
+  assert.equal(out.outcome, 'complete');
+  assert.doesNotMatch(firstGoal(r.model, 0), /last attempt/);
+  assert.match(firstGoal(r.model, 1), /last attempt reported: PROBLEM tried: walking to the tree saw: water need: a way round/);
+  assert.doesNotMatch(firstGoal(r.model, 2), /last attempt/); // a new goal starts clean
+  assert.equal(r.model.requests[1].messages.length, 1); // fresh conversation
+});
+
+test('the trace has one charter span over the task spans and the goal results after each evaluation', async () => {
+  const r = rig([{ say: 'got wood', look: (l) => l({ wood: 2 }) }, { say: 'got stone', look: (l) => l({ wood: 2, stone: 3 }) }]);
+  await r.run();
+  const charterSpans = r.spans.filter((s) => s.name === 'charter');
+  assert.equal(charterSpans.length, 1);
+  const c = charterSpans[0];
+  assert.equal(c.parentSpanId, null);
+  assert.deepEqual([c.attributes['swarm.charter'], c.attributes['swarm.charter_version'], c.attributes['swarm.outcome'], c.attributes['swarm.goals_done']], ['tiny', 3, 'complete', 3]);
+  assert.match(String(c.attributes['swarm.goal.wood']), /^done:/);
+  const tasks = r.spans.filter((s) => s.name === 'task');
+  assert.equal(tasks.length, 2);
+  assert.ok(tasks.every((t) => t.parentSpanId === c.spanId && t.traceId === c.traceId));
+  const evals = r.spans.filter((s) => s.name === 'evaluate');
+  assert.equal(evals.length, 3); // before each task and once at the end
+  assert.deepEqual(evals.map((e) => e.attributes['swarm.goals_done']), [0, 1, 3]);
+  assert.match(String(evals[0].attributes['swarm.goal.wood']), /^unknown:/);
+  assert.ok(evals.every((e) => e.parentSpanId === c.spanId));
+});
+
+test('executeRun with a charter prints one line per goal, and a missing charter fails before the game is touched', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-charter-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'charters'));
+    fs.writeFileSync(path.join(dir, 'charters', 'tiny.json'), JSON.stringify(charter));
+    const h = fakeHands();
+    h.memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }, { name: 'stone', count: 3 }], { tick: 1000, wall: 0 });
+    let connected = 0;
+    const d = { model: new ScriptedModel([]), run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: path.join(dir, 'charters'),
+      connect: async () => { connected++; return { hands: h.hands, close() {}, memory: h.memory, tick: async () => 1010 }; } };
+    const args = { agent: 'a1', charter: 'tiny', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 5 };
+    const lines = await executeRun(args, d);
+    assert.match(lines[0], /^complete: charter tiny v3/);
+    assert.deepEqual(lines.slice(1, 4).map((l) => l.trim().split(':')[0]), ['[done] root', '[done] wood', '[done] stone']);
+    assert.match(lines[4], /^tasks 0, steps 0, cost \$0\.0000/);
+    assert.match(lines[5], /^trace .*a1\.jsonl$/);
+    connected = 0;
+    await assert.rejects(executeRun({ ...args, charter: 'nope' }, d), /charter "nope": no such file/);
+    assert.equal(connected, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
