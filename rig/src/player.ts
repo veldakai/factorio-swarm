@@ -244,10 +244,10 @@ export class Player {
         if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view', position: pos };
         if (d < best - 0.3) { best = d; bestAt = Date.now(); }
         if (Date.now() - bestAt > 1500) {
-          if (tries >= detours) return { ok: false, reason: 'stuck', position: pos, distance: d };
+          if (tries >= detours) return { ok: false, reason: `stuck${describeBlock(this.lastObstacles, pos, 3, ' near you')}`, position: pos, distance: d };
           tries++;
           const path = await this.plan(pos, target, tolerance);
-          if (!path) return { ok: false, reason: 'no path', position: pos, distance: d };
+          if (!path) return { ok: false, reason: `no path${describeBlock(this.lastObstacles, target, 4, ' near the target')}`, position: pos, distance: d };
           await set(new Set());
           for (const w of path.slice(0, -1)) {
             const r = await this.walkTo(w, 0.6, 15000, 0);
@@ -277,8 +277,12 @@ export class Player {
     const center = { x: (from.x + target.x) / 2, y: (from.y + target.y) / 2 };
     const radius = Math.min(96, Math.max(Math.abs(from.x - target.x), Math.abs(from.y - target.y)) / 2 + 12);
     const obs = await senses.obstacles(this.bridge, this.name, center, radius);
-    return planPath(from, target, tolerance, obs, center, radius);
+    this.lastObstacles = obs;
+    // The generous clearance keeps paths off walls; a gap one tile wide (between two machines or trees) is only open
+    // with the character's real half width, so try that when the generous plan finds nothing.
+    return planPath(from, target, tolerance, obs, center, radius) ?? planPath(from, target, tolerance, obs, center, radius, 0.21);
   }
+  private lastObstacles: { boxes: number[][]; water: number[][]; names?: string[] } | null = null;
 
   // ---------- pointing ----------
 
@@ -840,6 +844,19 @@ export class Player {
   }
 }
 
+/** " (blocked by: 3 x stone-furnace, water)" for what lies within r tiles of at, or "" when nothing is known there. */
+export function describeBlock(obs: { boxes: number[][]; water: number[][]; names?: string[] } | null, at: Pos, r: number, where: string): string {
+  if (!obs) return '';
+  const count = new Map<string, number>();
+  obs.boxes.forEach(([ax, ay, bx, by], i) => {
+    if (ax - r <= at.x && at.x <= bx + r && ay - r <= at.y && at.y <= by + r) count.set(obs.names?.[i] ?? 'obstacle', (count.get(obs.names?.[i] ?? 'obstacle') ?? 0) + 1);
+  });
+  const water = obs.water.filter(([x, y]) => Math.abs(x + 0.5 - at.x) <= r && Math.abs(y + 0.5 - at.y) <= r).length;
+  const parts = [...count].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([n, c]) => `${c} ${n}`);
+  if (water) parts.push('water');
+  return parts.length ? ` (blocked by${where}: ${parts.join(', ')})` : ` (no known obstacle${where}: the way may be walled in beyond the area searched)`;
+}
+
 /**
  * Grid A* on half-tile cells inside the square (center, radius). A cell is blocked when the
  * character (half width 0.2, plus margin) would overlap an obstacle box or a blocking tile.
@@ -847,8 +864,8 @@ export class Player {
  * waypoints (last one is the reached goal cell), or null when there is no way.
  */
 export function planPath(from: Pos, target: Pos, tolerance: number,
-  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number): Pos[] | null {
-  const C = 0.5, M = 0.3; // cell size, clearance around obstacles
+  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number, margin = 0.3): Pos[] | null {
+  const C = 0.5, M = margin; // cell size, clearance around obstacles
   const x0 = center.x - radius, y0 = center.y - radius, n = Math.ceil((2 * radius) / C);
   const blocked = new Uint8Array(n * n);
   const mark = (ax: number, ay: number, bx: number, by: number) => {

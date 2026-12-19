@@ -280,7 +280,8 @@ export class Looks {
     const maxX = this.p.window.w * 0.35, maxY = this.p.window.h * 0.35;
     const clamp = (n: number, m: number) => Math.max(-m, Math.min(m, n));
     let v = await this.p.view();
-    for (let i = 0; i < 12; i++) {
+    let stalls = 0; // drags that moved nothing: the first drag after the map opened (or after a join) can be lost
+    for (let i = 0; i < 12 + stalls; i++) {
       const k = this.p.ptsPerTile(v);
       const dx = (target.x - v.position.x) * k, dy = (target.y - v.position.y) * k;
       if (Math.hypot(dx, dy) < Math.max(3, k)) return { ok: true };
@@ -302,7 +303,10 @@ export class Looks {
       const r = await this.p.until(() => this.p.view(), (x) => x.position.x !== before.x || x.position.y !== before.y, 600, 50);
       await sleep(150); // let the map settle
       v = await this.p.view();
-      if (!r.held) return { ok: false, reason: 'map did not pan' };
+      if (!r.held) {
+        if (++stalls > 2) return { ok: false, reason: 'map did not pan' };
+        await sleep(300 * stalls); // give the freshly opened map a moment, then drag again
+      }
     }
     return { ok: false, reason: 'could not centre the map there' };
   }

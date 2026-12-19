@@ -133,3 +133,29 @@ test('burner machines: fuel can be put in and taken back by slot (drill, boiler,
   await p.clearCursor();
   await p.closeGui();
 });
+
+test('walkTo goes through a narrow gap in a long wall, and names the obstacle when there is no way', async () => {
+  const home = await arena(truth);
+  const cx = Math.floor(home.x), cy = Math.floor(home.y) - 6;
+  const area = `{{${cx - 40}, ${cy - 3}}, {${cx + 40}, ${cy + 3}}}`;
+  // A row of chests (1 x 1 tiles, collision 0.7, so neighbours leave 0.3: sealed) 60 tiles long with a gap of 1.3 tiles.
+  await truth(`local s = P.surface
+    for _, e in ipairs(s.find_entities_filtered{area = ${area}, name = {'iron-chest', 'stone', 'big-rock', 'huge-rock'}}) do e.destroy() end
+    for _, e in ipairs(s.find_entities_filtered{area = ${area}, type = 'tree'}) do e.destroy() end
+    for k = 0, 29 do
+      s.create_entity{name = 'iron-chest', position = {${cx} - 0.5 - k, ${cy} + 0.5}, force = P.force}
+      s.create_entity{name = 'iron-chest', position = {${cx} + 1.5 + k, ${cy} + 0.5}, force = P.force}
+    end
+    return true`);
+  await new Promise((r) => setTimeout(r, 400));
+  const r = await p.walkTo({ x: cx + 0.5, y: cy - 6 }, 0.6, 40_000);
+  assert.ok(r.ok, JSON.stringify(r));
+  const back = await p.walkTo(home, 1, 40_000);
+  assert.ok(back.ok, JSON.stringify(['back', back]));
+  await truth(`P.surface.create_entity{name = 'iron-chest', position = {${cx} + 0.5, ${cy} + 0.5}, force = P.force} return true`); // seal it
+  await new Promise((r2) => setTimeout(r2, 300));
+  const blocked = await p.walkTo({ x: cx + 0.5, y: cy - 3 }, 0.5, 30_000);
+  assert.ok(!blocked.ok, JSON.stringify(blocked));
+  assert.match((blocked as { reason: string }).reason, /^(no path|stuck) \(.*iron-chest/);
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{area = ${area}, name = 'iron-chest'}) do e.destroy() end return true`);
+});

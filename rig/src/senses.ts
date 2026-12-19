@@ -369,23 +369,24 @@ const OBSTACLES = PRE + `
 local f, surf, c, r = P.force, P.surface, A.center, A.radius
 local area = {{c.x - r, c.y - r}, {c.x + r, c.y + r}}
 local function charted(x, y) return f.is_chunk_charted(surf, {math.floor(x / 32), math.floor(y / 32)}) end
-local boxes, water = {}, {}
+local boxes, water, names = {}, {}, {}
 for _, e in ipairs(surf.find_entities_filtered{area = area}) do
   local cm = e.prototype.collision_mask
   if e.type ~= 'character' and cm and cm.layers.player and charted(e.position.x, e.position.y) then
     local b = e.bounding_box
     boxes[#boxes+1] = {b.left_top.x, b.left_top.y, b.right_bottom.x, b.right_bottom.y}
+    names[#boxes] = e.name
   end
 end
 for _, t in ipairs(surf.find_tiles_filtered{area = area, collision_mask = 'player'}) do
   if charted(t.position.x, t.position.y) then water[#water+1] = {t.position.x, t.position.y} end
 end
-return J{boxes = #boxes > 0 and boxes or nil, water = #water > 0 and water or nil}`;
+return J{boxes = #boxes > 0 and boxes or nil, water = #water > 0 and water or nil, names = #names > 0 and names or nil}`;
 
 /** Things a character cannot walk through within a square around centre: entity collision boxes
  *  [x0, y0, x1, y1] (other characters excluded) and blocking tiles [x, y] (top-left corner; water). */
 export async function obstacles(b: Bridge, player: string, center: Pos, radius: number):
-  Promise<{ boxes: number[][]; water: number[][] }> {
+  Promise<{ boxes: number[][]; water: number[][]; names: string[] }> {
   const r = await query(b, OBSTACLES, { player, center, radius });
-  return { boxes: r.boxes ?? [], water: r.water ?? [] };
+  return { boxes: r.boxes ?? [], water: r.water ?? [], names: r.names ?? [] };
 }
