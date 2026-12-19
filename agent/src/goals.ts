@@ -9,7 +9,7 @@ import type { Memory, Clock } from '../../rig/src/memory.ts';
 import type { Hovered } from '../../rig/src/senses.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
-import { frameFor, FRAMES, type Frame, type ProductionView } from '../../rig/src/production.ts';
+import { frameFor, FRAMES, onTargetRun, type Frame, type ProductionView, type ProductionSample } from '../../rig/src/production.ts';
 
 export const CHARTERS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'charters');
 export const TICKS_PER_HOUR = 60 * 60 * 60;
@@ -143,7 +143,8 @@ export function evaluate(charter: Charter, input: EvalInput): Results {
   const visit = (g: Goal): Verdict => {
     const kids = (g.children ?? []).map(visit);
     let v = g.check ? runCheck(g.check, input) : rollUp(kids);
-    if (g.check && g.sustainMinutes !== undefined) v = sustained(g, v, input);
+    if (g.check?.kind === 'rate' && g.sustainMinutes !== undefined) v = rateSustained(g, g.check, input.memory, { tick: input.tick, wall: 0 });
+    else if (g.check && g.sustainMinutes !== undefined) v = sustained(g, v, input);
     if (g.deadlineHours !== undefined && v.status !== 'done' && input.tick >= g.deadlineHours * TICKS_PER_HOUR) {
       v = { status: 'late', reason: `not done after ${g.deadlineHours} game hours (${v.reason})`, ...(v.look ? { look: v.look } : {}) };
     }
@@ -279,7 +280,38 @@ function rateCheck(memory: Memory, now: Clock, c: RateCheck): Verdict {
   if (f.stale) return { status: 'unknown', reason: `the production look (frame ${frame}) is ${f.ageTicks} ticks old`, look };
   const have = f.value.rows.find((r) => r.item === c.item)?.produced ?? 0;
   const text = `${have} of ${c.perMinute} ${c.item} per minute over ${FRAMES[frame].minutes} minutes`;
-  return have >= c.perMinute ? { status: 'done', reason: text } : { status: 'not_done', reason: text };
+  if (have >= c.perMinute) return { status: 'done', reason: text };
+  const diluted = dilution(memory, now, c.item, frame);
+  return { status: 'not_done', reason: diluted ? `${text}; ${diluted}` : text };
+}
+
+/** A frame averages over its whole length: a line younger than that shows only part of its rate. Says so when that may be why the number is low. */
+function dilution(memory: Memory, now: Clock, item: string, frame: Frame): string | null {
+  if (frame === '1m') return null;
+  const frameTicks = FRAMES[frame].minutes * 3600;
+  const history = memory.recall<ProductionSample[]>(`production_${frame}`, 'history', now)?.value ?? [];
+  const first = history.find((s) => (s.rows.find((r) => r.item === item)?.produced ?? 0) > 0);
+  if (!first) return `possibly diluted: a line younger than ${FRAMES[frame].minutes} minutes shows only part of its rate in this frame (look_production 1m shows the last minute)`;
+  const age = now.tick - first.tick;
+  return age < frameTicks ? `possibly diluted: the item was first seen ${Math.round(age / 60)} s ago, less than the ${FRAMES[frame].minutes} minute frame` : null;
+}
+
+/**
+ * A rate that must hold for sustainMinutes: judged from the looks of its frame (kept in Memory), not from evaluations. The looks must be
+ * a frame apart or closer, all on target, the newest one fresh; the time they cover is the first look minus a frame up to the last.
+ * Below target restarts it; stale or missing looks give unknown. The reason says how long to wait before the next look.
+ */
+function rateSustained(g: Goal, c: RateCheck, memory: Memory, now: Clock): Verdict {
+  const v = rateCheck(memory, now, c);
+  if (v.status === 'unknown' || v.status === 'not_done') return v;
+  const frame = frameFor(c.windowMinutes)!;
+  const history = memory.recall<ProductionSample[]>(`production_${frame}`, 'history', now)?.value ?? [];
+  const run = onTargetRun(history, c.item, c.perMinute, frame);
+  const need = g.sustainMinutes! * 3600;
+  const span = run?.spanTicks ?? 0;
+  if (run && span >= need) return { status: 'done', reason: `${v.reason}, on target in ${run.looks} looks covering ${(span / 3600).toFixed(1)} game minutes` };
+  const frameMin = FRAMES[frame].minutes;
+  return { status: 'not_done', reason: `${v.reason}, on target for ${(span / 3600).toFixed(1)} of ${g.sustainMinutes} game minutes: look again within ${frameMin} minute${frameMin === 1 ? '' : 's'} of the last look, after about ${Math.max(0, Math.ceil((need - span) / 600) / 6).toFixed(1)} more`, look: `look_production ${frame}` };
 }
 
 /**

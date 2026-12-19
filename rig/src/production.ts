@@ -1,7 +1,9 @@
-// Production like a player: open the production statistics window (P), pick a time frame, read what it
-// shows for that frame (items made and used per minute), close it. The window has its own gui type, so the
-// client can say whether it is open; its frame buttons cannot be read back, so the frame is clicked and trusted.
-// Acts only through bridge input; the read is the force's flow statistics, exactly the numbers the window draws.
+// Production like a player: open the production statistics window (P), click the time frame, read, close it.
+// What is read, exactly: the force's flow statistics (items made and used per minute) for the REQUESTED frame, which
+// are the numbers the window draws once that frame is selected. What is not read: the frame the window really has
+// selected. Neither Lua (no gui children, no player property) nor the bridge can read it back, so a click that missed
+// is not noticed; the click is the visible gesture and the layout was checked on a screenshot. Open state IS read
+// (gui type production). Acts only through bridge input; the Lua is read-only.
 import { query, type Pos } from './senses.ts';
 import { closeModals } from './research.ts';
 import type { Player, Result } from './player.ts';
@@ -20,6 +22,31 @@ export const FRAME_NAMES = Object.keys(FRAMES) as Frame[];
 /** The shortest frame that covers a window of this many minutes (a longer frame only underestimates a rate that just started); null beyond an hour. */
 export function frameFor(minutes: number): Frame | null {
   return FRAME_NAMES.find((f) => FRAMES[f].minutes >= minutes) ?? null;
+}
+
+/** One look kept for the history: the tick it was read at and what it showed. */
+export type ProductionSample = { tick: number; rows: ProductionRow[] };
+export const HISTORY_MAX = 24;
+/** Looks of one frame no further apart than this many frame lengths still cover the time between them (a little slack for the walk between looks). */
+export const COVER_SLACK = 1.1;
+
+/**
+ * How long an item has been on target without a gap, from the looks of one frame (oldest first). Each look says the average of the
+ * frame before it, so a run of looks no more than one frame apart covers the whole time from the first look minus the frame to the
+ * last look. Null when the newest look is below target. spanTicks is that covered time.
+ */
+export function onTargetRun(history: ProductionSample[], item: string, perMinute: number, frame: Frame): { spanTicks: number; looks: number } | null {
+  const frameTicks = FRAMES[frame].minutes * 3600;
+  const on = (s: ProductionSample) => (s.rows.find((r) => r.item === item)?.produced ?? 0) >= perMinute;
+  const last = history.at(-1);
+  if (!last || !on(last)) return null;
+  let oldest = last, looks = 1;
+  for (let i = history.length - 2; i >= 0; i--) {
+    const s = history[i];
+    if (!on(s) || oldest.tick - s.tick > frameTicks * COVER_SLACK) break;
+    oldest = s; looks++;
+  }
+  return { spanTicks: last.tick - oldest.tick + frameTicks, looks };
 }
 
 /** One row of the Items tab: what was made and what was used, per minute averaged over the frame. */
@@ -65,6 +92,13 @@ export async function readWindow(p: Player, frame: Frame): Promise<{ open: boole
  */
 async function open(p: Player): Promise<Result> {
   if ((await p.self()).render_mode !== 'game') return { ok: false, reason: 'map view is open: close it first' };
+  const c = await p.clearCursor(); // a held item would be built by the click on the world if the window is not there
+  if (!c.ok) return c;
+  const o = (await p.self()).opened;
+  if (o !== 'none' && o !== 'production') { // the character screen or a machine window: close it, as a player would
+    const g = await p.closeGui();
+    if (!g.ok) return g;
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     if ((await p.self()).opened === 'production') return { ok: true };
     await p.tap('production-statistics');
@@ -98,7 +132,11 @@ export async function lookProduction(p: Player, frame: Frame): Promise<Result<{ 
     return { ok: false, reason: `production look failed: ${(e as Error).message}` };
   } finally {
     await p.releaseAll().catch(() => {});
-    const c = await p.closeGui().catch(() => ({ ok: false }) as Result);
-    if (!c.ok) await p.tap('production-statistics').catch(() => {}); // the key toggles it
+    // Close only a window that is seen open: the key toggles, so a blind press can open it.
+    const seen = await p.self().then((s) => s.opened, () => 'none');
+    if (seen !== 'none') {
+      const c = await p.closeGui().catch(() => ({ ok: false }) as Result);
+      if (!c.ok && (await p.self().then((s) => s.opened, () => 'none')) === 'production') await p.tap('production-statistics').catch(() => {});
+    }
   }
 }

@@ -203,6 +203,19 @@ test('failure paths: a chat box that has the key, the map open, the window alrea
   await closedAfterwards();
 });
 
+test('an item in hand and the character screen open are cleared first: nothing is built, the window is read and closed', async () => {
+  await truth("local s = P.cursor_stack s.set_stack{name = 'iron-chest', count = 3} return true");
+  await sleep(300);
+  assert.ok((await p.openInventory()).ok);
+  const before = await truth(`return #P.surface.find_entities_filtered{area = ${AREA}, name = 'iron-chest'}`);
+  const r = await looks.production('1m', { refresh: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal((await p.self()).opened, 'none');
+  assert.equal((await p.self()).cursor, null);
+  assert.equal(await truth(`return #P.surface.find_entities_filtered{area = ${AREA}, name = 'iron-chest'}`), before, 'a click built something');
+  await truth("P.get_main_inventory().clear() return true");
+});
+
 test('the client is still in game and the server log has no desync line', async () => {
   assert.ok((await p.self()).tick > 0);
   const log = fs.readFileSync(env.serverLog, 'utf8');

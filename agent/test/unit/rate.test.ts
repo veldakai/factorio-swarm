@@ -67,22 +67,55 @@ test('rate: final, not latched: it must be looked at again before a run is calle
   assert.equal(latchOf({ kind: 'rate', item: 'x', perMinute: 1, windowMinutes: 1 }), 'final');
 });
 
-test('rate sustained: held for the window, restarted by a not-done look, unknown neither counts nor resets', () => {
-  const m = new Memory();
-  const since = new Map<string, number>();
+const seeHist = (m: Memory, frame: string, looks: [number, number][]) => { // [tick, produced]
+  const h = looks.map(([tick, produced]) => ({ tick, rows: [{ item: 'iron-plate', produced, consumed: 0 }] }));
+  m.remember(`production_${frame}`, 'history', h, clock(looks.at(-1)![0]));
+  const [tick, produced] = looks.at(-1)!;
+  seeP(m, frame, { 'iron-plate': produced }, tick);
+};
+
+test('rate sustained: two fresh looks a frame apart, both on target, cover two frames', () => {
   const g = rate(30, 1, { sustainMinutes: 2 });
-  seeP(m, '1m', { 'iron-plate': 40 }, 0);
-  assert.equal(verdict(g, m, 0, since).status, 'not_done'); // starts the count
-  seeP(m, '1m', { 'iron-plate': 40 }, 3600);
-  assert.equal(verdict(g, m, 3600, since).status, 'not_done'); // one minute of two
-  assert.equal(verdict(g, m, 3600 + 1801, since).status, 'unknown'); // stale: no change
-  seeP(m, '1m', { 'iron-plate': 10 }, 7000);
-  assert.equal(verdict(g, m, 7000, since).status, 'not_done'); // below: restarts
-  assert.ok(!since.has('r'));
-  seeP(m, '1m', { 'iron-plate': 40 }, 7100);
-  assert.equal(verdict(g, m, 7100, since).status, 'not_done');
-  seeP(m, '1m', { 'iron-plate': 40 }, 7100 + 7200);
-  assert.equal(verdict(g, m, 7100 + 7200, since).status, 'done');
+  const m = new Memory();
+  seeHist(m, '1m', [[0, 40]]);
+  const one = verdict(g, m, 0);
+  assert.equal(one.status, 'not_done'); // one look covers one minute
+  assert.match(one.reason, /for 1\.0 of 2 game minutes/);
+  assert.equal(one.look, 'look_production 1m');
+  seeHist(m, '1m', [[0, 40], [3600, 40]]);
+  assert.equal(verdict(g, m, 3600).status, 'done'); // exactly a frame apart: the boundary
+  seeHist(m, '1m', [[0, 40], [3500, 40]]);
+  assert.equal(verdict(g, m, 3500).status, 'not_done'); // closer than a frame cover less
+  seeHist(m, '1m', [[0, 40], [3961, 40]]);
+  assert.equal(verdict(g, m, 3961).status, 'not_done'); // more than a frame (and its slack) apart leaves a gap nobody saw
+  seeHist(m, '1m', [[0, 40], [3960, 40]]);
+  assert.equal(verdict(g, m, 3960).status, 'done'); // exactly the slack
+});
+
+test('rate sustained: a look below target restarts it, a stale newest look is unknown, an old on-target look does not count', () => {
+  const g = rate(30, 1, { sustainMinutes: 3 });
+  const m = new Memory();
+  seeHist(m, '1m', [[0, 40], [3600, 10], [7200, 40]]);
+  assert.equal(verdict(g, m, 7200).status, 'not_done'); // the dip in the middle cut the run
+  seeHist(m, '1m', [[0, 40], [3600, 40], [7200, 40]]);
+  assert.equal(verdict(g, m, 7200).status, 'done');
+  assert.equal(verdict(g, m, 7200 + 1801).status, 'unknown');
+  seeHist(m, '1m', [[0, 40], [3600, 40], [7200, 10]]);
+  assert.equal(verdict(g, m, 7200).status, 'not_done');
+});
+
+test('rate: a low number in a long frame says it may be diluted when the line is younger than the frame', () => {
+  const m = new Memory();
+  seeHist(m, '10m', [[0, 0]]);
+  const none = verdict(rate(30), m, 0);
+  assert.equal(none.status, 'not_done');
+  assert.match(none.reason, /possibly diluted/); // never seen flowing
+  seeHist(m, '10m', [[0, 0], [600, 12]]);
+  assert.match(verdict(rate(30), m, 600).reason, /first seen 0 s ago/);
+  seeHist(m, '10m', [[0, 12], [36000, 12]]);
+  assert.doesNotMatch(verdict(rate(30), m, 36000).reason, /diluted/); // seen for the whole frame: the number is real
+  seeHist(m, '1m', [[0, 12]]);
+  assert.doesNotMatch(verdict(rate(30, 1), m, 0).reason, /diluted/); // the shortest frame is not diluted
 });
 
 test('look_production tool: schema, frame enum, rates as two maps, nothing else', async () => {
@@ -115,6 +148,9 @@ test('gap_report: names the first short item whose inputs are fine, and the inpu
   const b = await run({ item: 'iron-gear-wheel', per_minute: 30 });
   assert.deepEqual(b.goals[0].bottlenecks, []);
   assert.deepEqual(b.goals[0].unmeasured, ['iron-ore']);
+  // 29 of 30 is not on target (the charter's rule is at least the target)
+  seeP(memory, '10m', { 'iron-gear-wheel': 29, 'iron-plate': 60 }, 90);
+  assert.equal((await run({ item: 'iron-gear-wheel', per_minute: 30 })).goals[0].on_target, false);
   // on target
   seeP(memory, '10m', { 'iron-gear-wheel': 30, 'iron-plate': 60 }, 90);
   assert.equal((await run({ item: 'iron-gear-wheel', per_minute: 30 })).goals[0].on_target, true);

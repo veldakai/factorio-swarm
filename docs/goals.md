@@ -107,14 +107,17 @@ started 5 minutes ago shows half its rate in the 10m frame: give goals a window 
 | --- | --- |
 | No look of that frame in Memory, or an older one | unknown; the reason says the frame and the age, `look` names `look_production FRAME` |
 | Look is fresh, item made at `perMinute` or more | done (exactly the rate counts) |
-| Look is fresh, item missing from the rows or below | not done, with the measured number (0 when the window lists no row) |
+| Look is fresh, item missing from the rows or below | not done, with the measured number (0 when the window lists no row); in a 10m or 1h frame the reason adds "possibly diluted" while the item was first seen less than a frame ago |
 
 - The rate is items **made** per minute, not net of use. The window also lists items used (`consumed`).
 - A look stays fresh half its frame: 30 s (1m), 5 minutes (10m), 30 minutes (1h) of game time. A rate can stop, so
   the check is **final**: the driver looks again (`rateFrames(charter)` lists the frames) before it calls a run complete
   (`swarm agent run` makes that look itself, the gesture of `look_production`, and gives `gap_report` the charter's rate goals).
-- For a rate that must hold, give the goal `sustainMinutes`: every evaluation is counted and a not-done look restarts
-  the count (same rule as other sustained goals).
+- For a rate that must hold, give the goal `sustainMinutes`. It is judged from the looks of the frame (kept in Memory,
+  24 at most), not from evaluations: looks no more than a frame (plus 10 percent) apart, all on target, the newest fresh.
+  Each look covers the frame before it, so two looks a frame apart cover two frames. A look below target restarts it;
+  the reason says to look again within a frame. Whoever runs the charter must look at that spacing.
+- Every goal uses one rule for on target: at least `perMinute`; `gap_report` uses it too (no tolerance).
 - `gap_report` (tool) runs the calculator's `gap` on the charter's rate goals, or on one named `item` and
   `per_minute`, against the remembered look. It returns `bottlenecks` (the first short item whose own inputs are fine:
   go and look at its machines) and `unmeasured` (inputs the window listed no flow for). It makes no gesture; with no
@@ -122,7 +125,12 @@ started 5 minutes ago shows half its rate in the 10m frame: give goals a window 
 
 What the window cannot tell: which machine is slow or why (it shows totals, not places), rates of an item that has
 not flowed in the frame (no row), anything older than the frame, and net stock. Fluids, electricity and kill
-tabs are not read. The frame button that was clicked cannot be read back; it is trusted, and the layout is
+tabs are not read.
+
+**What is read.** The force's flow statistics for the frame that was *asked for*: the numbers the window shows once that
+frame is selected. The look clicks the frame button, but which frame the window really shows cannot be read back (no Lua
+property, no bridge signal), so a click that missed goes unnoticed. The window's open state is read (gui type). The
+layout was checked on a screenshot and is
 measured for 1280x720 at scale 1.25 only (other sizes fail with "no production window layout").
 
 ## Calculator

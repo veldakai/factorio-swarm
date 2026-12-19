@@ -251,7 +251,13 @@ export class Looks {
     if (!g.ok) return g;
     const r = await production.lookProduction(this.p, frame);
     if (!r.ok) return r;
-    return this.fresh(kind, 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
+    const out = this.fresh(kind, 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
+    if (out.ok) { // every look is also kept in a short history: a rate that must hold is judged from looks a frame apart
+      const clock = { tick: out.tick, wall: now.wall };
+      const old = this.memory.recall<production.ProductionSample[]>(kind, 'history', clock)?.value ?? [];
+      this.memory.remember(kind, 'history', [...old, { tick: out.tick, rows: r.view.rows }].slice(-production.HISTORY_MAX), clock);
+    }
+    return out;
   }
 
   /** Motor, kept here so tools reach it through the looks: starts or queues a technology through the research screen. */

@@ -340,10 +340,9 @@ export function gapReportTool(rateGoals: () => RateCheck[] = () => []): Tool {
         const measured: Record<string, number> = Object.fromEntries(f.value.rows.map((r) => [r.item, r.produced]));
         measured[c.item] ??= 0; // the window shows nothing for an item with no flow: that is a measured zero for the goal itself
         try {
-          const g = gap(plan(loadGameData(), { [c.item]: c.perMinute }, {}), measured);
-          const row = g.rows.find((r) => r.item === c.item);
+          const g = gap(plan(loadGameData(), { [c.item]: c.perMinute }, {}), measured, 0); // the charter's rule: at least the target, no tolerance
           reports.push({
-            item: c.item, frame, required_per_minute: c.perMinute, measured_per_minute: measured[c.item], on_target: !row?.short && measured[c.item] >= c.perMinute * 0.95,
+            item: c.item, frame, required_per_minute: c.perMinute, measured_per_minute: measured[c.item], on_target: measured[c.item] >= c.perMinute,
             bottlenecks: g.bottlenecks.slice(0, 5).map((b) => ({ item: b.item, short_per_minute: Math.round(b.shortfall * 10) / 10, missing_share: Math.round(b.fraction * 100) / 100 })),
             unmeasured: g.unmeasured, age_ticks: f.ageTicks,
           });
