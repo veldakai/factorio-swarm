@@ -117,7 +117,7 @@ Provisioned from `obs/grafana/dashboards/*.json` (dark, tag `swarm`). Home is th
 anonymous viewers.
 
 **Navigation.** Every dashboard starts with the same tab row (Home, Matrix, Flow, Cost, Agents,
-Item) in the same place, the current page filled blue, and its title and purpose beside it.
+Eval, Item) in the same place, the current page filled blue, and its title and purpose beside it.
 Tabs keep the time range and carry `session`, `range` and `item` where the current page has
 them. Page controls (Session, Range, Commits, Item) sit in Grafana's own bar above the tabs.
 The row is a transparent HTML text panel (id 100, y=0, h=2) generated from one list in
@@ -127,11 +127,12 @@ page and sit after the variables. To add a dashboard, add it to `TABS` and run
 
 | Dashboard | URL | Refresh | Answers |
 | --- | --- | --- | --- |
-| Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, current stage and goal, items in flow, blocked items with notes, servers and agent clients (bridge answers), cost, commits, latest events |
+| Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, current stage and goal, items in flow, blocked items with notes, servers and agent clients (profile, CPU, memory, fps, budget), the Machine row, cost, commits, latest events |
 | Build matrix | /d/swarm-matrix | 15 s | every track by stage with done/total, blocked items with notes, every item of the current stage, all items with state, phase and note |
-| Development flow | /d/swarm-flow | 15 s | done by stage and track, items in flow (title, agent, model, time in phase, time left, cost, note), phase timeline (coloured by phase name), rounds, events, commits |
+| Development flow | /d/swarm-flow | 15 s | done by stage and track, items being worked on (brief, build, review, fix, blocked: title, agent, model, time in phase, time left, cost, note), phase timeline (items active in the range, newest first, at most 30, coloured by phase name), rounds, events, commits |
 | Cost | /d/swarm-cost | 30 s | session, today and total cost, lead share, cost per accepted item and per commit (with and without the lead), running totals by role, model and kind, per item, per session |
-| Game agents | /d/swarm-agents | 30 s | servers and agent clients, runs, tool success, model calls, goal results (empty until traces exist) |
+| Game agents | /d/swarm-agents | 30 s | servers and agent clients, the Machine row, runs (model, steps, cost, outcome, tool failure share, link to the trace in Tempo), cost by model, tool failure rate by tool and by reason, model calls, goal results |
+| Evaluation | /d/swarm-eval | 30 s | pass rate by level over time and by commit, latest verdict per case and seed, flaky list, wall time and ticks per case with trend, cost and model calls, held-out gate runs and gate uses per seed set, the stage 1 gate rows with measured value or "no data" |
 | Item | /d/swarm-item?var-item=ID | 30 s | one item: phases, runs, commits, events (linked from tables) |
 
 OBS browser source, 1920x1080, no chrome around the panels:
@@ -218,6 +219,26 @@ show both; `seen_s_ago` above 60 s means the loader is not running. Rows follow 
 client's row is deleted. Unit-tested; the `running` and `answers` states have not been seen live
 (nothing was running when this was built).
 
+### Machine row and Evaluation page
+
+The **Machine** row on Home and Game agents: memory and CPU per client over time (Prometheus
+`swarm_env_client_memory_mb`, `swarm_env_client_cpu_pct`), each with a dashed red budget line
+from the resource-review skill (2.0 GB and 15 percent of a core, the background profile), the
+total memory of clients and servers, and the free memory of the machine. The environment table
+shows profile, CPU, memory, fps and a budget column (over or ok, judged for background clients
+only). The loader reads server memory with `ps` (resident, `swarm_env_server_memory_mb{server}`)
+and machine memory with `vm_stat` (free, inactive and speculative pages,
+`swarm_env_machine_free_mb`; stored as env_status row kind `machine`). Server and machine
+memory are what the process holds, not the client footprint that `top` reports.
+
+The **Evaluation** page reads `eval_episode` and the view `eval_case_latest` (rows from
+`runtime/eval/results`, see [evaluation.md](evaluation.md)). Counts of latest results use the
+newest version of each case. Seeds of the held-out set are shown as "held-out N", never as
+numbers, and held-out episodes show no trace. The gate panel computes the stage 1 rows of the
+gate table in SQL; a row with nothing to measure says "no data" (tool failure rate, belief
+agreement, idle share, fair play and the owner session today). A trace link appears when an
+episode carries a `trace_id` (the runner does not write one yet).
+
 ## Tables (schema swarm)
 
 | Table | Key | Loaded from |
@@ -228,7 +249,8 @@ client's row is deleted. Unit-tested; the `running` and `answers` states have no
 | commit | hash | git log; item from the work log commit field, else an `Item: id` trailer, else a subject that starts with `id:`; otherwise null (a common word in a subject proves nothing) |
 | session, run | id | Claude Code transcripts; the lead is a run of role lead |
 | run_usage | run_id, item, model | transcripts through usage.ts; item is empty when no phase line names the run |
-| env_status | kind, name | server and client files, pid check, bridge ping (swarm status) |
+| env_status | kind, name | server and client files, pid check, bridge ping (swarm status); profile, cpu_pct, memory_mb, fps of running clients, memory of running servers, kind machine for free memory |
+| eval_episode | id | runtime/eval/results/*.jsonl (one row per case result) |
 | agent_run, agent_step, model_call, tool_call, goal_result | span or trace ids | runtime/traces/RUN/AGENT.jsonl |
 | loader_sent | kind, key | written by the loader |
 

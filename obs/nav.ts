@@ -8,13 +8,14 @@ import { fileURLToPath } from 'node:url';
 export const NAV_PANEL_ID = 100;
 export const NAV_HEIGHT = 2;
 
-/** The tabs in the order the owner works: overview, the work, money, the game, one item. */
+/** The tabs in the order the owner works: overview, the work, money, the game, the evaluation, one item. */
 export const TABS = [
   { uid: 'swarm-home', slug: 'home', label: 'Home', title: 'Home', purpose: 'Where the project stands right now' },
   { uid: 'swarm-matrix', slug: 'build-matrix', label: 'Matrix', title: 'Build matrix', purpose: 'Every track and stage, what is done and what blocks' },
   { uid: 'swarm-flow', slug: 'development-flow', label: 'Flow', title: 'Development flow', purpose: 'Who works on what, phase by phase, and what it produced' },
   { uid: 'swarm-cost', slug: 'cost', label: 'Cost', title: 'Cost', purpose: 'What a session, an item and a commit cost' },
   { uid: 'swarm-agents', slug: 'game-agents', label: 'Agents', title: 'Game agents', purpose: 'Servers, clients and the agents playing' },
+  { uid: 'swarm-eval', slug: 'evaluation', label: 'Eval', title: 'Evaluation', purpose: 'Which cases pass on which seeds, and where we stand against the gate' },
   { uid: 'swarm-item', slug: 'item', label: 'Item', title: 'Item', purpose: 'One build-matrix item: phases, runs, commits, events' },
 ];
 

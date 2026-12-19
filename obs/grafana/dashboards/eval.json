@@ -1,0 +1,1719 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "id": 100,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 2
+      },
+      "options": {
+        "mode": "html",
+        "content": "<div style=\"white-space:nowrap\"><a href=\"/d/swarm-home/home?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Home</a><a href=\"/d/swarm-matrix/build-matrix?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Matrix</a><a href=\"/d/swarm-flow/development-flow?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Flow</a><a href=\"/d/swarm-cost/cost?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Cost</a><a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Agents</a><a href=\"/d/swarm-eval/evaluation?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#3274d9;color:#fff;\" aria-current=\"page\">Eval</a><a href=\"/d/swarm-item/item?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Item</a><span style=\"margin-left:16px;color:#9fa7b3;font-size:14px\"><b style=\"color:#e6e9ee\">Evaluation</b> &middot; Which cases pass on which seeds, and where we stand against the gate</span></div>"
+      }
+    },
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Pass rate, latest results",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*) filter (where verdict = 'pass')::float / nullif(count(*) filter (where verdict <> 'infra'), 0) as pass_rate from (select * from swarm.eval_case_latest l where case_version = (select max(m.case_version) from swarm.eval_case_latest m where m.case_id = l.case_id)) x"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percentunit",
+          "decimals": 0,
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.9
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Share of the latest results (each case, newest version, on each seed) that passed; infra errors are not counted. The stage 1 rule for level 1 and free level 2 is 100 percent."
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Cases with a result",
+      "gridPos": {
+        "x": 4,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(distinct (case_id, case_version)) as cases from swarm.eval_case_latest"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Flaky now",
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*) as flaky from (select * from swarm.eval_case_latest l where case_version = (select max(m.case_version) from swarm.eval_case_latest m where m.case_id = l.case_id)) x where verdict = 'flaky'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Case and seed pairs whose latest result is flaky (a failure that passed on a rerun), newest case version only. A flaky case counts as a fail at a gate."
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Infra errors",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*) filter (where verdict = 'infra')::float / nullif(count(*), 0) as infra from swarm.eval_episode"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percentunit",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.05000001
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Share of all episodes that ended in an infrastructure error (client failed to join, server crash, desync, slot timeout). Gate: at most 5 percent."
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Held-out gate runs",
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(distinct suite) as suites from swarm.eval_episode where seed_set = 'heldout'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Result files with at least one held-out seed. Held-out seeds run only under swarm eval gate."
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Evaluation spend (range)",
+      "gridPos": {
+        "x": 20,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select coalesce(sum(cost_usd), 0) as cost from swarm.eval_episode where $__timeFilter(started_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "currencyUSD",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Model cost of episodes in the selected range. Levels 1 and free level 2 cost nothing."
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Pass rate by level over time",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "select $__timeGroupAlias(started_at, '10m'), level as metric, avg(case when verdict = 'pass' then 1.0 else 0.0 end) as pass_rate from swarm.eval_episode where $__timeFilter(started_at) and verdict <> 'infra' group by 1, 2 order by 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1.05,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Share of episodes that passed in each 10 minute bucket, per level. Flaky and failed episodes count against; infra errors are left out. Points show where there is data."
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Pass rate by commit",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select git_commit as commit, count(*) filter (where verdict = 'pass')::float / nullif(count(*) filter (where verdict <> 'infra'), 0) as pass_rate, count(*) as episodes, count(*) filter (where verdict = 'pass') as pass, count(*) filter (where verdict = 'fail') as fail, count(*) filter (where verdict = 'flaky') as flaky, count(*) filter (where verdict = 'infra') as infra, bool_or(dirty) as dirty_tree, min(started_at) as first_run from swarm.eval_episode where $__timeFilter(started_at) group by git_commit order by min(started_at) desc limit 15"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pass_rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.9
+                    },
+                    {
+                      "color": "green",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fail"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "flaky"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "infra"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "purple",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "commit"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pass_rate"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "episodes"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pass"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fail"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "flaky"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "infra"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "Episodes per commit in the selected range, newest first. dirty_tree: some episodes ran with uncommitted changes, so the commit alone does not name the code."
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Latest verdict per case and seed",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 16,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select level, case_id || ' v' || case_version as \"case\", case when seed_set = 'heldout' then 'held-out ' || dense_rank() over (partition by seed_set order by seed) else coalesce(seed::text, '-') end as seed, case verdict when 'pass' then 1 when 'fail' then 2 when 'flaky' then 3 else 4 end as v from swarm.eval_case_latest order by level, case_id, case_version, seed"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "center",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(?!case).*"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "pass",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "2": {
+                        "text": "fail",
+                        "color": "red",
+                        "index": 1
+                      },
+                      "3": {
+                        "text": "flaky",
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "4": {
+                        "text": "infra",
+                        "color": "purple",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "case\\seed"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "The latest result of each case version (rows) on each seed (columns). green pass, red fail, orange flaky, purple infra; empty: not run on that seed. Held-out seeds are shown by number only.",
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "seed",
+            "rowField": "case",
+            "valueField": "v",
+            "emptyValue": "null"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Flaky list",
+      "gridPos": {
+        "x": 16,
+        "y": 15,
+        "w": 8,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select case_id || ' v' || case_version as \"case\", case when bool_or(seed_set = 'heldout') then 'held-out' else coalesce(seed::text, '-') end as seed, count(*) filter (where verdict = 'flaky') as flaky, (select l.verdict from swarm.eval_case_latest l where l.case_id = e.case_id and l.case_version = e.case_version and l.seed is not distinct from e.seed) as latest, (array_agg(reason order by started_at desc) filter (where verdict = 'flaky'))[1] as reason, (array_agg(trace_id order by started_at desc) filter (where verdict = 'flaky'))[1] as trace_id from swarm.eval_episode e group by e.case_id, e.case_version, e.seed having count(*) filter (where verdict = 'flaky') > 0 order by max(started_at) filter (where verdict = 'flaky') desc limit 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "latest"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "pass": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "fail": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "flaky": {
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "infra": {
+                        "color": "purple",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trace_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open trace in Tempo",
+                    "targetBlank": true,
+                    "url": "/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22datasource%22:%7B%22type%22:%22tempo%22,%22uid%22:%22tempo%22%7D,%22queryType%22:%22traceql%22,%22query%22:%22${__value.raw}%22%7D%5D%7D%7D"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trace_id"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "case"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "seed"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "flaky"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 55
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "latest"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "Every case and seed that was flaky at least once (all history), most recently flaky first. latest: its latest verdict now. A flaky case gets a finding and counts as a fail at a gate. trace_id links to the trace when the runner recorded one."
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Where we stand against the stage 1 gate",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 14,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with lat as (select * from (select * from swarm.eval_case_latest l where case_version = (select max(m.case_version) from swarm.eval_case_latest m where m.case_id = l.case_id)) x), bc as (select * from lat where case_id = 'ms-burner-city'), fr as (select * from lat where level in ('action', 'behaviour') and coalesce(cost_usd, 0) = 0 and coalesce(model_calls, 0) = 0), opx as (select * from swarm.eval_episode where level = 'behaviour' and (coalesce(cost_usd, 0) > 0 or coalesce(model_calls, 0) > 0)), g as (\nselect 1 as o, 'ms-burner-city on held-out seeds' as test, 'at least 3 of 4' as threshold, (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) end from bc where seed_set = 'heldout') as measured, (select case when count(*) = 0 then null when count(*) filter (where pass) >= 3 then 'pass' when count(*) filter (where not pass) > 1 then 'fail' else 'open' end from bc where seed_set = 'heldout') as status, 'guess' as basis\nunion all select 2, 'ms-burner-city on dev seeds', '4 of 4', (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) end from bc where seed_set = 'dev'), (select case when count(*) = 0 then null when count(*) filter (where pass) >= 4 then 'pass' when count(*) filter (where not pass) > 0 then 'fail' else 'open' end from bc where seed_set = 'dev'), 'guess'\nunion all select 3, 'ms-burner-city median wall time', 'at most 8 min', (select round((percentile_cont(0.5) within group (order by wall_ms) / 60000)::numeric, 1) || ' min' from bc where wall_ms is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by wall_ms) <= 480000 then 'pass' else 'fail' end from bc where wall_ms is not null), 'guess'\nunion all select 4, 'ms-burner-city median cost', 'at most 0.40 USD', (select round((percentile_cont(0.5) within group (order by cost_usd))::numeric, 2) || ' USD' from bc where cost_usd is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by cost_usd) <= 0.4 then 'pass' else 'fail' end from bc where cost_usd is not null), 'guess'\nunion all select 5, 'ms-burner-city median model calls', 'at most 60', (select (percentile_cont(0.5) within group (order by model_calls))::int::text from bc where model_calls is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by model_calls) <= 60 then 'pass' else 'fail' end from bc where model_calls is not null), 'guess'\nunion all select 6, 'level 1 and free level 2', '100% pass, no flaky case', (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) || ' pass, ' || count(*) filter (where verdict = 'flaky') || ' flaky' end from fr), (select case when count(*) = 0 then null when count(*) filter (where pass) = count(*) then 'pass' else 'fail' end from fr), 'rule'\nunion all select 7, 'operator level 2', 'at least 80% over 3 repeats', (select case when count(*) > 0 then round(100.0 * sum(passes) / nullif(sum(attempts), 0)) || '% of ' || sum(attempts) || ' runs' end from opx), (select case when count(*) = 0 then null when sum(passes) >= 0.8 * sum(attempts) then 'pass' else 'fail' end from opx), 'guess'\nunion all select 8, 'tool failure rate', 'at most 15%', null, null, 'guess'\nunion all select 9, 'belief agreement', 'at least 95%', null, null, 'guess'\nunion all select 10, 'idle share', 'reported, no threshold', null, null, 'rule'\nunion all select 11, 'fair play, desync', 'zero', null, null, 'rule'\nunion all select 12, 'infra errors', 'at most 5% of episodes', (select case when count(*) > 0 then round(100.0 * count(*) filter (where verdict = 'infra') / count(*), 1) || '% of ' || count(*) end from swarm.eval_episode), (select case when count(*) = 0 then null when count(*) filter (where verdict = 'infra') <= 0.05 * count(*) then 'pass' else 'fail' end from swarm.eval_episode), 'guess'\nunion all select 13, 'owner session', 'owner accepts after 30 min beside one agent', null, null, 'rule')\nselect test, threshold, coalesce(measured, 'no data') as measured, coalesce(status, 'no data') as status, basis from g order by o"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "pass": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "fail": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "open": {
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "no data": {
+                        "color": "#3b3f46",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "test"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 270
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "threshold"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "measured"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 210
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "basis"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "The stage 1 rows of the gate table in docs/evaluation.md, measured from the latest results (dev seeds today). open: all results so far pass but not enough seeds ran. no data: nothing measures this row yet (tool failure, belief agreement, idle share and fair play come from traces that episodes do not carry yet; the owner session is manual). Held-out rows stay empty until swarm eval gate has run. Only the newest version of each case counts."
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Gate uses per seed set",
+      "gridPos": {
+        "x": 14,
+        "y": 29,
+        "w": 10,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select * from (with u as (select coalesce(seed_set, 'unlabelled') as seed_set, count(distinct suite) as suites, count(*) as episodes, count(distinct seed) as seeds, max(started_at) as last_used from swarm.eval_episode group by 1) select * from u union all select 'heldout', 0, 0, 0, null where not exists (select 1 from u where seed_set = 'heldout')) t order by case seed_set when 'heldout' then 0 when 'dev' then 1 when 'adhoc' then 2 else 3 end"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "seed_set"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "heldout": {
+                        "color": "orange",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_used"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "Result files (suites), episodes and distinct seeds per seed set. For heldout, suites is the number of gate uses; the set is replaced after three."
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Held-out gate runs",
+      "gridPos": {
+        "x": 14,
+        "y": 33,
+        "w": 10,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select started_at as time, suite, git_commit as commit, case_id as \"case\", 'held-out ' || dense_rank() over (order by seed) as seed, verdict, ticks, round(wall_ms / 1000.0) as wall_s, model_calls, round(cost_usd::numeric, 3) as cost_usd from swarm.eval_episode where seed_set = 'heldout' order by started_at desc limit 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "noValue": "No held-out gate has run yet"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "verdict"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "pass": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "fail": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "flaky": {
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "infra": {
+                        "color": "purple",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cost_usd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "wall_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "Episodes on held-out seeds, which only swarm eval gate runs. Seed numbers and traces are hidden on purpose: reviewers get scores, not traces."
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Wall time and game ticks per case",
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 15,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with e as (select *, row_number() over (partition by case_id, case_version order by started_at desc) as rn from swarm.eval_episode where verdict <> 'infra' and wall_ms is not null and $__timeFilter(started_at)) select case_id || ' v' || case_version as \"case\", count(*) as runs, round((percentile_cont(0.5) within group (order by wall_ms) / 1000)::numeric, 1) as median_wall_s, round((max(wall_ms) filter (where rn = 1) / 1000.0)::numeric, 1) as last_wall_s, (percentile_cont(0.5) within group (order by ticks))::int as median_ticks, max(ticks) filter (where rn = 1) as last_ticks, case when count(*) >= 4 then avg(wall_ms) filter (where rn <= 3) / nullif(avg(wall_ms) filter (where rn > 3), 0) - 1 end as wall_trend from e group by case_id, case_version order by case_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "wall_trend"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.25
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.75
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "median_wall_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_wall_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "case"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 250
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "runs"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "wall_trend"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "Per case version over the selected range: runs, median and latest wall time, median and latest game ticks. wall_trend: the mean wall time of the latest 3 runs against the earlier ones (needs 4 runs); positive is slower, orange above 25 percent."
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Wall time per episode, by level",
+      "gridPos": {
+        "x": 15,
+        "y": 41,
+        "w": 9,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "select $__timeGroupAlias(started_at, '10m'), level as metric, avg(wall_ms) / 1000.0 as wall_s from swarm.eval_episode where $__timeFilter(started_at) and verdict <> 'infra' and wall_ms is not null group by 1, 2 order by 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Mean wall seconds of the episodes in each 10 minute bucket, per level. The wall limit is 30 s at level 1 and 5 min at level 2."
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "Cost and model calls per episode",
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select started_at as time, case_id || ' v' || case_version as \"case\", case when seed_set = 'heldout' then 'held-out ' || dense_rank() over (partition by seed_set order by seed) else coalesce(seed::text, '-') end as seed, level, verdict, model_calls, round(cost_usd::numeric, 3) as cost_usd, ticks, round(wall_ms / 1000.0) as wall_s, trace_id from swarm.eval_episode where (coalesce(model_calls, 0) > 0 or coalesce(cost_usd, 0) > 0) and $__timeFilter(started_at) order by 1 desc limit 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "noValue": "No episode in this range used a model: level 1 and the free level 2 cases cost nothing"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "verdict"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "pass": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "fail": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "flaky": {
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "infra": {
+                        "color": "purple",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cost_usd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "wall_s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trace_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open trace in Tempo",
+                    "targetBlank": true,
+                    "url": "/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22datasource%22:%7B%22type%22:%22tempo%22,%22uid%22:%22tempo%22%7D,%22queryType%22:%22traceql%22,%22query%22:%22${__value.raw}%22%7D%5D%7D%7D"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trace_id"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "Episodes that made model calls or cost money (operator brains at levels 2 to 4). trace_id links to the trace in Tempo when the runner recorded one."
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 41,
+  "tags": [
+    "swarm"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Evaluation",
+  "uid": "swarm-eval",
+  "version": 1
+}

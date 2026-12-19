@@ -49,18 +49,18 @@
       },
       "options": {
         "mode": "html",
-        "content": "<div style=\"white-space:nowrap\"><a href=\"/d/swarm-home/home?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Home</a><a href=\"/d/swarm-matrix/build-matrix?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Matrix</a><a href=\"/d/swarm-flow/development-flow?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Flow</a><a href=\"/d/swarm-cost/cost?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Cost</a><a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#3274d9;color:#fff;\" aria-current=\"page\">Agents</a><a href=\"/d/swarm-item/item?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Item</a><span style=\"margin-left:16px;color:#9fa7b3;font-size:14px\"><b style=\"color:#e6e9ee\">Game agents</b> &middot; Servers, clients and the agents playing</span></div>"
+        "content": "<div style=\"white-space:nowrap\"><a href=\"/d/swarm-home/home?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Home</a><a href=\"/d/swarm-matrix/build-matrix?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Matrix</a><a href=\"/d/swarm-flow/development-flow?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Flow</a><a href=\"/d/swarm-cost/cost?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Cost</a><a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#3274d9;color:#fff;\" aria-current=\"page\">Agents</a><a href=\"/d/swarm-eval/evaluation?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Eval</a><a href=\"/d/swarm-item/item?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Item</a><span style=\"margin-left:16px;color:#9fa7b3;font-size:14px\"><b style=\"color:#e6e9ee\">Game agents</b> &middot; Servers, clients and the agents playing</span></div>"
       }
     },
     {
       "id": 11,
       "type": "table",
       "title": "Environment: servers and agent clients",
-      "description": "What swarm status shows, read by the loader every 15 s (read-only: a pid check and a bridge ping, with a time limit). seen_s_ago is the age of the reading; red above 60 s means the loader is not running.",
+      "description": "What swarm status shows, read by the loader every 15 s (read-only: a pid check and a bridge ping, with a time limit). seen_s_ago is the age of the reading; red above 60 s means the loader is not running. profile, cpu_pct, memory_mb and fps are read from each running client. budget: a background client over 2.0 GB or 15 percent turns red (resource-review skill); other profiles are not judged. Running rows come first.",
       "gridPos": {
         "x": 0,
         "y": 2,
-        "w": 14,
+        "w": 16,
         "h": 7
       },
       "datasource": {
@@ -77,17 +77,18 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select kind, name, case when running then 'running' else 'stopped' end as state, case when kind = 'client' then (case when bridge then 'answers' else 'no answer' end) else '-' end as bridge, coalesce(connect, 'port ' || port) as detail, pid, round(extract(epoch from now() - last_seen)) as seen_s_ago from swarm.env_status order by kind desc, name"
+          "rawSql": "select kind, name, case when running then 'running' else 'stopped' end as state, coalesce(profile, '-') as profile, round(cpu_pct::numeric) as cpu_pct, round(memory_mb::numeric) as memory_mb, round(fps::numeric) as fps, case when kind = 'client' and running and profile = 'background' and (memory_mb > 2048 or cpu_pct > 15) then 'over' when kind = 'client' and running and profile = 'background' then 'ok' else '-' end as budget, case when kind = 'client' then (case when bridge then 'answers' else 'no answer' end) else '-' end as bridge, round(extract(epoch from now() - last_seen)) as seen_s_ago from swarm.env_status where kind <> 'machine' order by running desc, kind desc, name"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "No server or client is registered",
+          "noValue": "-",
           "custom": {
             "align": "auto",
             "cellOptions": {
               "type": "auto"
-            }
+            },
+            "width": 105
           }
         },
         "overrides": [
@@ -162,6 +163,66 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "cpu_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "memory_mb"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "mbytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "budget"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "over": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "-": {
+                        "color": "transparent",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "seen_s_ago"
             },
             "properties": [
@@ -206,9 +267,9 @@
       "title": "Servers running",
       "description": "Game servers whose process runs (Prometheus, from the loader).",
       "gridPos": {
-        "x": 14,
+        "x": 16,
         "y": 2,
-        "w": 5,
+        "w": 4,
         "h": 7
       },
       "datasource": {
@@ -264,9 +325,9 @@
       "title": "Clients with bridge",
       "description": "Agent clients whose bridge answers a ping (Prometheus, from the loader).",
       "gridPos": {
-        "x": 19,
+        "x": 20,
         "y": 2,
-        "w": 5,
+        "w": 4,
         "h": 7
       },
       "datasource": {
@@ -322,7 +383,7 @@
       "title": "Game-agent runs",
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 17,
         "w": 6,
         "h": 4
       },
@@ -379,7 +440,7 @@
       "title": "Steps",
       "gridPos": {
         "x": 6,
-        "y": 9,
+        "y": 17,
         "w": 6,
         "h": 4
       },
@@ -436,7 +497,7 @@
       "title": "Game-agent cost",
       "gridPos": {
         "x": 12,
-        "y": 9,
+        "y": 17,
         "w": 6,
         "h": 4
       },
@@ -495,7 +556,7 @@
       "title": "Tool success rate",
       "gridPos": {
         "x": 18,
-        "y": 9,
+        "y": 17,
         "w": 6,
         "h": 4
       },
@@ -564,7 +625,7 @@
       "title": "Runs",
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 21,
         "w": 24,
         "h": 8
       },
@@ -582,7 +643,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select started_at as time, agent, charter, outcome, status, steps, round(cost_usd::numeric,3) as cost_usd, goal, trace_id from swarm.agent_run order by started_at desc limit 50"
+          "rawSql": "select r.started_at as time, r.agent, (select string_agg(distinct replace(m.model, 'claude-', ''), ', ') from swarm.model_call m where m.trace_id = r.trace_id) as model, coalesce(nullif(r.charter, ''), '(goal)') as charter, coalesce(r.outcome, r.status) as outcome, r.steps, round(r.cost_usd::numeric, 3) as cost_usd, (select count(*) from swarm.tool_call t where t.trace_id = r.trace_id) as tool_calls, (select round(100.0 * count(*) filter (where not t.ok) / nullif(count(*), 0)) from swarm.tool_call t where t.trace_id = r.trace_id) as tool_fail_pct, round((extract(epoch from coalesce(r.ended_at, now()) - r.started_at) / 60)::numeric, 1) as minutes, left(r.goal, 60) as goal, r.trace_id from swarm.agent_run r order by r.started_at desc limit 50"
         }
       ],
       "fieldConfig": {
@@ -628,6 +689,10 @@
                       "stopped": {
                         "color": "red",
                         "index": 3
+                      },
+                      "running": {
+                        "color": "blue",
+                        "index": 4
                       }
                     }
                   }
@@ -664,13 +729,52 @@
                 ]
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tool_fail_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 15
+                    },
+                    {
+                      "color": "red",
+                      "value": 30
+                    }
+                  ]
+                }
+              }
+            ]
           }
         ]
       },
       "options": {
         "showHeader": true,
         "cellHeight": "sm"
-      }
+      },
+      "description": "One row per game-agent run from runtime/traces: model(s) used, steps, cost, outcome (done, complete, stuck, stopped; running while the run is open), tool calls and the share that failed, and a link to the trace in Tempo (click trace_id). A run with no charter was given a plain goal."
     },
     {
       "id": 6,
@@ -678,7 +782,7 @@
       "title": "Tool calls by tool",
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 37,
         "w": 10,
         "h": 8
       },
@@ -793,7 +897,7 @@
       "title": "Model calls by model and rung",
       "gridPos": {
         "x": 10,
-        "y": 21,
+        "y": 37,
         "w": 14,
         "h": 8
       },
@@ -849,7 +953,7 @@
       "title": "Goal results per charter",
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 45,
         "w": 24,
         "h": 6
       },
@@ -922,6 +1026,493 @@
         "showHeader": true,
         "cellHeight": "sm"
       }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Machine",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Memory per client",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 9,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "swarm_env_client_memory_mb",
+          "legendFormat": "{{agent}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMax": 2560,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "unit": "mbytes",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 2048
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Footprint of each running client (swarm.env.client_memory_mb). The dashed red line is the background budget, 2.0 GB (resource-review skill); a watch or stream client is expected above it."
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "CPU per client",
+      "gridPos": {
+        "x": 9,
+        "y": 10,
+        "w": 9,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "swarm_env_client_cpu_pct",
+          "legendFormat": "{{agent}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMax": 25,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "unit": "percent",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 15
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Percent of one core, decaying average from ps (swarm.env.client_cpu_pct). The dashed red line is the background budget, 15 percent."
+    },
+    {
+      "id": 23,
+      "type": "stat",
+      "title": "Memory of clients and servers",
+      "gridPos": {
+        "x": 18,
+        "y": 10,
+        "w": 3,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(swarm_env_client_memory_mb) + sum(swarm_env_server_memory_mb or vector(0))",
+          "legendFormat": "total",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "mbytes",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Sum of the client footprints and the resident memory of the servers (swarm.env.client_memory_mb and server_memory_mb)."
+    },
+    {
+      "id": 24,
+      "type": "stat",
+      "title": "Free memory of the machine",
+      "gridPos": {
+        "x": 21,
+        "y": 10,
+        "w": 3,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "swarm_env_machine_free_mb",
+          "legendFormat": "free",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "mbytes",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 4096
+              },
+              {
+                "color": "green",
+                "value": 6144
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Free, inactive and speculative pages (vm_stat), read every 15 s. Evaluation starts no client below 6 GB (docs/evaluation.md)."
+    },
+    {
+      "id": 30,
+      "type": "bargauge",
+      "title": "Cost by model",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 5,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select replace(model, 'claude-', '') as model, sum(cost_usd) as cost_usd from swarm.model_call group by 1 order by 2 desc"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 2,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "calcs": [],
+          "fields": "/^cost_usd$/"
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "description": "Model spend of all game-agent runs, per model (swarm.model_call)."
+    },
+    {
+      "id": 31,
+      "type": "bargauge",
+      "title": "Tool failure rate by tool",
+      "gridPos": {
+        "x": 5,
+        "y": 29,
+        "w": 7,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select tool, count(*) filter (where not ok)::float / count(*) as failure_rate from swarm.tool_call group by tool having count(*) >= 5 and count(*) filter (where not ok) > 0 order by 2 desc"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.15
+              },
+              {
+                "color": "red",
+                "value": 0.3
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "calcs": [],
+          "fields": "/^failure_rate$/"
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "description": "Failed calls over all calls of a tool, for tools with at least 5 calls and one failure. Orange above 15 percent (the stage 1 gate), red above 30."
+    },
+    {
+      "id": 32,
+      "type": "table",
+      "title": "Failures by tool and reason",
+      "gridPos": {
+        "x": 12,
+        "y": 29,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select tool, reason, count(*) as failures, count(distinct trace_id) as runs, round(100.0 * count(*) / sum(count(*)) over ())::int as share_pct from swarm.tool_call where not ok group by tool, reason order by failures desc limit 40"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "share_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "reason"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 380
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tool"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "description": "Why tools failed (the reason the tool returned), most frequent first. share_pct is the share of all tool failures."
     }
   ]
 }

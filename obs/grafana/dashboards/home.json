@@ -49,7 +49,7 @@
       },
       "options": {
         "mode": "html",
-        "content": "<div style=\"white-space:nowrap\"><a href=\"/d/swarm-home/home?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#3274d9;color:#fff;\" aria-current=\"page\">Home</a><a href=\"/d/swarm-matrix/build-matrix?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Matrix</a><a href=\"/d/swarm-flow/development-flow?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Flow</a><a href=\"/d/swarm-cost/cost?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Cost</a><a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Agents</a><a href=\"/d/swarm-item/item?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Item</a><span style=\"margin-left:16px;color:#9fa7b3;font-size:14px\"><b style=\"color:#e6e9ee\">Home</b> &middot; Where the project stands right now</span></div>"
+        "content": "<div style=\"white-space:nowrap\"><a href=\"/d/swarm-home/home?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#3274d9;color:#fff;\" aria-current=\"page\">Home</a><a href=\"/d/swarm-matrix/build-matrix?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Matrix</a><a href=\"/d/swarm-flow/development-flow?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Flow</a><a href=\"/d/swarm-cost/cost?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Cost</a><a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Agents</a><a href=\"/d/swarm-eval/evaluation?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Eval</a><a href=\"/d/swarm-item/item?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Item</a><span style=\"margin-left:16px;color:#9fa7b3;font-size:14px\"><b style=\"color:#e6e9ee\">Home</b> &middot; Where the project stands right now</span></div>"
       }
     },
     {
@@ -655,11 +655,11 @@
       "id": 13,
       "type": "table",
       "title": "Environment: servers and agent clients",
-      "description": "What swarm status shows, read by the loader every 15 s (read-only: a pid check and a bridge ping, with a time limit). seen_s_ago is the age of the reading; red above 60 s means the loader is not running.",
+      "description": "What swarm status shows, read by the loader every 15 s (read-only: a pid check and a bridge ping, with a time limit). seen_s_ago is the age of the reading; red above 60 s means the loader is not running. profile, cpu_pct, memory_mb and fps are read from each running client. budget: a background client over 2.0 GB or 15 percent turns red (resource-review skill); other profiles are not judged. Running rows come first.",
       "gridPos": {
         "x": 0,
         "y": 10,
-        "w": 14,
+        "w": 16,
         "h": 9
       },
       "datasource": {
@@ -676,17 +676,18 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select kind, name, case when running then 'running' else 'stopped' end as state, case when kind = 'client' then (case when bridge then 'answers' else 'no answer' end) else '-' end as bridge, coalesce(connect, 'port ' || port) as detail, pid, round(extract(epoch from now() - last_seen)) as seen_s_ago from swarm.env_status order by kind desc, name"
+          "rawSql": "select kind, name, case when running then 'running' else 'stopped' end as state, coalesce(profile, '-') as profile, round(cpu_pct::numeric) as cpu_pct, round(memory_mb::numeric) as memory_mb, round(fps::numeric) as fps, case when kind = 'client' and running and profile = 'background' and (memory_mb > 2048 or cpu_pct > 15) then 'over' when kind = 'client' and running and profile = 'background' then 'ok' else '-' end as budget, case when kind = 'client' then (case when bridge then 'answers' else 'no answer' end) else '-' end as bridge, round(extract(epoch from now() - last_seen)) as seen_s_ago from swarm.env_status where kind <> 'machine' order by running desc, kind desc, name"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "No server or client is registered",
+          "noValue": "-",
           "custom": {
             "align": "auto",
             "cellOptions": {
               "type": "auto"
-            }
+            },
+            "width": 105
           }
         },
         "overrides": [
@@ -761,6 +762,66 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "cpu_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "memory_mb"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "mbytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "budget"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "over": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "-": {
+                        "color": "transparent",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "seen_s_ago"
             },
             "properties": [
@@ -805,9 +866,9 @@
       "title": "Blocked",
       "description": "Blocked items with their note.",
       "gridPos": {
-        "x": 14,
+        "x": 16,
         "y": 10,
-        "w": 10,
+        "w": 8,
         "h": 9
       },
       "datasource": {
@@ -914,7 +975,7 @@
       "title": "Latest events",
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 27,
         "w": 24,
         "h": 7
       },
@@ -945,6 +1006,293 @@
         "enableLogDetails": false,
         "dedupStrategy": "none"
       }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Machine",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Memory per client",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 9,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "swarm_env_client_memory_mb",
+          "legendFormat": "{{agent}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMax": 2560,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "unit": "mbytes",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 2048
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Footprint of each running client (swarm.env.client_memory_mb). The dashed red line is the background budget, 2.0 GB (resource-review skill); a watch or stream client is expected above it."
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "CPU per client",
+      "gridPos": {
+        "x": 9,
+        "y": 20,
+        "w": 9,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "swarm_env_client_cpu_pct",
+          "legendFormat": "{{agent}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMax": 25,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "unit": "percent",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 15
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Percent of one core, decaying average from ps (swarm.env.client_cpu_pct). The dashed red line is the background budget, 15 percent."
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Memory of clients and servers",
+      "gridPos": {
+        "x": 18,
+        "y": 20,
+        "w": 3,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(swarm_env_client_memory_mb) + sum(swarm_env_server_memory_mb or vector(0))",
+          "legendFormat": "total",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "mbytes",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Sum of the client footprints and the resident memory of the servers (swarm.env.client_memory_mb and server_memory_mb)."
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "Free memory of the machine",
+      "gridPos": {
+        "x": 21,
+        "y": 20,
+        "w": 3,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "swarm_env_machine_free_mb",
+          "legendFormat": "free",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "mbytes",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 4096
+              },
+              {
+                "color": "green",
+                "value": 6144
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "description": "Free, inactive and speculative pages (vm_stat), read every 15 s. Evaluation starts no client below 6 GB (docs/evaluation.md)."
     }
   ]
 }
