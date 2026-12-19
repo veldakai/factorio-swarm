@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Budget } from '../../src/budget.ts';
 import { describeCharter, runCharter, goalText, howChecked, type CharterResult } from '../../src/driver.ts';
-import { evaluate, latchOf, loadCharter, next, rateChecks, type Charter, type Check, type Goal, type Verdict } from '../../src/goals.ts';
+import { evaluate, latchOf, loadCharter, next, rateChecks, type Charter, type Check, type Goal, type LookSample, type Verdict } from '../../src/goals.ts';
 import { Looks } from '../../../rig/src/looks.ts';
 import { describeOutcome, failedRun, summaryLine } from '../../src/run.ts';
 import { runTask, type Outcome } from '../../src/loop.ts';
@@ -424,19 +424,73 @@ test('has_fuel with min counts the items, holds_item counts contents and fuel, o
   assert.equal(run1(into, m, 20).status, 'done');
 });
 
+// A sustained working check judges the looks over the window: two thirds working, never failed (no fuel, output full, two idle looks in a row).
+function windowRig(count = 1) {
+  const g: Goal = task('w', { kind: 'state', is: 'working_count', entity: 'stone-furnace', count }, { sustainMinutes: 2 });
+  const c = charterOf([g]);
+  const looks = new Map<string, LookSample[]>();
+  const m = new Memory();
+  const look = (key: string, tick: number, status: string, evalAt = tick) => {
+    hover(m, key, { name: 'stone-furnace', position: { x: 0, y: 0 }, status }, tick);
+    return evaluate(c, { memory: m, events: [], tick: evalAt, looks }).get('w')!;
+  };
+  return { look };
+}
+
+test('window: one idle look between two deliveries does not reset a working furnace; the exact two thirds pass', () => {
+  const { look } = windowRig();
+  assert.equal(look('f', 0, 'working').status, 'not_done');
+  assert.equal(look('f', 3600, 'no_ingredients').status, 'not_done');
+  const v = look('f', 7200, 'working'); // 2 of 3 working over exactly two minutes
+  assert.equal(v.status, 'done');
+  assert.match(v.reason, /1 of 1 stone-furnace working/);
+});
+
+test('window: below two thirds, or two idle looks in a row, does not pass; any no_fuel starts the window again', () => {
+  const half = windowRig();
+  half.look('f', 0, 'no_ingredients'); half.look('f', 2400, 'working'); half.look('f', 4800, 'no_ingredients');
+  assert.equal(half.look('f', 7200, 'working').status, 'not_done'); // 2 of 4 working
+  const two = windowRig();
+  two.look('f', 0, 'working'); two.look('f', 3600, 'no_ingredients');
+  assert.match(two.look('f', 5400, 'no_ingredients').reason, /1 stopped/);
+  assert.equal(two.look('f', 7200, 'working').status, 'not_done');
+  assert.equal(two.look('f', 14400, 'working').status, 'done'); // a fresh run of two minutes after the failure
+  const fuel = windowRig();
+  fuel.look('f', 0, 'working'); fuel.look('f', 3600, 'working'); fuel.look('f', 5000, 'no_fuel');
+  assert.equal(fuel.look('f', 7200, 'working').status, 'not_done');
+  assert.equal(fuel.look('f', 9000, 'working').status, 'not_done'); // 4000 ticks since the failure: not yet two minutes
+  assert.equal(fuel.look('f', 12200, 'working').status, 'not_done');
+  assert.equal(fuel.look('f', 14400, 'working').status, 'done'); // two minutes of looks since the failure
+  const full = windowRig();
+  full.look('f', 0, 'working'); full.look('f', 3600, 'working');
+  assert.equal(full.look('f', 7200, 'full_output').status, 'not_done');
+});
+
+test('window: the newest look must be fresh, and count machines must each hold', () => {
+  const s = windowRig();
+  s.look('f', 0, 'working'); s.look('f', 3600, 'working');
+  assert.equal(s.look('f', 7200, 'working', 7200 + 7201).status, 'unknown'); // looked at long ago
+  const two = windowRig(2);
+  for (const t of [0, 3600, 7200]) { two.look('a', t, 'working'); two.look('b', t, t === 3600 ? 'no_ingredients' : 'working'); }
+  assert.equal(two.look('b', 7200, 'working').status, 'done'); // b had one idle look: still holds
+  const bad = windowRig(2);
+  for (const t of [0, 3600, 7200]) { bad.look('a', t, 'working'); bad.look('b', t, t === 7200 ? 'no_fuel' : 'working'); }
+  assert.equal(bad.look('b', 7200, 'no_fuel').status, 'not_done');
+});
+
 test('a sustained goal needs the check to hold at every evaluation for the window; a failure restarts the count, stale looks do not count', () => {
-  const g: Goal = task('s', { kind: 'state', is: 'working_count', entity: 'stone-furnace', count: 1 }, { sustainMinutes: 2 });
+  const g: Goal = task('s', { kind: 'state', is: 'has_fuel', entity: 'stone-furnace', count: 1 }, { sustainMinutes: 2 });
   const c = charterOf([g]);
   const since = new Map<string, number>();
   const m = new Memory();
-  const at2 = (tick: number, status = 'working') => hover(m, 'f', { name: 'stone-furnace', position: { x: 0, y: 0 }, status }, tick);
+  const at2 = (tick: number, fuelled = true) => hover(m, 'f', { name: 'stone-furnace', position: { x: 0, y: 0 }, fuel: fuelled ? [{ name: 'coal', count: 5 }] : [] }, tick);
   const ev1 = (tick: number) => evaluate(c, { memory: m, events: [], tick, since }).get('s')!;
   at2(0); assert.equal(ev1(10).status, 'not_done');
   assert.match(ev1(10).reason, /held 0\.0 of 2 game minutes/);
   at2(3600); assert.equal(ev1(3610).status, 'not_done'); // a minute
   at2(7210); assert.equal(ev1(7210).status, 'done'); // 7200 ticks since the first done sample: exactly the window
   assert.match(ev1(7210).reason, /held 2 game minutes/);
-  at2(7300, 'no_fuel'); assert.match(ev1(7300).reason, /count restarts/);
+  at2(7300, false); assert.match(ev1(7300).reason, /count restarts/);
   at2(7400); assert.equal(ev1(7400).status, 'not_done'); // started again
   assert.equal(ev1(7400 + 7201 + 7200).status, 'unknown'); // the look is stale: neither counted nor reset
   assert.equal(since.get('s'), 7400);

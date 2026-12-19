@@ -233,3 +233,12 @@
 {"at":"2026-12-19T19:44:36.519Z","item":"build-hands","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"insertInto count: the target decides, containers get exact count too"}
 {"at":"2026-12-19T20:36:52.615Z","item":"charter-v2","phase":"review","agent":"play-reviewer","model":"claude-sonnet-5-5"}
 {"at":"2026-12-19T20:40:55.262Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"charter-v2: memory list in prompts, refuel_round, blocked refusal, coded final phase"}
+{"at":"2026-12-19T20:45:25.485Z","item":"gui-layout","phase":"review","agent":"reviewer","model":"claude-opus-5-5","note":"re-review bridge.m ff5c134 vs 10c4a03: isToggled, clipping, all removed"}
+{"at":"2026-12-19T20:45:30.196Z","item":"case-runner","phase":"accepted","note":"Belief scored as final agreement, false done, time to know; v2 milestone case; Haiku baseline; eval ab. Level 4 and team cases not built"}
+{"at":"2026-12-19T20:45:30.272Z","item":"case-runner","phase":"committed","commit":"7ad2b65"}
+{"at":"2026-12-19T20:47:18.771Z","item":"gui-layout","phase":"accepted","note":"Opus review twice; gui op lists visible widgets only; hands fail closed to tables. Deployed to the shared bridge path"}
+{"at":"2026-12-19T21:40:07.615Z","item":"charter-v2","phase":"review","agent":"reviewer"}
+{"at":"2026-12-19T21:40:07.661Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"sustained window rule, local staleness, trace-driven fix, two live runs"}
+{"at":"2026-12-19T21:41:37.556Z","item":"eval-dashboard","phase":"fix","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"eval belief panel, goal tile, cpu budget, new panels"}
+{"at":"2026-12-19T21:41:38.979Z","item":"planner","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing planner commits"}
+{"at":"2026-12-19T21:42:42.785Z","item":"planner","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"planner review fixes then first live planner game"}

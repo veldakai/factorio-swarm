@@ -287,7 +287,27 @@ test('insert_into marks only the machine it filled stale: the hover facts of the
   for (const x of [4, 20]) g.memory.remember('at', `${DRILL}@${x},4`, fact(x), { tick: 1, wall: 0 });
   await run('take_from', g.hands, { name: DRILL, x: 20, y: 4 });
   assert.deepEqual([4, 20].map((x) => g.memory.recall('at', `${DRILL}@${x},4`, now)!.stale), [false, true]);
-  // a mining tool still wipes every hover fact: ore tiles may be gone
+  // a mining tool stales the facts near what it mined (an ore tile under a drill)
   await run('mine', g.hands, { name: 'iron-ore', x: 1, y: 1 });
   assert.equal(g.memory.recall('at', `${DRILL}@4,4`, now)!.stale, true);
+});
+
+test('mine, gather and place stale only what they can have changed: the neighbourhood of the target, and a mined entity is forgotten', async () => {
+  const f = fakeHands();
+  const furnace = (x: number) => ({ name: 'stone-furnace', type: 'furnace', position: { x, y: 0 }, status: 'working' });
+  for (const x of [2, 40]) f.memory.remember('at', `stone-furnace@${x},0`, furnace(x), { tick: 1, wall: 0 });
+  const now = { tick: 2, wall: 0 };
+  const stale = (x: number) => f.memory.recall('at', `stone-furnace@${x},0`, now)?.stale;
+  await run('mine', f.hands, { name: 'tree-01', x: 3, y: 3 }); // the furnace 40 tiles away survives, the one beside the tree does not
+  assert.deepEqual([stale(2), stale(40)], [true, false]);
+  await run('gather', f.hands, { resource: 'coal', count: 5 });
+  assert.equal(stale(40), false); // gather touches ore and trees only
+  await run('place', f.hands, { item: 'burner-mining-drill', x: 38, y: 2 }); // a machine placed beside it may feed it
+  assert.equal(stale(40), true);
+  const g = fakeHands();
+  for (const x of [2, 40]) g.memory.remember('at', `stone-furnace@${x},0`, furnace(x), { tick: 1, wall: 0 });
+  const r = await run('mine', g.hands, { name: 'stone-furnace', x: 40, y: 0 });
+  assert.equal(r.ok, true);
+  assert.deepEqual(g.memory.keys('at'), ['stone-furnace@2,0']); // the mined one is removed, not kept stale
+  assert.equal(g.memory.recall('at', 'stone-furnace@2,0', now)!.stale, false);
 });

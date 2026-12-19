@@ -6,7 +6,7 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
-import { evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
+import { evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
@@ -136,6 +136,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   let nodes = flatten(charter.goals);
   const latched = new Map<string, Verdict>();
   const since = new Map<string, number>();
+  const looks = new Map<string, LookSample[]>(); // what each sustained working check saw, look by look
   const attempts = new Map<string, number>();
   const reports = new Map<string, string>();
   const blockedBy = new Map<string, string>(); // the reason of the last blocked claim on a goal, cleared by any other attempt
@@ -154,7 +155,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   let live: Results = new Map();
   const check = async (quiet = false): Promise<Results> => {
     const tick = await o.clock.tick();
-    const raw = evaluate(charter, { memory, events, tick, since });
+    const raw = evaluate(charter, { memory, events, tick, since, looks });
     live = raw;
     const out: Results = new Map();
     const settle = (g: Goal): Verdict => {

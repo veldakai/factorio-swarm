@@ -737,24 +737,57 @@ export function keepingOtherLooks(tool: Tool): Tool {
   return {
     ...tool,
     async run(h, i) {
-      const mem = h.looks.memory;
-      const keep: { key: string; value: { name?: string; position?: { x: number; y: number } }; tick: number; wall: number }[] = [];
-      try {
-        const now = { tick: (await h.self()).tick, wall: Date.now() };
-        for (const key of mem.keys('at')) {
-          const f = mem.recall<{ name?: string; position?: { x: number; y: number } }>('at', key, now);
-          if (f && !f.stale) keep.push({ key, value: f.value, tick: f.tick, wall: f.wall });
-        }
-      } catch { /* nothing to put back */ }
+      const keep = await freshHovers(h);
       try {
         return await tool.run(h, i);
       } finally {
-        for (const k of keep) {
-          const v = k.value;
-          if (v.name === i.name && v.position && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) < 1.5) continue;
-          mem.remember('at', k.key, k.value, { tick: k.tick, wall: k.wall });
-        }
+        putBack(h, keep, (v) => v.name === i.name && !!v.position && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) < 1.5);
       }
+    },
+  };
+}
+
+type HoverFact = { key: string; value: { name?: string; position?: { x: number; y: number } }; tick: number; wall: number };
+/**
+ * The hover facts not marked stale by a tool. Read at their own age (no clock call): the fact is put back with its own tick, so one
+ * that is old by then still reads stale.
+ */
+async function freshHovers(h: Parameters<Tool['run']>[0]): Promise<HoverFact[]> {
+  const keep: HoverFact[] = [];
+  const mem = h.looks.memory;
+  for (const key of mem.keys('at')) {
+    const old = mem.recall<HoverFact['value']>('at', key, { tick: 0, wall: 0 });
+    if (old && !old.stale) keep.push({ key, value: old.value, tick: old.tick, wall: old.wall });
+  }
+  return keep;
+}
+/** Remembers the kept facts again as fresh (their own age), except those the tool may have changed. */
+function putBack(h: Parameters<Tool['run']>[0], keep: HoverFact[], changed: (v: HoverFact['value']) => boolean): void {
+  for (const k of keep) if (!changed(k.value)) h.looks.memory.remember('at', k.key, k.value, { tick: k.tick, wall: k.wall });
+}
+
+/** How far a placed or mined thing can change another entity's hover: what it feeds or is fed by (drill drop, inserter, belt end), in tiles. */
+export const INFLUENCE_TILES = 6;
+
+/**
+ * mine, gather and place change the inventory and the thing they act on, not every machine on the map. The changing() wrapper marks all hover
+ * facts stale; this puts back the fresh ones except those within INFLUENCE_TILES of the target (x, y of the call; with no target none is
+ * touched, as for gather, which only takes ore and trees). A mined entity is forgotten: its fact is removed, not left stale.
+ */
+export function keepingFarLooks(tool: Tool, opts: { target: boolean; forgetWhenDone?: boolean }): Tool {
+  return {
+    ...tool,
+    async run(h, i) {
+      const keep = await freshHovers(h);
+      const at = opts.target && typeof i.x === 'number' && typeof i.y === 'number' ? { x: i.x, y: i.y } : undefined;
+      let r: ToolResult;
+      try {
+        r = await tool.run(h, i);
+      } finally {
+        putBack(h, keep, (v) => !!at && !!v.position && Math.hypot(v.position.x - at.x, v.position.y - at.y) <= INFLUENCE_TILES);
+      }
+      if (opts.forgetWhenDone && r.ok && at) forgetEntity(h.looks.memory, i.name as string, at);
+      return r;
     },
   };
 }
@@ -794,7 +827,7 @@ export const refuelRoundTool: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[] } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, mine, gather, pickItem, rememberingPlace(place), rotate, forgettingPickUp(pickUpEntity), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkTo, keepingFarLooks(mine, { target: true, forgetWhenDone: true }), keepingFarLooks(gather, { target: false }), pickItem, rememberingPlace(keepingFarLooks(place, { target: true })), rotate, forgettingPickUp(pickUpEntity), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
     openEntity, readOpened, freshAfterInsert(keepingOtherLooks(insertInto)), keepingOtherLooks(takeFrom), pickFromSlot, putInSlot, refuelRoundTool,
     lookTechnologies, startResearch, setRecipe, feedLab, lookProduction, gapReportTool(opts.rateGoals), waitSeconds, finishTask,
   );

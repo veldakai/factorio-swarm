@@ -283,7 +283,7 @@
           "title": "GUI positions found at run time, not fixed pixels",
           "state": "done",
           "changed": "2026-12-19",
-          "note": "ff5c134 review fixes; lead deploys with make -C bridge and client restarts"
+          "note": "Slots and buttons found on screen at run time; deployed; tested at 1280x720 and 1476x900"
         }
       ]
     },
@@ -350,7 +350,7 @@
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "charter-v2: memory list in prompts, refuel_round, blocked refusal, coded final phase"
+          "note": "sustained window rule, local staleness, trace-driven fix, two live runs"
         }
       ]
     },
@@ -431,9 +431,9 @@
         {
           "id": "eval-dashboard",
           "title": "Evaluation and machine resources in Grafana",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-19",
-          "note": "Lead looked at the Eval and Agents screenshots; not sent to the reviewer"
+          "note": "eval belief panel, goal tile, cpu budget, new panels"
         }
       ]
     },
@@ -444,9 +444,9 @@
         {
           "id": "case-runner",
           "title": "Runner for action and behaviour cases (levels 1-2)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "belief metrics, ms-burner-city-2, variance baseline, playbook A/B"
+          "note": "Belief scored as final agreement, false done, time to know; v2 milestone case; Haiku baseline; eval ab. Level 4 and team cases not built"
         },
         {
           "id": "milestone-saves",
@@ -574,7 +574,7 @@
           "title": "Planner rung: owns the goal tree, replans on events",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "fixing: commit check, replan 2 read-only done goals, calculator-checked counts, parseCharter export"
+          "note": "planner review fixes then first live planner game"
         }
       ]
     },

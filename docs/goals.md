@@ -78,8 +78,18 @@ check again from fresh looks (see Driven runs). A goal with `sustainMinutes` is 
 at every evaluation for that many game minutes (a not-done evaluation restarts the count, a stale one does
 not count), and it is read again at the final check.
 
+**Sustained working checks judge the window.** For `working_count`, every look at a machine (hover fact)
+is a sample. A machine holds when its looks span `sustainMinutes`, the newest is fresh, at least two thirds
+of them show it working, and it was never seen failed. Failed means `no_fuel`, `full_output`, blocked
+output, or two idle looks in a row (idle: not working, for example `no_ingredients` between two ore
+arrivals); a failure drops the machine's looks and the window starts again. The goal is done when
+`count` machines hold. Example, one furnace, 2 minutes: working at 0:00, `no_ingredients` at 1:00, working
+at 2:00 is 2 of 3 working over 2 minutes, so it holds; `no_ingredients` at 1:00 and again at 1:30 does not.
+
 Freshness windows (game ticks, `rig/src/memory.ts`): inventory 1800, around 600, hovered entity 7200,
-research glance 600, research screen 1800, map 3600. A tool that changes a fact makes it stale at once.
+research glance 600, research screen 1800, map 3600. A tool that changes a fact makes it stale at once. `mine`, `gather` and `place` stale only the hover facts they can
+have changed: the inventory, and machines within 6 tiles of the target (what it feeds or is fed by). A mined entity's fact is
+removed. A furnace far away keeps its fact.
 
 The entity checks count the hovered entities of that name that meet the condition. Only fresh
 looks count: a stale look that could still make the count gives unknown

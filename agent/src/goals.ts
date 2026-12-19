@@ -51,7 +51,10 @@ export type Status = 'done' | 'not_done' | 'unknown' | 'late';
 export type Verdict = { status: Status; reason: string; look?: string };
 export type Results = Map<string, Verdict>;
 /** since: goal id to the tick from which its check held at every evaluation; the caller keeps it between evaluations (sustainMinutes goals). */
-export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number> };
+export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number>; looks?: Map<string, LookSample[]> };
+
+/** One look at a machine, as a window check remembers it: when the fact was made and what the machine showed. */
+export type LookSample = { tick: number; status: string };
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'holds_item', 'working_count', 'research'];
@@ -144,6 +147,7 @@ export function evaluate(charter: Charter, input: EvalInput): Results {
     const kids = (g.children ?? []).map(visit);
     let v = g.check ? runCheck(g.check, input) : rollUp(kids);
     if (g.check?.kind === 'rate' && g.sustainMinutes !== undefined) v = rateSustained(g, g.check, input.memory, { tick: input.tick, wall: 0 });
+    else if (g.check?.kind === 'state' && g.check.is === 'working_count' && g.sustainMinutes !== undefined) v = windowed(g, g.check, input);
     else if (g.check && g.sustainMinutes !== undefined) v = sustained(g, v, input);
     if (g.deadlineHours !== undefined && v.status !== 'done' && input.tick >= g.deadlineHours * TICKS_PER_HOUR) {
       v = { status: 'late', reason: `not done after ${g.deadlineHours} game hours (${v.reason})`, ...(v.look ? { look: v.look } : {}) };
@@ -170,6 +174,59 @@ function sustained(g: Goal, v: Verdict, input: EvalInput): Verdict {
   if (held >= need) return { status: 'done', reason: `${v.reason}, held ${Math.floor(held / 3600)} game minutes` };
   const left = Math.ceil((need - held) / 3600 * 10) / 10;
   return { status: 'not_done', reason: `${v.reason}, held ${(held / 3600).toFixed(1)} of ${g.sustainMinutes} game minutes: wait about ${left} more, then look again`, look: v.look };
+}
+
+/** Seen in these states, a machine has stopped for a reason of its own, not between two deliveries. */
+const FAILED = new Set(['no_fuel', 'full_output', 'waiting_for_space_in_destination', 'no_power']);
+/** Share of looks that must show working: two thirds. */
+const WORKING_SHARE = 2 / 3;
+const KEEP_LOOKS = 60;
+
+/**
+ * A sustained working check judges the window, not each sample. Every look at a machine of the entity (a fact in Memory, counted once by
+ * its tick) is a sample. A machine's run is its samples since its last failure: any no_fuel, full_output or blocked output, or two idle
+ * samples in a row (idle: not working, e.g. no_ingredients between two ore arrivals), ends the run and drops it. A machine holds when its
+ * run spans sustainMinutes of game time, its newest sample is fresh, and at least two thirds of its samples show working. The goal is done
+ * when c.count machines hold. One idle sample between deliveries therefore costs nothing.
+ */
+function windowed(g: Goal, c: { entity: string; count: number }, input: EvalInput): Verdict {
+  const { memory, tick } = input;
+  const store = input.looks ?? new Map<string, LookSample[]>();
+  const now = { tick, wall: 0 };
+  const need = g.sustainMinutes! * 3600;
+  let seen = 0, holds = 0, waiting = 0, stale = 0, stopped = 0, mostSpan = 0;
+  for (const key of memory.keys('at')) {
+    const f = memory.recall<Hovered>('at', key, now);
+    if (!f || f.value.name !== c.entity) continue;
+    seen++;
+    const id = `${g.id}|${key}`;
+    const list = store.get(id) ?? [];
+    if (!list.some((s) => s.tick === f.tick)) { list.push({ tick: f.tick, status: f.value.status ?? 'unknown' }); list.sort((a, b) => a.tick - b.tick); }
+    if (list.length > KEEP_LOOKS) list.splice(0, list.length - KEEP_LOOKS);
+    store.set(id, list);
+    let run: LookSample[] = [];
+    for (const s of list) {
+      const idle = s.status !== 'working';
+      if (FAILED.has(s.status) || (idle && run.length && run[run.length - 1].status !== 'working')) run = [];
+      else run.push(s);
+    }
+    if (!run.length) { stopped++; continue; }
+    if (f.stale) { stale++; continue; }
+    const span = run[run.length - 1].tick - run[0].tick;
+    const working = run.filter((s) => s.status === 'working').length;
+    if (working < run.length * WORKING_SHARE) { waiting++; continue; }
+    mostSpan = Math.max(mostSpan, span);
+    if (span >= need) holds++; else waiting++;
+  }
+  const text = `${holds} of ${c.count} ${c.entity} working through the ${g.sustainMinutes} game minute window`;
+  if (holds >= c.count) return { status: 'done', reason: text };
+  if (!seen) return { status: 'unknown', reason: `no ${c.entity} looked at`, look: 'look_at' };
+  if (holds + stale >= c.count) return { status: 'unknown', reason: `${text}; ${stale} look${stale === 1 ? '' : 's'} stale`, look: 'look_at' };
+  if (holds + waiting >= c.count) {
+    const left = Math.max(0, Math.ceil((need - mostSpan) / 360) / 10);
+    return { status: 'not_done', reason: `${text}; the looks cover ${(mostSpan / 3600).toFixed(1)} minutes: look at each one again in about ${left} minutes`, look: 'look_at' };
+  }
+  return { status: 'not_done', reason: `${text}; ${stopped} stopped (no fuel, output full, or idle in two looks in a row: the window starts again), ${seen} looked at` };
 }
 
 function rollUp(kids: Verdict[]): Verdict {
