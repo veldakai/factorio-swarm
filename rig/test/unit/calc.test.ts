@@ -139,7 +139,7 @@ test('probabilistic outputs are expected amounts', () => {
 });
 
 test('uranium: electric drill with a fluid input, acid made by recipe, fluids by pipe; kovarex solved, reactor loop refused', () => {
-  const p = plan(d, { 'uranium-235': 10 }, { machines: 'burner', prefer: { 'uranium-235': 'kovarex-enrichment-process' } });
+  const p = plan(d, { 'uranium-235': 10 }, { machines: 'burner', prefer: { 'uranium-235': 'kovarex-enrichment-process', 'petroleum-gas': 'basic-oil-processing' } });
   const m = p.miners.find((x) => x.item === 'uranium-ore')!;
   assert.ok(d.drills[m.machine]!.fluidInput && d.drills[m.machine]!.source === 'electric', m.machine);
   assert.ok(!p.miners.some((x) => x.item === 'sulfuric-acid'));
