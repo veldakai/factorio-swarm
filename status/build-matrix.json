@@ -267,16 +267,16 @@
         {
           "id": "hands-reliability",
           "title": "Hand defects found by the seed study",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "place verifies new entity; walkTo reliability past machines"
+          "note": "place on an occupied spot fixed; walks past machines not reproducible in 64 tries (guard case added); map pan and exhausted tile not reproduced"
         },
         {
           "id": "build-hands",
           "title": "Placing with direction: power, pipes, belts, inserters",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "insertInto count: the target decides, containers get exact count too"
+          "note": "Direction, rotate, belts in L routes, inserters, steam power to a powered lab. No underground belts, splitters or routed pipes"
         },
         {
           "id": "gui-layout",
@@ -348,9 +348,9 @@
         {
           "id": "charter-v2",
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-19",
-          "note": "sustained window rule, local staleness, trace-driven fix, two live runs"
+          "note": "budget guard refuses 4 x 0.15 USD estimate against --budget 0.50; waiting for lead decision"
         }
       ]
     },
@@ -431,9 +431,9 @@
         {
           "id": "eval-dashboard",
           "title": "Evaluation and machine resources in Grafana",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "eval belief panel, goal tile, cpu budget, new panels"
+          "note": "Lead-checked, not reviewed: belief panels, goals tile from latest evaluation, CPU idle/active budget, layout fallback counter, board events table. No live card seen yet"
         }
       ]
     },
@@ -465,9 +465,9 @@
         {
           "id": "seed-study",
           "title": "Seed study: burner city on four seeds, findings",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "done"
+          "note": "Four dev seeds on Sonnet and Haiku; findings fed into hands, charter v2 and playbook"
         }
       ]
     },
@@ -574,7 +574,7 @@
           "title": "Planner rung: owns the goal tree, replans on events",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "planner review fixes then first live planner game"
+          "note": "planner capability section from tool registry, plan span attrs, spend mismatch"
         }
       ]
     },

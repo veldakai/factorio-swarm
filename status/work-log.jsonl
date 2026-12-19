@@ -242,3 +242,9 @@
 {"at":"2026-12-19T21:41:37.556Z","item":"eval-dashboard","phase":"fix","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"eval belief panel, goal tile, cpu budget, new panels"}
 {"at":"2026-12-19T21:41:38.979Z","item":"planner","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing planner commits"}
 {"at":"2026-12-19T21:42:42.785Z","item":"planner","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"planner review fixes then first live planner game"}
+{"at":"2026-12-19T21:47:49.219Z","item":"eval-dashboard","phase":"accepted","note":"Lead-checked, not reviewed: belief panels, goals tile from latest evaluation, CPU idle/active budget, layout fallback counter, board events table. No live card seen yet"}
+{"at":"2026-12-19T21:47:49.301Z","item":"eval-dashboard","phase":"committed","commit":"edf493e"}
+{"at":"2026-12-19T22:14:43.132Z","item":"planner","phase":"accepted","note":"Reviewed; fixes applied. First live game: 3 valid plans, 6 of 14 goals in 1500 s, 0.20 USD, no desync. Planner still believes the hands cannot place steam power; plan goal list not logged on the span"}
+{"at":"2026-12-19T22:14:43.219Z","item":"planner","phase":"committed","commit":"4f45401"}
+{"at":"2026-12-19T22:16:25.085Z","item":"planner","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"planner capability section from tool registry, plan span attrs, spend mismatch"}
+{"at":"2026-12-19T22:18:32.976Z","item":"charter-v2","phase":"blocked","note":"budget guard refuses 4 x 0.15 USD estimate against --budget 0.50; waiting for lead decision"}

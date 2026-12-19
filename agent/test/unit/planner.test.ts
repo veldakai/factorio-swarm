@@ -5,8 +5,9 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Budget } from '../../src/budget.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import type { Goal, Results, Charter } from '../../src/goals.ts';
+import { defaultTools } from '../../src/tools.ts';
 import { parseRunArgs } from '../../src/args.ts';
-import { Planner, planDue, validatePlan, worldSummary, loadIntent, buildPrompt, calcSummary, PLANNER_SYSTEM, PLAN_SCHEMA, type PlanModel, type PlanReply, type RawPlan } from '../../src/planner.ts';
+import { Planner, planDue, validatePlan, worldSummary, loadIntent, buildPrompt, calcSummary, PLANNER_SYSTEM, PLAN_SCHEMA, plannerSystem, handsSection, planGoals, NOT_POSSIBLE, type PlanModel, type PlanReply, type RawPlan } from '../../src/planner.ts';
 
 const charter: Charter = { name: 'c', version: 1, text: 'reach red science', profile: { targets: { 'automation-science-pack': 30 } }, goals: [] };
 const usage = { input: 3000, output: 2000, cacheRead: 0, cacheWrite: 0 };
@@ -413,4 +414,43 @@ test('a model error message is cut to one line (whitespace squeezed, not the let
   const r = await s.planner.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
   assert.equal(r.kind, 'error');
   assert.match((r as { reason: string }).reason, /boom has spaces and s$/);
+});
+
+test('the hands section lists every registered tool, sorted, plus what is not possible; it sits in the system prompt', () => {
+  const specs = defaultTools().specs();
+  for (const t of specs) assert.ok(PLANNER_SYSTEM.includes(`- ${t.name}: `), `${t.name} is missing from the planner's hands section`);
+  for (const n of ['setup_power', 'lay_belt', 'place_inserter', 'rotate', 'pick_up_entity', 'set_recipe', 'feed_lab', 'start_research', 'refuel_round']) assert.ok(PLANNER_SYSTEM.includes(`- ${n}: `), n);
+  for (const n of NOT_POSSIBLE) assert.ok(PLANNER_SYSTEM.includes(n), n);
+  assert.ok(!/cannot place a steam engine/.test(PLANNER_SYSTEM + buildPrompt({ charter, goals: [], results: new Map(), tick: 0, event: 'start', world: 'w', calc: 'c', outcomes: [], rules: [], playbooks: [], budget: { spent: 0, cap: 1 } })));
+  const names = handsSection(specs).split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2, l.indexOf(':')));
+  assert.deepEqual(names, [...names].sort());
+  assert.equal(handsSection(specs), handsSection([...specs].reverse()), 'registration order does not matter');
+  assert.ok(handsSection([{ name: 'x', description: 'Does x. Then more detail.' }]).includes('- x: Does x.\n'));
+  assert.ok(!/^- .{200,}/m.test(handsSection(specs)), 'one short line per tool');
+});
+
+test('a new tool reaches the system prompt, and the system bytes are the same on every call of a run', async () => {
+  const tools = [...defaultTools().specs(), { name: 'zz_new_tool', description: 'Brand new.' }];
+  const s = setup([reply(first), reply(first)]);
+  const p = new Planner({ model: s.model, budget: s.budget, memory: new Memory(), charter, tracer: createTracer({ sink: () => {} }), tools, calc: () => 'c', planFn: () => { throw new Error('no plan'); } });
+  await p.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  await p.plan('tick', { goals: [], results: new Map(), outcomes: [], tick: 1 });
+  assert.ok(s.model.calls[0].system.includes('- zz_new_tool: Brand new.'));
+  assert.equal(s.model.calls[0].system, s.model.calls[1].system);
+  assert.equal(s.model.calls[0].system, plannerSystem(tools));
+});
+
+test('the plan span carries the accepted goal list compactly, and the validation errors of a rejected plan, both capped', async () => {
+  const s = setup([reply(raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('a', 'm'), rg('r', 'm', { check: { kind: 'rate', item: 'x', perMinute: 1, windowMinutes: 5 }, later: 'no look' })]))]);
+  await s.planner.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(s.spans.find((x) => x.name.startsWith('chat '))!.attributes['swarm.plan_goals'], 'm:milestone<- a:seen_at_least<m r:rate<m!');
+  const big = Array.from({ length: 400 }, (_, i) => goal(`goal-number-${i}`));
+  assert.ok(planGoals(big).length <= 1500);
+  const bad = raw([rg('x', null, { check: { kind: 'state', is: 'nonsense', entity: 'x', count: 1 } })]);
+  const b = setup([reply(bad), reply(bad)]);
+  await b.planner.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  const a = b.spans.find((x) => x.name.startsWith('chat '))!.attributes;
+  assert.match(String(a['swarm.rejected_0']), /unknown state word/);
+  assert.match(String(a['swarm.rejected_1']), /unknown state word/);
+  assert.equal(a['swarm.plan_goals'], undefined);
 });

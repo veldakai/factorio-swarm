@@ -221,11 +221,13 @@ it can be intent only (no tree): `charters/starter-intent.json`.
 | Model | `claude-opus-5-5`, adaptive thinking, effort medium, JSON-schema output, system prompt cached |
 | Cap | its own `Budget`: 0.50 USD per hour (guess), file `runtime/agents/AGENT/planner-spend.json` |
 | Span | `chat MODEL` (a model span, so the Cost page counts it) with `swarm.rung=planner`, trigger, tokens by kind (both calls of a plan added), cost, goals after, `swarm.plan_outcome` accepted or rejected with `swarm.reason`; under the charter span |
+| Hands | the system prompt (cached) lists every tool of the registry, sorted, with its first sentence, then a fixed list of what is not possible yet; built once per run from the registry, so it cannot go stale |
+| Plan attributes | accepted plan: `swarm.plan_goals`, one token per goal `id:check<parent` with `!` for later (cut at 1500 characters); rejected answers: `swarm.rejected_N` (cut at 500) |
 | Spend | added to its own file and to the agent's `spend.json`, so the operator's cap covers plans too |
 | Rates | `look_production` is registered, so rate goals need not be `later` |
 
 **Inputs** (one user message, all built by code): the charter text and profile; the active owner
-rules; what the hands cannot do; the goal tree with each goal's state; a world summary from the look
+rules; whether a rate check can be read; the goal tree with each goal's state; a world summary from the look
 Memory only (each kind with its age, stale or never looked); calculator output for every rate goal
 and for `profile.targets`; the last eight task outcomes (done, blocked with reason, capped); the
 playbook catalogue; the budget left.

@@ -12,6 +12,7 @@ import { loadGameData } from '../../rig/src/gamedata.ts';
 import { costUsd, priceFor, type Budget, type Usage } from './budget.ts';
 import { loadCharter, TICKS_PER_HOUR, type Charter, type Goal, type Results } from './goals.ts';
 import { toModelError, ModelError } from './model.ts';
+import { defaultTools } from './tools.ts';
 import type { Span, Tracer } from './trace.ts';
 
 export const PLANNER_MODEL = 'claude-opus-5-5';
@@ -27,11 +28,37 @@ const NAME = /^[a-z0-9][a-z0-9-]*$/;
 /** The looks the operator has (agent/src/tools.ts). A plan may ask for these before it can decide better. */
 export const LOOKS = ['look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research', 'look_technologies'];
 
-/** What the hands cannot do yet. Part of the user message, not the system prompt, so it can change without breaking the cache. */
+/** What no tool does yet. Fixed text; the tools themselves come from the registry (handsSection). */
+export const NOT_POSSIBLE = [
+  'underground belts and splitters',
+  'routed pipes beyond a pump to a boiler',
+  'belts around obstacles beyond two L routes',
+  'combat',
+  'trains',
+  'construction and logistic bots',
+];
+
+/** What varies per call: whether a rate check can be read. Part of the user message. */
 export const handsLimits = (rateReadable: boolean): string[] => [
-  'The hands cannot place a steam engine, boiler or offshore pump yet, so nothing that needs electric power can be built or checked as working.',
   rateReadable ? 'A rate check is read from the production window (look_production) and can be worked on and checked.' : 'There is no production statistics look yet: a rate check always reads unknown, so a goal with a rate check must carry later.',
 ];
+
+export type ToolSpec = { name: string; description: string };
+
+/** The first sentence of a tool description, at most 160 characters. */
+export function oneLine(description: string): string {
+  const flat = description.replace(/\s+/g, ' ').trim();
+  const m = /^.*?[.!?](?=\s|$)/.exec(flat);
+  const first = m ? m[0] : flat;
+  return first.length > 160 ? first.slice(0, 157) + '...' : first;
+}
+
+/** What the hands can do: every registered tool, sorted by name so the bytes do not change within a run, then what is not possible. */
+export function handsSection(tools: ToolSpec[]): string {
+  const lines = [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map((t) => `- ${t.name}: ${oneLine(t.description)}`);
+  return ['WHAT THE HANDS CAN DO (the operator\'s tools; plan with these, do not park a goal as later when a tool below does it):', ...lines,
+    'NOT POSSIBLE YET (park goals that need these as later, with the reason): ' + NOT_POSSIBLE.join('; ') + '.'].join('\n');
+}
 
 // ---------- the answer ----------
 
@@ -374,7 +401,7 @@ ${i.charter.text}
 ${profile}`,
     `OWNER RULES (active):
 ${i.rules.length ? i.rules.map((r) => `- ${r}`).join('\n') : '- none'}`,
-    `HANDS (what the operator cannot do yet):
+    `HANDS (this run):
 ${handsLimits(!!i.rateReadable).map((l) => `- ${l}`).join('\n')}`,
     `FINISHED GOALS (read-only, kept for you; do not output them; you may name them as a parent):
 ${finished.join('\n') || '- none'}`,
@@ -396,8 +423,8 @@ ${i.retry.map((e) => `- ${e}`).join('\n')}`] : []),
   ].join('\n\n');
 }
 
-/** Byte-stable: no dates, ids or counts. Everything that changes between calls is in the user message. */
-export const PLANNER_SYSTEM = [
+/** Byte-stable for one tool list: no dates, ids or counts. Everything that changes between calls is in the user message. */
+export const plannerSystem = (tools: ToolSpec[]): string => [
   'You are the planner of an AI player in Factorio (Space Age) who plays through its own game client with keyboard and mouse. You own the goal tree of one run. An operator model works one task at a time from the tree; you do not play, you plan.',
   '',
   'Your answer is one JSON object (the schema is enforced): goals, drops, tasks, looks, note.',
@@ -420,9 +447,14 @@ export const PLANNER_SYSTEM = [
   'TASKS. The next one to three leaves to work, most important first, each with a one-line reason and the playbooks (from the list given) the operator should load for it, or none. Choose tasks that are not done, not later and not blocked by something that is unknown. Use the outcomes: a task that was blocked or ran out of steps needs a different approach or smaller pieces, not the same task again.',
   'LOOKS. List the looks (from the list given) whose result would let you plan better next time, with why. Leave it empty when nothing is missing. What the world summary does not show is unknown, not absent.',
   '',
-  'Numbers come from the CALCULATOR section; copy its counts and rates, never estimate ratios yourself. Respect the charter profile and the owner rules; if a rule says what to do, do it. Respect the limits listed under HANDS: plan what the hands can do now and park the rest as later goals with the reason. Be honest: if the charter cannot be reached with today\'s hands, say so in note.',
+  'Numbers come from the CALCULATOR section; copy its counts and rates, never estimate ratios yourself. Respect the charter profile and the owner rules; if a rule says what to do, do it. Respect WHAT THE HANDS CAN DO and NOT POSSIBLE YET below: plan with the tools listed, and park only what needs something not possible as later goals with the reason. Be honest: if the charter cannot be reached with today\'s hands, say so in note.',
   'note: one sentence on what you changed and why; empty if nothing changed.',
+  '',
+  handsSection(tools),
 ].join('\n');
+
+/** The system prompt for the default tool set (the registry as the operator has it). */
+export const PLANNER_SYSTEM = plannerSystem(defaultTools().specs());
 
 // ---------- the model ----------
 
@@ -487,10 +519,25 @@ export type PlannerOptions = {
   rateReadable?: boolean;
   /** Replaces the calculator's plan in tests. */
   planFn?: (item: string, perMin: number) => Plan;
+  /** The operator's tools (name, description); default is the default registry. The system prompt is built from them once per planner. */
+  tools?: ToolSpec[];
   /** Replaces the calculator text in tests. */
   calc?: (item: string, perMin: number) => string;
 };
 export type PlanContext = { goals: Goal[]; results: Results; outcomes: TaskOutcome[]; tick: number; /** The span the plan hangs under (the charter span). */ parent?: Span };
+
+const capText = (t: string, n: number) => (t.length > n ? t.slice(0, n - 3) + '...' : t);
+
+/** The goal list as one compact attribute: id, check kind, parent, later flag per goal ("id:kind<parent!"); at most 1500 characters. */
+export function planGoals(goals: Goal[]): string {
+  const parts: string[] = [];
+  const walk = (gs: Goal[], parent: string) => gs.forEach((g) => {
+    parts.push(`${g.id}:${g.check ? (g.check.kind === 'state' ? g.check.is : g.check.kind) : 'milestone'}<${parent || '-'}${g.later ? '!' : ''}`);
+    walk(g.children ?? [], g.id);
+  });
+  walk(goals, '');
+  return capText(parts.join(' '), 1500);
+}
 
 /** The most one call can cost: all output tokens and an input estimate of the prompt, at the model's own prices. */
 export function worstCaseUsd(model: string, promptChars: number): number {
@@ -499,13 +546,14 @@ export function worstCaseUsd(model: string, promptChars: number): number {
 
 export class Planner {
   private readonly o: PlannerOptions;
+  private readonly system: string;
   private lastTick: number | undefined;
   private lastRules = '';
   private hints = new Map<string, PlanTask>();
   /** Looks the last plan asked for. */
   wantedLooks: PlanLook[] = [];
 
-  constructor(o: PlannerOptions) { this.o = o; this.lastRules = JSON.stringify(o.rules?.() ?? []); }
+  constructor(o: PlannerOptions) { this.o = o; this.system = o.tools ? plannerSystem(o.tools) : PLANNER_SYSTEM; this.lastRules = JSON.stringify(o.rules?.() ?? []); }
 
   due(ev: PlanEvent, tick: number): boolean { return planDue(ev, this.lastTick, tick, this.o.intervalMinutes); }
 
@@ -521,7 +569,7 @@ export class Planner {
     let cost = 0;
     const tok = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }; // over both attempts: the span is the whole plan
     const finish = (r: PlanResult): PlanResult => {
-      span.setAttributes({ 'swarm.cost_usd': cost, 'swarm.outcome': r.kind, 'swarm.plan_outcome': r.kind === 'plan' ? 'accepted' : 'rejected', ...(r.kind === 'plan' ? { 'swarm.changed': r.changed, 'swarm.goals_after': flat(r.goals).length, 'swarm.tasks': r.tasks.length, 'swarm.note': r.note } : { 'swarm.reason': r.reason.slice(0, 300) }) });
+      span.setAttributes({ 'swarm.cost_usd': cost, 'swarm.outcome': r.kind, 'swarm.plan_outcome': r.kind === 'plan' ? 'accepted' : 'rejected', ...(r.kind === 'plan' ? { 'swarm.changed': r.changed, 'swarm.goals_after': flat(r.goals).length, 'swarm.tasks': r.tasks.length, 'swarm.note': r.note, 'swarm.plan_goals': planGoals(r.goals) } : { 'swarm.reason': r.reason.slice(0, 300) }) });
       span.setStatus(r.kind === 'plan' ? 'OK' : 'ERROR', r.kind === 'plan' ? undefined : r.reason.slice(0, 200));
       span.end();
       return r;
@@ -541,12 +589,12 @@ export class Planner {
       const prompt = buildPrompt({ ...input, budget: { spent: o.budget.spent(), cap: o.budget.capUsdPerHour }, ...(errors ? { retry: errors } : {}) });
       // The cap holds: refuse a call that could end above it, not only one that starts above it.
       const c = o.budget.check();
-      const worst = worstCaseUsd(o.model.id, PLANNER_SYSTEM.length + prompt.length);
+      const worst = worstCaseUsd(o.model.id, this.system.length + prompt.length);
       if (!c.ok) return finish({ kind: 'skipped', reason: c.reason, costUsd: cost });
       if (c.spent + worst > c.cap) return finish({ kind: 'skipped', reason: `planner cap: $${c.spent.toFixed(3)} spent of $${c.cap.toFixed(2)} per hour, and one plan can cost up to $${worst.toFixed(3)}`, costUsd: cost });
       let rep: PlanReply;
       try {
-        rep = await o.model.call(PLANNER_SYSTEM, prompt, AbortSignal.timeout(CALL_TIMEOUT_MS));
+        rep = await o.model.call(this.system, prompt, AbortSignal.timeout(CALL_TIMEOUT_MS));
       } catch (e) {
         const m = e instanceof ModelError ? e : toModelError(e);
         return finish({ kind: 'error', reason: `${m.kind}: ${m.message.replace(/\s+/g, ' ').slice(0, 200)}`, costUsd: cost });
@@ -560,7 +608,7 @@ export class Planner {
       let raw: unknown;
       try { raw = JSON.parse(rep.text); } catch { errors = ['the answer was not valid JSON']; continue; }
       const v = validatePlan(raw, vctx);
-      if (!v.ok) { errors = v.errors; span.setAttributes({ [`swarm.rejected_${attempt}`]: v.errors.join(' | ').slice(0, 500) }); continue; }
+      if (!v.ok) { errors = v.errors; span.setAttributes({ [`swarm.rejected_${attempt}`]: capText(v.errors.join(' | '), 500) }); continue; }
       if (v.changed) this.hints.clear();
       for (const t of v.tasks) this.hints.set(t.goal, t);
       this.wantedLooks = v.looks;
