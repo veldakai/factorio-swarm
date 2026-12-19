@@ -28,6 +28,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm client call <agent> '<json>'       raw bridge request
   swarm calc ITEM --rate N [--machines burner|basic|electric]   machines, raw inputs, power for a rate per minute
   swarm calc --tech NAME [--upto]        science packs a technology costs; swarm data dump refreshes data/gamedata.json
+  swarm eval check | run --level action [--case ID] [--seed N] [--slot ev1] [--keep]
+                                         evaluation cases (docs/evaluation.md): validate them, or run a level on a slot
   swarm status
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]...
                                          one model-driven task in the agent's running client (needs credentials)
@@ -302,6 +304,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'reflex') await reflexCmd(sub, rest);
   else if (cmd === 'calc') (await import('./calccmd.ts')).calcCommand(argv.slice(1));
   else if (cmd === 'data') (await import('./calccmd.ts')).dataCommand(sub);
+  else if (cmd === 'eval') await (await import('./eval/cli.ts')).evalCommand(sub, rest);
   else if (cmd === 'obs') await (await import('./obs.ts')).obsCommand(sub, rest);
   else if (!cmd || cmd === 'help' || cmd === '--help') console.log(HELP);
   else throw new Error(`unknown command ${cmd} (try: swarm help)`);

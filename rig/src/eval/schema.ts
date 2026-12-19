@@ -131,7 +131,7 @@ export function validateCase(raw: unknown, fileId: string, dirLevel?: string): s
 }
 
 /** Reads eval/cases/LEVEL/ID.json. Throws one error naming every invalid file. */
-export function loadCases(dir = path.join(ROOT, 'eval/cases')): Loaded[] {
+export function loadCases(dir = process.env.FSWARM_EVAL_CASES ?? path.join(ROOT, 'eval/cases')): Loaded[] {
   const out: Loaded[] = [];
   const bad: string[] = [];
   if (!fs.existsSync(dir)) return out;

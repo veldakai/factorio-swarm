@@ -1,0 +1,112 @@
+// An evaluation slot: one server (ev1..ev4) with its own client (e11, e21, ...). Brings them up or reuses them,
+// holds the slot lock and the client lock while in use, and stops only what it started.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { ROOT, RUNTIME, serverDir } from '../paths.ts';
+import { sleep, waitFor, withTimeout } from '../proc.ts';
+import { lockDir, takeLock } from '../lock.ts';
+import { createServer, loadServer, serverRunning, startServer, stopServer, type ServerInfo } from '../server.ts';
+import { clientRunning, loadClient, sockPath, startClient, stopClient } from '../client.ts';
+import { Player } from '../player.ts';
+import { Rcon } from '../rcon.ts';
+import { readJson } from '../paths.ts';
+
+export const MAP_GEN = path.join(ROOT, 'eval/maps/eval-gen.json');
+export const MAP_SETTINGS = path.join(ROOT, 'eval/maps/eval-settings.json');
+export const MIN_FREE_GB = 6;
+
+/** Slot ev1 plays as client e11, ev2 as e21, and so on (the evaluation plan's names). */
+export function slotNames(slot: string): { server: string; client: string } {
+  const m = /^ev([1-9])$/.exec(slot);
+  if (!m) throw new Error(`slot must be ev1 to ev9, got "${slot}"`);
+  return { server: slot, client: `e${m[1]}1` };
+}
+
+/** Gigabytes the machine can give a new process: free, inactive and speculative pages from vm_stat's text. */
+export function availableGb(vmStat: string): number {
+  const size = Number(/page size of (\d+) bytes/.exec(vmStat)?.[1] ?? 16384);
+  const pages = (k: string) => Number(new RegExp(`Pages ${k}:\\s+(\\d+)`).exec(vmStat)?.[1] ?? 0);
+  return ((pages('free') + pages('inactive') + pages('speculative')) * size) / 2 ** 30;
+}
+
+async function waitForMemory(timeoutMs: number): Promise<void> {
+  const free = () => availableGb(spawnSync('vm_stat', { encoding: 'utf8', timeout: 5000 }).stdout ?? '');
+  await waitFor(`${MIN_FREE_GB} GB of free memory (now ${free().toFixed(1)})`, () => free() >= MIN_FREE_GB, timeoutMs);
+}
+
+/** Server-side Lua through RCON, with `P` the slot's player; retries while the fresh server's first replies are not JSON. */
+export function luaChannel(rcon: Rcon, player: string): (code: string) => Promise<any> {
+  return async (code) => {
+    let out = '';
+    for (let i = 0; i < 3; i++) {
+      out = await withTimeout(rcon.lua(`local P = game.get_player('${player}') rcon.print(helpers.table_to_json({(function() ${code} end)()}))`), 20_000, 'rcon lua');
+      try { return JSON.parse(out)[0] ?? null; } catch { await sleep(500); }
+    }
+    throw new Error('rcon: ' + out.slice(0, 200));
+  };
+}
+
+export type Slot = {
+  slot: string; seed: number; server: ServerInfo; client: string; player: Player; rcon: Rcon;
+  lua: (code: string) => Promise<any>; serverLog: string;
+  tick: () => Promise<number>;
+  started: { server: boolean; client: boolean };
+  close: () => Promise<void>;
+};
+
+/** Brings the slot up (or reuses it). `keep` leaves what this call started running when it closes. */
+export async function openSlot(opts: { slot: string; seed?: number; keep?: boolean }): Promise<Slot> {
+  const { server: sname, client } = slotNames(opts.slot);
+  const releases: (() => void)[] = [];
+  const started = { server: false, client: false };
+  let player: Player | undefined;
+  let rcon: Rcon | undefined;
+  const close = async () => {
+    try { player?.close(); } catch {}
+    try { rcon?.close(); } catch {}
+    if (!opts.keep) {
+      if (started.client) await stopClient(client).catch(() => {});
+      if (started.server) await stopServer(sname).catch(() => {});
+    }
+    for (const r of releases.reverse()) r();
+  };
+  try {
+    releases.push(await takeLock(path.join(RUNTIME, 'eval/slots', `${sname}.lock`), { what: `slot ${sname}`, timeoutMs: 60_000 }));
+    releases.push(await takeLock(lockDir('client', client), { what: `client ${client}`, timeoutMs: 60_000 }));
+
+    if (!fs.existsSync(path.join(serverDir(sname), 'server.json'))) {
+      if (opts.seed === undefined) throw new Error(`server ${sname} does not exist: give --seed N to create it`);
+      await createServer(sname, { seed: opts.seed, mapGenSettings: MAP_GEN, mapSettings: MAP_SETTINGS, autoPause: false });
+    }
+    let info = loadServer(sname);
+    const settings = readJson<{ auto_pause?: boolean }>(path.join(serverDir(sname), 'server-settings.json'));
+    if (settings?.auto_pause !== false) throw new Error(`server ${sname} has auto_pause on: it is not an evaluation server`);
+    if (opts.seed !== undefined && info.seed !== opts.seed) throw new Error(`server ${sname} has seed ${info.seed}, not ${opts.seed}: use another slot, or stop it and remove runtime/servers/${sname}`);
+    if (!serverRunning(info)) { info = await startServer(sname, false); started.server = true; }
+
+    const connect = `127.0.0.1:${info.port}`;
+    let running = false;
+    try { const c = loadClient(client); running = clientRunning(c); if (running && c.connect !== connect) throw new Error(`client ${client} is connected to ${c.connect}, not ${connect}`); } catch (e) { if (/connected to/.test((e as Error).message)) throw e; }
+    if (!running) {
+      await waitForMemory(120_000);
+      await startClient(client, connect, { size: '1280x720', attached: false });
+      started.client = true;
+    }
+    rcon = await withTimeout(Rcon.connect('127.0.0.1', info.rconPort, info.rconPassword), 10_000, 'rcon connect');
+    const lua = luaChannel(rcon, client);
+    await waitFor(`player ${client} on the server`, async () => (await lua('return P ~= nil and P.connected and P.character ~= nil').catch(() => false)) === true, 30_000);
+    const maps = await lua('return {game.map_settings.enemy_expansion.enabled, P.surface.map_gen_settings.peaceful_mode}');
+    if (maps?.[0] !== false || maps?.[1] !== true) throw new Error(`server ${sname} was not made with the evaluation map settings (expansion off, peaceful): ${JSON.stringify(maps)}`);
+    player = await Player.connect(sockPath(client), client);
+    const rc = rcon;
+    return {
+      slot: opts.slot, seed: info.seed ?? 0, server: info, client, player, rcon: rc, lua,
+      serverLog: path.join(serverDir(sname), 'server.out'), started, close,
+      tick: async () => Number(await lua('return game.tick')),
+    };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}

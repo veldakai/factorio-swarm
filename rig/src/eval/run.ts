@@ -1,0 +1,177 @@
+// The level 1 (action) runner: for each case, set up by fixtures over RCON, call one Player primitive, check
+// ground truth over RCON, and write one result per case. No model, no money.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT, RUNTIME } from '../paths.ts';
+import { sleep, withTimeout } from '../proc.ts';
+import { openSlot, type Slot } from './slots.ts';
+import { CALLS, loadCases, type ActionCase, type Check, type Loaded } from './schema.ts';
+import { resolveHandle, resolvePos, luaPos, type Ctx } from './ctx.ts';
+import { fixtureImpls } from './fixtures.ts';
+import { truthImpls } from './truth.ts';
+
+export type CheckResult = { check: string; ok: boolean; actual: unknown; expected: string };
+export type Attempt = { pass: boolean; infra: boolean; reason: string; ticks: number; wallMs: number; checks: CheckResult[] };
+export type Verdict = 'pass' | 'fail' | 'flaky' | 'infra';
+/** One line of runtime/eval/results/SUITE.jsonl with kind "episode": the result of one case. */
+export type Episode = {
+  kind: 'episode'; id: string; suite: string; level: 'action'; case: string; version: number; hash: string; seed: number; slot: string;
+  verdict: Verdict; pass: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number;
+  attempts: number; passes: number; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
+};
+
+export const resultsDir = (): string => process.env.FSWARM_EVAL_RESULTS ?? path.join(RUNTIME, 'eval/results');
+
+/** The agent process gets no RCON settings: the runner holds RCON itself, from the server's own file. */
+export function stripRconEnv(env: NodeJS.ProcessEnv = process.env): string[] {
+  const gone = Object.keys(env).filter((k) => /^FSWARM_RCON/.test(k));
+  for (const k of gone) delete env[k];
+  return gone;
+}
+
+/** Final verdict from the attempts: a first pass is a pass; after a first failure there are two reruns, and
+ *  all failed is fail, any pass is flaky. Infra errors never count as a pass or a fail. */
+export function verdictOf(attempts: Attempt[]): Verdict {
+  const real = attempts.filter((a) => !a.infra);
+  if (!real.length) return 'infra';
+  if (real.length === attempts.length && attempts[0].pass) return 'pass';
+  if (real.every((a) => !a.pass)) return attempts.some((a) => a.infra) ? 'infra' : 'fail';
+  return real[0].pass && real.every((a) => a.pass) ? 'pass' : 'flaky';
+}
+
+const describe = (c: Check): string => {
+  const { truth, within, ...rest } = c;
+  void within;
+  const amount = ['atLeast', 'atMost', 'equals'].filter((k) => k in rest).map((k) => `${k} ${rest[k]}`).join(', ');
+  const what = Object.entries(rest).filter(([k]) => !['atLeast', 'atMost', 'equals'].includes(k)).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`).join(' ');
+  return [what, amount].filter(Boolean).join(' ');
+};
+
+async function resolveAnchor(c: ActionCase, lua: Slot['lua']): Promise<{ x: number; y: number }> {
+  const near = typeof c.world.anchor === 'object' ? c.world.anchor.nearest : null;
+  const a = await lua(`
+    local s = P.surface
+    local sp = P.force.get_spawn_position(s)
+    ${near ? `s.request_to_generate_chunks(sp, 6) s.force_generate_chunk_requests()
+    local best, bd
+    for _, e in ipairs(s.find_entities_filtered{position = sp, radius = 180, name = '${near}'}) do
+      local d = (e.position.x - sp.x) ^ 2 + (e.position.y - sp.y) ^ 2
+      if not bd or d < bd then best, bd = e, d end
+    end
+    if not best then return nil end
+    return {x = math.floor(best.position.x), y = math.floor(best.position.y)}` : 'return {x = math.floor(sp.x), y = math.floor(sp.y)}'}`);
+  if (!a) throw new Error(`anchor: no ${near} within 180 tiles of spawn`);
+  return a;
+}
+
+/** Calls the primitive named by the case with its arguments resolved from the case's handles and anchor. */
+async function callPrimitive(slot: Slot, ctx: Ctx, act: ActionCase['act']): Promise<any> {
+  const spec = CALLS[act.call];
+  const kinds = { ...spec.required, ...spec.optional };
+  const args = spec.order.map((name) => {
+    const v = act.args[name];
+    if (v === undefined) return undefined;
+    return kinds[name] === 'pos' ? resolvePos(v, ctx) : kinds[name] === 'handle' ? resolveHandle(v, ctx) : v;
+  });
+  while (args.length && args[args.length - 1] === undefined) args.pop();
+  if (act.call === 'place') { const [item, at] = args as [string, { x: number; y: number }]; return slot.player.place(item, at); }
+  return (slot.player as any)[act.call](...args);
+}
+
+/** One run of one case. Expected game failures are a fail with the failing check; anything thrown is an infra error. */
+export async function attempt(slot: Slot, c: ActionCase): Promise<Attempt> {
+  const t0 = Date.now();
+  const logOffset = fs.existsSync(slot.serverLog) ? fs.statSync(slot.serverLog).size : 0;
+  const ctx: Ctx = { player: slot.client, lua: slot.lua, anchor: { x: 0, y: 0 }, handles: new Map(), p: slot.player };
+  const checks: CheckResult[] = [];
+  let tick0 = 0, tick1 = 0;
+  try {
+    ctx.anchor = await resolveAnchor(c, slot.lua);
+    for (const s of c.setup) await fixtureImpls[s.fx](ctx, s);
+    await sleep(700); // fixtures reach the client a moment later
+    tick0 = await slot.tick();
+    try {
+      ctx.result = await withTimeout(callPrimitive(slot, ctx, c.act), c.limits.wallSeconds * 1000, `${c.act.call} (limit ${c.limits.wallSeconds} s)`);
+    } catch (e) {
+      ctx.result = { ok: false, reason: (e as Error).message };
+    }
+    await slot.player.releaseAll().catch(() => {});
+    tick1 = await slot.tick();
+    for (const e of c.expect) {
+      const end = Date.now() + ((e.within ?? 0) * 1000) / 60;
+      let v = await truthImpls[e.truth](ctx, e);
+      while (!v.ok && Date.now() < end) { await sleep(250); v = await truthImpls[e.truth](ctx, e); }
+      checks.push({ check: e.truth, ok: v.ok, actual: v.actual, expected: describe(e) });
+    }
+    // Standing checks of every level-1 case.
+    const inGame = await withTimeout(slot.player.self(), 5000, 'client self').then(() => true, () => false);
+    checks.push({ check: 'client_in_game', ok: inGame, actual: inGame, expected: 'true' });
+    const fresh = fs.existsSync(slot.serverLog) ? fs.readFileSync(slot.serverLog, 'utf8').slice(logOffset) : '';
+    const desync = fresh.split('\n').filter((l) => /desync/i.test(l));
+    checks.push({ check: 'no_desync', ok: !desync.length, actual: desync.slice(0, 2), expected: 'no desync line in the server log' });
+  } catch (e) {
+    await slot.player.releaseAll().catch(() => {});
+    return { pass: false, infra: true, reason: 'infra: ' + (e as Error).message, ticks: 0, wallMs: Date.now() - t0, checks };
+  }
+  const bad = checks.find((k) => !k.ok);
+  return {
+    pass: !bad, infra: false, ticks: tick1 - tick0, wallMs: Date.now() - t0, checks,
+    reason: bad ? `${bad.check} ${bad.expected}: got ${JSON.stringify(bad.actual)}` : '',
+  };
+}
+
+function git(args: string[]): string {
+  return spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', timeout: 10_000 }).stdout?.trim() ?? '';
+}
+
+export type SuiteOptions = { slot: string; seed?: number; caseId?: string; keep?: boolean; log?: (line: string) => void };
+
+/** Runs every action case (or one) on the slot. Returns the episodes and the results file. */
+export async function runActionSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; file: string; suite: string }> {
+  const log = o.log ?? console.log;
+  const removed = stripRconEnv();
+  if (removed.length) log(`note: removed ${removed.join(', ')} from this process's environment`);
+  const cases = loadCases().filter((l): l is Loaded & { case: ActionCase } => l.case.level === 'action' && (!o.caseId || l.case.id === o.caseId));
+  if (!cases.length) throw new Error(o.caseId ? `no action case ${o.caseId}` : 'no action cases');
+  const slot = await openSlot({ slot: o.slot, seed: o.seed, keep: o.keep });
+  const suite = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + `-action-${o.slot}`;
+  const commit = git(['rev-parse', '--short', 'HEAD']);
+  const dirty = git(['status', '--porcelain']).length > 0;
+  fs.mkdirSync(resultsDir(), { recursive: true });
+  const file = path.join(resultsDir(), suite + '.jsonl');
+  fs.writeFileSync(file, JSON.stringify({ kind: 'suite', id: suite, level: 'action', slot: o.slot, seed: slot.seed, commit, dirty, startedAt: new Date().toISOString(), rconEnvRemoved: removed.length > 0 }) + '\n');
+  const episodes: Episode[] = [];
+  try {
+    for (const { case: c, hash } of cases) {
+      const startedAt = new Date().toISOString();
+      const attempts: Attempt[] = [];
+      for (;;) { // infra errors retry once; a first failure gets two reruns (docs/evaluation.md, flakiness)
+        let a = await attempt(slot, c);
+        if (a.infra) a = await attempt(slot, c).then((b) => (b.infra ? b : { ...b, reason: b.reason }), () => a);
+        attempts.push(a);
+        const needMore = attempts.length === 1 ? !a.pass && !a.infra : attempts.length < 3 && !attempts[0].pass && !attempts[0].infra;
+        if (!needMore) break;
+      }
+      const verdict = verdictOf(attempts);
+      const last = attempts[attempts.length - 1];
+      const shown = attempts.find((a) => !a.pass) ?? last;
+      const ep: Episode = {
+        kind: 'episode', id: `${suite}:${c.id}`, suite, level: 'action', case: c.id, version: c.version, hash, seed: slot.seed, slot: o.slot,
+        verdict, pass: verdict === 'pass', reason: verdict === 'pass' ? '' : shown.reason, ticks: last.ticks, wallMs: last.wallMs, modelCalls: 0, costUsd: 0,
+        attempts: attempts.length, passes: attempts.filter((a) => a.pass).length, commit, dirty, startedAt, checks: shown.checks,
+      };
+      episodes.push(ep);
+      fs.appendFileSync(file, JSON.stringify(ep) + '\n');
+      log(`${verdict.toUpperCase().padEnd(5)} ${c.id.padEnd(28)} v${c.version} seed ${slot.seed}  ${String(ep.ticks).padStart(4)} ticks ${(ep.wallMs / 1000).toFixed(1).padStart(5)} s${ep.pass ? '' : '  ' + ep.reason}${attempts.length > 1 ? `  (${ep.passes}/${attempts.length} attempts passed)` : ''}`);
+    }
+  } finally {
+    await slot.close();
+  }
+  return { episodes, file, suite };
+}
+
+export function summary(episodes: Episode[]): string {
+  const n = (v: Verdict) => episodes.filter((e) => e.verdict === v).length;
+  return `${episodes.length} cases: ${n('pass')} pass, ${n('fail')} fail, ${n('flaky')} flaky, ${n('infra')} infra`;
+}
