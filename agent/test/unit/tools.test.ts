@@ -187,3 +187,32 @@ test('tools that change the inventory make the remembered inventory stale, even 
   await run('walk_to', f.hands, { x: 1, y: 1 });
   assert.equal((await run('look_inventory', f.hands)).remembered, true);
 });
+
+test('each changing tool marks the kinds it can change as stale, and leaves the ones it cannot', async () => {
+  const input: Record<string, Record<string, unknown>> = {
+    mine: { name: 'iron-ore', x: 1, y: 1 }, pick_item: { item: 'wood' }, place: { item: 'i', x: 1, y: 1 }, craft: { recipe: 'r' },
+    open_entity: { name: 'c', x: 1, y: 1 }, insert_into: { name: 'c', x: 1, y: 1, item: 'wood' }, take_from: { name: 'c', x: 1, y: 1 },
+    pick_from_slot: { name: 'c', x: 1, y: 1, role: 'contents', slot: 1 }, put_in_slot: { name: 'c', x: 1, y: 1, role: 'contents', slot: 1 },
+  };
+  const want: Record<string, string[]> = {
+    mine: ['inventory', 'around', 'at', 'richness', 'map'], pick_item: ['inventory'], place: ['inventory', 'around', 'at'], craft: ['inventory', 'crafting'],
+    open_entity: ['inventory'], insert_into: ['inventory', 'at'], take_from: ['inventory', 'at'], pick_from_slot: ['inventory', 'at'], put_in_slot: ['inventory', 'at'],
+  };
+  for (const [name, kinds] of Object.entries(want)) {
+    const { hands, calls } = fakeHands();
+    await run(name, hands, input[name]);
+    assert.deepEqual(calls.filter((c) => c[0] === 'looks.changed').map((c) => c[1]).sort(), [...kinds].sort(), name);
+  }
+});
+
+test('mining makes a remembered ore richness and map look stale', async () => {
+  const { hands } = fakeHands();
+  const rich = { resource: 'iron-ore', x: 10, y: 5 }, area = { x1: 0, y1: 0, x2: 100, y2: 60 };
+  await run('look_patch_richness', hands, rich);
+  await run('look_map', hands, area);
+  assert.equal((await run('look_patch_richness', hands, rich)).remembered, true);
+  assert.equal((await run('look_map', hands, area)).remembered, true);
+  await run('mine', hands, { name: 'iron-ore', x: 10, y: 5 });
+  assert.equal((await run('look_patch_richness', hands, rich)).remembered, false);
+  assert.equal((await run('look_map', hands, area)).remembered, false);
+});

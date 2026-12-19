@@ -103,7 +103,12 @@ function seen<T>(r: Seen<T>, shape: (v: T) => Record<string, unknown>): ToolResu
   return { ok: true, ...shape(r.value), age_ticks: r.ageTicks, remembered: r.remembered, seen_at_tick: r.tick };
 }
 
-/** A tool that changes the world or the inventory: whatever the outcome, remembered facts of these kinds are no longer trusted. */
+/**
+ * A tool that changes the world or the inventory: whatever the outcome, remembered facts of these kinds are no longer trusted.
+ * Kinds are the ones in rig/src/looks.ts: inventory, around (entities on screen), at (hover panel, incl. contents), map (charted
+ * patches), richness (ore amount of a tile), crafting, research. Each tool below lists what it can change; a kind it leaves out
+ * is left on purpose, with the reason beside the tool.
+ */
 function changing(tool: Tool, kinds: string[]): Tool {
   return {
     ...tool,
@@ -261,7 +266,7 @@ export const mine: Tool = changing({
     'Returns what was added to your inventory. Fails with "not found", "out of reach" or "timeout". Ore tiles stay after mining; trees and rocks vanish.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "iron-ore" or "tree-01".' }, x, y }),
   run: (h, i) => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
-}, ['inventory', 'around', 'at']);
+}, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
 
 export const pickItem: Tool = changing({
   name: 'pick_item',
@@ -270,7 +275,7 @@ export const pickItem: Tool = changing({
     'Use it before placing by hand. Fails with "not in inventory".',
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "stone-furnace".' } }),
   run: (h, i) => h.pickItem(i.item as string),
-}, ['inventory']);
+}, ['inventory']); // only moves a stack between inventory and hand; nothing in the world changes
 
 export const place: Tool = changing({
   name: 'place',
@@ -279,7 +284,7 @@ export const place: Tool = changing({
     'Returns the new entity once it is visible there. Fails with "item cannot be placed", "not in inventory" or "not placed (blocked or out of reach)".',
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y }),
   run: (h, i) => h.place(i.item as string, { x: i.x as number, y: i.y as number }),
-}, ['inventory', 'around', 'at']);
+}, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
 
 export const craft: Tool = changing({
   name: 'craft',
@@ -288,7 +293,7 @@ export const craft: Tool = changing({
     'use look_crafting and look_inventory to see when it is finished. Fails with "unknown recipe", "recipe not researched" or "missing ingredients".',
   input_schema: schema({ recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' }, count: { type: 'integer', description: 'How many. Default 1.', minimum: 1, maximum: 100 } }, ['recipe']),
   run: (h, i) => h.craft(i.recipe as string, i.count as number | undefined),
-}, ['inventory', 'crafting']);
+}, ['inventory', 'crafting']); // around and at left: crafting by hand changes only inventory and queue
 
 export const chat: Tool = {
   name: 'chat',
@@ -319,6 +324,8 @@ export const closeGui: Tool = {
 };
 
 // ---------- machines and containers ----------
+// Transfers change the inventory and the entity's hover panel ('at', which shows contents). 'around' lists only positions and
+// names, so it is left; 'research' is left: a lab fed with packs changes research over time and its short window covers that.
 
 function openedOut(o: Opened): Record<string, unknown> {
   const inventories: Record<string, unknown> = {};
@@ -339,7 +346,7 @@ export const openEntity: Tool = changing({
     const r = await h.openEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
     return r.ok ? { ok: true, opened: openedOut(r.opened) } : r;
   },
-}, ['inventory']);
+}, ['inventory']); // opening empties the hand into the inventory; contents shown are only read
 
 export const readOpened: Tool = {
   name: 'read_opened',

@@ -26,7 +26,7 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 }
 
 export type Connection = { hands: Hands; close(): void };
-export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string };
+export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; warn?: (line: string) => void };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -45,7 +45,7 @@ export async function executeRun(a: RunArgs, d: RunDeps): Promise<string[]> {
 async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const dir = d.playbooksDir ?? PLAYBOOKS_DIR;
   const loaded = [...new Set(a.playbooks ?? [])].map((n) => loadPlaybook(n, dir)); // before anything is touched
-  const system = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir));
+  const system = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
   const { tracer, file } = fileTracer(d.tracesDir, d.run, a.agent);
   const conn = await d.connect();

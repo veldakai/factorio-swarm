@@ -33,7 +33,7 @@ and the trace file path.
 | `stopped: refusal` | The model declined; the category is in the detail |
 | `stopped: model_error` | API error, `max_tokens`, or an unexpected stop reason |
 
-Whenever a task stops, the loop asks the hands to release every held key and button (`releaseAll`, optional on `Hands`, 3 s limit). A stopped outcome keeps its `messages`; pass them as `resume` to `runTask` to continue.
+Whenever a task stops, the loop asks the hands to release every held key and button (`Player.releaseAll`, 3 s limit). A stopped outcome keeps its `messages`; pass them as `resume` to `runTask` to continue.
 
 ## How it works
 
@@ -45,14 +45,14 @@ runTask: budget check -> model call -> tool calls, one after another -> one user
 | --- | --- |
 | `agent/src/loop.ts` | `runTask`, the loop and its outcome |
 | `agent/src/model.ts` | `Model` interface; `AnthropicModel` (Messages API, prompt caching on tools and system, adaptive thinking, refusal fallback); `ScriptedModel` for tests |
-| `agent/src/tools.ts` | Tool registry and the first tool set; handlers take `Hands`, which `Player` satisfies |
+| `agent/src/tools.ts` | Tool registry and the first tool set; handlers take `Hands`: the Player primitives plus `looks` (built in `run.ts`) |
 | `agent/src/budget.ts` | Price table, cost from usage (cache read and write included), rolling cap |
 | `agent/src/trace.ts` | `Tracer` interface and the file writer |
 | `agent/src/prompt.ts` | The operator system prompt |
 
 To add a tool, write a `Tool` (name, description for the model, strict schema, handler) and
 add it in `defaultTools()`. A handler returns the primitive's `{ok, ...}`; `{ok: false}` goes
-to the model as an error result with the reason. Tools bound their own output (nearby entities: nearest `limit`, counts by name for everything found, how many were left out; inventory summed by item). A result over 12000 characters is replaced by a valid JSON error telling the model to narrow the query.
+to the model as an error result with the reason. Tools bound their own output (`look_around`: nearest `limit`, counts by name for everything seen, how many were left out; inventory summed by item). A result over 12000 characters is replaced by a valid JSON error telling the model to narrow the query.
 
 Tools (look, then know: facts come from look tools, each paired with the gesture a human
 would make, remembered with an age; changing tools mark the affected memory stale):
@@ -73,7 +73,32 @@ would make, remembered with an age; changing tools mark the affected memory stal
 
 Every look takes `refresh` and returns `age_ticks` (60 per second), `remembered` and
 `seen_at_tick`. Mining, crafting, placing and every transfer call `looks.changed` for
-inventory (and what they touch) even when they fail, so the next look repeats the gesture.
+inventory (and what else they touch: around, at, richness, map, crafting) even when they fail, so the next look repeats the gesture. The kinds each tool marks are listed beside it in `tools.ts`.
+
+## Playbooks
+
+A playbook is written know-how a model loads when relevant (an LLM skill): one Markdown
+file, `playbooks/NAME.md`. Format, loader and wiring work and are unit-tested; the
+directory is empty until the real texts are written. A format example lives only as a test
+fixture (`agent/test/fixtures/playbooks/example.md`) so it can never reach a real prompt.
+
+```
+---
+name: example          must equal the file name
+version: 1             whole number, raised on every change of meaning
+description: one line saying when to load it
+applies: early, builder   optional: phase and role names, comma separated
+---
+The know-how, written for the model.
+```
+
+| Part | Behaviour |
+| --- | --- |
+| Loader | `agent/src/playbooks.ts`: `loadPlaybook(name)`, `listPlaybooks()`. Returns name, version, description, applies, body and a short content hash. A missing file, missing or unclosed front matter, a bad version or a name that differs from the file name is a one-line error, raised before the game is touched. The directory is a parameter |
+| System prompt | Operator prompt, then a catalogue (one line per playbook that is available and not already loaded; left out when none), then each loaded playbook, sorted by name. The same set gives the same bytes, so the prompt-cache prefix holds between runs |
+| Trace | The `task` span records `swarm.playbooks`, a list of `name@version#hash` (empty when none). The hash tells apart two edits that kept the same version |
+
+A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error. The model cannot load a playbook itself yet: the operator picks them with `--playbook`.
 
 ## Trace
 

@@ -26,7 +26,10 @@ export function loadPlaybook(name: string, dir: string = PLAYBOOKS_DIR): Playboo
   }
   const bad = (why: string) => new Error(`playbook "${name}": ${why}`);
   const m = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(text);
-  if (!m) throw bad('front matter missing (the file must start with a --- block)');
+  if (!m) {
+    if (/^---[ \t]*\r?\n/.test(text)) throw bad('front matter is not closed (no closing --- line)');
+    throw bad('front matter missing (the file must start with a --- block)');
+  }
   const fm: Record<string, string> = {};
   for (const line of m[1].split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -42,20 +45,34 @@ export function loadPlaybook(name: string, dir: string = PLAYBOOKS_DIR): Playboo
   return { name, version: Number(fm.version), description: fm.description, applies, body: m[2].trim(), hash };
 }
 
-/** All playbooks in the directory, sorted by name. */
-export function listPlaybooks(dir: string = PLAYBOOKS_DIR): Playbook[] {
+/**
+ * All playbooks in the directory, sorted by name. A file that fails to load throws, unless `warn` is given: then it is
+ * skipped and warn gets its one-line error (the system prompt's catalogue must never break a run).
+ */
+export function listPlaybooks(dir: string = PLAYBOOKS_DIR, warn?: (line: string) => void): Playbook[] {
   if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort().map((n) => loadPlaybook(n, dir));
+  const out: Playbook[] = [];
+  for (const n of fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort()) {
+    try {
+      out.push(loadPlaybook(n, dir));
+    } catch (e) {
+      if (!warn) throw e;
+      warn((e as Error).message);
+    }
+  }
+  return out;
 }
 
 /**
- * The operator prompt, then the catalogue of available playbooks, then the loaded ones sorted by name.
+ * The operator prompt, then the catalogue of available playbooks that are not already loaded (left out when none
+ * remain), then the loaded ones sorted by name.
  * The same set always gives the same bytes, so the prompt-cache prefix holds between runs.
  */
 export function composeSystem(base: string, loaded: Playbook[], available: Playbook[]): string {
   const parts = [base];
-  if (available.length) {
-    const lines = [...available].sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => `- ${p.name}: ${p.description}`);
+  const unloaded = available.filter((p) => !loaded.some((l) => l.name === p.name));
+  if (unloaded.length) {
+    const lines = [...unloaded].sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => `- ${p.name}: ${p.description}`);
     parts.push(`Playbooks available to the operator:\n${lines.join('\n')}`);
   }
   for (const p of [...loaded].sort((a, b) => (a.name < b.name ? -1 : 1))) {
