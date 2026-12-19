@@ -108,13 +108,31 @@ test('Home and Agents carry the Machine row with the budget lines', () => {
     const mem = ps.find((p) => p.title === 'Memory per client');
     const cpu = ps.find((p) => p.title === 'CPU per client');
     assert.equal(mem.fieldConfig.defaults.thresholds.steps.at(-1).value, 2048);
-    assert.equal(cpu.fieldConfig.defaults.thresholds.steps.at(-1).value, 15);
+    assert.deepEqual(cpu.fieldConfig.defaults.thresholds.steps.slice(1).map((s: { value: number }) => s.value), [15, 25]); // idle, active budget
     assert.match(sqlOf(mem), /swarm_env_client_memory_mb/);
     assert.match(sqlOf(cpu), /swarm_env_client_cpu_pct/);
     assert.ok(ps.some((p) => /swarm_env_machine_free_mb/.test(sqlOf(p))), uid);
     const env = ps.find((p) => p.title.startsWith('Environment'));
     assert.match(sqlOf(env), /profile/);
+    assert.match(sqlOf(env), /> case when act.agent is not null then 25 else 15 end/); // active clients are judged at 25 percent, idle at 15
   }
+});
+
+test('Agents counts GUI layout fallbacks; Live shows board events and goals from the latest evaluation', () => {
+  assert.match(sqlOf(dash('swarm-agents').panels.find((p) => p.title === 'GUI layout fallbacks')), /swarm_agent_gui_layout_fallbacks_total/);
+  const live = dash('swarm-live').panels;
+  assert.match(sqlOf(live.find((p) => p.title === 'Board events')), /swarm\.board_event/);
+  assert.match(sqlOf(live.find((p) => p.title === 'Goals')), /swarm\.goal_result where trace_id = \(select trace_id from swarm\.agent_run/);
+});
+
+test('Eval has final agreement, false done and time to know panels, and gate rows for them', () => {
+  const ps = dash('swarm-eval').panels;
+  assert.match(sqlOf(ps.find((p) => p.title === 'Final agreement per case')), /final_agreement/);
+  assert.match(sqlOf(ps.find((p) => p.title === 'False done per case')), /false_done/);
+  assert.match(sqlOf(ps.find((p) => p.title === 'Median time to know per case')), /time_to_know_ticks \/ 60/);
+  const gate = sqlOf(ps.find((p) => p.title.startsWith('Where we stand')));
+  assert.match(gate, /'final agreement \(level 3\)', 'at least 95%/);
+  assert.match(gate, /'false done \(level 3\)', 'zero'/);
 });
 
 test('Agents shows model and trace per run, cost by model and tool failures by tool and reason', () => {

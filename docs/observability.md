@@ -95,8 +95,11 @@ Not verified: transparency in OBS itself.
 The **Live** page (`/d/swarm-live`, tab after Home) has one card per running agent, refreshed
 every 5 s: model, the goal of the task it is on, the model's last words, steps, cost, cost per hour
 and minutes running, the last tool calls (failures in red with the reason), the goal tree as
-done / to do / unknown tiles, and the done condition. Below is one feed across agents: goals
-done, task outcomes, claims (blocked with reason), chat heard, rules added.
+done of total / to do / unknown tiles (from the latest evaluation of the agent's latest run,
+read from `goal_result`; goals marked later are counted), and the done condition. Below is one
+feed across agents: goals done, task outcomes, claims (blocked with reason), chat heard, rules
+added; then the board events table (`board_event`, newest 50; says "No board events yet" when
+empty).
 "Running" means a step in the last 3 minutes; the card list follows on every refresh.
 
 Two more dashboards are made for OBS. They have no navigation, no visible variable and a 5 s
@@ -169,12 +172,12 @@ page and sit after the variables. To add a dashboard, add it to `TABS` and run
 | Dashboard | URL | Refresh | Answers |
 | --- | --- | --- | --- |
 | Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, current stage and goal, items in flow, blocked items with notes, servers and agent clients (profile, CPU, memory, fps, budget), the Machine row, cost, commits, latest events |
-| Live | /d/swarm-live | 5 s | one card per running agent: model, goal, last words, last tool calls, goal tiles, steps and cost; the feed of goals, claims, chat heard and rules ([Stream](#stream)) |
+| Live | /d/swarm-live | 5 s | one card per running agent: model, goal, last words, last tool calls, goal tiles, steps and cost; the feed of goals, claims, chat heard and rules, the team board events ([Stream](#stream)) |
 | Build matrix | /d/swarm-matrix | 15 s | every track by stage with done/total, blocked items with notes, every item of the current stage, all items with state, phase and note |
 | Development flow | /d/swarm-flow | 15 s | done by stage and track, items being worked on (brief, build, review, fix, blocked: title, agent, model, time in phase, time left, cost, note), phase timeline (items active in the range, newest first, at most 30, coloured by phase name), rounds, events, commits |
 | Cost | /d/swarm-cost | 30 s | session, today and total cost, lead share, cost per accepted item and per commit (with and without the lead), running totals by role, model and kind, per item, per session |
-| Game agents | /d/swarm-agents | 30 s | servers and agent clients, the Machine row, runs (model, steps, cost, outcome, tool failure share, link to the trace in Tempo), cost by model, tool failure rate by tool and by reason, model calls, goal results |
-| Evaluation | /d/swarm-eval | 30 s | pass rate by level over time and by commit, latest verdict per case and seed, flaky list, wall time and ticks per case with trend, cost and model calls, held-out gate runs and gate uses per seed set, the stage 1 gate rows with measured value or "no data" |
+| Game agents | /d/swarm-agents | 30 s | servers and agent clients, the Machine row, runs (model, steps, cost, outcome, tool failure share, link to the trace in Tempo), cost by model, tool failure rate by tool and by reason, model calls, goal results, GUI layout fallbacks (zero is good) |
+| Evaluation | /d/swarm-eval | 30 s | pass rate by level over time and by commit, latest verdict per case and seed, flaky list, wall time and ticks per case with trend, cost and model calls, held-out gate runs and gate uses per seed set, final agreement, false done and time to know per case, the stage 1 gate rows with measured value or "no data" |
 | Item | /d/swarm-item?var-item=ID | 30 s | one item: phases, runs, commits, events (linked from tables) |
 
 Other pages as an OBS browser source, 1920x1080, no chrome around the panels (the stream pages have their own URLs, see [Stream](#stream)):
@@ -265,10 +268,10 @@ client's row is deleted. Unit-tested; the `running` and `answers` states have no
 
 The **Machine** row on Home and Game agents: memory and CPU per client over time (Prometheus
 `swarm_env_client_memory_mb`, `swarm_env_client_cpu_pct`), each with a dashed red budget line
-from the resource-review skill (2.0 GB and 15 percent of a core, the background profile), the
+from the resource-review skill (2.0 GB; 15 percent of a core idle, orange line, and 25 percent while an agent runs on that client, red line; background profile), the
 total memory of clients and servers, and the free memory of the machine. The environment table
-shows profile, CPU, memory, fps and a budget column (over or ok, judged for background clients
-only). The loader reads server memory with `ps` (resident, `swarm_env_server_memory_mb{server}`)
+shows profile, load (active when an agent run of that name took a step in the last 3 minutes, else idle), CPU, memory, fps and a budget column (over or ok, judged for background clients
+only, with the CPU limit that matches the load). The loader reads server memory with `ps` (resident, `swarm_env_server_memory_mb{server}`)
 and machine memory with `vm_stat` (free, inactive and speculative pages,
 `swarm_env_machine_free_mb`; stored as env_status row kind `machine`). Server and machine
 memory are what the process holds, not the client footprint that `top` reports.
@@ -277,8 +280,11 @@ The **Evaluation** page reads `eval_episode` and the view `eval_case_latest` (ro
 `runtime/eval/results`, see [evaluation.md](evaluation.md)). Counts of latest results use the
 newest version of each case. Seeds of the held-out set are shown as "held-out N", never as
 numbers, and held-out episodes show no trace. The gate panel computes the stage 1 rows of the
-gate table in SQL; a row with nothing to measure says "no data" (tool failure rate, belief
-agreement, idle share, fair play and the owner session today). A trace link appears when an
+gate table in SQL; a row with nothing to measure says "no data" (tool failure rate, idle share,
+fair play and the owner session today). Level 3 belief is three panels of per-episode points:
+final agreement against the 0.95 line (the old run-wide share as a faint reference), false done
+(red above zero) and median time to know in seconds; the gate rows take the latest episode of each
+case and seed. A trace link appears when an
 episode carries a `trace_id` (the runner does not write one yet).
 
 ## Tables (schema swarm)
