@@ -7,6 +7,7 @@ import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
+import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
 
 export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
 export type View = { position: Pos; zoom: number; render_mode: string; density: number };
@@ -490,32 +491,102 @@ export class Player {
     return { ok: true, count: r.value.cursor.count };
   }
 
+  /** The direction the build cursor holds, as far as this Player knows (R turns it; picking a fresh stack resets it to north). */
+  private hand: { item: string; dir: Dir } | null = null;
+
   /**
    * Builds item at a world position: picks it from the inventory, closes the GUI, walks into
-   * build reach, hovers and left-clicks; verified by the entity appearing there.
+   * build reach, turns the cursor with R to the wanted direction, hovers and left-clicks; verified by the
+   * entity appearing there and (for a rotatable entity) facing the wanted direction. When it faces another way
+   * (the held direction was not what was assumed) the placed entity is turned with R, as a player would.
+   * Without a direction the cursor keeps whatever it holds. A red spot comes back with what is in the way.
    */
-  async place(item: string, pos: Pos, opts: { keepCursor?: boolean } = {}): Promise<Result<{ entity: Entity }>> {
-    const entity: string | null = await senses.query(this.bridge,
-      'local p = prototypes.item[A.item] return helpers.table_to_json{p and p.place_result and p.place_result.name or false}',
-      { item }).then((r: any[]) => r[0] || null);
+  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Dir } = {}): Promise<Result<{ entity: Entity; direction?: Dir }>> {
+    const info: { name: string | false; rot: boolean } = await senses.query(this.bridge,
+      'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, rot = r and r.supports_direction and true or false}',
+      { item });
+    const entity = info.name || null;
     if (!entity) return { ok: false, reason: 'item cannot be placed' };
+    if (opts.direction && !(opts.direction in DIR_NUM)) return { ok: false, reason: `unknown direction "${opts.direction}"` };
+    const want = info.rot ? opts.direction : undefined;
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: 'no character' };
     if (dist(me.position, pos) > me.reach.build - 1.5) {
       const w = await this.walkTo(pos, me.reach.build - 2);
       if (!w.ok) return w;
     }
+    // A stack picked fresh starts facing north (measured); one already in the hand keeps what this Player turned it to.
+    let known: Dir | null = !me.cursor || me.cursor.name !== item ? 'north' : this.hand?.item === item ? this.hand.dir : null;
     const pick = await this.pickItem(item);
     if (!pick.ok) return pick;
     const c = await this.closeGui();
     if (!c.ok) return c;
+    if (want && known) {
+      for (let i = turnsFor(known, want); i > 0; i--) await this.tap('rotate');
+      known = want;
+    }
+    this.hand = known ? { item, dir: known } : null;
     const h = await this.hover(pos);
     if (!h.ok) return h;
     await this.click(h.screen);
     const r = await this.until(() => this.nearby(0.5, { center: pos, names: [entity], limit: 1 }), (e) => e.length > 0, 1000);
-    if (!opts.keepCursor) await this.clearCursor();
-    if (!r.held) return { ok: false, reason: 'not placed (blocked or out of reach)' };
-    return { ok: true, entity: r.value[0] };
+    if (!opts.keepCursor) { await this.clearCursor(); this.hand = null; }
+    if (!r.held) {
+      const why = await canPlace(this.bridge, this.name, [{ name: entity, position: pos, direction: want ?? 'north' }]).catch(() => []);
+      const blocked = why[0] && !why[0].ok ? `${why[0].blockedBy ? ': ' + why[0].blockedBy + ' in the way' : ''}` : '';
+      return { ok: false, reason: `not placed (blocked or out of reach)${blocked}` };
+    }
+    let placed = r.value[0];
+    if (want) {
+      const got = dirOf(placed.direction);
+      if (got) this.hand = { item, dir: got }; // what the cursor really held
+      if (got !== want) {
+        const fix = await this.rotateEntity(placed, want);
+        if (!fix.ok) return { ok: false, reason: `placed facing ${got ?? placed.direction}, turning it to ${want} failed: ${fix.reason}`, entity: placed };
+        placed = fix.entity;
+      }
+    }
+    return { ok: true, entity: placed, direction: dirOf(placed.direction) ?? undefined };
+  }
+
+  /**
+   * Turns a placed entity with R while hovering it until it faces `direction` (at most 3 presses, one quarter turn
+   * clockwise each). Verified by the entity's direction. The hand must be empty (R would turn the held item).
+   */
+  async rotateEntity(e: { name: string; position: Pos }, direction: Dir): Promise<Result<{ entity: Entity }>> {
+    if (!(direction in DIR_NUM)) return { ok: false, reason: `unknown direction "${direction}"` };
+    const found = await this.inReach(e);
+    if (!found.ok) return found;
+    if (found.entity.direction === DIR_NUM[direction]) return { ok: true, entity: found.entity };
+    const sup: boolean = await senses.query(this.bridge, 'local p = prototypes.entity[A.name] return helpers.table_to_json{p and p.supports_direction and true or false}', { name: e.name }).then((r: boolean[]) => r[0]);
+    if (!sup) return { ok: false, reason: `${e.name} cannot be rotated` };
+    const c = await this.clearCursor();
+    if (!c.ok) return c;
+    const g = await this.closeGui();
+    if (!g.ok) return g;
+    const sel = await this.select(found.entity);
+    if (!sel.ok) return sel;
+    const turns = (d: number) => turnsFor(dirOf(d) ?? 'north', direction);
+    let cur = found.entity;
+    for (let i = 0; i < 3 && cur.direction !== DIR_NUM[direction]; i++) {
+      const before = cur.direction;
+      await this.tap('rotate');
+      const r = await this.until(() => this.nearby(0.5, { center: e.position, names: [e.name], limit: 1 }), (x) => x.length > 0 && x[0].direction !== before, 900);
+      if (!r.held) return { ok: false, reason: `${e.name} did not turn (blocked by a neighbour?)`, entity: r.value[0] ?? cur, turnsLeft: turns(cur.direction) };
+      cur = r.value[0];
+    }
+    return cur.direction === DIR_NUM[direction] ? { ok: true, entity: cur } : { ok: false, reason: `${e.name} faces ${dirOf(cur.direction)}, not ${direction}`, entity: cur };
+  }
+
+  /** Picks a placed entity up by mining it (what a player does with a right click hold); its contents come along. Verified: it is gone. */
+  async pickUpEntity(e: { name: string; position: Pos }): Promise<Result<{ gained: Record<string, number> }>> {
+    const [found] = await this.nearby(0.6, { center: e.position, names: [e.name], limit: 1 });
+    if (!found) return { ok: false, reason: 'not found' };
+    if (!found.minable) return { ok: false, reason: `${e.name} cannot be picked up` };
+    const r = await this.mine({ name: found.name, position: found.position });
+    if (!r.ok) return r;
+    const left = await this.until(() => this.nearby(0.6, { center: found.position, names: [e.name], limit: 1 }), (x) => x.length === 0, 800);
+    return left.held ? { ok: true, gained: r.gained } : { ok: false, reason: `${e.name} is still there` };
   }
 
   /** Hand-crafts `count` of a recipe: character screen, search by name, click the first result. */
