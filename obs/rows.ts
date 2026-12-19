@@ -24,7 +24,24 @@ export const TABLES = {
   loader_sent: spec('loader_sent', 'kind key', 'kind key'),
   env_status: spec('env_status', 'kind name port rcon_port pid connect running bridge last_seen', 'kind name'),
   goal_result: spec('goal_result', 'trace_id goal_id status reason', 'trace_id goal_id'),
+  eval_episode: spec('eval_episode', 'id suite level case_id case_version case_hash seed slot verdict pass reason ticks wall_ms model_calls cost_usd attempts passes git_commit dirty started_at', 'id'),
 } as const;
+
+/** Episode lines of an evaluation results file (runtime/eval/results/SUITE.jsonl) as eval_episode rows; other and malformed lines are skipped. */
+export function evalRows(text: string): Row[] {
+  const out: Row[] = [];
+  for (const line of text.split('\n')) {
+    let e: Record<string, any>;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!e || e.kind !== 'episode' || typeof e.id !== 'string' || typeof e.case !== 'string') continue;
+    out.push({
+      id: e.id, suite: e.suite, level: e.level, case_id: e.case, case_version: e.version, case_hash: e.hash ?? null, seed: e.seed ?? null, slot: e.slot ?? null,
+      verdict: e.verdict, pass: e.pass === true, reason: e.reason || null, ticks: e.ticks ?? null, wall_ms: e.wallMs ?? null, model_calls: e.modelCalls ?? null,
+      cost_usd: e.costUsd ?? null, attempts: e.attempts ?? null, passes: e.passes ?? null, git_commit: e.commit ?? null, dirty: e.dirty ?? null, started_at: e.startedAt,
+    });
+  }
+  return out;
+}
 
 const iso = (ms: number): string | null => (Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null);
 
