@@ -1,6 +1,7 @@
 # Agent harness: design
 
-Status: **design, not built yet.** The environment (see [environment.md](environment.md))
+Status: one model-driven agent plays the burner city through the runtime; the team, Planner
+and codified routines are not built yet. The environment (see [environment.md](environment.md))
 is the foundation this sits on. This page is the plan we build agents against and the
 place to change when we learn better. Everything here is open to revision, including
 the roles and the ladder itself.
@@ -303,25 +304,36 @@ ground truth over RCON to score; agents never can.
 - TypeScript, same as the rig. Claude through the official Anthropic SDK.
 - We run the agent loop ourselves on this machine, because the tools are local (the
   bridge) and we want our own tracing and model routing.
+- **Routines are the operator's main tools.** The operator chooses `gather`, `feed`,
+  `fill ghosts` and the like, each running for tens of seconds without a model call.
+  Single motor primitives stay available for the unexpected.
+- The Planner runs on a fixed cadence (every few game minutes or on a big event) with its
+  own dollar cap per hour, never once per action.
 - Prompt caching for stable system prompts and playbooks; structured outputs for plans;
   a spend cap per agent per hour.
+- **Cost target per agent-hour** is a design number, set in the stage gates of
+  [evaluation.md](evaluation.md#gates) and lowered as runs are measured. The game agents
+  run on the monthly API credit included in the owner's plan.
+- The registry (runs, episodes, reviews, base registry, debt ledger) is Postgres, in the
+  observability stack.
 - Prices (per million tokens, in/out) that drive routing: Haiku 5.5 $0.10 / $0.50,
   Sonnet 5.5 $2 / $10, Opus 5.5 $4 / $20, Fable 5.2 $8 / $40; Jev about $0.04 in, no
-  output charge.
+  output charge. Jev runs in shadow beside Haiku until its scores match.
 
 ## Build plan
 
-Parallel tracks rather than one sequence. Each stage ends with something to watch.
+Parallel tracks rather than one sequence. Each stage ends with something to watch. The
+order of work is in [roadmap.md](roadmap.md). Charters run with enemies off until stage 4.
 
-| Track | Stage 1: one agent plays | Stage 2: a team plays | Stage 3: it gets cheap and good |
-| --- | --- | --- | --- |
-| **Play** | One agent, model-driven, works through the burner city on a live map | Two or three agents and a human on one map, with roles | Starter base at target SPM; later phases and planets |
-| **Hands and attention** | Looks tied to gaze; GUIs for chests, furnaces, assemblers, labs | Map-view work, blueprints, production window | Trains, bots, planets, combat |
-| **Know-how** | First playbooks (burner city, build standards) | Role playbooks; first routines and reflexes codified from stage 1 | Rung shares drifting down per behaviour |
-| **Goals** | Charter and goal tree with checks | Calculator and gap report | Bottleneck-driven filler work |
-| **Observability** | Tracing, the stack, a first dashboard, from the first played minute | Live "who does what and why"; agent messages; stream views | KPI history, review status |
-| **Evaluation** | Level 1 and 2 cases; milestone saves | Level 3 episodes on several seeds in parallel | Held-out seeds; level 4 reviews |
-| **Team** | Chat heard and answered; owner rulebook | Task board; coordination variant A, then experiments | Blueprint proposals and co-design |
+| Track | Stage 1: one agent plays | Stage 2: a team plays | Stage 3: it gets cheap and good | Stage 4: later |
+| --- | --- | --- | --- | --- |
+| **Play** | One agent works through the burner city on a live map, then plays beside the owner | Two or three agents and a human on one map, with roles; Planner rung | Starter base at target SPM | Later phases and planets |
+| **Hands and attention** | Looks tied to gaze; GUIs for chests, furnaces, assemblers, labs, research | Map-view work, blueprints and ghosts, production window | Mall upkeep | Trains, bots, planets, combat |
+| **Know-how** | First routines as the operator's tools; first playbooks (burner city, build standards) | Role playbooks; blueprint library as examples and constraints; codify what held-out seeds show is stable | Rung shares drifting down per behaviour | |
+| **Goals** | Charter and goal tree with checks; first filler task | Calculator, gap report, base registry | Debt ledger; bottleneck-driven filler work | |
+| **Observability** | Tracing, the stack, dashboards, idle share, monthly credit | Live "who does what and why"; agent messages; stream views | KPI history, review status | |
+| **Evaluation** | Level 1 and 2 cases; milestone saves made by scripts; held-out seeds at the gate | Level 3 episodes on several seeds in batches | Level 4 reviews | |
+| **Team** | Chat heard and answered; owner rulebook; human builds are protected | Task board with area claims; coordination variant A, then experiments | | Blueprint proposals and co-design |
 
 Notes on order:
 
