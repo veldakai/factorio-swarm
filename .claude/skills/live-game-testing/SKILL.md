@@ -7,7 +7,7 @@ description: How to run and write tests against a live Factorio server and agent
 
 ## Bring up and tear down
 - ./swarm status shows what is running. Do not start what already runs.
-- ./swarm server start dev, then ./swarm client start a1 --server dev (and a2 when a test needs two players). A client takes about 20 s to join and about 3.3 GB of memory.
+- ./swarm server start dev, then ./swarm client start a1 --server dev (and a2 when a test needs two players). A client starts in the background profile (reduced sprite quality, window hidden): about 1.8 GB of memory and 3 to 12 s to join. Use --profile stream only for a client that is being captured. Check free memory before starting one more client.
 - Stop only what you started: ./swarm client stop NAME, ./swarm server stop NAME.
 - Use your own server and client names when someone else is using dev, a1, a2 (the brief says so).
 

@@ -42,5 +42,7 @@ client. Read `README.md`, then `docs/environment.md` and `docs/agents.md`.
 ## Useful facts
 
 - Game: `runtime/factorio.app`, version 2.1.25, shared by server and all clients.
-- A client needs about 3.3 GB of memory and takes about 20 s to join.
+- A client in the default `background` profile needs about 1.8 GB of memory and joins in 3 to 12 s; the
+  `stream` profile (full quality, for the client OBS captures) needs about 4.9 GB. See the Profiles table
+  in `docs/environment.md`; the `resource-review` skill says how to re-measure.
 - After a game update, re-check the offsets listed in `docs/bridge.md`.
