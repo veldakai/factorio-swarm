@@ -131,7 +131,8 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
         continue;
       }
       const had = fuelOf(look.value);
-      const add = Math.min(target - had, left - reserve);
+      // Scarce fuel is shared out over the machines still to visit (nearest-first would give all of it to the first ones and leave the last dry).
+      const add = Math.min(target - had, left - reserve, Math.ceil((left - reserve) / (todo.length - k)));
       if (add <= 0) {
         rows.push(row({ had, now: had, status: look.value.status, ...(target - had > 0 ? { note: 'kept the reserve' } : {}) }));
         continue;

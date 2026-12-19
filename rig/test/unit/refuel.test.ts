@@ -61,13 +61,16 @@ test('tops every remembered burner machine up to the target, hovers each one, an
   assert.ok(w.log.includes('changed inventory'));
 });
 
-test('never spends the reserve: the last machines get what is left above it, then nothing, and are still visited', async () => {
+test('never spends the reserve; scarce fuel is shared over the machines still to visit, so none is left dry; the boundary', async () => {
   const w = world([drill(10, 0), drill(20, 0), drill(30, 0)], { coal: 40 });
   const r = await refuelRound(w.hands, { target: 20, reserve: 10 });
-  assert.deepEqual(r.machines.map((m) => m.added), [20, 10, 0]);
+  assert.deepEqual(r.machines.map((m) => m.added), [10, 10, 10]); // 30 above the reserve over 3 machines, not 20, 10, 0
   assert.equal(w.coal(), 10);
-  assert.equal(r.machines[2].note, 'kept the reserve');
-  assert.equal(r.machines[2].now, 0);
+  const plenty = world([drill(10, 0), drill(20, 0)], { coal: 100 });
+  assert.deepEqual((await refuelRound(plenty.hands, { target: 20, reserve: 10 })).machines.map((m) => m.added), [20, 20]); // enough: the first still gets a full target
+  const none = world([drill(10, 0), drill(20, 0)], { coal: 10 + 1 });
+  const n = await refuelRound(none.hands, { target: 20, reserve: 10 });
+  assert.deepEqual(n.machines.map((m) => [m.added, m.note]), [[1, undefined], [0, 'kept the reserve']]); // one coal above the reserve: it goes to the first
   // exactly at the boundary: the reserve is all it carries, nothing may move and nobody is visited
   const wb = world([drill(10, 0)], { coal: 10, me: { x: 100, y: 0 } });
   const b = await refuelRound(wb.hands, { reserve: 10 });

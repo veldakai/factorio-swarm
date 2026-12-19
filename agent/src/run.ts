@@ -133,7 +133,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer,
         lookProduction: async (frames) => { for (const f of frames) await conn.hands.looks.production(f, { refresh: true }); },
         where: async () => (await conn.hands.self()).position,
-        refuelRound: () => refuelRound(conn.hands as unknown as RefuelHands),
+        refuelRound: () => refuelRound(conn.hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
         ...(planner ? { planner } : {}) });
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);

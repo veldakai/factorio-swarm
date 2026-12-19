@@ -132,6 +132,9 @@ Fuel for every burner machine the agent placed or looked at, and a fresh look at
 | `machines` | `name@x,y` list; an empty list means every remembered burner machine (`agent/src/known.ts` kinds `at` and `placed`) |
 | `maxSeconds` | 240 (the tool) |
 
+When the fuel above the reserve cannot fill every machine, it is shared over the machines still to visit (each gets at most
+its share, rounded up), so the last ones are not left dry. The coded final sequence of a charter run uses reserve 0.
+
 It orders the machines by nearest neighbour and 2-opt from where the body stands, walks only when a machine is more than
 6 tiles away, hovers it (`refresh`), adds `min(target - held, carried - reserve)` with `insertInto` (exact count), and hovers again,
 so the facts that fuel and working goals read are fresh. A machine it cannot reach or see is listed in `unreachable` with the reason
