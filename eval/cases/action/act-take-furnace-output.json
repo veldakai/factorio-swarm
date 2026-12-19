@@ -1,0 +1,74 @@
+{
+  "id": "act-take-furnace-output",
+  "level": "action",
+  "version": 1,
+  "proves": "take_from empties a furnace's output into the inventory",
+  "tags": [
+    "motor",
+    "machines"
+  ],
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        3,
+        0
+      ],
+      "as": "furnace"
+    },
+    {
+      "fx": "fill",
+      "entity": "@furnace",
+      "role": "output",
+      "item": "iron-plate",
+      "count": 10
+    }
+  ],
+  "act": {
+    "call": "takeFrom",
+    "args": {
+      "entity": "@furnace"
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_items",
+      "item": "iron-plate",
+      "atLeast": 10,
+      "within": 120
+    },
+    {
+      "truth": "entity_inventory",
+      "entity": "@furnace",
+      "role": "output",
+      "item": "iron-plate",
+      "equals": 0,
+      "within": 120
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 25
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "id": "act-craft-furnace",
+  "level": "action",
+  "version": 1,
+  "proves": "craft queues a furnace and the stone leaves the inventory",
+  "tags": [
+    "motor",
+    "craft"
+  ],
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "give",
+      "item": "stone",
+      "count": 10
+    }
+  ],
+  "act": {
+    "call": "craft",
+    "args": {
+      "recipe": "stone-furnace",
+      "count": 1
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_items",
+      "item": "stone-furnace",
+      "atLeast": 1,
+      "within": 300
+    },
+    {
+      "truth": "player_items",
+      "item": "stone",
+      "equals": 5,
+      "within": 300
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 25
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

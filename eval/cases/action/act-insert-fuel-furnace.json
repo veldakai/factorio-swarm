@@ -1,0 +1,68 @@
+{
+  "id": "act-insert-fuel-furnace",
+  "level": "action",
+  "version": 1,
+  "proves": "insert_into puts coal into a furnace's fuel slot and leaves no window open",
+  "tags": [
+    "motor",
+    "machines"
+  ],
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        3,
+        0
+      ],
+      "as": "furnace"
+    },
+    {
+      "fx": "give",
+      "item": "coal",
+      "count": 20
+    }
+  ],
+  "act": {
+    "call": "insertInto",
+    "args": {
+      "entity": "@furnace",
+      "item": "coal",
+      "count": 5
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "entity_inventory",
+      "entity": "@furnace",
+      "role": "fuel",
+      "item": "coal",
+      "atLeast": 5,
+      "within": 120
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 25
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

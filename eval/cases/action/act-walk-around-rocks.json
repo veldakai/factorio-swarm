@@ -1,0 +1,88 @@
+{
+  "id": "act-walk-around-rocks",
+  "level": "action",
+  "version": 1,
+  "proves": "walk_to arrives past a row of rocks within its timeout",
+  "tags": [
+    "motor",
+    "walk"
+  ],
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "place",
+      "entity": "big-rock",
+      "at": [
+        0,
+        -3
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "big-rock",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "big-rock",
+      "at": [
+        0,
+        3
+      ]
+    },
+    {
+      "fx": "teleport",
+      "at": [
+        -8,
+        0
+      ]
+    }
+  ],
+  "act": {
+    "call": "walkTo",
+    "args": {
+      "to": [
+        8,
+        0
+      ],
+      "tolerance": 1,
+      "timeoutMs": 20000
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_near",
+      "at": [
+        8,
+        0
+      ],
+      "radius": 1.5
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 25
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

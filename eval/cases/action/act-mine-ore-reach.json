@@ -1,0 +1,57 @@
+{
+  "id": "act-mine-ore-reach",
+  "level": "action",
+  "version": 1,
+  "proves": "mining an ore tile by hand adds ore to the inventory and leaves nothing held",
+  "tags": [
+    "motor",
+    "mine"
+  ],
+  "world": {
+    "save": "lab",
+    "anchor": {
+      "nearest": "iron-ore"
+    }
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "find",
+      "entity": "iron-ore",
+      "as": "ore"
+    }
+  ],
+  "act": {
+    "call": "mine",
+    "args": {
+      "target": "@ore"
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_items",
+      "item": "iron-ore",
+      "atLeast": 1,
+      "within": 120
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 25
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}
