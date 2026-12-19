@@ -6,6 +6,7 @@ import { Bridge, type Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
+import * as machines from './machines.ts';
 
 export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
 export type View = { position: Pos; zoom: number; render_mode: string; density: number };
@@ -77,8 +78,33 @@ export class Player {
     this.bridge.close();
   }
 
+  /** Keys and mouse buttons this Player may hold down right now (pessimistic: set before the request is sent, cleared once an "up" succeeded). */
+  private heldKeys = new Set<string>();
+  private heldButtons = new Set<number>();
+
+  private track(steps: Step[], when: 'before' | 'after'): void {
+    for (const s of steps) {
+      if (s.op === 'seq') { this.track(s.steps as Step[], when); continue; }
+      const set: Set<any> | null = s.op === 'key' ? this.heldKeys : s.op === 'mouse_button' ? this.heldButtons : null;
+      if (!set) continue;
+      const id = s.op === 'key' ? s.key : s.button;
+      if (s.down && when === 'before') set.add(id);
+      if (!s.down && when === 'after') set.delete(id);
+    }
+  }
+
+  /** Releases every key and mouse button this Player may hold. Safe when nothing is held. Throws if the release fails. */
+  async releaseAll(): Promise<void> {
+    const steps: Step[] = [
+      ...[...this.heldKeys].map((key) => ({ op: 'key', key, down: false })),
+      ...[...this.heldButtons].map((button) => ({ op: 'mouse_button', button, down: false })),
+    ];
+    if (steps.length) await this.seq(steps);
+  }
+
   /** One bridge request with a timeout; throws on bridge errors. */
   async call(req: Step): Promise<any> {
+    this.track([req], 'before');
     let timer: ReturnType<typeof setTimeout> | undefined;
     const t = new Promise<never>((_, rej) => {
       timer = setTimeout(() => rej(new Error(`bridge ${req.op}: timeout`)), this.timeoutMs);
@@ -86,6 +112,7 @@ export class Player {
     try {
       const r = await Promise.race([this.bridge.raw(req), t]);
       if (!r.ok) throw new Error(`bridge ${req.op}: ${r.error}`);
+      this.track([req], 'after');
       return r;
     } finally {
       clearTimeout(timer);
@@ -453,6 +480,273 @@ export class Player {
     }
     await this.closeGui();
     return { ok: true, queued: n };
+  }
+
+  // ---------- machines and containers ----------
+
+  /** What the open entity GUI shows (null when none is open). */
+  opened(): Promise<machines.Opened | null> {
+    return machines.readOpened(this.bridge, this.name);
+  }
+
+  /** Total of an item in the main inventory plus the cursor (moves between the two do not change it). */
+  private async held(item: string): Promise<number> {
+    const s = await this.self();
+    return (sum(s.inventory).get(item) ?? 0) + (s.cursor?.name === item ? s.cursor.count : 0);
+  }
+
+  /** Left or right click with Left Ctrl held (fast transfer). Ctrl is always released. */
+  async ctrlClick(p: Pos, button: number = MOUSE.left): Promise<void> {
+    try {
+      await this.seq([
+        { op: 'mouse_move', x: p.x, y: p.y }, { op: 'wait', ms: 60 },
+        { op: 'key', key: 'Left Ctrl', down: true }, { op: 'wait', ms: 50 },
+        { op: 'mouse_button', button, down: true }, { op: 'wait', ms: 50 },
+        { op: 'mouse_button', button, down: false }, { op: 'wait', ms: 60 },
+        { op: 'key', key: 'Left Ctrl', down: false },
+      ]);
+    } catch (err) {
+      await this.releaseAll(); // a failed release throws too: broken plumbing, not a game situation
+      throw err;
+    }
+  }
+
+  /** Finds the entity with the game's reach check; walking into reach is the caller's job. */
+  private async inReach(e: { name: string; position: Pos }): Promise<Result<{ entity: Entity }>> {
+    const me = await this.self();
+    if (!me.reach) return { ok: false, reason: 'no character' };
+    const [found] = await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1, reach: true });
+    if (!found) return { ok: false, reason: 'not found' };
+    if (!found.reachable) return { ok: false, reason: 'out of reach', distance: found.dist };
+    return { ok: true, entity: found };
+  }
+
+  /** Left-clicks an entity in reach to open its GUI; verified: the opened GUI is that entity. */
+  async openEntity(e: { name: string; position: Pos }): Promise<Result<{ opened: machines.Opened }>> {
+    const same = (o: machines.Opened | null) => !!o && o.name === e.name && dist(o.position, e.position) < 0.01;
+    const cur = await this.opened();
+    if (same(cur)) return { ok: true, opened: cur! };
+    const r = await this.inReach(e);
+    if (!r.ok) return r;
+    const c = await this.clearCursor();
+    if (!c.ok) return c;
+    const g = await this.closeGui();
+    if (!g.ok) return g;
+    const sel = await this.select(r.entity);
+    if (!sel.ok) return sel;
+    await this.click(sel.screen);
+    const o = await this.until(() => this.opened(), (x) => x !== null, 1500);
+    if (!o.value) return { ok: false, reason: 'gui did not open' };
+    if (!same(o.value)) {
+      await this.closeGui();
+      return { ok: false, reason: 'opened a different entity', opened: o.value.name };
+    }
+    return { ok: true, opened: o.value };
+  }
+
+  /**
+   * Fast transfer into an entity in reach: takes a stack of item into the hand, Ctrl+left-clicks
+   * the entity (fuel goes to fuel, ingredients to input, anything into a chest). One click moves
+   * what fits of the stack in hand. With count, clicks again until at least that many moved: every
+   * click moves a whole stack, so moved can exceed count (see docs/environment.md). Verified by the player's item total (inventory + hand).
+   */
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null }>> {
+    const r = await this.inReach(e);
+    if (!r.ok) return r;
+    const start = await this.held(item);
+    if (start === 0) return { ok: false, reason: 'not in inventory', moved: 0 };
+    let last = start;
+    try {
+      for (;;) {
+        const pick = await this.pickItem(item);
+        if (!pick.ok) return { ...pick, moved: start - last };
+        const g = await this.closeGui();
+        if (!g.ok) return { ...g, moved: start - last };
+        const sel = await this.select(r.entity);
+        if (!sel.ok) return { ...sel, moved: start - last };
+        await this.ctrlClick(sel.screen);
+        const t = await this.until(() => this.held(item), (n) => n < last, 800);
+        if (!t.held) return { ok: false, reason: 'nothing moved (full, or it does not take this item)', moved: start - last };
+        last = t.value;
+        await this.clearCursor();
+        if (count === undefined || start - last >= count || last === 0) break;
+      }
+      return { ok: true, moved: start - last, requested: count ?? null };
+    } finally {
+      await this.clearCursor().catch(() => {});
+    }
+  }
+
+  /**
+   * Fast transfer out of an entity in reach: with an empty hand, Ctrl+left-click takes the whole
+   * output (furnace, assembler) or the whole contents (chest). Verified by the inventory growing.
+   * Returns what was gained.
+   */
+  async takeFrom(e: { name: string; position: Pos }, item?: string): Promise<Result<{ taken: Record<string, number> }>> {
+    const r = await this.inReach(e);
+    if (!r.ok) return r;
+    const c = await this.clearCursor();
+    if (!c.ok) return c;
+    const before = sum((await this.self()).inventory);
+    const gain = (inv: { name: string; count: number }[]) => {
+      const out: Record<string, number> = {};
+      for (const [n, c] of sum(inv)) if (c > (before.get(n) ?? 0)) out[n] = c - (before.get(n) ?? 0);
+      return out;
+    };
+    const wait = () => this.until(async () => gain((await this.self()).inventory), (x) => Object.keys(x).length > 0, 800);
+    if (item === undefined) {
+      const g = await this.closeGui();
+      if (!g.ok) return g;
+      const sel = await this.select(r.entity);
+      if (!sel.ok) return sel;
+      await this.ctrlClick(sel.screen);
+      const t = await wait();
+      if (!t.held) return { ok: false, reason: 'nothing taken (empty, or no output)' };
+      return { ok: true, taken: t.value };
+    }
+    // One item: open the GUI and Ctrl+left-click one slot that holds it. Never click an empty
+    // slot: that moves everything out.
+    const o = await this.openEntity(e);
+    if (!o.ok) return o;
+    try {
+      const key = await this.layoutKey();
+      const spots: Pos[] = [];
+      for (const [role, s] of Object.entries(o.opened.inventories)) {
+        if (role === 'trash') continue;
+        for (const it of s.items) {
+          if (it.name !== item) continue;
+          const at = machines.slotPoint(key, e.name, role, it.slot);
+          if (!at) return { ok: false, reason: `no GUI layout for ${e.name} ${role} at ${key}` };
+          spots.push(at);
+        }
+      }
+      if (!spots.length) return { ok: false, reason: 'item not in the entity' };
+      await this.ctrlClick(spots[0]); // measured: one Ctrl+click moves every stack of that item
+      const t = await wait();
+      if (!t.held) return { ok: false, reason: 'nothing taken' };
+      return { ok: true, taken: t.value };
+    } finally {
+      await this.closeGui().catch(() => {});
+    }
+  }
+
+  private async layoutKey(): Promise<string> {
+    return `${this.window.w}x${this.window.h}@${(await this.self()).scale}`;
+  }
+
+  /** The opened entity must be e, with a known slot layout; returns the slot's screen point and contents. */
+  private async slotOf(e: { name: string; position: Pos }, role: string, slot: number):
+    Promise<Result<{ at: Pos; opened: machines.Opened; item: { name: string; count: number } | null }>> {
+    const o = await this.openEntity(e);
+    if (!o.ok) return o;
+    const inv = o.opened.inventories[role];
+    if (!inv) return { ok: false, reason: `${e.name} has no ${role} inventory` };
+    if (slot < 1 || slot > inv.size) return { ok: false, reason: `slot ${slot} outside 1..${inv.size}` };
+    const at = machines.slotPoint(await this.layoutKey(), e.name, role, slot);
+    if (!at) return { ok: false, reason: `no GUI layout for ${e.name} ${role} at ${await this.layoutKey()}` };
+    const it = inv.items.find((i) => i.slot === slot);
+    return { ok: true, at, opened: o.opened, item: it ? { name: it.name, count: it.count } : null };
+  }
+
+  /**
+   * Opens e and takes the stack in one slot into the hand (left click), or exactly n of it:
+   * a right click takes half of the stack, then right clicks put single items back until n is
+   * left. Verified by the hand and by a re-read of the slot. The hand keeps the items.
+   */
+  async pickFromSlot(e: { name: string; position: Pos }, role: string, slot: number, n?: number):
+    Promise<Result<{ item: string; count: number }>> {
+    const c = await this.clearCursor();
+    if (!c.ok) return c;
+    const s = await this.slotOf(e, role, slot);
+    if (!s.ok) return s;
+    if (!s.item) return { ok: false, reason: 'slot is empty' };
+    const total = s.item.count;
+    if (n !== undefined && (n < 1 || n > total)) return { ok: false, reason: `slot holds ${total}, asked for ${n}` };
+    const hand = async () => (await this.until(() => this.self(), (x) => !!x.cursor, 800)).value.cursor;
+    const back = async (count: number) => { // put single items back into the slot, one right click each
+      const steps: Step[] = [];
+      for (let i = 0; i < count; i++) steps.push(
+        { op: 'mouse_move', x: s.at.x, y: s.at.y }, { op: 'wait', ms: 20 },
+        { op: 'mouse_button', button: MOUSE.right, down: true }, { op: 'wait', ms: 30 },
+        { op: 'mouse_button', button: MOUSE.right, down: false }, { op: 'wait', ms: 30 });
+      if (steps.length) await this.seq(steps);
+    };
+    try {
+      let want = n ?? total;
+      await this.click(s.at, n !== undefined && n <= Math.floor(total / 2) ? MOUSE.right : MOUSE.left);
+      let cur = await hand();
+      if (cur && n !== undefined && cur.count < n) { // half was too little: put it back and take it all
+        await this.click(s.at);
+        await this.until(() => this.self(), (x) => !x.cursor, 800);
+        await this.click(s.at);
+        cur = await hand();
+      }
+      if (!cur || cur.name !== s.item.name) return { ok: false, reason: 'layout mismatch', got: cur?.name ?? null, at: s.at };
+      if (cur.count > want) {
+        await back(cur.count - want);
+        cur = (await this.until(() => this.self(), (x) => x.cursor?.count === want, 1500)).value.cursor;
+      }
+      if (!cur || cur.count !== want) return { ok: false, reason: 'could not take exactly that many', held: cur?.count ?? 0 };
+      const after = await this.until(() => this.opened(), (o) => (o?.inventories[role].items.find((i) => i.slot === slot)?.count ?? 0) === total - want, 1000);
+      if (!after.held) return { ok: false, reason: 'slot does not show the expected rest' };
+      return { ok: true, item: cur.name, count: cur.count };
+    } catch (err) {
+      await this.clearCursor().catch(() => {});
+      throw err;
+    }
+  }
+
+  /**
+   * Puts items into one slot of e. With `item`: opens e, takes that item's stack from the
+   * player's inventory panel shown beside it, and puts it in. Without: the hand must already hold
+   * a stack and e's GUI must already be open (opening would clear the hand). Left click puts the
+   * whole stack; with n, n right clicks put single items. Verified by a re-read of the slot.
+   * What is left stays in the hand.
+   */
+  async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number } = {}):
+    Promise<Result<{ item: string; count: number }>> {
+    const { item, n } = opts;
+    let held = (await this.self()).cursor;
+    if (item) {
+      if (held && held.name !== item) { const c = await this.clearCursor(); if (!c.ok) return c; held = null; }
+    } else {
+      if (!held) return { ok: false, reason: 'hand is empty' };
+      const cur = await this.opened();
+      if (!cur || cur.name !== e.name || dist(cur.position, e.position) > 0.01) return { ok: false, reason: 'open the entity first (opening clears the hand)' };
+    }
+    const s = await this.slotOf(e, role, slot);
+    if (!s.ok) return s;
+    if (!held) {
+      const key = await this.layoutKey();
+      const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
+      const mine = slots.find(([, name]) => name === item);
+      if (!mine) return { ok: false, reason: 'not in inventory' };
+      const at = machines.slotPoint(key, e.name, 'character', mine[0]);
+      if (!at) return { ok: false, reason: `no GUI layout for ${e.name} character at ${key}` };
+      await this.click(at);
+      held = (await this.until(() => this.self(), (x) => !!x.cursor, 800)).value.cursor;
+      if (held?.name !== item) {
+        if (held) await this.click(at);
+        return { ok: false, reason: 'layout mismatch', got: held?.name ?? null, at };
+      }
+    }
+    if (!held) return { ok: false, reason: 'hand is empty' };
+    if (n !== undefined && (n < 1 || n > held.count)) return { ok: false, reason: `hand holds ${held.count}, asked for ${n}` };
+    if (s.item && s.item.name !== held.name) return { ok: false, reason: `slot holds ${s.item.name}` };
+    const had = s.item?.count ?? 0;
+    if (n === undefined) await this.click(s.at);
+    else {
+      const steps: Step[] = [];
+      for (let i = 0; i < n; i++) steps.push(
+        { op: 'mouse_move', x: s.at.x, y: s.at.y }, { op: 'wait', ms: 20 },
+        { op: 'mouse_button', button: MOUSE.right, down: true }, { op: 'wait', ms: 30 },
+        { op: 'mouse_button', button: MOUSE.right, down: false }, { op: 'wait', ms: 30 });
+      await this.seq(steps);
+    }
+    const slotCount = (o: machines.Opened | null) => o?.inventories[role].items.find((i) => i.slot === slot)?.count ?? 0;
+    const r = await this.until(() => this.opened(), (o) => slotCount(o) >= had + (n ?? 1), 1500);
+    if (slotCount(r.value) === had) return { ok: false, reason: 'nothing was put in (slot full or does not take it)' };
+    return { ok: true, item: held.name, count: slotCount(r.value) - had };
   }
 
   // ---------- map ----------

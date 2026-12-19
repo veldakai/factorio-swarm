@@ -127,7 +127,7 @@ The layer agents are built on lives in `rig/src`:
 | `senses.ts` | `self()` (position, zoom, inventory, cursor, opened GUI, health, crafting queue, research), `nearby(radius)` (entities in charted chunks around the player), `entitiesIn(box)`, `resources(box?)` (ore patches from charted chunks, limited to the box when given), `hovered()` (what the hover panel shows), `chat()` (chat lines and map pings) |
 | `memory.ts` | `Memory`: looked-at facts with game tick, wall time and a freshness window per kind; `recall` gives value, age and `stale`; `invalidate` after the agent changes something. Pure, no game access |
 | `looks.ts` | `Looks`: each look makes the gesture, then the gaze-limited query, and remembers it. `inventory` (E), `around` (viewport only), `at` (hover), `map(area)` (zoom, drag-pan, ore in the visible part, no amounts), `richness` (hover a patch in map view), `crafting` and `research` (HUD glances). A fresh fact is returned with no input unless `refresh` |
-| `player.ts` | `walkTo` (closed loop, walks around obstacles), `hover`, `mine`, `chat`, `openMap` / `closeMap` / zoom, `pickItem` (click an inventory slot), `place`, `craft`, `openEntity` / `closeGui`, `opened` (read the open entity), `insertInto` / `takeFrom` (Ctrl+click fast transfer), `pickFromSlot` / `putInSlot` (exact slot and count) |
+| `player.ts` | `walkTo` (closed loop, walks around obstacles), `hover`, `mine`, `chat`, `openMap` / `closeMap` / zoom, `pickItem` (click an inventory slot), `place`, `craft`, `openEntity` / `closeGui`, `opened` (read the open entity), `insertInto` / `takeFrom` (Ctrl+click fast transfer), `pickFromSlot` / `putInSlot` (exact slot and count), `releaseAll` |
 | `machines.ts` | `readOpened`: inventories by role (contents, fuel, input, output, modules, burnt), recipe, status and progress of the entity whose GUI is open; `ENTITY_GUI_LAYOUTS` (slot positions: wooden and iron chest, stone furnace) |
 | `keys.ts` | Default Factorio key bindings as SDL key names |
 
@@ -170,6 +170,12 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   its output only; on a chest: everything; Ctrl+right on a chest: half of each stack. With
   a chest GUI open, Ctrl+left on a slot moves every stack of that item; on an empty slot it
   moves everything, so never click an empty slot.
+- **`insertInto(entity, item, count?)`** clicks once per stack in hand and stops once at least
+  `count` moved, so `moved` can exceed `count` (coal stacks to 50: count 100 moves 100,
+  count 101 moves 150 if the inventory has it). The result has `requested` and `moved`. Exact
+  counts need `putInSlot` / `pickFromSlot`.
+- **`releaseAll()`** releases every key and mouse button this Player may hold (it tracks what
+  `key`, `click`, `seq` and the rest pressed). `ctrlClick` calls it when its sequence fails.
 - **Slot clicks.** Right click on a slot takes half, or with the same item in hand puts one
   item. Exact counts are taken by a right click and put-backs, so a count costs one click
   per item put back. Entity GUI layouts (1280x720, scale 1.25; slots 25 points, hit

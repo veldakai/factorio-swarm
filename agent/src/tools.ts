@@ -3,7 +3,7 @@
 import type { Player } from '../../rig/src/player.ts';
 
 /** What tools may touch: the part of Player they use. The real Player satisfies it; tests pass a fake. */
-export type Hands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'mine' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'> & {
+export type Hands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'mine' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui' | 'releaseAll'> & {
   /** Releases every key and mouse button held. The loop calls it when it abandons a primitive. Player gets it from its owner. */
   releaseAll?(): Promise<unknown>;
 };
