@@ -175,6 +175,13 @@
           "note": "Reviewed; fake-model tests pass. Not yet run against the real API (no credentials) or a live game"
         },
         {
+          "id": "agent-tools",
+          "title": "Agent tools: looks and machine hands",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "Looks and machine hands as model tools"
+        },
+        {
           "id": "spend-cap",
           "title": "Spend cap per agent per hour",
           "state": "done",
@@ -195,23 +202,23 @@
         {
           "id": "looks",
           "title": "Looks: every query paired with its visible gesture",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "rig-engineer on dev/a1"
+          "note": "Reviewed; 12 live tests against ground truth. 1280x720 only"
         },
         {
           "id": "look-memory",
           "title": "Memory of what was looked at, with freshness",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "with looks"
+          "note": "Reviewed; freshness per kind of fact"
         },
         {
           "id": "gui-containers",
           "title": "GUI: chests, furnaces, assemblers, labs",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "rig-engineer on t1/t-a1; fast transfer first"
+          "note": "Reviewed; 11 live tests against ground truth. 1280x720 only"
         },
         {
           "id": "gui-research",
@@ -221,9 +228,9 @@
         {
           "id": "item-transfer",
           "title": "Fuel, insert and take items",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "with gui-containers"
+          "note": "With gui-containers; counted inserts move whole stacks, exact counts via slot clicks"
         }
       ]
     },
@@ -234,7 +241,9 @@
         {
           "id": "playbook-loader",
           "title": "Playbook format and loading",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "Committed 87083b8; review together with agent-tools"
         },
         {
           "id": "playbook-burner",
@@ -274,6 +283,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "OBS capture and reconnect after restart not yet checked"
+        },
+        {
+          "id": "dev-flow",
+          "title": "Dashboard: live development flow, time and cost per item",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "Work log and CLI committed; dashboard section in progress"
         },
         {
           "id": "tracing",

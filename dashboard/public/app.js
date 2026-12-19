@@ -3,7 +3,7 @@ const PURPOSE = 'AI agents that play Factorio with humans, each through its own 
 const LABEL = { todo: 'To do', doing: 'Doing', done: 'Done', blocked: 'Blocked' };
 const ORDER = ['done', 'doing', 'blocked', 'todo'];
 
-const data = { matrix: null, env: null, activity: [], conn: 'wait', error: '' };
+const data = { matrix: null, work: null, workAt: 0, env: null, activity: [], conn: 'wait', error: '' };
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -30,15 +30,99 @@ function stats(m) {
 
 // ---- sections -------------------------------------------------------------
 
-function now(m) {
-  const title = (id, list) => (list.find((x) => x.id === id) || { title: id }).title;
-  const rows = m.cells.flatMap((c) => c.items.filter((i) => i.state === 'doing' || i.state === 'blocked').map((i) => ({ i, c })));
-  rows.sort((a, b) => ORDER.indexOf(a.i.state) - ORDER.indexOf(b.i.state));
-  return h('section', { class: 'panel', id: 'now' },
-    h('h2', {}, 'Now'),
-    rows.length
-      ? h('ul', {}, rows.map(({ i, c }) => h('li', {}, mark(i.state), h('span', {}, h('b', {}, i.title), ' ', h('span', { class: 'where' }, title(c.track, m.tracks) + ' / ' + title(c.stage, m.stages) + (i.note ? ' - ' + i.note : ''))))))
-      : h('p', { class: 'muted' }, 'Nothing in progress or blocked.'));
+// ---- development flow (work log) ---------------------------------------------
+
+const PHASES = ['brief', 'build', 'review', 'fix', 'accepted', 'committed'];
+const DOT = ' \xb7 ';
+let ticks = []; // closures that refresh live text (time in phase, time left); rebuilt on every render
+
+const span = (cls, text) => h('span', { class: cls }, text);
+function dur(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 's';
+  return Math.floor(s / 3600) + 'h ' + String(Math.floor((s % 3600) / 60)).padStart(2, '0') + 'm';
+}
+const ago = (iso) => (Date.now() - Date.parse(iso) < 5000 ? 'just now' : dur(Date.now() - Date.parse(iso)) + ' ago');
+const usd = (n) => '$' + n.toFixed(2);
+const tok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n));
+const family = (id) => (id ? (id.match(/haiku|sonnet|opus|fable/) || [id.replace(/^claude-/, '')])[0] : '');
+/** A span whose text is recomputed every second without re-rendering the page. */
+function tick(fn, cls) {
+  const el = h('span', cls ? { class: cls } : {});
+  const update = () => { el.textContent = fn(); };
+  update();
+  ticks.push(update);
+  return el;
+}
+
+function phaseTrack(w) {
+  const reached = new Set(w.history.map((x) => x.phase));
+  const rounds = w.history.filter((x) => x.phase === 'review').length;
+  return h('div', { class: 'track-ph' }, PHASES.map((p) =>
+    h('span', { class: 'ph' + (p === w.phase ? (p === 'committed' ? ' cur done' : ' cur') : reached.has(p) ? ' passed' : '') }, p, p === 'review' && rounds > 1 ? h('em', {}, 'x' + rounds) : null)));
+}
+
+function flowRow(w) {
+  const received = data.workAt;
+  const blocked = w.phase === 'blocked';
+  const waiting = w.phase === 'accepted';
+  const finished = w.phase === 'committed';
+  const who = [w.agent, family(w.model)].filter(Boolean).join(DOT);
+  const left = () => (w.phaseLeftMs === null ? null : w.phaseLeftMs - (Date.now() - received));
+  const eta = w.etaMs === null
+    ? span('muted', blocked ? 'blocked' : waiting ? 'waiting to commit' : finished ? 'committed' : '')
+    : tick(() => {
+      const l = left();
+      return l < 0 ? 'overdue by ' + dur(-l) : '~' + dur(w.etaMs - Math.max(0, w.phaseLeftMs) + l) + ' left';
+    }, w.phaseLeftMs - (Date.now() - received) < 0 ? 'over' : '');
+  return h('li', { class: 'flow' + (blocked ? ' blocked' : '') },
+    h('div', { class: 'what' }, h('b', {}, w.title), blocked ? span('tag', 'BLOCKED') : null, waiting ? span('tag wait', 'waiting to commit') : null,
+      w.note ? span('note', w.note) : null),
+    phaseTrack(w),
+    span('who', who),
+    h('span', { class: 'inph' }, blocked || finished ? '' : [tick(() => dur(Date.now() - Date.parse(w.since))), span('muted', ' in ' + w.phase)]),
+    h('span', { class: 'eta' }, eta),
+    h('span', { class: 'cost' }, tok(w.tokens) + ' tok' + DOT + '~' + usd(w.costUsd)));
+}
+
+function flowSection() {
+  const w = data.work;
+  if (!w) return h('section', { class: 'panel', id: 'now' }, h('h2', {}, 'In flow'), h('p', { class: 'muted' }, 'Waiting for data.'));
+  const rows = w.items.filter((i) => i.phase && (i.phase !== 'committed' || Date.now() - Date.parse(i.since) < 3600_000));
+  const rank = (i) => (i.phase === 'blocked' ? 0 : i.phase === 'committed' ? 2 : 1);
+  rows.sort((a, b) => rank(a) - rank(b) || Date.parse(a.since) - Date.parse(b.since));
+  return h('section', { class: 'panel', id: 'now' }, h('h2', {}, h('span', {}, 'In flow'), span('muted small', 'finished items stay for an hour')),
+    rows.length ? h('ul', {}, rows.map(flowRow)) : h('p', { class: 'muted' }, 'Nothing in flow. Log work with: swarm work phase ITEM PHASE'));
+}
+
+function totalsAndLatest() {
+  const w = data.work;
+  if (!w) return h('div');
+  const split = (obj, name) => Object.entries(obj).sort((a, b) => b[1].costUsd - a[1].costUsd)
+    .map(([k, v]) => h('span', { class: 'chip' }, name(k) + ' ', h('b', {}, usd(v.costUsd)), span('muted', ' ' + tok(v.tokens))));
+  const totals = h('section', { class: 'panel' }, h('h2', {}, 'Cost (estimate)'),
+    h('div', { class: 'tot' },
+      h('div', {}, span('big2', usd(w.today.costUsd)), span('muted', ' today')),
+      h('div', {}, span('big2', usd(w.total.costUsd)), span('muted', ' overall' + DOT + tok(w.total.tokens) + ' tokens'))),
+    h('div', { class: 'chips' }, span('muted', 'by role'), split(w.byRole, (k) => k)),
+    h('div', { class: 'chips' }, span('muted', 'by model'), split(w.byModel, (k) => family(k) || k)),
+    h('p', { class: 'muted small' }, 'An estimate from sub-agent token counts at a blended rate per model family. It excludes the lead\'s own usage.'
+      + (w.skipped ? ' ' + w.skipped + ' malformed log line(s) skipped.' : '')));
+  const feed = h('section', { class: 'panel' }, h('h2', {}, 'Latest'),
+    w.events.length ? h('ul', {}, w.events.map((e) => h('li', { class: 'ev' },
+      h('b', {}, e.item), ' ', e.phase === 'accepted' ? 'accepted, waiting to commit' : 'entered ' + e.phase,
+      e.agent ? span('muted', DOT + e.agent) : null,
+      e.note ? span('muted', DOT + e.note) : null,
+      e.commit ? span('mono', ' ' + e.commit) : null,
+      tick(() => ago(e.at), 'when'))))
+      : h('p', { class: 'muted' }, 'No log events yet.'));
+  return h('div', { class: 'bottom' }, totals, feed);
+}
+
+function phaseLabel(id) {
+  const w = data.work && data.work.items.find((x) => x.item === id);
+  return w && w.phase ? span('phase-label', w.phase === 'accepted' ? 'to commit' : w.phase) : null;
 }
 
 function matrix(m) {
@@ -62,7 +146,7 @@ function matrix(m) {
         h('span', { class: 'count' }, c.done + '/' + c.total),
         h('ul', {}, list.map((i) => h('li', { class: i.state, title: i.id + (i.changed ? ' (changed ' + i.changed + ')' : '') },
           mark(i.state),
-          h('span', { class: 'txt' }, h('span', { class: 'ttl' }, i.title), i.note ? h('span', { class: 'note' }, i.note) : null))))));
+          h('span', { class: 'txt' }, h('span', { class: 'ttl' }, i.title), i.state === 'doing' ? phaseLabel(i.id) : null, i.note ? h('span', { class: 'note' }, i.note) : null))))));
     }
   }
   return h('section', { class: 'panel' }, h('h2', {}, h('span', {}, 'Build matrix'), legend), grid);
@@ -91,7 +175,7 @@ function activity() {
 // ---- pages and header --------------------------------------------------------
 
 const pages = [
-  { id: 'status', title: 'Status', sections: [(m) => now(m), (m) => matrix(m), () => h('div', { class: 'bottom' }, environment(), activity())] },
+  { id: 'status', title: 'Status', sections: [() => flowSection(), () => totalsAndLatest(), (m) => matrix(m), () => h('div', { class: 'bottom' }, environment(), activity())] },
 ];
 
 function header(m) {
@@ -114,6 +198,7 @@ function render() {
   if (!data.matrix) { app.replaceChildren(h('p', { class: data.error ? 'err' : 'muted' }, data.error || 'Loading...')); return; }
   const route = location.hash.slice(2);
   const page = pages.find((p) => p.id === route) || pages[0];
+  ticks = [];
   app.replaceChildren(header(data.matrix), ...page.sections.map((s) => s(data.matrix)));
 }
 
@@ -127,6 +212,7 @@ async function get(url) {
 async function refresh(what) {
   try {
     if (what.includes('matrix')) { data.matrix = await get('/api/matrix'); data.error = ''; }
+    if (what.includes('work')) { data.work = await get('/api/work'); data.workAt = Date.now(); }
     if (what.includes('activity')) data.activity = await get('/api/activity');
     if (what.includes('environment')) data.env = await get('/api/environment');
   } catch (e) { data.error = e.message; }
@@ -139,14 +225,16 @@ function set(key, value) {
 }
 function connect() {
   const es = new EventSource('/events');
-  es.onopen = () => { set('conn', 'on'); refresh(['matrix', 'activity', 'environment']); };
+  es.onopen = () => { set('conn', 'on'); refresh(['matrix', 'work', 'activity', 'environment']); };
   es.onerror = () => set('conn', 'off');
   es.addEventListener('matrix', (e) => { set('matrix', JSON.parse(e.data)); data.error = ''; refresh(['activity']); });
+  es.addEventListener('work', (e) => { data.work = JSON.parse(e.data); data.workAt = Date.now(); render(); refresh(['activity']); });
   es.addEventListener('environment', (e) => set('env', JSON.parse(e.data)));
 }
 
 window.addEventListener('hashchange', render);
 setInterval(() => refresh(['activity']), 30000);
+setInterval(() => ticks.forEach((f) => f()), 1000);
 render();
-refresh(['matrix', 'activity', 'environment']);
+refresh(['matrix', 'work', 'activity', 'environment']);
 if (!location.search.includes('static')) connect(); // ?static: one snapshot, no live connection (for screenshots)

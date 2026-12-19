@@ -33,6 +33,7 @@ export type ItemSummary = {
   history: { phase: Phase; at: string; ms: number }[];
   tokens: number;
   costUsd: number; // estimate
+  phaseLeftMs: number | null; // estimate for the current phase minus time spent in it; negative when overdue
   etaMs: number | null; // estimated time to done; null when finished, blocked or unknown
   overdue: boolean; // the current phase has run longer than its estimate
 };
@@ -147,10 +148,12 @@ export function summary(lines: Line[], now: number, skipped = 0): Summary {
     const history = histories.get(id) ?? [];
     const t = spent.get(id) ?? { tokens: 0, costUsd: 0 };
     let etaMs: number | null = null;
+    let phaseLeftMs: number | null = null;
     let overdue = false;
     if (last && last.phase in DEFAULT_MS) {
       const left = estimate(last.phase) - history[history.length - 1].ms;
       overdue = left < 0;
+      phaseLeftMs = left;
       etaMs = Math.max(0, left) + (AHEAD[last.phase] ?? []).reduce((a, p) => a + estimate(p), 0);
     }
     return {
@@ -162,6 +165,7 @@ export function summary(lines: Line[], now: number, skipped = 0): Summary {
       note: last?.note,
       history,
       tokens: t.tokens,
+      phaseLeftMs,
       costUsd: t.costUsd,
       etaMs,
       overdue,

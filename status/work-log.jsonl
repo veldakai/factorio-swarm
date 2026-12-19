@@ -1,0 +1,40 @@
+{"at":"2026-12-19T14:33:30Z","item":"agent-runtime","phase":"brief"}
+{"at":"2026-12-19T14:33:30Z","item":"looks","phase":"brief"}
+{"at":"2026-12-19T14:33:30Z","item":"gui-containers","phase":"brief"}
+{"at":"2026-12-19T14:34:49Z","item":"agent-runtime","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:34:49Z","item":"looks","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:34:49Z","item":"gui-containers","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:40:50Z","item":"agent-runtime","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":208796,"ms":360098}
+{"at":"2026-12-19T14:41:10Z","item":"agent-runtime","phase":"review","agent":"work-reviewer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:41:13Z","item":"looks","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":108232,"ms":382539}
+{"at":"2026-12-19T14:41:31Z","item":"looks","phase":"review","agent":"work-reviewer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:41:52Z","item":"agent-runtime","role":"reviewer","agent":"work-reviewer","model":"claude-sonnet-5-5","tokens":44815,"ms":40358}
+{"at":"2026-12-19T14:42:05Z","item":"agent-runtime","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:43:38Z","item":"agent-runtime","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":18018,"ms":90278}
+{"at":"2026-12-19T14:43:48Z","item":"agent-runtime","phase":"review","agent":"work-reviewer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:44:12Z","item":"agent-runtime","role":"reviewer","agent":"work-reviewer","model":"claude-sonnet-5-5","tokens":13667,"ms":22705}
+{"at":"2026-12-19T14:44:19Z","item":"agent-runtime","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:44:45Z","item":"agent-runtime","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":5380,"ms":23852}
+{"at":"2026-12-19T14:45:06Z","item":"looks","role":"reviewer","agent":"work-reviewer","model":"claude-sonnet-5-5","tokens":43479,"ms":213015}
+{"at":"2026-12-19T14:45:18Z","item":"looks","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T14:49:25Z","item":"agent-runtime","phase":"accepted"}
+{"at":"2026-12-19T14:49:34Z","item":"gui-containers","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":133232,"ms":882847}
+{"at":"2026-12-19T14:49:49Z","item":"agent-runtime","phase":"committed","agent":"rig-engineer","model":"claude-sonnet-5-5","commit":"a812dfc"}
+{"at":"2026-12-19T14:49:49Z","item":"agent-runtime","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":3874,"ms":14578}
+{"at":"2026-12-19T14:49:51Z","item":"gui-containers","phase":"review","agent":"work-reviewer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T15:00:30Z","item":"dev-flow","phase":"brief"}
+{"at":"2026-12-19T15:00:51Z","item":"dev-flow","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Work log and CLI; dashboard section next"}
+{"at":"2026-12-19T15:01:14Z","item":"looks","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":31125,"ms":572152}
+{"at":"2026-12-19T15:01:36Z","item":"looks","phase":"accepted"}
+{"at":"2026-12-19T15:01:43Z","item":"looks","phase":"committed","agent":"rig-engineer","model":"claude-sonnet-5-5","commit":"f00135a"}
+{"at":"2026-12-19T15:01:43Z","item":"looks","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":2269,"ms":29390}
+{"at":"2026-12-19T15:01:51Z","item":"gui-containers","role":"reviewer","agent":"work-reviewer","model":"claude-sonnet-5-5","tokens":46549,"ms":718073}
+{"at":"2026-12-19T15:02:04Z","item":"gui-containers","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Stuck-key test, honest counts, releaseAll"}
+{"at":"2026-12-19T15:02:32Z","item":"dev-flow","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":56737,"ms":98983}
+{"at":"2026-12-19T15:04:46.694Z","item":"gui-containers","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":17094,"ms":149679}
+{"at":"2026-12-19T15:04:46.765Z","item":"gui-containers","phase":"accepted","note":"Reviewed; 11 live tests against ground truth. 1280x720 only"}
+{"at":"2026-12-19T15:04:46.836Z","item":"gui-containers","phase":"committed","agent":"rig-engineer","model":"claude-sonnet-5-5","commit":"1a67fae"}
+{"at":"2026-12-19T15:05:24.872Z","item":"agent-tools","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Looks and machine hands as model tools"}
+{"at":"2026-12-19T15:05:24.943Z","item":"playbook-loader","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Format, loader, wiring into the system prompt"}
+{"at":"2026-12-19T15:06:48.854Z","item":"playbook-loader","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":57869,"ms":76971}
+{"at":"2026-12-19T15:06:48.926Z","item":"playbook-loader","phase":"review","note":"Committed 87083b8; review together with agent-tools","commit":"87083b8"}

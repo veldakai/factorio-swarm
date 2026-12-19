@@ -41,6 +41,7 @@ test('overdue: the phase ran past its estimate, later phases are still added', (
   const i = get([ph(0, 'a', 'build')], 10);
   assert.equal(i.overdue, true);
   assert.equal(i.etaMs, 3 * MIN);
+  assert.equal(i.phaseLeftMs, -2 * MIN);
 });
 
 test('three finished phases of a name switch the estimate to their median', () => {

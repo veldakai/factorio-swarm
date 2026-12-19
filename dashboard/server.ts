@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from '../rig/src/paths.ts';
 import { matrixPath, parseMatrix } from '../rig/src/matrix.ts';
+import { costOf, isPhaseLine, readLog, summary, workLogPath, type PhaseLine } from '../rig/src/work.ts';
 import { serverStatus } from '../rig/src/server.ts';
 import { clientStatus } from '../rig/src/client.ts';
 
@@ -30,33 +31,54 @@ function activity(): Promise<{ hash: string; subject: string; when: string }[]> 
   });
 }
 
-export async function startDashboard(opts: { port: number }): Promise<{ close(): Promise<void> }> {
-  const file = matrixPath();
-  const clients = new Set<http.ServerResponse>();
-  const send = (res: http.ServerResponse, event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const broadcast = (event: string, data: unknown) => clients.forEach((c) => send(c, event, data));
+/** The work log summary plus what the page needs: item titles, today's spend and the latest phase events. */
+function workData() {
+  const { lines, skipped } = readLog();
+  const s = summary(lines, Date.now(), skipped);
+  const titles: Record<string, string> = {};
+  try {
+    for (const c of parseMatrix(fs.readFileSync(matrixPath(), 'utf8')).cells) for (const i of c.items) titles[i.id] = i.title;
+  } catch { /* titles fall back to the item id */ }
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const today = { tokens: 0, costUsd: 0 };
+  for (const l of lines) {
+    if (isPhaseLine(l) || Date.parse(l.at) < midnight) continue;
+    today.tokens += l.tokens;
+    today.costUsd += costOf(l.tokens, l.model);
+  }
+  const events = lines.filter(isPhaseLine).slice(-10).reverse() as PhaseLine[];
+  return { ...s, items: s.items.map((i) => ({ ...i, title: titles[i.item] ?? i.item })), today, events };
+}
 
-  // Matrix changes: fs.watch on the directory (editors replace files), debounced, plus a slow poll.
-  let lastText = '';
+/** Calls onText with the file's text when it changes: fs.watch on the directory (editors replace files), debounced, plus a slow poll. */
+function follow(file: string, onText: (text: string) => void): { text: string; close(): void } {
+  const state = { text: '', close() { clearInterval(poll); clearTimeout(debounce); watcher.close(); } };
+  const read = () => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+  state.text = read();
   const check = () => {
-    try {
-      const text = fs.readFileSync(file, 'utf8');
-      if (text === lastText) return;
-      const m = parseMatrix(text);
-      lastText = text;
-      broadcast('matrix', m);
-    } catch {
-      // half-written or invalid: keep the last good state, the next change or poll retries
-    }
+    const text = read();
+    if (text === state.text) return;
+    try { onText(text); state.text = text; } catch { /* half-written or invalid: keep the last good state, the next change or poll retries */ }
   };
-  try { lastText = fs.readFileSync(file, 'utf8'); } catch { /* shown as an error by /api/matrix */ }
   let debounce: NodeJS.Timeout | undefined;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   const watcher = fs.watch(path.dirname(file), (_e, name) => {
     if (name && name !== path.basename(file)) return;
     clearTimeout(debounce);
     debounce = setTimeout(check, DEBOUNCE_MS);
   });
   const poll = setInterval(check, POLL_EVERY_MS);
+  return state;
+}
+
+export async function startDashboard(opts: { port: number }): Promise<{ close(): Promise<void> }> {
+  const file = matrixPath();
+  const clients = new Set<http.ServerResponse>();
+  const send = (res: http.ServerResponse, event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const broadcast = (event: string, data: unknown) => clients.forEach((c) => send(c, event, data));
+
+  const matrixFollow = follow(file, (text) => broadcast('matrix', parseMatrix(text)));
+  const workFollow = follow(workLogPath(), () => broadcast('work', workData()));
   let envBusy = false;
   const envTimer = setInterval(async () => {
     if (!clients.size || envBusy) return;
@@ -85,6 +107,7 @@ export async function startDashboard(opts: { port: number }): Promise<{ close():
         return res.end(fs.readFileSync(path.join(PUBLIC, f[0])));
       }
       if (url.pathname === '/api/matrix') return json(res, 200, parseMatrix(fs.readFileSync(file, 'utf8')));
+      if (url.pathname === '/api/work') return json(res, 200, workData());
       if (url.pathname === '/api/environment') return json(res, 200, await environment());
       if (url.pathname === '/api/activity') return json(res, 200, await activity());
       if (url.pathname === '/events') {
@@ -93,6 +116,7 @@ export async function startDashboard(opts: { port: number }): Promise<{ close():
         let open = true;
         req.on('close', () => { open = false; clients.delete(res); });
         try { send(res, 'matrix', parseMatrix(fs.readFileSync(file, 'utf8'))); } catch { /* the page falls back to /api/matrix */ }
+        try { send(res, 'work', workData()); } catch { /* the page falls back to /api/work */ }
         try { const env = await environment(); if (open) send(res, 'environment', env); } catch { /* the timer retries */ }
         if (open) clients.add(res);
         return;
@@ -110,10 +134,9 @@ export async function startDashboard(opts: { port: number }): Promise<{ close():
   });
   return {
     close: () => {
-      clearInterval(poll);
       clearInterval(envTimer);
-      clearTimeout(debounce);
-      watcher.close();
+      matrixFollow.close();
+      workFollow.close();
       clients.forEach((c) => c.end());
       return new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
     },
