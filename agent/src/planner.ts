@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
-import { plan as calcPlan, formatPlan, techCost } from '../../rig/src/calc.ts';
+import { plan as calcPlan, formatPlan, techCost, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { costUsd, priceFor, type Budget, type Usage } from './budget.ts';
 import { loadCharter, TICKS_PER_HOUR, type Charter, type Goal, type Results } from './goals.ts';
@@ -38,7 +38,7 @@ export const handsLimits = (rateReadable: boolean): string[] => [
 export type PlanTask = { goal: string; reason: string; playbooks: string[] };
 export type PlanLook = { look: string; why: string };
 export type RawPlan = {
-  goals: { id: string; title: string; kind: string; parent: string | null; check?: Record<string, unknown>; later?: string; deadlineHours?: number; sustainMinutes?: number }[];
+  goals: { id: string; title: string; kind: string; parent: string | null; check?: Record<string, unknown>; countNote?: string; later?: string; deadlineHours?: number; sustainMinutes?: number }[];
   drops: { id: string; reason: string }[];
   tasks: { goal: string; reason: string; playbooks: string[] }[];
   looks: PlanLook[];
@@ -69,7 +69,7 @@ export const PLAN_SCHEMA = {
         type: 'object',
         properties: {
           id: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['milestone', 'task'] },
-          parent: { type: ['string', 'null'] }, check: CHECK_SCHEMA, later: { type: 'string' }, deadlineHours: { type: 'number' }, sustainMinutes: { type: 'number' },
+          parent: { type: ['string', 'null'] }, check: CHECK_SCHEMA, countNote: { type: 'string' }, later: { type: 'string' }, deadlineHours: { type: 'number' }, sustainMinutes: { type: 'number' },
         },
         required: ['id', 'title', 'kind', 'parent'],
         additionalProperties: false,
@@ -94,8 +94,10 @@ export type ValidateCtx = {
   looks?: Set<string>;
   /** True once a look can read production rates; until then a rate goal must be later. */
   rateReadable?: boolean;
+  /** What the calculator needs, by machine ("stone-furnace") and by machine on a resource ("burner-mining-drill@iron-ore"). */
+  required?: Map<string, number>;
 };
-export type Validated = { ok: true; goals: Goal[]; changed: boolean; tasks: PlanTask[]; looks: PlanLook[]; drops: { id: string; reason: string }[]; note: string } | { ok: false; errors: string[] };
+export type Validated = { ok: true; goals: Goal[]; changed: boolean; tasks: PlanTask[]; looks: PlanLook[]; drops: { id: string; reason: string }[]; note: string; flags: { goal: string; reason: string }[] } | { ok: false; errors: string[] };
 
 const flat = (gs: Goal[]): Goal[] => gs.flatMap((g) => [g, ...flat(g.children ?? [])]);
 /** The tree without the fields that do not change what it means, for comparing two trees. */
@@ -116,6 +118,10 @@ function normCheck(c: Record<string, unknown>): Record<string, unknown> {
   if (keep.includes('count') && !out.count) out.count = 1; // a count of zero or none means one entity: the model leaves it at 0 when the minimum carries the meaning
   return out;
 }
+/** The old tree as flat answer entries (parent ids), in tree order. */
+function oldEntries(gs: Goal[], parent: string | null = null): RawPlan['goals'] {
+  return gs.flatMap((g) => [{ id: g.id, title: g.title, kind: g.kind, parent, ...(g.check ? { check: g.check as unknown as Record<string, unknown> } : {}), ...(g.later ? { later: g.later } : {}), ...(g.deadlineHours !== undefined ? { deadlineHours: g.deadlineHours } : {}), ...(g.sustainMinutes !== undefined ? { sustainMinutes: g.sustainMinutes } : {}) }, ...oldEntries(g.children ?? [], g.id)]);
+}
 const depthOf = (gs: Goal[]): number => gs.length ? 1 + Math.max(...gs.map((g) => depthOf(g.children ?? []))) : 0;
 const str = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
 
@@ -129,8 +135,11 @@ const str = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
 export function validatePlan(raw: unknown, ctx: ValidateCtx): Validated {
   const errors: string[] = [];
   const bad = (m: string) => { if (errors.length < 12) errors.push(m); };
-  const r = raw as Partial<RawPlan> | null;
-  if (!r || typeof r !== 'object' || !Array.isArray(r.goals) || !Array.isArray(r.drops) || !Array.isArray(r.tasks) || !Array.isArray(r.looks)) return { ok: false, errors: ['the answer must be an object with goals, drops, tasks and looks lists'] };
+  const r0 = raw as Partial<RawPlan> | null;
+  if (!r0 || typeof r0 !== 'object' || !Array.isArray(r0.goals) || !Array.isArray(r0.drops) || !Array.isArray(r0.tasks) || !Array.isArray(r0.looks)) return { ok: false, errors: ['the answer must be an object with goals, drops, tasks and looks lists'] };
+  // Finished goals are read-only: they come from the old tree, whatever the answer holds about them. The answer carries only open goals.
+  const doneIds = new Set(flat(ctx.old).filter((g) => ctx.results.get(g.id)?.status === 'done').map((g) => g.id));
+  const r: RawPlan = { ...(r0 as RawPlan), goals: [...oldEntries(ctx.old).filter((e) => doneIds.has(e.id)), ...r0.goals.filter((g) => !doneIds.has(g?.id))] };
   if (!r.goals.length) bad('the tree is empty');
   if (r.goals.length > MAX_GOALS) bad(`the tree has ${r.goals.length} goals, the most allowed is ${MAX_GOALS}`);
 
@@ -162,9 +171,17 @@ export function validatePlan(raw: unknown, ctx: ValidateCtx): Validated {
     return out;
   });
   const goals = build(null);
+  const flags: { goal: string; reason: string }[] = [];
   if (depthOf(goals) > MAX_DEPTH) bad(`the tree is ${depthOf(goals)} levels deep, the most allowed is ${MAX_DEPTH}`);
   for (const g of flat(goals)) {
     if (g.check?.kind === 'rate' && !g.later && !ctx.rateReadable) bad(`goal "${g.id}" has a rate check, which cannot be read yet: give it later (the reason)`);
+    const want = ctx.required && g.check ? requiredFor(g.check, ctx.required) : undefined;
+    const have = (g.check as { count?: number } | undefined)?.count;
+    if (want !== undefined && have !== undefined && Math.abs(have - want) > Math.max(1, Math.ceil(want * 0.2))) {
+      const note = byId.get(g.id)?.countNote;
+      if (str(note)) flags.push({ goal: g.id, reason: note!.slice(0, 200) });
+      else bad(`goal "${g.id}" asks for ${have} but the calculator needs ${want}: use ${want}, or say why in countNote (a staged step)`);
+    }
     if (g.check?.kind === 'event') bad(`goal "${g.id}": event checks are not available to the planner`);
     if (g.kind === 'task' && g.children?.length) bad(`goal "${g.id}" is a task with children: make it a milestone`);
   }
@@ -219,7 +236,7 @@ export function validatePlan(raw: unknown, ctx: ValidateCtx): Validated {
   for (const l of r.looks) if (!l || !looksOk.has(l.look)) bad(`look "${l?.look}" is not a look the operator has`);
   if (errors.length) return { ok: false, errors };
   const changed = JSON.stringify(canon(goals)) !== JSON.stringify(canon(ctx.old)) || dropped.size > 0;
-  return { ok: true, goals, changed, tasks, looks: r.looks.map((l) => ({ look: l.look, why: String(l.why ?? '').slice(0, 160) })), drops: [...dropped].map(([id, reason]) => ({ id, reason })), note: String(r.note ?? '').slice(0, 300) };
+  return { ok: true, goals, changed, tasks, looks: r.looks.map((l) => ({ look: l.look, why: String(l.why ?? '').slice(0, 160) })), drops: [...dropped].map(([id, reason]) => ({ id, reason })), flags, note: String(r.note ?? '').slice(0, 300) };
 }
 
 // ---------- when ----------
@@ -276,6 +293,31 @@ export function worldSummary(memory: Memory, tick: number): string {
   return lines.join('\n');
 }
 
+/** The calculator's count for what a check counts: drills on a resource, or all machines of that name; undefined when the plan has none. */
+export function requiredFor(c: NonNullable<Goal['check']>, req: Map<string, number>): number | undefined {
+  if (c.kind !== 'state') return undefined;
+  if (c.is === 'on_resource') return req.get(c.entity + '@' + c.resource);
+  if (c.is === 'output_into') return c.on ? req.get(c.entity + '@' + c.on) : undefined;
+  if (c.is === 'has_fuel' || c.is === 'working_count' || c.is === 'seen_at_least') return req.get(c.entity);
+  return undefined;
+}
+
+/** Machine counts the calculator needs for the targets and the rate goals (the larger when both name an item). */
+export function calcRequirements(goals: Goal[], targets: Record<string, number> = {}, planFn?: (item: string, perMin: number) => Plan): Map<string, number> {
+  const want = new Map<string, number>(Object.entries(targets));
+  for (const g of flat(goals)) if (g.check?.kind === 'rate') want.set(g.check.item, Math.max(g.check.perMinute, want.get(g.check.item) ?? 0));
+  const one = planFn ?? ((item, perMin) => calcPlan(loadGameData(), { [item]: perMin }, { machines: 'burner' }));
+  const out = new Map<string, number>();
+  const add = (k: string, n: number) => out.set(k, (out.get(k) ?? 0) + n);
+  for (const [item, perMin] of want) {
+    let p: Plan;
+    try { p = one(item, perMin); } catch { continue; }
+    for (const st of p.steps) add(st.machine, st.machines);
+    for (const m of p.miners) { add(m.machine, m.count); add(m.machine + '@' + m.resource, m.count); }
+  }
+  return out;
+}
+
 /** Numbers from the calculator for every rate goal in the tree and for the profile's targets ({item: perMinute}); never asks the model for them. */
 export function calcSummary(goals: Goal[], targets: Record<string, number> = {}, opts: { calc?: (item: string, perMin: number) => string } = {}): string {
   const want = new Map<string, number>(Object.entries(targets));
@@ -306,6 +348,8 @@ export type PlanInput = {
   playbooks: { name: string; description: string }[];
   budget: { spent: number; cap: number };
   rateReadable?: boolean;
+  /** Lines like "burner-mining-drill@iron-ore 4". */
+  required?: string[];
   retry?: string[];
 };
 
@@ -314,8 +358,10 @@ const tickMin = (t: number) => (t / 3600).toFixed(1);
 /** The user message. Everything that varies is here; the system prompt stays the same bytes. */
 export function buildPrompt(i: PlanInput): string {
   const tree: string[] = [];
+  const finished: string[] = [];
   const walk = (gs: Goal[], parent: string, depth: number) => gs.forEach((g) => {
     const v = i.results.get(g.id);
+    if (v?.status === 'done') { finished.push(`- ${g.id} (in ${parent || 'top'}): ${g.title}`); walk(g.children ?? [], g.id, depth + 1); return; }
     tree.push(JSON.stringify({ id: g.id, parent: parent || null, kind: g.kind, title: g.title, state: v ? `${v.status}: ${v.reason}` : 'not evaluated', ...(g.check ? { check: g.check } : {}), ...(g.later ? { later: g.later } : {}) }));
     walk(g.children ?? [], g.id, depth + 1);
   });
@@ -330,8 +376,11 @@ ${profile}`,
 ${i.rules.length ? i.rules.map((r) => `- ${r}`).join('\n') : '- none'}`,
     `HANDS (what the operator cannot do yet):
 ${handsLimits(!!i.rateReadable).map((l) => `- ${l}`).join('\n')}`,
-    `GOAL TREE (one goal per line, in priority order; empty means you build it):
+    `FINISHED GOALS (read-only, kept for you; do not output them; you may name them as a parent):
+${finished.join('\n') || '- none'}`,
+    `OPEN GOALS (one per line, in priority order; empty means you build the tree):
 ${tree.join('\n') || '(empty)'}`,
+    ...(i.required?.length ? [`CALCULATOR COUNTS (machines the targets need; a goal that counts these must use the number, or explain a staged step in countNote):\n${i.required.map((r) => `- ${r}`).join('\n')}`] : []),
     `WORLD (only what has been looked at):
 ${i.world}`,
     `CALCULATOR (exact figures, use them):
@@ -365,7 +414,8 @@ export const PLANNER_SYSTEM = [
   'Every count, min, perMinute and windowMinutes is a number above 0. A goal that is true when something is absent or zero cannot be a check: leave it out.',
   'An agent only knows a goal is done by having looked, so the check must be something a look can show. Never use an inventory check for something its own milestone consumes (stone spent on a furnace no longer counts): check the outcome (placed, working) instead.',
   '',
-  'DONE GOALS stay in the tree with their check unchanged. A goal you remove must be listed in drops with a reason; a goal that is neither kept nor dropped makes the answer invalid. Never drop finished work.',
+  'FINISHED GOALS are read-only and are kept for you: do not output them. Output only open goals (the ones under OPEN GOALS, changed, split or new); a finished goal or open goal may be named as a parent. An open goal you leave out must be listed in drops with a reason, or the answer is invalid.',
+  'COUNTS. CALCULATOR COUNTS gives the machines the targets need. A goal that counts one of them uses that number. A staged step with a different count says why in countNote.',
   '',
   'TASKS. The next one to three leaves to work, most important first, each with a one-line reason and the playbooks (from the list given) the operator should load for it, or none. Choose tasks that are not done, not later and not blocked by something that is unknown. Use the outcomes: a task that was blocked or ran out of steps needs a different approach or smaller pieces, not the same task again.',
   'LOOKS. List the looks (from the list given) whose result would let you plan better next time, with why. Leave it empty when nothing is missing. What the world summary does not show is unknown, not absent.',
@@ -433,7 +483,9 @@ export type PlannerOptions = {
   intervalMinutes?: number;
   /** True once a look can read production rates (a rate goal then need not be later). */
   rateReadable?: boolean;
-  /** Replaces the calculator in tests. */
+  /** Replaces the calculator's plan in tests. */
+  planFn?: (item: string, perMin: number) => Plan;
+  /** Replaces the calculator text in tests. */
   calc?: (item: string, perMin: number) => string;
 };
 export type PlanContext = { goals: Goal[]; results: Results; outcomes: TaskOutcome[]; tick: number; /** The span the plan hangs under (the charter span). */ parent?: Span };
@@ -473,12 +525,14 @@ export class Planner {
     };
     this.lastTick = ctx.tick; // also after a failure: a broken call is not retried every step
     this.lastRules = JSON.stringify(o.rules?.() ?? []);
+    const required = calcRequirements(ctx.goals, (o.charter.profile.targets ?? {}) as Record<string, number>, o.planFn);
     const input: PlanInput = {
+      required: [...required].map(([k, n]) => `${k} ${n}`),
       charter: o.charter, goals: ctx.goals, results: ctx.results, tick: ctx.tick, event: ev,
       world: worldSummary(o.memory, ctx.tick), calc: calcSummary(ctx.goals, (o.charter.profile.targets ?? {}) as Record<string, number>, { calc: o.calc }),
       outcomes: ctx.outcomes, rateReadable: o.rateReadable, rules: o.rules?.() ?? [], playbooks: o.playbooks ?? [], budget: { spent: o.budget.spent(), cap: o.budget.capUsdPerHour },
     };
-    const vctx: ValidateCtx = { old: ctx.goals, results: ctx.results, playbooks: new Set((o.playbooks ?? []).map((p) => p.name)), rateReadable: o.rateReadable };
+    const vctx: ValidateCtx = { old: ctx.goals, results: ctx.results, playbooks: new Set((o.playbooks ?? []).map((p) => p.name)), rateReadable: o.rateReadable, required };
     let errors: string[] | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       const prompt = buildPrompt({ ...input, budget: { spent: o.budget.spent(), cap: o.budget.capUsdPerHour }, ...(errors ? { retry: errors } : {}) });

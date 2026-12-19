@@ -68,7 +68,9 @@ test('validation: size and depth limits', () => {
 test('validation: finished goals stay, with their check; a dropped goal needs a reason', () => {
   const old = [goal('a'), goal('b'), goal('c')];
   const res = done('a');
-  assert.match(errs(validatePlan(raw([rg('b'), rg('c')]), ctx(old, res))), /"a" is done and must stay/);
+  const kept = validatePlan(raw([rg('b'), rg('c')]), ctx(old, res)); // a finished goal left out of the answer is kept
+  assert.ok(kept.ok);
+  if (kept.ok) assert.deepEqual(kept.goals.map((g) => g.id), ['a', 'b', 'c']);
   const loosened = validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 9 } }), rg('b'), rg('c')]), ctx(old, res));
   assert.ok(loosened.ok); // a finished goal gets its own check back
   if (loosened.ok) assert.deepEqual(loosened.goals[0].check, old[0].check);
@@ -134,7 +136,7 @@ function setup(steps: (PlanReply | Error)[], o: { cap?: number; spent?: number }
   if (o.spent) budget.spend(o.spent);
   const spans: SpanRecord[] = [];
   const model = new Script(steps);
-  const planner = new Planner({ model, budget, memory: new Memory(), charter, tracer: createTracer({ sink: (r) => spans.push(r) }), playbooks: [{ name: 'burner-city', description: 'd' }], calc: () => 'calc line' });
+  const planner = new Planner({ model, budget, memory: new Memory(), charter, tracer: createTracer({ sink: (r) => spans.push(r) }), playbooks: [{ name: 'burner-city', description: 'd' }], calc: () => 'calc line', planFn: () => { throw new Error('no plan'); } });
   return { planner, model, budget, spans, advance: (ms: number) => { t += ms; } };
 }
 const first = raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('a', 'm'), rg('b', 'm')], { tasks: [{ goal: 'a', reason: 'start here', playbooks: ['burner-city'] }], looks: [{ look: 'look_around', why: 'see' }], note: 'built' });
@@ -178,17 +180,19 @@ test('the cap frees up as spend leaves the one hour window', async () => {
   assert.equal((await s.planner.plan('tick', { goals: [], results: new Map(), outcomes: [], tick: 0 })).kind, 'plan');
 });
 
-test('a replan after a blocked task keeps finished goals; a plan that drops one is sent back once', async () => {
+test('a replan after a blocked task keeps finished goals (read-only); a plan that loses an open goal is sent back once', async () => {
   const old = [{ id: 'm', title: 'm', kind: 'milestone' as const, children: [goal('a'), goal('b'), goal('c')] }];
   const results = done('a');
-  const bad = raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('b', 'm'), rg('c', 'm')], { drops: [] });
+  const bad = raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('c', 'm')], { drops: [] }); // b is gone without a reason
   const good = raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('a', 'm'), rg('b1', 'm'), rg('b2', 'm'), rg('c', 'm')], { drops: [{ id: 'b', reason: 'blocked: split in two' }], tasks: [{ goal: 'b1', reason: 'smaller', playbooks: [] }] });
   const s = setup([reply(bad), reply(good)]);
   const r = await s.planner.plan('task_blocked', { goals: old, results, outcomes: [{ goal: 'b', status: 'blocked', reason: 'no coal near' }], tick: 7200 });
   assert.equal(r.kind, 'plan');
   assert.equal(s.model.calls.length, 2);
   assert.match(s.model.calls[1].user, /REJECTED/);
-  assert.match(s.model.calls[1].user, /"a" is done and must stay/);
+  assert.match(s.model.calls[1].user, /"b" is gone from the tree without a reason/);
+  assert.match(s.model.calls[0].user, /FINISHED GOALS[^\n]*\n- a \(in m\)/); // done goals are context only
+  assert.ok(!/"id":"a"/.test(s.model.calls[0].user));
   assert.match(s.model.calls[0].user, /b: blocked: no coal near/);
   if (r.kind === 'plan') {
     const ids = r.goals[0].children!.map((g) => g.id);
@@ -229,7 +233,7 @@ test('owner rules reach the prompt; a change in them is noticed once', async () 
   let rules = ['always keep 10 coal in the bag'];
   const spans: SpanRecord[] = [];
   const model = new Script([reply(first)]);
-  const p = new Planner({ model, budget: new Budget({ capUsdPerHour: 5 }), memory: new Memory(), charter, tracer: createTracer({ sink: (r) => spans.push(r) }), rules: () => rules, calc: () => 'c' });
+  const p = new Planner({ model, budget: new Budget({ capUsdPerHour: 5 }), memory: new Memory(), charter, tracer: createTracer({ sink: (r) => spans.push(r) }), rules: () => rules, calc: () => 'c', planFn: () => { throw new Error('no plan'); } });
   assert.equal(p.ownerChanged(), false);
   rules = [...rules, 'no steam yet'];
   assert.equal(p.ownerChanged(), true);
@@ -336,4 +340,33 @@ test('args: --planner is a flag that needs --charter; absent means off', () => {
   assert.equal(parseRunArgs(['a1', '--charter', 'starter-intent', '--planner']).planner, true);
   assert.equal(parseRunArgs(['a1', '--charter', 'starter-intent']).planner, undefined);
   assert.throws(() => parseRunArgs(['a1', '--goal', 'x', '--planner']), /--planner needs --charter/);
+});
+
+import { calcRequirements, requiredFor } from '../../src/planner.ts';
+import { plan as calcPlan } from '../../../rig/src/calc.ts';
+import { loadGameData } from '../../../rig/src/gamedata.ts';
+
+test('calculator counts: from the real plan for red science; goals that count machines must match or say why', () => {
+  const req = calcRequirements([], { 'automation-science-pack': 30 });
+  assert.equal(req.get('burner-mining-drill@iron-ore'), 4);
+  assert.equal(req.get('assembling-machine-1'), 6);
+  assert.equal(req.get('stone-furnace'), 6);
+  const ctx2 = { ...ctx([]), required: req };
+  const iron = (count: number, extra: Record<string, unknown> = {}) => rg('i', null, { check: { kind: 'state', is: 'on_resource', entity: 'burner-mining-drill', resource: 'iron-ore', count }, ...extra });
+  assert.ok(validatePlan(raw([iron(4)]), ctx2).ok);
+  assert.ok(validatePlan(raw([iron(5)]), ctx2).ok); // within 20 percent, at least 1
+  assert.match(errs(validatePlan(raw([iron(2)]), ctx2)), /asks for 2 but the calculator needs 4/);
+  const staged = validatePlan(raw([iron(2, { countNote: 'first two now, the rest after power' })]), ctx2);
+  assert.ok(staged.ok);
+  if (staged.ok) assert.equal(staged.flags[0].goal, 'i');
+  assert.equal(requiredFor({ kind: 'state', is: 'inventory_at_least', item: 'x', count: 3 }, req), undefined);
+  assert.ok(validatePlan(raw([rg('s', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 2 } })]), ctx([])).ok); // no calculator, no rule
+});
+
+test('calculator counts reach the prompt', async () => {
+  const s = setup([reply(first)]);
+  const real = (item: string, n: number) => calcPlan(loadGameData(), { [item]: n }, { machines: 'burner' });
+  const p = new Planner({ model: s.model, budget: s.budget, memory: new Memory(), charter, tracer: createTracer({ sink: () => {} }), planFn: real, calc: () => 'x' });
+  await p.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.match(s.model.calls[0].user, /burner-mining-drill@iron-ore 4/);
 });
