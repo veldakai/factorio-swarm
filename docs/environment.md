@@ -130,8 +130,11 @@ sharing sprite memory between clients (each process owns its GPU textures; the a
 only speeds up loading).
 
 Live tests in the background profile (hidden window): `player`, `gui`, `machines`,
-`looks`, run twice, give the same results as full quality (`gui` 3/3, `machines` 11/12,
-`looks` 10/12, `player` 5/6: the same four tests fail in every profile), no desync. Not verified yet: OBS capture of a `stream`
+`looks`, run twice, give the same results as full quality. Failures seen once: the hover
+test (a 50 ms hover wait is shorter than the game's 4 to 5 tick selection delay; fixed) and the
+viewport-edge test (assumed zoom 1.35; fixed). `richness` passed here. `setRecipe` still
+fails on a fresh world: the picker dialog is centred and shorter when few recipes are unlocked,
+so its search box sits at y 258 instead of the measured 246 (open, in `recipes.ts`). Not verified yet: OBS capture of a `stream`
 client.
 
 Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
@@ -244,7 +247,27 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   per item put back. Entity GUI layouts (1280x720, scale 1.25; slots 25 points, hit
   anywhere inside): chest slot 1 at (651, 346) 10 per row, furnace input (651, 371), output
   (876, 371), fuel (651, 409); the furnace dialog sits 5 points higher than the chest one.
-  Other entities have no layout yet and return an error.
+  Measured since: burner mining drill fuel (651, 379), boiler fuel (651, 346), burner inserter
+  fuel (651, 351.5; its dialog is higher, so the inventory panel sits at y 214.5), lab science
+  slots (651, 374.5) 10 per row. The dialog is centred, so each entity has its own height.
+  Assembling machines depend on the recipe (not measured). Other entities return an error.
+- **Hands reliability (live tests `hands-reliability`).**
+  - Ready: a client has no character for about 30 s after joining. `Player.ready()` waits for
+    it (timeout, reason); `swarm agent run` and the live fixtures call it first. Senses return
+    `health: null, reach: null` meanwhile and no longer throw "No manual crafter".
+  - Hover waits 6 game ticks after the mouse moves (the game picks the entity 4 to 5 ticks
+    later), not a fixed 50 ms. For about 10 s after a client joins the game answers a mouse
+    move only after about 0.5 s (measured 33 ticks, then 3), and ignores the first move:
+    `select` keeps hovering for up to 1.8 s; a test that reads one hover must retry.
+  - `openEntity` resolves the entity with the game's own query (a position rounded to 0.1 still
+    works), verifies the opened window is that entity, closes it if not and retries once on
+    other points of the entity. `select` fails at once with "a GUI is open" instead of
+    "not selectable". `mine` closes an open GUI first and says "not mining: ..." after 2.5 s
+    when nothing is being mined.
+  - `walkTo` retries its plan with the character's real half width (a gap of 1.3 tiles is
+    open), and `no path` / `stuck` name what is near the target or the character.
+  - The bridge client sends a read-only request (lua, console, ping, info) once more when the
+    game's main thread did not answer in 5 s; input is never repeated.
 - **Desync soak.** 2,361 state reads at 20 Hz over two minutes of walking: no desync.
 
 ### Research, labs and recipe picker

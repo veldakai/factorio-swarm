@@ -295,9 +295,19 @@ export class Player {
     await this.moveMouse(screen);
     // The game picks the entity under the cursor about 4 to 5 ticks after the mouse moved (measured on 2.1.25), so
     // wait for 6 ticks by the game's own clock, not by the wall clock: a slow client needs longer.
-    const t0 = (await this.self()).tick;
-    const s = await this.until(() => this.self(), (x) => x.tick >= t0 + 6, 800, 10);
-    return { ok: true, screen, selected: s.value.selected };
+    const settle = async () => {
+      const t0 = (await this.self()).tick;
+      return (await this.until(() => this.self(), (x) => x.tick >= t0 + 6, 800, 10)).value.selected;
+    };
+    let selected = await settle();
+    if (selected === null) {
+      // Nothing there, or the game ignored the first mouse move after the client joined (measured: it needs a second
+      // move before it selects anything). Jiggle once and look again.
+      await this.moveMouse({ x: screen.x + 2, y: screen.y + 1 });
+      await this.moveMouse(screen);
+      selected = await settle();
+    }
+    return { ok: true, screen, selected };
   }
 
   /**

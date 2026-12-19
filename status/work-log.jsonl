@@ -184,3 +184,11 @@
 {"at":"2026-12-19T17:36:20.568Z","item":"gather-routine","phase":"committed","commit":"6dfeae1"}
 {"at":"2026-12-19T17:36:21.672Z","item":"case-runner","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: signals, held-out holes, lock takeover, gate seeds, level 3 milestone"}
 {"at":"2026-12-19T17:41:46.024Z","item":"charter-v2","phase":"build","note":"done: tests pass, live smoke passes, Haiku run complete; report written"}
+{"at":"2026-12-19T17:42:47.071Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"follow-up: run.ts exit codes and summary line, in-task latching, sustained checks, playbook runs"}
+{"at":"2026-12-19T17:42:47.223Z","item":"charter-v2","phase":"review","agent":"reviewer"}
+{"at":"2026-12-19T17:44:03.155Z","item":"eval-dashboard","phase":"accepted","note":"Lead looked at the Eval and Agents screenshots; not sent to the reviewer"}
+{"at":"2026-12-19T17:44:03.236Z","item":"eval-dashboard","phase":"committed","commit":"032b6a5"}
+{"at":"2026-12-19T17:45:34.542Z","item":"production-window","phase":"build","agent":"delivery-builder","model":"claude-sonnet-5-5","note":"production look, rate check, tools, live tests"}
+{"at":"2026-12-19T17:45:34.679Z","item":"task-board","phase":"build","agent":"engineer","model":"claude-sonnet-5-5","note":"board.ts, protection, tools, live experiment"}
+{"at":"2026-12-19T17:45:34.771Z","item":"planner","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"planner module, tests, real calls"}
+{"at":"2026-12-19T17:45:35.224Z","item":"live-agents","phase":"build","agent":"observability","model":"claude-sonnet-5-5","note":"Live page and stream views for game agents"}

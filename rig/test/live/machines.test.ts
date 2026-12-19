@@ -371,15 +371,16 @@ test('takeFrom with an item takes only that item; unknown layouts return errors'
   assert.equal(!no.ok && no.reason, 'item not in the entity');
   assert.equal((await p.self()).opened, 'none');
 
-  const lab = await build('lab', -3, 5, "e.get_inventory(defines.inventory.lab_input).insert{name = 'automation-science-pack', count = 3}");
-  const u = await p.takeFrom(lab, 'automation-science-pack');
+  // An entity without a measured layout (the assembling machine's slots depend on its recipe).
+  const lab = await build('assembling-machine-1', -3, 5, "e.set_recipe('iron-gear-wheel') e.get_inventory(defines.inventory.crafter_input).insert{name = 'iron-plate', count = 3}");
+  const u = await p.takeFrom(lab, 'iron-plate');
   assert.equal(u.ok, false);
-  assert.match(!u.ok ? u.reason : '', /no GUI layout for lab/);
+  assert.match(!u.ok ? u.reason : '', /no GUI layout for assembling-machine-1/);
   const u2 = await p.pickFromSlot(lab, 'input', 1);
   assert.equal(u2.ok, false);
-  assert.match(!u2.ok ? u2.reason : '', /no GUI layout for lab/);
+  assert.match(!u2.ok ? u2.reason : '', /no GUI layout for assembling-machine-1/);
   await p.closeGui();
-  assert.deepEqual(await entInv(lab, 2), { 'automation-science-pack': 3 }); // nothing moved by a guess
+  assert.deepEqual(await entInv(lab, 2), { 'iron-plate': 3 }); // nothing moved by a guess
   await plainClickStillOpens(c);
   await clean();
 });

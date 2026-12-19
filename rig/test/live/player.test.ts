@@ -17,11 +17,15 @@ test('screen <-> world: hovering a computed point selects the entity there', asy
   const s = p.toScreen(at, v);
   const back = p.toWorld(s, v);
   assert.ok(close(back, at, 1e-9));
+  // A freshly joined client takes a while to settle the view after the teleport: wait until the centre selects it.
+  const settled = await p.until(() => p.hover(at), (h) => h.ok && h.selected?.name === 'iron-chest', 4000, 100);
+  assert.ok(settled.held, 'the view did not settle on the chest');
   // Centre selects it; 0.45 tiles off centre still does; 0.6 tiles off (outside the 1x1 box) does not.
   for (const [dx, hit] of [[0, true], [0.3, true], [-0.3, true], [0.75, false], [-0.75, false]] as const) {
-    const h = await p.hover({ x: at.x + dx, y: at.y });
-    assert.ok(h.ok);
-    assert.equal(h.selected?.name === 'iron-chest', hit, `dx=${dx}`);
+    // For about 10 s after joining, the game answers a mouse move only after ~0.5 s (then 3 ticks): keep looking.
+    const h = await p.until(() => p.hover({ x: at.x + dx, y: at.y }), (r) => r.ok && (r.selected?.name === 'iron-chest') === hit, 4000, 50);
+    assert.ok(h.value.ok);
+    assert.equal(h.value.ok && h.value.selected?.name === 'iron-chest', hit, `dx=${dx}`);
   }
 });
 

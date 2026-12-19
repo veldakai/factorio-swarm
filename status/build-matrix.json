@@ -336,7 +336,7 @@
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "done: tests pass, live smoke passes, Haiku run complete; report written"
+          "note": "follow-up: run.ts exit codes and summary line, in-task latching, sustained checks, playbook runs"
         }
       ]
     },
@@ -417,9 +417,9 @@
         {
           "id": "eval-dashboard",
           "title": "Evaluation and machine resources in Grafana",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "Eval page, Machine rows, Flow fixes, Agents check"
+          "note": "Lead looked at the Eval and Agents screenshots; not sent to the reviewer"
         }
       ]
     },
@@ -513,7 +513,9 @@
         {
           "id": "production-window",
           "title": "Production statistics window",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "production look, rate check, tools, live tests"
         }
       ]
     },
@@ -548,6 +550,13 @@
           "id": "gap-report",
           "title": "Gap report and bottleneck finder",
           "state": "todo"
+        },
+        {
+          "id": "planner",
+          "title": "Planner rung: owns the goal tree, replans on events",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "planner module, tests, real calls"
         }
       ]
     },
@@ -558,7 +567,9 @@
         {
           "id": "live-agents",
           "title": "Live view: each agent, task and reason",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "Live page and stream views for game agents"
         },
         {
           "id": "agent-messages",
@@ -595,7 +606,9 @@
         {
           "id": "task-board",
           "title": "Shared task board",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "board.ts, protection, tools, live experiment"
         },
         {
           "id": "coordination-a",
