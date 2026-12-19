@@ -52,14 +52,14 @@ export function metricPayload(r: Resource, m: { name: string; value: number; kin
   return { resourceMetrics: [{ resource: resource(r), scopeMetrics: [{ scope, metrics: [{ name: m.name, unit: m.unit ?? '', ...body }] }] }] };
 }
 
-export function logPayload(r: Resource, l: { body: string; severity?: string; traceId?: string; spanId?: string; attrs?: Attrs }) {
+export function logPayload(r: Resource, l: { body: string; severity?: string; traceId?: string; spanId?: string; atMs?: number; attrs?: Attrs }) {
   return {
     resourceLogs: [{
       resource: resource(r),
       scopeLogs: [{
         scope,
         logRecords: [{
-          timeUnixNano: nowNano(),
+          timeUnixNano: l.atMs === undefined ? nowNano() : String(BigInt(Math.round(l.atMs)) * 1_000_000n),
           severityText: l.severity ?? 'INFO',
           body: { stringValue: l.body },
           attributes: attrList(l.attrs),
@@ -69,6 +69,21 @@ export function logPayload(r: Resource, l: { body: string; severity?: string; tr
       }],
     }],
   };
+}
+
+/** One point of a histogram: cumulative counts per bucket (counts has bounds.length + 1 entries), the sum and the count. */
+export type Hist = { bounds: number[]; counts: number[]; sum: number; count: number };
+export type MetricSet = { name: string; kind: 'gauge' | 'sum' | 'histogram'; unit?: string; points: { value?: number; hist?: Hist; attrs?: Attrs }[] };
+
+/** Several metrics, each with many points (one per label set), in one request. Sums are cumulative and monotonic. */
+export function metricsPayload(r: Resource, metrics: MetricSet[]) {
+  const t = nowNano();
+  const dp = (m: MetricSet) => m.points.map((p) => (m.kind === 'histogram' && p.hist
+    ? { timeUnixNano: t, attributes: attrList(p.attrs), count: String(p.hist.count), sum: p.hist.sum, bucketCounts: p.hist.counts.map(String), explicitBounds: p.hist.bounds }
+    : { timeUnixNano: t, attributes: attrList(p.attrs), asDouble: p.value ?? 0 }));
+  const body = (m: MetricSet) => m.kind === 'sum' ? { sum: { dataPoints: dp(m), aggregationTemporality: 2, isMonotonic: true } }
+    : m.kind === 'histogram' ? { histogram: { dataPoints: dp(m), aggregationTemporality: 2 } } : { gauge: { dataPoints: dp(m) } };
+  return { resourceMetrics: [{ resource: resource(r), scopeMetrics: [{ scope, metrics: metrics.map((m) => ({ name: m.name, unit: m.unit ?? '', ...body(m) })) }] }] };
 }
 
 async function post(path: string, body: unknown, timeoutMs: number): Promise<boolean> {
@@ -83,4 +98,5 @@ async function post(path: string, body: unknown, timeoutMs: number): Promise<boo
 
 export const sendSpan = (r: Resource, s: Parameters<typeof spanPayload>[1], timeoutMs = 2000) => post('/v1/traces', spanPayload(r, s), timeoutMs);
 export const sendMetric = (r: Resource, m: Parameters<typeof metricPayload>[1], timeoutMs = 2000) => post('/v1/metrics', metricPayload(r, m), timeoutMs);
+export const sendMetrics = (r: Resource, ms: MetricSet[], timeoutMs = 5000) => post('/v1/metrics', metricsPayload(r, ms), timeoutMs);
 export const sendLog = (r: Resource, l: Parameters<typeof logPayload>[1], timeoutMs = 2000) => post('/v1/logs', logPayload(r, l), timeoutMs);

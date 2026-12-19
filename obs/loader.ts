@@ -1,0 +1,145 @@
+// swarm obs load: reads the project's own files, upserts them into Postgres, emits development metrics
+// and the Loki feed. Re-runnable: unchanged data writes nothing and sends nothing twice.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT, RUNTIME } from '../rig/src/paths.ts';
+import { matrixPath, readMatrix } from '../rig/src/matrix.ts';
+import { isPhaseLine, readLog, workLogPath } from '../rig/src/work.ts';
+import { loadSession, transcriptsDir } from '../rig/src/usage.ts';
+import { psqlScript } from '../rig/src/obs.ts';
+import { GIT_LOG_ARGS, TABLES, commitRows, logRows, matrixRows, parseGitLog, parseSpans, sessionRows, traceRows } from './rows.ts';
+import { pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
+import { SERVICE, devMetrics, feedEvents, finishedPhaseSeconds, unsent } from './events.ts';
+import { sendLog, sendMetrics } from './otlp.ts';
+
+const LOADER_SENT: TableSpec = { table: 'loader_sent', cols: ['kind', 'key'], key: ['kind', 'key'] };
+const tracesDir = (): string => process.env.FSWARM_TRACES ?? path.join(RUNTIME, 'traces');
+
+type Counts = Map<string, { inserted: number; updated: number; deleted: number }>;
+
+export type LoadResult = { counts: Counts; rows: Record<string, number>; metricsOk: boolean; logsSent: number; logsFailed: number; ms: number; warnings: string[] };
+
+function gitLog(): string {
+  const r = spawnSync('git', GIT_LOG_ARGS, { cwd: ROOT, encoding: 'utf8', timeout: 30_000, maxBuffer: 64 << 20 });
+  if (r.status !== 0) throw new Error(`git log failed: ${(r.stderr ?? '').slice(0, 200)}`);
+  return r.stdout;
+}
+
+function traceFiles(): string[] {
+  const dir = tracesDir();
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).flatMap((run) => {
+    const d = path.join(dir, run);
+    return fs.statSync(d).isDirectory() ? fs.readdirSync(d).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(d, f)) : [];
+  });
+}
+
+function run(sql: string, what: string): string[] {
+  const r = psqlScript(sql, 120_000);
+  if (!r.ok) throw new Error(`${what}: ${r.out.slice(0, 500)}`);
+  return r.out.split('\n').filter(Boolean);
+}
+
+export async function loadOnce(): Promise<LoadResult> {
+  const t0 = Date.now();
+  const warnings: string[] = [];
+  const matrix = readMatrix();
+  const { lines } = readLog();
+  const m = matrixRows(matrix);
+  const l = logRows(lines);
+  const itemIds = m.item.map((r) => String(r.id));
+  const commits = commitRows(parseGitLog(gitLog()), lines, itemIds);
+
+  const sessions: Record<string, Row[]> = { session: [], run: [], run_usage: [] };
+  const dir = transcriptsDir();
+  if (fs.existsSync(dir)) {
+    for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort()) {
+      const r = sessionRows(loadSession(path.join(dir, f)), lines);
+      for (const k of Object.keys(sessions)) sessions[k].push(...(r as Record<string, Row[]>)[k]);
+    }
+  } else warnings.push(`no transcripts at ${dir}`);
+
+  const traces: Record<string, Row[]> = { agent_run: [], agent_step: [], model_call: [], tool_call: [], goal_result: [] };
+  for (const f of traceFiles()) {
+    const r = traceRows(parseSpans(fs.readFileSync(f, 'utf8')));
+    for (const k of Object.keys(traces)) traces[k].push(...(r as Record<string, Row[]>)[k]);
+  }
+
+  const all: [keyof typeof TABLES, Row[]][] = [
+    ['stage', m.stage], ['track', m.track], ['item', m.item], ['phase_event', l.phase_event], ['spend_line', l.spend_line], ['commit', commits],
+    ['session', sessions.session], ['run', sessions.run], ['run_usage', sessions.run_usage],
+    ['agent_run', traces.agent_run], ['agent_step', traces.agent_step], ['model_call', traces.model_call], ['tool_call', traces.tool_call], ['goal_result', traces.goal_result],
+  ];
+  const stmts = all.map(([t, rows]) => upsertSql(TABLES[t], rows)).filter(Boolean);
+  stmts.push(pruneSql(TABLES.run_usage, 'run_id', sessions.run_usage));
+
+  const counts: Counts = new Map();
+  for (const line of run(stmts.filter(Boolean).join('\n'), 'load')) {
+    const [t, a, b] = line.split('|');
+    const pruned = t.endsWith('-pruned');
+    const name = pruned ? t.slice(0, -7) : t;
+    const c = counts.get(name) ?? { inserted: 0, updated: 0, deleted: 0 };
+    if (pruned) c.deleted = Number(a); else { c.inserted = Number(a); c.updated = Number(b); }
+    counts.set(name, c);
+  }
+  // Metrics: the loader is the one emitter for development data.
+  const roleOf = new Map(sessions.run.map((r) => [String(r.id), String(r.role)]));
+  const usage = sessions.run_usage.map((r) => ({ ...r, role: roleOf.get(String(r.run_id)) ?? 'agent' }));
+  const phases = lines.filter(isPhaseLine);
+  const last = new Map<string, string>();
+  for (const p of [...phases].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) last.set(p.item, p.phase);
+  const metricsOk = await sendMetrics({ service: SERVICE }, devMetrics({
+    usage, itemStates: m.item.map((r) => String(r.state)), currentPhases: itemIds.map((id) => last.get(id) ?? null),
+    phaseSeconds: finishedPhaseSeconds(lines), commits: commits.length,
+  }));
+
+  // Feed: each phase line and commit goes to Loki once.
+  const sent = new Set(run("SELECT kind || '|' || key FROM swarm.loader_sent;", 'sent').map((s) => { const i = s.indexOf('|'); return `${s.slice(0, i)}\0${s.slice(i + 1)}`; }));
+  const todo = unsent(feedEvents(l.phase_event, commits), sent);
+  const done: Row[] = [];
+  let failed = 0;
+  for (const e of todo) {
+    const ok = await sendLog({ service: SERVICE }, { body: e.body, atMs: e.atMs, attrs: { kind: e.kind, item: e.item } });
+    if (ok) done.push({ kind: e.kind, key: e.key }); else if (++failed >= 3) break; // Loki is down: stop trying this pass
+  }
+  if (done.length) run(upsertSql(LOADER_SENT, done), 'mark sent');
+  const rows: Record<string, number> = {};
+  for (const line of run(Object.keys(TABLES).map((t) => `SELECT '${t}|' || count(*) FROM swarm."${t}";`).join('\n'), 'count')) {
+    const [t, n] = line.split('|');
+    rows[t] = Number(n);
+  }
+
+  return { counts, rows, metricsOk, logsSent: done.length, logsFailed: failed, ms: Date.now() - t0, warnings };
+}
+
+export function formatResult(r: LoadResult): string {
+  const w = Math.max(...Object.keys(r.rows).map((k) => k.length));
+  const out = ['TABLE'.padEnd(w) + '  ROWS  NEW  CHANGED  DELETED'];
+  for (const [t, n] of Object.entries(r.rows)) {
+    const c = r.counts.get(t);
+    out.push(`${t.padEnd(w)}  ${String(n).padStart(4)}  ${String(c?.inserted ?? 0).padStart(3)}  ${String(c?.updated ?? 0).padStart(7)}  ${String(c?.deleted ?? 0).padStart(7)}`);
+  }
+  out.push(`metrics ${r.metricsOk ? 'sent' : 'NOT sent'}; log lines sent ${r.logsSent}${r.logsFailed ? `, ${r.logsFailed} failed` : ''}; ${(r.ms / 1000).toFixed(1)} s`);
+  for (const x of r.warnings) out.push(`warning: ${x}`);
+  return out.join('\n');
+}
+
+const mtime = (f: string): number => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+
+/** Loads, then again every intervalMs and whenever the work log or the matrix changes, until stop() says so. */
+export async function loadWatch(intervalMs: number, stop: () => boolean): Promise<void> {
+  let seen = '';
+  let at = 0;
+  const pass = async () => {
+    try { console.log(`[${new Date().toISOString()}]\n${formatResult(await loadOnce())}`); } catch (e) { console.error(`load failed: ${(e as Error).message}`); }
+    at = Date.now();
+    seen = `${mtime(workLogPath())}|${mtime(matrixPath())}`;
+  };
+  await pass();
+  while (!stop()) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if (stop()) break;
+    if (Date.now() - at >= intervalMs || seen !== `${mtime(workLogPath())}|${mtime(matrixPath())}`) await pass();
+  }
+}

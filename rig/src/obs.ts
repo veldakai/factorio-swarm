@@ -25,18 +25,22 @@ export const PORTS = {
 } as const;
 const host = (k: keyof typeof PORTS): number => PORTS[k][0];
 
-export type ObsCommand = { cmd: 'up' | 'down' | 'status' | 'reset' };
+export type ObsCommand = { cmd: 'up' | 'down' | 'status' | 'reset' | 'load'; watch?: boolean };
 
 export function parseObsArgs(sub: string | undefined, rest: string[]): ObsCommand {
   if (sub === 'up' || sub === 'down' || sub === 'status') {
     if (rest.length) throw new Error(`swarm obs ${sub} takes no arguments`);
     return { cmd: sub };
   }
+  if (sub === 'load') {
+    if (rest.length > 1 || (rest.length === 1 && rest[0] !== '--watch')) throw new Error('usage: swarm obs load [--watch]');
+    return { cmd: 'load', watch: rest.length === 1 };
+  }
   if (sub === 'reset') {
     if (rest.length !== 1 || rest[0] !== '--yes') throw new Error('swarm obs reset removes all stored telemetry and records: add --yes to confirm');
     return { cmd: 'reset' };
   }
-  throw new Error('usage: swarm obs up|down|status|reset --yes');
+  throw new Error('usage: swarm obs up|down|status|load [--watch]|reset --yes');
 }
 
 // ---- pure helpers -------------------------------------------------------------------
@@ -135,6 +139,9 @@ function loadSecrets(): void {
 }
 
 export const env = (): Record<string, string> => parseEnv(fs.readFileSync(ENV_FILE, 'utf8'));
+
+/** Runs a SQL script (stdin, one transaction, stops at the first error) in the Postgres container; output is unaligned rows. */
+export const psqlScript = (script: string, timeoutMs = 60_000): Res => psql('', script, timeoutMs);
 
 function psql(sql: string, input?: string, timeoutMs = 30_000): Res {
   const e = env();
@@ -248,9 +255,21 @@ export function obsReset(): void {
   console.log('stack and data volumes removed (credentials in runtime/obs/obs.env kept)');
 }
 
+export async function obsLoad(watch: boolean): Promise<void> {
+  requirePodman();
+  if (!fs.existsSync(ENV_FILE)) throw new Error('stack was never started: run swarm obs up first');
+  const { loadOnce, loadWatch, formatResult } = await import('../../obs/loader.ts');
+  if (!watch) return void console.log(formatResult(await loadOnce()));
+  let stop = false;
+  process.on('SIGINT', () => { stop = true; });
+  console.log('watching (every 15 s and on change of the work log or matrix); Ctrl-C to stop');
+  await loadWatch(15_000, () => stop);
+}
+
 export async function obsCommand(sub: string | undefined, rest: string[]): Promise<void> {
-  const { cmd } = parseObsArgs(sub, rest);
+  const { cmd, watch } = parseObsArgs(sub, rest);
   if (cmd === 'up') await obsUp();
+  else if (cmd === 'load') await obsLoad(watch === true);
   else if (cmd === 'down') obsDown();
   else if (cmd === 'status') await obsStatus();
   else obsReset();

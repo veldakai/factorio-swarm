@@ -319,14 +319,16 @@
         {
           "id": "obs-stack",
           "title": "Metrics, logs, traces and Grafana in podman",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "obs stack: podman, otel, grafana, postgres, swarm obs commands"
+          "note": "Lead checked status, Grafana and a Prometheus query; not sent to the reviewer. Stack only: no project data or dashboards yet"
         },
         {
           "id": "registry",
           "title": "Run registry: runs, episodes, reviews",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "records into Postgres: schema, loader, metrics, loki feed"
         },
         {
           "id": "agent-dashboard",

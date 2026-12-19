@@ -1,8 +1,9 @@
 # Observability
 
-Status: the stack runs and accepts data (verified: one span, metric and log line over OTLP
-and a Postgres row, read back, and still there after `swarm obs down` and `up`). No project
-data is loaded and no dashboards exist yet. Working rules: `.claude/skills/observability`.
+Status: working. The stack runs, `swarm obs load` fills Postgres from the project's files,
+and development metrics and the event feed reach Prometheus and Loki. No dashboards yet.
+Verified against this repository's real files; the game-agent tables only against a
+hand-made trace file (no real trace exists yet). Working rules: `.claude/skills/observability`.
 
 ```
  code (rig, agent, dashboard)                      one podman pod "swarm-obs", ports on 127.0.0.1
@@ -39,6 +40,7 @@ A fact has one home; link by id (trace id on records and log lines).
 | `swarm obs up` | creates what is missing, starts, waits (180 s) until every part answers, applies migrations, prints URLs. Safe to repeat. |
 | `swarm obs down` | stops the pod; data stays in the volumes |
 | `swarm obs status` | per part: running, port, healthy |
+| `swarm obs load [--watch]` | loads the records, metrics and feed (below). `--watch`: again every 15 s and when the work log or build matrix changes; Ctrl-C stops it |
 | `swarm obs reset --yes` | removes the pod and both data volumes; refuses without `--yes` |
 
 Needs the podman machine running (`podman machine start`); `swarm obs` does not start it.
@@ -87,6 +89,71 @@ is the `service_name` label in Prometheus and Loki.
 | `runtime/obs/obs.env` | generated passwords (git-ignored) |
 | podman volumes `swarm-obs-lgtm-data`, `swarm-obs-pg-data` | the data |
 
+## The loader
+
+`swarm obs load` reads the build matrix, the work log, `git log`, the Claude Code
+transcripts (ids, models, times and token counts only, through `rig/src/usage.ts`) and
+`runtime/traces`, and upserts them by natural key. Run it twice and the second run writes
+nothing (the CHANGED column is 0, except the running session's own growing usage). The
+same pass sends the metrics and the Loki feed. A wiped database is rebuilt by
+`swarm obs reset --yes && swarm obs up && swarm obs load`.
+
+Why psql in the container: the loader feeds generated SQL to `psql` over `podman exec`,
+so rig/ gets no database driver. Free text goes in only through one escaping function
+(`obs/sqlgen.ts`: quotes doubled, NUL dropped), tested with hostile input.
+
+Run it in the background with `swarm obs load --watch` (stop with Ctrl-C); it is not
+started by anything.
+
+**Metrics** (service `swarm-dev`; labels role, model, kind, state, phase only)
+
+| Prometheus name | Meaning |
+| --- | --- |
+| `swarm_dev_tokens_total{role,model,kind}` | cumulative tokens (kind: input, output, cache_read, cache_write) |
+| `swarm_dev_cost_usd_total{role,model}` | cumulative dollars, measured |
+| `swarm_dev_items{state}`, `swarm_dev_items_in_phase{phase}` | build matrix items now |
+| `swarm_dev_phase_seconds_bucket{phase}` | histogram of finished phases |
+| `swarm_dev_commits_total` | commits |
+
+Cost sums over every session in the transcripts directory, not only the newest one that
+`swarm work usage` prints.
+
+**Loki feed:** one line per phase event and per commit, `{service_name="swarm-dev"}` with
+labels `kind` (phase or commit) and `item`. `swarm.loader_sent` remembers what was sent.
+
+## Tables (schema swarm)
+
+| Table | Key | Loaded from |
+| --- | --- | --- |
+| stage, track, item | id | status/build-matrix.json |
+| phase_event | item, occurred_at, phase | status/work-log.jsonl |
+| spend_line | item, occurred_at, role | status/work-log.jsonl (hand-entered spend) |
+| commit | hash | git log; item from the work log commit field, else the item id in the subject |
+| session, run | id | Claude Code transcripts; the lead is a run of role lead |
+| run_usage | run_id, item, model | transcripts through usage.ts; item is empty when no phase line names the run |
+| agent_run, agent_step, model_call, tool_call, goal_result | span or trace ids | runtime/traces/RUN/AGENT.jsonl |
+| loader_sent | kind, key | written by the loader |
+
+Views: `phase_span` (each phase with its duration), `item_current`, `item_cost`,
+`item_overview` (one row per matrix item: state, phase, cost, commits). Each table
+carries a comment naming its source file (`\dt+ swarm.*`).
+
+## Example queries
+
+```sql
+-- the ten latest items with phase and measured cost
+select item, state, phase, round(cost_usd::numeric,2) cost, commits
+from swarm.item_overview where phase is not null order by since desc limit 10;
+-- cost by role
+select r.role, round(sum(u.cost_usd)::numeric,2) from swarm.run_usage u join swarm.run r on r.id = u.run_id group by 1;
+-- average minutes per phase
+select phase, round(avg(seconds)/60) from swarm.phase_span where not open group by 1;
+-- tool failures of the game agents
+select tool, count(*) filter (where not ok) failed, count(*) from swarm.tool_call group by 1;
+```
+
+PromQL: `sum(swarm_dev_cost_usd_total) by (role)`. LogQL: `{service_name="swarm-dev", kind="commit"}`.
+
 ## Resources
 
 Measured idle after the proof: about 440 MB for the telemetry container and 25 MB for
@@ -94,5 +161,5 @@ Postgres, inside the podman machine (12 GB, shared with other containers).
 
 ## Not built yet
 
-Loader from the project files into Postgres, tables, dashboards, emitting from rig and
-agent, Prometheus retention settings, backups.
+Dashboards, emitting from rig and agent at run time, goal_result from real charters
+(untested on a real trace), Prometheus retention settings, backups.

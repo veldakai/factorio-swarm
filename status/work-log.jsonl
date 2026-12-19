@@ -99,3 +99,6 @@
 {"at":"2026-12-19T15:29:22.508Z","item":"agent-live-smoke","phase":"accepted","note":"Lead re-ran from a cold start: 10 of 10. Found and fixed two cold-client timing defects in closeGui and select"}
 {"at":"2026-12-19T15:29:22.585Z","item":"agent-live-smoke","phase":"committed","commit":"953b74c"}
 {"at":"2026-12-19T15:43:39.893Z","item":"obs-stack","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"obs stack: podman, otel, grafana, postgres, swarm obs commands"}
+{"at":"2026-12-19T15:47:55.603Z","item":"obs-stack","phase":"accepted","note":"Lead checked status, Grafana and a Prometheus query; not sent to the reviewer. Stack only: no project data or dashboards yet"}
+{"at":"2026-12-19T15:47:55.684Z","item":"obs-stack","phase":"committed","commit":"56b6a5b"}
+{"at":"2026-12-19T15:48:19.981Z","item":"registry","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"records into Postgres: schema, loader, metrics, loki feed"}
