@@ -3,6 +3,7 @@
 // what a human sees in that window (inventory slots by role, recipe, status).
 import type { Bridge } from './bridge.ts';
 import { query, type Pos, type Item } from './senses.ts';
+import { readTree, entitySlot, choose, type Found } from './layout.ts';
 
 /** One inventory of the opened entity: its slot count and the occupied slots (1-based index). */
 export type Slots = { size: number; items: { slot: number; name: string; count: number }[] };
@@ -74,7 +75,8 @@ export async function readOpened(b: Bridge, player: string): Promise<Opened | nu
 
 /**
  * Where the inventories of an opened entity GUI sit on screen, in window points, measured by
- * clicking slots and checking the cursor (Factorio 2.1.25). Keyed by window size and GUI scale,
+ * clicking slots and checking the cursor (Factorio 2.1.25). The fallback for a bridge without the
+ * `gui` op, and the check findSlot reports against: the dialog moves when it grows (research). Keyed by window size and GUI scale,
  * then entity name, then role. `origin` is the top-left corner of slot 1, slots are 25 points
  * wide, filled left to right in rows of `cols`.
  */
@@ -122,6 +124,23 @@ export function slotPoint(key: string, entity: string, role: string, slot: numbe
   if (!g || slot < 1) return null;
   const i = slot - 1;
   return { x: g.origin.x + SLOT_SIZE * ((i % g.cols) + 0.5), y: g.origin.y + SLOT_SIZE * (Math.floor(i / g.cols) + 0.5) };
+}
+
+const MAIN_SIZE = `return tostring(#game.get_player(A.player).get_main_inventory())`;
+
+/**
+ * Where slot n (1-based) of an inventory role of the open entity window is now ('character' is the
+ * player's inventory shown beside it): found among the widgets on screen, with the measured table
+ * as the check (Found.off) and as the fallback for a bridge without the `gui` op or a window
+ * layout.ts does not know. Null when neither knows.
+ */
+export async function findSlot(p: { bridge: Bridge; name: string; window: { pxPerPt: number } }, key: string, opened: Opened, role: string, slot: number): Promise<Found | null> {
+  const table = slotPoint(key, opened.name, role, slot);
+  const t = await readTree(p.bridge, p.window.pxPerPt);
+  if (!t) return choose(null, table);
+  const sizes: Record<string, number> = Object.fromEntries(Object.entries(opened.inventories).map(([r, s]) => [r, s.size]));
+  sizes.character = Number(await query(p.bridge, MAIN_SIZE, { player: p.name }));
+  return choose(entitySlot(t, sizes, role, slot), table);
 }
 
 /** Item totals of one inventory of the opened entity. */

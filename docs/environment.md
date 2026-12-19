@@ -287,10 +287,35 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     game's main thread did not answer in 5 s; input is never repeated.
 - **Desync soak.** 2,361 state reads at 20 Hz over two minutes of walking: no desync.
 
+### Where GUI controls are (layout)
+
+Working with the `gui` bridge op (see [bridge.md](bridge.md)); live tested on 2.1.25 with
+nothing researched, a mid game and everything researched, at 1280x720 and 1476x900
+(`layout.test.ts`). The game's own windows move: a dialog is centred and grows with what is
+unlocked: with everything researched the measured tables miss the burner drill's fuel slot by
+10.5 points and the inventory beside it by 13 (a slot is 25), and the recipe picker's magnifier
+moves from y 258 on a fresh world to y 160. So the hands look the controls up on screen right before each click.
+
+| What | Found as (`rig/src/layout.ts`) |
+| --- | --- |
+| Entity window slots | `machines.findSlot(p, key, opened, role, slot)`: the slot tables of the open window, matched to the inventory sizes the opened entity reports; `character` is the player's inventory beside it. Burner fuel sits in its own panel. Sizes that do not match give no widget answer |
+| Recipe picker | `picker`: magnifier, search box, result cells shown after the search, and the confirm button that appears once quality is researched (then a click on a cell only selects it). `recipeButton`: the button beside the recipe in the machine window |
+| Research screen | `researchScreen`: magnifier, search box, start button of the selected technology, the list cells inside its scrolled area, the seven queue cells |
+| Open windows | `windows`: the dialogs on top of the game by class (`MiningDrillGui`, `TechnologyGui`, ...) |
+
+- Every answer is a `Found`: the point, `method` (`widget` or `table`), a confidence, and the
+  distance `off` to the measured table when there is one. The tables below are the fallback
+  for a bridge library without the op; they only cover 1280x720 at scale 1.25 on a fresh world.
+- No keyboard path avoids positions in the picker: typing without opening the search box, and
+  Ctrl+F, do not filter it (2.1.25).
+- Not switched yet: `player.ts` (`pickFromSlot`, `putInSlot`, `takeFrom`) still calls the
+  fixed `slotPoint`, and its character-screen table `GUI_LAYOUTS` is not covered.
+
 ### Research, labs and recipe picker
 
-Working, live tested on 2.1.25 (1280x720, scale 1.25; `research.test.ts`, `machines.test.ts`).
-Positions are window points. Neither window has a `gui_type` (`self().opened` stays `none`),
+Working, live tested on 2.1.25 (`research.test.ts`, `machines.test.ts`, `layout.test.ts`).
+Positions are window points; the ones in the table are the measured fallback (1280x720, scale
+1.25, fresh world): with the `gui` op every control is found on screen (section above). Neither window has a `gui_type` (`self().opened` stays `none`),
 so they cannot be read back. They can be seen, though: while the research screen or the game
 menu covers the world, the game selects nothing under the mouse. `modalOpen` hovers an entity
 on screen and reads the selection (a player glances at the hover panel). Each primitive closes any
@@ -320,7 +345,7 @@ is drawn apart from the other six.
 - **Hover after a window.** A click-to-open that starts with the cursor over another entity can
   land on the old selection. Both primitives park the mouse on empty ground when they finish.
 - **Not done yet.** Starting a technology that is not startable yet (queueing its prerequisites),
-  reordering the queue, recipes of furnaces and chemical plants, other window sizes.
+  reordering the queue, recipes of furnaces and chemical plants.
 
 Tests: `npm test` (pure logic) and `node --test rig/test/live/` (needs a running server
 and clients; uses operator RCON only to set up fixtures and to compare with ground truth).

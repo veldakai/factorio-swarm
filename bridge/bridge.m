@@ -489,6 +489,74 @@ static NSDictionary *luaOp(NSDictionary *r) {
   return onMain(^{ return luaOnMain(code); });
 }
 
+// ---------- the game's own GUI widgets (read-only) ----------
+// The game draws every window (entity windows, the recipe picker, the research screen) with
+// its own toolkit, agui. Where a widget sits on screen is what a player sees, so listing the
+// visible widgets with their rectangles is fair. Only exported const functions are called,
+// on the main thread, on widgets reached from agui::Gui::instance; the class name comes from
+// the C++ type info (Itanium ABI), read with fault-safe reads. Nothing is written.
+static struct {
+  void **instance;                                   // agui::Gui::instance
+  void *(*getTop)(void *gui);                        // agui::Gui::getTop() const
+  size_t (*childCount)(void *w);                     // agui::Widget::getChildCount() const
+  void *(*childAt)(void *w, unsigned i);             // agui::Widget::getChildAt(unsigned) const
+  bool (*isVisible)(void *w);                        // agui::Widget::isVisible() const
+  uint64_t (*absPos)(void *w);                       // agui::Widget::getAbsolutePosition() const: Point {int x, y}
+  struct { int32_t x, y, w, h; } (*sizeRect)(void *w); // agui::Widget::getSizeRectangle() const
+  size_t (*privCount)(void *w);                      // agui::Widget::getPrivateChildCount() const
+  void *(*privAt)(void *w, unsigned i);              // agui::Widget::getPrivateChildAt(unsigned) const
+} G;
+static void resolveGui(void) {
+  G.instance = dlsym(RTLD_MAIN_ONLY, "_ZN4agui3Gui8instanceE");
+  G.getTop = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui3Gui6getTopEv");
+  G.childCount = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget13getChildCountEv");
+  G.childAt = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget10getChildAtEj");
+  G.isVisible = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget9isVisibleEv");
+  G.absPos = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget19getAbsolutePositionEv");
+  G.sizeRect = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget16getSizeRectangleEv");
+  G.privCount = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget20getPrivateChildCountEv");
+  G.privAt = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget17getPrivateChildAtEj");
+}
+// The dynamic class of a C++ object: vtable at +0, type_info at vtable[-1], its mangled name at +8.
+static NSString *className(uintptr_t obj) {
+  uintptr_t vt = 0, ti = 0, np = 0;
+  char raw[160] = {0};
+  if (!readPtr(obj, &vt) || !readPtr(vt - 8, &ti) || !readPtr(ti + 8, &np)) return nil;
+  np &= ~(1ULL << 63); // libc++ marks non-unique type names in the top bit
+  for (size_t i = 0; i < sizeof raw - 1; i++) { if (!readBytes(np + i, raw + i, 1)) return nil; if (!raw[i]) break; }
+  return @(raw); // mangled: "10ItemSlot", "N4agui6ButtonE"
+}
+typedef struct { NSMutableArray *out; NSUInteger max; bool all; } WalkCtx;
+// Depth first, visible widgets only. Each entry: class, rectangle in agui units (window
+// pixels), depth, index among its parent's children and the entry index of its parent.
+static void walk(void *w, int depth, NSInteger parent, int index, WalkCtx *c) {
+  uintptr_t vt = 0;
+  if (c->out.count >= c->max || depth > 64 || !readPtr((uintptr_t)w, &vt)) return;
+  bool vis = G.isVisible(w);
+  if (!vis && !c->all) return;
+  NSString *cls = className((uintptr_t)w) ?: @"?";
+  uint64_t p = G.absPos(w);
+  __typeof__(G.sizeRect(w)) r = G.sizeRect(w);
+  NSInteger me = c->out.count;
+  [c->out addObject:@[cls, @((int32_t)(p & 0xffffffff)), @((int32_t)(p >> 32)), @(r.w), @(r.h), @(depth), @(index), @(parent), @(vis)]];
+  // Private children (a window's frame and content) first, numbered from -1 down; then the public ones from 0.
+  size_t np = G.privCount(w), n = G.childCount(w);
+  if (np > 4096 || n > 4096) return;
+  for (unsigned i = 0; i < np; i++) { void *ch = G.privAt(w, i); if (ch) walk(ch, depth + 1, me, -1 - (int)i, c); }
+  for (unsigned i = 0; i < n; i++) { void *ch = G.childAt(w, i); if (ch) walk(ch, depth + 1, me, (int)i, c); }
+}
+static NSDictionary *guiOnMain(NSUInteger max, bool all) {
+  if (!G.instance || !G.getTop || !G.childCount || !G.childAt || !G.isVisible || !G.absPos || !G.sizeRect || !G.privCount || !G.privAt)
+    return err(@"gui symbols missing (unsupported Factorio version)");
+  void *gui = *G.instance;
+  void *top = gui ? G.getTop(gui) : NULL;
+  if (!top) return err(@"no gui");
+  WalkCtx c = {[NSMutableArray new], max, all};
+  walk(top, 0, -1, 0, &c);
+  return @{@"ok": @YES, @"fields": @[@"class", @"x", @"y", @"w", @"h", @"depth", @"index", @"parent", @"visible"], @"widgets": c.out,
+           @"truncated": @(c.out.count >= max)};
+}
+
 static NSDictionary *handle(NSDictionary *r);
 static NSDictionary *handleSeq(NSDictionary *r) {
   NSArray *steps = r[@"steps"];
@@ -512,6 +580,10 @@ static NSDictionary *handle(NSDictionary *r) {
   if ([op isEqual:@"lua"]) return luaOp(r);
   if ([op isEqual:@"console"]) { NSUInteger n = [r[@"limit"] unsignedIntegerValue] ?: 50; return onMain(^{ return consoleOnMain(n); }); }
   if ([op isEqual:@"window"]) return onMain(^{ return windowOp(r); });
+  if ([op isEqual:@"gui"]) {
+    NSUInteger n = [r[@"limit"] unsignedIntegerValue] ?: 20000; bool all = [r[@"all"] boolValue];
+    return onMain(^{ return guiOnMain(n, all); });
+  }
   if ([op isEqual:@"key"] || [op isEqual:@"text"] || [op hasPrefix:@"mouse_"])
     return onMain(^{ return inputOp(op, r) ?: err(@"bad input op"); });
   return err([NSString stringWithFormat:@"unknown op %@", op]);
@@ -582,6 +654,7 @@ __attribute__((constructor)) static void bridgeInit(void) {
     gShotWaiters = [NSMutableArray new];
     resolveSDL();
     resolveGame();
+    resolveGui();
     blog(@"loaded into pid %d, detached=%d, missing SDL symbols: %@", getpid(), gDetached, [gMissing componentsJoinedByString:@","]);
 
     o_occ = (void *)swap(NSWindow.class, @selector(occlusionState), (IMP)h_occ);

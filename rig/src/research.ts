@@ -8,6 +8,7 @@
 // again before returning, also on failure.
 import { query, type Pos } from './senses.ts';
 import { totals } from './machines.ts';
+import { readTree, researchScreen, centre, queueCrossOf, type ResearchScreen } from './layout.ts';
 import type { Player, Result } from './player.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -25,7 +26,8 @@ export type ResearchView = {
 
 /**
  * Where the research screen's controls sit, in window points, measured on screenshots at half
- * scale (Factorio 2.1.25). Keyed by window size and GUI scale. The list of technologies is a grid
+ * scale (Factorio 2.1.25). Keyed by window size and GUI scale. The fallback for a bridge without
+ * the `gui` op: with it, the controls are found on screen (layout.ts). The list of technologies is a grid
  * of cells; with a search the first result is the first cell. Queue cells are in one row.
  */
 export type ResearchLayout = {
@@ -209,10 +211,10 @@ async function openScreen(p: Player): Promise<Result> {
   return { ok: false, reason: 'research screen did not open' };
 }
 
-/** Closes the research screen (search box first) and proves no covering window is left. */
-async function closeScreen(p: Player, l: ResearchLayout | null, searchOpen: boolean): Promise<void> {
+/** Closes the research screen (search box first, with its magnifier at searchAt) and proves no covering window is left. */
+async function closeScreen(p: Player, searchAt: Pos | null): Promise<void> {
   try {
-    if (searchOpen && l) { await p.click(l.search); await sleep(250); }
+    if (searchAt) { await p.click(searchAt); await sleep(250); }
     await closeModals(p);
     await parkMouse(p);
   } finally {
@@ -227,12 +229,18 @@ export async function lookResearchScreen(p: Player): Promise<Result<{ view: Rese
   try {
     return { ok: true, view: await readView(p) };
   } finally {
-    await closeScreen(p, null, false);
+    await closeScreen(p, null);
   }
 }
 
 /** The research queue holds at most this many technologies. */
 export const QUEUE_MAX = 7;
+
+/** The research screen as it is on screen now, or null when the bridge cannot list widgets or the screen is not open. */
+async function onScreen(p: Player): Promise<ResearchScreen | null> {
+  const t = await readTree(p.bridge, p.window.pxPerPt);
+  return t && researchScreen(t);
+}
 
 /** Cross that removes queue cell k (0 = the current research, drawn apart from the six others), shown on hover. */
 export function queueCross(l: ResearchLayout, k: number): Pos {
@@ -248,14 +256,18 @@ export function queueCross(l: ResearchLayout, k: number): Pos {
  * prerequisites are not researched, and a full queue. opts.search is what to type when the name
  * is not what the screen shows (default: the name with spaces for dashes).
  */
-export async function startResearch(p: Player, name: string, opts: { search?: string } = {}): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number }>> {
+export async function startResearch(p: Player, name: string, opts: { search?: string } = {}): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number; layout?: 'widget' | 'table' }>> {
   const { key, layout: l } = await layoutOf(p);
-  if (!l) return { ok: false, reason: `no research screen layout for ${key}` };
+  const widgets = (await readTree(p.bridge, p.window.pxPerPt)) !== null; // the bridge can list the screen's widgets
+  if (!l && !widgets) return { ok: false, reason: `no research screen layout for ${key}` };
   const text = opts.search ?? searchText(name);
   const o = await openScreen(p);
   if (!o.ok) return o;
-  let searchOpen = false;
+  let searchAt: Pos | null = null; // set while the search box is open
   try {
+    // Every control is looked up on screen right before its click; the measured table only without the gui op.
+    const scr0 = widgets ? await onScreen(p) : null;
+    if (widgets && !scr0) return { ok: false, reason: 'research screen not found on screen' };
     const s = await techState(p, name, text);
     if (!s.known) return { ok: false, reason: 'unknown technology', queue: s.queue };
     if (s.researched) return { ok: false, reason: 'already researched' };
@@ -264,26 +276,36 @@ export async function startResearch(p: Player, name: string, opts: { search?: st
     if (s.missing!.length) return { ok: false, reason: `prerequisites not researched: ${s.missing!.join(', ')}` };
     if (s.queue.includes(name)) return { ok: true, current: s.current, queue: s.queue, already: true };
     if (s.queue.length >= QUEUE_MAX) return { ok: false, reason: `research queue is full (${QUEUE_MAX})`, queue: s.queue };
-    await p.click(l.search); searchOpen = true; await sleep(250);
+    const method = widgets ? 'widget' as const : 'table' as const;
+    const search = scr0 ? centre(scr0.search) : l!.search;
+    await p.click(search); searchAt = search; await sleep(250);
     await p.type(text); await sleep(450);
     const tries = Math.min(Math.max(s.candidates ?? 1, 1), 4); // available technologies whose name contains this one: the first may be another
     for (let k = 0; k < tries; k++) {
-      await p.click(resultPoint(l, k)); await sleep(300);
-      await p.click(l.start);
+      const scr = widgets ? await onScreen(p) : null;
+      if (widgets && !scr?.results[k]) break; // the screen shows no further result
+      await p.click(scr ? centre(scr.results[k]) : resultPoint(l!, k)); await sleep(300);
+      const sel = widgets ? await onScreen(p) : null; // the start button moves with the selected technology's text
+      const start = sel?.start ? centre(sel.start) : l?.start;
+      if (!start) return { ok: false, reason: 'start research button not found on screen' };
+      await p.click(start);
       const r = await p.until(() => techState(p, name, text), (x) => x.queue.includes(name), 1500, 100);
-      if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1 };
+      if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1, layout: method };
       // Another technology may have been queued by mistake: take it out again with its cross, and check it by name.
       for (const wrong of r.value.queue.filter((n) => !s.queue.includes(n))) {
         const idx = r.value.queue.indexOf(wrong);
-        await p.moveMouse({ x: queueCross(l, idx).x - 20, y: queueCross(l, idx).y - 10 }); await sleep(200); // the cross shows on hover
-        await p.click(queueCross(l, idx));
+        const cell = widgets ? (await onScreen(p))?.queue[idx] : undefined;
+        const cross = cell ? queueCrossOf(cell) : l ? queueCross(l, idx) : null;
+        if (!cross) return { ok: false, reason: `could not find the queue cell of ${wrong} to take it out again`, queue: r.value.queue };
+        await p.moveMouse({ x: cross.x - 20, y: cross.y - 10 }); await sleep(200); // the cross shows on hover
+        await p.click(cross);
         const gone = await p.until(() => techState(p, name, text), (x) => !x.queue.includes(wrong), 1500, 100);
         if (!gone.held) return { ok: false, reason: `could not take ${wrong} out of the queue again`, queue: gone.value.queue };
       }
     }
     return { ok: false, reason: 'technology was not queued (the search found no startable match)', queue: (await techState(p, name, text)).queue };
   } finally {
-    await closeScreen(p, l, searchOpen);
+    await closeScreen(p, searchAt);
   }
 }
 

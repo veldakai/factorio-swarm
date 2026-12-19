@@ -33,6 +33,8 @@ runtime/factorio.app/Contents/MacOS/factorio -c <client dir>/config/config.ini -
   `/usr/bin/env`, `nohup`) loses `DYLD_INSERT_LIBRARIES` (System Integrity Protection).
 - `FSWARM_ATTACHED=1` starts the window as a normal, focusable one (for a human to drive).
 - Normally you never type this: `swarm client start` does it.
+- `make -C bridge exp` builds the same source to `runtime/bridge-exp/`, to try a change in one
+  client of your own before every client gets it.
 
 ## Protocol
 
@@ -51,6 +53,7 @@ Every reply has `ok`; failures add `error`.
 | `screenshot` | `path` (.png or .jpg), `scale`, `quality` | Writes the last finished frame |
 | `lua` | `code` (a chunk that returns a string) | Read-only query of game state; returns `result` |
 | `console` | `limit` | The player's on-screen console, newest first: chat lines (`from`, `message.s` = `": text"`), map pings as `[gps=x,y]` tags, game notices |
+| `gui` | `limit` (default 20000), `all` (also invisible widgets) | The game's own GUI widgets that are shown: `fields` names the columns of each `widgets` row: class (mangled C++ name), x, y, w, h (window pixels), depth, index among the parent's children (private children count down from -1), parent row, visible. Read-only |
 | `window` | `detached`, `frame` [x,y,w,h], `order` (`front`, `back`, `out`) | `back` parks the window below all others (default); `front` floats it on top for watching; `detached:false` hands it to a human |
 
 Window points versus pixels: on a Retina display a 1280x720 window is 2560x1440 pixels.
@@ -79,6 +82,12 @@ force has actually charted or can see.
 - **Console.** `Game::getLocalPlayer()` and `Player::getOutputConsole()` are exported.
   The console keeps a list of items (tick, sender, message); the bridge walks it with
   fault-safe reads.
+- **GUI widgets.** The game draws its windows with its own toolkit, agui. `agui::Gui::instance`
+  is an exported variable; from `Gui::getTop()` the bridge walks each widget's private and public
+  children with exported const functions (`getPrivateChildCount/At`, `getChildCount/At`,
+  `isVisible`, `getAbsolutePosition`, `getSizeRectangle`) on the main thread. The class name is
+  read from the C++ type info (vtable[-1], name at +8) with fault-safe reads. Nothing is written.
+  A full walk is about 150 to 350 widgets and takes 2 ms (median, 1476x900).
 - **Window.** `NSWindow`/`NSApplication` methods are swizzled: no activation, no key
   window, `ignoresMouseEvents`, window level below normal, the game's own attempts to
   raise the window are ignored, and App Nap is disabled. The window always reports itself
@@ -105,6 +114,13 @@ The `console` op adds a few layout facts (also 2.1.25): the item list sits at
 `+0x10`, the sender at `+0x18` and the message at `+0x30` (see
 `OutputConsole::textIsDuplicate`); a message is a string at `+0`, a kind byte at `+0x18`
 and a parameter vector at `+0x20` with 0x58-byte elements.
+
+The `gui` op needs no offsets: only the exported symbols above (it answers "gui symbols
+missing" when one is gone). What can change in an update is the class names `rig/src/layout.ts`
+matches (`InventoryGuiSlot`, `BurnerInfo`, `InventoryGui`, `RecipeSlot`, `SearchBar`,
+`RecipeInfoWidget`, `QualityGui`, `TechnologyGui`, `TechnologySlot`, `TechnologyListGui`,
+`ResearchQueueGui`, `FeaturedTechnologyGui`) and how they nest: `npm test` checks them against
+trees saved from 2.1.25 (`rig/test/unit/fixtures`), `layout.test.ts` against the live game.
 
 Every pointer on the path is read with a fault-safe read, so a wrong offset gives an error
 reply rather than a crash in most cases. `ping` reports any SDL symbol that went missing.

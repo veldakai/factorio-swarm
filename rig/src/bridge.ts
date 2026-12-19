@@ -5,7 +5,7 @@ export type Step = Record<string, unknown> & { op: string };
 export type Reply = Record<string, any> & { ok: boolean; error?: string };
 
 /** Ops that change nothing in the game: safe to send again when the game was too busy to answer. */
-export const READ_ONLY = new Set(['lua', 'console', 'ping', 'info']);
+export const READ_ONLY = new Set(['lua', 'console', 'ping', 'info', 'gui']);
 
 export class Bridge {
   private sock: net.Socket;
@@ -49,7 +49,7 @@ export class Bridge {
 
   /**
    * Sends one request; resolves with the reply even when ok is false. Never hangs. A read-only request (lua, console, ping,
-   * info) the game's main thread did not service in time is sent once more; input is never repeated.
+   * info, gui) the game's main thread did not service in time is sent once more; input is never repeated.
    */
   async raw(req: Step, timeoutMs = 60_000): Promise<Reply> {
     const r = await this.once(req, timeoutMs);

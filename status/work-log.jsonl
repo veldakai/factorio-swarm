@@ -215,3 +215,7 @@
 {"at":"2026-12-19T19:03:58.991Z","item":"task-board","phase":"accepted","note":"Reviewed; deny-by-default guard, footprints, claim limits, human claims fixed; cold run repeated. Board rows not yet in Postgres"}
 {"at":"2026-12-19T19:03:59.079Z","item":"task-board","phase":"committed","commit":"1c569d2"}
 {"at":"2026-12-19T19:04:33.086Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"final phase makes the production look for rate frames; gap_report gets the charter rate goals"}
+{"at":"2026-12-19T19:07:19.330Z","item":"build-hands","phase":"review","agent":"reviewer"}
+{"at":"2026-12-19T19:08:49.122Z","item":"production-window","phase":"accepted","note":"Reviewed; fixes applied. The frame click is not verified (needs a bridge readback); layout only 1280x720; warm run only after fixes"}
+{"at":"2026-12-19T19:08:49.261Z","item":"production-window","phase":"committed","commit":"ffce20f"}
+{"at":"2026-12-19T19:10:42.118Z","item":"build-hands","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: seed-free power tests, placed on failure, belt readback, real fuel count, rotate checks"}

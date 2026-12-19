@@ -276,7 +276,7 @@
           "title": "Placing with direction: power, pipes, belts, inserters",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "direction, power, belts, inserters hands"
+          "note": "review fixes: seed-free power tests, placed on failure, belt readback, real fuel count, rotate checks"
         },
         {
           "id": "gui-layout",
@@ -529,9 +529,9 @@
         {
           "id": "production-window",
           "title": "Production statistics window",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "review fixes: frame verification, one on-target rule, sustained rate, dilution, open() clean start, close only when seen open"
+          "note": "Reviewed; fixes applied. The frame click is not verified (needs a bridge readback); layout only 1280x720; warm run only after fixes"
         }
       ]
     },
