@@ -26,6 +26,12 @@ Raise a model only when a cheaper one has failed at that kind of task, and note 
 ## A brief contains
 Goal in one sentence. Files it owns and files it must not touch. What is already known or ruled out. The live environment it may use (server and client names) and what others are using. Done means: the checks that must pass. Report format and word limit. Point to files and docs instead of pasting them. Never paste the conversation.
 
+## Small tasks, frequent commits
+- One brief is one build-matrix item or a part of one. A task that would take a builder more than about ten minutes is split.
+- The builder commits its own work when its done-checks pass, and commits review fixes separately. Tell it in the brief which paths are its to commit. It stages by explicit path, never with add -A or commit -a, because other builders work in the same tree.
+- Set the matrix item when work starts, when it is accepted and when it blocks, at once: the owner watches the dashboard.
+- Tell the owner in a line or two after each accepted task, not only at the end.
+
 ## Parallel work
 Give each worker its own files and its own server and client names. Two workers on one client corrupt each other's tests.
 

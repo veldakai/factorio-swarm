@@ -30,6 +30,8 @@ description: Conventions for TypeScript work in rig/ (bridge client, senses, mot
 - npm test
 - For anything that touches the game: the live tests (see the live-game-testing skill).
 - Update the doc that describes the behaviour you changed, in the same change.
+- Remove scratch files you made (experiments, probes) or keep them outside the repository.
+- Commit your work once the checks pass: stage only the paths your brief gives you, by explicit path (never git add -A or git commit -a: others work in the same tree), one short subject line saying what the change does, ending with the attribution line from your brief. Do not push. Commit review fixes as a further commit.
 
 ## Report format
 What changed (files), evidence it works (commands run and their results), what you could not verify, anything you noticed outside your brief. No claims without evidence.

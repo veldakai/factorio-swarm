@@ -170,12 +170,16 @@
         {
           "id": "agent-runtime",
           "title": "Agent loop: a model drives motor primitives as tools",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "Reviewed; fake-model tests pass. Not yet run against the real API (no credentials) or a live game"
         },
         {
           "id": "spend-cap",
           "title": "Spend cap per agent per hour",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "Reviewed; per agent per rolling hour, survives restarts"
         },
         {
           "id": "burner-city-live",
@@ -191,17 +195,23 @@
         {
           "id": "looks",
           "title": "Looks: every query paired with its visible gesture",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "rig-engineer on dev/a1"
         },
         {
           "id": "look-memory",
           "title": "Memory of what was looked at, with freshness",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "with looks"
         },
         {
           "id": "gui-containers",
           "title": "GUI: chests, furnaces, assemblers, labs",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "rig-engineer on t1/t-a1; fast transfer first"
         },
         {
           "id": "gui-research",
@@ -211,7 +221,9 @@
         {
           "id": "item-transfer",
           "title": "Fuel, insert and take items",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "with gui-containers"
         }
       ]
     },
@@ -266,7 +278,9 @@
         {
           "id": "tracing",
           "title": "Tracing from the agent runtime (OpenTelemetry)",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "Reviewed; OTel-shaped JSONL spans. OTLP export comes with obs-stack"
         },
         {
           "id": "obs-stack",
