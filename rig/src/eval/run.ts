@@ -23,7 +23,7 @@ export type Episode = {
   verdict: Verdict; pass: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number;
   attempts: number; passes: number; seedSet: string; viaGate: boolean;
   /** Level 3 only. */
-  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; goals?: GoalRow[]; traceId?: string | null; outcome?: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
+  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (b) gated at 0 */ falseDone?: number; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
 };
 
 export const resultsDir = (): string => process.env.FSWARM_EVAL_RESULTS ?? path.join(RUNTIME, 'eval/results');
@@ -146,7 +146,7 @@ function git(args: string[]): string {
   return spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', timeout: 10_000 }).stdout?.trim() ?? '';
 }
 
-export type SuiteOptions = { level: 'action' | 'behaviour' | 'milestone'; slots: string[]; seed?: number; seeds?: number[]; budget?: number; caseId?: string; keep?: boolean; viaGate?: boolean; log?: (line: string) => void };
+export type SuiteOptions = { level: 'action' | 'behaviour' | 'milestone'; slots: string[]; seed?: number; seeds?: number[]; budget?: number; /** Replaces the case's playbooks (an A/B variant, named by variant). */ playbooks?: string[]; variant?: string; caseId?: string; keep?: boolean; viaGate?: boolean; log?: (line: string) => void };
 
 /** The seeds a case runs on: the --seed given, the chosen dev seeds, or its own list. Level 1 runs on the one seed of the slot. */
 export function seedsFor(c: ActionCase | BehaviourCase | MilestoneCase, override: number[] | undefined): (number | undefined)[] {
@@ -175,7 +175,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
     bySeed.set(key, { seed: s, save, list: [...(bySeed.get(key)?.list ?? []), l] });
   }
   for (const { seed: s } of bySeed.values()) if (s !== undefined) requireNotHeldOut(s, o.viaGate === true);
-  const suite = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + `-${o.level}-${o.slots.join('+')}`;
+  const suite = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + `-${o.level}-${o.slots.join('+')}${o.variant ? '-' + o.variant : ''}`;
   const commit = git(['rev-parse', '--short', 'HEAD']);
   const dirty = git(['status', '--porcelain']).length > 0;
   fs.mkdirSync(resultsDir(), { recursive: true });
@@ -199,7 +199,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
           const slot = await openSlot({ slot: slotName, seed, save, keep: o.keep, viaGate: o.viaGate, pristine: true });
           try {
             const startedAt = new Date().toISOString();
-            const r = await attemptMilestone(slot, mc, log);
+            const r = await attemptMilestone(slot, o.playbooks ? { ...mc, agents: [{ ...mc.agents[0], playbooks: o.playbooks }] } : mc, log);
             spent += r.costUsd;
             addSpend(r.costUsd);
             const verdict: Verdict = r.infra ? 'infra' : r.pass ? 'pass' : 'fail';
@@ -207,11 +207,11 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
             const ep: Episode = {
               kind: 'episode', id: `${suite}:${mc.id}:${slot.seed}`, suite, level: 'milestone', case: mc.id, version: mc.version, hash, seed: slot.seed, slot: slotName, verdict, pass: r.pass,
               reason: r.reason, ticks: r.ticks, wallMs: r.wallMs, modelCalls: r.modelCalls, costUsd: r.costUsd, attempts: 1, passes: r.pass ? 1 : 0, seedSet: seedSetOf(slot.seed), viaGate: o.viaGate === true,
-              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, goals: r.goals, traceId: r.traceId, outcome: r.outcome,
+              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, finalAgreement: r.finalTotal ? r.finalAgree / r.finalTotal : null, falseDone: r.falseDone, timeToKnowTicks: r.timeToKnow, playbooks: o.playbooks ?? mc.agents[0].playbooks, ...(o.variant ? { variant: o.variant } : {}), goals: r.goals, traceId: r.traceId, outcome: r.outcome,
             };
             episodes.push(ep);
             fs.appendFileSync(file, JSON.stringify(ep) + '\n');
-            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  belief ${ep.beliefAgreement === null ? '-' : (ep.beliefAgreement! * 100).toFixed(0) + '%'}${r.pass ? '' : '  ' + r.reason}`);
+            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'}  false done ${r.falseDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
           } finally {
             await slot.close();
           }

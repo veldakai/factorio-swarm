@@ -1,0 +1,39 @@
+{
+  "id": "ms-burner-city-2",
+  "level": "milestone",
+  "version": 1,
+  "proves": "one agent completes the burner-city-2 charter (drills into furnaces, coal chest, copper line, fuelled and working for two game minutes, materials, lab, automation queued) from a fresh map",
+  "tags": [
+    "burner",
+    "charter",
+    "v2"
+  ],
+  "charter": "burner-city-2",
+  "world": {
+    "save": "fresh",
+    "seeds": "dev"
+  },
+  "agents": [
+    {
+      "model": "claude-haiku-5-5",
+      "playbooks": [
+        "burner-city"
+      ],
+      "capPerHour": 3,
+      "stepsPerTask": 50
+    }
+  ],
+  "limits": {
+    "wallSeconds": 1800,
+    "usd": 0.4,
+    "expectUsd": 0.15
+  },
+  "score": {
+    "goals": "truth"
+  },
+  "repeats": {
+    "change": 0,
+    "nightly": 1,
+    "gate": 1
+  }
+}

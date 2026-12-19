@@ -293,7 +293,10 @@ within one game version and save version, and Grafana splits series by both.
 | rung shares | 2-4 | decisions per rung over all decisions (routine and reflex spans count as decisions) |
 | tool failure rate | 2-4 | `tool` spans with `ok` false over all tool spans |
 | idle share | 2-4, from stage 1 | game time with no task, routine or tool running, over episode time |
-| belief agreement | 2-4 | share of goal evaluations, over every evaluation of the episode, where the agent's verdict (from memory) equals truth; **unknown counts as disagreement** |
+| final agreement | 3-4 | **gated.** At the agent's last evaluation (after the fresh looks of the driver's final check), the share of scored goals where its verdict equals the server's truth sampled right after the run; **unknown counts as disagreement** |
+| false done | 3-4 | **gated.** Times the agent held a goal as done while the server said not done (a latched goal that later became untrue counts; evaluations in a row on one goal count once; a claim between two truth samples that turn true is not one) |
+| time to know | 3-4 | reported. Median game ticks from a goal becoming true on the server (a sustained goal: after its whole sustain time) to the agent's first evaluation saying done |
+| belief agreement (run-wide) | 3-4 | informational. Share over every evaluation of the run; goals not yet looked at count against it all through the run, so it is not gated |
 | debt | 3-4 | autonomy check: machines working at the end that stop within `autonomyMinutes` of game time with no player online (server at `game.speed = 10` after clients leave); reported with the number still working |
 | module match | 3-4, stage 2 on | each placed module equals its blueprint entity for entity (name, position, direction) |
 | readability | 4, stage 3 on | 1 to 5 by the play reviewer from the end map view and entity list; the owner scores 1 in 5 to calibrate |
@@ -317,8 +320,8 @@ Sonnet, three times on one dev seed and once on each of the four dev seeds, by h
 numbers marked guess are then re-set from it.
 
 Measured 2026-12-19, Factorio 2.1.25, no playbook, ground truth checked over RCON: every
-claim matched the server, no desync. All figures below are **measured**. Still missing:
-repeats on one seed, and v2 itself (the runs used the small charter v1 and a stretch goal).
+claim matched the server, no desync. All figures below are **measured**. Repeats on one seed
+are in the Haiku table below; missing: the Sonnet repeats and v2 itself (the runs used the small charter v1 and a stretch goal).
 
 Small charter (burner-city v1: burner drill, stone furnace, 20 iron plates), Sonnet,
 seeds default, 101, 202, 303, 404:
@@ -345,6 +348,37 @@ plates, 20 copper, 10 bricks, then craft a lab and a steam engine), 150 step cap
 
 Across these runs, single-item `mine` calls were 37 to 50% of tool calls.
 
+**Runner baseline: `ms-burner-city` (charter burner-city v1), Haiku 5.5, playbook `burner-city`.** Measured
+2026-12-19 by `swarm eval run --level milestone`, game 2.1.25, one agent per client, fresh peaceful map, two slots running
+at once. Wall seconds count from the agent's start; ticks are game ticks of that run. Every run passed by truth (5 of 5
+goals held on the server).
+
+| Measure | Same seed 111730, 3 runs: median (min to max) | 4 dev seeds, 1 run each: median (min to max) |
+| --- | --- | --- |
+| Model calls | 32 (32 to 41) | 40.5 (32 to 49) |
+| Wall seconds | 210 (185 to 304) | 328 (196 to 541) |
+| Game ticks | 12566 (11092 to 18211) | 19676 (11714 to 32442) |
+| Cost USD | 0.0091 (0.0090 to 0.0117) | 0.0122 (0.0083 to 0.0149) |
+| Tool failure rate | 5.7% (0% to 8.8%) | 1.6% (0% to 13.3%) |
+
+Seeds 1577936, 111730, 7001, 1787394 in that table; a repeat on one seed spreads as much as seeds do (calls 32 to 41,
+wall 185 to 304 s), so one run per seed cannot show a change of under about 30%. The four-seed runs came before the final
+and false-done scores existed. The three repeats scored final agreement 100%, 100%, 80% and false done 0, 0, 1; the
+four A/B runs below all scored 100% with false done 0, 0, 1, 0.
+
+**Playbook A/B, `swarm eval ab --case ms-burner-city --playbook burner-city`, seeds 111730 and 1577936** (one run per
+cell, so a hint only): without the playbook 40 and 39 model calls, 289 and 341 s; with it 40 and 29 calls, 344 and 253 s;
+all four passed.
+
+**`ms-burner-city-2` (charter v2), Haiku 5.5, seed 1577936, one run:** failed at the 1800 s wall limit with 220 model calls,
+0.09 USD, 108224 ticks and 17 of 20 goals held by truth (`furnaces-working`, `lab-placed` and `automation-started` never
+held); final agreement 80%, false done 6, median time to know 489 ticks, tool failure rate 5.5%.
+
+**Stage 1 thresholds given this variance:** for `burner-city` v1 on Haiku, keep 8 min and 60 model calls on the median of four
+seeds (observed 5.5 min, 41 calls; worst run 9 min, 49 calls) and cut the cost row from 0.40 to 0.03 USD (observed median 0.012,
+worst 0.015); the Sonnet-era 0.40 USD would let a run cost 30 times what it does. The v2 row cannot be set from one run that
+did not finish in 30 minutes.
+
 ### Gates
 
 The one gate table for every stage exit; [roadmap.md](roadmap.md) points here. **Measured**
@@ -355,11 +389,13 @@ A gate is taken by `swarm eval gate stage-N` on one commit.
 | --- | --- | --- | --- |
 | 1 | `ms-burner-city` (charter v2: through a lab researching `automation`) on held-out seeds | at least 3 of 4 | guess |
 | 1 | the same on dev seeds | 4 of 4 | guess |
-| 1 | its medians | at most 8 min wall, 0.40 USD, 60 model calls | guess (v1 on one seed measured 3.5 min, 0.22 USD, 54 calls) |
+| 1 | its medians | at most 8 min wall, 0.03 USD, 60 model calls (v1 on Haiku; the v2 row is not set) | measured on v1: 5.5 min, 0.012 USD, 41 calls over four seeds; one v2 run did not finish in 30 min |
 | 1 | level 1 and free level 2 | 100% pass, no flaky case | rule |
 | 1 | operator level 2 | at least 80% success over 3 repeats per case | guess |
 | 1 | tool failure rate | at most 15% | guess |
-| 1 | belief agreement | at least 95% over every evaluation, unknown counted as disagreement | guess |
+| 1 | final agreement | at least 95%, unknown counted as disagreement | guess |
+| 1 | false done | zero | rule |
+| 1 | time to know | reported per episode, no threshold | rule |
 | 1 | idle share | reported per episode, no threshold | rule |
 | 1 | fair play, desync | zero | rule |
 | 1 | infra errors | at most 5% of episodes | guess |
@@ -554,6 +590,7 @@ teams, operator level 2, most of the gates. Checked on game 2.1.25, slots `ev1` 
 | `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N] [--slot ev1[,ev2]] [--keep] [--budget USD]` | runs the cases of a level (`--budget` is required at level 3); behaviour cases run on every dev seed, the slots take seeds from a queue; one line per case, exit 1 unless all pass |
 | `swarm eval seeds screen --from N --count 20 [--step 104729]` | creates each map headless, measures distances to iron, copper, coal, stone, water, trees and cliffs around spawn, writes `eval/seeds-screen.json` |
 | `swarm eval seeds choose` / `list` | writes `eval/seeds.json` once (4 dev, 4 held-out: easy, typical, typical, hard); `list` hides the held-out numbers |
+| `swarm eval ab --case ID --playbook NAME --budget USD [--seed N[,N]] [--slot ev1[,ev2]]` | the same milestone case on the same seeds and save, once without and once with the playbook; prints each seed side by side, the median paired deltas (on minus off: calls, cost, wall, ticks) and how many seeds are better, worse, equal. A pass beats a fail, then fewer model calls decide. Four seeds are a hint, not a proof |
 | `swarm eval gate stage-1 [--slot ev1[,ev2]]` | the only command that may run held-out seeds; runs level 1 and the free level 2 cases on the 4 dev and the 4 held-out seeds, prints each row per seed set, and lists the rest of the stage's rows as NOT BUILT (it spends no money) |
 | `swarm eval saves build NAME [--seeds N,N]` / `check` | builds a milestone save for the dev seeds, or reports stale ones |
 | `swarm server create NAME --seed N --map-gen-settings FILE --map-settings FILE --no-auto-pause` | what a slot's server is made with (`eval/maps/`: peaceful, no enemy bases, expansion off) |
@@ -579,7 +616,7 @@ within 150 tiles (the starting area guarantees it) and the starting lake is alwa
 distance to the ores and trees only. A held-out seed is refused by `run`, `saves build` and every slot call unless the caller is the gate;
 each episode records its `seed_set`.
 
-**Level 3 (milestone).** A case names a charter, a world (`fresh` or a save, `dev` seeds), one agent (model, playbooks, `stepsPerTask`) and limits (`wallSeconds`, `usd`, `expectUsd`). The runner starts the real `swarm agent run` in a child process whose environment has no `FSWARM_RCON*`, with `ANTHROPIC_PROFILE=swarm` set on that child only (never exported, never read from the config). While it runs the runner polls, over RCON, the ground-truth twin of every charter check (`rig/src/eval/charter-truth.ts`, about every 600 ticks) and reads the agent's trace afterwards. Per goal it records the tick the game first held it and the tick the agent first believed it; per episode the belief agreement (the agent's verdict equals the truth at that time; unknown counts as disagreement), model calls, cost, tool failure rate and wall seconds. It passes when every goal with a twin held by truth, the run stayed within its limits and there was no desync. The agent's own `done` is never the score. A killed or timed-out agent gets its keys released.
+**Level 3 (milestone).** A case names a charter, a world (`fresh` or a save, `dev` seeds), one agent (model, playbooks, `stepsPerTask`) and limits (`wallSeconds`, `usd`, `expectUsd`). The runner starts the real `swarm agent run` in a child process whose environment has no `FSWARM_RCON*`, with `ANTHROPIC_PROFILE=swarm` set on that child only (never exported, never read from the config). While it runs the runner polls, over RCON, the ground-truth twin of every charter check (`rig/src/eval/charter-truth.ts`, about every 600 ticks) and reads the agent's trace afterwards. Per goal it records the tick the game first held it and the tick the agent first believed it; per episode the three belief numbers (final agreement, false done, time to know; see Scores), the run-wide agreement for information, model calls, cost, tool failure rate and wall seconds (from the agent's start: the runner first waits up to 90 s for a fresh client to answer mouse moves, as the agent's own probe gives up after 90 s). It passes when every goal with a twin held by truth, the run stayed within its limits and there was no desync. The agent's own `done` is never the score. A killed or timed-out agent gets its keys released.
 
 **Money.** `--budget` is required; the runner refuses to start when the summed `expectUsd` of the jobs exceeds it or the month's ledger (`runtime/eval/spend.json`) would pass 30 USD, and skips a job whose estimate no longer fits the remaining budget. `limits.usd` is the agent's hard cap (`--cap`), at most 0.60.
 
@@ -602,5 +639,5 @@ Where this differs from the plan above:
 | `act-walk-around-rocks` | version 2 uses a closed wall of five rocks; with gaps (version 1) `walk_to` got stuck in 1 of 3 attempts on one seed. The same "stuck" showed once more in a cold parallel start; it did not repeat in about 40 later runs, with the machine loaded or the game slowed to 0.3 speed (`act-walk-slow-game` keeps watch) |
 
 **Results.** `runtime/eval/results/SUITE.jsonl`. `swarm obs load` writes one `swarm.eval_episode` row per case result (level, case
-id and version, seed, seed set, via gate, verdict, pass, reason, ticks, wall ms, model calls, cost, tool calls and failures, belief agreement, attempts, git commit), one `swarm.eval_goal` row per charter goal of a level 3 episode, and the views
+id and version, seed, seed set, via gate, verdict, pass, reason, ticks, wall ms, model calls, cost, tool calls and failures, final agreement, false done, time to know, run-wide agreement, variant and playbooks, attempts, git commit), one `swarm.eval_goal` row per charter goal of a level 3 episode, and the views
 `swarm.eval_case_latest` and `swarm.eval_gate_use` (gate episodes per seed set: held-out seeds wear out with use).

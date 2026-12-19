@@ -9,12 +9,14 @@ import { sleep } from '../proc.ts';
 import { onShutdown } from './shutdown.ts';
 import type { MilestoneCase } from './schema.ts';
 import type { Slot } from './slots.ts';
-import { beliefAgreement, firstTrue, loadCharter, nodesOf, poll, type Evaluation, type Sample } from './charter-truth.ts';
+import { Player } from '../player.ts';
+import { sockPath } from '../client.ts';
+import { beliefAgreement, falseDone, finalAgreement, firstTrue, timeToKnow, loadCharter, nodesOf, poll, type Evaluation, type Sample } from './charter-truth.ts';
 
 export type GoalRow = { goal: string; leaf: boolean; truthFirstTick: number | null; agentFirstDoneTick: number | null; agentFinal: string | null; truthFinal: boolean | null };
 export type MilestoneResult = {
   pass: boolean; infra: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number; toolCalls: number; toolFailures: number;
-  beliefAgree: number; beliefTotal: number; goals: GoalRow[]; traceId: string | null; outcome: string; checks: { check: string; ok: boolean; actual: unknown; expected: string }[];
+  beliefAgree: number; beliefTotal: number; finalAgree: number; finalTotal: number; falseDone: number; timeToKnow: number | null; goals: GoalRow[]; traceId: string | null; outcome: string; checks: { check: string; ok: boolean; actual: unknown; expected: string }[];
 };
 
 /** What the agent's trace says: model calls and their cost, tool calls and failures, and every goal evaluation with its tick. */
@@ -59,7 +61,12 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
   const samples: Sample[] = [];
   try {
     await slot.lua('game.speed = 1 return true');
+    // A fresh client answers mouse moves slowly for a while and the agent's own probe gives up after 90 s: probe first, and
+    // count the run from the agent's start (the first probe after a join often runs its whole 90 s).
+    const up = await slot.player.ready(90_000);
+    log(`  client ready: ${up.ok ? 'yes' : 'no (' + up.reason + ')'}`);
     fs.rmSync(path.join(RUNTIME, 'agents', slot.client, 'spend.json'), { force: true }); // the money cap of this episode starts at zero
+    const startedAt = Date.now();
     const first = await poll(slot, nodes);
     samples.push(first);
     // The agent's own environment: no RCON settings; the model profile only here, never exported.
@@ -67,7 +74,7 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     env.ANTHROPIC_PROFILE = 'swarm';
     checks.push({ check: 'fair_play_env', ok: !Object.keys(env).some((k) => /^FSWARM_RCON/.test(k)), actual: 'no FSWARM_RCON* in the agent environment', expected: 'no RCON settings reach the agent' });
     const args = ['rig/src/cli.ts', 'agent', 'run', slot.client, '--charter', c.charter, '--model', agentCfg.model, '--cap', String(c.limits.usd), '--max-steps', String(agentCfg.stepsPerTask), ...agentCfg.playbooks.flatMap((p) => ['--playbook', p])];
-    const startedAt = Date.now();
+    slot.player.close(); // the agent is the only one on the bridge while it plays
     const child = spawn(process.execPath, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => (out += d));
@@ -94,6 +101,7 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     }
     unregister();
     const code = await Promise.race([done, Promise.resolve(null)]);
+    slot.player = await Player.connect(sockPath(slot.client), slot.client);
     if (overran) await slot.player.seq(RELEASE).catch(() => {}); // the killed agent may have held keys
     await sleep(1500);
     samples.push(await poll(slot, nodes));
@@ -108,25 +116,28 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     const last = samples[samples.length - 1];
     const goals: GoalRow[] = nodes.map((n) => ({ goal: n.id, leaf: n.leaf, truthFirstTick: firsts[n.id] ?? null, agentFirstDoneTick: agentFirst[n.id] ?? null, agentFinal: agentFinal[n.id] ?? null, truthFinal: n.leaf && n.lua ? (last.truth[n.id] ?? null) : null }));
     const b = beliefAgreement(nodes, samples, tr.evals);
-    const twins = nodes.filter((n) => n.leaf && n.lua);
+    const fa = finalAgreement(nodes, last, tr.evals[tr.evals.length - 1]);
+    const fd = falseDone(nodes, samples, tr.evals);
+    const ttk = timeToKnow(nodes, firsts, tr.evals);
+    const twins = nodes.filter((n) => n.leaf && n.lua && !n.later);
     const missing = twins.filter((n) => firsts[n.id] === null).map((n) => n.id);
-    const noTwin = nodes.filter((n) => n.leaf && !n.lua).map((n) => n.id);
+    const noTwin = nodes.filter((n) => n.leaf && !n.lua && !n.later).map((n) => n.id);
     const fresh = fs.existsSync(slot.serverLog) ? fs.readFileSync(slot.serverLog, 'utf8').slice(logOffset) : '';
     const desync = fresh.split('\n').filter((l) => /desync/i.test(l));
     checks.push({ check: 'no_desync', ok: !desync.length, actual: desync.slice(0, 2), expected: 'no desync line in the server log' });
     checks.push({ check: 'goals_by_truth', ok: missing.length === 0 && twins.length > 0, actual: { missing, noTwin }, expected: 'every charter goal with a truth twin held at some sample' });
     checks.push({ check: 'cost_within_limit', ok: tr.costUsd <= c.limits.usd, actual: tr.costUsd, expected: `at most ${c.limits.usd} USD` });
-    checks.push({ check: 'wall_within_limit', ok: !overran, actual: Math.round((Date.now() - t0) / 1000), expected: `at most ${c.limits.wallSeconds} s` });
+    checks.push({ check: 'wall_within_limit', ok: !overran, actual: Math.round((Date.now() - startedAt) / 1000), expected: `at most ${c.limits.wallSeconds} s` });
     const outcome = out.split('\n').find((l) => l.trim()) ?? '(no output)';
-    log(`  agent exit ${code}, ${tr.modelCalls} model calls, $${tr.costUsd.toFixed(4)}, belief ${b.agree}/${b.total}, goals by truth ${twins.length - missing.length}/${twins.length}; ${outcome.slice(0, 160)}`);
+    log(`  agent exit ${code}, ${tr.modelCalls} model calls, $${tr.costUsd.toFixed(4)}, final agreement ${fa.agree}/${fa.total}, false done ${fd}, time to know ${ttk.median ?? '-'} ticks, goals by truth ${twins.length - missing.length}/${twins.length}; ${outcome.slice(0, 160)}`);
     const bad = checks.find((k) => !k.ok);
     return {
-      pass: !bad, infra: !traceFile && code !== 0 && tr.modelCalls === 0, reason: bad ? `${bad.check}: ${JSON.stringify(bad.actual)}` : '', ticks: tick1 - first.tick, wallMs: Date.now() - t0,
-      modelCalls: tr.modelCalls, costUsd: tr.costUsd, toolCalls: tr.toolCalls, toolFailures: tr.toolFailures, beliefAgree: b.agree, beliefTotal: b.total, goals, traceId, outcome, checks,
+      pass: !bad, infra: !traceFile && code !== 0 && tr.modelCalls === 0, reason: bad ? `${bad.check}: ${JSON.stringify(bad.actual)}` : '', ticks: tick1 - first.tick, wallMs: Date.now() - startedAt,
+      modelCalls: tr.modelCalls, costUsd: tr.costUsd, toolCalls: tr.toolCalls, toolFailures: tr.toolFailures, beliefAgree: b.agree, beliefTotal: b.total, finalAgree: fa.agree, finalTotal: fa.total, falseDone: fd, timeToKnow: ttk.median, goals, traceId, outcome, checks,
     };
   } catch (e) {
     await slot.player.seq(RELEASE).catch(() => {});
-    return { pass: false, infra: true, reason: 'infra: ' + (e as Error).message, ticks: 0, wallMs: Date.now() - t0, modelCalls: 0, costUsd: 0, toolCalls: 0, toolFailures: 0, beliefAgree: 0, beliefTotal: 0, goals: [], traceId: null, outcome: '', checks };
+    return { pass: false, infra: true, reason: 'infra: ' + (e as Error).message, ticks: 0, wallMs: Date.now() - t0, modelCalls: 0, costUsd: 0, toolCalls: 0, toolFailures: 0, beliefAgree: 0, beliefTotal: 0, finalAgree: 0, finalTotal: 0, falseDone: 0, timeToKnow: null, goals: [], traceId: null, outcome: '', checks };
   }
 }
 

@@ -350,7 +350,7 @@
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "final phase makes the production look for rate frames; gap_report gets the charter rate goals"
+          "note": "charter-v2: memory list in prompts, refuel_round, blocked refusal, coded final phase"
         }
       ]
     },
