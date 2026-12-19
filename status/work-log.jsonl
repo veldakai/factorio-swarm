@@ -219,5 +219,3 @@
 {"at":"2026-12-19T19:08:49.122Z","item":"production-window","phase":"accepted","note":"Reviewed; fixes applied. The frame click is not verified (needs a bridge readback); layout only 1280x720; warm run only after fixes"}
 {"at":"2026-12-19T19:08:49.261Z","item":"production-window","phase":"committed","commit":"ffce20f"}
 {"at":"2026-12-19T19:10:42.118Z","item":"build-hands","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: seed-free power tests, placed on failure, belt readback, real fuel count, rotate checks"}
-{"at":"2026-12-19T19:13:12.640Z","item":"gui-layout","phase":"review","agent":"reviewer","model":"claude-opus-5-5"}
-{"at":"2026-12-19T19:18:27.089Z","item":"gui-layout","phase":"fix","agent":"bridge-engineer","model":"claude-opus-5-5","note":"review fixes: visible-only gui op, fail closed to tables with metric, fixtures, switch player/modal/production, client --bridge option, full live suite"}

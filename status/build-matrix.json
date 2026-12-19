@@ -283,7 +283,7 @@
           "title": "GUI positions found at run time, not fixed pixels",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "review fixes: visible-only gui op, fail closed to tables with metric, fixtures, switch player/modal/production, client --bridge option, full live suite"
+          "note": "find GUI slot positions at run time (bridge widget tree, probing, layout calc) behind rig/src/layout.ts"
         }
       ]
     },

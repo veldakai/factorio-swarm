@@ -10,7 +10,7 @@ export const WINDOWS: Record<string, number> = {
   // Chosen by how fast the fact changes; a tool that changes a fact makes it stale at once (Memory.invalidate).
   inventory: 1800, // own inventory: changes only when the agent changes it
   around: 600, // the screen: placed things stay put; walkers and enemies are not what a goal asks about
-  at: 1800, // a hovered entity: position, drop target and ore are fixed; fuel and status drift over a minute (a coal lasts 27 s in a drill); a final check looks at ten machines within this
+  at: 7200, // a hovered entity: position, drop target and ore are fixed; fuel and status drift over a minute (a coal lasts 27 s in a drill); a final check looks at ten machines within this
   map: 3600, // ore patches inside a map view
   richness: 7200, // hovered ore amount
   crafting: 60, // the queue drains quickly

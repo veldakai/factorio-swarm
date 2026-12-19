@@ -72,7 +72,7 @@ check again from fresh looks (see Driven runs). A goal with `sustainMinutes` is 
 at every evaluation for that many game minutes (a not-done evaluation restarts the count, a stale one does
 not count), and it is read again at the final check.
 
-Freshness windows (game ticks, `rig/src/memory.ts`): inventory 1800, around 600, hovered entity 1800,
+Freshness windows (game ticks, `rig/src/memory.ts`): inventory 1800, around 600, hovered entity 7200,
 research glance 600, research screen 1800, map 3600. A tool that changes a fact makes it stale at once.
 
 The entity checks count the hovered entities of that name that meet the condition. Only fresh

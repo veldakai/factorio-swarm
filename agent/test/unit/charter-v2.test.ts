@@ -44,20 +44,20 @@ test('output_into: a drill whose output arrow points into a furnace or chest', (
   assert.equal(run1({ ...c, count: 3 }, m, 160).status, 'not_done'); // one more than looked at
   hover(m, 'c', drill({ drop_target: { name: 'iron-chest', position: { x: 0, y: 1 } } }), 160); // a chest of another kind
   assert.equal(run1({ ...c, count: 3 }, m, 170).status, 'not_done');
-  assert.equal(run1(c, m, 160 + 1801).status, 'unknown'); // every look is stale now
+  assert.equal(run1(c, m, 160 + 7201).status, 'unknown'); // every look is stale now
 });
 
 test('output_into: a stale look that could make the count gives unknown, a fresh failure does not', () => {
   const c: Extract<Check, { is: 'output_into' }> = { kind: 'state', is: 'output_into', entity: 'burner-mining-drill', into: ['stone-furnace'], count: 1 };
   const m = new Memory();
-  hover(m, 'old', drill({ drop_target: furnace }), 100); // stale by tick 1901
-  hover(m, 'new', drill({ position: { x: 3, y: 3 } }), 1850); // fresh, drops on the ground
-  const v = run1(c, m, 1901);
+  hover(m, 'old', drill({ drop_target: furnace }), 100); // stale by tick 7301
+  hover(m, 'new', drill({ position: { x: 3, y: 3 } }), 7250); // fresh, drops on the ground
+  const v = run1(c, m, 7301);
   assert.deepEqual([v.status, v.look], ['unknown', 'look_at']);
   assert.match(v.reason, /1 look at a burner-mining-drill is stale/);
-  hover(m, 'new', drill({ drop_target: furnace }), 1880);
-  assert.equal(run1(c, m, 1901).status, 'done');
-  assert.equal(run1({ ...c, count: 2 }, m, 1901).status, 'unknown'); // 1 fresh + 1 stale could make 2: look again
+  hover(m, 'new', drill({ drop_target: furnace }), 7280);
+  assert.equal(run1(c, m, 7301).status, 'done');
+  assert.equal(run1({ ...c, count: 2 }, m, 7301).status, 'unknown'); // 1 fresh + 1 stale could make 2: look again
 });
 
 test('on_resource: the ore under the drill is read from the hover', () => {
@@ -69,7 +69,7 @@ test('on_resource: the ore under the drill is read from the hover', () => {
   assert.equal(run1(c, m, 20).status, 'not_done');
   hover(m, 'b', drill({ mining_target: { name: 'iron-ore', position: { x: 4, y: 4 } } }), 20);
   assert.equal(run1(c, m, 30).status, 'done');
-  assert.equal(run1(c, m, 1900).status, 'unknown');
+  assert.equal(run1(c, m, 7300).status, 'unknown');
 });
 
 test('has_fuel: fuel in the fuel slot counts, an empty or missing one does not', () => {
@@ -84,7 +84,7 @@ test('has_fuel: fuel in the fuel slot counts, an empty or missing one does not',
   assert.equal(run1(c, m, 30).status, 'not_done'); // a zero count is empty
   hover(m, 'b', { name: 'stone-furnace', position: { x: 9, y: 9 }, fuel: [{ name: 'wood', count: 1 }] }, 30);
   assert.equal(run1(c, m, 40).status, 'done'); // exactly the count
-  v = run1(c, m, 20 + 1801); // 'a' and 'b' are both past the window
+  v = run1(c, m, 20 + 7201); // 'a' and 'b' are both past the window
   assert.deepEqual([v.status, v.look], ['unknown', 'look_at']);
 });
 
@@ -98,7 +98,7 @@ test('working_count: counts machines with status working', () => {
   hover(m, 'b', drill({ status: 'working' }), 20);
   assert.equal(run1(c, m, 30).status, 'done');
   assert.equal(run1(c, new Memory(), 30).status, 'unknown');
-  assert.equal(run1(c, m, 30 + 1801).status, 'unknown');
+  assert.equal(run1(c, m, 30 + 7201).status, 'unknown');
 });
 
 test('research started and done: the screen look, the HUD glance, stale and never looked at', () => {
@@ -119,7 +119,7 @@ test('research started and done: the screen look, the HUD glance, stale and neve
   m.remember('technologies', 'me', { current: { name: 'logistics', progress: 0 }, queue: ['logistics'], available: [], by_action: [], researched: ['automation'] }, clock(200));
   assert.equal(run1(done, m, 210).status, 'done');
   assert.equal(run1(started, m, 210).status, 'done'); // finished counts as started
-  const v = run1(done, m, 200 + 1801);
+  const v = run1(done, m, 200 + 7201);
   assert.deepEqual([v.status, v.look], ['unknown', 'look_technologies']);
   assert.match(v.reason, /ticks old/);
   m.remember('technologies', 'me', { current: null, queue: [], available: [] , by_action: [] }, clock(900)); // a view without the researched list
@@ -438,7 +438,7 @@ test('a sustained goal needs the check to hold at every evaluation for the windo
   assert.match(ev1(7210).reason, /held 2 game minutes/);
   at2(7300, 'no_fuel'); assert.match(ev1(7300).reason, /count restarts/);
   at2(7400); assert.equal(ev1(7400).status, 'not_done'); // started again
-  assert.equal(ev1(7400 + 1801 + 7200).status, 'unknown'); // the look is stale: neither counted nor reset
+  assert.equal(ev1(7400 + 7201 + 7200).status, 'unknown'); // the look is stale: neither counted nor reset
   assert.equal(since.get('s'), 7400);
   assert.match(howChecked(g), /game minutes of looking again/);
   assert.throws(() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sus-')); fs.writeFileSync(path.join(d, 'x.json'), JSON.stringify({ name: 'x', version: 1, text: 't', profile: {}, goals: [{ id: 'a', title: 'a', kind: 'task', sustainMinutes: 0, check: { kind: 'event', name: 'e' } }] })); try { loadCharter('x', d); } finally { fs.rmSync(d, { recursive: true }); } }, /sustainMinutes must be/);

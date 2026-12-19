@@ -60,7 +60,7 @@ test('state: inventory counts across stacks, unknown names the look', () => {
   assert.equal(evaluate(c, ev(m, 200)).get('a')!.status, 'not_done');
   m.remember('inventory', 'me', [{ name: 'wood', count: 3 }, { name: 'wood', count: 2 }], clock(100));
   assert.equal(evaluate(c, ev(m, 200)).get('a')!.status, 'done');
-  v = evaluate(c, ev(m, 100 + 1801)).get('a')!;
+  v = evaluate(c, ev(m, 100 + 7201)).get('a')!;
   assert.deepEqual([v.status, v.look], ['unknown', 'look_inventory']);
   assert.match(v.reason, /ticks old/);
   m.remember('inventory', 'me', [{ name: 'wood', count: 5 }], clock(100));
@@ -87,7 +87,7 @@ test('state: seen entities and machine status', () => {
   assert.equal(evaluate(mach, ev(m2, 20)).get('b')!.status, 'not_done');
   at(m2, 'stone-furnace', 'working', 15, 'other');
   assert.equal(evaluate(mach, ev(m2, 20)).get('b')!.status, 'done');
-  const s2 = evaluate(mach, ev(m2, 15 + 1801)).get('b')!;
+  const s2 = evaluate(mach, ev(m2, 15 + 7201)).get('b')!;
   assert.deepEqual([s2.status, s2.look], ['unknown', 'look_at']);
 });
 

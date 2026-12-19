@@ -99,7 +99,7 @@ test('rate sustained: a look below target restarts it, a stale newest look is un
   assert.equal(verdict(g, m, 7200).status, 'not_done'); // the dip in the middle cut the run
   seeHist(m, '1m', [[0, 40], [3600, 40], [7200, 40]]);
   assert.equal(verdict(g, m, 7200).status, 'done');
-  assert.equal(verdict(g, m, 7200 + 1801).status, 'unknown');
+  assert.equal(verdict(g, m, 7200 + 7201).status, 'unknown');
   seeHist(m, '1m', [[0, 40], [3600, 40], [7200, 10]]);
   assert.equal(verdict(g, m, 7200).status, 'not_done');
 });
