@@ -49,6 +49,13 @@ RETURNING (xmax = 0) AS ins)
 SELECT ${lit(t.table)} || '|' || count(*) FILTER (WHERE ins) || '|' || count(*) FILTER (WHERE NOT ins) FROM r;`;
 }
 
+/** Deletes every row whose key is not among `rows` (the table follows its source exactly). Does nothing for an empty list: a failed read must not wipe the table. Prints "table-pruned|deleted". */
+export function pruneAllSql(t: TableSpec, rows: Row[]): string {
+  if (!rows.length) return '';
+  const keys = dedupe(t, rows).map((r) => '(' + t.key.map((k) => lit(r[k])).join(', ') + ')').join(', ');
+  return `WITH d AS (DELETE FROM swarm.${ident(t.table)} WHERE (${t.key.map(ident).join(', ')}) NOT IN (${keys}) RETURNING 1)\nSELECT ${lit(t.table + '-pruned')} || '|' || count(*) FROM d;`;
+}
+
 /** Deletes rows of the given scope values that are not among `rows` (a changed attribution leaves no stale row); prints "table|deleted". */
 export function pruneSql(t: TableSpec, scopeCol: string, rows: Row[]): string {
   const scopes = [...new Set(rows.map((r) => r[scopeCol] as string))];

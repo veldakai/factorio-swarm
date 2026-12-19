@@ -75,14 +75,36 @@ const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** One feed event per phase line and per commit. The key says what was sent, so each is sent once. */
 export function feedEvents(phases: Row[], commits: Row[]): FeedEvent[] {
   const out: FeedEvent[] = [];
+  const seen = new Set<string>();
   for (const p of phases) {
     const who = [p.agent, p.model].filter(Boolean).join(' ');
-    out.push({ kind: 'phase', key: `${p.item}|${p.occurred_at}|${p.phase}`, item: String(p.item), atMs: Date.parse(String(p.occurred_at)), body: oneLine(`${p.item}: ${p.phase}${who ? ` (${who})` : ''}${p.note ? ` - ${p.note}` : ''}`) });
+    // The first line of an item, time and phase keeps the plain key (what was sent before is not sent again); a second one gets its line id too.
+    const plain = `${p.item}|${p.occurred_at}|${p.phase}`;
+    const key = seen.has(plain) ? `${plain}|${p.line_id}` : plain;
+    seen.add(plain);
+    out.push({ kind: 'phase', key, item: String(p.item), atMs: Date.parse(String(p.occurred_at)), body: oneLine(`${p.item}: ${p.phase}${who ? ` (${who})` : ''}${p.note ? ` - ${p.note}` : ''}`) });
   }
   for (const c of commits) {
     out.push({ kind: 'commit', key: String(c.hash), item: String(c.item ?? ''), atMs: Date.parse(String(c.committed_at)), body: oneLine(`commit ${String(c.hash).slice(0, 7)}${c.item ? ` [${c.item}]` : ''}: ${c.subject} (+${c.insertions} -${c.deletions}, ${c.files_changed} files)`) });
   }
   return out.sort((a, b) => a.atMs - b.atMs);
+}
+
+/**
+ * Sends each event and marks it as sent right away, one at a time. A crash between the send and the mark means the
+ * line goes out once more on the next run (at worst twice); it is never lost, because nothing is marked before it was sent.
+ * Stops after maxFailed failed sends (the store is down). A failing mark ends the pass with the error.
+ */
+export async function deliver(events: FeedEvent[], send: (e: FeedEvent) => Promise<boolean>, mark: (e: FeedEvent) => void, maxFailed = 3): Promise<{ sent: number; failed: number }> {
+  let sent = 0;
+  let failed = 0;
+  for (const e of events) {
+    if (await send(e)) {
+      mark(e);
+      sent++;
+    } else if (++failed >= maxFailed) break;
+  }
+  return { sent, failed };
 }
 
 export const unsent = (events: FeedEvent[], sent: Set<string>): FeedEvent[] => events.filter((e) => !sent.has(`${e.kind}\0${e.key}`));

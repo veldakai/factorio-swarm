@@ -219,8 +219,8 @@ function work(sub: string | undefined, rest: string[]): void {
     if (!isPhase(phase)) throw new Error(`unknown phase ${phase}`);
     const m = readMatrix();
     setItemState(m, item, matrixState(phase), { note: opt('note') }); // throws on an unknown item, before anything is written
+    writeMatrix(m); // the matrix first: when it fails, no phase line is logged
     appendLine({ at: new Date().toISOString(), item, phase, agent: opt('agent'), model: opt('model'), note: opt('note'), commit: opt('commit'), run: opt('run') });
-    writeMatrix(m);
     console.log(`${item}: ${phase}`);
   } else if (sub === 'spend') {
     const [item] = a.pos;

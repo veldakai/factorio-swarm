@@ -9,8 +9,8 @@ import { isPhaseLine, readLog, workLogPath } from '../rig/src/work.ts';
 import { loadSession, transcriptsDir } from '../rig/src/usage.ts';
 import { psqlScript } from '../rig/src/obs.ts';
 import { GIT_LOG_ARGS, TABLES, commitRows, logRows, matrixRows, parseGitLog, parseSpans, sessionRows, traceRows } from './rows.ts';
-import { pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
-import { SERVICE, devMetrics, feedEvents, finishedPhaseSeconds, unsent } from './events.ts';
+import { pruneAllSql, pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
+import { SERVICE, deliver, devMetrics, feedEvents, finishedPhaseSeconds, unsent } from './events.ts';
 import { sendLog, sendMetrics } from './otlp.ts';
 
 const LOADER_SENT: TableSpec = { table: 'loader_sent', cols: ['kind', 'key'], key: ['kind', 'key'] };
@@ -73,6 +73,8 @@ export async function loadOnce(): Promise<LoadResult> {
   ];
   const stmts = all.map(([t, rows]) => upsertSql(TABLES[t], rows)).filter(Boolean);
   stmts.push(pruneSql(TABLES.run_usage, 'run_id', sessions.run_usage));
+  // These tables follow their source exactly; the others keep history (phase_event, spend_line, session, run, traces).
+  for (const [t, rows] of [['item', m.item], ['stage', m.stage], ['track', m.track], ['commit', commits]] as const) stmts.push(pruneAllSql(TABLES[t], rows));
 
   const counts: Counts = new Map();
   for (const line of run(stmts.filter(Boolean).join('\n'), 'load')) {
@@ -97,20 +99,16 @@ export async function loadOnce(): Promise<LoadResult> {
   // Feed: each phase line and commit goes to Loki once.
   const sent = new Set(run("SELECT kind || '|' || key FROM swarm.loader_sent;", 'sent').map((s) => { const i = s.indexOf('|'); return `${s.slice(0, i)}\0${s.slice(i + 1)}`; }));
   const todo = unsent(feedEvents(l.phase_event, commits), sent);
-  const done: Row[] = [];
-  let failed = 0;
-  for (const e of todo) {
-    const ok = await sendLog({ service: SERVICE }, { body: e.body, atMs: e.atMs, attrs: { kind: e.kind, item: e.item } });
-    if (ok) done.push({ kind: e.kind, key: e.key }); else if (++failed >= 3) break; // Loki is down: stop trying this pass
-  }
-  if (done.length) run(upsertSql(LOADER_SENT, done), 'mark sent');
+  const { sent: logsSent, failed } = await deliver(todo,
+    (e) => sendLog({ service: SERVICE }, { body: e.body, atMs: e.atMs, attrs: { kind: e.kind, item: e.item } }),
+    (e) => void run(upsertSql(LOADER_SENT, [{ kind: e.kind, key: e.key }]), 'mark sent'));
   const rows: Record<string, number> = {};
   for (const line of run(Object.keys(TABLES).map((t) => `SELECT '${t}|' || count(*) FROM swarm."${t}";`).join('\n'), 'count')) {
     const [t, n] = line.split('|');
     rows[t] = Number(n);
   }
 
-  return { counts, rows, metricsOk, logsSent: done.length, logsFailed: failed, ms: Date.now() - t0, warnings };
+  return { counts, rows, metricsOk, logsSent, logsFailed: failed, ms: Date.now() - t0, warnings };
 }
 
 export function formatResult(r: LoadResult): string {

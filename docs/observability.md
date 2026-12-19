@@ -158,13 +158,28 @@ fields `kind` (phase or commit) and `item` (structured metadata). `swarm.loader_
 | Table | Key | Loaded from |
 | --- | --- | --- |
 | stage, track, item | id | status/build-matrix.json |
-| phase_event | item, occurred_at, phase | status/work-log.jsonl |
-| spend_line | item, occurred_at, role | status/work-log.jsonl (hand-entered spend) |
-| commit | hash | git log; item from the work log commit field, else the item id in the subject |
+| phase_event | line_id (hash of the line) | status/work-log.jsonl |
+| spend_line | line_id | status/work-log.jsonl (hand-entered spend) |
+| commit | hash | git log; item from the work log commit field, else an `Item: id` trailer, else a subject that starts with `id:`; otherwise null (a common word in a subject proves nothing) |
 | session, run | id | Claude Code transcripts; the lead is a run of role lead |
 | run_usage | run_id, item, model | transcripts through usage.ts; item is empty when no phase line names the run |
 | agent_run, agent_step, model_call, tool_call, goal_result | span or trace ids | runtime/traces/RUN/AGENT.jsonl |
 | loader_sent | kind, key | written by the loader |
+
+**Pruning.** item, stage, track and commit follow their source exactly: a row that is gone
+from the matrix or from git is deleted (never when the source reads as empty), and run_usage
+is replaced per run. phase_event, spend_line, session, run and the trace tables keep history.
+
+**Free text.** commit.subject, item.note, phase_event.note come from the project's own files.
+tool_call.reason, goal_result.reason and agent_run.goal are free text written by the game
+agent's side (the agent runtime), not read from transcripts; they are stored as sent.
+
+**Feed delivery.** Each phase line and commit is sent to Loki and marked in `loader_sent` right
+after, one at a time. If the loader dies between the send and the mark, that line is sent
+again on the next run: at worst twice, never lost.
+
+**Running traces.** A trace whose root span is not written yet is loaded as an agent_run with
+status `running` (steps and cost so far, no outcome); the next load fills it in.
 
 Views: `phase_span` (each phase with its duration), `item_current`, `item_cost`,
 `item_overview` (one row per matrix item: state, phase, cost, commits). Each table

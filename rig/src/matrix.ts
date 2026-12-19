@@ -1,6 +1,7 @@
 // The build matrix (status/build-matrix.json): read, validate, change one item, summarise.
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { ROOT } from './paths.ts';
 
 export const STATES = ['todo', 'doing', 'done', 'blocked'] as const;
@@ -47,11 +48,20 @@ export function parseMatrix(text: string): Matrix {
 
 export const readMatrix = (file = matrixPath()): Matrix => parseMatrix(fs.readFileSync(file, 'utf8'));
 
-/** Writes through a temp file and a rename, so a failed write cannot leave a truncated matrix. */
+/** Writes through a temp file and a rename, so a failed write cannot leave a truncated matrix. The temp name is unique per call, so two processes writing at once do not share it; a failed attempt is retried once. */
 export function writeMatrix(m: Matrix, file = matrixPath()): void {
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(m, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+  const text = JSON.stringify(m, null, 2) + '\n';
+  for (let attempt = 0; ; attempt++) {
+    const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    try {
+      fs.writeFileSync(tmp, text);
+      fs.renameSync(tmp, file);
+      return;
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      if (attempt >= 1) throw e;
+    }
+  }
 }
 
 /** Local date as YYYY-MM-DD. */

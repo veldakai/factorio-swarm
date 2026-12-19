@@ -1,4 +1,5 @@
 // Turns the project's own files into table rows: pure functions, no database and no network.
+import { createHash } from 'node:crypto';
 import type { Matrix } from '../rig/src/matrix.ts';
 import { allItems } from '../rig/src/matrix.ts';
 import { costOf, isPhaseLine, isSpendLine, type Line, type PhaseLine } from '../rig/src/work.ts';
@@ -10,8 +11,8 @@ export const TABLES = {
   stage: spec('stage', 'id title goal ord', 'id'),
   track: spec('track', 'id title ord', 'id'),
   item: spec('item', 'id title track stage state note changed', 'id'),
-  phase_event: spec('phase_event', 'item phase occurred_at agent model note commit_hash run_id', 'item occurred_at phase'),
-  spend_line: spec('spend_line', 'item occurred_at role agent model tokens ms est_cost_usd', 'item occurred_at role'),
+  phase_event: spec('phase_event', 'line_id item phase occurred_at agent model note commit_hash run_id', 'line_id'),
+  spend_line: spec('spend_line', 'line_id item occurred_at role agent model tokens ms est_cost_usd', 'line_id'),
   commit: spec('commit', 'hash committed_at author subject files_changed insertions deletions item', 'hash'),
   session: spec('session', 'id started_at ended_at', 'id'),
   run: spec('run', 'id session_id kind role agent_type model calls first_at last_at', 'id'),
@@ -34,26 +35,39 @@ export function matrixRows(m: Matrix): { stage: Row[]; track: Row[]; item: Row[]
   };
 }
 
+/** Identity of a work log line: a hash of its content, plus a counter for byte-identical lines, so lines that share item, phase and millisecond stay separate. */
+export function lineIds(lines: Line[]): string[] {
+  const seen = new Map<string, number>();
+  return lines.map((l) => {
+    const h = createHash('sha256').update(JSON.stringify(l)).digest('hex').slice(0, 16);
+    const n = seen.get(h) ?? 0;
+    seen.set(h, n + 1);
+    return n ? `${h}-${n}` : h;
+  });
+}
+
 export function logRows(lines: Line[]): { phase_event: Row[]; spend_line: Row[] } {
+  const ids = lineIds(lines);
+  const withId = <T extends Line>(pick: (l: Line) => l is T, row: (l: T) => Row): Row[] => lines.flatMap((l, i) => (pick(l) ? [{ line_id: ids[i], ...row(l) }] : []));
   return {
-    phase_event: lines.filter(isPhaseLine).map((l) => ({ item: l.item, phase: l.phase, occurred_at: l.at, agent: l.agent ?? null, model: l.model ?? null, note: l.note ?? null, commit_hash: l.commit ?? null, run_id: l.run ?? null })),
-    spend_line: lines.filter(isSpendLine).map((l) => ({ item: l.item, occurred_at: l.at, role: l.role, agent: l.agent ?? null, model: l.model ?? null, tokens: l.tokens, ms: l.ms ?? null, est_cost_usd: costOf(l.tokens, l.model) })),
+    phase_event: withId(isPhaseLine, (l) => ({ item: l.item, phase: l.phase, occurred_at: l.at, agent: l.agent ?? null, model: l.model ?? null, note: l.note ?? null, commit_hash: l.commit ?? null, run_id: l.run ?? null })),
+    spend_line: withId(isSpendLine, (l) => ({ item: l.item, occurred_at: l.at, role: l.role, agent: l.agent ?? null, model: l.model ?? null, tokens: l.tokens, ms: l.ms ?? null, est_cost_usd: costOf(l.tokens, l.model) })),
   };
 }
 
 // ---- git ----------------------------------------------------------------------------
 
-export type GitCommit = { hash: string; at: string; author: string; subject: string; files: number; insertions: number; deletions: number };
+export type GitCommit = { hash: string; at: string; author: string; subject: string; trailer?: string; files: number; insertions: number; deletions: number };
 
 /** The git log format the parser expects. */
-export const GIT_LOG_ARGS = ['log', '--numstat', '--format=%x1e%H%x1f%aI%x1f%an%x1f%s'];
+export const GIT_LOG_ARGS = ['log', '--numstat', '--format=%x1e%H%x1f%aI%x1f%an%x1f%s%x1f%(trailers:key=Item,valueonly,separator=%x2C)'];
 
 export function parseGitLog(text: string): GitCommit[] {
   const out: GitCommit[] = [];
   for (const block of text.split('\x1e')) {
     if (!block.trim()) continue;
     const [head, ...stat] = block.split('\n');
-    const [hash, at, author, ...subject] = head.split('\x1f');
+    const [hash, at, author, subject, trailer] = head.split('\x1f');
     if (!/^[0-9a-f]{40}$/.test(hash ?? '') || !Number.isFinite(Date.parse(at))) continue;
     let files = 0, ins = 0, del = 0;
     for (const l of stat) {
@@ -63,19 +77,21 @@ export function parseGitLog(text: string): GitCommit[] {
       ins += m[1] === '-' ? 0 : Number(m[1]);
       del += m[2] === '-' ? 0 : Number(m[2]);
     }
-    out.push({ hash, at, author, subject: subject.join('\x1f'), files, insertions: ins, deletions: del });
+    out.push({ hash, at, author, subject: subject ?? '', ...(trailer?.trim() ? { trailer: trailer.trim().toLowerCase() } : {}), files, insertions: ins, deletions: del });
   }
   return out;
 }
 
 /**
- * The item a commit belongs to: the item of a phase line that names the commit hash (full or short),
- * else the longest item id that appears in the subject as a whole word; null otherwise.
+ * The item a commit belongs to, from the strongest evidence down: a phase line of the work log that names the commit
+ * hash (full or short, 7+ characters); an "Item: id" trailer; a subject that starts with the item id and a colon.
+ * A word of the subject that merely equals an item id proves nothing ("Fix design doc typo"), so otherwise null.
  */
-export function commitItem(c: { hash: string; subject: string }, lines: PhaseLine[], itemIds: string[]): string | null {
+export function commitItem(c: { hash: string; subject: string; trailer?: string }, lines: PhaseLine[], itemIds: string[]): string | null {
   for (const l of lines) if (l.commit && l.commit.length >= 7 && c.hash.startsWith(l.commit)) return l.item;
+  if (c.trailer && itemIds.includes(c.trailer)) return c.trailer;
   const subject = c.subject.toLowerCase();
-  const hits = itemIds.filter((id) => new RegExp(`(^|[^a-z0-9-])${id.replace(/[^a-z0-9-]/g, '')}($|[^a-z0-9-])`).test(subject));
+  const hits = itemIds.filter((id) => subject.startsWith(id + ':') || new RegExp(`^${id.replace(/[^a-z0-9-]/g, '')}\\s+:`).test(subject));
   return hits.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
@@ -131,18 +147,21 @@ export function traceRows(spans: SpanLine[]): Record<'agent_run' | 'agent_step' 
   for (const [traceId, ss] of byTrace) {
     const parentOf = new Map(ss.map((s) => [s.spanId, s]));
     const stepOf = (s: SpanLine): string | null => { const p = s.parentSpanId ? parentOf.get(s.parentSpanId) : undefined; return p && /^step \d+$/.test(p.name) ? p.spanId : null; };
-    const root = ss.find((s) => !s.parentSpanId) ?? ss[ss.length - 1];
-    const a = root.attributes ?? {};
+    // The root span is written last (children first). Until it exists the run is still going: load what is known as 'running'.
+    const root = ss.find((s) => !s.parentSpanId);
     const task = ss.find((s) => s.name === 'task');
+    const a = root?.attributes ?? {};
     const ta = task?.attributes ?? {};
+    const res = (root ?? task ?? ss[0]).resource ?? {};
     const steps = ss.filter((s) => /^step \d+$/.test(s.name));
     const playbooks = (Array.isArray(ta['swarm.playbooks']) ? ta['swarm.playbooks'] : Array.isArray(a['swarm.playbooks']) ? a['swarm.playbooks'] : []) as string[];
+    const callCost = ss.filter((s) => s.name.startsWith('chat ')).reduce((t, s) => t + (num(s.attributes?.['swarm.cost_usd']) ?? 0), 0);
     out.agent_run.push({
-      trace_id: traceId, run: str(root.resource?.['swarm.run']), agent: str(a['swarm.agent'] ?? ta['swarm.agent'] ?? root.resource?.['swarm.agent']), charter: str(a['swarm.charter']),
+      trace_id: traceId, run: str(res['swarm.run']), agent: str(a['swarm.agent'] ?? ta['swarm.agent'] ?? res['swarm.agent']), charter: str(a['swarm.charter']),
       charter_version: a['swarm.charter_version'] === undefined ? null : String(a['swarm.charter_version']), goal: str(ta['swarm.goal'] ?? a['swarm.goal']),
-      playbooks, outcome: str(a['swarm.outcome']), status: root.status?.code ?? null, tasks: int(a['swarm.tasks']) ?? ss.filter((s) => s.name === 'task').length,
-      steps: int(a['swarm.steps']) ?? steps.length, cost_usd: num(a['swarm.cost_usd']),
-      started_at: iso(ms(root.startTimeUnixNano)), ended_at: iso(ms(root.endTimeUnixNano)),
+      playbooks, outcome: str(a['swarm.outcome']), status: root ? root.status?.code ?? null : 'running', tasks: int(a['swarm.tasks']) ?? ss.filter((s) => s.name === 'task').length,
+      steps: int(a['swarm.steps']) ?? steps.length, cost_usd: root ? num(a['swarm.cost_usd']) : callCost,
+      started_at: iso(root ? ms(root.startTimeUnixNano) : Math.min(...ss.map((s) => ms(s.startTimeUnixNano)))), ended_at: root ? iso(ms(root.endTimeUnixNano)) : null,
     });
     for (const [k, v] of Object.entries(a)) {
       const g = /^swarm\.goal\.(.+)$/.exec(k);

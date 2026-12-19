@@ -1,9 +1,9 @@
 // Unit tests for the loader's pure parts: SQL generation and escaping, upsert keys, commit-to-item matching, trace rows, metric and feed payloads.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lit, upsertSql, pruneSql, dedupe } from '../../../obs/sqlgen.ts';
-import { TABLES, parseGitLog, commitItem, commitRows, traceRows, parseSpans, logRows, matrixRows, sessionRows } from '../../../obs/rows.ts';
-import { devMetrics, feedEvents, unsent, histogram, finishedPhaseSeconds } from '../../../obs/events.ts';
+import { lit, upsertSql, pruneSql, pruneAllSql, dedupe } from '../../../obs/sqlgen.ts';
+import { TABLES, parseGitLog, commitItem, commitRows, traceRows, parseSpans, logRows, matrixRows, sessionRows, lineIds } from '../../../obs/rows.ts';
+import { devMetrics, feedEvents, unsent, histogram, finishedPhaseSeconds, deliver } from '../../../obs/events.ts';
 import { metricsPayload, logPayload } from '../../../obs/otlp.ts';
 import { parseObsArgs } from '../../src/obs.ts';
 import { makeRun } from '../../src/usage.ts';
@@ -32,7 +32,7 @@ test('upsertSql uses the natural key, skips unchanged rows and quotes the table 
 });
 
 test('natural keys of the tables', () => {
-  assert.deepEqual(TABLES.phase_event.key, ['item', 'occurred_at', 'phase']);
+  assert.deepEqual(TABLES.phase_event.key, ['line_id']);
   assert.deepEqual(TABLES.run_usage.key, ['run_id', 'item', 'model']);
   assert.deepEqual(TABLES.goal_result.key, ['trace_id', 'goal_id']);
   for (const t of Object.values(TABLES)) for (const k of t.key) assert.ok(t.cols.includes(k), `${t.table}.${k}`);
@@ -59,15 +59,25 @@ test('parseGitLog reads commits, numstat totals and binary files', () => {
   assert.deepEqual([c[1].files, c[1].insertions], [0, 0]);
 });
 
-test('commitItem: work log hash first, then the longest item id in the subject, else null', () => {
+test('commitItem: work log hash first, then an Item trailer, then "id:" at the start of the subject, else null', () => {
   const phases = [{ at: '2026-12-19T10:00:00Z', item: 'obs-stack', phase: 'committed' as const, commit: 'aaaaaaa' }];
-  const ids = ['obs', 'obs-stack', 'registry', 'looks'];
+  const ids = ['obs', 'obs-stack', 'registry', 'looks', 'design', 'checks', 'tracing'];
   assert.equal(commitItem({ hash: H1, subject: 'whatever' }, phases, ids), 'obs-stack');
-  assert.equal(commitItem({ hash: H2, subject: 'Add registry loader' }, phases, ids), 'registry');
+  assert.equal(commitItem({ hash: H2, subject: 'Add the thing', trailer: 'registry' }, phases, ids), 'registry');
+  assert.equal(commitItem({ hash: H2, subject: 'Registry: add loader' }, [], ids), 'registry');
   assert.equal(commitItem({ hash: H2, subject: 'obs-stack: fix' }, [], ids), 'obs-stack');
+  assert.equal(commitItem({ hash: H2, subject: 'obs: x' }, [], ids), 'obs');
   assert.equal(commitItem({ hash: H2, subject: 'Cost measured from transcripts' }, [], ids), null);
-  assert.equal(commitItem({ hash: H2, subject: 'prelooks thing' }, [], ids), null);
   assert.equal(commitItem({ hash: H2, subject: 'x' }, [{ ...phases[0], commit: 'aaaaaa' }], ids), null, 'a hash shorter than 7 never matches');
+});
+
+test('commitItem gives no false match on common words', () => {
+  const ids = ['design', 'checks', 'looks', 'tracing', 'registry'];
+  for (const s of ['Fix design doc typo', 'Add checks for the loader', 'Tweak looks of the table', 'tracing is slow', 'Update the registry docs', 'Registry loader: x', 'design-doc: typo']) {
+    assert.equal(commitItem({ hash: H2, subject: s }, [], ids), null, s);
+  }
+  assert.equal(commitItem({ hash: H2, subject: 'design: tokens' }, [], ids), 'design');
+  assert.equal(commitItem({ hash: H2, subject: 'x', trailer: 'nosuch' }, [], ids), null);
 });
 
 test('commitRows carries the matched item', () => {
@@ -152,7 +162,7 @@ test('devMetrics: labels are only role, model, kind, state, phase; sums are mono
 
 test('feedEvents: one per phase and commit, ordered, sent once', () => {
   const ev = feedEvents(
-    [{ item: 'x', phase: 'build', occurred_at: '2026-12-19T10:00:00Z', agent: 'a', model: 'm', note: 'line\nbreak' }],
+    [{ line_id: 'l1', item: 'x', phase: 'build', occurred_at: '2026-12-19T10:00:00Z', agent: 'a', model: 'm', note: 'line\nbreak' }],
     [{ hash: H1, committed_at: '2026-12-19T09:00:00Z', subject: 'S', item: 'x', insertions: 1, deletions: 2, files_changed: 3 }],
   );
   assert.deepEqual(ev.map((e) => e.kind), ['commit', 'phase']);
@@ -168,4 +178,72 @@ test('parseObsArgs load', () => {
   assert.deepEqual(parseObsArgs('load', []), { cmd: 'load', watch: false });
   assert.deepEqual(parseObsArgs('load', ['--watch']), { cmd: 'load', watch: true });
   assert.throws(() => parseObsArgs('load', ['--x']), /usage/);
+});
+
+test('escaping: trailing backslash, a line that starts with a backslash, dollar quoting and semicolons stay data', () => {
+  assert.equal(lit('ends with \\'), "'ends with \\'");
+  assert.equal(lit('first\n\\! echo pwned\n\\copy x to stdout'), "'first\n\\! echo pwned\n\\copy x to stdout'");
+  assert.equal(lit('$$; DROP TABLE swarm.item; $$'), "'$$; DROP TABLE swarm.item; $$'");
+  assert.equal(lit('$tag$ x $tag$'), "'$tag$ x $tag$'");
+  assert.equal(lit("''"), "''''''");
+  const sql = upsertSql(TABLES.item, [{ id: 'x', title: "\\' ; DROP TABLE x; --", track: 't', stage: 's', state: 'todo', note: null, changed: null }]);
+  assert.ok(sql.includes("'\\'' ; DROP TABLE x; --'"));
+});
+
+test('pruneAllSql deletes by key and never on an empty read', () => {
+  const sql = pruneAllSql(TABLES.commit, [{ hash: 'a' }, { hash: 'b' }]);
+  assert.match(sql, /DELETE FROM swarm\."commit" WHERE \("hash"\) NOT IN \(\('a'\), \('b'\)\)/);
+  assert.equal(pruneAllSql(TABLES.commit, []), '');
+});
+
+test('two lines of one item and phase in the same millisecond keep separate ids; identical lines too', () => {
+  const l: Line[] = [
+    { at: '2026-12-19T10:00:00.000Z', item: 'a', phase: 'review', note: 'one' },
+    { at: '2026-12-19T10:00:00.000Z', item: 'a', phase: 'review', note: 'two' },
+    { at: '2026-12-19T10:00:00.000Z', item: 'a', phase: 'review', note: 'two' },
+  ];
+  const ids = lineIds(l);
+  assert.equal(new Set(ids).size, 3);
+  assert.deepEqual(lineIds(l), ids, 'stable');
+  assert.equal(logRows(l).phase_event.length, 3);
+  const ev = feedEvents(logRows(l).phase_event, []);
+  assert.equal(new Set(ev.map((e) => e.key)).size, 3);
+  assert.equal(ev[0].key, 'a|2026-12-19T10:00:00.000Z|review', 'the first keeps the plain key, so nothing already sent is sent again');
+});
+
+test('deliver marks each event right after its send; a crash in the mark loses nothing', async () => {
+  const mk = (k: string) => ({ kind: 'phase' as const, key: k, item: 'x', atMs: 0, body: k });
+  const events = [mk('1'), mk('2'), mk('3')];
+  const log: string[] = [];
+  const marked = new Set<string>();
+  await assert.rejects(deliver(events, async (e) => { log.push('send ' + e.key); return true; }, (e) => { if (e.key === '2') throw new Error('crash'); log.push('mark ' + e.key); marked.add('phase\0' + e.key); }), /crash/);
+  assert.deepEqual(log, ['send 1', 'mark 1', 'send 2'], 'one at a time, mark right after send');
+  const again = unsent(events, marked);
+  assert.deepEqual(again.map((e) => e.key), ['2', '3'], 'event 2 was sent but not marked: it goes again (twice at worst), event 3 is not lost');
+});
+
+test('deliver stops after repeated failed sends and marks nothing that failed', async () => {
+  const events = ['1', '2', '3', '4', '5'].map((k) => ({ kind: 'commit' as const, key: k, item: '', atMs: 0, body: k }));
+  const marked: string[] = [];
+  const r = await deliver(events, async (e) => e.key === '1', (e) => void marked.push(e.key), 3);
+  assert.deepEqual(r, { sent: 1, failed: 3 });
+  assert.deepEqual(marked, ['1']);
+});
+
+test('parseGitLog reads the Item trailer', () => {
+  const c = parseGitLog(`\x1e${H1}\x1f2026-12-19T16:47:35+01:00\x1fa\x1fSubject\x1fRegistry\n\n1\t0\tf\n`);
+  assert.equal(c[0].trailer, 'registry');
+  assert.equal(c[0].files, 1);
+});
+
+test('a trace whose root span is not written yet loads as a running agent_run', () => {
+  const lines = TRACE.split('\n').filter((l) => !l.includes('"parentSpanId":null'));
+  const r = traceRows(parseSpans(lines.join('\n')));
+  assert.equal(r.agent_run.length, 1);
+  assert.deepEqual([r.agent_run[0].status, r.agent_run[0].outcome, r.agent_run[0].ended_at, r.agent_run[0].steps, r.agent_run[0].cost_usd], ['running', null, null, 1, 0.01]);
+  assert.equal(r.agent_run[0].run, 'r1');
+  assert.equal(r.tool_call.length, 1);
+  const full = traceRows(parseSpans(TRACE));
+  assert.equal(full.agent_run[0].status, 'OK', 'once the root exists the same trace id is updated');
+  assert.equal(full.agent_run[0].trace_id, r.agent_run[0].trace_id);
 });
