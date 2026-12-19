@@ -26,6 +26,12 @@ The run's charter and goal tree, the episode level (1 action, 2 behaviour, 3 mil
 - Cost outliers: one decision or task far above its usual cost.
 - Coordination failures between agents or with humans.
 
+## Reading a trace
+- runtime/traces/RUN/AGENT.jsonl holds one span per line: task, step, chat (one model call) and tool spans. AGENT.model.jsonl beside it holds the full model requests and responses.
+- Tool spans: attributes swarm.tool.ok and swarm.tool.reason; the tool name is in the span name. Chat spans: swarm.text (what the model said), swarm.tool_calls, swarm.cost_usd, swarm.rung, the gen_ai usage attributes, swarm.playbooks (which playbooks were loaded).
+- The task span carries the outcome (done, blocked, capped, stopped) and the stop reason. A charter run prints each goal's state; compare with ground truth over RCON.
+- The Agents page in Grafana (http://127.0.0.1:3030/) charts tool failures by tool and reason for the same runs.
+
 ## A finding
 - Title: one line.
 - Level and behaviour it belongs to.

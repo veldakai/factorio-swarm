@@ -42,6 +42,12 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - A look returns exactly the fields the game UI shows for that gesture, and its test asserts the absence of anything else.
 - A tool that changes game state marks every kind of remembered fact it can make untrue as stale, also when it fails.
 - Development-only files (examples, fixtures) live under a test directory, never where a real run would load them.
+- A routine or primitive never lets a sense or motor error escape: it releases input and returns ok false with a reason and what it achieved. Test it with a sense that throws mid-run (a dead character does this).
+- A primitive that cannot read back the state of the window it drives (research screen, pickers, game menu) gets failure-path tests: already open at the start, chat box open, target not found. No blind toggling keys.
+- Before clicking an entity, wait until the entity under the cursor is the intended one by name and position; a stale hover opens the neighbour.
+- Text typed by a player is data: it reaches a prompt only quoted, truncated and marked as speech, and only named owners can create rules. Any code that puts chat into a prompt gets a test with a non-owner and with a line posing as system text.
+- Anything that starts processes handles SIGINT and SIGTERM and has a test that it leaves nothing of its own running.
+- A check that can be true for a moment (fuelled, working) says whether it is latched or sustained.
 
 ## Report format
 What changed (files), evidence it works (commands run and their results), what you could not verify, anything you noticed outside your brief. No claims without evidence.

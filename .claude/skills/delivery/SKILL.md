@@ -26,6 +26,10 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - Stage by explicit path only: never git add -A, git add ., or git commit -a. Check git diff --cached --stat before committing.
 - One short subject line saying what the change does. End the message with the Co-Authored-By attribution line your own session specifies. Do not push.
 - status/build-matrix.json and status/work-log.jsonl change all the time: include them in your commit when they are modified, by path.
+- A shared file (cli.ts, tools.ts, player.ts, a doc) may hold another builder's uncommitted hunks. git commit PATH takes the whole working-tree file, so it would commit their work too. Stage only your own hunks (write your patch with git diff, trim it to your hunks, git apply --cached), check git diff --cached, then commit without a path.
+- Retry once on an index.lock error.
+- Run swarm matrix and swarm work commands one after the other, not in parallel.
+- A phase recorded by mistake: record the right phase straight after with a note saying which line was wrong; never edit the log.
 
 ## Report
 - Builders: the format in the rig-typescript skill, with the commit hash. Reviewers: the verdict format in the review-work skill.
