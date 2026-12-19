@@ -94,6 +94,10 @@ would make, remembered with an age; changing tools mark the affected memory stal
 | Machines | `open_entity`, `read_opened` | click the entity; read its window | contents by role, recipe, status |
 | | `insert_into`, `take_from` | Ctrl+click fast transfer | items moved or taken |
 | | `pick_from_slot`, `put_in_slot` | click one slot | item and count in hand |
+| Research | `look_technologies` | open the research screen (T), read, close | queue, progress, startable technologies with cost |
+| | `start_research` | search the name, click it, Start research | current research and queue |
+| | `set_recipe` | machine window, recipe picker, search, click | the recipe set |
+| | `feed_lab` | Ctrl+click packs into the lab | packs moved, lab status and contents |
 
 Every look takes `refresh` and returns `age_ticks` (60 per second), `remembered` and
 `seen_at_tick`. Mining, crafting, placing and every transfer call `looks.changed` for

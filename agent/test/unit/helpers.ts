@@ -6,6 +6,7 @@ export type Calls = [string, ...unknown[]][];
 type Fn = (...a: any[]) => any;
 type MotorKey = Exclude<keyof Hands, 'looks'>;
 type LookKey = keyof Hands['looks'];
+const MOTOR_LOOKS = ['startResearch', 'setRecipe', 'feedLab'] as const; // motor primitives reached through the looks: no memory
 
 const SELF = {
   name: 'a1', tick: 1, surface: 'nauvis', position: { x: 1.04, y: 2 }, zoom: 1, render_mode: 'game', resolution: { width: 1, height: 1 }, scale: 1.25, density: 2,
@@ -42,7 +43,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     putInSlot: async () => ({ ok: true, item: 'wood', count: 10 }),
     releaseAll: async () => {},
   };
-  const values: Record<Exclude<LookKey, 'changed'>, [string, () => unknown]> = {
+  const values: Record<Exclude<LookKey, 'changed' | typeof MOTOR_LOOKS[number]>, [string, () => unknown]> = {
     inventory: ['inventory', () => [{ name: 'wood', count: 4 }, { name: 'stone', count: 9 }, { name: 'wood', count: 1 }]],
     around: ['around', () => ({ rect: { left_top: { x: -10, y: -6 }, right_bottom: { x: 10, y: 6 } }, entities: [
       { name: 'iron-ore', type: 'resource', position: { x: 10.04, y: 5.06 }, box: {}, direction: 0, amount: 300, minable: true, dist: 9.9 },
@@ -52,10 +53,19 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     richness: ['richness', () => ({ resource: 'iron-ore', position: { x: 10, y: 5 }, amount: 1234 })],
     crafting: ['crafting', () => [{ recipe: 'iron-gear-wheel', count: 2 }]],
     research: ['research', () => ({ name: 'automation', progress: 0.25 })],
+    technologies: ['technologies', () => ({ current: { name: 'automation', progress: 0.25 }, queue: ['automation'], available: [{ name: 'lamp', units: 10, seconds: 15, packs: { 'automation-science-pack': 1 }, progress: 0 }], by_action: [] })],
   };
   const looks: any = {
     changed: (kind: string) => { calls.push(['looks.changed', kind]); memory.invalidate(kind); },
   };
+  const motorOut: Record<typeof MOTOR_LOOKS[number], unknown> = {
+    startResearch: { ok: true, current: { name: 'automation', progress: 0 }, queue: ['automation'] },
+    setRecipe: { ok: true, recipe: 'iron-gear-wheel', changed: true },
+    feedLab: { ok: true, moved: 10, lab: { status: 'working', packs: { 'automation-science-pack': 10 } } },
+  };
+  for (const m of MOTOR_LOOKS) {
+    looks[m] = async (...a: any[]) => { calls.push(['looks.' + m, ...a]); return looksOver[m] ? looksOver[m]!(...a) : motorOut[m]; };
+  }
   for (const [name, [kind, make]] of Object.entries(values)) {
     looks[name] = async (...a: any[]) => {
       calls.push(['looks.' + name, ...a]);

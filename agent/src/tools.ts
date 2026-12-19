@@ -11,7 +11,8 @@ import type { Opened } from '../../rig/src/machines.ts';
 type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'releaseAll'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
-export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'>;
+export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
+  | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
 
@@ -404,11 +405,59 @@ export const putInSlot: Tool = changing({
   run: (h, i) => h.putInSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, { item: i.item as string | undefined, n: i.n as number | undefined }),
 }, ['inventory', 'at']);
 
+// ---------- research, labs and recipes ----------
+// Hands reached through the looks: the research screen (T), the recipe picker of an assembling machine, a lab fed with packs.
+
+export const lookTechnologies: Tool = {
+  name: 'look_technologies',
+  description:
+    'Open the research screen (the T key), read it and close it: what is being researched and its progress, the research queue, and the technologies ' +
+    'you can start now with their cost (science packs per unit, number of units, seconds per unit). "by_action" lists technologies that are finished by ' +
+    'doing something (crafting an item, building) instead of in labs. Leaves the map first. Returns the age of the answer.',
+  input_schema: schema({ refresh }, []),
+  async run(h, i) {
+    return seen(await h.looks.technologies({ refresh: i.refresh as boolean | undefined }), (v) => {
+      const f = first(v.available, 40);
+      return { current: v.current, queue: v.queue, available: f.list, ...(f.omitted ? { available_omitted: f.omitted } : {}), by_action: v.by_action };
+    });
+  },
+};
+
+export const startResearch: Tool = changing({
+  name: 'start_research',
+  description:
+    'Start researching a technology, or add it to the end of the research queue when one is already running: opens the research screen (T), searches the name, ' +
+    'clicks the technology and Start research, closes it. Research only advances while a powered lab holds the packs it needs (see feed_lab). ' +
+    'Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." or "technology was not queued".',
+  input_schema: schema({ name: { type: 'string', description: 'Technology name, for example "automation".' } }),
+  run: (h, i) => h.looks.startResearch(i.name as string),
+}, ['research', 'technologies']); // the queue and the HUD progress; inventory, entities and the map do not change
+
+export const setRecipe: Tool = changing({
+  name: 'set_recipe',
+  description:
+    'Choose what an assembling machine in reach makes: opens its window, opens the recipe picker, searches the recipe and clicks it, then closes the window. ' +
+    'Afterwards put the ingredients in with insert_into and collect the product with take_from. Changing a recipe returns the old contents to your inventory. ' +
+    'Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or "out of reach".',
+  input_schema: schema({ ...target, recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' } }),
+  run: (h, i) => h.looks.setRecipe({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.recipe as string),
+}, ['inventory', 'at']); // the machine's hover panel shows its recipe; around lists names and positions only
+
+export const feedLab: Tool = changing({
+  name: 'feed_lab',
+  description:
+    'Put science packs from your inventory into a lab in reach (Ctrl+click; whole stacks move, so more than count can move) and read the lab: its status ' +
+    '(for example "working", "no_power", "no_research_in_progress", "missing_science_packs") and the packs inside. Returns how many moved.',
+  input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'At least this many; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
+  run: (h, i) => h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined),
+}, ['inventory', 'at']); // research is left on purpose: a lab fed with packs changes progress over time and its short window covers that
+
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
 export function defaultTools(): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, mine, pickItem, place, craft, chat, openMap, closeMap, closeGui,
     openEntity, readOpened, insertInto, takeFrom, pickFromSlot, putInSlot,
+    lookTechnologies, startResearch, setRecipe, feedLab,
   );
 }
