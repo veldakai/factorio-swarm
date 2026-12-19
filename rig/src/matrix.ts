@@ -86,6 +86,24 @@ export function setItemState(m: Matrix, id: string, state: string, opts: { note?
   return found.item;
 }
 
+/** Adds a new item to the cell of its track and stage (made when missing). One-line errors; mutates `m`. */
+export function addItem(m: Matrix, id: string, opts: { track: string; stage: string; title: string; state?: string; today?: string }): Item {
+  const state = opts.state ?? 'todo';
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error(`item id ${id} must be lower case letters, digits and dashes`);
+  if (!opts.title.trim()) throw new Error('--title must not be empty');
+  if (!m.tracks.some((t) => t.id === opts.track)) throw new Error(`unknown track ${opts.track} (use ${m.tracks.map((t) => t.id).join(', ')})`);
+  if (!m.stages.some((s) => s.id === opts.stage)) throw new Error(`unknown stage ${opts.stage} (use ${m.stages.map((s) => s.id).join(', ')})`);
+  if (!isState(state)) throw new Error(`unknown state ${state} (use ${STATES.join(', ')})`);
+  if (allItems(m).some((l) => l.item.id === id)) throw new Error(`item ${id} already exists`);
+  const date = opts.today ?? today();
+  const item: Item = { id, title: opts.title.trim(), state, changed: date };
+  let cell = m.cells.find((c) => c.track === opts.track && c.stage === opts.stage);
+  if (!cell) m.cells.push((cell = { track: opts.track, stage: opts.stage, items: [] }));
+  cell.items.push(item);
+  m.updated = date;
+  return item;
+}
+
 export function progress(m: Matrix): { done: number; total: number } {
   const all = allItems(m);
   return { done: all.filter((l) => l.item.state === 'done').length, total: all.length };

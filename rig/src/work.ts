@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './paths.ts';
 import type { State } from './matrix.ts';
+import { sumRows, sumTokens, type Attribution, type Tokens } from './usage.ts';
 
-/** Blended dollars per million tokens by model family (matched by substring). An estimate, from total tokens only. */
+/** Blended dollars per million tokens by model family (matched by substring). An estimate, from total tokens only; used for hand-entered spend lines. Measured usage (usage.ts) has real per-kind prices. */
 export const RATES: [family: string, usdPerMillion: number][] = [['haiku', 0.15], ['sonnet', 3], ['opus', 6], ['fable', 12]];
 export const UNKNOWN_RATE = 3;
 
@@ -18,7 +19,7 @@ export type Phase = (typeof PHASES)[number];
 export const ROLES = ['lead', 'builder', 'reviewer', 'council'] as const;
 export type Role = (typeof ROLES)[number];
 
-export type PhaseLine = { at: string; item: string; phase: Phase; agent?: string; model?: string; note?: string; commit?: string };
+export type PhaseLine = { at: string; item: string; phase: Phase; agent?: string; model?: string; note?: string; commit?: string; run?: string };
 export type SpendLine = { at: string; item: string; role: Role; agent?: string; model?: string; tokens: number; ms?: number };
 export type Line = PhaseLine | SpendLine;
 
@@ -32,12 +33,33 @@ export type ItemSummary = {
   note?: string;
   history: { phase: Phase; at: string; ms: number }[];
   tokens: number;
-  costUsd: number; // estimate
+  costUsd: number; // measured when costSource is 'measured', else a blended estimate
+  costSource: 'measured' | 'estimate' | 'none'; // measured: from transcripts of runs linked to this item; estimate: hand-entered spend lines
+  tokensByKind?: Tokens; // measured only
   phaseLeftMs: number | null; // estimate for the current phase minus time spent in it; negative when overdue
   etaMs: number | null; // estimated time to done; null when finished, blocked or unknown
   overdue: boolean; // the current phase has run longer than its estimate
 };
-export type Summary = { items: ItemSummary[]; total: Totals; byRole: Record<string, Totals>; byModel: Record<string, Totals>; skipped: number };
+/** What the transcripts say, and how it was combined with hand-entered spend. */
+export type UsageInfo = {
+  session: string;
+  measured: Totals; // everything in the session: lead, linked runs, unlinked runs
+  lead: Totals;
+  unattributed: Totals; // sub-agent runs no phase line names
+  estimate: Totals; // hand-entered spend counted in the total (items without a linked run, before the session began)
+  covered: Totals; // hand-entered spend of unlinked items inside the session: shown per item, not in the total (the unattributed runs hold it)
+  linkedRuns: number;
+  unlinkedRuns: number;
+  unknownModels: string[];
+};
+export type Summary = {
+  items: ItemSummary[];
+  total: Totals;
+  byRole: Record<string, Totals>;
+  byModel: Record<string, Totals>;
+  skipped: number;
+  usage: UsageInfo | null; // null: no transcripts were read
+};
 
 /** The work log file; FSWARM_WORKLOG overrides it (used by tests and demos). */
 export const workLogPath = () => process.env.FSWARM_WORKLOG ?? path.join(ROOT, 'status/work-log.jsonl');
@@ -97,7 +119,7 @@ const add = (t: Record<string, Totals>, key: string, tokens: number, costUsd: nu
   t[key].costUsd += costUsd;
 };
 
-export function summary(lines: Line[], now: number, skipped = 0): Summary {
+export function summary(lines: Line[], now: number, skipped = 0, usage: Attribution | null = null): Summary {
   const phaseLines = new Map<string, PhaseLine[]>();
   const order: string[] = [];
   const seen = (id: string) => {
@@ -106,23 +128,53 @@ export function summary(lines: Line[], now: number, skipped = 0): Summary {
   const total: Totals = { tokens: 0, costUsd: 0 };
   const byRole: Record<string, Totals> = {};
   const byModel: Record<string, Totals> = {};
-  const spent = new Map<string, Totals>();
+  const spent = new Map<string, Totals>(); // hand-entered, estimated
+  const measured = new Map<string, { tokens: Totals; kinds: Tokens }>(); // from transcripts, per linked item
+  const zero = (): Totals => ({ tokens: 0, costUsd: 0 });
+  const info: UsageInfo | null = usage && {
+    session: usage.session, measured: zero(), lead: zero(), unattributed: zero(), estimate: zero(), covered: zero(),
+    linkedRuns: usage.linkedRuns, unlinkedRuns: usage.unlinkedRuns, unknownModels: usage.unknownModels,
+  };
+
+  // Transcript usage first: it decides which items have a measured cost.
+  for (const r of usage?.rows ?? []) {
+    const tokens = sumTokens(r.tokens);
+    total.tokens += tokens;
+    total.costUsd += r.costUsd;
+    add(byRole, r.role, tokens, r.costUsd);
+    add(byModel, r.model, tokens, r.costUsd);
+    const part = r.item === null ? (r.role === 'lead' ? info!.lead : info!.unattributed) : null;
+    for (const t of [info!.measured, part]) if (t) { t.tokens += tokens; t.costUsd += r.costUsd; }
+    if (r.item !== null) {
+      const m = measured.get(r.item) ?? { tokens: zero(), kinds: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+      m.tokens.tokens += tokens;
+      m.tokens.costUsd += r.costUsd;
+      for (const k of Object.keys(m.kinds) as (keyof Tokens)[]) m.kinds[k] += r.tokens[k];
+      measured.set(r.item, m);
+    }
+  }
 
   for (const l of lines) {
     seen(l.item);
     if (isPhaseLine(l)) {
       phaseLines.set(l.item, [...(phaseLines.get(l.item) ?? []), l]);
-    } else {
-      const cost = costOf(l.tokens, l.model);
-      total.tokens += l.tokens;
-      total.costUsd += cost;
-      add(byRole, l.role, l.tokens, cost);
-      add(byModel, l.model ?? 'unknown', l.tokens, cost);
-      const t = spent.get(l.item) ?? { tokens: 0, costUsd: 0 };
-      t.tokens += l.tokens;
-      t.costUsd += cost;
-      spent.set(l.item, t);
+      continue;
     }
+    if (measured.has(l.item)) continue; // a linked run measured this item: the typed number would count it twice
+    const cost = costOf(l.tokens, l.model);
+    const t = spent.get(l.item) ?? zero();
+    t.tokens += l.tokens;
+    t.costUsd += cost;
+    spent.set(l.item, t);
+    // Spend typed for work done while the session was running is inside the unattributed runs already.
+    const inSession = usage !== null && Date.parse(l.at) >= usage.first;
+    const part = inSession ? info!.covered : info?.estimate;
+    if (part) { part.tokens += l.tokens; part.costUsd += cost; }
+    if (inSession) continue;
+    total.tokens += l.tokens;
+    total.costUsd += cost;
+    add(byRole, l.role, l.tokens, cost);
+    add(byModel, l.model ?? 'unknown', l.tokens, cost);
   }
 
   // Durations of finished phases (those followed by another line), across all items, for the medians.
@@ -146,7 +198,8 @@ export function summary(lines: Line[], now: number, skipped = 0): Summary {
     const pls = phaseLines.get(id) ?? [];
     const last = pls[pls.length - 1];
     const history = histories.get(id) ?? [];
-    const t = spent.get(id) ?? { tokens: 0, costUsd: 0 };
+    const meas = measured.get(id);
+    const t = meas ? meas.tokens : spent.get(id) ?? zero();
     let etaMs: number | null = null;
     let phaseLeftMs: number | null = null;
     let overdue = false;
@@ -167,9 +220,11 @@ export function summary(lines: Line[], now: number, skipped = 0): Summary {
       tokens: t.tokens,
       phaseLeftMs,
       costUsd: t.costUsd,
+      costSource: meas ? 'measured' : spent.has(id) ? 'estimate' : 'none',
+      tokensByKind: meas?.kinds,
       etaMs,
       overdue,
     };
   });
-  return { items, total, byRole, byModel, skipped };
+  return { items, total, byRole, byModel, skipped, usage: info };
 }

@@ -177,9 +177,16 @@
         {
           "id": "agent-tools",
           "title": "Agent tools: looks and machine hands",
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "Reviewed; no fact without its gesture. Not yet run against a live game"
+        },
+        {
+          "id": "agent-live-smoke",
+          "title": "Agent loop against the live game with a scripted model",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "Looks and machine hands as model tools"
+          "note": "Lead's cold-start re-run failed 4 of 10 (walk, mine, inventory gain, trace order)"
         },
         {
           "id": "spend-cap",
@@ -241,9 +248,9 @@
         {
           "id": "playbook-loader",
           "title": "Playbook format and loading",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "Committed 87083b8; review together with agent-tools"
+          "note": "Reviewed; versions recorded on the task span. No real playbooks yet"
         },
         {
           "id": "playbook-burner",
@@ -264,12 +271,23 @@
         {
           "id": "charter",
           "title": "Charter and goal tree format",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "Reviewed; burner-city charter finishable. Not wired into the loop yet"
         },
         {
           "id": "checks",
           "title": "Goal checks: rate, event, state, deadline",
-          "state": "todo"
+          "state": "todo",
+          "changed": "2026-12-19",
+          "note": "State, event and deadline evaluate; rate waits for the production statistics look"
+        },
+        {
+          "id": "goal-driver",
+          "title": "Charter-driven run: next goal, check, repeat",
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "Reviewed; at most three attempts per goal under the shared cap. Not yet run with a real model"
         }
       ]
     },
@@ -287,9 +305,9 @@
         {
           "id": "dev-flow",
           "title": "Dashboard: live development flow, time and cost per item",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "Work log and CLI committed; dashboard section in progress"
+          "note": "Lead checked the page and the API; not sent to the reviewer. 1280 px width and OBS not checked"
         },
         {
           "id": "tracing",
@@ -312,6 +330,13 @@
           "id": "agent-dashboard",
           "title": "First agent dashboard: who does what and why",
           "state": "todo"
+        },
+        {
+          "id": "work-usage",
+          "title": "Cost from transcripts; matrix add command",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "usage.ts from transcripts, work usage, matrix add"
         }
       ]
     },

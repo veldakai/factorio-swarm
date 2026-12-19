@@ -38,3 +38,40 @@
 {"at":"2026-12-19T15:05:24.943Z","item":"playbook-loader","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Format, loader, wiring into the system prompt"}
 {"at":"2026-12-19T15:06:48.854Z","item":"playbook-loader","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":57869,"ms":76971}
 {"at":"2026-12-19T15:06:48.926Z","item":"playbook-loader","phase":"review","note":"Committed 87083b8; review together with agent-tools","commit":"87083b8"}
+{"at":"2026-12-19T15:07:36.249Z","item":"dev-flow","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":38255,"ms":250095}
+{"at":"2026-12-19T15:07:36.320Z","item":"dev-flow","phase":"review","note":"Committed; lead looking at the page","commit":"a7b47e4"}
+{"at":"2026-12-19T15:07:42.128Z","item":"dev-flow","phase":"accepted","note":"Lead checked the page and the API; not sent to the reviewer. 1280 px width and OBS not checked"}
+{"at":"2026-12-19T15:07:42.197Z","item":"dev-flow","phase":"committed","agent":"rig-engineer","model":"claude-sonnet-5-5","commit":"a7b47e4"}
+{"at":"2026-12-19T15:08:35.034Z","item":"agent-tools","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":43564,"ms":170959}
+{"at":"2026-12-19T15:08:35.104Z","item":"agent-tools","phase":"review","agent":"work-reviewer","model":"claude-sonnet-5-5","commit":"70b28d6"}
+{"at":"2026-12-19T15:08:35.174Z","item":"playbook-loader","phase":"review","agent":"work-reviewer","model":"claude-sonnet-5-5","commit":"87083b8"}
+{"at":"2026-12-19T15:08:59.774Z","item":"charter","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Charter file, goal tree, check kinds; evaluation of state and event checks"}
+{"at":"2026-12-19T15:09:28.971Z","item":"agent-tools","role":"reviewer","agent":"work-reviewer","model":"claude-sonnet-5-5","tokens":24425,"ms":39801}
+{"at":"2026-12-19T15:09:29.047Z","item":"playbook-loader","role":"reviewer","agent":"work-reviewer","model":"claude-sonnet-5-5","tokens":24425,"ms":39801}
+{"at":"2026-12-19T15:09:29.124Z","item":"agent-tools","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Restore doc section; richness goes stale after mining"}
+{"at":"2026-12-19T15:09:29.196Z","item":"playbook-loader","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Example out of real prompts; one bad file must not break runs"}
+{"at":"2026-12-19T15:10:55.022Z","item":"charter","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":58106,"ms":99254}
+{"at":"2026-12-19T15:10:55.093Z","item":"charter","phase":"review","agent":"work-reviewer","model":"claude-sonnet-5-5","commit":"86fa0de"}
+{"at":"2026-12-19T15:11:05.546Z","item":"agent-tools","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":27541,"ms":81320}
+{"at":"2026-12-19T15:11:05.616Z","item":"agent-tools","phase":"accepted","note":"Reviewed; no fact without its gesture. Not yet run against a live game"}
+{"at":"2026-12-19T15:11:05.687Z","item":"agent-tools","phase":"committed","agent":"rig-engineer","model":"claude-sonnet-5-5","commit":"772efe1"}
+{"at":"2026-12-19T15:11:05.757Z","item":"playbook-loader","phase":"accepted","note":"Reviewed; versions recorded on the task span. No real playbooks yet"}
+{"at":"2026-12-19T15:11:05.828Z","item":"playbook-loader","phase":"committed","agent":"rig-engineer","model":"claude-sonnet-5-5","commit":"772efe1"}
+{"at":"2026-12-19T15:11:27.630Z","item":"agent-live-smoke","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Scripted model drives the real tools on dev/a1"}
+{"at":"2026-12-19T15:11:41.351Z","item":"charter","role":"reviewer","agent":"work-reviewer","model":"claude-sonnet-5-5","tokens":43532,"ms":34667}
+{"at":"2026-12-19T15:11:41.447Z","item":"charter","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Burner-city charter could not finish: carry checks consumed by the build"}
+{"at":"2026-12-19T15:12:10.930Z","item":"charter","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":3505,"ms":19212}
+{"at":"2026-12-19T15:12:11.005Z","item":"charter","phase":"accepted","note":"Reviewed; burner-city charter finishable. Not wired into the loop yet"}
+{"at":"2026-12-19T15:12:11.080Z","item":"charter","phase":"committed","agent":"rig-engineer","model":"claude-sonnet-5-5","commit":"348d2ab"}
+{"at":"2026-12-19T15:12:34.598Z","item":"goal-driver","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"swarm agent run --charter: hand the next unfinished goal to the operator, check, repeat"}
+{"at":"2026-12-19T15:15:31.925Z","item":"goal-driver","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":84995,"ms":160218}
+{"at":"2026-12-19T15:15:32.001Z","item":"goal-driver","phase":"review","agent":"work-reviewer","model":"claude-sonnet-5-5","commit":"55a444b"}
+{"at":"2026-12-19T15:16:17.815Z","item":"goal-driver","role":"reviewer","agent":"work-reviewer","model":"claude-sonnet-5-5","tokens":42834,"ms":37747}
+{"at":"2026-12-19T15:16:17.890Z","item":"goal-driver","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Cheaper tick read; shared budget test; simpler stuck guard"}
+{"at":"2026-12-19T15:16:59.538Z","item":"goal-driver","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":4155,"ms":22131}
+{"at":"2026-12-19T15:16:59.619Z","item":"goal-driver","phase":"accepted","note":"Reviewed; at most three attempts per goal under the shared cap. Not yet run with a real model"}
+{"at":"2026-12-19T15:16:59.700Z","item":"goal-driver","phase":"committed","agent":"rig-engineer","model":"claude-sonnet-5-5","commit":"294857a"}
+{"at":"2026-12-19T15:16:59.778Z","item":"agent-live-smoke","role":"builder","agent":"rig-engineer","model":"claude-sonnet-5-5","tokens":100840,"ms":320501}
+{"at":"2026-12-19T15:16:59.856Z","item":"agent-live-smoke","phase":"review","note":"Lead re-running the live test","commit":"717aa17"}
+{"at":"2026-12-19T15:17:44.843Z","item":"agent-live-smoke","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Lead's cold-start re-run failed 4 of 10 (walk, mine, inventory gain, trace order)"}
+{"at":"2026-12-19T15:22:36.636Z","item":"work-usage","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"usage.ts from transcripts, work usage, matrix add"}

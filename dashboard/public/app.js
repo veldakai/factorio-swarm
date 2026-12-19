@@ -83,7 +83,8 @@ function flowRow(w) {
     span('who', who),
     h('span', { class: 'inph' }, blocked || finished ? '' : [tick(() => dur(Date.now() - Date.parse(w.since))), span('muted', ' in ' + w.phase)]),
     h('span', { class: 'eta' }, eta),
-    h('span', { class: 'cost' }, tok(w.tokens) + ' tok' + DOT + '~' + usd(w.costUsd)));
+    h('span', { class: 'cost', title: w.costSource === 'measured' ? 'measured from the linked runs\' transcripts' : w.costSource === 'estimate' ? 'estimate: hand-entered spend at a blended rate' : 'no usage recorded' },
+      w.costSource === 'none' ? '-' : tok(w.tokens) + ' tok' + DOT + (w.costSource === 'estimate' ? '~' : '') + usd(w.costUsd)));
 }
 
 function flowSection() {
@@ -96,19 +97,34 @@ function flowSection() {
     rows.length ? h('ul', {}, rows.map(flowRow)) : h('p', { class: 'muted' }, 'Nothing in flow. Log work with: swarm work phase ITEM PHASE'));
 }
 
+function costNote(w) {
+  const u = w.usage;
+  const skipped = w.skipped ? ' ' + w.skipped + ' malformed log line(s) skipped.' : '';
+  if (!u) return h('p', { class: 'muted small' }, 'Estimate from hand-entered spend at a blended rate; the lead\'s own usage is not included.'
+    + (w.usageError ? ' Transcripts not read: ' + w.usageError : '') + skipped);
+  const pct = u.measured.costUsd ? Math.round((u.lead.costUsd / u.measured.costUsd) * 100) : 0;
+  return h('div', {},
+    h('div', { class: 'chips' }, span('muted', 'of which'),
+      h('span', { class: 'chip' }, 'lead ', h('b', {}, usd(u.lead.costUsd)), span('muted', ' ' + pct + '%')),
+      h('span', { class: 'chip' }, 'runs not linked to an item ', h('b', {}, usd(u.unattributed.costUsd)))),
+    h('p', { class: 'muted small' }, 'Measured from this session\'s Claude Code transcripts at per-kind token prices (' + u.linkedRuns + ' run(s) linked to items by --run, '
+      + u.unlinkedRuns + ' not). Items without a linked run show a hand-entered estimate (~) at a blended rate'
+      + (u.covered.costUsd ? '; those ' + usd(u.covered.costUsd) + ' lie inside the session and are not added to the total again' : '')
+      + '. Transcripts are re-read every 15 s.' + skipped));
+}
+
 function totalsAndLatest() {
   const w = data.work;
   if (!w) return h('div');
   const split = (obj, name) => Object.entries(obj).sort((a, b) => b[1].costUsd - a[1].costUsd)
     .map(([k, v]) => h('span', { class: 'chip' }, name(k) + ' ', h('b', {}, usd(v.costUsd)), span('muted', ' ' + tok(v.tokens))));
-  const totals = h('section', { class: 'panel' }, h('h2', {}, 'Cost (estimate)'),
+  const totals = h('section', { class: 'panel' }, h('h2', {}, w.usage ? 'Cost (measured)' : 'Cost (estimate)'),
     h('div', { class: 'tot' },
       h('div', {}, span('big2', usd(w.today.costUsd)), span('muted', ' today')),
       h('div', {}, span('big2', usd(w.total.costUsd)), span('muted', ' overall' + DOT + tok(w.total.tokens) + ' tokens'))),
     h('div', { class: 'chips' }, span('muted', 'by role'), split(w.byRole, (k) => k)),
     h('div', { class: 'chips' }, span('muted', 'by model'), split(w.byModel, (k) => family(k) || k)),
-    h('p', { class: 'muted small' }, 'An estimate from sub-agent token counts at a blended rate per model family. It excludes the lead\'s own usage.'
-      + (w.skipped ? ' ' + w.skipped + ' malformed log line(s) skipped.' : '')));
+    costNote(w));
   const feed = h('section', { class: 'panel' }, h('h2', {}, 'Latest'),
     w.events.length ? h('ul', {}, w.events.map((e) => h('li', { class: 'ev' },
       h('b', {}, e.item), ' ', e.phase === 'accepted' ? 'accepted, waiting to commit' : 'entered ' + e.phase,

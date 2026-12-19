@@ -6,8 +6,9 @@ import { APP, ROOT, DYLIB, clientDir, requireName } from './paths.ts';
 import { flag, parseArgs, isRunning } from './proc.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
 import { bridgeRequest, clientStatus, loadClient, parseSize, screenshot, startClient, stopClient, windowRequest } from './client.ts';
-import { isState, listItems, readMatrix, setItemState, writeMatrix } from './matrix.ts';
-import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath } from './work.ts';
+import { addItem, isState, listItems, readMatrix, setItemState, writeMatrix } from './matrix.ts';
+import { measure, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
+import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
 
 const HELP = `swarm - operator CLI for factorio-swarm
 
@@ -29,10 +30,12 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          one model-driven task in the agent's running client (needs credentials)
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
   swarm matrix list [--state <state>]
+  swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]
   swarm work phase <item-id> <brief|build|review|fix|accepted|committed|blocked>
-                 [--agent NAME] [--model ID] [--note "text"] [--commit HASH]
+                 [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
                                          log the phase and keep the build matrix in step
   swarm work spend <item-id> --role <lead|builder|reviewer|council> --tokens N [--ms N] [--agent NAME] [--model ID]
+  swarm work usage [--session DIR]       tokens and cost measured from the Claude Code transcripts, per item, role and model
   swarm work list                        phase, time in phase, tokens, estimated cost and time left per item
 `;
 
@@ -133,7 +136,15 @@ function matrix(sub: string | undefined, rest: string[]): void {
     if (state !== undefined && !isState(state)) throw new Error(`unknown state ${state}`);
     const rows = listItems(readMatrix(), state as never).map((l) => [l.item.id, l.item.state, l.stage, l.track, l.item.title]);
     if (rows.length) console.log(table(rows));
-  } else throw new Error('usage: swarm matrix set|list');
+  } else if (sub === 'add') {
+    const [id] = a.pos;
+    const [track, stage, title] = [flag(a, 'track'), flag(a, 'stage'), flag(a, 'title')];
+    if (!id || !track || !stage || title === undefined) throw new Error('usage: swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]');
+    const m = readMatrix();
+    const item = addItem(m, id, { track, stage, title, state: flag(a, 'state') });
+    writeMatrix(m);
+    console.log(`${id}: added to ${track}/${stage} as ${item.state}`);
+  } else throw new Error('usage: swarm matrix set|list|add');
 }
 
 const mins = (ms: number): string => {
@@ -142,16 +153,53 @@ const mins = (ms: number): string => {
 };
 const usd = (n: number): string => `$${n.toFixed(2)}`;
 
+const tok = (n: number): string => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
+const kinds = (t: Tokens): string[] => [tok(t.input), tok(t.output), tok(t.cacheRead), tok(t.cacheWrite)];
+const HEAD = ['IN', 'OUT', 'CACHE-READ', 'CACHE-WRITE', 'COST'];
+
+/** Prints measured usage: per item, per role and model, and the shares that belong to no item. */
+function printUsage(att: Attribution, s: Summary): void {
+  const u = s.usage!;
+  const rowSum = (rows: Row[]) => {
+    const t: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    let c = 0;
+    for (const r of rows) { for (const k of Object.keys(t) as (keyof Tokens)[]) t[k] += r.tokens[k]; c += r.costUsd; }
+    return { t, c };
+  };
+  console.log(`session ${att.session}: ${att.linkedRuns} run(s) linked to items, ${att.unlinkedRuns} sub-agent run(s) not named by any phase line`);
+  const items = [['ITEM', 'SOURCE', ...HEAD]];
+  for (const i of s.items) {
+    if (i.costSource === 'measured') items.push([i.item, 'measured', ...kinds(i.tokensByKind!), usd(i.costUsd)]);
+    else if (i.costSource === 'estimate') items.push([i.item, 'estimate', '-', '-', '-', '-', usd(i.costUsd)]);
+  }
+  console.log('\nPER ITEM (measured: from the linked runs; estimate: hand-entered spend, blended rate, tokens ' + 'not split by kind)');
+  console.log(items.length > 1 ? table(items) : '(no item has a linked run or hand-entered spend)');
+  const groups = new Map<string, Row[]>();
+  for (const r of att.rows) groups.set(`${r.role}  ${r.model}`, [...(groups.get(`${r.role}  ${r.model}`) ?? []), r]);
+  const roles = [['ROLE', 'MODEL', ...HEAD]];
+  for (const [, rows] of [...groups].sort()) { const { t, c } = rowSum(rows); roles.push([rows[0].role, rows[0].model, ...kinds(t), usd(c)]); }
+  console.log('\nPER ROLE AND MODEL (measured)');
+  console.log(table(roles));
+  const all = rowSum(att.rows), lead = rowSum(att.rows.filter((r) => r.role === 'lead'));
+  const un = rowSum(att.rows.filter((r) => r.item === null && r.role !== 'lead'));
+  console.log(`\nmeasured total:  ${usd(all.c)}  (${tok(sumTokens(all.t))} tokens, session ${new Date(att.first).toISOString().slice(0, 16)}Z to ${new Date(att.last).toISOString().slice(0, 16)}Z)`);
+  console.log(`lead's own:      ${usd(lead.c)}  (${all.c ? Math.round((lead.c / all.c) * 100) : 0}% of measured)`);
+  console.log(`unattributed:    ${usd(un.c)}  (sub-agent runs no phase line names; link with: swarm work phase ITEM PHASE --run AGENT-ID)`);
+  console.log(`hand-entered:    ${usd(u.estimate.costUsd)} counted (before this session), ${usd(u.covered.costUsd)} inside the session not counted again (items without a linked run; estimate)`);
+  console.log(`grand total:     ${usd(s.total.costUsd)} = measured + hand-entered counted`);
+  if (att.unknownModels.length) console.log(`note: no price for ${att.unknownModels.join(', ')}; billed at the dearest rates`);
+}
+
 function work(sub: string | undefined, rest: string[]): void {
   const a = parseArgs(rest);
   const opt = (name: string) => flag(a, name);
   if (sub === 'phase') {
     const [item, phase] = a.pos;
-    if (!item || !phase) throw new Error('usage: swarm work phase <item-id> <phase> [--agent NAME] [--model ID] [--note "text"] [--commit HASH]');
+    if (!item || !phase) throw new Error('usage: swarm work phase <item-id> <phase> [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]');
     if (!isPhase(phase)) throw new Error(`unknown phase ${phase}`);
     const m = readMatrix();
     setItemState(m, item, matrixState(phase), { note: opt('note') }); // throws on an unknown item, before anything is written
-    appendLine({ at: new Date().toISOString(), item, phase, agent: opt('agent'), model: opt('model'), note: opt('note'), commit: opt('commit') });
+    appendLine({ at: new Date().toISOString(), item, phase, agent: opt('agent'), model: opt('model'), note: opt('note'), commit: opt('commit'), run: opt('run') });
     writeMatrix(m);
     console.log(`${item}: ${phase}`);
   } else if (sub === 'spend') {
@@ -177,7 +225,11 @@ function work(sub: string | undefined, rest: string[]): void {
     }
     if (rows.length > 1) console.log(table(rows));
     console.log(`total: ${s.total.tokens} tokens, about ${usd(s.total.costUsd)} (estimate)${s.skipped ? `; ${s.skipped} malformed line(s) skipped in ${workLogPath()}` : ''}`);
-  } else throw new Error('usage: swarm work phase|spend|list');
+  } else if (sub === 'usage') {
+    const { lines } = readLog();
+    const att = measure(flag(a, 'session'), lines);
+    printUsage(att, summary(lines, Date.now(), 0, att));
+  } else throw new Error('usage: swarm work phase|spend|usage|list');
 }
 
 async function dashboard(rest: string[]): Promise<void> {

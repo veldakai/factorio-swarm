@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from '../rig/src/paths.ts';
 import { matrixPath, parseMatrix } from '../rig/src/matrix.ts';
+import { attribute, loadSession, sumTokens, transcriptsDir, type Session } from '../rig/src/usage.ts';
 import { costOf, isPhaseLine, readLog, summary, workLogPath, type PhaseLine } from '../rig/src/work.ts';
 import { serverStatus } from '../rig/src/server.ts';
 import { clientStatus } from '../rig/src/client.ts';
@@ -19,6 +20,16 @@ const FILES: Record<string, [string, string]> = {
 const ENV_EVERY_MS = 5000;
 const POLL_EVERY_MS = 10_000;
 const DEBOUNCE_MS = 150;
+const USAGE_EVERY_MS = 15_000; // transcripts are large: parse them at most this often, never per request
+
+/** The parsed session, kept for USAGE_EVERY_MS. A failure (no transcripts) is kept the same way. */
+let sessionCache: { at: number; session?: Session; error?: string } | null = null;
+function session(now = Date.now()): { session?: Session; error?: string } {
+  if (!sessionCache || now - sessionCache.at >= USAGE_EVERY_MS) {
+    try { sessionCache = { at: now, session: loadSession(transcriptsDir()) }; } catch (e) { sessionCache = { at: now, error: (e as Error).message }; }
+  }
+  return sessionCache;
+}
 
 const environment = async () => ({ servers: serverStatus(), clients: await clientStatus() });
 
@@ -34,20 +45,23 @@ function activity(): Promise<{ hash: string; subject: string; when: string }[]> 
 /** The work log summary plus what the page needs: item titles, today's spend and the latest phase events. */
 function workData() {
   const { lines, skipped } = readLog();
-  const s = summary(lines, Date.now(), skipped);
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const { session: sess, error: usageError } = session();
+  const att = sess ? attribute(sess, lines.filter(isPhaseLine), midnight) : null; // attribution is cheap; the parse is what is cached
+  const s = summary(lines, Date.now(), skipped, att);
   const titles: Record<string, string> = {};
   try {
     for (const c of parseMatrix(fs.readFileSync(matrixPath(), 'utf8')).cells) for (const i of c.items) titles[i.id] = i.title;
   } catch { /* titles fall back to the item id */ }
-  const midnight = new Date().setHours(0, 0, 0, 0);
-  const today = { tokens: 0, costUsd: 0 };
-  for (const l of lines) {
+  // Today: measured calls since midnight when transcripts are read, else the hand-entered spend lines of today.
+  const today = att ? { tokens: sumTokens(att.since.tokens), costUsd: att.since.costUsd } : { tokens: 0, costUsd: 0 };
+  for (const l of att ? [] : lines) {
     if (isPhaseLine(l) || Date.parse(l.at) < midnight) continue;
     today.tokens += l.tokens;
     today.costUsd += costOf(l.tokens, l.model);
   }
   const events = lines.filter(isPhaseLine).slice(-10).reverse() as PhaseLine[];
-  return { ...s, items: s.items.map((i) => ({ ...i, title: titles[i.item] ?? i.item })), today, events };
+  return { ...s, usageError, items: s.items.map((i) => ({ ...i, title: titles[i.item] ?? i.item })), today, events };
 }
 
 /** Calls onText with the file's text when it changes: fs.watch on the directory (editors replace files), debounced, plus a slow poll. */
