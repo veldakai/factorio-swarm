@@ -130,6 +130,10 @@ export class Player {
   self(): Promise<SelfState> {
     return senses.self(this.bridge, this.name);
   }
+  /** Waits until the character exists and the game view shows (a fresh client needs about 30 s). Call before the first step. */
+  ready(timeoutMs = 90_000): Promise<senses.Ready> {
+    return senses.ready(this.bridge, this.name, timeoutMs);
+  }
   nearby(radius = 32, opts: Parameters<typeof senses.nearby>[3] = {}): Promise<Entity[]> {
     return senses.nearby(this.bridge, this.name, radius, opts);
   }

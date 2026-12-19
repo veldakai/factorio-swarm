@@ -72,7 +72,9 @@ local c, s = P.character, P.cursor_stack
 local sel = P.selected
 local inv = P.get_main_inventory()
 local q = {}
-for _, it in ipairs(P.crafting_queue or {}) do q[#q+1] = {recipe = it.recipe, count = it.count} end
+if c then -- without a character (just joined, dead, remote view) reading the queue throws "No manual crafter"
+  for _, it in ipairs(P.crafting_queue or {}) do q[#q+1] = {recipe = it.recipe, count = it.count} end
+end
 local r = P.force.current_research
 local m = P.mining_state
 return J{
@@ -83,7 +85,7 @@ return J{
   mining = {mining = m.mining, position = m.mining and m.position or nil, progress = c and P.character_mining_progress or 0},
   selected = sel and {name = sel.name, type = sel.type, position = sel.position,
     amount = sel.type == 'resource' and sel.amount or nil} or N,
-  cursor = s.valid_for_read and {name = s.name, count = s.count, quality = s.quality.name} or N,
+  cursor = s and s.valid_for_read and {name = s.name, count = s.count, quality = s.quality.name} or N,
   cursor_ghost = P.cursor_ghost and P.cursor_ghost.name.name or N,
   opened = rev(defines.gui_type, P.opened_gui_type),
   health = c and c.health or N,
@@ -93,13 +95,37 @@ return J{
   research = r and {name = r.name, progress = P.force.research_progress} or N,
 }`;
 
-/** Everything about this player that their HUD and GUIs show. */
+/** Everything about this player that their HUD and GUIs show. Without a character health and reach are null. */
 export async function self(b: Bridge, player: string): Promise<SelfState> {
   const s = await query(b, SELF, { player });
   for (const k of Object.keys(s)) if (s[k] === '\0') s[k] = null;
   if (Array.isArray(s.inventory) === false) s.inventory = [];
   if (Array.isArray(s.crafting) === false) s.crafting = [];
   return s;
+}
+
+export type Ready = { ok: true; waitedMs: number } | { ok: false; reason: string; waitedMs: number };
+
+/**
+ * Waits until this player can act: a character exists, the game view shows. A client that has just joined
+ * has no character for about 30 s. Never throws for "not ready yet"; a bridge that is gone still throws.
+ */
+export async function ready(b: Bridge, player: string, timeoutMs = 90_000): Promise<Ready> {
+  const t0 = Date.now();
+  let why = 'no reply yet';
+  for (;;) {
+    try {
+      const s = await self(b, player);
+      if (s.reach && s.health !== null && s.render_mode === 'game') return { ok: true, waitedMs: Date.now() - t0 };
+      why = s.reach ? `view is ${s.render_mode}, not the game` : 'the character has not appeared yet';
+    } catch (e) {
+      const m = (e as Error).message;
+      if (!/^senses: lua:/.test(m)) throw e; // plumbing, not readiness
+      why = m;
+    }
+    if (Date.now() - t0 >= timeoutMs) return { ok: false, reason: `player ${player} not ready after ${Math.round((Date.now() - t0) / 1000)} s: ${why}`, waitedMs: Date.now() - t0 };
+    await new Promise((r) => setTimeout(r, 500));
+  }
 }
 
 const NEARBY = PRE + `

@@ -143,6 +143,8 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
     model, run, telemetry, agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
+      const up = await p.ready(); // a client that has just joined has no character for about 30 s
+      if (!up.ok) { p.close(); throw new Error(up.reason); }
       const looks = new Looks(p);
       return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s) };
     },

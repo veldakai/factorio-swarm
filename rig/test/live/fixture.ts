@@ -19,6 +19,8 @@ export const env = {
 export async function connect(): Promise<{ p: Player; rcon: Rcon; truth: (lua: string) => Promise<any> }> {
   await takeLock(lockDir('client', env.player), { what: `client ${env.player}` }); // one process per client; held until exit
   const p = await Player.connect(env.sock, env.player);
+  const up = await p.ready(); // a client that has just joined has no character for about 30 s
+  if (!up.ok) throw new Error(up.reason);
   const [host, port] = env.rcon.split(':');
   const rcon = await Rcon.connect(host, Number(port), env.pass);
   /** Server-side Lua; `P` is the test player. The snippet returns a value, sent back as JSON. */
