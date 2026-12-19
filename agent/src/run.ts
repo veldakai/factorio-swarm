@@ -28,11 +28,24 @@ import { BOARD_PROMPT, traceBoard, withBoard } from './board-tools.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
+/** One line a script can parse: key=value pairs separated by spaces. */
+export function summaryLine(outcome: string, done: number, total: number, steps: number, costUsd: number, startedMs: number): string {
+  return `summary outcome=${outcome} goals=${done}/${total} steps=${steps} cost=${costUsd.toFixed(4)} seconds=${Math.round((Date.now() - startedMs) / 1000)}`;
+}
+
+/** Whether the command should exit with an error for this first output line. A capped task is not one; a blocked or stuck run is. */
+export function failedRun(firstLine: string): string | undefined {
+  if (firstLine.startsWith('stopped')) return `task stopped: ${firstLine.slice(9, firstLine.indexOf(')'))}`;
+  if (firstLine.startsWith('stuck')) return 'charter run stuck: see the report above';
+  if (firstLine.startsWith('blocked')) return `the operator declared the work blocked: ${firstLine.slice(9, 200)}`;
+  return undefined;
+}
+
 /** The lines printed after a task. */
 export function describeOutcome(o: Outcome, traceFile: string): string[] {
   const head = o.kind === 'done'
-    ? `${o.problem ? 'problem reported' : 'done'}: ${o.text}`
-    : `stopped (${o.reason}): ${o.detail}`;
+    ? (o.claim?.status === 'blocked' ? `blocked: ${o.text}` : `${o.problem ? 'problem reported' : 'done'}: ${o.text}`)
+    : o.reason === 'max_steps' ? `capped (max_steps): ${o.detail}` : `stopped (${o.reason}): ${o.detail}`;
   return [head, `steps ${o.steps}, cost $${o.costUsd.toFixed(4)}`, `trace ${traceFile}`];
 }
 
@@ -63,6 +76,7 @@ export async function executeRun(a: RunArgs, d: RunDeps): Promise<string[]> {
 }
 
 async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
+  const startedMs = Date.now();
   const dir = d.playbooksDir ?? PLAYBOOKS_DIR;
   const loaded = [...new Set(a.playbooks ?? [])].map((n) => loadPlaybook(n, dir)); // before anything is touched
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
@@ -103,11 +117,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (!conn.memory || !conn.tick) throw new Error('this connection cannot run a charter: it has no memory or tick');
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer });
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
-      return [...describeCharter(r, charter, file), ...await telemetryLine(tele)];
+      return [...describeCharter(r, charter, file), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];
     }
     const out = await one(a.goal!, tracer);
     if (out.kind === 'stopped' && out.reason === 'model_error') firstCallFailed(out.detail, out.steps);
-    return [...describeOutcome(out, file), ...await telemetryLine(tele)];
+    const ok = out.kind === 'done' && !out.problem;
+    return [...describeOutcome(out, file), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' ? 'blocked' : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
   } finally {
     conn.close();
     if (tele) await tele.close(discard); // already closed on the normal paths
@@ -161,6 +176,6 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const id = telemetry.traceIds[0];
   const url = id && telemetry.stats.sent > 0 ? await traceUrl(id) : undefined;
   if (url) console.log(`trace ${id}: ${url}`);
-  if (lines[0].startsWith('stopped')) throw new Error(`task stopped: ${lines[0].slice(9, lines[0].indexOf(')'))}`);
-  if (lines[0].startsWith('stuck')) throw new Error('charter run stuck: see the report above');
+  const failed = failedRun(lines[0]);
+  if (failed) throw new Error(failed);
 }

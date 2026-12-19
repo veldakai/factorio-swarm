@@ -1,7 +1,7 @@
 {
   "name": "burner-city-2",
   "version": 1,
-  "text": "From an empty start to a small burner base and the first research: iron drills feeding furnaces, a coal supply, everything fuelled, plates in the bag, a lab placed and automation queued. Power for the lab is a later goal: the hands cannot place a steam engine, boiler or pump yet.",
+  "text": "From an empty start to a small burner base and the first research. Expected build: 2 burner drills on iron ore, each dropping into its own stone furnace; 1 drill on coal dropping into a wooden chest; 1 drill on copper ore dropping into a third furnace; all fuelled and running for two game minutes with a coal reserve; then 60 iron plates, 20 copper plates and 10 stone bricks in the bag, a hand-crafted lab and automation queued. Drills face north when placed, so the furnace or chest goes just north of the drill. Hand-feeding fuel is fine: a drill cannot fuel another without inserters or belts, so the base is not self-fuelling, and the reserve goals stand in for that. Power for the lab is a later goal: the hands cannot place a steam engine, boiler or pump yet.",
   "profile": {
     "speed": "relaxed",
     "scale": "small",
@@ -54,6 +54,7 @@
                 "kind": "state",
                 "is": "output_into",
                 "entity": "burner-mining-drill",
+                "on": "iron-ore",
                 "into": [
                   "stone-furnace"
                 ],
@@ -98,6 +99,7 @@
                 "kind": "state",
                 "is": "output_into",
                 "entity": "burner-mining-drill",
+                "on": "coal",
                 "into": [
                   "wooden-chest",
                   "iron-chest"
@@ -108,52 +110,132 @@
           ]
         },
         {
+          "id": "copper-line",
+          "title": "Copper: a burner drill on copper ore feeding a third stone furnace",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "copper-drill-placed",
+              "title": "Place a burner mining drill on copper ore",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "on_resource",
+                "entity": "burner-mining-drill",
+                "resource": "copper-ore",
+                "count": 1
+              }
+            },
+            {
+              "id": "copper-drill-feeds-furnace",
+              "title": "Place a stone furnace where the copper drill drops its ore",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "output_into",
+                "entity": "burner-mining-drill",
+                "on": "copper-ore",
+                "into": [
+                  "stone-furnace"
+                ],
+                "count": 1
+              }
+            }
+          ]
+        },
+        {
           "id": "running",
-          "title": "Everything fuelled and working",
+          "title": "Everything fuelled and working for two game minutes",
           "kind": "milestone",
           "children": [
             {
               "id": "drills-fuelled",
-              "title": "Fuel all 3 burner mining drills",
+              "title": "Fuel all 4 burner mining drills",
               "kind": "task",
               "check": {
                 "kind": "state",
                 "is": "has_fuel",
                 "entity": "burner-mining-drill",
-                "count": 3
+                "count": 4
               }
             },
             {
               "id": "furnaces-fuelled",
-              "title": "Fuel both stone furnaces",
+              "title": "Fuel all 3 stone furnaces",
               "kind": "task",
               "check": {
                 "kind": "state",
                 "is": "has_fuel",
                 "entity": "stone-furnace",
-                "count": 2
+                "count": 3
               }
             },
             {
               "id": "drills-working",
-              "title": "All 3 burner mining drills are working",
+              "title": "All 4 burner mining drills keep working for 2 game minutes",
               "kind": "task",
               "check": {
                 "kind": "state",
                 "is": "working_count",
                 "entity": "burner-mining-drill",
-                "count": 3
-              }
+                "count": 4
+              },
+              "sustainMinutes": 2
             },
             {
               "id": "furnaces-working",
-              "title": "Both stone furnaces are working",
+              "title": "All 3 stone furnaces keep working for 2 game minutes",
               "kind": "task",
               "check": {
                 "kind": "state",
                 "is": "working_count",
                 "entity": "stone-furnace",
-                "count": 2
+                "count": 3
+              },
+              "sustainMinutes": 2
+            }
+          ]
+        },
+        {
+          "id": "coal-reserve",
+          "title": "A coal reserve of about three game minutes: no machine runs dry while you work elsewhere",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "drills-reserve",
+              "title": "Every burner mining drill holds at least 8 coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "has_fuel",
+                "entity": "burner-mining-drill",
+                "count": 4,
+                "min": 8
+              }
+            },
+            {
+              "id": "furnaces-reserve",
+              "title": "Every stone furnace holds at least 5 coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "has_fuel",
+                "entity": "stone-furnace",
+                "count": 3,
+                "min": 5
+              }
+            },
+            {
+              "id": "chest-reserve",
+              "title": "The coal chest holds at least 10 coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "holds_item",
+                "entity": "wooden-chest",
+                "item": "coal",
+                "min": 10,
+                "count": 1
               }
             }
           ]
@@ -176,7 +258,7 @@
             },
             {
               "id": "copper-plates",
-              "title": "Carry at least 20 copper plates",
+              "title": "Carry at least 20 copper plates (take them from the copper furnace, or smelt hand-mined ore)",
               "kind": "task",
               "check": {
                 "kind": "state",
@@ -187,7 +269,7 @@
             },
             {
               "id": "stone-bricks",
-              "title": "Carry at least 10 stone bricks",
+              "title": "Carry at least 10 stone bricks (hand-mine stone, smelt it in a furnace you feed)",
               "kind": "task",
               "check": {
                 "kind": "state",

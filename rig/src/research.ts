@@ -20,6 +20,7 @@ export type ResearchView = {
   queue: string[];
   available: Tech[];
   by_action: { name: string; trigger: string }[]; // researched by doing something (craft an item, build ...), not by labs
+  researched: string[]; // the finished technologies the screen lists (visible ones only)
 };
 
 /**
@@ -87,7 +88,12 @@ for n, t in pairs(f.technologies) do
 end
 table.sort(av, function(a, b) return a.name < b.name end)
 table.sort(act, function(a, b) return a.name < b.name end)
-return J{current = current(), queue = queue(), available = av, by_action = act}`;
+local done = {}
+for n, t in pairs(f.technologies) do
+  if t.researched and t.enabled and not t.prototype.hidden then done[#done+1] = n end
+end
+table.sort(done)
+return J{current = current(), queue = queue(), available = av, by_action = act, researched = done}`;
 
 // One technology as the research screen would show it, plus the queue.
 const TECH = PRE + `
@@ -111,7 +117,7 @@ const nul = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
 export async function readView(p: Player): Promise<ResearchView> {
   const r = await query(p.bridge, VIEW, { player: p.name });
   const available = arr<Tech>(r.available).map((t) => ({ ...t, packs: t.packs ?? {} }));
-  return { current: nul(r.current), queue: arr<string>(r.queue), available, by_action: arr(r.by_action) };
+  return { current: nul(r.current), queue: arr<string>(r.queue), available, by_action: arr(r.by_action), researched: arr<string>(r.researched) };
 }
 
 type TechState = { known: boolean; researched?: boolean; enabled?: boolean; missing?: string[]; trigger?: string; queue: string[]; current: ResearchView['current']; candidates?: number };

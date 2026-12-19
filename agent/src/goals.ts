@@ -17,12 +17,14 @@ export type StateCheck =
   | { kind: 'state'; is: 'inventory_at_least'; item: string; count: number }
   | { kind: 'state'; is: 'seen_at_least'; entity: string; count: number }
   | { kind: 'state'; is: 'machine_status'; entity: string; status: string }
-  /** At least count looked-at entities whose output lands in one of the named entities (a drill into a furnace or chest). */
-  | { kind: 'state'; is: 'output_into'; entity: string; into: string[]; count: number }
+  /** At least count looked-at entities whose output lands in one of the named entities (a drill into a furnace or chest); with on, the same entity must also mine that resource. */
+  | { kind: 'state'; is: 'output_into'; entity: string; into: string[]; count: number; on?: string }
   /** At least count looked-at entities that mine the named resource (a drill standing on ore). */
   | { kind: 'state'; is: 'on_resource'; entity: string; resource: string; count: number }
-  /** At least count looked-at entities that hold fuel. */
-  | { kind: 'state'; is: 'has_fuel'; entity: string; count: number }
+  /** At least count looked-at entities that hold fuel, min items or more each (default 1). */
+  | { kind: 'state'; is: 'has_fuel'; entity: string; count: number; min?: number }
+  /** At least count looked-at entities (chests, machines) that hold min or more of an item in their contents or fuel. */
+  | { kind: 'state'; is: 'holds_item'; entity: string; item: string; min: number; count: number }
   /** At least count looked-at entities with status working. */
   | { kind: 'state'; is: 'working_count'; entity: string; count: number }
   /** A technology is started (current, queued or finished) or finished. */
@@ -38,17 +40,20 @@ export function rateRequires(c: RateCheck, opts: CalcOptions = {}): Plan {
 }
 
 /** later: the reason this goal is not reachable with today's hands. It is checked and shown but never handed out, and a run is complete without it. */
-export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; check?: Check; deadlineHours?: number; children?: Goal[]; later?: string };
+export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; check?: Check; deadlineHours?: number; children?: Goal[]; later?: string;
+  /** The check must hold at every evaluation for this many game minutes, ended by one fresh look that still shows it holding. */
+  sustainMinutes?: number };
 export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[] };
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
 /** look names the look tool that would settle an unknown. */
 export type Verdict = { status: Status; reason: string; look?: string };
 export type Results = Map<string, Verdict>;
-export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number };
+/** since: goal id to the tick from which its check held at every evaluation; the caller keeps it between evaluations (sustainMinutes goals). */
+export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number> };
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
-const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'working_count', 'research'];
+const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'holds_item', 'working_count', 'research'];
 
 // ---------- loading ----------
 
@@ -77,6 +82,7 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
     if (typeof g.title !== 'string' || !g.title) throw bad(`goal "${g.id}" has no title`);
     if (g.kind !== 'milestone' && g.kind !== 'task') throw bad(`goal "${g.id}": kind must be milestone or task, not ${JSON.stringify(g.kind)}`);
     if (g.deadlineHours !== undefined && !(typeof g.deadlineHours === 'number' && g.deadlineHours > 0)) throw bad(`goal "${g.id}": deadlineHours must be a number above 0`);
+    if (g.sustainMinutes !== undefined && !(typeof g.sustainMinutes === 'number' && g.sustainMinutes > 0)) throw bad(`goal "${g.id}": sustainMinutes must be a number above 0`);
     if (g.later !== undefined && (typeof g.later !== 'string' || !g.later)) throw bad(`goal "${g.id}": later must be the reason, as text`);
     if (g.check !== undefined) checkOk(g.check, g.id, bad);
     const kids = g.children;
@@ -97,9 +103,12 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
     if (c.is === 'machine_status') { str(c.entity, 'entity'); str(c.status, 'status'); }
     else if (c.is === 'output_into') {
       str(c.entity, 'entity'); pos(c.count, 'count');
+      if (c.on !== undefined) str(c.on, 'on');
       if (!Array.isArray(c.into) || !c.into.length || c.into.some((n: unknown) => typeof n !== 'string' || !n)) throw bad(`goal "${id}": into must be a list of entity names`);
     } else if (c.is === 'on_resource') { str(c.entity, 'entity'); str(c.resource, 'resource'); pos(c.count, 'count'); }
-    else if (c.is === 'has_fuel' || c.is === 'working_count') { str(c.entity, 'entity'); pos(c.count, 'count'); }
+    else if (c.is === 'has_fuel') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.min !== undefined) pos(c.min, 'min'); }
+    else if (c.is === 'holds_item') { str(c.entity, 'entity'); str(c.item, 'item'); pos(c.min, 'min'); pos(c.count, 'count'); }
+    else if (c.is === 'working_count') { str(c.entity, 'entity'); pos(c.count, 'count'); }
     else if (c.is === 'research') {
       str(c.tech, 'tech');
       if (c.state !== 'started' && c.state !== 'done') throw bad(`goal "${id}": research state must be started or done`);
@@ -114,12 +123,25 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
 
 // ---------- evaluating ----------
 
+/**
+ * How a check kind is kept. latched: the first read that shows it done counts for the run (a placed entity, ore under a drill, a plate count
+ * that later work spends, an event). final: true now, so the driver reads it again with fresh looks before it calls the charter complete
+ * (fuel, working, where the output goes, what a chest holds, research queued: a queue entry can be removed). Sustained goals are final too.
+ */
+export function latchOf(c: Check): 'latched' | 'final' {
+  if (c.kind !== 'state') return 'latched';
+  if (['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status'].includes(c.is)) return 'final';
+  if (c.is === 'research' && c.state === 'started') return 'final';
+  return 'latched';
+}
+
 /** Every node's verdict, by id. A parent with its own check uses it; without one it rolls up its children. */
 export function evaluate(charter: Charter, input: EvalInput): Results {
   const out: Results = new Map();
   const visit = (g: Goal): Verdict => {
     const kids = (g.children ?? []).map(visit);
     let v = g.check ? runCheck(g.check, input) : rollUp(kids);
+    if (g.check && g.sustainMinutes !== undefined) v = sustained(g, v, input);
     if (g.deadlineHours !== undefined && v.status !== 'done' && input.tick >= g.deadlineHours * TICKS_PER_HOUR) {
       v = { status: 'late', reason: `not done after ${g.deadlineHours} game hours (${v.reason})`, ...(v.look ? { look: v.look } : {}) };
     }
@@ -128,6 +150,23 @@ export function evaluate(charter: Charter, input: EvalInput): Results {
   };
   for (const g of charter.goals) visit(g);
   return out;
+}
+
+/**
+ * A sustained goal: the plain check must be done at every evaluation from the first done one until now, for
+ * sustainMinutes of game time. A not-done sample starts the count again; an unknown one (stale looks) neither
+ * counts nor resets. It is done only when the newest sample is done and the window has passed.
+ */
+function sustained(g: Goal, v: Verdict, input: EvalInput): Verdict {
+  const since = input.since ?? new Map<string, number>();
+  const need = g.sustainMinutes! * 3600;
+  if (v.status === 'not_done') { since.delete(g.id); return { ...v, reason: `${v.reason}; the ${g.sustainMinutes} minute count restarts` }; }
+  if (v.status !== 'done') return v;
+  if (!since.has(g.id)) since.set(g.id, input.tick);
+  const held = input.tick - since.get(g.id)!;
+  if (held >= need) return { status: 'done', reason: `${v.reason}, held ${Math.floor(held / 3600)} game minutes` };
+  const left = Math.ceil((need - held) / 3600 * 10) / 10;
+  return { status: 'not_done', reason: `${v.reason}, held ${(held / 3600).toFixed(1)} of ${g.sustainMinutes} game minutes: wait about ${left} more, then look again`, look: v.look };
 }
 
 function rollUp(kids: Verdict[]): Verdict {
@@ -175,9 +214,10 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
     const have = f.value.filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0);
     return have >= c.count ? { status: 'done', reason: `${have} ${c.item} in the inventory` } : { status: 'not_done', reason: `${have} of ${c.count} ${c.item} in the inventory` };
   }
-  if (c.is === 'output_into') return entityCount(memory, now, c, (h) => !!h.drop_target && c.into.includes(h.drop_target.name), `output into a ${c.into.join(' or ')}`);
+  if (c.is === 'output_into') return entityCount(memory, now, c, (h) => !!h.drop_target && c.into.includes(h.drop_target.name) && (!c.on || h.mining_target?.name === c.on), `${c.on ? `on ${c.on} with its ` : ''}output into a ${c.into.join(' or ')}`);
   if (c.is === 'on_resource') return entityCount(memory, now, c, (h) => h.mining_target?.name === c.resource, `standing on ${c.resource}`);
-  if (c.is === 'has_fuel') return entityCount(memory, now, c, (h) => (h.fuel ?? []).some((i) => i.count > 0), 'with fuel');
+  if (c.is === 'has_fuel') { const min = c.min ?? 1; return entityCount(memory, now, c, (h) => (h.fuel ?? []).reduce((s, i) => s + i.count, 0) >= min, min > 1 ? `with ${min} or more fuel` : 'with fuel'); }
+  if (c.is === 'holds_item') return entityCount(memory, now, c, (h) => [...(h.contents ?? []), ...(h.fuel ?? [])].filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0) >= c.min, `holding ${c.min} or more ${c.item}`);
   if (c.is === 'working_count') return entityCount(memory, now, c, (h) => h.status === 'working', 'working');
   if (c.is === 'research') return researchCheck(memory, now, c);
   // The other two read what was seen on screen or hovered; the freshest looks that are still fresh count.

@@ -2,7 +2,7 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
-import { evaluate, next, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
+import { evaluate, latchOf, next, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 
@@ -10,7 +10,9 @@ export const MAX_ATTEMPTS = 3;
 const REPORT_CHARS = 400;
 
 /** Runs one task for this goal text. It must open its task span through the tracer it is given. */
-export type RunOne = (goal: string, tracer: Tracer) => Promise<Outcome>;
+export type RunOne = (goal: string, tracer: Tracer, hooks: TaskHooks) => Promise<Outcome>;
+/** Passed to runTask as afterTool: after each look the driver evaluates the charter, latches what is done, and stops the task when its goal is. */
+export type TaskHooks = { afterTool(tool: string): Promise<'stop' | void> };
 
 export type DriverOptions = {
   agent: string;
@@ -47,6 +49,10 @@ export type CharterResult = {
 
 /** How a goal's check reads in plain words. */
 export function howChecked(g: Goal): string {
+  const s = howCheck(g);
+  return g.sustainMinutes ? `${s}, and it still holds after ${g.sustainMinutes} game minutes of looking again (the wait tool lets time pass)` : s;
+}
+function howCheck(g: Goal): string {
   const c = g.check;
   if (!c) return 'when all its parts are done';
   if (c.kind === 'event') {
@@ -54,9 +60,10 @@ export function howChecked(g: Goal): string {
     return `when the game records the event "${c.name}"${where ? ` (${where})` : ''}`;
   }
   if (c.kind === 'rate') return `when production statistics show ${c.item} at ${c.perMinute} per minute over ${c.windowMinutes} minutes (not checkable yet)`;
-  if (c.is === 'output_into') return `when you have looked at ${c.count} ${c.entity} (hover each) whose output arrow points into a ${c.into.join(' or ')}`;
+  if (c.is === 'output_into') return `when you have looked at ${c.count} ${c.entity} (hover each)${c.on ? ` that mines ${c.on} and` : ''} whose output arrow points into a ${c.into.join(' or ')}`;
   if (c.is === 'on_resource') return `when you have looked at ${c.count} ${c.entity} (hover each) and it is mining ${c.resource}`;
-  if (c.is === 'has_fuel') return `when you have looked at ${c.count} ${c.entity} (hover each) and it holds fuel`;
+  if (c.is === 'has_fuel') return `when you have looked at ${c.count} ${c.entity} (hover each) and each holds ${(c.min ?? 1) > 1 ? `at least ${c.min}` : 'some'} fuel`;
+  if (c.is === 'holds_item') return `when you have looked at ${c.count} ${c.entity} (hover each) and each holds at least ${c.min} ${c.item}`;
   if (c.is === 'working_count') return `when you have looked at ${c.count} ${c.entity} (hover each) and its status is working`;
   if (c.is === 'research') return c.state === 'done' ? `when the research screen (look_technologies) shows ${c.tech} researched` : `when ${c.tech} is being researched or queued (look_technologies or look_research)`;
   if (c.is === 'inventory_at_least') return `when you have looked at your inventory and it holds at least ${c.count} ${c.item}`;
@@ -65,39 +72,46 @@ export function howChecked(g: Goal): string {
 }
 
 /** The goal text one task gets. Nothing from earlier tasks except the short last-attempt line. */
-export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefined, lastReport?: string): string {
+export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefined, lastReport?: string, outline?: string[]): string {
   const profile = Object.entries(charter.profile).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`).join('; ');
   const lines = [
     `Charter ${charter.name} v${charter.version}: ${charter.text}`,
     ...(profile ? [`Profile: ${profile}`] : []),
+    ...(outline?.length ? ['The charter expects these goals, in this order (x = done):', ...outline] : []),
     `Your goal now: ${goal.title}`,
     `It counts as done ${howChecked(goal)}. Only what you have looked at counts, so look before you finish.`,
   ];
   if (verdict?.status === 'unknown' && verdict.look) lines.push(`Right now it is unknown (${verdict.reason}); the look ${verdict.look} would settle it.`);
   else if (verdict) lines.push(`Right now: ${verdict.reason}.`);
   if (lastReport !== undefined) lines.push(lastReport ? `last attempt reported: ${lastReport}` : 'last attempt ended without a report');
-  lines.push('When you are done, or cannot go on, call finish_task with status done or blocked and a short reason (what you did and saw; for blocked, what stops you). Your claim is recorded next to what the checks say, and the task stops there.');
+  lines.push('When you are done, or cannot go on, call finish_task with status done or blocked and a short reason (what you did and saw; for blocked, what stops you). Your claim is recorded next to what the checks say, and the task stops there. The task also ends by itself when the check turns done after one of your looks.');
   return lines.join('\n');
 }
 
 const flatten = (gs: Goal[], depth = 0, later = false): { g: Goal; depth: number; later: boolean }[] =>
   gs.flatMap((g) => { const l = later || !!g.later; return [{ g, depth, later: l }, ...flatten(g.children ?? [], depth + 1, l)]; });
 
-/** "all 6 goals done (5 tasks, 1 milestone)": counts the goals the tree lists, later ones apart. */
+/** "all 6 goals done (5 tasks, 1 milestones)": counts the goals the tree lists, later ones apart. */
 function completeText(nodes: { g: Goal; later: boolean }[]): string {
   const now = nodes.filter((n) => !n.later), later = nodes.length - now.length;
   const part = `${now.filter((n) => n.g.kind === 'task').length} tasks, ${now.filter((n) => n.g.kind === 'milestone').length} milestones`;
   return later ? `all ${now.length} goals not marked later done (${part}); ${later} later goals open` : `all ${now.length} goals done (${part})`;
 }
 
+const FINAL = 'final-check';
+
 export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const { charter, memory, events } = o;
   const maxAttempts = o.limits?.maxAttempts ?? MAX_ATTEMPTS;
   const nodes = flatten(charter.goals);
   const latched = new Map<string, Verdict>();
+  const since = new Map<string, number>();
   const attempts = new Map<string, number>();
   const reports = new Map<string, string>();
+  const blockedBy = new Map<string, string>(); // the reason of the last blocked claim on a goal, cleared by any other attempt
   const doneCount = (r: Results) => nodes.filter((n) => r.get(n.g.id)?.status === 'done').length;
+  // Checks that are true only now (fuel, working, where a drill drops) are read again, with fresh looks, before the run is complete.
+  const finals = nodes.filter((n) => !n.later && n.g.check && latchOf(n.g.check) === 'final').map((n) => n.g);
 
   const span = o.tracer.startSpan('charter', { attributes: {
     'swarm.agent': o.agent, 'swarm.charter': charter.name, 'swarm.charter_version': charter.version, 'swarm.goals_total': nodes.length,
@@ -105,10 +119,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   // Task spans the runner opens without a parent hang under the charter span.
   const tracer: Tracer = { startSpan: (name, opts) => o.tracer.startSpan(name, { ...opts, parent: opts?.parent ?? span }), ...(o.tracer.record ? { record: o.tracer.record } : {}) };
 
-  // Evaluate from Memory; a goal that was ever done stays done (later work may consume what was seen).
-  const check = async (): Promise<Results> => {
+  // Evaluate from Memory. A goal whose check is latched stays done once it was; final ones are also kept in live (the verdict now).
+  let live: Results = new Map();
+  const check = async (quiet = false): Promise<Results> => {
     const tick = await o.clock.tick();
-    const raw = evaluate(charter, { memory, events, tick });
+    const raw = evaluate(charter, { memory, events, tick, since });
+    live = raw;
     const out: Results = new Map();
     const settle = (g: Goal): Verdict => {
       const kids = (g.children ?? []).map(settle);
@@ -122,14 +138,19 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       return v;
     };
     for (const g of charter.goals) settle(g);
-    const ev = o.tracer.startSpan('evaluate', { parent: span, attributes: {
-      'swarm.goals_done': doneCount(out), 'swarm.goals_total': nodes.length, 'swarm.tick': tick
-    } });
-    for (const n of nodes) { const v = out.get(n.g.id)!; ev.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}` }); }
-    ev.end();
+    if (!quiet) {
+      const ev = o.tracer.startSpan('evaluate', { parent: span, attributes: {
+        'swarm.goals_done': doneCount(out), 'swarm.goals_total': nodes.length, 'swarm.tick': tick,
+        'swarm.finals_open': finalsOpen().length,
+      } });
+      for (const n of nodes) { const v = out.get(n.g.id)!; ev.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}` }); }
+      ev.end();
+    }
     return out;
   };
+  const finalsOpen = () => finals.filter((g) => live.get(g.id)?.status !== 'done');
   const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
+  const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
 
   let tasks = 0, steps = 0, costUsd = 0, capped = 0;
   const claims: Claim[] = [];
@@ -142,19 +163,39 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     span.end();
     return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: lines(results), tasks, steps, costUsd, claims, capped };
   };
+  const finalGoal: Goal = { id: FINAL, title: 'Final check', kind: 'task' };
+  const finalText = () => [
+    `Charter ${charter.name} v${charter.version}: ${charter.text}`,
+    'Final check: every goal below was true once, but these are true only right now. Look at each one again now (hover each machine, open the chest), fix what is no longer true, and look again. The run is complete only when all of them hold at the same time.',
+    ...finalsOpen().map((g) => `- ${g.title} (it counts when ${howChecked(g)}); now: ${live.get(g.id)?.reason ?? 'not looked at'}`),
+    ...(reports.get(FINAL) ? [`last attempt reported: ${reports.get(FINAL)}`] : []),
+    'When you are done, or cannot go on, call finish_task with status done or blocked and a short reason. The task also ends by itself when everything holds after one of your looks.',
+  ].join('\n');
 
   try {
     results = await check();
     for (;;) {
-      const goal = next(charter, results);
-      if (!goal) return end('complete', completeText(nodes));
+      let goal = next(charter, results);
+      const final = !goal;
+      if (!goal) {
+        if (!finalsOpen().length) return end('complete', completeText(nodes));
+        goal = finalGoal;
+      }
       const n = attempts.get(goal.id) ?? 0;
       if (n >= maxAttempts) {
+        if (blockedBy.has(goal.id)) return end('blocked', `${goal.id}: ${blockedBy.get(goal.id)} (declared blocked in ${n} attempts)`);
         return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) || 'the last attempt ended without a report'}`);
       }
-      const out = await o.runOne(goalText(charter, goal, results.get(goal.id), reports.get(goal.id)), tracer);
+      const text = final ? finalText() : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results));
+      const hooks: TaskHooks = { afterTool: async (tool) => {
+        if (!tool.startsWith('look_')) return; // only a look adds a fact
+        const r = await check(true);
+        return (final ? finalsOpen().length === 0 : r.get(goal!.id)?.status === 'done') ? 'stop' : undefined;
+      } };
+      const out = await o.runOne(text, tracer, hooks);
       tasks++; steps += out.steps; costUsd += out.costUsd;
       attempts.set(goal.id, n + 1);
+      blockedBy.delete(goal.id);
       results = await check(); // after every task, so a claim is recorded next to what the checks say
       if (out.kind === 'stopped') {
         if (out.reason === 'max_steps') { // the task used its steps: an attempt like any other, not an error
@@ -165,13 +206,18 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         return end('stopped', `${out.reason}: ${out.detail}`, out.reason);
       }
       if (out.claim) {
-        const v = results.get(goal.id)!;
+        const v: Verdict = final ? (finalsOpen().length ? { status: 'not_done', reason: `still open: ${finalsOpen().map((g) => g.id).join(', ')}` } : { status: 'done', reason: 'all final checks hold' }) : results.get(goal.id)!;
         const claim: Claim = { goal: goal.id, status: out.claim.status, reason: out.claim.reason, check: v.status, checkReason: v.reason };
         claims.push(claim);
         o.tracer.startSpan('claim', { parent: span, attributes: {
           'swarm.goal_id': goal.id, 'swarm.claim_status': claim.status, 'swarm.claim_reason': claim.reason.slice(0, 500), 'swarm.check_status': v.status, 'swarm.check_reason': v.reason,
         } }).end();
-        if (claim.status === 'blocked') return end('blocked', `${goal.id}: ${claim.reason}`);
+        if (claim.status === 'blocked') {
+          // One attempt like any other: the next one is shown the reason; at the attempt limit the run ends as blocked.
+          blockedBy.set(goal.id, claim.reason);
+          reports.set(goal.id, `you declared this blocked: ${claim.reason.slice(0, REPORT_CHARS)}`);
+          continue;
+        }
         reports.set(goal.id, v.status === 'done' ? claim.reason.slice(0, REPORT_CHARS)
           : `you declared this done, but the check says ${v.status}: ${v.reason}${v.look ? ` (${v.look} would settle it)` : ''}`);
         continue;

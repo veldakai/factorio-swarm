@@ -38,6 +38,8 @@ export type RunTaskOptions = {
   playbooks?: string[];
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
   beforeStep?: () => Promise<string | undefined>;
+  /** Called after every tool call that ran, with its name. Returning 'stop' ends the task at once as done with no claim (the goal check turned done). Never throws into the run. */
+  afterTool?: (tool: string) => Promise<'stop' | void>;
 };
 
 // Last resort: tools bound their own output, so a result this long means a tool needs a narrower query.
@@ -205,10 +207,21 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
     // ----- tool calls, one after another
     const results: Block[] = [];
     let claim: FinishClaim | undefined;
+    let checked = false;
     for (const call of calls) {
       const r = await runTool(o, call, step, Math.min(toolTimeout, deadline - Date.now()));
       if (r === 'timeout') return ended(stop('timeout', `tool ${call.name} did not finish in time`))!;
       results.push(r);
+      if (o.afterTool && call.name !== FINISH_TOOL) {
+        try {
+          const t = await within(o.afterTool(call.name), HOOK_TIMEOUT_MS);
+          if (!t.timedOut && t.value === 'stop') checked = true;
+        } catch { /* a failing hook must not stop the task */ }
+        if (checked) {
+          for (const rest of calls.slice(results.length)) results.push({ type: 'tool_result', tool_use_id: rest.id, content: JSON.stringify({ ok: false, reason: 'skipped: the goal is already done' }), is_error: true });
+          break;
+        }
+      }
       if (call.name === FINISH_TOOL && !r.is_error) { // the operator ends the task: later calls in this turn do not run
         claim = { status: call.input.status as FinishClaim['status'], reason: String(call.input.reason).trim() };
         for (const rest of calls.slice(results.length)) results.push({ type: 'tool_result', tool_use_id: rest.id, content: JSON.stringify({ ok: false, reason: 'skipped: the task ended' }), is_error: true });
@@ -216,6 +229,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
       }
     }
     messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results });
+    if (checked) return ended(finish({ kind: 'done', text: 'the goal check turned done', problem: false, steps, costUsd: cost, messages }))!;
     if (claim) return ended(finish({ kind: 'done', text: claim.reason, problem: claim.status === 'blocked', claim, steps, costUsd: cost, messages }))!;
     ended(null);
   }

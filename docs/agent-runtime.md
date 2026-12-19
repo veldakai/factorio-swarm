@@ -39,10 +39,12 @@ evaluate charter from Memory -> all done? finish -> else next goal -> one task -
 | Latch | A goal that was once done stays done for the run; the driver records a `goal_done` event with tick and id |
 | Stuck | The same goal handed out three times without becoming done ends the run as `stuck`, with the last report |
 | Capped | A task that uses all its `--max-steps` is an attempt like any other (the next one is told so), not an error; three on one goal end the run as `stuck` |
-| Claim | A task that ends with `finish_task` is a claim, `done` or `blocked` with a reason. It is recorded next to what the checks say right after the task. A false `done` is told so in the next attempt; `blocked` ends the run as `blocked` |
+| Claim | A task that ends with `finish_task` is a claim, `done` or `blocked` with a reason. It is recorded next to what the checks say right after the task. A false `done` is told so in the next attempt; `blocked` is one attempt too (shown to the next one), and the attempt limit ends the run as `blocked` |
+| Looks inside a task | After every `look_*` tool the driver evaluates the charter and latches what is done (`afterTool` hook of the loop); when the task's goal turns done the task ends there (no claim) |
+| Final check | When no goal is left, goals whose check is only true now (fuel, working, drop target, chest contents) are read again in one `final-check` task; the run is complete only when they all hold after a look |
 | Stopped | A stopped task (budget, timeout, refusal, model_error) ends the run with that reason. The 30 minute limit applies per task |
 
-The CLI prints the outcome line (`complete`, `stuck`, `blocked` or `stopped (reason)`), one line per goal with state and reason, one per claim, tasks, steps and cost, and the trace path. The complete line counts the goals the tree lists (`all 6 goals done (5 tasks, 1 milestones)`), later goals apart. Code: `agent/src/driver.ts`.
+The CLI prints the outcome line (`complete`, `stuck`, `blocked` or `stopped (reason)`), one line per goal with state and reason, one per claim, tasks, steps and cost, the trace path, and `summary outcome=… goals=DONE/TOTAL steps=N cost=USD seconds=S` for scripts. Exit code 1 for `stuck`, `blocked` and any `stopped` except the step cap (`capped`), 0 otherwise. The complete line counts the goals the tree lists (`all 6 goals done (5 tasks, 1 milestones)`), later goals apart. Code: `agent/src/driver.ts`.
 Trace: a `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, tasks, steps, `swarm.capped_tasks`, cost, `swarm.goal.ID` = `status: reason`, `swarm.claim.ID` = claim and check) is the parent of the `task` spans and of one `claim` span per claim (`swarm.claim_status`, `swarm.claim_reason`, `swarm.check_status`, `swarm.check_reason`). An `evaluate` span before each task and once at the end carries the same per-goal results and `swarm.goals_done`, so progress can be plotted over time.
 
 ## Outcome
@@ -51,7 +53,7 @@ Trace: a `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, task
 | --- | --- |
 | `done` | The model gave a final answer, or called `finish_task` (then `claim` holds status and reason, and `problem` is true for `blocked`). `problem` is also true for a text answer that is a structured `PROBLEM` report (tried / saw / need) |
 | `stopped: budget` | Spend cap reached; the reason says when it can continue. Never continues silently |
-| `stopped: max_steps` | Step limit reached. Recorded on the span as `swarm.outcome` = `capped` with no error status; `swarm agent run` still exits 1 for it (see goals.md) |
+| `stopped: max_steps` | Step limit reached. Recorded on the span as `swarm.outcome` = `capped` with no error status; `swarm agent run` prints `capped (max_steps)` and exits 0 |
 | `stopped: timeout` | Wall clock, or one tool call over its limit (a tool cannot be cancelled, so the task stops) |
 | `stopped: refusal` | The model declined; the category is in the detail |
 | `stopped: model_error` | API error, `max_tokens`, or an unexpected stop reason |

@@ -7,13 +7,15 @@ export type Recalled<T> = { value: T; tick: number; wall: number; ageTicks: numb
 
 /** Freshness windows in game ticks (60 per second). */
 export const WINDOWS: Record<string, number> = {
+  // Chosen by how fast the fact changes; a tool that changes a fact makes it stale at once (Memory.invalidate).
   inventory: 1800, // own inventory: changes only when the agent changes it
-  around: 120, // the screen: things move
-  at: 300, // a hovered entity
+  around: 600, // the screen: placed things stay put; walkers and enemies are not what a goal asks about
+  at: 1800, // a hovered entity: position, drop target and ore are fixed; fuel and status drift over a minute (a coal lasts 27 s in a drill); a final check looks at ten machines within this
   map: 3600, // ore patches inside a map view
   richness: 7200, // hovered ore amount
   crafting: 60, // the queue drains quickly
-  research: 600,
+  research: 600, // the HUD glance: progress moves with the labs
+  technologies: 1800, // the research screen: changes when research starts or finishes
 };
 const DEFAULT_WINDOW = 600;
 

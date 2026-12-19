@@ -472,6 +472,21 @@ export const feedLab: Tool = changing({
   run: (h, i) => h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined),
 }, ['inventory', 'at']); // research is left on purpose: a lab fed with packs changes progress over time and its short window covers that
 
+// ---------- waiting ----------
+
+export const waitSeconds: Tool = {
+  name: 'wait',
+  description:
+    'Stand still and let game time pass, up to 60 seconds (the game runs in real time, 60 ticks a second). Use it when a goal needs a machine to run for a while ' +
+    '(smelting, a drill filling a chest, fuel lasting), then look again. Nothing changes in your hands; it returns the seconds waited.',
+  input_schema: schema({ seconds: bounded({ type: 'integer', description: 'How long to wait.' }, 1, 60) }),
+  async run(_h, i) {
+    const s = i.seconds as number;
+    await new Promise((r) => setTimeout(r, s * 1000));
+    return { ok: true, waited_seconds: s };
+  },
+};
+
 // ---------- ending a task ----------
 
 /** The tool that ends a task. The loop recognises it by name: its claim is recorded next to what the goal checks say. */
@@ -499,6 +514,6 @@ export function defaultTools(): ToolRegistry {
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, mine, gather, pickItem, place, craft, chat, openMap, closeMap, closeGui,
     openEntity, readOpened, insertInto, takeFrom, pickFromSlot, putInSlot,
-    lookTechnologies, startResearch, setRecipe, feedLab, finishTask,
+    lookTechnologies, startResearch, setRecipe, feedLab, waitSeconds, finishTask,
   );
 }

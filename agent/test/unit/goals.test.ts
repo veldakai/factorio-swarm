@@ -76,7 +76,7 @@ test('state: seen entities and machine status', () => {
   assert.equal(evaluate(seen, ev(m, 20)).get('a')!.status, 'not_done');
   around(m, ['stone-furnace', 'stone-furnace'], 10, 'k2');
   assert.equal(evaluate(seen, ev(m, 20)).get('a')!.status, 'done');
-  const stale = evaluate(seen, ev(m, 10 + 121)).get('a')!;
+  const stale = evaluate(seen, ev(m, 10 + 601)).get('a')!;
   assert.deepEqual([stale.status, stale.look], ['unknown', 'look_around']);
 
   const mach = charterOf([task('b', { kind: 'state', is: 'machine_status', entity: 'stone-furnace', status: 'working' })]);
@@ -87,7 +87,7 @@ test('state: seen entities and machine status', () => {
   assert.equal(evaluate(mach, ev(m2, 20)).get('b')!.status, 'not_done');
   at(m2, 'stone-furnace', 'working', 15, 'other');
   assert.equal(evaluate(mach, ev(m2, 20)).get('b')!.status, 'done');
-  const s2 = evaluate(mach, ev(m2, 15 + 301)).get('b')!;
+  const s2 = evaluate(mach, ev(m2, 15 + 1801)).get('b')!;
   assert.deepEqual([s2.status, s2.look], ['unknown', 'look_at']);
 });
 

@@ -8,7 +8,9 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Budget } from '../../src/budget.ts';
 import { describeCharter, runCharter, goalText, howChecked, type CharterResult } from '../../src/driver.ts';
-import { evaluate, loadCharter, next, type Charter, type Check, type Goal, type Verdict } from '../../src/goals.ts';
+import { evaluate, latchOf, loadCharter, next, type Charter, type Check, type Goal, type Verdict } from '../../src/goals.ts';
+import { Looks } from '../../../rig/src/looks.ts';
+import { describeOutcome, failedRun, summaryLine } from '../../src/run.ts';
 import { runTask, type Outcome } from '../../src/loop.ts';
 import { ScriptedModel, calls, say, type Model } from '../../src/model.ts';
 import { loadModelRecords, replayModel } from '../../src/replay.ts';
@@ -42,20 +44,20 @@ test('output_into: a drill whose output arrow points into a furnace or chest', (
   assert.equal(run1({ ...c, count: 3 }, m, 160).status, 'not_done'); // one more than looked at
   hover(m, 'c', drill({ drop_target: { name: 'iron-chest', position: { x: 0, y: 1 } } }), 160); // a chest of another kind
   assert.equal(run1({ ...c, count: 3 }, m, 170).status, 'not_done');
-  assert.equal(run1(c, m, 160 + 301).status, 'unknown'); // every look is stale now
+  assert.equal(run1(c, m, 160 + 1801).status, 'unknown'); // every look is stale now
 });
 
 test('output_into: a stale look that could make the count gives unknown, a fresh failure does not', () => {
   const c: Extract<Check, { is: 'output_into' }> = { kind: 'state', is: 'output_into', entity: 'burner-mining-drill', into: ['stone-furnace'], count: 1 };
   const m = new Memory();
-  hover(m, 'old', drill({ drop_target: furnace }), 100); // stale by tick 500
-  hover(m, 'new', drill({ position: { x: 3, y: 3 } }), 450); // fresh, drops on the ground
-  const v = run1(c, m, 500);
+  hover(m, 'old', drill({ drop_target: furnace }), 100); // stale by tick 1901
+  hover(m, 'new', drill({ position: { x: 3, y: 3 } }), 1850); // fresh, drops on the ground
+  const v = run1(c, m, 1901);
   assert.deepEqual([v.status, v.look], ['unknown', 'look_at']);
   assert.match(v.reason, /1 look at a burner-mining-drill is stale/);
-  hover(m, 'new', drill({ drop_target: furnace }), 480);
-  assert.equal(run1(c, m, 500).status, 'done');
-  assert.equal(run1({ ...c, count: 2 }, m, 500).status, 'unknown'); // 1 fresh + 1 stale could make 2: look again
+  hover(m, 'new', drill({ drop_target: furnace }), 1880);
+  assert.equal(run1(c, m, 1901).status, 'done');
+  assert.equal(run1({ ...c, count: 2 }, m, 1901).status, 'unknown'); // 1 fresh + 1 stale could make 2: look again
 });
 
 test('on_resource: the ore under the drill is read from the hover', () => {
@@ -67,7 +69,7 @@ test('on_resource: the ore under the drill is read from the hover', () => {
   assert.equal(run1(c, m, 20).status, 'not_done');
   hover(m, 'b', drill({ mining_target: { name: 'iron-ore', position: { x: 4, y: 4 } } }), 20);
   assert.equal(run1(c, m, 30).status, 'done');
-  assert.equal(run1(c, m, 400).status, 'unknown');
+  assert.equal(run1(c, m, 1900).status, 'unknown');
 });
 
 test('has_fuel: fuel in the fuel slot counts, an empty or missing one does not', () => {
@@ -82,7 +84,7 @@ test('has_fuel: fuel in the fuel slot counts, an empty or missing one does not',
   assert.equal(run1(c, m, 30).status, 'not_done'); // a zero count is empty
   hover(m, 'b', { name: 'stone-furnace', position: { x: 9, y: 9 }, fuel: [{ name: 'wood', count: 1 }] }, 30);
   assert.equal(run1(c, m, 40).status, 'done'); // exactly the count
-  v = run1(c, m, 340); // 'a' is 330 ticks old, 'b' 310: both stale
+  v = run1(c, m, 20 + 1801); // 'a' and 'b' are both past the window
   assert.deepEqual([v.status, v.look], ['unknown', 'look_at']);
 });
 
@@ -96,7 +98,7 @@ test('working_count: counts machines with status working', () => {
   hover(m, 'b', drill({ status: 'working' }), 20);
   assert.equal(run1(c, m, 30).status, 'done');
   assert.equal(run1(c, new Memory(), 30).status, 'unknown');
-  assert.equal(run1(c, m, 30 + 301).status, 'unknown');
+  assert.equal(run1(c, m, 30 + 1801).status, 'unknown');
 });
 
 test('research started and done: the screen look, the HUD glance, stale and never looked at', () => {
@@ -117,7 +119,7 @@ test('research started and done: the screen look, the HUD glance, stale and neve
   m.remember('technologies', 'me', { current: { name: 'logistics', progress: 0 }, queue: ['logistics'], available: [], by_action: [], researched: ['automation'] }, clock(200));
   assert.equal(run1(done, m, 210).status, 'done');
   assert.equal(run1(started, m, 210).status, 'done'); // finished counts as started
-  const v = run1(done, m, 200 + 601);
+  const v = run1(done, m, 200 + 1801);
   assert.deepEqual([v.status, v.look], ['unknown', 'look_technologies']);
   assert.match(v.reason, /ticks old/);
   m.remember('technologies', 'me', { current: null, queue: [], available: [] , by_action: [] }, clock(900)); // a view without the researched list
@@ -272,15 +274,19 @@ test('a done claim that the checks confirm is recorded next to them; a false one
   assert.match(goalText(tiny, tiny.goals[0].children![0], undefined), /call finish_task/);
 });
 
-test('a blocked claim stops the charter run with the reason', async () => {
-  const r = driverRig([{ model: finish('blocked', 'no trees anywhere') }, { model: finish('done', 'never') }]);
+test('a blocked claim is one attempt: retried with the reason, and the run ends blocked at the attempt limit', async () => {
+  const r = driverRig([{ model: finish('blocked', 'no trees anywhere') }, { model: finish('blocked', 'still none') }, { model: finish('blocked', 'none at all') }]);
   const out = await r.go();
   assert.equal(out.outcome, 'blocked');
-  assert.equal(out.tasks, 1);
-  assert.match(out.detail, /wood: no trees anywhere/);
+  assert.equal(out.tasks, 3);
+  assert.match(out.detail, /wood: none at all \(declared blocked in 3 attempts\)/);
+  assert.match(r.goals[1], /last attempt reported: you declared this blocked: no trees anywhere/);
   const lines = describeCharter(out, tiny, 'T');
-  assert.match(lines[0], /^blocked: the operator declared wood: no trees anywhere/);
-  assert.ok(lines.some((l) => /^claim wood: blocked/.test(l)));
+  assert.match(lines[0], /^blocked: the operator declared wood: none at all/);
+  assert.equal(lines.filter((l) => /^claim wood: blocked/.test(l)).length, 3);
+  // one blocked claim followed by success completes the run
+  const ok = await driverRig([{ model: finish('blocked', 'x') }, { model: finish('done', 'w'), look: { wood: 2 } }, { model: finish('done', 's'), look: { wood: 2, stone: 3 } }]).go();
+  assert.equal(ok.outcome, 'complete');
 });
 
 test('a capped task is an attempt, not an error: the run goes on and ends stuck after three', async () => {
@@ -392,4 +398,169 @@ test('fileTracer writes AGENT.model.jsonl beside the trace and never hands model
     const replayed = await loopRig(replayModel(recs)).go();
     assert.equal(replayed.kind, 'done');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- later additions: reserve, sustained, final check, in-task latching, exit codes, looks ----------
+
+test('has_fuel with min counts the items, holds_item counts contents and fuel, output_into on a resource ties the drill to its ore', () => {
+  const m = new Memory();
+  hover(m, 'a', { ...furnace, fuel: [{ name: 'coal', count: 3 }, { name: 'wood', count: 2 }] }, 10);
+  const fuel = (min: number): Check => ({ kind: 'state', is: 'has_fuel', entity: 'stone-furnace', count: 1, min });
+  assert.equal(run1(fuel(5), m, 20).status, 'done'); // 3 + 2 = exactly 5
+  assert.equal(run1(fuel(6), m, 20).status, 'not_done');
+  assert.match(run1(fuel(6), m, 20).reason, /with 6 or more fuel/);
+  hover(m, 'chest', { name: 'wooden-chest', position: { x: 0, y: 5 }, contents: [{ name: 'coal', count: 10 }, { name: 'wood', count: 99 }] }, 10);
+  const held = (min: number): Check => ({ kind: 'state', is: 'holds_item', entity: 'wooden-chest', item: 'coal', min, count: 1 });
+  assert.equal(run1(held(10), m, 20).status, 'done');
+  assert.equal(run1(held(11), m, 20).status, 'not_done');
+  assert.equal(run1(held(1), new Memory(), 20).status, 'unknown');
+  const into: Check = { kind: 'state', is: 'output_into', entity: 'burner-mining-drill', on: 'iron-ore', into: ['stone-furnace'], count: 1 };
+  hover(m, 'd1', drill({ drop_target: furnace, mining_target: { name: 'coal', position: { x: 0, y: 0 } } }), 10); // feeds a furnace, but from coal
+  assert.equal(run1(into, m, 20).status, 'not_done');
+  hover(m, 'd2', drill({ position: { x: 8, y: 8 }, mining_target: { name: 'iron-ore', position: { x: 8, y: 8 } } }), 10); // on iron, drops on the ground
+  assert.equal(run1(into, m, 20).status, 'not_done');
+  hover(m, 'd2', drill({ position: { x: 8, y: 8 }, drop_target: furnace, mining_target: { name: 'iron-ore', position: { x: 8, y: 8 } } }), 10);
+  assert.equal(run1(into, m, 20).status, 'done');
+});
+
+test('a sustained goal needs the check to hold at every evaluation for the window; a failure restarts the count, stale looks do not count', () => {
+  const g: Goal = task('s', { kind: 'state', is: 'working_count', entity: 'stone-furnace', count: 1 }, { sustainMinutes: 2 });
+  const c = charterOf([g]);
+  const since = new Map<string, number>();
+  const m = new Memory();
+  const at2 = (tick: number, status = 'working') => hover(m, 'f', { name: 'stone-furnace', position: { x: 0, y: 0 }, status }, tick);
+  const ev1 = (tick: number) => evaluate(c, { memory: m, events: [], tick, since }).get('s')!;
+  at2(0); assert.equal(ev1(10).status, 'not_done');
+  assert.match(ev1(10).reason, /held 0\.0 of 2 game minutes/);
+  at2(3600); assert.equal(ev1(3610).status, 'not_done'); // a minute
+  at2(7210); assert.equal(ev1(7210).status, 'done'); // 7200 ticks since the first done sample: exactly the window
+  assert.match(ev1(7210).reason, /held 2 game minutes/);
+  at2(7300, 'no_fuel'); assert.match(ev1(7300).reason, /count restarts/);
+  at2(7400); assert.equal(ev1(7400).status, 'not_done'); // started again
+  assert.equal(ev1(7400 + 1801 + 7200).status, 'unknown'); // the look is stale: neither counted nor reset
+  assert.equal(since.get('s'), 7400);
+  assert.match(howChecked(g), /game minutes of looking again/);
+  assert.throws(() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sus-')); fs.writeFileSync(path.join(d, 'x.json'), JSON.stringify({ name: 'x', version: 1, text: 't', profile: {}, goals: [{ id: 'a', title: 'a', kind: 'task', sustainMinutes: 0, check: { kind: 'event', name: 'e' } }] })); try { loadCharter('x', d); } finally { fs.rmSync(d, { recursive: true }); } }, /sustainMinutes must be/);
+});
+
+test('each check kind is latched or final', () => {
+  const st = (is: string, extra: object = {}) => ({ kind: 'state', is, ...extra }) as Check;
+  for (const is of ['inventory_at_least', 'seen_at_least', 'on_resource']) assert.equal(latchOf(st(is)), 'latched', is);
+  for (const is of ['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status']) assert.equal(latchOf(st(is)), 'final', is);
+  assert.equal(latchOf(st('research', { state: 'started' })), 'final');
+  assert.equal(latchOf(st('research', { state: 'done' })), 'latched');
+  assert.equal(latchOf({ kind: 'event', name: 'e' }), 'latched');
+});
+
+const fakeOutcome = (): Outcome => ({ kind: 'done', text: 'ok', problem: false, steps: 1, costUsd: 0, messages: [] });
+
+test('a look inside a task latches a goal and stops the task the moment its check turns done', async () => {
+  const model = new ScriptedModel([calls([['look_inventory', {}]]), say('never asked')]);
+  const memory = new Memory();
+  const one: Charter = charterOf([task('wood', { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 })]);
+  let tick = 0;
+  const events: any[] = [];
+  const out = await runCharter({
+    agent: 'a1', charter: one, memory, events, tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 5) },
+    runOne: (goal, t, hooks) => {
+      memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick: 1, wall: 0 });
+      return runTask({ agent: 'a1', goal, system: SYS, model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 5, timeoutMs: 5000, afterTool: hooks.afterTool });
+    },
+  });
+  assert.equal(out.outcome, 'complete');
+  assert.equal(out.steps, 1);
+  assert.equal(model.requests.length, 1);
+  assert.deepEqual(events.filter((e) => e.name === 'goal_done').map((e) => e.data.id), ['wood']);
+});
+
+test('the final check: a final goal that was true once but is not now is handed out again, and the run completes only when it holds', async () => {
+  const c: Charter = charterOf([
+    task('wood', { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 }),
+    task('burn', { kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 1 }, { title: 'Keep a drill working' }),
+  ]);
+  const memory = new Memory();
+  let tick = 0, n = 0;
+  const goals: string[] = [];
+  const spans: SpanRecord[] = [];
+  const put = (status: string) => memory.remember('at', 'd', { name: 'burner-mining-drill', position: { x: 0, y: 0 }, status }, { tick, wall: 0 });
+  const out = await runCharter({
+    agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: (r) => spans.push(r) }), clock: { tick: async () => (tick += 5) },
+    runOne: async (goal, _t, hooks) => {
+      goals.push(goal);
+      n++;
+      if (n === 1) memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick, wall: 0 });
+      if (n === 2) { put('working'); await hooks.afterTool('look_at'); put('no_fuel'); } // true in a look, gone by the end of the task
+      if (n === 3) { put('working'); assert.equal(await hooks.afterTool('look_at'), 'stop'); }
+      return fakeOutcome();
+    },
+  });
+  assert.equal(out.outcome, 'complete');
+  assert.equal(n, 3);
+  assert.match(goals[2], /^Charter c v1/);
+  assert.match(goals[2], /Final check/);
+  assert.match(goals[2], /Keep a drill working/);
+  assert.match(goals[2], /no_fuel|not working|0 of 1/);
+  assert.ok(spans.some((s) => s.name === 'evaluate' && s.attributes['swarm.finals_open'] === 1));
+  // and a final check that never holds ends the run stuck, not complete
+  const stuck = await runCharter({
+    agent: 'a1', charter: c, memory: (() => { const m = new Memory(); m.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick: 0, wall: 0 }); return m; })(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 1 },
+    runOne: async (_g, _t, hooks) => { const m = new Memory(); void m; await hooks.afterTool('glance'); return fakeOutcome(); }, limits: { maxAttempts: 2 },
+  });
+  assert.equal(stuck.outcome, 'stuck');
+  assert.match(stuck.detail, /^burn not done after 2 attempts/);
+});
+
+test('the goal text lists the charter in order with what is done', () => {
+  const text = goalText(tiny, tiny.goals[0].children![1], undefined, undefined, ['[x] Carry 2 wood', '[ ] Carry 3 stone']);
+  assert.match(text, /in this order \(x = done\):\n\[x\] Carry 2 wood\n\[ \] Carry 3 stone\nYour goal now/);
+});
+
+test('exit codes and the summary line: capped is not an error, blocked and stuck are', () => {
+  assert.equal(failedRun('capped (max_steps): reached 3 steps'), undefined);
+  assert.equal(failedRun('done: ok'), undefined);
+  assert.equal(failedRun('complete: charter x v1, all done'), undefined);
+  assert.match(failedRun('blocked: the operator declared wood: none')!, /blocked/);
+  assert.match(failedRun('stuck: wood not done')!, /stuck/);
+  assert.match(failedRun('stopped (budget): spend cap')!, /task stopped: budget/);
+  const base = { steps: 3, costUsd: 0.1, messages: [] as any[] };
+  assert.match(describeOutcome({ kind: 'stopped', reason: 'max_steps', detail: 'reached 3 steps', ...base }, 'T')[0], /^capped \(max_steps\)/);
+  assert.match(describeOutcome({ kind: 'done', text: 'none', problem: true, claim: { status: 'blocked', reason: 'none' }, ...base }, 'T')[0], /^blocked: none/);
+  assert.match(describeOutcome({ kind: 'done', text: 'x', problem: true, ...base }, 'T')[0], /^problem reported/);
+  const line = summaryLine('complete', 21, 28, 228, 0.069, Date.now() - 1500);
+  assert.match(line, /^summary outcome=complete goals=21\/28 steps=228 cost=0\.0690 seconds=[12]$/);
+});
+
+test('one entity hovered at two offsets is one fact, found again from either place', async () => {
+  let tick = 100, current: any = null;
+  const drillE = { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 3, y: 3 }, status: 'working' };
+  const p: any = {
+    name: 'a1',
+    bridge: { raw: async (req: any) => ({ ok: true, result: req.code.includes('game.tick') ? String(tick) : JSON.stringify(current ?? {}) }) },
+    view: async () => ({ render_mode: 'game', position: { x: 0, y: 0 }, zoom: 1 }),
+    closeGui: async () => ({ ok: true }),
+    until: async (read: () => Promise<any>, pred: (v: any) => boolean) => { const v = await read(); return { held: pred(v), value: v }; },
+    hover: async (pos: { x: number; y: number }) => { current = Math.abs(pos.x - 3) <= 1 && Math.abs(pos.y - 3) <= 1 ? drillE : null; return { ok: true }; },
+  };
+  const looks = new Looks(p);
+  const a = await looks.at({ position: { x: 2.5, y: 2.5 } });
+  const b = await looks.at({ position: { x: 3.5, y: 3.5 } });
+  assert.ok(a.ok && b.ok && !a.remembered && !b.remembered);
+  assert.deepEqual(looks.memory.keys('at'), ['burner-mining-drill@3,3']);
+  const c: Check = { kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 2 };
+  assert.equal(run1(c, looks.memory, 100).status, 'not_done'); // one drill, not two
+  const again = await looks.at({ position: { x: 2.5, y: 2.5 } });
+  assert.ok(again.ok && again.remembered);
+  tick += 10;
+  const other = await looks.at({ position: { x: 3.5, y: 3.5 } });
+  assert.ok(other.ok && other.remembered); // no second hover for the other offset either
+  looks.changed('at');
+  const fresh = await looks.at({ position: { x: 2.5, y: 2.5 } });
+  assert.ok(fresh.ok && !fresh.remembered);
+});
+
+test('wait lets time pass and reports it', async () => {
+  const t0 = Date.now();
+  const r = await defaultTools().get('wait')!.run(fakeHands().hands, { seconds: 1 });
+  assert.deepEqual(r, { ok: true, waited_seconds: 1 });
+  assert.ok(Date.now() - t0 >= 950);
 });

@@ -16,15 +16,20 @@ working are "now" checks, kept by the latch: at the end of the run the server sh
 
 | Milestone | Goals (check) |
 | --- | --- |
-| iron-line | 2 burner drills on iron ore; 2 stone furnaces seen; 2 drills whose output lands in a stone furnace |
-| coal-supply | a drill on coal; a wooden chest seen; a drill whose output lands in a chest |
-| running | 3 drills and 2 furnaces fuelled; 3 drills and 2 furnaces working |
+| iron-line | 2 burner drills on iron ore; 2 stone furnaces seen; 2 drills on iron whose output lands in a stone furnace |
+| coal-supply | a drill on coal; a wooden chest seen; a drill on coal whose output lands in the chest |
+| copper-line | a drill on copper ore; a drill on copper whose output lands in a stone furnace |
+| running | 4 drills and 3 furnaces fuelled; 4 drills and 3 furnaces working for 2 game minutes (sustained) |
+| coal-reserve | 8 coal in every drill, 5 in every furnace, 10 in the chest |
 | materials | 60 iron plates, 20 copper plates, 10 stone bricks carried (before the lab consumes them) |
 | first-research | a lab seen; automation started (queued or current) |
 | power-later (**later**) | offshore pump, boiler, steam engine, pole seen; lab working; automation researched |
 
-Power is later because `place` has no rotation and there are no pipe tools, so the hands cannot connect pump,
-boiler and engine. The lab is placed and the research queued, but nothing advances until power exists.
+The charter text tells the operator the expected build (which drill feeds which furnace, drills face north).
+The base is not self-fuelling: a drill cannot fuel another one without inserters or belts, and `place` has no
+rotation, so the reserve goals stand in for it. Power is later because there are no pipe or rotation tools, so the
+hands cannot connect pump, boiler and engine. The lab is placed and the research queued, but nothing advances
+until power exists.
 
 ## File
 
@@ -40,18 +45,19 @@ children are done. A node with a deadline that is not done after that many game 
 
 ## Checks
 
-| Kind | Fields | Answers from |
-| --- | --- | --- |
-| state `inventory_at_least` | item, count | The inventory look |
-| state `seen_at_least` | entity, count | Looks around |
-| state `machine_status` | entity, status | Looks at a machine |
-| state `output_into` | entity, into (names), count | Hover looks: the entity's drop target, the thing its output arrow points at |
-| state `on_resource` | entity, resource, count | Hover looks: the ore the drill mines |
-| state `has_fuel` | entity, count | Hover looks: fuel in the fuel slot |
-| state `working_count` | entity, count | Hover looks: status working |
-| state `research` | tech, state `started` or `done` | `look_technologies` (queue and finished list), `look_research` (HUD) |
-| event | name, where (optional field match) | A list of recorded events |
-| rate | item, perMinute, windowMinutes | Always unknown: the production statistics look does not exist, so there is nothing to hold `rateRequires` against |
+| Kind | Fields | Answers from | Kept |
+| --- | --- | --- | --- |
+| state `inventory_at_least` | item, count | The inventory look | latched |
+| state `seen_at_least` | entity, count | Looks around | latched |
+| state `machine_status` | entity, status | Looks at a machine | final |
+| state `output_into` | entity, into (names), count, on (resource, optional) | Hover looks: the entity the output arrow points at; with `on` the same entity must mine that ore | final |
+| state `on_resource` | entity, resource, count | Hover looks: the ore the drill mines | latched |
+| state `has_fuel` | entity, count, min (items, default 1) | Hover looks: items in the fuel slot | final |
+| state `holds_item` | entity, item, min, count | Hover looks: contents or fuel of a chest or machine | final |
+| state `working_count` | entity, count | Hover looks: status working | final |
+| state `research` | tech, state `started` or `done` | `look_technologies` (queue and finished list), `look_research` (HUD) | started: final; done: latched |
+| event | name, where (optional field match) | A list of recorded events | latched |
+| rate | item, perMinute, windowMinutes | Always unknown: the production statistics look does not exist, so there is nothing to hold `rateRequires` against | |
 
 A state check reads only what the agent remembers having looked at. A fact that is stale,
 or was never looked at, gives **unknown**, and the result names the look that would settle
@@ -59,9 +65,21 @@ it (`look_inventory`, `look_around`, `look_at`). A state check describes now, no
 stone spent on a furnace no longer counts as carried. So never use a state check for
 something its own milestone consumes; check the outcome (placed, working) instead.
 
-The four entity checks count the hovered entities of that name that meet the condition. Only fresh
-looks count (the hover window is 300 ticks): a stale look that could still make the count gives unknown
-naming `look_at`; a fresh look that fails gives not done. A drill hovered shows its drop target and the
+**Kept.** A *latched* check counts from the first look that shows it done, for the whole run.
+A *final* check is true only now (fuel burns, machines stall, a queue entry can be removed): it
+latches too, so the order of work holds, but before the run is complete the driver reads every final
+check again from fresh looks (see Driven runs). A goal with `sustainMinutes` is done only when its check held
+at every evaluation for that many game minutes (a not-done evaluation restarts the count, a stale one does
+not count), and it is read again at the final check.
+
+Freshness windows (game ticks, `rig/src/memory.ts`): inventory 1800, around 600, hovered entity 1800,
+research glance 600, research screen 1800, map 3600. A tool that changes a fact makes it stale at once.
+
+The entity checks count the hovered entities of that name that meet the condition. Only fresh
+looks count: a stale look that could still make the count gives unknown
+naming `look_at`; a fresh look that fails gives not done. One entity is one fact however it was hovered
+(it is stored under its own name and position, so a 2x2 drill hovered at two offsets is counted once).
+A drill hovered shows its drop target (the entity on its drop position) and the
 ore it mines (the output arrow and mining area the game draws); nothing is shown for a drill that drops on the ground.
 
 A node that is still unknown past its deadline is reported late, not unknown.
@@ -95,13 +113,16 @@ Modules, beacons and productivity are ignored.
 
 `agent/src/driver.ts` (`runCharter`) evaluates the charter from the look Memory, hands the operator the next goal not done, and repeats. A done goal stays done. After three tasks on one goal without it becoming done the run ends as stuck. Details and trace spans: [agent-runtime.md](agent-runtime.md#charter-runs).
 
+**Final check.** When every goal that is handed out is done, the driver reads the *final* checks (see Checks)
+again. The ones that no longer hold are given to the operator in one `final-check` task, which lists them; the task
+ends by itself when they all hold after one of its looks. The run is complete only then; three such tasks that fail end it as stuck.
+A look inside any task (`look_*`) is evaluated at once: a goal that turns done is latched and its task ends there.
+
 **Done detection.** The operator ends a task with the tool `finish_task` (status `done` or `blocked`, and a
 reason). The loop stops at that call. In a charter run the claim is recorded next to the check verdict taken right
-after the task: a `done` that the checks do not confirm is told so in the next attempt, and `blocked` ends the run as
-`blocked`. In a single `--goal` task the claim is the outcome (`done: REASON` or `problem reported: REASON`).
-A task that reaches `--max-steps` is recorded as capped; in a charter run it is one more attempt. Not done in
-`swarm agent run`: it still exits 1 for a capped single task and for a blocked charter, and it does not stop a task as soon as its
-goal's check turns done (the check runs between tasks, on looks the model made).
+after the task: a `done` that the checks do not confirm is told so in the next attempt, and `blocked` is one attempt (the next one is shown the reason; three on one goal end the run as `blocked`). In a single `--goal` task the claim is the outcome (`done: REASON` or `problem reported: REASON`).
+A task that reaches `--max-steps` is recorded as capped; in a charter run it is one more attempt. `swarm agent run` exits 1 for a blocked or stuck charter and for any stop except the step cap, and prints
+one line a script can parse: `summary outcome=complete goals=21/28 steps=228 cost=0.0690 seconds=1200`.
 
 ## Use
 
