@@ -119,3 +119,23 @@ every tile back (a missing tile is placed, a wrong-facing one turned). Reasons: 
 `both routes are blocked at X,Y by NAME`, `belt at X,Y: ...`, `timeout`.
 `placeInserter({at, carries})` builds an inserter so it carries toward a direction, hovers it, reads its pickup and drop tile and what
 stands on each, and picks it up again when the arm points wrong.
+
+## refuel_round
+
+Fuel for every burner machine the agent placed or looked at, and a fresh look at each. Tool: `refuel_round`
+(`rig/src/routines/refuel.ts`). Working and unit-tested; live test `rig/test/live/refuel.test.ts` (Factorio 2.1.25, peaceful map).
+
+| Parameter | Meaning |
+|---|---|
+| `target` | fuel items each machine holds afterwards (the tool takes 1 to 50; the playbook says 20) |
+| `reserve` | fuel items that stay in the bag; never spent (the playbook says 10) |
+| `machines` | `name@x,y` list; an empty list means every remembered burner machine (`agent/src/known.ts` kinds `at` and `placed`) |
+| `maxSeconds` | 240 (the tool) |
+
+It orders the machines by nearest neighbour and 2-opt from where the body stands, walks only when a machine is more than
+6 tiles away, hovers it (`refresh`), adds `min(target - held, carried - reserve)` with `insertInto` (exact count), and hovers again,
+so the facts that fuel and working goals read are fresh. A machine it cannot reach or see is listed in `unreachable` with the reason
+(`walk: ...`, `look: ...`, `nothing there any more`, `out of time`); the others are still done. Result:
+`{ok, item, target, reserve, carried, left, machines: [{name, x, y, had, added, now, status, note?}], unreachable, seconds}`.
+A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
+driver runs the same routine in its final sequence ([goals.md](goals.md)).

@@ -35,17 +35,19 @@ evaluate charter from Memory -> all done? finish -> else next goal -> one task -
 | Rule | Behaviour |
 | --- | --- |
 | Goal text | Charter text and profile, the goal title, how it is checked in plain words, the current verdict, and the look that would settle it when the verdict is unknown |
-| Fresh task | Each task starts a new conversation. Only the Memory and one line, `last attempt reported: ...` (the last final text for that goal, 400 characters), carry over |
+| Fresh task | Each task starts a new conversation. Memory carries over: the prompt lists what the agent built and looked at (at most 12, stale and nearest first), an unknown goal names the positions to look at, and one line, `last attempt reported: ...` (the last final text for that goal, 400 characters), is added |
 | Latch | A goal that was once done stays done for the run; the driver records a `goal_done` event with tick and id |
 | Stuck | The same goal handed out three times without becoming done ends the run as `stuck`, with the last report |
 | Capped | A task that uses all its `--max-steps` is an attempt like any other (the next one is told so), not an error; three on one goal end the run as `stuck` |
 | Claim | A task that ends with `finish_task` is a claim, `done` or `blocked` with a reason. It is recorded next to what the checks say right after the task. A false `done` is told so in the next attempt; `blocked` is one attempt too (shown to the next one), and the attempt limit ends the run as `blocked` |
 | Looks inside a task | After every `look_*` tool the driver evaluates the charter and latches what is done (`afterTool` hook of the loop); when the task's goal turns done the task ends there (no claim) |
-| Final check | When no goal is left, goals whose check is only true now (fuel, working, drop target, chest contents) are read again in one `final-check` task; the run is complete only when they all hold after a look |
+| Final check | When no goal is left, a coded sequence (refuel round, production look, evaluate) re-reads the goals whose check is only true now (fuel, working, drop target, chest contents); only what is still open goes to the model, in at most two `final-check` tasks, the sequence running after each |
+| Refused claim | A `blocked` claim that says an entity is missing while Memory holds it is not a verdict: it is refused with the list of what was built, as one attempt |
+| Kill | SIGINT or SIGTERM: one last `evaluate` span, outcome `stopped (interrupted)`, exit 130 or 143 |
 | Stopped | A stopped task (budget, timeout, refusal, model_error) ends the run with that reason. The 30 minute limit applies per task |
 
 The CLI prints the outcome line (`complete`, `stuck`, `blocked` or `stopped (reason)`), one line per goal with state and reason, one per claim, tasks, steps and cost, the trace path, and `summary outcome=… goals=DONE/TOTAL steps=N cost=USD seconds=S` for scripts. Exit code 1 for `stuck`, `blocked` and any `stopped` except the step cap (`capped`), 0 otherwise. The complete line counts the goals the tree lists (`all 6 goals done (5 tasks, 1 milestones)`), later goals apart. Code: `agent/src/driver.ts`.
-Trace: a `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, tasks, steps, `swarm.capped_tasks`, cost, `swarm.goal.ID` = `status: reason`, `swarm.claim.ID` = claim and check) is the parent of the `task` spans and of one `claim` span per claim (`swarm.claim_status`, `swarm.claim_reason`, `swarm.check_status`, `swarm.check_reason`). An `evaluate` span before each task and once at the end carries the same per-goal results and `swarm.goals_done`, so progress can be plotted over time.
+Trace: a `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, tasks, steps, `swarm.capped_tasks`, cost, `swarm.goal.ID` = `status: reason`, `swarm.claim.ID` = claim and check) is the parent of the `task` spans and of one `claim` span per claim (`swarm.claim_status`, `swarm.claim_reason`, `swarm.check_status`, `swarm.check_reason`). An `evaluate` span before each task, after each task and after the final sequence (a `final_sequence` span with the refuel result) carries the same per-goal results and `swarm.goals_done`, so progress can be plotted over time.
 
 ## Outcome
 

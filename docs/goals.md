@@ -159,14 +159,25 @@ Modules, beacons and productivity are ignored.
 
 `agent/src/driver.ts` (`runCharter`) evaluates the charter from the look Memory, hands the operator the next goal not done, and repeats. A done goal stays done. After three tasks on one goal without it becoming done the run ends as stuck. Details and trace spans: [agent-runtime.md](agent-runtime.md#charter-runs).
 
-**Final check.** When every goal that is handed out is done, the driver reads the *final* checks (see Checks)
-again. The ones that no longer hold are given to the operator in one `final-check` task, which lists them; the task
-ends by itself when they all hold after one of its looks. The run is complete only then; three such tasks that fail end it as stuck.
+**Final check.** When every goal that is handed out is done, the driver runs the final sequence in code, not as a
+model task: if a *final* check (see Checks) is open it runs the refuel round (every remembered burner machine topped up
+and hovered), makes the production look for the rate frames, and evaluates (an `evaluate` span, always, also after a
+failing step). A run whose finals hold is complete without a model call. What is still open goes to the operator in a
+`final-check` task that lists it, the task ends by itself when they all hold after one of its looks, and the sequence runs
+again after every task. Two such tasks that fail end the run as stuck (`limits.maxFinalAttempts`).
 A look inside any task (`look_*`) is evaluated at once: a goal that turns done is latched and its task ends there.
+
+**What a task prompt carries.** The charter, the goal and its verdict, and from Memory the list of what the agent has
+built and looked at (`agent/src/known.ts`; entity, position, what it feeds, fuel, age of the look; stale and nearest
+first, 12 at most). An unknown goal also names the remembered entities of its check whose look is stale, with positions.
+Only the agent's own looks and placements are read; nothing else.
+
+**A kill.** SIGINT or SIGTERM of `swarm agent run --charter` writes one last `evaluate` span and ends the run as
+`stopped (interrupted)`, exit code 130 or 143; the task in flight is abandoned and the keys it held are released.
 
 **Done detection.** The operator ends a task with the tool `finish_task` (status `done` or `blocked`, and a
 reason). The loop stops at that call. In a charter run the claim is recorded next to the check verdict taken right
-after the task: a `done` that the checks do not confirm is told so in the next attempt, and `blocked` is one attempt (the next one is shown the reason; three on one goal end the run as `blocked`). In a single `--goal` task the claim is the outcome (`done: REASON` or `problem reported: REASON`).
+after the task: a `done` that the checks do not confirm is told so in the next attempt, and `blocked` is one attempt (the next one is shown the reason; three on one goal end the run as `blocked`), unless it says an entity is missing or alone while Memory or a done goal holds it: that claim is refused, the next attempt is shown the list of what was built (`swarm.claim_refused` on its `claim` span, `refusedBlocked` in the result), and it never ends the run as `blocked`. In a single `--goal` task the claim is the outcome (`done: REASON` or `problem reported: REASON`).
 A task that reaches `--max-steps` is recorded as capped; in a charter run it is one more attempt. `swarm agent run` exits 1 for a blocked or stuck charter and for any stop except the step cap, and prints
 one line a script can parse: `summary outcome=complete goals=21/28 steps=228 cost=0.0690 seconds=1200`.
 

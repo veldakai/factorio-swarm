@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 1
+version: 2
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -24,15 +24,10 @@ something else, fed with coal you planned for, and the first technologies starte
 
 1. `glance`, then `look_inventory` once. Trust remembered looks until you change things.
 2. `look_map` about 200 tiles around you; note each iron, coal, stone, copper patch centre.
-3. Choose the site (below), walk there once, and work from there.
-
-## Choosing the site
-
-- Pick the iron patch with coal closest to it; then prefer stone, then copper, nearby.
-  Add up the distances and take the smallest sum. Under 30 tiles from iron to coal is good.
-- Build furnaces on the edge of the iron patch that faces the coal. Every walk between
-  sites costs 10 to 20 s and a model call; a base spread over 100 tiles eats the phase.
-- Coal far away is a reason to choose another site, not to walk 100 tiles every few minutes.
+3. Walk to the patches once and build on them: the ore is where it is, the map is fixed.
+   Every walk between sites costs 10 to 20 s and a model call, so do each trip with a purpose.
+4. Your task text lists what you have built with positions, and what to look at. Use it: never
+   rebuild a machine on that list, and do not say a machine is missing that it names.
 
 ## Bootstrap order and why
 
@@ -61,14 +56,18 @@ Stop hand-mining iron once a drill runs on it (half your speed, but it never sto
 
 ## Fuel economics
 
-- Before fuelling, `look_at` the machine: the hover shows its fuel. Skip any with 10 or more.
-- One fuel round serves every machine in one walk: carry enough for all, then go machine
-  to machine. `insert_into` moves whole stacks; 10 to 20 coal per machine per round is plenty.
+- Fuel with `refuel_round` (target 20, reserve 10, machines []): it visits every drill and
+  furnace you placed or looked at, fills each to 20, hovers each, and says what it could not
+  reach. Twenty coal keeps a drill going 9 minutes and a furnace 14. It also makes the
+  facts fresh, so fuel and working goals can be checked after it. Do not fuel one by one.
+- Carry a coal reserve: at least 30 in the bag. `refuel_round` never spends the last 10.
+  Under 30, the next job is coal, before anything else.
+- Your coal chest is your coal source. Walk to it and `take_from` it; hand-gather coal only
+  when the chest does not exist yet or is empty. Never walk past your own chest to mine coal.
 - "nothing moved (full, ...)" means it is full: never repeat that call, go to the next machine.
-- Keep a reserve of at least 30 coal in your inventory and a coal chest that is filling.
-  When the reserve drops under 30, the next job is coal, before anything else.
 - Wood is fine for the first machines; switch to coal as soon as the coal drill runs.
-- Before you say you are done, every machine should hold fuel for at least 10 minutes.
+- Before you say you are done, run `refuel_round` once more, so every machine holds fuel
+  for at least 10 minutes.
 
 ## While machines work: never idle
 
