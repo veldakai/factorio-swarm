@@ -328,7 +328,7 @@
           "title": "Run registry: runs, episodes, reviews",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "records into Postgres: schema, loader, metrics, loki feed"
+          "note": "fixing review findings on the loader (crash-safe feed, commit matching, pruning)"
         },
         {
           "id": "agent-dashboard",

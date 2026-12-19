@@ -128,11 +128,18 @@ export function formatResult(r: LoadResult): string {
 const mtime = (f: string): number => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
 
 /** Loads, then again every intervalMs and whenever the work log or the matrix changes, until stop() says so. */
-export async function loadWatch(intervalMs: number, stop: () => boolean): Promise<void> {
+export async function loadWatch(intervalMs: number, stop: () => boolean, beat: () => void = () => {}): Promise<void> {
   let seen = '';
+  let first = true;
   let at = 0;
   const pass = async () => {
-    try { console.log(`[${new Date().toISOString()}]\n${formatResult(await loadOnce())}`); } catch (e) { console.error(`load failed: ${(e as Error).message}`); }
+    try {
+      const r = await loadOnce();
+      const changed = [...r.counts.values()].some((c) => c.inserted || c.updated || c.deleted) || r.logsSent > 0 || !r.metricsOk || r.logsFailed > 0;
+      if (changed || first) console.log(`[${new Date().toISOString()}]\n${formatResult(r)}`); // quiet passes are not logged
+    } catch (e) { console.error(`load failed: ${(e as Error).message}`); }
+    first = false;
+    beat();
     at = Date.now();
     seen = `${mtime(workLogPath())}|${mtime(matrixPath())}`;
   };

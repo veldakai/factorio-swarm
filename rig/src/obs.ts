@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, RUNTIME } from './paths.ts';
-import { sleep } from './proc.ts';
+import { isRunning, sleep, spawnDetached, stopProcess } from './proc.ts';
 
 export const OBS_DIR = path.join(ROOT, 'obs');
 export const DATA_DIR = path.join(RUNTIME, 'obs');
@@ -25,12 +25,16 @@ export const PORTS = {
 } as const;
 const host = (k: keyof typeof PORTS): number => PORTS[k][0];
 
-export type ObsCommand = { cmd: 'up' | 'down' | 'status' | 'reset' | 'load'; watch?: boolean };
+export type ObsCommand = { cmd: 'up' | 'down' | 'status' | 'reset' | 'load' | 'check'; watch?: boolean; shots?: boolean };
 
 export function parseObsArgs(sub: string | undefined, rest: string[]): ObsCommand {
   if (sub === 'up' || sub === 'down' || sub === 'status') {
     if (rest.length) throw new Error(`swarm obs ${sub} takes no arguments`);
     return { cmd: sub };
+  }
+  if (sub === 'check') {
+    if (rest.length > 1 || (rest.length === 1 && rest[0] !== '--shots')) throw new Error('usage: swarm obs check [--shots]');
+    return { cmd: 'check', shots: rest.length === 1 };
   }
   if (sub === 'load') {
     if (rest.length > 1 || (rest.length === 1 && rest[0] !== '--watch')) throw new Error('usage: swarm obs load [--watch]');
@@ -40,7 +44,7 @@ export function parseObsArgs(sub: string | undefined, rest: string[]): ObsComman
     if (rest.length !== 1 || rest[0] !== '--yes') throw new Error('swarm obs reset removes all stored telemetry and records: add --yes to confirm');
     return { cmd: 'reset' };
   }
-  throw new Error('usage: swarm obs up|down|status|load [--watch]|reset --yes');
+  throw new Error('usage: swarm obs up|down|status|load [--watch]|check [--shots]|reset --yes');
 }
 
 // ---- pure helpers -------------------------------------------------------------------
@@ -213,6 +217,42 @@ function applyMigrations(): string[] {
   return todo;
 }
 
+const LOADER_PID = path.join(DATA_DIR, 'loader.pid');
+const LOADER_BEAT = path.join(DATA_DIR, 'loader.beat');
+export const LOADER_LOG = path.join(DATA_DIR, 'loader.log');
+const LOADER_NEEDLE = 'obs load --watch';
+
+const loaderPid = (): number | undefined => {
+  try {
+    const pid = Number(fs.readFileSync(LOADER_PID, 'utf8'));
+    return isRunning(pid, LOADER_NEEDLE) ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Starts the loader in watch mode as a background process with a pid file and a log; does nothing when it already runs. */
+function startLoader(): string {
+  const running = loaderPid();
+  if (running) return `loader already running (pid ${running}, log ${LOADER_LOG})`;
+  try { if (fs.statSync(LOADER_LOG).size > 1_000_000) fs.truncateSync(LOADER_LOG); } catch { /* no log yet */ }
+  const pid = spawnDetached(process.execPath, [path.join(ROOT, 'rig/src/cli.ts'), 'obs', 'load', '--watch'], { cwd: ROOT, outFile: LOADER_LOG });
+  fs.writeFileSync(LOADER_PID, String(pid));
+  return `loader started (pid ${pid}, log ${LOADER_LOG})`;
+}
+
+async function stopLoader(): Promise<string> {
+  const pid = loaderPid();
+  if (!pid) return 'loader not running';
+  const killed = await stopProcess(pid, LOADER_NEEDLE, 'SIGINT', 20_000);
+  fs.rmSync(LOADER_PID, { force: true });
+  return killed ? 'loader killed' : 'loader stopped';
+}
+
+/** Called by the watching loader after each pass: a sign of life for swarm obs status. */
+export const loaderBeat = (): void => fs.writeFileSync(LOADER_BEAT, String(Date.now()));
+const loaderFresh = (): boolean => { try { return Date.now() - Number(fs.readFileSync(LOADER_BEAT, 'utf8')) < 60_000; } catch { return false; } };
+
 export async function obsUp(): Promise<void> {
   requirePodman();
   loadSecrets();
@@ -226,12 +266,15 @@ export async function obsUp(): Promise<void> {
   await waitHealthy(180_000);
   const done = applyMigrations();
   console.log(done.length ? `migrations applied: ${done.join(', ')}` : 'migrations: up to date');
+  await (await import('../../obs/check.ts')).configureOrg();
+  console.log(startLoader());
   console.log(urls().join('\n'));
 }
 
-export function obsDown(): void {
+export async function obsDown(): Promise<void> {
   requirePodman();
   if (!exists('pod', POD)) return void console.log('stack not created');
+  console.log(await stopLoader());
   need(['pod', 'stop', '-t', '30', POD], 120_000);
   console.log('stack stopped, data kept');
 }
@@ -244,12 +287,14 @@ export async function obsStatus(): Promise<void> {
     const c = p.part === 'postgres' ? PG.name : LGTM.name;
     rows.push([p.part, state(c) === 'true' ? 'yes' : 'no', String(p.port), (await p.check()) ? 'yes' : 'no']);
   }
+  rows.push(['loader (watch)', loaderPid() ? 'yes' : 'no', '-', loaderPid() && loaderFresh() ? 'yes' : 'no']);
   const w = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   console.log(rows.map((r) => r.map((c, i) => c.padEnd(w[i])).join('  ').trimEnd()).join('\n'));
 }
 
-export function obsReset(): void {
+export async function obsReset(): Promise<void> {
   requirePodman();
+  await stopLoader();
   if (exists('pod', POD)) need(['pod', 'rm', '-f', '-t', '10', POD], 120_000);
   for (const v of [LGTM.volume, PG.volume]) if (exists('volume', v)) need(['volume', 'rm', '-f', v]);
   console.log('stack and data volumes removed (credentials in runtime/obs/obs.env kept)');
@@ -263,14 +308,15 @@ export async function obsLoad(watch: boolean): Promise<void> {
   let stop = false;
   process.on('SIGINT', () => { stop = true; });
   console.log('watching (every 15 s and on change of the work log or matrix); Ctrl-C to stop');
-  await loadWatch(15_000, () => stop);
+  await loadWatch(15_000, () => stop, loaderBeat);
 }
 
 export async function obsCommand(sub: string | undefined, rest: string[]): Promise<void> {
-  const { cmd, watch } = parseObsArgs(sub, rest);
+  const { cmd, watch, shots } = parseObsArgs(sub, rest);
   if (cmd === 'up') await obsUp();
   else if (cmd === 'load') await obsLoad(watch === true);
-  else if (cmd === 'down') obsDown();
+  else if (cmd === 'down') await obsDown();
   else if (cmd === 'status') await obsStatus();
-  else obsReset();
+  else if (cmd === 'check') await (await import('../../obs/check.ts')).runCheck(shots === true);
+  else await obsReset();
 }

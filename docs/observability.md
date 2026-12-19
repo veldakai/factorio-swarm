@@ -89,6 +89,38 @@ is the `service_name` label in Prometheus and Loki.
 | `runtime/obs/obs.env` | generated passwords (git-ignored) |
 | podman volumes `swarm-obs-lgtm-data`, `swarm-obs-pg-data` | the data |
 
+## Dashboards
+
+Provisioned from `obs/grafana/dashboards/*.json` (dark, tag `swarm`, a row of links on top
+of each). Home is the default for anonymous viewers.
+
+| Dashboard | URL | Refresh | Answers |
+| --- | --- | --- | --- |
+| Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, items in flow, cost, commits, latest events |
+| Development flow | /d/swarm-flow | 15 s | done by stage and track, items in flow, phase timeline, rounds, events, commits |
+| Cost | /d/swarm-cost | 30 s | today and total, rates by role, model and kind, lead share, per item, per session |
+| Game agents | /d/swarm-agents | 30 s | runs, tool success, model calls, goal results (empty until traces exist) |
+| Item | /d/swarm-item?var-item=ID | 30 s | one item: phases, runs, commits, events (linked from tables) |
+
+OBS browser source, 1920x1080, no chrome around the panels:
+`http://127.0.0.1:3030/d/swarm-flow/x?orgId=1&kiosk&from=now-6h&to=now`.
+
+Refresh chain: `swarm obs up` starts `swarm obs load --watch` in the background (pid
+`runtime/obs/loader.pid`, log `runtime/obs/loader.log`; `swarm obs status` shows it,
+`swarm obs down` stops it). The loader runs when the work log or build matrix changes
+(checked every second) and at least every 15 s; Postgres, Prometheus and Loki are fresh
+right after. Measured: a new phase line reached Postgres and Loki in 1.3 s. Transcript
+usage and traces are only read at the 15 s pass. Dashboards poll at 15 s or 30 s.
+
+`swarm obs check` proves the stores (emits a span, metric and log line and reads each back,
+Postgres, Grafana health and data sources) and runs every panel and annotation query through
+the Grafana API; `--shots` also saves a headless 1920x1080 kiosk screenshot per dashboard
+to `runtime/obs/shots/`. Edit a dashboard in the UI, then export its JSON back into the file.
+Notes: cost "today" counts runs active today; cost per item by role stands in for phases
+(builder = build and fix, reviewer = review). The Tempo link of a run works once spans reach
+Tempo (agent traces are files for now). Loki `item` and `kind` are structured metadata:
+`{service_name="swarm-dev"} | item="x"`.
+
 ## The loader
 
 `swarm obs load` reads the build matrix, the work log, `git log`, the Claude Code
@@ -119,7 +151,7 @@ Cost sums over every session in the transcripts directory, not only the newest o
 `swarm work usage` prints.
 
 **Loki feed:** one line per phase event and per commit, `{service_name="swarm-dev"}` with
-labels `kind` (phase or commit) and `item`. `swarm.loader_sent` remembers what was sent.
+fields `kind` (phase or commit) and `item` (structured metadata). `swarm.loader_sent` remembers what was sent.
 
 ## Tables (schema swarm)
 
@@ -152,7 +184,7 @@ select phase, round(avg(seconds)/60) from swarm.phase_span where not open group 
 select tool, count(*) filter (where not ok) failed, count(*) from swarm.tool_call group by 1;
 ```
 
-PromQL: `sum(swarm_dev_cost_usd_total) by (role)`. LogQL: `{service_name="swarm-dev", kind="commit"}`.
+PromQL: `sum(swarm_dev_cost_usd_total) by (role)`. LogQL: `{service_name="swarm-dev"} | kind="commit"`.
 
 ## Resources
 

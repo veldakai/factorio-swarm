@@ -102,3 +102,7 @@
 {"at":"2026-12-19T15:47:55.603Z","item":"obs-stack","phase":"accepted","note":"Lead checked status, Grafana and a Prometheus query; not sent to the reviewer. Stack only: no project data or dashboards yet"}
 {"at":"2026-12-19T15:47:55.684Z","item":"obs-stack","phase":"committed","commit":"56b6a5b"}
 {"at":"2026-12-19T15:48:19.981Z","item":"registry","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"records into Postgres: schema, loader, metrics, loki feed"}
+{"at":"2026-12-19T15:54:33.402Z","item":"agent-dashboard","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"Grafana dashboards as code, managed loader, obs check, screenshots"}
+{"at":"2026-12-19T15:54:33.402Z","item":"registry","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing observability loader 7bb4bbc"}
+{"at":"2026-12-19T15:54:36.189Z","item":"registry","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing observability loader 7bb4bbc"}
+{"at":"2026-12-19T16:00:14.261Z","item":"registry","phase":"fix","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"fixing review findings on the loader (crash-safe feed, commit matching, pruning)"}
