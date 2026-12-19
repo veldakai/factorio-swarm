@@ -348,9 +348,9 @@
         {
           "id": "charter-v2",
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
-          "state": "blocked",
+          "state": "doing",
           "changed": "2026-12-19",
-          "note": "budget guard refuses 4 x 0.15 USD estimate against --budget 0.50; waiting for lead decision"
+          "note": "measuring burner-city-2 on dev seeds, budget 0.60"
         }
       ]
     },

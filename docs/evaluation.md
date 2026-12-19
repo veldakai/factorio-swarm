@@ -353,13 +353,16 @@ Across these runs, single-item `mine` calls were 37 to 50% of tool calls.
 at once. Wall seconds count from the agent's start; ticks are game ticks of that run. Every run passed by truth (5 of 5
 goals held on the server).
 
-| Measure | Same seed 111730, 3 runs: median (min to max) | 4 dev seeds, 1 run each: median (min to max) |
-| --- | --- | --- |
-| Model calls | 32 (32 to 41) | 40.5 (32 to 49) |
-| Wall seconds | 210 (185 to 304) | 328 (196 to 541) |
-| Game ticks | 12566 (11092 to 18211) | 19676 (11714 to 32442) |
-| Cost USD | 0.0091 (0.0090 to 0.0117) | 0.0122 (0.0083 to 0.0149) |
-| Tool failure rate | 5.7% (0% to 8.8%) | 1.6% (0% to 13.3%) |
+| Measure | v1, same seed 111730, 3 runs: median (min to max) | v1, 4 dev seeds, 1 run each: median (min to max) | v2 (`ms-burner-city-2`), 4 dev seeds, 1 run each: median (min to max) |
+| --- | --- | --- | --- |
+| Passed by truth | 3 of 3 | 4 of 4 | 2 of 4 (the other two stopped at the 1800 s wall limit with 15 and 17 of 20 goals) |
+| Model calls | 32 (32 to 41) | 40.5 (32 to 49) | 144.5 (123 to 170) |
+| Wall seconds | 210 (185 to 304) | 328 (196 to 541) | 1742 (1546 to 1802) |
+| Game ticks | 12566 (11092 to 18211) | 19676 (11714 to 32442) | 104510 (92726 to 108115) |
+| Cost USD | 0.0091 (0.0090 to 0.0117) | 0.0122 (0.0083 to 0.0149) | 0.0625 (0.0479 to 0.0761) |
+| Tool failure rate | 5.7% (0% to 8.8%) | 1.6% (0% to 13.3%) | 6.4% (4.7% to 7.5%) |
+| Final agreement | - | - | 80% (70% to 95%) |
+| False done | - | - | 6.5 (3 to 12) |
 
 Seeds 1577936, 111730, 7001, 1787394 in that table; a repeat on one seed spreads as much as seeds do (calls 32 to 41,
 wall 185 to 304 s), so one run per seed cannot show a change of under about 30%. The four-seed runs came before the final
