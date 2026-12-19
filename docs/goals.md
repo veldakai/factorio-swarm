@@ -111,7 +111,8 @@ started 5 minutes ago shows half its rate in the 10m frame: give goals a window 
 
 - The rate is items **made** per minute, not net of use. The window also lists items used (`consumed`).
 - A look stays fresh half its frame: 30 s (1m), 5 minutes (10m), 30 minutes (1h) of game time. A rate can stop, so
-  the check is **final**: the driver looks again (`rateFrames(charter)` lists the frames) before it calls a run complete.
+  the check is **final**: the driver looks again (`rateFrames(charter)` lists the frames) before it calls a run complete
+  (`swarm agent run` makes that look itself, the gesture of `look_production`, and gives `gap_report` the charter's rate goals).
 - For a rate that must hold, give the goal `sustainMinutes`: every evaluation is counted and a not-done look restarts
   the count (same rule as other sustained goals).
 - `gap_report` (tool) runs the calculator's `gap` on the charter's rate goals, or on one named `item` and

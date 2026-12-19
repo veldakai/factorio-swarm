@@ -16,7 +16,7 @@ import { defaultTools, type Hands } from './tools.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
-import { loadCharter } from './goals.ts';
+import { loadCharter, rateChecks } from './goals.ts';
 import { describeCharter, runCharter } from './driver.ts';
 import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type PlanModel } from './planner.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -99,10 +99,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     : undefined;
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
-    const wired = d.board ? withBoard(defaultTools(), d.board, a.agent, conn.tick) : undefined;
+    const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [] });
+    const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick) : undefined;
     const one = (goal: string, t: Tracer, hooks?: { afterTool(tool: string): Promise<'stop' | void> }) => runTask({
       agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
-      tools: wired ? wired.tools : defaultTools(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
+      tools: wired ? wired.tools : toolset(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(ears || wired ? { beforeStep: async () => [await wired?.beforeStep(), await ears?.poll()].filter(Boolean).join('\n') || undefined } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
     });
@@ -122,7 +123,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // The planner has its own hourly cap and spend file: the operator's cap does not pay for plans.
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer,
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
-      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer, ...(planner ? { planner } : {}) });
+      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer,
+        lookProduction: async (frames) => { for (const f of frames) await conn.hands.looks.production(f, { refresh: true }); },
+        ...(planner ? { planner } : {}) });
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
       return [...describeCharter(r, charter, file), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];
     }

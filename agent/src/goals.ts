@@ -249,6 +249,14 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
   return { status: 'not_done', reason: `${c.entity} seen ${last ?? 'with no status'}, not ${c.status}` };
 }
 
+/** The rate checks of a charter, for gap_report without arguments. */
+export function rateChecks(charter: Charter): RateCheck[] {
+  const out: RateCheck[] = [];
+  const visit = (g: Goal) => { if (g.check?.kind === 'rate') out.push(g.check); (g.children ?? []).forEach(visit); };
+  charter.goals.forEach(visit);
+  return out;
+}
+
 /** The time frames the rate goals of a charter need: what a final evaluation looks at before it answers. */
 export function rateFrames(charter: Charter): Frame[] {
   const out = new Set<Frame>();

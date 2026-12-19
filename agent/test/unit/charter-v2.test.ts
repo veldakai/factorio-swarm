@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Budget } from '../../src/budget.ts';
 import { describeCharter, runCharter, goalText, howChecked, type CharterResult } from '../../src/driver.ts';
-import { evaluate, latchOf, loadCharter, next, type Charter, type Check, type Goal, type Verdict } from '../../src/goals.ts';
+import { evaluate, latchOf, loadCharter, next, rateChecks, type Charter, type Check, type Goal, type Verdict } from '../../src/goals.ts';
 import { Looks } from '../../../rig/src/looks.ts';
 import { describeOutcome, failedRun, summaryLine } from '../../src/run.ts';
 import { runTask, type Outcome } from '../../src/loop.ts';
@@ -564,4 +564,24 @@ test('wait lets time pass and reports it', async () => {
   const r = await defaultTools().get('wait')!.run(fakeHands().hands, { seconds: 1 });
   assert.deepEqual(r, { ok: true, waited_seconds: 1 });
   assert.ok(Date.now() - t0 >= 950);
+});
+
+test('the final phase makes the production look for the rate frames before calling the run complete', async () => {
+  const c = charterOf([task('rate', { kind: 'rate', item: 'iron-plate', perMinute: 10, windowMinutes: 10 } as Check)]);
+  const memory = new Memory();
+  const looked: string[][] = [];
+  memory.remember('production_10m', 'me', { frame: '10m', rows: [{ item: 'iron-plate', produced: 12, consumed: 0 }] }, clock(50)); // the goal holds at the start
+  const out = await runCharter({
+    agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 },
+    lookProduction: async (frames) => { looked.push(frames); memory.remember('production_10m', 'me', { frame: '10m', rows: [{ item: 'iron-plate', produced: 12, consumed: 0 }] }, clock(100)); },
+    runOne: async () => { throw new Error('no task should be handed out'); },
+  });
+  assert.deepEqual(looked, [['10m']]);
+  assert.equal(out.outcome, 'complete');
+});
+
+test('rateChecks lists the rate goals of a charter, nested ones too', () => {
+  const rate = { kind: 'rate', item: 'iron-plate', perMinute: 10, windowMinutes: 10 } as Check;
+  const c = charterOf([{ id: 'm', title: 'm', kind: 'milestone', children: [task('rate', rate)] }]);
+  assert.deepEqual(rateChecks(c), [rate]);
 });

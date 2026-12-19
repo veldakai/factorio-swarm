@@ -350,7 +350,7 @@
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "follow-up: run.ts exit codes and summary line, in-task latching, sustained checks, playbook runs"
+          "note": "final phase makes the production look for rate frames; gap_report gets the charter rate goals"
         }
       ]
     },
@@ -503,7 +503,7 @@
           "title": "Two or three agents and a human on one map",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "live two-agent experiment on dev-b, docs/team.md"
+          "note": "Two scripted agents share a map without collisions; no model-driven team run yet"
         },
         {
           "id": "roles-live",
@@ -531,7 +531,7 @@
           "title": "Production statistics window",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "done: commits 991b36c and the next; live tests pass cold and warm"
+          "note": "review fixes: frame verification, one on-target rule, sustained rate, dilution, open() clean start, close only when seen open"
         }
       ]
     },
@@ -624,9 +624,9 @@
         {
           "id": "task-board",
           "title": "Shared task board",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "review fixes: deny-by-default guard, footprints, limits, human owner kind, shared lock, board rows"
+          "note": "Reviewed; deny-by-default guard, footprints, claim limits, human claims fixed; cold run repeated. Board rows not yet in Postgres"
         },
         {
           "id": "coordination-a",

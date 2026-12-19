@@ -2,16 +2,16 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
-import { frameFor } from '../../rig/src/production.ts';
-import { evaluate, latchOf, next, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
+import { frameFor, type Frame } from '../../rig/src/production.ts';
+import { evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
-
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
+
 export const MAX_ATTEMPTS = 3;
-const REPORT_CHARS = 400;
 /** Plans one run may ask for, a stop against a planner that keeps changing the tree. */
 export const MAX_REPLANS = 30;
+const REPORT_CHARS = 400;
 
 /** Runs one task for this goal text. It must open its task span through the tracer it is given. */
 export type RunOne = (goal: string, tracer: Tracer, hooks: TaskHooks) => Promise<Outcome>;
@@ -29,9 +29,11 @@ export type DriverOptions = {
   clock: { tick(): Promise<number> };
   tracer: Tracer;
   limits?: { maxAttempts?: number };
-};
+  /** Makes the production look for these frames (the gesture: open the statistics window, pick the frame). Called before a run is called complete. */
+  lookProduction?: (frames: Frame[]) => Promise<void>;
   /** The planner rung (swarm agent run --planner). Without it the charter's tree is walked as written. */
   planner?: Pick<Planner, 'due' | 'plan' | 'ownerChanged' | 'hint'>;
+};
 
 export type GoalLine = { id: string; title: string; depth: number; status: Verdict['status']; reason: string };
 
@@ -180,7 +182,6 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     'When you are done, or cannot go on, call finish_task with status done or blocked and a short reason. The task also ends by itself when everything holds after one of your looks.',
   ].join('\n');
 
-  try {
   // The planner rung: asked at the start, on a finished milestone, a blocked or exhausted goal, an owner instruction, and every N game minutes.
   const outcomes: TaskOutcome[] = [];
   const seenMilestones = new Set<string>();
@@ -205,21 +206,24 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   const newMilestones = () => nodes.filter((n) => n.g.kind === 'milestone' && results.get(n.g.id)?.status === 'done' && !seenMilestones.has(n.g.id)).map((n) => { seenMilestones.add(n.g.id); return n.g.id; });
 
+  try {
     results = await check();
-    for (;;) {
     await replan('start');
     newMilestones();
-      let goal = next(charter, results);
+    for (;;) {
       if (o.planner) await replan(o.planner.ownerChanged() ? 'owner_instruction' : 'tick');
+      let goal = next(charter, results);
       const final = !goal;
       if (!goal) {
+        const frames = rateFrames(charter);
+        if (o.lookProduction && frames.length) { await o.lookProduction(frames); results = await check(); }
         if (!finalsOpen().length) return end('complete', completeText(nodes));
         goal = finalGoal;
       }
       const n = attempts.get(goal.id) ?? 0;
       if (n >= maxAttempts) {
-        if (blockedBy.has(goal.id)) return end('blocked', `${goal.id}: ${blockedBy.get(goal.id)} (declared blocked in ${n} attempts)`);
         if (goal.id !== FINAL && await replan('attempts_exhausted', goal.id)) continue;
+        if (blockedBy.has(goal.id)) return end('blocked', `${goal.id}: ${blockedBy.get(goal.id)} (declared blocked in ${n} attempts)`);
         return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) || 'the last attempt ended without a report'}`);
       }
       const hint = final ? undefined : o.planner?.hint(goal.id);
@@ -235,9 +239,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       attempts.set(goal.id, n + 1);
       blockedBy.delete(goal.id);
       results = await check(); // after every task, so a claim is recorded next to what the checks say
-      if (out.kind === 'stopped') {
       if (o.planner) outcomes.push({ goal: goal.id, status: out.kind === 'stopped' ? 'capped' : out.claim ? out.claim.status : 'ended', reason: (out.kind === 'stopped' ? `stopped: ${out.detail}` : out.claim ? out.claim.reason : out.text).replace(/\s+/g, ' ').slice(0, 300) });
       if (out.kind === 'done' && newMilestones().length) await replan('milestone_done');
+      if (out.kind === 'stopped') {
         if (out.reason === 'max_steps') { // the task used its steps: an attempt like any other, not an error
           capped++;
           reports.set(goal.id, `the last attempt reached its limit of ${out.steps} steps without finishing`);
@@ -256,8 +260,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           // One attempt like any other: the next one is shown the reason; at the attempt limit the run ends as blocked.
           blockedBy.set(goal.id, claim.reason);
           reports.set(goal.id, `you declared this blocked: ${claim.reason.slice(0, REPORT_CHARS)}`);
-          continue;
           if (goal.id !== FINAL) await replan('task_blocked', goal.id);
+          continue;
         }
         reports.set(goal.id, v.status === 'done' ? claim.reason.slice(0, REPORT_CHARS)
           : `you declared this done, but the check says ${v.status}: ${v.reason}${v.look ? ` (${v.look} would settle it)` : ''}`);

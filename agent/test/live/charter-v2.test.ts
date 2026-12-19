@@ -109,7 +109,7 @@ test('the charter completes in three tasks, each claim confirmed by its check', 
   assert.equal(result.outcome, 'complete', JSON.stringify({ detail: result.detail, goals: result.goals.map((g) => [g.id, g.status, g.reason]) }));
   assert.equal(result.tasks, 3);
   assert.deepEqual(result.claims.map((c) => [c.goal, c.status, c.check]), [['iron-drills-placed', 'done', 'done'], ['iron-furnaces-placed', 'done', 'done'], ['drills-feed-furnaces', 'done', 'done']]);
-  assert.match(result.goals.find((g) => g.id === 'drills-feed-furnaces')!.reason, /2 of 2 burner-mining-drill output into a stone-furnace/);
+  assert.match(result.goals.find((g) => g.id === 'drills-feed-furnaces')!.reason, /2 of 2 burner-mining-drill on iron-ore with its output into a stone-furnace/);
 });
 
 test('ground truth agrees with the hover: both drills mine iron and drop into a furnace', async () => {
