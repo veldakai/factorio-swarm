@@ -33,6 +33,7 @@ export const TRUTHS: Record<string, Spec> = {
   player_near: { required: { at: 'pos', radius: 'number' } },
   no_gui_open: { required: {} },
   no_input_held: { required: {} },
+  not_walking: { required: {} },
 };
 
 /** Player methods a level-1 case may call, with the argument names in call order. */

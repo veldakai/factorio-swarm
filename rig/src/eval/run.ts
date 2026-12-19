@@ -91,10 +91,23 @@ export async function attempt(slot: Slot, c: ActionCase): Promise<Attempt> {
     for (const s of c.setup) await fixtureImpls[s.fx](ctx, s);
     await sleep(700); // fixtures reach the client a moment later
     tick0 = await slot.tick();
+    const call = callPrimitive(slot, ctx, c.act);
+    const OVERRAN = Symbol('overran');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<typeof OVERRAN>((r) => { timer = setTimeout(() => r(OVERRAN), c.limits.wallSeconds * 1000); });
     try {
-      ctx.result = await withTimeout(callPrimitive(slot, ctx, c.act), c.limits.wallSeconds * 1000, `${c.act.call} (limit ${c.limits.wallSeconds} s)`);
+      const r = await Promise.race([call, limit]);
+      if (r === OVERRAN) {
+        // The primitive keeps running in the background unless its connection is cut: isolate it, then release input.
+        const iso = await slot.isolate(call);
+        ctx.p = slot.player;
+        ctx.result = { ok: false, reason: `wall limit ${c.limits.wallSeconds} s` };
+        checks.push({ check: 'call_cut_off', ok: iso.cutOff, actual: { cutOff: iso.cutOff, callEnded: iso.stopped, released: iso.released }, expected: 'the overrunning call can send no more input, and what it held was released' });
+      } else ctx.result = r;
     } catch (e) {
       ctx.result = { ok: false, reason: (e as Error).message };
+    } finally {
+      clearTimeout(timer);
     }
     await slot.player.releaseAll().catch(() => {});
     tick1 = await slot.tick();

@@ -51,6 +51,10 @@ export type Slot = {
   slot: string; seed: number; server: ServerInfo; client: string; player: Player; rcon: Rcon;
   lua: (code: string) => Promise<any>; serverLog: string;
   tick: () => Promise<number>;
+  /** After a call overran its limit: closes the connection it uses (so it can send nothing more), connects again,
+   *  and releases every key and button the old Player may have held. Returns what was released, whether the call ended, and whether the old
+   *  connection is really cut (a request on it fails): a call that does not end can then send nothing more. */
+  isolate: (call: Promise<unknown>) => Promise<{ released: string[]; stopped: boolean; cutOff: boolean }>;
   started: { server: boolean; client: boolean };
   close: () => Promise<void>;
 };
@@ -100,11 +104,25 @@ export async function openSlot(opts: { slot: string; seed?: number; keep?: boole
     if (maps?.[0] !== false || maps?.[1] !== true) throw new Error(`server ${sname} was not made with the evaluation map settings (expansion off, peaceful): ${JSON.stringify(maps)}`);
     player = await Player.connect(sockPath(client), client);
     const rc = rcon;
-    return {
+    const slot: Slot = {
       slot: opts.slot, seed: info.seed ?? 0, server: info, client, player, rcon: rc, lua,
       serverLog: path.join(serverDir(sname), 'server.out'), started, close,
       tick: async () => Number(await lua('return game.tick')),
+      isolate: async (call) => {
+        const old = slot.player as unknown as { heldKeys?: Set<string>; heldButtons?: Set<number> };
+        const keys = [...(old.heldKeys ?? [])], buttons = [...(old.heldButtons ?? [])];
+        const oldPlayer = slot.player;
+        oldPlayer.close();
+        const cutOff = await Promise.race([oldPlayer.call({ op: 'ping' }).then(() => false, () => true), sleep(2000).then(() => false)]);
+        const stopped = await Promise.race([call.then(() => true, () => true), sleep(3000).then(() => false)]);
+        slot.player = await Player.connect(sockPath(client), client);
+        player = slot.player; // close() shuts the current one
+        const steps = [...keys.map((key) => ({ op: 'key', key, down: false })), ...buttons.map((button) => ({ op: 'mouse_button', button, down: false }))];
+        if (steps.length) await slot.player.seq(steps);
+        return { released: [...keys, ...buttons.map((b) => 'button ' + b)], stopped, cutOff };
+      },
     };
+    return slot;
   } catch (e) {
     await close();
     throw e;

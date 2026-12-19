@@ -44,6 +44,11 @@ export const truthImpls: Record<string, Truth> = {
     const g = await ctx.lua('return {P.opened_gui_type, P.opened ~= nil}');
     return { ok: g[0] === 0 && !g[1], actual: g };
   },
+  /** The server's view of the character: no walking state a held key would leave behind (given a moment to settle). */
+  async not_walking(ctx) {
+    const w = await ctx.lua('return P.walking_state.walking');
+    return { ok: w === false, actual: w };
+  },
   /** Nothing the player's own input tracking says is down (the server cannot see held keys). */
   async no_input_held(ctx) {
     const p = ctx.p as unknown as { heldKeys?: Set<string>; heldButtons?: Set<number> } | undefined;

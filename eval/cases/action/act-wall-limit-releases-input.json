@@ -1,0 +1,51 @@
+{
+  "id": "act-wall-limit-releases-input",
+  "level": "action",
+  "version": 1,
+  "proves": "a call that overruns its wall limit is cut off, fails with a reason and leaves no key held",
+  "tags": [
+    "motor",
+    "runner"
+  ],
+  "from": "coordinator: a timed-out primitive must not keep running",
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    }
+  ],
+  "act": {
+    "call": "walkTo",
+    "args": {
+      "to": [
+        300,
+        0
+      ],
+      "tolerance": 1,
+      "timeoutMs": 120000
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_failed"
+    },
+    {
+      "truth": "not_walking",
+      "within": 180
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 3
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}
