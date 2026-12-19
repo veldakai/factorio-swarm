@@ -40,8 +40,13 @@ Two habits keep this honest:
 
 - **Act by input, verify by senses.** A motor primitive does something through the UI,
   then checks through a state query that it happened.
-- **Look like a player.** To find ore, the agent opens the map and looks, even though a
-  query could answer faster. The query confirms; the screen shows the work.
+- **Look, then know.** Agents do not parse screenshots; they query their client. But a
+  query comes with the gesture a human would make: open the map and pan to the area
+  before reading patches there, hover a patch to read its amount, open the inventory to
+  read it, hover or open a machine to inspect it. The agent remembers what it looked at
+  for a while instead of reopening things constantly. Details: [agents.md](agents.md),
+  "Attention".
+- **Screenshots are for developers**: reviewing and debugging what an agent did.
 
 RCON exists on our own servers for the **operator**: setting up tests, checking ground
 truth when scoring a run. It is never given to an agent.
@@ -88,6 +93,8 @@ Cost per client on an M5 Pro: about 3.3 GB of memory and a fifth of one core at
 | `swarm client window <agent> --front \| --back \| --attach \| --detach [--frame x,y,w,h]` | Show, park, hand over or move the window |
 | `swarm client call <agent> '<json>'` | Raw bridge request, for debugging |
 | `swarm status` | Servers, clients, whether each is running and reachable |
+| `swarm dashboard [--port 8787]` | Live status page on 127.0.0.1 (see [dashboard.md](dashboard.md)) |
+| `swarm matrix set <item-id> <state> [--note "text"]` / `swarm matrix list [--state S]` | Update or list items of the build matrix |
 
 Everything lives under `runtime/`:
 

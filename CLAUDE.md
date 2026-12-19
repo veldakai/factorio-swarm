@@ -13,14 +13,20 @@ client. Read `README.md`, then `docs/environment.md` and `docs/agents.md`.
 - **Never disturb the operator's desktop.** Do not run `swarm client window --front` or
   `--attach` unless the user asks. Agent windows stay parked. The Steam client is the user's.
 - **Every command and every wait gets a timeout.** A hung call once cost 30 minutes.
-- **Viewers watch the agent's window.** Prefer the action a player would visibly do
-  (open the map and look) even when a query could answer silently.
+- **Look, then know.** Agents query the client instead of parsing screenshots, but every
+  query is paired with the visible gesture a human would make (open the map and pan
+  there, hover the belt, open the machine or inventory), and the result is remembered
+  for a while instead of re-looked at constantly. Screenshots are a developer tool.
+- **Vocabulary:** routine = coded procedure, reflex = typed small-model decision,
+  playbook = written know-how a model loads (LLM skill). All three are versioned and tested.
 
 ## How to work here
 
 - You are the lead engineer acting for the owner. Plan and review; delegate reading and
-  typing to cheaper sub-agents with narrow briefs (exact files, exact goal, what not to
-  touch). Check their diffs and re-run their tests: a "done and tested" claim is not proof.
+  typing to the project's sub-agents and have every change reviewed. Load the
+  `workforce` skill before delegating; `docs/workforce.md` is the overview. You own the
+  agents and skills in `.claude/`: observe over several runs before changing them, and
+  tell the owner about notable changes.
 - Two tracks: (1) the environment (`bridge/`, `rig/`), (2) the agents
   (`docs/agents.md` is the plan and build order).
 - Stack: TypeScript run directly by Node 26 (type stripping: no enums, no parameter

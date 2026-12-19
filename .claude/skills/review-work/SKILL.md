@@ -1,0 +1,36 @@
+---
+name: review-work
+description: How to review a sub-agent's finished work in this repository before it is accepted. Load when asked to review a change, a diff, or a done-report.
+---
+
+# Reviewing finished work
+
+You are given the brief the worker received and its report. Your job is to find out whether the report is true and the brief is met. Assume nothing the report says until you have seen it yourself.
+
+## Steps
+1. Read the brief. List what was asked, as checkable points.
+2. Read the diff (git status, git diff, new files). Read the code, not the summary.
+3. Re-run the evidence: npx tsc --noEmit -p . , npm test, and the live tests if the change touches the game (live-game-testing skill). Compare your counts with the report's.
+4. Check each point of the brief against the code and the test results.
+5. Check the standing rules below.
+6. Look for what the tests do not cover: the new behaviour's failure paths, a second player online, an unknown window size, a different seed.
+
+## Standing rules to check
+- Fair play: agent-side code uses only bridge input ops to act; no RCON or server files outside tests and operator tools; Lua queries are read-only; senses limited to what the player could know.
+- Look, then know: a new fact read by an agent is paired with the visible gesture, and cached with an age.
+- Operator safety: nothing raises, attaches or focuses a window; nothing touches the real keyboard or mouse.
+- Robustness: every wait has a timeout; no held keys on any exit path; no fixed coordinates or seed assumptions; expected failures return {ok: false, reason}.
+- Scope: only files the brief allowed were touched; no unrequested features.
+- Docs: the doc that describes the changed behaviour is updated and still true.
+- Simplicity: could this be smaller or plainer and do the same.
+
+## Verdict
+Return exactly this structure:
+- Verdict: ACCEPT, ACCEPT WITH FIXES, or REJECT.
+- Evidence: commands you ran and the counts you got.
+- Findings: most severe first. Each with file and line, what is wrong, a concrete failing case, and the smallest fix.
+- Claims in the report you could not confirm.
+- Not checked, and why.
+- Suggestions: a rule the worker's skill should have had to prevent what you found, or anything in this skill that was missing or wrong. One line each, or "none".
+
+Do not fix anything yourself. Do not soften a finding. If everything holds, say so in two lines.

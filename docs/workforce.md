@@ -1,0 +1,104 @@
+# The development workforce
+
+Who builds and reviews this project. These are Claude Code sub-agents used to *develop*
+factorio-swarm; they are not the agents that play the game (those are in
+[agents.md](agents.md)).
+
+## Organisation
+
+```
+owner  +  lead engineer (Claude, top model): decide, plan, brief, synthesise
+   |
+   +-- builders        rig-engineer, bridge-engineer
+   +-- reviewers       work-reviewer (every change), play-reviewer (every session or episode)
+   +-- council         council-member x N, one lens each, for expensive decisions
+```
+
+The lead does little typing. It writes briefs, reads verdicts and decides.
+
+## Agents
+
+Defined in `.claude/agents/`.
+
+| Agent | Job | Model | Can edit files |
+| --- | --- | --- | --- |
+| `rig-engineer` | TypeScript in `rig/`: senses, motor primitives, routines, CLI, tests | Sonnet | yes |
+| `bridge-engineer` | Native bridge, reverse engineering the game binary, porting to a new game version | Opus | yes |
+| `work-reviewer` | Checks a finished change against its brief: reads the diff, re-runs the checks, verifies the rules | Sonnet | no |
+| `play-reviewer` | Reads a recorded session or episode and files findings | Sonnet (Haiku for small episodes) | no |
+| `council-member` | One critic with one lens | Sonnet | no |
+
+Searching code and the old repository uses Claude Code's built-in `Explore` agent.
+
+## Skills
+
+Defined in `.claude/skills/`. A skill is the written know-how an agent loads for a kind
+of work, so briefs stay short and the same mistakes are not repeated.
+
+| Skill | For | Says |
+| --- | --- | --- |
+| `rig-typescript` | builders | Stack rules, fair-play rules, the shape of a primitive, done-checks, report format |
+| `live-game-testing` | builders, reviewers | Starting and stopping clients, never disturbing the operator, timeouts, fixtures, desync check |
+| `bridge-native` | bridge-engineer | What injection allows, how to find functions and offsets, safety rules, window checks |
+| `docs-style` | anyone writing docs | How documentation here is written |
+| `review-work` | work-reviewer | Review steps, the standing rules to check, the verdict format |
+| `review-play` | play-reviewer | What to look for at each evaluation level, the finding format |
+| `council-critique` | council-member | The six lenses and the critique format |
+| `workforce` | lead | Who gets what, what a brief contains, when to review and convene a council, cost discipline, upkeep |
+
+## How a change flows
+
+1. The lead writes a brief: goal, files owned, files off-limits, done-checks.
+2. A builder implements and reports with evidence.
+3. `work-reviewer` gets the brief and the report, re-runs the checks, returns
+   ACCEPT, ACCEPT WITH FIXES or REJECT with findings.
+4. Fixes go back to the same builder; only the changed part is re-reviewed.
+5. The lead spot-checks and accepts. Committing is the owner's call.
+
+Doc-only edits and one-line changes skip step 3.
+
+## The council
+
+Used only where a wrong call is expensive: the structure of the agent design, a playbook
+for a whole phase or role, accepting a milestone- or run-level evaluation result, a KPI
+definition.
+
+| Lens | Asks |
+| --- | --- |
+| Fair play and viewers | Is it what a player could do and know? Will it look like a person playing? |
+| Economy | What does it cost? Does it belong lower on the ladder? |
+| Factory quality | Would a human teammate understand and maintain what gets built? |
+| Generality | Any seed, other charters, more players? Is it overfitted to the test? |
+| Owner intent | Does it match what the owner asked for? |
+| Evidence | Do the numbers actually show the claimed improvement? |
+
+Three members by default, each alone with the same material and one lens, in parallel.
+The lead synthesises: agreements, real disagreements, the decision and why.
+
+## Cost rules
+
+- Cheapest model that has shown it can do that kind of task; a model is raised only
+  after a cheaper one failed at it.
+- One round of agents per question; a second round only on points with a concrete doubt.
+- Small tasks are grouped into one brief.
+- The owner hears the rough cost before a large effort starts.
+
+## Upkeep
+
+The lead owns the line-up and decides what each agent knows.
+
+- **Observe first.** An agent or skill changes only after the same thing has shown up in
+  several runs, or at once if a hard rule was broken.
+- **Workers propose.** Every report ends with suggestions for the worker's own skill or
+  brief. The lead weighs them; a worker sees one task, the lead sees all of them.
+- **Typical changes.** Something every brief repeats moves into a skill; an error the
+  reviewer catches again becomes a line in the builder's skill; an untrue rule is
+  deleted; an unused agent is removed; work moves to a cheaper model once that model has
+  handled it reliably.
+- **The owner is told** about notable changes: an agent added, removed, split or merged,
+  a model change, a rule that came out of a failure.
+
+Skills stay short: every line must change behaviour. This page is updated with any change.
+
+Not yet exercised: `play-reviewer` and the council wait for the first recorded sessions
+and evaluation results.

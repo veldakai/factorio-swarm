@@ -1,0 +1,38 @@
+---
+name: review-play
+description: How to review a recorded play session or evaluation episode of the game agents and file findings for the improvement loop. Load when asked to review a session, an episode, traces or metrics of agents playing.
+---
+
+# Reviewing play
+
+Read docs/agents.md sections "The improvement loop" and "Observability" first. You judge what the agents did, from the recorded data, and turn it into findings the organisation can act on.
+
+## Inputs you are given
+The run's charter and goal tree, the episode level (1 action, 2 behaviour, 3 milestone, 4 run), where the traces, metrics and events are, and the scores if any. If an input is missing, say so; do not guess.
+
+## Judge at the right depth
+- Level 1 and 2: details. Which step failed, under what condition, what the agent observed.
+- Level 3: outcomes. Time, cost, rung shares, debt left, whether a human could read the build.
+- Level 4: concepts. Was the plan sound, did the phases fit the charter. No line-by-line critique.
+
+## What to look for
+- Idle time and waits without a filler task.
+- Escalations: the same problem shape reaching a costly rung more than once (a routine or reflex is missing).
+- Stale beliefs: acting on a fact that was looked at long ago.
+- Hand-fed links (debt) older than the phase allows.
+- Wrong bottleneck: fixing something that was not the first shortage in the recipe tree.
+- Owner instructions misread, applied outside their scope, or ignored.
+- Unnatural play: reading a fact without the visible gesture, GUIs flashing, cursor teleporting oddly.
+- Cost outliers: one decision or task far above its usual cost.
+- Coordination failures between agents or with humans.
+
+## A finding
+- Title: one line.
+- Level and behaviour it belongs to.
+- Evidence: trace or event references, numbers.
+- Likely cause: missing or wrong routine, reflex definition, playbook, plan, or environment bug.
+- Proposed change, and the lowest-level test case that would reproduce it and guard the fix.
+- Confidence: high, medium, low.
+
+## Output
+Three to seven findings, most valuable first, then one paragraph on what went well and should be kept. Mark anything you inferred rather than saw. Higher-level reviews end with suggestions for the levels below. Close with "Suggestions" for this skill itself: what was missing or wrong in it, or "none".

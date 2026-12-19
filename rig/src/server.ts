@@ -53,6 +53,11 @@ export function loadServer(name: string): ServerInfo {
 
 export const serverRunning = (info: ServerInfo) => isRunning(info.pid, serverDir(info.name));
 
+/** Servers with their running state; leaves out the RCON password. */
+export function serverStatus(): { name: string; port: number; rconPort: number; pid?: number; running: boolean }[] {
+  return listServers().map((s) => ({ name: s.name, port: s.port, rconPort: s.rconPort, pid: s.pid, running: serverRunning(s) }));
+}
+
 /** Ports free both in other servers' server.json files and on this machine right now. */
 async function freePorts(): Promise<{ port: number; rconPort: number }> {
   const known = listServers();

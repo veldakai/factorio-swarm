@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { APP, ROOT, DYLIB, clientDir, requireName } from './paths.ts';
 import { flag, parseArgs, isRunning } from './proc.ts';
-import { createServer, listServers, loadServer, rconCommand, serverRunning, startServer, stopServer } from './server.ts';
-import { bridgeReachable, bridgeRequest, clientRunning, listClients, loadClient, parseSize, screenshot, startClient, stopClient, windowRequest } from './client.ts';
+import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
+import { bridgeRequest, clientStatus, loadClient, parseSize, screenshot, startClient, stopClient, windowRequest } from './client.ts';
+import { isState, listItems, readMatrix, setItemState, writeMatrix } from './matrix.ts';
 
 const HELP = `swarm - operator CLI for factorio-swarm
 
@@ -22,6 +23,9 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          (default); attach: a human takes over; detach: hand back
   swarm client call <agent> '<json>'       raw bridge request
   swarm status
+  swarm dashboard [--port 8787]          live status page (build matrix, environment) on 127.0.0.1
+  swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
+  swarm matrix list [--state <state>]
 `;
 
 function run(cmd: string, args: string[]): void {
@@ -50,14 +54,10 @@ function table(rows: string[][]): string {
 
 async function status(): Promise<void> {
   const yn = (b: boolean) => (b ? 'yes' : 'no');
-  const servers = listServers();
-  console.log(table([['SERVER', 'PORT', 'RCON', 'PID', 'RUNNING'], ...servers.map((s) => [s.name, String(s.port), String(s.rconPort), String(s.pid ?? '-'), yn(serverRunning(s))])]));
+  console.log(table([['SERVER', 'PORT', 'RCON', 'PID', 'RUNNING'], ...serverStatus().map((s) => [s.name, String(s.port), String(s.rconPort), String(s.pid ?? '-'), yn(s.running)])]));
   console.log();
   const rows: string[][] = [['CLIENT', 'CONNECT', 'PID', 'RUNNING', 'BRIDGE']];
-  for (const c of listClients()) {
-    const up = clientRunning(c);
-    rows.push([c.agent, c.connect, String(c.pid ?? '-'), yn(up), yn(up && (await bridgeReachable(c.agent)))]);
-  }
+  for (const c of await clientStatus()) rows.push([c.agent, c.connect, String(c.pid ?? '-'), yn(c.running), yn(c.bridge)]);
   console.log(table(rows));
 }
 
@@ -110,12 +110,42 @@ async function client(sub: string | undefined, rest: string[]): Promise<void> {
   } else throw new Error('usage: swarm client start|stop|shot|window|call <agent>');
 }
 
+function matrix(sub: string | undefined, rest: string[]): void {
+  const a = parseArgs(rest);
+  if (sub === 'set') {
+    const [id, state] = a.pos;
+    if (!id || !state) throw new Error('usage: swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]');
+    const m = readMatrix();
+    const note = flag(a, 'note');
+    setItemState(m, id, state, { note });
+    writeMatrix(m);
+    console.log(`${id}: ${state}`);
+  } else if (sub === 'list') {
+    const state = flag(a, 'state');
+    if (state !== undefined && !isState(state)) throw new Error(`unknown state ${state}`);
+    const rows = listItems(readMatrix(), state as never).map((l) => [l.item.id, l.item.state, l.stage, l.track, l.item.title]);
+    if (rows.length) console.log(table(rows));
+  } else throw new Error('usage: swarm matrix set|list');
+}
+
+async function dashboard(rest: string[]): Promise<void> {
+  const port = Number(flag(parseArgs(rest), 'port') ?? 8787);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('--port must be 1-65535');
+  const { startDashboard } = await import('../../dashboard/server.ts');
+  const d = await startDashboard({ port });
+  console.log(`dashboard on http://127.0.0.1:${port}/  (Ctrl-C to stop)`);
+  process.on('SIGINT', () => d.close().then(() => process.exit(0)));
+  await new Promise<void>(() => {});
+}
+
 async function main(argv: string[]): Promise<void> {
   const [cmd, sub, ...rest] = argv;
   if (cmd === 'setup') setup(flag(parseArgs(argv.slice(1)), 'from'));
   else if (cmd === 'server') await server(sub, rest);
   else if (cmd === 'client') await client(sub, rest);
   else if (cmd === 'status') await status();
+  else if (cmd === 'matrix') matrix(sub, rest);
+  else if (cmd === 'dashboard') await dashboard(argv.slice(1));
   else if (!cmd || cmd === 'help' || cmd === '--help') console.log(HELP);
   else throw new Error(`unknown command ${cmd} (try: swarm help)`);
 }

@@ -42,6 +42,7 @@ To play alongside: connect your own Factorio to `127.0.0.1:<port>` (see `swarm s
 | --- | --- |
 | [docs/environment.md](docs/environment.md) | How the pieces fit, what is allowed, how to operate it |
 | [docs/bridge.md](docs/bridge.md) | The in-client library: protocol, internals, porting to a new game version |
+| [docs/dashboard.md](docs/dashboard.md) | The live status page: build matrix, environment, how to show it in OBS |
 | [docs/agents.md](docs/agents.md) | The agent harness design: decision ladder, goals, phases, roles, improvement loop |
 | [docs/lessons.md](docs/lessons.md) | What the previous project taught us |
 
@@ -50,6 +51,7 @@ To play alongside: connect your own Factorio to `127.0.0.1:<port>` (see `swarm s
 ```
 bridge/     native library injected into the game client (Objective-C)
 rig/        TypeScript: bridge client, senses, motor primitives, the swarm CLI
+dashboard/  the live status page (plain HTML/JS plus a small Node server)
 docs/       documentation
 runtime/    game copy, servers, clients, logs (not in git)
 ```

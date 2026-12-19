@@ -13,6 +13,7 @@
     ]
   },
   "include": [
-    "rig/**/*.ts"
+    "rig/**/*.ts",
+    "dashboard/**/*.ts"
   ]
 }

@@ -1,0 +1,535 @@
+{
+  "project": "factorio-swarm",
+  "updated": "2026-12-19",
+  "states": [
+    "todo",
+    "doing",
+    "done",
+    "blocked"
+  ],
+  "stages": [
+    {
+      "id": "s0",
+      "title": "Foundation",
+      "goal": "An agent can join a game, act and perceive through its own client"
+    },
+    {
+      "id": "s1",
+      "title": "One agent plays",
+      "goal": "One model-driven agent works through the burner city on a live map"
+    },
+    {
+      "id": "s2",
+      "title": "A team plays",
+      "goal": "Two or three agents and a human on one map, with roles"
+    },
+    {
+      "id": "s3",
+      "title": "Cheap and good",
+      "goal": "Starter base at target SPM; decisions drift down the ladder"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "play",
+      "title": "Play"
+    },
+    {
+      "id": "hands",
+      "title": "Hands and attention"
+    },
+    {
+      "id": "knowhow",
+      "title": "Know-how"
+    },
+    {
+      "id": "goals",
+      "title": "Goals"
+    },
+    {
+      "id": "observability",
+      "title": "Observability"
+    },
+    {
+      "id": "evaluation",
+      "title": "Evaluation"
+    },
+    {
+      "id": "team",
+      "title": "Team"
+    }
+  ],
+  "cells": [
+    {
+      "track": "hands",
+      "stage": "s0",
+      "items": [
+        {
+          "id": "bridge-input",
+          "title": "Bridge: keyboard and mouse into the client",
+          "state": "done"
+        },
+        {
+          "id": "bridge-frames",
+          "title": "Bridge: screenshots",
+          "state": "done"
+        },
+        {
+          "id": "bridge-state",
+          "title": "Bridge: read-only state queries",
+          "state": "done"
+        },
+        {
+          "id": "bridge-window",
+          "title": "Agent windows parked, never take focus",
+          "state": "done",
+          "note": "Not re-tested on a full-screen Space"
+        },
+        {
+          "id": "motor-first",
+          "title": "Motor: walk, mine, place, craft, map",
+          "state": "done"
+        },
+        {
+          "id": "gui-character",
+          "title": "GUI: inventory and crafting",
+          "state": "done",
+          "note": "1280x720 only"
+        }
+      ]
+    },
+    {
+      "track": "observability",
+      "stage": "s0",
+      "items": [
+        {
+          "id": "swarm-cli",
+          "title": "swarm CLI: servers, clients, status",
+          "state": "done"
+        },
+        {
+          "id": "docs-env",
+          "title": "Environment and bridge docs",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "track": "evaluation",
+      "stage": "s0",
+      "items": [
+        {
+          "id": "tests-unit-live",
+          "title": "Unit tests and live tests against ground truth",
+          "state": "done"
+        },
+        {
+          "id": "desync-soak",
+          "title": "Desync soak test",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "track": "team",
+      "stage": "s0",
+      "items": [
+        {
+          "id": "chat-io",
+          "title": "Chat: send, hear, map pings",
+          "state": "done"
+        },
+        {
+          "id": "dev-workforce",
+          "title": "Development sub-agents, skills, review flow",
+          "state": "done",
+          "note": "Not yet exercised on real work"
+        }
+      ]
+    },
+    {
+      "track": "knowhow",
+      "stage": "s0",
+      "items": [
+        {
+          "id": "design",
+          "title": "Agent harness design",
+          "state": "done"
+        },
+        {
+          "id": "lessons",
+          "title": "Lessons from the previous project",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "track": "play",
+      "stage": "s1",
+      "items": [
+        {
+          "id": "agent-runtime",
+          "title": "Agent loop: a model drives motor primitives as tools",
+          "state": "todo"
+        },
+        {
+          "id": "spend-cap",
+          "title": "Spend cap per agent per hour",
+          "state": "todo"
+        },
+        {
+          "id": "burner-city-live",
+          "title": "Burner city played through on a live map",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "hands",
+      "stage": "s1",
+      "items": [
+        {
+          "id": "looks",
+          "title": "Looks: every query paired with its visible gesture",
+          "state": "todo"
+        },
+        {
+          "id": "look-memory",
+          "title": "Memory of what was looked at, with freshness",
+          "state": "todo"
+        },
+        {
+          "id": "gui-containers",
+          "title": "GUI: chests, furnaces, assemblers, labs",
+          "state": "todo"
+        },
+        {
+          "id": "gui-research",
+          "title": "GUI: research",
+          "state": "todo"
+        },
+        {
+          "id": "item-transfer",
+          "title": "Fuel, insert and take items",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "knowhow",
+      "stage": "s1",
+      "items": [
+        {
+          "id": "playbook-loader",
+          "title": "Playbook format and loading",
+          "state": "todo"
+        },
+        {
+          "id": "playbook-burner",
+          "title": "Playbook: burner city",
+          "state": "todo"
+        },
+        {
+          "id": "playbook-standards",
+          "title": "Playbook: build standards",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "goals",
+      "stage": "s1",
+      "items": [
+        {
+          "id": "charter",
+          "title": "Charter and goal tree format",
+          "state": "todo"
+        },
+        {
+          "id": "checks",
+          "title": "Goal checks: rate, event, state, deadline",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "observability",
+      "stage": "s1",
+      "items": [
+        {
+          "id": "status-page",
+          "title": "Status dashboard page with the build matrix",
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "OBS capture and reconnect after restart not yet checked"
+        },
+        {
+          "id": "tracing",
+          "title": "Tracing from the agent runtime (OpenTelemetry)",
+          "state": "todo"
+        },
+        {
+          "id": "obs-stack",
+          "title": "Metrics, logs, traces and Grafana in podman",
+          "state": "todo"
+        },
+        {
+          "id": "registry",
+          "title": "Run registry: runs, episodes, reviews",
+          "state": "todo"
+        },
+        {
+          "id": "agent-dashboard",
+          "title": "First agent dashboard: who does what and why",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "evaluation",
+      "stage": "s1",
+      "items": [
+        {
+          "id": "case-runner",
+          "title": "Runner for action and behaviour cases (levels 1-2)",
+          "state": "todo"
+        },
+        {
+          "id": "milestone-saves",
+          "title": "Milestone saves as episode starting points",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "team",
+      "stage": "s1",
+      "items": [
+        {
+          "id": "chat-reflex",
+          "title": "Reflex: classify chat lines and pings",
+          "state": "todo"
+        },
+        {
+          "id": "rulebook",
+          "title": "Owner rulebook with scopes",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "play",
+      "stage": "s2",
+      "items": [
+        {
+          "id": "multi-agent-map",
+          "title": "Two or three agents and a human on one map",
+          "state": "todo"
+        },
+        {
+          "id": "roles-live",
+          "title": "Roles assigned and swapped during play",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "hands",
+      "stage": "s2",
+      "items": [
+        {
+          "id": "map-work",
+          "title": "Map view work: survey, remote view",
+          "state": "todo"
+        },
+        {
+          "id": "blueprints",
+          "title": "Blueprints: place, ghosts, library",
+          "state": "todo"
+        },
+        {
+          "id": "production-window",
+          "title": "Production statistics window",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "knowhow",
+      "stage": "s2",
+      "items": [
+        {
+          "id": "role-playbooks",
+          "title": "Role playbooks",
+          "state": "todo"
+        },
+        {
+          "id": "first-routines",
+          "title": "First routines and reflexes codified from stage 1",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "goals",
+      "stage": "s2",
+      "items": [
+        {
+          "id": "calculator",
+          "title": "Calculator from the game data dump",
+          "state": "todo"
+        },
+        {
+          "id": "gap-report",
+          "title": "Gap report and bottleneck finder",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "observability",
+      "stage": "s2",
+      "items": [
+        {
+          "id": "live-agents",
+          "title": "Live view: each agent, task and reason",
+          "state": "todo"
+        },
+        {
+          "id": "agent-messages",
+          "title": "Agent-to-agent messages visible",
+          "state": "todo"
+        },
+        {
+          "id": "stream-views",
+          "title": "Stream views for OBS",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "evaluation",
+      "stage": "s2",
+      "items": [
+        {
+          "id": "episodes",
+          "title": "Milestone episodes (level 3)",
+          "state": "todo"
+        },
+        {
+          "id": "multi-seed",
+          "title": "Several seeds in parallel",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "team",
+      "stage": "s2",
+      "items": [
+        {
+          "id": "task-board",
+          "title": "Shared task board",
+          "state": "todo"
+        },
+        {
+          "id": "coordination-a",
+          "title": "Coordination variant A, then experiments",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "play",
+      "stage": "s3",
+      "items": [
+        {
+          "id": "starter-base",
+          "title": "Starter base at target SPM",
+          "state": "todo"
+        },
+        {
+          "id": "later-phases",
+          "title": "Later phases and planets",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "hands",
+      "stage": "s3",
+      "items": [
+        {
+          "id": "trains-bots",
+          "title": "Trains and logistics bots",
+          "state": "todo"
+        },
+        {
+          "id": "planets-combat",
+          "title": "Planets and combat",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "knowhow",
+      "stage": "s3",
+      "items": [
+        {
+          "id": "rung-drift",
+          "title": "Decisions per rung drifting down per behaviour",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "goals",
+      "stage": "s3",
+      "items": [
+        {
+          "id": "filler-work",
+          "title": "Bottleneck-driven filler work: never idle",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "observability",
+      "stage": "s3",
+      "items": [
+        {
+          "id": "kpi-history",
+          "title": "KPI history and review status",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "evaluation",
+      "stage": "s3",
+      "items": [
+        {
+          "id": "held-out",
+          "title": "Held-out seeds",
+          "state": "todo"
+        },
+        {
+          "id": "run-reviews",
+          "title": "Run-level reviews (level 4)",
+          "state": "todo"
+        }
+      ]
+    },
+    {
+      "track": "team",
+      "stage": "s3",
+      "items": [
+        {
+          "id": "blueprint-proposals",
+          "title": "Blueprint proposals and co-design with humans",
+          "state": "todo"
+        }
+      ]
+    }
+  ]
+}

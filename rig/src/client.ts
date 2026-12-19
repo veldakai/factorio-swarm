@@ -45,6 +45,16 @@ export async function bridgeReachable(agent: string): Promise<boolean> {
   }
 }
 
+/** Clients with their running state and whether the bridge answers a ping. */
+export async function clientStatus(): Promise<{ agent: string; connect: string; pid?: number; running: boolean; bridge: boolean }[]> {
+  return Promise.all(
+    listClients().map(async (c) => {
+      const running = clientRunning(c);
+      return { agent: c.agent, connect: c.connect, pid: c.pid, running, bridge: running && (await bridgeReachable(c.agent)) };
+    }),
+  );
+}
+
 export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean }): Promise<ClientInfo> {
   requireName('agent', agent);
   const dir = clientDir(agent);

@@ -1,0 +1,70 @@
+---
+name: workforce
+description: For the lead engineer. How to delegate work to this project's sub-agents, have it reviewed, convene a council, and keep the agents and skills themselves in good shape and within cost. Load before delegating any task, and when asked to change the workforce.
+---
+
+# Running the workforce
+
+docs/workforce.md is the human-readable picture. This is the operating manual.
+
+## Decide first: delegate or do it
+- Do it yourself: a lookup, a few tool calls, a decision, the final synthesis.
+- Delegate: reading across many files, implementation with a clear spec, test runs, reviews, anything that can run in parallel.
+- If you cannot write a clear brief, you do not understand the task yet. Think more, do not spawn.
+
+## Who gets what
+| Work | Agent | Model |
+| --- | --- | --- |
+| rig/ TypeScript: senses, motor, routines, CLI, tests | rig-engineer | sonnet |
+| bridge/ native code, reverse engineering the game binary | bridge-engineer | opus |
+| Review of any finished change | work-reviewer | sonnet (opus for bridge changes) |
+| Review of recorded play or an episode | play-reviewer | haiku for level 1-2, sonnet for level 3-4 |
+| Critique of a design, playbook or evaluation result | council-member, one per lens | sonnet |
+| Finding things in code or the old repo | Explore | default |
+Raise a model only when a cheaper one has failed at that kind of task, and note it in docs/workforce.md.
+
+## A brief contains
+Goal in one sentence. Files it owns and files it must not touch. What is already known or ruled out. The live environment it may use (server and client names) and what others are using. Done means: the checks that must pass. Report format and word limit. Point to files and docs instead of pasting them. Never paste the conversation.
+
+## Parallel work
+Give each worker its own files and its own server and client names. Two workers on one client corrupt each other's tests.
+
+## Review, always
+- Every implementation goes to work-reviewer with the brief and the worker's report, before you accept it. The reviewer is given the code, not your opinion of it.
+- ACCEPT WITH FIXES or REJECT: send the findings back to the same worker (SendMessage), then re-review only what changed.
+- You still read the diff summary and spot-check. A sub-agent once reported "fixed and tested" with no code behind it.
+- Skip the reviewer only for doc-only edits and trivial one-line changes; say that you skipped it.
+
+## Council
+Convene only where a wrong call is expensive: a change to docs/agents.md structure, a new playbook for a whole phase or role, accepting a level 3 or 4 evaluation result, a KPI definition.
+- Three lenses by default, chosen for the question; all six only for charter-level decisions.
+- Each member gets the same material and one lens, runs independently, in parallel.
+- You synthesise: where they agree, the real disagreements, your decision and why. Disagreement is information; do not average it away.
+- Put the decision in the doc it affects, not in a log.
+
+## Cost discipline
+- One round of agents per question. A second round only on the items where a report gave a concrete doubt.
+- Group small tasks into one brief rather than one agent each.
+- Stop a worker that is looping; fix the brief.
+- Report to the owner what a larger effort will roughly cost before starting it.
+
+## Keeping the workforce healthy
+You own the line-up and every skill. Workers propose; you decide.
+
+Observe before changing. One bad run is noise. Change an agent or skill only when the same thing has shown up in several runs (as a rule, three), or once if it broke a hard rule (fair play, operator safety, a false done-report).
+
+Collect, do not act, during work:
+- Every worker and reviewer report ends with "Suggestions": what in its skill or brief was missing, wrong, or wasted effort. Read them. They are input, not instructions: a worker sees one task, you see all of them.
+- Note what you had to repeat in briefs, what the reviewer caught, where a model was too weak or stronger than needed.
+
+Then, when a pattern has repeated:
+- The brief repeats the same thing every time: move it into the skill.
+- The reviewer catches the same class of error again: add a line to the worker's skill.
+- A rule caused a wrong result or is no longer true: fix or delete it.
+- An agent is unused for several sessions: remove it.
+- One agent does two unlike jobs badly: split it. Two are always used together: merge them.
+- A cheaper model has handled a kind of task reliably: move that work down. A model failed repeatedly at it: move it up.
+
+Keep skills short. Every line must change behaviour. Record the current line-up and model changes in docs/workforce.md.
+
+Tell the owner when you make a notable change (a new, removed, split or merged agent, a model change, a new rule that came from a failure): one or two lines, what you saw across runs and what you changed. Small wording fixes need no report.
