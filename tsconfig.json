@@ -15,6 +15,7 @@
   "include": [
     "rig/**/*.ts",
     "agent/**/*.ts",
+    "obs/**/*.ts",
     "dashboard/**/*.ts"
   ]
 }

@@ -159,6 +159,12 @@ PromQL: `sum(swarm_dev_cost_usd_total) by (role)`. LogQL: `{service_name="swarm-
 Measured idle after the proof: about 440 MB for the telemetry container and 25 MB for
 Postgres, inside the podman machine (12 GB, shared with other containers).
 
+## Testing the loader
+
+Anything that writes the work log or the build matrix in a test uses a scratch copy:
+`FSWARM_WORKLOG=/tmp/x.jsonl` and `FSWARM_MATRIX=/tmp/m.json` (honoured by `swarm work`,
+`swarm matrix` and the loader).
+
 ## Not built yet
 
 Dashboards, emitting from rig and agent at run time, goal_result from real charters
