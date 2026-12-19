@@ -1,0 +1,70 @@
+{
+  "id": "beh-scripted-walk-to",
+  "level": "behaviour",
+  "version": 1,
+  "proves": "the walk_to tool brings the character to a point eight tiles away",
+  "tags": [
+    "tools",
+    "walk"
+  ],
+  "world": {
+    "save": "fresh",
+    "seeds": "dev",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    }
+  ],
+  "brain": {
+    "kind": "scripted",
+    "script": [
+      {
+        "calls": [
+          [
+            "walk_to",
+            {
+              "x": "x+8",
+              "y": "y+0",
+              "tolerance": 1
+            }
+          ]
+        ]
+      },
+      {
+        "say": "done"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_near",
+      "at": [
+        8,
+        0
+      ],
+      "radius": 1.5
+    },
+    {
+      "truth": "no_input_held"
+    },
+    {
+      "truth": "not_walking",
+      "within": 120
+    }
+  ],
+  "limits": {
+    "wallSeconds": 90,
+    "steps": 6,
+    "usd": 0
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

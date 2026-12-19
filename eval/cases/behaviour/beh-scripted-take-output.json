@@ -1,0 +1,83 @@
+{
+  "id": "beh-scripted-take-output",
+  "level": "behaviour",
+  "version": 1,
+  "proves": "the take_from tool empties a furnace output into the inventory",
+  "tags": [
+    "tools",
+    "machines"
+  ],
+  "world": {
+    "save": "fresh",
+    "seeds": "dev",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        3,
+        0
+      ],
+      "as": "f"
+    },
+    {
+      "fx": "fill",
+      "entity": "@f",
+      "role": "output",
+      "item": "iron-plate",
+      "count": 10
+    }
+  ],
+  "brain": {
+    "kind": "scripted",
+    "script": [
+      {
+        "calls": [
+          [
+            "take_from",
+            {
+              "name": "@f.name",
+              "x": "@f.x",
+              "y": "@f.y"
+            }
+          ]
+        ]
+      },
+      {
+        "say": "done"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_items",
+      "item": "iron-plate",
+      "atLeast": 10,
+      "within": 120
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 90,
+    "steps": 6,
+    "usd": 0
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

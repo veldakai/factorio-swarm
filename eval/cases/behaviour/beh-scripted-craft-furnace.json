@@ -1,0 +1,77 @@
+{
+  "id": "beh-scripted-craft-furnace",
+  "level": "behaviour",
+  "version": 1,
+  "proves": "the craft tool queues a stone furnace in the real loop and the stone is used",
+  "tags": [
+    "tools",
+    "craft"
+  ],
+  "world": {
+    "save": "fresh",
+    "seeds": "dev",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "give",
+      "item": "stone",
+      "count": 10
+    }
+  ],
+  "brain": {
+    "kind": "scripted",
+    "script": [
+      {
+        "calls": [
+          [
+            "craft",
+            {
+              "recipe": "stone-furnace",
+              "count": 1
+            }
+          ]
+        ]
+      },
+      {
+        "say": "done"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_items",
+      "item": "stone-furnace",
+      "atLeast": 1,
+      "within": 300
+    },
+    {
+      "truth": "player_items",
+      "item": "stone",
+      "equals": 5,
+      "within": 300
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 90,
+    "steps": 6,
+    "usd": 0
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

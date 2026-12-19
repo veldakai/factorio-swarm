@@ -1,0 +1,71 @@
+{
+  "id": "beh-scripted-mine-ore",
+  "level": "behaviour",
+  "version": 1,
+  "proves": "the mine tool takes one iron ore from a tile found by the setup",
+  "tags": [
+    "tools",
+    "mine"
+  ],
+  "world": {
+    "save": "fresh",
+    "seeds": "dev",
+    "anchor": {
+      "nearest": "iron-ore"
+    }
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "find",
+      "entity": "iron-ore",
+      "as": "ore"
+    }
+  ],
+  "brain": {
+    "kind": "scripted",
+    "script": [
+      {
+        "calls": [
+          [
+            "mine",
+            {
+              "name": "@ore.name",
+              "x": "@ore.x",
+              "y": "@ore.y"
+            }
+          ]
+        ]
+      },
+      {
+        "say": "done"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_items",
+      "item": "iron-ore",
+      "atLeast": 1,
+      "within": 120
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 90,
+    "steps": 6,
+    "usd": 0
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

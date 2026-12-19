@@ -22,6 +22,7 @@ export const FIXTURES: Record<string, Spec> = {
   fill: { required: { entity: 'handle', role: 'string', item: 'string', count: 'int' } },
   find: { required: { entity: 'string', as: 'string' }, optional: { near: 'pos', radius: 'number' } },
   teleport: { required: { at: 'pos' } },
+  game_speed: { required: { speed: 'number' } },
 };
 
 const AMOUNT = { atLeast: 'number', atMost: 'number', equals: 'number' } as const;

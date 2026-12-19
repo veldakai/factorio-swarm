@@ -48,6 +48,13 @@ export const fixtureImpls: Record<string, Fixture> = {
     ctx.anchor = { x: got.x, y: got.y };
   },
 
+  /** Slows (or speeds) the whole game, to stand in for a loaded machine; the runner puts it back to 1 before and after every attempt. */
+  async game_speed(ctx, s) {
+    const v = Number(s.speed);
+    if (!(v >= 0.1 && v <= 10)) throw new Error('game_speed: speed must be between 0.1 and 10');
+    await ctx.lua(`game.speed = ${v} return true`);
+  },
+
   async teleport(ctx, s) {
     const at = resolvePos(s.at, ctx);
     await ctx.lua(`P.teleport(P.surface.find_non_colliding_position('character', ${luaPos(at)}, 6, 0.5) or ${luaPos(at)}) return true`);

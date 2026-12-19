@@ -1,0 +1,59 @@
+{
+  "id": "act-walk-slow-game",
+  "level": "action",
+  "version": 1,
+  "proves": "walk_to still arrives when the game runs at 0.3 speed, a stand-in for a loaded machine",
+  "tags": [
+    "motor",
+    "walk"
+  ],
+  "from": "walk_to reported stuck on seed 4102 in two cold parallel runs; not reproduced by slowing the game",
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "game_speed",
+      "speed": 0.3
+    }
+  ],
+  "act": {
+    "call": "walkTo",
+    "args": {
+      "to": [
+        10,
+        0
+      ],
+      "tolerance": 1,
+      "timeoutMs": 25000
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_near",
+      "at": [
+        10,
+        0
+      ],
+      "radius": 1.5
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 28
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "id": "beh-routine-gather-coal",
+  "level": "behaviour",
+  "version": 1,
+  "proves": "the gather routine, called directly, mines five coal on each dev seed starting from the spawn with no map knowledge",
+  "tags": [
+    "routine",
+    "gather"
+  ],
+  "world": {
+    "save": "fresh",
+    "seeds": "dev",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    }
+  ],
+  "brain": {
+    "kind": "routine",
+    "routine": "gather",
+    "args": {
+      "resource": "coal",
+      "count": 5,
+      "maxSeconds": 90
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_items",
+      "item": "coal",
+      "atLeast": 5,
+      "within": 120
+    },
+    {
+      "truth": "no_input_held"
+    },
+    {
+      "truth": "no_gui_open"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 120,
+    "usd": 0
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

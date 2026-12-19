@@ -89,6 +89,7 @@ export async function attempt(slot: Slot, c: ActionCase | BehaviourCase): Promis
   const checks: CheckResult[] = [];
   let tick0 = 0, tick1 = 0;
   try {
+    await slot.lua('game.speed = 1 return true');
     ctx.anchor = await resolveAnchor(c, slot.lua);
     for (const s of c.setup) await fixtureImpls[s.fx](ctx, s);
     await sleep(700); // fixtures reach the client a moment later
@@ -127,8 +128,10 @@ export async function attempt(slot: Slot, c: ActionCase | BehaviourCase): Promis
     checks.push({ check: 'no_desync', ok: !desync.length, actual: desync.slice(0, 2), expected: 'no desync line in the server log' });
   } catch (e) {
     await slot.player.releaseAll().catch(() => {});
+    await slot.lua('game.speed = 1 return true').catch(() => {});
     return { pass: false, infra: true, reason: 'infra: ' + (e as Error).message, ticks: 0, wallMs: Date.now() - t0, checks };
   }
+  await slot.lua('game.speed = 1 return true').catch(() => {});
   const bad = checks.find((k) => !k.ok);
   return {
     pass: !bad, infra: false, ticks: tick1 - tick0, wallMs: Date.now() - t0, checks,

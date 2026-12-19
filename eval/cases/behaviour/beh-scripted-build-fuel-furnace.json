@@ -1,0 +1,107 @@
+{
+  "id": "beh-scripted-build-fuel-furnace",
+  "level": "behaviour",
+  "version": 1,
+  "proves": "place and insert_into in one run build a stone furnace and fuel it",
+  "tags": [
+    "tools",
+    "place",
+    "machines"
+  ],
+  "world": {
+    "save": "fresh",
+    "seeds": "dev",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "give",
+      "item": "stone-furnace",
+      "count": 1
+    },
+    {
+      "fx": "give",
+      "item": "coal",
+      "count": 10
+    }
+  ],
+  "brain": {
+    "kind": "scripted",
+    "script": [
+      {
+        "calls": [
+          [
+            "place",
+            {
+              "item": "stone-furnace",
+              "x": "x+3",
+              "y": "y+0"
+            }
+          ]
+        ]
+      },
+      {
+        "calls": [
+          [
+            "insert_into",
+            {
+              "name": "stone-furnace",
+              "x": "x+3",
+              "y": "y+0",
+              "item": "coal",
+              "count": 5
+            }
+          ]
+        ]
+      },
+      {
+        "say": "done"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "entity_near",
+      "entity": "stone-furnace",
+      "at": [
+        3,
+        0
+      ],
+      "radius": 3,
+      "atLeast": 1,
+      "within": 120
+    },
+    {
+      "truth": "entity_near_inventory",
+      "entity": "stone-furnace",
+      "at": [
+        3,
+        0
+      ],
+      "radius": 3,
+      "role": "fuel",
+      "item": "coal",
+      "atLeast": 5,
+      "within": 180
+    },
+    {
+      "truth": "no_gui_open"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 90,
+    "steps": 8,
+    "usd": 0
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}
