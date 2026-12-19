@@ -14,6 +14,7 @@ import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { defaultTools, type Hands } from './tools.ts';
 import { fileTracer, type Tracer } from './trace.ts';
+import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
 import { loadCharter } from './goals.ts';
 import { describeCharter, runCharter } from './driver.ts';
@@ -31,7 +32,7 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 
 /** memory and tick are what a charter run needs: the Memory the looks write to, and the game tick. */
 export type Connection = { hands: Hands; close(): void; memory?: Memory; tick?: () => Promise<number> };
-export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; warn?: (line: string) => void };
+export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry; warn?: (line: string) => void };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -53,15 +54,19 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const system = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
   const charter = a.charter ? loadCharter(a.charter, d.chartersDir) : undefined; // before anything is touched
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
-  const { tracer, file } = fileTracer(d.tracesDir, d.run, a.agent);
+  const tele = d.telemetry;
+  const { tracer, file } = fileTracer(d.tracesDir, d.run, a.agent, tele?.onSpan);
+  const model = tele ? telemetryModel(d.model, tele) : d.model;
   const conn = await d.connect();
+  let discard = false;
   try {
     const one = (goal: string, t: Tracer) => runTask({
-      agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model: d.model,
+      agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
       tools: defaultTools(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
     });
     const noCredentials = (detail: string, steps: number) => {
       if (!/^(auth|client):/.test(detail) || steps > 1) return;
+      discard = true;
       fs.rmSync(file, { force: true });
       try { fs.rmdirSync(path.dirname(file)); } catch { /* not empty or gone */ }
       throw new Error(`no usable credentials (${detail.replace(/\s+/g, ' ').slice(0, 160)}): set ANTHROPIC_API_KEY or run \`ant auth login\``);
@@ -70,14 +75,34 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (!conn.memory || !conn.tick) throw new Error('this connection cannot run a charter: it has no memory or tick');
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer });
       if (r.stopReason === 'model_error') noCredentials(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
-      return describeCharter(r, charter, file);
+      return [...describeCharter(r, charter, file), ...await telemetryLine(tele)];
     }
     const out = await one(a.goal!, tracer);
     if (out.kind === 'stopped' && out.reason === 'model_error') noCredentials(out.detail, out.steps);
-    return describeOutcome(out, file);
+    return [...describeOutcome(out, file), ...await telemetryLine(tele)];
   } finally {
     conn.close();
+    if (tele) await tele.close(discard); // already closed on the normal paths
   }
+}
+
+/** Closes the telemetry (one bounded flush) and says how much of the run reached the collector. */
+async function telemetryLine(tele?: Telemetry): Promise<string[]> {
+  if (!tele) return [];
+  const s = await tele.close();
+  return [`telemetry ${tele.endpoint}: ${s.sent} sent, ${s.dropped} dropped`];
+}
+
+/** Grafana Explore on the run's trace in Tempo, when Grafana answers; undefined otherwise. */
+export async function traceUrl(traceId: string, grafana = 'http://127.0.0.1:3030'): Promise<string | undefined> {
+  try {
+    const res = await fetch(`${grafana}/api/health`, { signal: AbortSignal.timeout(1000) });
+    if (!res.ok) return undefined;
+  } catch {
+    return undefined;
+  }
+  const left = { datasource: 'tempo', queries: [{ refId: 'A', datasource: { type: 'tempo', uid: 'tempo' }, queryType: 'traceql', query: traceId }], range: { from: 'now-1h', to: 'now' } };
+  return `${grafana}/explore?left=${encodeURIComponent(JSON.stringify(left))}`;
 }
 
 export async function runAgentCommand(argv: string[]): Promise<void> {
@@ -93,8 +118,9 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   loadClient(a.agent); // throws a clear message when the client was never started
   if (!fs.existsSync(sockPath(a.agent))) throw new Error(`client ${a.agent} has no bridge socket: is it running? (swarm status)`);
   const run = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
+  const telemetry = new Telemetry({ agent: a.agent, run, ...(a.charter ? { charter: a.charter } : {}) });
   const lines = await executeRun(a, {
-    model, run, tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    model, run, telemetry, tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
       const looks = new Looks(p);
@@ -102,6 +128,9 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
     },
   });
   for (const line of lines) console.log(line);
+  const id = telemetry.traceIds[0];
+  const url = id && telemetry.stats.sent > 0 ? await traceUrl(id) : undefined;
+  if (url) console.log(`trace ${id}: ${url}`);
   if (lines[0].startsWith('stopped')) throw new Error(`task stopped: ${lines[0].slice(9, lines[0].indexOf(')'))}`);
   if (lines[0].startsWith('stuck')) throw new Error('charter run stuck: see the report above');
 }

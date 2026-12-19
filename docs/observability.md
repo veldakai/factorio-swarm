@@ -64,6 +64,27 @@ All on 127.0.0.1. Images are pinned in `rig/src/obs.ts`: `grafana/otel-lgtm:0.44
 `obs/otlp.ts` has `sendSpan`, `sendMetric`, `sendLog`: plain `fetch`, 2 s timeout, return
 `false` instead of throwing. `SWARM_OTLP_URL` overrides the endpoint.
 
+## Game agent, live
+
+Status: working against fakes (scripted model, fake player, real stack); not yet seen with a
+real model or a live game. `agent/src/telemetry.ts` posts a copy of every span, a few metrics and
+log lines of a `swarm agent run` to the collector while it runs (`FSWARM_OTLP`, default
+`http://127.0.0.1:4318`; resource `service.name=factorio-swarm-agent`, `swarm.agent`, `swarm.run`).
+The trace file stays the source of truth and has the same trace and span ids, so Postgres
+rows and Tempo traces link by trace id. The command prints the run's Explore URL when Grafana
+answers.
+
+| Store | What | Labels |
+| --- | --- | --- |
+| Tempo | the span tree: task, step, chat, tool (charter, evaluate) | trace id |
+| Prometheus | `swarm_agent_model_calls`, `_tokens` (kind), `_cost_usd`, `_tool_calls` (ok), `_steps`, `_tasks` (outcome), `_budget_pauses`, `_goals` (gauge by state), `_telemetry_dropped` | agent, model, rung, tool, ok, kind, charter, state |
+| Loki | one line per tool call, model call, goal change, task and charter outcome, and the model's own words (`says: ...`) | `service_name`, structured metadata `trace_id`, `swarm_kind`, `swarm_agent`, `swarm_run` |
+
+Sending never waits for the stack: queues are in memory and bounded (2000 spans, 2000 lines;
+the oldest are dropped), flushed every 2 s and once at the end (1.5 s request limit). A failed
+request drops its batch and counts it; the run prints `telemetry URL: N sent, M dropped`.
+`{service_name="factorio-swarm-agent"} | trace_id="ID"` shows one run's lines.
+
 ## Querying by hand
 
 ```sh
@@ -140,8 +161,7 @@ usage and traces are only read at the 15 s pass. Dashboards poll at 15 s or 30 s
 Postgres, Grafana health and data sources) and runs every panel and annotation query through
 the Grafana API; `--shots` also saves a headless 1920x1080 kiosk screenshot per dashboard
 to `runtime/obs/shots/`. Edit a dashboard in the UI, then export its JSON back into the file.
-Note: cost per item by role stands in for phases (builder = build and fix, reviewer = review). The Tempo link of a run works once spans reach
-Tempo (agent traces are files for now). Loki `item` and `kind` are structured metadata:
+Note: cost per item by role stands in for phases (builder = build and fix, reviewer = review). The Tempo link of a run works (agent traces reach Tempo live, see Game agent, live). Loki `item` and `kind` are structured metadata:
 `{service_name="swarm-dev"} | item="x"`.
 
 ## The loader
@@ -238,5 +258,5 @@ Anything that writes the work log or the build matrix in a test uses a scratch c
 
 ## Not built yet
 
-Dashboards, emitting from rig and agent at run time, goal_result from real charters
+Emitting from rig at run time, panels on the live agent metrics and logs, goal_result from real charters
 (untested on a real trace), Prometheus retention settings, backups.

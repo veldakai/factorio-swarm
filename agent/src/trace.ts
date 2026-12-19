@@ -1,5 +1,5 @@
 // Tracing: spans shaped like OpenTelemetry spans, written as JSON lines. The Tracer interface is all
-// the loop knows, so an OTLP exporter can later replace the file sink without touching the loop.
+// the loop knows. The file is the source of truth; an optional second sink (telemetry.ts, OTLP) gets the same records.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -81,9 +81,17 @@ export function fileSink(file: string): (r: SpanRecord) => void {
 /** runtime/traces/RUN/AGENT.jsonl */
 export const traceFile = (tracesDir: string, run: string, agent: string) => path.join(tracesDir, run, `${agent}.jsonl`);
 
-/** A tracer writing to runtime/traces/RUN/AGENT.jsonl, with the run and agent as resource attributes. */
-export function fileTracer(tracesDir: string, run: string, agent: string): { tracer: Tracer; file: string } {
+/**
+ * A tracer writing to runtime/traces/RUN/AGENT.jsonl, with the run and agent as resource attributes.
+ * also receives each record after it is written; it must not throw or wait (a throw is swallowed).
+ */
+export function fileTracer(tracesDir: string, run: string, agent: string, also?: (r: SpanRecord) => void): { tracer: Tracer; file: string } {
   const file = traceFile(tracesDir, run, agent);
-  const tracer = createTracer({ sink: fileSink(file), resource: { 'service.name': 'factorio-swarm', 'swarm.run': run, 'swarm.agent': agent } });
+  const toFile = fileSink(file);
+  const sink = (r: SpanRecord) => {
+    toFile(r);
+    try { also?.(r); } catch { /* a second sink never breaks the run */ }
+  };
+  const tracer = createTracer({ sink, resource: { 'service.name': 'factorio-swarm', 'swarm.run': run, 'swarm.agent': agent } });
   return { tracer, file };
 }

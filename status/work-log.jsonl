@@ -111,3 +111,7 @@
 {"at":"2026-12-19T16:03:27.646Z","item":"registry","phase":"accepted","note":"Reviewed; fixes applied. Game-agent tables not yet fed by a real run"}
 {"at":"2026-12-19T16:03:27.725Z","item":"registry","phase":"committed","commit":"696b8df"}
 {"at":"2026-12-19T16:03:50.490Z","item":"agent-dashboard","phase":"fix","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"fix dashboard faults: phase timeline, session range, cost rates, definitions, roles"}
+{"at":"2026-12-19T16:11:13.046Z","item":"agent-dashboard","phase":"accepted","note":"Lead looked at the Flow screenshot and re-ran obs check; not sent to the reviewer"}
+{"at":"2026-12-19T16:11:13.122Z","item":"agent-dashboard","phase":"committed","commit":"fdda40a"}
+{"at":"2026-12-19T16:13:43.019Z","item":"dashboard-retire","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"gap check, then remove old dashboard"}
+{"at":"2026-12-19T16:13:59.457Z","item":"agent-otlp","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"OTLP sink, metrics and logs for the game agent"}

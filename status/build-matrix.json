@@ -333,9 +333,9 @@
         {
           "id": "agent-dashboard",
           "title": "First agent dashboard: who does what and why",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "fix dashboard faults: phase timeline, session range, cost rates, definitions, roles"
+          "note": "Lead looked at the Flow screenshot and re-ran obs check; not sent to the reviewer"
         },
         {
           "id": "work-usage",
@@ -343,6 +343,20 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Lead checked the table and tests; not sent to the reviewer. Automatic linking tested on synthetic transcripts only"
+        },
+        {
+          "id": "dashboard-retire",
+          "title": "Retire the old status page; Grafana is the dashboard",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "gap check, then remove old dashboard"
+        },
+        {
+          "id": "agent-otlp",
+          "title": "Game-agent traces and metrics live over OTLP",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "OTLP sink, metrics and logs for the game agent"
         }
       ]
     },

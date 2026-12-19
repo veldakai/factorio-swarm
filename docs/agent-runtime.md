@@ -137,7 +137,13 @@ task                      swarm.agent, swarm.goal, swarm.outcome, swarm.steps, s
 
 A span has `traceId`, `spanId`, `parentSpanId`, `name`, `startTimeUnixNano`,
 `endTimeUnixNano`, `status` (`OK` or `ERROR`), `attributes` and `resource` (run, agent).
-An OTLP exporter replaces `fileSink` in `trace.ts`; the loop only sees `Tracer`.
+The loop only sees `Tracer`. `fileTracer` also hands each finished span to `agent/src/telemetry.ts`,
+which posts it to the OTLP collector with the same ids, derives metrics and Loki lines, and never
+waits or fails the run (queues are bounded; failures are counted as dropped). What reaches Grafana
+and how: [observability.md](observability.md#game-agent-live). `swarm agent run` prints
+`telemetry URL: N sent, M dropped` and, when Grafana is up, the trace's Explore URL.
+`FSWARM_OTLP` sets the endpoint (default `http://127.0.0.1:4318`). The model's text between tool
+calls goes to Loki only, not into the trace file.
 
 ## Live smoke
 
