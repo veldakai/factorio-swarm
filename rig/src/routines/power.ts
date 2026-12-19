@@ -8,7 +8,7 @@
 import type { Player } from '../player.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
 import * as senses from '../senses.ts';
-import { boxAt, canPlace, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
+import { dirOf, boxAt, canPlace, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
 
 export const POWER = { name: 'power', version: 1 } as const;
 
@@ -22,7 +22,9 @@ export type PowerOptions = {
   now?: () => number;
 };
 export type Piece = { name: string; position: Pos; direction: Dir };
-type Summary = { routine: string; version: number; seconds: number; placed: Piece[]; statuses: Record<string, string | null> };
+/** What stands in the world: where and facing which way it really is, and `state` when it is not as planned. */
+export type Placed = Piece & { state?: string };
+type Summary = { routine: string; version: number; seconds: number; placed: Placed[]; statuses: Record<string, string | null> };
 export type PowerResult = ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
 
 /** Hover statuses that mean no usable power (a lab with power and no research reads no_research_in_progress). */
@@ -133,7 +135,7 @@ export async function polePath(
 export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult> {
   const now = o.now ?? Date.now;
   const t0 = now();
-  const placed: Piece[] = [];
+  const placed: Placed[] = [];
   const statuses: Record<string, string | null> = {};
   const summary = (): Summary => ({ routine: POWER.name, version: POWER.version, seconds: Math.round((now() - t0) / 100) / 10, placed, statuses });
   const fail = async (reason: string): Promise<PowerResult> => {
@@ -204,15 +206,25 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       if (left() < 0) return fail('timeout');
       const there = (await h.nearby(0.6, { center: piece.position, names: [piece.name], limit: 1 }))[0];
       let e = there;
+      // Record first, verify second: whatever stands in the world is reported, also when it is not as planned.
+      const record = (en: Entity, state?: string) => {
+        placed.push({ name: piece.name, position: en.position, direction: dirOf(en.direction) ?? piece.direction, ...(state ? { state } : {}) });
+        entities[piece.name + (piece.name === 'steam-engine' ? placed.filter((q) => q.name === piece.name).length : '')] = en;
+      };
       if (!e) {
         const r = await h.place(piece.name, piece.position, { direction: piece.direction });
-        if (!r.ok) return fail(`${piece.name} at ${piece.position.x},${piece.position.y}: ${r.reason}`);
+        if (!r.ok) {
+          const left = (r as { entity?: Entity }).entity; // placed, but the turn failed
+          if (left) record(left, r.reason);
+          return fail(`${piece.name} at ${piece.position.x},${piece.position.y}: ${r.reason}`);
+        }
         e = r.entity;
       }
-      if (piece.name !== 'small-electric-pole' && piece.name !== 'pipe' && !near(e.position, piece.position, 0.3))
+      if (piece.name !== 'small-electric-pole' && piece.name !== 'pipe' && !near(e.position, piece.position, 0.3)) {
+        record(e, 'not where planned');
         return fail(`${piece.name} stands at ${e.position.x},${e.position.y}, not ${piece.position.x},${piece.position.y}: its connections do not line up`);
-      placed.push({ name: piece.name, position: e.position, direction: piece.direction });
-      entities[piece.name + (piece.name === 'steam-engine' ? placed.filter((q) => q.name === piece.name).length : '')] = e;
+      }
+      record(e);
     }
 
     // 5. fuel

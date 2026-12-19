@@ -35,8 +35,8 @@ test('chunks: every tile of a piece is within reach of its middle, nothing lost 
 
 // ---- the run against a fake player ----
 type Req = Record<string, any>;
-function world(o: { belts?: number; blockAt?: string; failSeq?: boolean; drops?: number } = {}) {
-  const st = { sent: [] as Req[], down: false, releases: 0, clears: 0, belts: new Map<string, number>(), placed: 0, rotated: 0, pos: P(0, 0) };
+function world(o: { walkFailsAt?: number; belts?: number; blockAt?: string; failSeq?: boolean; drops?: number } = {}) {
+  const st = { sent: [] as Req[], down: false, releases: 0, clears: 0, belts: new Map<string, number>(), placed: 0, rotated: 0, walks: 0, pos: P(0, 0) };
   const dragSeq = (steps: Req[]) => steps.some((s) => s.op === 'mouse_button' && s.down);
   const hands = {
     bridge: { raw: async (r: Req) => {
@@ -52,7 +52,7 @@ function world(o: { belts?: number; blockAt?: string; failSeq?: boolean; drops?:
     view: async () => ({ position: P(0, 0), zoom: 1, render_mode: 'game', density: 2 }),
     toScreen: (p: any) => ({ x: 640 + p.x * 16, y: 360 + p.y * 16 }),
     hover: async () => ({ ok: true, screen: P(640, 360), selected: null }),
-    walkTo: async (p: any) => { st.pos = p; return { ok: true, position: p }; },
+    walkTo: async (p: any) => { st.walks++; if (o.walkFailsAt && st.walks >= o.walkFailsAt) return { ok: false, reason: 'stuck' }; st.pos = p; return { ok: true, position: p }; },
     pickItem: async () => ({ ok: true, count: 50 }),
     closeGui: async () => ({ ok: true }),
     clearCursor: async () => { st.clears++; return { ok: true }; },
@@ -128,4 +128,14 @@ test('layBelt: same tile and unknown end direction are refused', async () => {
   assert.ok(!(await layBelt(w.hands, P(1.2, 1.7), P(1.9, 1.1))).ok);
   const r = await layBelt(w.hands, P(0, 0), P(2, 0), { endDirection: 'up' as any });
   assert.ok(!r.ok && /unknown direction/.test(r.reason));
+});
+
+test('layBelt: a failure in a later stretch returns what stands (read back), not the plan', async () => {
+  const w = world({ walkFailsAt: 3 }); // the first stretch is reached, the next cannot be
+  const r: any = await layBelt(w.hands, P(0, 0), P(40, 0));
+  assert.ok(!r.ok && /could not walk/.test(r.reason), JSON.stringify(r));
+  assert.ok(r.built.length > 0 && r.built.length < 41, JSON.stringify(r));
+  assert.equal(r.built.length, w.st.belts.size, 'built is exactly what the world holds');
+  assert.equal(r.placed, w.st.belts.size);
+  assert.ok(r.built.every((t: any) => t.direction === 'east'));
 });

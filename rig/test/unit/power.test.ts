@@ -70,7 +70,7 @@ test('polePath: nothing free means null; too many poles means null', async () =>
 // ---- the routine against a fake player ----
 const rawProto = (p: Proto) => ({ name: p.name, item: p.item, supports_direction: p.supportsDirection, box: p.box, supply_area: p.supplyArea, wire: p.wireReach,
   fluidboxes: p.fluidboxes.map((f) => ({ production: f.production, conns: f.conns.map((c) => ({ positions: c.positions, dir: DIR_NUM[c.dir], flow: c.flow })) })) });
-function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows?: number; placeFails?: string; powered?: boolean } = {}) {
+function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows?: number; placeFails?: string; powered?: boolean; failAt?: { n: number; entity?: boolean; offset?: boolean }; fuelFails?: boolean } = {}) {
   const st = { placed: [] as any[], placeCalls: 0, releases: 0, clears: 0, nearbyCalls: 0 };
   const protoMap: Record<string, Proto> = { 'offshore-pump': pump, boiler, 'steam-engine': engine, 'small-electric-pole': pole };
   const bridge = {
@@ -96,11 +96,17 @@ function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows
     place: async (name: string, position: any, opts: any) => {
       st.placeCalls++;
       if (o.placeFails) return { ok: false, reason: o.placeFails };
+      if (o.failAt && st.placeCalls === o.failAt.n && !o.failAt.offset) {
+        const stuck = { name, position, box: box(position.x - 1, position.y - 1, position.x + 1, position.y + 1), direction: 0, type: 'x', minable: true, dist: 0 };
+        entities.push(stuck);
+        return o.failAt.entity ? { ok: false, reason: 'placed facing north, turning it failed: boom', entity: stuck } : { ok: false, reason: 'not placed (blocked or out of reach)' };
+      }
+      if (o.failAt?.offset && st.placeCalls === o.failAt.n) position = { x: position.x + 1, y: position.y };
       const e = { name, position, box: box(position.x - 1, position.y - 1, position.x + 1, position.y + 1), direction: DIR_NUM[opts.direction as keyof typeof DIR_NUM], type: 'x', minable: true, dist: 0 };
       entities.push(e); st.placed.push(e);
       return { ok: true, entity: e };
     },
-    insertInto: async () => ({ ok: true, moved: 10, requested: 10 }),
+    insertInto: async () => (o.fuelFails ? { ok: false, reason: 'nothing moved' } : { ok: true, moved: 10, requested: 10 }),
     select: async () => ({ ok: true, screen: P(1, 1) }),
     closeGui: async () => ({ ok: true }),
     clearCursor: async () => { st.clears++; return { ok: true }; },
@@ -150,4 +156,30 @@ test('power: a sense that throws mid-run ends as ok false, never a throw', async
   assert.ok(!r.ok && /No manual crafter/.test(r.reason), JSON.stringify(r));
   assert.ok(w.st.releases >= 1 && w.st.clears >= 1);
   assert.ok(r.placed.length >= 1, 'what was placed is reported');
+});
+
+test('power: every stage that fails reports what stands in the world, as it really is', async () => {
+  // boiler (2nd piece) placed but the turn failed: recorded with the reason
+  const a = world({ failAt: { n: 2, entity: true } });
+  const ra = await power(a.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(!ra.ok && /boiler at/.test(ra.reason), JSON.stringify(ra));
+  assert.deepEqual(ra.placed.map((x) => [x.name, x.state ?? 'ok']), [['offshore-pump', 'ok'], ['boiler', 'placed facing north, turning it failed: boom']]);
+  assert.equal(ra.placed[1].direction, 'north', 'the direction is the real one');
+  // boiler refused outright: only the pump stands
+  const b = world({ failAt: { n: 2 } });
+  const rb = await power(b.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(!rb.ok && rb.placed.map((x) => x.name).join() === 'offshore-pump', JSON.stringify(rb));
+  // engine stands one tile off: recorded at its real position, marked, and the routine stops
+  const c = world({ failAt: { n: 3, offset: true } });
+  const rc = await power(c.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(!rc.ok && /connections do not line up/.test(rc.reason), JSON.stringify(rc));
+  const engine = rc.placed.find((x) => x.name === 'steam-engine')!;
+  assert.equal(engine.state, 'not where planned');
+  assert.equal(rc.placed.length, 3);
+  // fuel fails: everything placed is listed
+  const d = world({ fuelFails: true });
+  const rd = await power(d.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(!rd.ok && /fuel:/.test(rd.reason), JSON.stringify(rd));
+  assert.deepEqual(rd.placed.map((x) => x.name).slice(0, 3), ['offshore-pump', 'boiler', 'steam-engine']);
+  assert.ok(rd.placed.length >= 4 && rd.placed.every((x) => !x.state));
 });

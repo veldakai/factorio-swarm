@@ -560,9 +560,9 @@ export const readOpened: Tool = {
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
-    'Put items from your inventory into a chest or machine in reach with Ctrl+click (fuel goes to fuel, ingredients to input). Moves whole stacks, so more than count can move. ' +
+    'Put items from your inventory into a chest or machine in reach with Ctrl+click (fuel goes to fuel, ingredients to input). For fuel (coal, wood) exactly count goes into the fuel slot; for anything else whole stacks move, so more than count can move. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved.',
-  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'At least this many; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Exactly this many for fuel; at least this many for other items; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
   run: (h, i) => h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined),
 }, ['inventory', 'at']);
 

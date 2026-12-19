@@ -99,3 +99,24 @@ test('failure paths: blocked tile names the neighbour, item not in inventory, ba
   assert.equal(s.cursor, null, 'hand is empty after failures');
   assert.equal(s.opened, 'none');
 });
+
+test('a kept hand is not touched when the placed entity faces wrong; the cursor still holds the stack', async () => {
+  const { bx, by } = await ground({ 'transport-belt': 10 });
+  assert.ok((await p.pickItem('transport-belt')).ok); // a stack in hand whose direction this Player did not set
+  await p.closeGui();
+  const r = await p.place('transport-belt', { x: bx, y: by }, { direction: 'east', keepCursor: true });
+  assert.ok(!r.ok && /hand is kept/.test(r.reason), JSON.stringify(r));
+  assert.equal((await p.self()).cursor?.name, 'transport-belt');
+  await p.clearCursor();
+});
+
+test('insertInto puts exactly the fuel count asked for, not the stack', async () => {
+  const { bx, by } = await ground({ 'burner-inserter': 1, coal: 20 });
+  const ins = await p.place('burner-inserter', { x: bx, y: by }, { direction: 'east' });
+  assert.ok(ins.ok);
+  const r = await p.insertInto(ins.entity, 'coal', 3);
+  assert.ok(r.ok && r.moved === 3, JSON.stringify(r));
+  assert.equal(await truth(`return P.surface.find_entities_filtered{name = 'burner-inserter', position = {${bx + 0.5}, ${by + 0.5}}, radius = 1}[1].get_fuel_inventory().get_item_count('coal')`), 3);
+  assert.equal(await count('coal'), 17);
+  assert.equal((await p.self()).cursor, null);
+});
