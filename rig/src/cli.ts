@@ -13,7 +13,7 @@ import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath
 const HELP = `swarm - operator CLI for factorio-swarm
 
   swarm setup [--from <factorio.app>]      clone the game (or use $FACTORIO_APP), build the bridge
-  swarm server create <name> [--seed N] [--port P]
+  swarm server create <name> [--seed N] [--port P] [--map-gen-settings FILE] [--map-settings FILE] [--no-auto-pause]
   swarm server start <name> [--lan]
   swarm server stop <name>
   swarm server rcon <name> <command...>
@@ -80,12 +80,15 @@ async function status(): Promise<void> {
 }
 
 async function server(sub: string | undefined, rest: string[]): Promise<void> {
-  const a = parseArgs(rest, ['lan']);
+  const a = parseArgs(rest, ['lan', 'no-auto-pause']);
   const name = requireName('server', a.pos[0]);
   if (sub === 'create') {
     const seed = flag(a, 'seed');
     const port = flag(a, 'port');
-    const info = await createServer(name, { seed: seed === undefined ? undefined : Number(seed), port: port === undefined ? undefined : Number(port) });
+    const info = await createServer(name, {
+      seed: seed === undefined ? undefined : Number(seed), port: port === undefined ? undefined : Number(port),
+      mapGenSettings: flag(a, 'map-gen-settings'), mapSettings: flag(a, 'map-settings'), autoPause: a.flags['no-auto-pause'] === true ? false : undefined,
+    });
     console.log(`created server ${name}: game port ${info.port}/udp, rcon ${info.rconPort}/tcp`);
   } else if (sub === 'start') {
     const info = await startServer(name, a.flags.lan === true);

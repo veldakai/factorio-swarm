@@ -71,7 +71,10 @@ async function freePorts(): Promise<{ port: number; rconPort: number }> {
   throw new Error('no free port pair found');
 }
 
-export async function createServer(name: string, opts: { seed?: number; port?: number }): Promise<ServerInfo> {
+export type CreateOpts = { seed?: number; port?: number; mapGenSettings?: string; mapSettings?: string; autoPause?: boolean };
+
+/** Creates the save. Map files are Factorio's own: map-gen settings (peaceful mode lives there) and map settings (enemy expansion). autoPause false keeps the game running with nobody online (evaluation servers). */
+export async function createServer(name: string, opts: CreateOpts): Promise<ServerInfo> {
   requireName('server', name);
   const dir = serverDir(name);
   if (fs.existsSync(path.join(dir, 'server.json'))) throw new Error(`server ${name} already exists`);
@@ -94,7 +97,7 @@ export async function createServer(name: string, opts: { seed?: number; port?: n
     autosave_interval: 10,
     autosave_slots: 3,
     afk_autokick_interval: 0,
-    auto_pause: true,
+    auto_pause: opts.autoPause ?? true,
     non_blocking_saving: false,
     max_players: 0,
     game_password: '',
@@ -102,6 +105,11 @@ export async function createServer(name: string, opts: { seed?: number; port?: n
   fs.mkdirSync(path.join(dir, 'saves'), { recursive: true });
   const args = ['-c', path.join(dir, 'config/config.ini'), '--create', path.join(dir, `saves/${name}.zip`)];
   if (opts.seed !== undefined) args.push('--map-gen-seed', String(opts.seed));
+  for (const [flag, file] of [['--map-gen-settings', opts.mapGenSettings], ['--map-settings', opts.mapSettings]] as const) {
+    if (!file) continue;
+    if (!fs.existsSync(file)) throw new Error(`${flag} file not found: ${file}`);
+    args.push(flag, path.resolve(file));
+  }
   const r = spawnSync(BIN, args, { cwd: dir, encoding: 'utf8', timeout: 180_000 });
   if (r.status !== 0) throw new Error(`map creation failed: ${(r.stderr || r.stdout || r.error?.message || '').trim().split('\n').slice(-3).join(' | ')}`);
   writeJson(path.join(dir, 'server.json'), info);

@@ -1,10 +1,10 @@
 // Shared setup for live tests: connects the Player to a running client's bridge and the
 // operator's RCON (ground truth and fixtures only; player code never uses RCON).
 // Env: FSWARM_SOCK, FSWARM_PLAYER, FSWARM_RCON (host:port), FSWARM_RCON_PASS, FSWARM_SERVER_LOG.
-import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Player } from '../../src/player.ts';
 import { Rcon } from '../../src/rcon.ts';
+import { lockDir, takeLock } from '../../src/lock.ts';
 import type { Pos } from '../../src/senses.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -16,29 +16,8 @@ export const env = {
   serverLog: process.env.FSWARM_SERVER_LOG ?? root + 'runtime/servers/dev/server.out',
 };
 
-/** Live test files share the players and the world, so only one file may run at a time (node --test runs files in parallel). */
-async function takeLock(): Promise<void> {
-  const dir = root + 'runtime/live.lock';
-  fs.mkdirSync(root + 'runtime', { recursive: true });
-  for (;;) {
-    try {
-      fs.mkdirSync(dir);
-      fs.writeFileSync(dir + '/pid', String(process.pid));
-      process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
-      return;
-    } catch {
-      let owner = 0; // no pid file yet: the owner is between mkdir and write
-      try { owner = Number(fs.readFileSync(dir + '/pid', 'utf8')); } catch {}
-      if (owner) {
-        try { process.kill(owner, 0); } catch { fs.rmSync(dir, { recursive: true, force: true }); } // owner died
-      }
-      await new Promise((r) => setTimeout(r, 300));
-    }
-  }
-}
-
 export async function connect(): Promise<{ p: Player; rcon: Rcon; truth: (lua: string) => Promise<any> }> {
-  await takeLock();
+  await takeLock(lockDir('client', env.player), { what: `client ${env.player}` }); // one process per client; held until exit
   const p = await Player.connect(env.sock, env.player);
   const [host, port] = env.rcon.split(':');
   const rcon = await Rcon.connect(host, Number(port), env.pass);
@@ -51,7 +30,10 @@ export async function connect(): Promise<{ p: Player; rcon: Rcon; truth: (lua: s
 }
 
 /** A second player (another running client, e.g. a2) for tests that need someone else in the game. */
-export const connectOther = (name: string) => Player.connect(root + `runtime/clients/${name}/bridge.sock`, name);
+export const connectOther = async (name: string) => {
+  await takeLock(lockDir('client', name), { what: `client ${name}` });
+  return Player.connect(root + `runtime/clients/${name}/bridge.sock`, name);
+};
 
 /** Puts the test player in a known state: no GUI, empty hands, empty inventory and crafting queue, standing on a
  *  free spot near `near` with test leftovers (chests, rocks, other players' characters are left alone) cleared. */
