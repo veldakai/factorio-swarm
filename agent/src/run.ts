@@ -17,7 +17,7 @@ import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
 import { loadCharter, rateChecks } from './goals.ts';
-import { describeCharter, runCharter } from './driver.ts';
+import { describeCharter, runCharter, type TaskHooks } from './driver.ts';
 import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type PlanModel } from './planner.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { ConsoleLine } from '../../rig/src/senses.ts';
@@ -27,7 +27,9 @@ import { Ears } from './ears.ts';
 import { Board } from './board.ts';
 import { BOARD_PROMPT, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
-import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
+import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
+import { makeUpkeep, type UpkeepHands } from './upkeep.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -108,11 +110,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [] });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick) : undefined;
-    const one = (goal: string, t: Tracer, hooks?: { afterTool(tool: string): Promise<'stop' | void> }) => runTask({
+    const one = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
       agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
-      ...(ears || wired ? { beforeStep: async () => [await wired?.beforeStep(), await ears?.poll()].filter(Boolean).join('\n') || undefined } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
+      ...(ears || wired || hooks?.beforeStep ? { beforeStep: async () => [await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.()].filter(Boolean).join('\n') || undefined } : {}),
     });
     const firstCallFailed = (detail: string, steps: number) => {
       const auth = /^(auth|client):/.test(detail);
@@ -130,7 +132,18 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // The planner has its own hourly cap and spend file: the operator's cap does not pay for plans.
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
-      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer,
+      const h = conn.hands as unknown as RefuelHands & Hands; // the Player with its looks
+      const upkeepHands: UpkeepHands = {
+        guiOpen: async () => (await h.self()).opened !== 'none',
+        position: async () => (await h.self()).position,
+        carried: async (item) => { const inv = await h.looks.inventory({ refresh: true }); return inv.ok ? inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) : null; },
+        walkTo: (p, reach) => h.walkTo(p, reach),
+        takeFrom: (e, item) => h.takeFrom(e, item),
+        round: (r) => refuelRound(h as RefuelHands, { machines: r.machines, target: r.target, reserve: 0 }),
+        changed: (k) => h.looks.changed(k),
+      };
+      const upkeep = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHands, burn: burnOf(loadGameData()) });
+      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer, upkeep,
         lookProduction: async (frames) => { for (const f of frames) await conn.hands.looks.production(f, { refresh: true }); },
         where: async () => (await conn.hands.self()).position,
         refuelRound: () => refuelRound(conn.hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag

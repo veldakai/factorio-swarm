@@ -29,6 +29,8 @@ const VERIFY_EVERY_MS = 20000; // inventory look at this interval, besides the s
 const MAP_SIDES = [400, 200, 100]; // map areas tried when nothing is on screen (tiles, the whole side)
 const MAX_FAILS_IN_A_ROW = 12; // tiles skipped one after another without any gain
 const MAX_RELOCATIONS = 150;
+/** The reason when wood was asked for and no tree was ever on screen. Trees are not on the map, so no direction is known. */
+export const NO_TREES = 'no trees in view: none on screen or around where you stood';
 const MINE_MS = 45000; // one hold on one tile
 /** A character that cannot craft or has no body is a dead or absent player. */
 const NO_BODY = /no manual crafter|no character|character is nil|nil value/i;
@@ -95,6 +97,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   let goal: Pos | null = null; // where the last look at the map sent us; kept until reached or the way is blocked
   /** Nothing on screen: walk to where more is. Returns a reason when there is nowhere to go. */
   const relocate = async (): Promise<string | null> => {
+    if (wood && used.size === 0 && searched >= 4) return NO_TREES; // a whole ring of corners seen, not one tree
     if (++leg > MAX_RELOCATIONS) return used.size > 0 && wood ? 'no more trees found' : 'gave up looking for more';
     const me = (await h.self()).position;
     const a = await look();
@@ -200,6 +203,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   } catch (e) {
     reason = `could not release the keys: ${e instanceof Error ? e.message : String(e)}`;
   }
+  if (wood && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = NO_TREES;
   // What counts is what the inventory shows now.
   const c = await count().catch(() => null);
   if (c !== null && reason !== 'could not read the inventory') known = Math.max(0, c - base);

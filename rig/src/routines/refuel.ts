@@ -6,6 +6,8 @@
 import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
 import type { Hovered, Pos } from '../senses.ts';
+import type { GameData } from '../gamedata.ts';
+import type { Clock, Memory } from '../memory.ts';
 
 export const REFUEL = { name: 'refuel_round', version: 1 } as const;
 /** Machines that burn fuel, by entity name; a hovered machine that shows a fuel slot counts too. */
@@ -61,6 +63,42 @@ export function rememberedBurners(memory: Looks['memory'], now = { tick: 0, wall
   for (const key of memory.keys('placed')) {
     const f = memory.recall<Machine>('placed', key, now);
     if (f && BURNERS.includes(f.value.name)) add(f.value.name, f.value.position);
+  }
+  return out;
+}
+
+/** What a machine burns and what its fuel holds, from the game data (data/gamedata.json). */
+export type Burn = { watts(machine: string): number | undefined; joules(item: string): number };
+export function burnOf(data: Pick<GameData, 'machines' | 'drills' | 'fuels' | 'power'>): Burn {
+  return {
+    watts: (n) => data.drills[n]?.watts || data.machines[n]?.watts || (n === data.power.boiler.name ? data.power.boiler.watts : undefined) || undefined,
+    joules: (i) => data.fuels[i]?.joules ?? data.fuels.coal?.joules ?? 4e6,
+  };
+}
+
+/** The status lines of a machine that is not doing its work: it burns no fuel while it is seen so. */
+const IDLE = /waiting|no.?minable|full.?output|no.?ingredients|no.?input|disabled|no.?power/i;
+
+/** What the fuel of one remembered burner machine is worth now: the look's fuel, less the burning since (none if it was seen idle). */
+export type FuelEstimate = { name: string; position: Pos; /** Seconds of burning left; 0 when it was seen without fuel. */ seconds: number; items: number; ageSeconds: number; idle: boolean; watts: number };
+
+/**
+ * An estimate per remembered burner machine that was looked at (hover facts only: a machine only placed has no fuel reading).
+ * Stale facts count: the estimate is decayed by their age, a look refreshes it. Pure: no game access.
+ */
+export function estimateFuel(memory: Looks['memory'] | Memory, now: Clock, burn: Burn): FuelEstimate[] {
+  const out: FuelEstimate[] = [];
+  for (const key of memory.keys('at')) {
+    const f = memory.recall<Hovered>('at', key, now);
+    if (!f || NON_BURNER_TYPES.has(f.value.type) || !(BURNERS.includes(f.value.name) || (f.value.fuel?.length ?? 0) > 0)) continue;
+    const watts = burn.watts(f.value.name);
+    if (!watts) continue;
+    const have = (f.value.fuel ?? []).reduce((s, i) => s + i.count * burn.joules(i.name), 0);
+    const idle = !!f.value.status && IDLE.test(f.value.status);
+    const ageSeconds = f.ageTicks / 60;
+    const e: FuelEstimate = { name: f.value.name, position: f.value.position, seconds: Math.max(0, have / watts - (idle ? 0 : ageSeconds)), items: fuelOf(f.value), ageSeconds, idle, watts };
+    const same = out.findIndex((o) => o.name === e.name && dist(o.position, e.position) < 0.5);
+    if (same < 0) out.push(e); else if (e.ageSeconds < out[same].ageSeconds) out[same] = e;
   }
   return out;
 }

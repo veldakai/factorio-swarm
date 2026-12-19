@@ -249,3 +249,7 @@
 {"at":"2026-12-19T22:16:25.085Z","item":"planner","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"planner capability section from tool registry, plan span attrs, spend mismatch"}
 {"at":"2026-12-19T22:18:32.976Z","item":"charter-v2","phase":"blocked","note":"budget guard refuses 4 x 0.15 USD estimate against --budget 0.50; waiting for lead decision"}
 {"at":"2026-12-19T22:18:53.122Z","item":"charter-v2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"measuring burner-city-2 on dev seeds, budget 0.60"}
+{"at":"2026-12-19T23:23:00.886Z","item":"charter-v2","phase":"build","agent":"lead","note":"Measured on 4 dev seeds, Haiku: 2 pass (20/20 by truth, about 0.07 USD, 26-28 min), 2 fail on drills out of coal; fuel upkeep routine in progress"}
+{"at":"2026-12-19T23:23:00.962Z","item":"planner","phase":"committed","commit":"4c91bc7"}
+{"at":"2026-12-19T23:23:03.676Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"fuel upkeep rung, no-trees playbook, killed-task cost"}
+{"at":"2026-12-19T23:23:03.973Z","item":"case-runner","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"false-done split, ready probe, hermetic ports test"}

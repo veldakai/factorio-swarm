@@ -10,6 +10,7 @@ import { evaluate, latchOf, next, rateFrames, type Charter, type Goal, type Game
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
+import type { Upkeep } from './upkeep.ts';
 
 export const MAX_ATTEMPTS = 3;
 /** Blocked claims refused for contradicting Memory, per run. */
@@ -24,7 +25,11 @@ const REPORT_CHARS = 400;
 /** Runs one task for this goal text. It must open its task span through the tracer it is given. */
 export type RunOne = (goal: string, tracer: Tracer, hooks: TaskHooks) => Promise<Outcome>;
 /** Passed to runTask as afterTool: after each look the driver evaluates the charter, latches what is done, and stops the task when its goal is. */
-export type TaskHooks = { afterTool(tool: string): Promise<'stop' | void> };
+export type TaskHooks = {
+  afterTool(tool: string): Promise<'stop' | void>;
+  /** Called before each model step: the fuel upkeep rung. A line it returns is shown to the model. */
+  beforeStep?(): Promise<string | undefined>;
+};
 
 export type DriverOptions = {
   agent: string;
@@ -41,6 +46,8 @@ export type DriverOptions = {
   where?: () => Promise<Pos | undefined>;
   /** The refuel round (tops up every remembered burner machine and hovers it). Run by the final sequence when a final check is open; its result goes on the span. */
   refuelRound?: () => Promise<unknown>;
+  /** The fuel upkeep rung (agent/src/upkeep.ts): run between model steps, one line to the model when it acted. Without it nothing is refuelled unasked. */
+  upkeep?: Upkeep;
   /** SIGINT or SIGTERM of the process: the driver writes one last evaluate span and ends the run as stopped (interrupted). */
   signal?: AbortSignal;
   /** Makes the production look for these frames (the gesture: open the statistics window, pick the frame). Called before a run is called complete. */
@@ -69,6 +76,8 @@ export type CharterResult = {
   capped: number;
   /** Blocked claims that contradicted Memory or a latched goal and were refused (an attempt, not a blocked verdict). */
   refusedBlocked: number;
+  /** Refuel rounds the upkeep rung ran by itself. */
+  upkeepRounds: number;
 };
 
 /** How a goal's check reads in plain words. */
@@ -149,7 +158,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     'swarm.agent': o.agent, 'swarm.charter': charter.name, 'swarm.charter_version': charter.version, 'swarm.goals_total': nodes.length,
   } });
   // Task spans the runner opens without a parent hang under the charter span.
-  const tracer: Tracer = { startSpan: (name, opts) => o.tracer.startSpan(name, { ...opts, parent: opts?.parent ?? span }), ...(o.tracer.record ? { record: o.tracer.record } : {}) };
+  // The cost of the model calls of the task in flight, read off their spans: a task that is killed never returns its total.
+  let inflight = 0;
+  const tracer: Tracer = { startSpan: (name, opts) => {
+    const s = o.tracer.startSpan(name, { ...opts, parent: opts?.parent ?? span });
+    if (!name.startsWith('chat ')) return s;
+    return { traceId: s.traceId, spanId: s.spanId, setStatus: (c, m) => s.setStatus(c, m), end: () => s.end(),
+      setAttributes: (a) => { if (typeof a['swarm.cost_usd'] === 'number') inflight += a['swarm.cost_usd']; s.setAttributes(a); } };
+  }, ...(o.tracer.record ? { record: o.tracer.record } : {}) };
 
   // Evaluate from Memory. A goal whose check is latched stays done once it was; final ones are also kept in live (the verdict now).
   let live: Results = new Map();
@@ -184,17 +200,18 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
   const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
 
-  let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0;
+  let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0, upkeepRounds = 0;
   const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused
   const claims: Claim[] = [];
   let results: Results = new Map();
   const end = (outcome: CharterResult['outcome'], detail: string, stopReason?: StopCause | 'planner'): CharterResult => {
-    span.setAttributes({ 'swarm.outcome': outcome, 'swarm.tasks': tasks, 'swarm.steps': steps, 'swarm.cost_usd': costUsd, 'swarm.goals_done': doneCount(results), 'swarm.capped_tasks': capped });
+    const spent = costUsd + inflight; // the task that was abandoned (killed) still cost what its calls cost
+    span.setAttributes({ 'swarm.outcome': outcome, 'swarm.tasks': tasks, 'swarm.steps': steps, 'swarm.cost_usd': spent, 'swarm.upkeep_rounds': upkeepRounds, 'swarm.goals_done': doneCount(results), 'swarm.capped_tasks': capped });
     for (const n of nodes) { const v = results.get(n.g.id); if (v) span.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}` }); }
     for (const c of claims) span.setAttributes({ [`swarm.claim.${c.goal}`]: `${c.status}: ${c.reason} | check ${c.check}: ${c.checkReason}` });
     if (outcome === 'complete') span.setStatus('OK'); else span.setStatus('ERROR', `${outcome}: ${detail}`);
     span.end();
-    return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: lines(results), tasks, steps, costUsd, claims, capped, refusedBlocked };
+    return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: lines(results), tasks, steps, costUsd: spent, claims, capped, refusedBlocked, upkeepRounds };
   };
 
   // What Memory holds of what the agent built, for the prompts, and the entities the latched goals already stand for.
@@ -307,15 +324,28 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const hint = final ? undefined : o.planner?.hint(goal.id);
       const text = final ? finalText(await known()) : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results), { known: await known(), hover: await hoverFor(goal, results.get(goal.id)), refuel: burnerGoal(goal) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '');
-      const hooks: TaskHooks = { afterTool: async (tool) => {
+      const hooks: TaskHooks = { beforeStep: async () => {
+        if (!o.upkeep || killed) return;
+        try {
+          const r = await o.upkeep.step();
+          if (!r) return;
+          if (r.ran) upkeepRounds++;
+          o.tracer.startSpan('upkeep', { parent: span, attributes: { 'swarm.upkeep_ran': r.ran, 'swarm.upkeep_ok': r.ok, 'swarm.upkeep_line': r.line.slice(0, 600), 'swarm.upkeep_round': upkeepRounds } }).end();
+          return r.line;
+        } catch (e) { // reported to the model, never thrown
+          return `Fuel upkeep failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+        }
+      }, afterTool: async (tool) => {
         if (killed) return 'stop';
         if (!tool.startsWith('look_')) return; // only a look adds a fact
         const r = await check(true);
         return (final ? finalsOpen().length === 0 : r.get(goal!.id)?.status === 'done') ? 'stop' : undefined;
       } };
+      inflight = 0;
       const out = await o.runOne(text, tracer, hooks);
+      costUsd += out.costUsd; inflight = 0; // also when killed meanwhile: the task did return its total
       if (killed) return await killedResult;
-      tasks++; steps += out.steps; costUsd += out.costUsd;
+      tasks++; steps += out.steps;
       attempts.set(goal.id, n + 1);
       blockedBy.delete(goal.id);
       results = await check(); // after every task, so a claim is recorded next to what the checks say

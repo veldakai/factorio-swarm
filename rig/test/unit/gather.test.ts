@@ -135,6 +135,23 @@ test('trees: filters by tree type and counts wood', async () => {
   assert.equal(r.gathered, 8);
 });
 
+test('wood with no tree anywhere: says "no trees in view" after one ring of search, also when it ends by timeout', async () => {
+  const w = world({ tiles: [], item: 'wood', name: 'tree', type: 'tree' });
+  const r = await gather(w.hands, { resource: 'wood', count: 10, maxSeconds: 600, now: () => w.st.ms });
+  assert.ok(!r.ok);
+  assert.match(r.reason, /^no trees in view/);
+  assert.equal(r.gathered, 0);
+  assert.ok(w.st.walks.length >= 4 && w.st.walks.length < 40, String(w.st.walks.length));
+  assert.equal(w.st.released, 1);
+  const t = world({ tiles: [], item: 'wood', name: 'tree', type: 'tree' });
+  const s = await gather(t.hands, { resource: 'wood', count: 10, maxSeconds: 0.001, now: (() => { let n = 0; return () => n++ * 10; })() });
+  assert.ok(!s.ok);
+  assert.match(s.reason, /^no trees in view/);
+  const ore = world({ tiles: [] });
+  const o = await gather(ore.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => ore.st.ms });
+  assert.ok(!o.ok && !/no trees/.test(o.reason));
+});
+
 test('bad arguments come back as a failure, not a crash, and touch nothing', async () => {
   const w = world();
   for (const o of [{ resource: 'gold', count: 5, maxSeconds: 5 }, { resource: 'coal', count: 0, maxSeconds: 5 }, { resource: 'coal', count: 2.5, maxSeconds: 5 }, { resource: 'coal', count: 5, maxSeconds: 0 }]) {

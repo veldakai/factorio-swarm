@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-19",
+  "updated": "2026-12-20",
   "states": [
     "todo",
     "doing",
@@ -349,8 +349,8 @@
           "id": "charter-v2",
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
           "state": "doing",
-          "changed": "2026-12-19",
-          "note": "measuring burner-city-2 on dev seeds, budget 0.60"
+          "changed": "2026-12-20",
+          "note": "fuel upkeep rung, no-trees playbook, killed-task cost"
         }
       ]
     },
@@ -444,9 +444,9 @@
         {
           "id": "case-runner",
           "title": "Runner for action and behaviour cases (levels 1-2)",
-          "state": "done",
-          "changed": "2026-12-19",
-          "note": "Belief scored as final agreement, false done, time to know; v2 milestone case; Haiku baseline; eval ab. Level 4 and team cases not built"
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "false-done split, ready probe, hermetic ports test"
         },
         {
           "id": "milestone-saves",
@@ -572,8 +572,8 @@
         {
           "id": "planner",
           "title": "Planner rung: owns the goal tree, replans on events",
-          "state": "doing",
-          "changed": "2026-12-19",
+          "state": "done",
+          "changed": "2026-12-20",
           "note": "planner capability section from tool registry, plan span attrs, spend mismatch"
         }
       ]

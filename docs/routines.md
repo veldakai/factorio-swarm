@@ -141,4 +141,15 @@ so the facts that fuel and working goals read are fresh. A machine it cannot rea
 (`walk: ...`, `look: ...`, `nothing there any more`, `out of time`); the others are still done. Result:
 `{ok, item, target, reserve, carried, left, machines: [{name, x, y, had, added, now, status, note?}], unreachable, seconds}`.
 When the bag holds no more than `reserve` of the fuel it fails at once (`you carry N coal and R of it stay in the bag`) without walking. A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
-driver runs the same routine in its final sequence ([goals.md](goals.md)).
+driver runs the same routine in its final sequence and, as fuel upkeep, between model steps ([goals.md](goals.md)).
+
+**Fuel estimate.** `estimateFuel` gives, per burner machine the agent looked at, the seconds of burning left: the fuel the
+look showed (items times their energy from `data/gamedata.json`) divided by the machine's power, less the time since the look.
+A machine seen idle (waiting for items, no ore, output full) burns nothing, so its estimate does not fall. A stale look
+still counts; the next look replaces the estimate. A machine that was only placed has no estimate.
+
+## gather: no trees
+
+Wood is asked for in rings around the start (trees are not on the map). After one full ring with no tree seen, or a timeout
+with none seen, `gather` ends with `no trees in view: none on screen or around where you stood`, no direction. The burner-city
+playbook then says to use an iron chest.

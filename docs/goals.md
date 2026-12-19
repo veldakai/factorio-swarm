@@ -183,6 +183,17 @@ failing step). A run whose finals hold is complete without a model call. What is
 again after every task. Two such tasks that fail end the run as stuck (`limits.maxFinalAttempts`).
 A look inside any task (`look_*`) is evaluated at once: a goal that turns done is latched and its task ends there.
 
+**Fuel upkeep.** Before each model step the driver reads a fuel estimate per burner machine the agent has looked at
+(the look's fuel less the burning since; a machine seen idle burns nothing; see [routines.md](routines.md#refuel_round)).
+When one has under 3 minutes left and the bag or a remembered coal chest can supply it, the driver runs the refuel round
+itself (`agent/src/upkeep.ts`): walking to the chest and `take_from` it first when the bag is short, then walking, inserting
+and hovering as the tool does, and tells the model in one line what it did and where the body now stands. Limits: one round
+per 120 game seconds, 20 per run (a note that coal is missing, with the nearest charted coal patch, at most 10), never while
+a window is open, a failure is a line to the model, never an exception. The caps live in the process: a restarted run
+starts them again. Spans: `upkeep` under the charter span, `swarm.upkeep_rounds` on it and `upkeepRounds` in the result.
+Not yet measured against the real game apart from the run in [evaluation.md](evaluation.md#variance-baseline).
+The run's cost includes the model calls of a task that was killed (summed from their spans).
+
 **What a task prompt carries.** The charter, the goal and its verdict, and from Memory the list of what the agent has
 built and looked at (`agent/src/known.ts`; entity, position, what it feeds, fuel, age of the look; stale and nearest
 first, 12 at most). An unknown goal also names the remembered entities of its check whose look is stale, with positions.
