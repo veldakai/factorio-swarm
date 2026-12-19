@@ -114,6 +114,20 @@ test('traceRows reads the run, steps, model calls, tool calls and goal results',
   assert.deepEqual([r.goal_result[0].goal_id, r.goal_result[0].status, r.goal_result[0].reason], ['g1', 'done', 'all 2 done']);
 });
 
+test('a running run: goal_result holds the latest evaluation only, one row per goal', () => {
+  const ev = (id: string, end: string, attrs: Record<string, unknown>) => span({ traceId: 't2', spanId: id, parentSpanId: 'step1', name: 'evaluate', startTimeUnixNano: end, endTimeUnixNano: end, attributes: attrs });
+  const text = [
+    ev('e2', '5000000000', { 'swarm.goal.a': 'done: 1 of 1', 'swarm.goal.b': 'unknown: not looked at', 'swarm.goal.c': 'not_done: 0 of 2' }),
+    ev('e1', '2000000000', { 'swarm.goal.a': 'unknown: not looked at', 'swarm.goal.b': 'unknown: not looked at', 'swarm.goal.c': 'unknown: not looked at' }),
+    span({ traceId: 't2', spanId: 'step1', parentSpanId: 'root-not-written-yet', name: 'step 1', startTimeUnixNano: '0', endTimeUnixNano: '1000000000' }),
+  ].join('\n');
+  const r = traceRows(parseSpans(text));
+  assert.equal(r.agent_run[0].status, 'running');
+  const by = Object.fromEntries(r.goal_result.map((g) => [g.goal_id, g.status]));
+  assert.deepEqual(by, { a: 'done', b: 'unknown', c: 'not_done' });
+  assert.equal(r.goal_result.length, 3);
+});
+
 test('sessionRows: ids and numbers only, usage per run and item, lead is a run of role lead', () => {
   const line = (id: string, t: string) => JSON.stringify({ type: 'assistant', timestamp: t, message: { id, model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 40 }, content: [{ type: 'text', text: 'SECRET TEXT' }] } });
   const lead = makeRun('s1', 'lead', line('m1', '2026-12-19T10:00:00Z'));

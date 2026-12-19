@@ -96,6 +96,7 @@ export async function loadOnce(): Promise<LoadResult> {
   ];
   const stmts = all.map(([t, rows]) => upsertSql(TABLES[t], rows)).filter(Boolean);
   stmts.push(upsertSql(TABLES.board_event, boardEvents()));
+  stmts.push(pruneSql(TABLES.goal_result, 'trace_id', traces.goal_result)); // a goal a replan dropped leaves no row
   stmts.push(pruneSql(TABLES.run_usage, 'run_id', sessions.run_usage));
   // These tables follow their source exactly; the others keep history (phase_event, spend_line, session, run, traces).
   for (const [t, rows] of [['item', m.item], ['stage', m.stage], ['track', m.track], ['commit', commits]] as const) stmts.push(pruneAllSql(TABLES[t], rows));

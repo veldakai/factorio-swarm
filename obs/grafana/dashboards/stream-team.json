@@ -131,7 +131,7 @@
       "id": 302,
       "type": "stat",
       "title": "",
-      "description": "The goal tree now: done, still to do (pending or current), unknown (never looked at, or the look is too old).",
+      "description": "The agent's latest run, from its latest evaluation only (one state per goal): goals done of goals total, still to do, unknown (never looked at, or the look is too old). Goals marked later are counted: the rows do not carry that flag.",
       "transparent": true,
       "datasource": {
         "type": "datasource",
@@ -147,35 +147,13 @@
         {
           "refId": "A",
           "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
           },
-          "expr": "sum(swarm_agent_goals{agent=\"$agent\", state=\"done\"})",
-          "instant": true,
-          "range": false,
-          "legendFormat": "done"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(swarm_agent_goals{agent=\"$agent\", state=\"not_done\"})",
-          "instant": true,
-          "range": false,
-          "legendFormat": "to do"
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(swarm_agent_goals{agent=\"$agent\", state=\"unknown\"})",
-          "instant": true,
-          "range": false,
-          "legendFormat": "unknown"
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*) filter (where status = 'done') as done, count(*) as \"of total\", count(*) filter (where status = 'not_done') as \"to do\", count(*) filter (where status = 'unknown') as unknown from swarm.goal_result where trace_id = (select trace_id from swarm.agent_run where agent = '$agent' order by started_at desc limit 1)"
         }
       ],
       "options": {
@@ -221,6 +199,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "of total"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
                 }
               }
             ]

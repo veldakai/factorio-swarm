@@ -196,7 +196,10 @@ export function traceRows(spans: SpanLine[]): Record<'agent_run' | 'agent_step' 
       steps: int(a['swarm.steps']) ?? steps.length, cost_usd: root ? num(a['swarm.cost_usd']) : callCost,
       started_at: iso(root ? ms(root.startTimeUnixNano) : Math.min(...ss.map((s) => ms(s.startTimeUnixNano)))), ended_at: root ? iso(ms(root.endTimeUnixNano)) : null,
     });
-    for (const [k, v] of Object.entries(a)) {
+    // Goal states: the finished run's own, or while it runs the latest evaluation only (one state per goal, never one row per evaluation).
+    const evals = ss.filter((s) => s.name === 'evaluate').sort((x, y) => ms(x.endTimeUnixNano) - ms(y.endTimeUnixNano));
+    const goalAttrs = Object.keys(a).some((k) => k.startsWith('swarm.goal.')) ? a : evals.at(-1)?.attributes ?? {};
+    for (const [k, v] of Object.entries(goalAttrs)) {
       const g = /^swarm\.goal\.(.+)$/.exec(k);
       if (!g || typeof v !== 'string') continue;
       const i = v.indexOf(': ');

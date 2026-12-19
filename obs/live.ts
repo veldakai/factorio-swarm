@@ -61,14 +61,13 @@ const numbers = (o: Partial<StatOpts>) => stat({
   overrides: ['cost $', '$ per hour'].map((n) => ({ matcher: { id: 'byName', options: n }, properties: [{ id: 'decimals', value: 2 }] })),
 });
 const tools = (o: Partial<StatOpts>) => stat({ title: 'Last tool calls', targets: [loki(pick('$agent') + toolLine, 4)], fields: LINE, values: true, mode: 'value', orientation: 'vertical', mappings: failRed, colorMode: 'value', x: 0, y: 0, w: 24, h: 5, ...o });
+// goal_result holds one row per goal of a run, overwritten by each evaluation (obs/rows.ts), so counting rows counts goals, not evaluations.
+const GOALS_SQL = "select count(*) filter (where status = 'done') as done, count(*) as \"of total\", count(*) filter (where status = 'not_done') as \"to do\", count(*) filter (where status = 'unknown') as unknown from swarm.goal_result where trace_id = (select trace_id from swarm.agent_run where agent = '$agent' order by started_at desc limit 1)";
 const goals = (o: Partial<StatOpts>) => stat({
-  title: 'Goals', description: 'The goal tree now: done, still to do (pending or current), unknown (never looked at, or the look is too old).',
-  targets: [
-    prom('sum(swarm_agent_goals{agent="$agent", state="done"})', 'done', 'A'),
-    prom('sum(swarm_agent_goals{agent="$agent", state="not_done"})', 'to do', 'B'),
-    prom('sum(swarm_agent_goals{agent="$agent", state="unknown"})', 'unknown', 'C'),
-  ], mode: 'value_and_name', orientation: 'vertical', x: 0, y: 0, w: 24, h: 4, text: 28, noValue: '0',
-  overrides: [['done', 'green'], ['to do', 'blue'], ['unknown', 'gray']].map(([n, c]) => ({ matcher: { id: 'byName', options: n }, properties: [{ id: 'color', value: { mode: 'fixed', fixedColor: c } }] })),
+  title: 'Goals', description: 'The agent\'s latest run, from its latest evaluation only (one state per goal): goals done of goals total, still to do, unknown (never looked at, or the look is too old). Goals marked later are counted: the rows do not carry that flag.',
+  targets: [pg(GOALS_SQL, 'A')],
+  mode: 'value_and_name', orientation: 'vertical', x: 0, y: 0, w: 24, h: 4, text: 28, noValue: '0',
+  overrides: [['done', 'green'], ['of total', 'text'], ['to do', 'blue'], ['unknown', 'gray']].map(([n, c]) => ({ matcher: { id: 'byName', options: n }, properties: [{ id: 'color', value: { mode: 'fixed', fixedColor: c } }] })),
   extra: { options: { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false }, textMode: 'value_and_name', colorMode: 'background_solid', graphMode: 'none', justifyMode: 'center', orientation: o.orientation ?? 'vertical', wideLayout: true, showPercentChange: false, text: { valueSize: o.text ?? 28, titleSize: 16 } } },
   ...o,
 });
@@ -86,6 +85,14 @@ const base = (uid: string, title: string, refresh: string, vars: Json[], panels:
   templating: { list: vars }, panels,
 });
 
+const boardEvents = (o: Partial<StatOpts>): Json => ({
+  id: id(), type: 'table', title: 'Board events', transparent: true, datasource: PG, gridPos: { x: 0, y: 0, w: 24, h: 8, ...o },
+  description: 'The team board log (docs/team.md): claims, releases, refused calls, tasks and messages between agents, newest first, last 50.',
+  targets: [pg("select at as time, kind, agent, left(detail, 300) as detail from swarm.board_event order by at desc limit 50", 'A')],
+  fieldConfig: { defaults: { noValue: 'No board events yet', custom: { align: 'auto', cellOptions: { type: 'auto' } } }, overrides: [{ matcher: { id: 'byName', options: 'time' }, properties: [{ id: 'custom.width', value: 170 }] }, { matcher: { id: 'byName', options: 'kind' }, properties: [{ id: 'custom.width', value: 150 }] }, { matcher: { id: 'byName', options: 'agent' }, properties: [{ id: 'custom.width', value: 110 }] }] },
+  options: { showHeader: true, cellHeight: 'sm' },
+});
+
 export function liveDashboard(): Json {
   nextId = 100;
   const y = 3;
@@ -99,7 +106,8 @@ export function liveDashboard(): Json {
     doneWhen({ x: 10, y: y + 4, w: 8, h: 6, text: 16 }),
     goals({ x: 18, y: y + 4, w: 6, h: 6 }),
   ];
-  const d = base('swarm-live', 'Live', '5s', [agentVar(true)], [...card, row('Events across agents', y + 10), logs('Goals done, tasks, claims, what owners said, rules added', feedExpr, { x: 0, y: y + 11, w: 24, h: 10 })]);
+  const d = base('swarm-live', 'Live', '5s', [agentVar(true)], [...card, row('Events across agents', y + 10), logs('Goals done, tasks, claims, what owners said, rules added', feedExpr, { x: 0, y: y + 11, w: 24, h: 10 }),
+    row('Team board', y + 21), boardEvents({ x: 0, y: y + 22, w: 24, h: 8 })]);
   applyNav(d as never);
   return d;
 }
