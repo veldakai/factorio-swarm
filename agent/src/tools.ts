@@ -37,6 +37,15 @@ type Prop = {
 };
 export type Schema = { type: 'object'; properties: Record<string, Prop>; required: string[]; additionalProperties: false };
 
+/**
+ * 'read': changes nothing in the world or in a container. 'global': changes the game or the inventory but not a place (research, hand
+ * craft, chat). at: works at the input x, y (item: place, the body of that item). opened: works on the entity of the open window.
+ * body: works around where the body stands, one tile of reach checked first and every mine or place inside checked again.
+ * cells: a footprint computed from the input (a belt run, a rectangle), as rectangles.
+ */
+export type Effect = 'read' | 'global' | { at: 'xy'; item?: boolean } | { opened: true } | { body: number }
+  | { cells: (input: Record<string, unknown>) => { x1: number; y1: number; x2: number; y2: number }[] };
+
 export type Tool = {
   name: string;
   /** For the model: what it does in the game, when to use it, what comes back. */
@@ -44,6 +53,8 @@ export type Tool = {
   input_schema: Schema;
   /** Set when the tool runs a routine: its name and version go on the tool span. */
   routine?: { name: string; version: number };
+  /** What the tool does to the shared world, for the team board's guard (agent/src/board-tools.ts keeps the table for older tools). A new tool that changes the world declares where; none declared means the guard refuses it. */
+  effect?: Effect;
   run(hands: Hands, input: Record<string, unknown>): Promise<ToolResult>;
 };
 

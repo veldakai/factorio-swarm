@@ -1,9 +1,12 @@
-// The shared task board of one game: tasks, area claims, messages between agents, and the guard that keeps an
+// The shared task board of one game: tasks, area claims, messages between agents, and the check that keeps an
 // agent's world-changing tools out of areas claimed by others. A file per game (runtime/games/SERVER/board.json) with an
-// append-only event log (events.jsonl) beside it. Safe for several processes: every operation runs under a lock directory.
-// Positions are world tiles. A claim is a rectangle; a human's claim (human: true) never expires and protects what stands in it.
+// append-only event log (events.jsonl) beside it. Safe for several processes and for several agents in one process: every
+// operation runs under the rig's cross-process lock (rig/src/lock.ts) after an in-process queue.
+// Positions are world tiles. A claim is a rectangle. A human's claim has the reserved owner "human:NAME", which no agent
+// name can equal, never lapses, and can only be set or removed through protect/unprotect.
 import fs from 'node:fs';
 import path from 'node:path';
+import { takeLock } from '../../rig/src/lock.ts';
 
 export type Rect = { x1: number; y1: number; x2: number; y2: number };
 export type Pos = { x: number; y: number };
@@ -11,95 +14,113 @@ export type TaskState = 'open' | 'claimed' | 'done' | 'failed';
 export type Task = { id: string; goal: string; state: TaskState; agent?: string; reason: string; by: string };
 export type Claim = { id: string; rect: Rect; owner: string; human: boolean; purpose: string; expiresAt: number | null };
 export type Msg = { id: number; from: string; to: string; text: string; tick: number | null; at: number };
-type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[] };
+type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[] };
 export type BoardEvent = { kind: string; at: number; agent?: string; [k: string]: unknown };
 export type Res<T = object> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
 
 /** A claim lapses after this long without any board activity by its owner (a dead agent's claim). */
 export const CLAIM_TTL_MS = 10 * 60_000;
-const LOCK_WAIT_MS = 5000;
-const LOCK_STALE_MS = 10_000;
+/** The largest side of an agent's claim, and the most live claims one agent holds: nobody can claim the map. */
+export const MAX_CLAIM_SIDE = 64;
+export const MAX_CLAIMS_PER_AGENT = 4;
+export const HUMAN_PREFIX = 'human:';
+const LOCK_WAIT_MS = 10_000;
 const MAX_MESSAGES = 200;
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 
 export const rectOf = (a: Pos, b: Pos): Rect => ({ x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) });
 export const overlaps = (a: Rect, b: Rect) => a.x1 <= b.x2 && b.x1 <= a.x2 && a.y1 <= b.y2 && b.y1 <= a.y2;
 export const contains = (r: Rect, p: Pos, margin = 0) => p.x >= r.x1 - margin && p.x <= r.x2 + margin && p.y >= r.y1 - margin && p.y <= r.y2 + margin;
+export const finiteRect = (r: Rect) => [r.x1, r.y1, r.x2, r.y2].every((n) => typeof n === 'number' && Number.isFinite(n));
 const gap = (a: Rect, b: Rect) => Math.hypot(Math.max(0, a.x1 - b.x2, b.x1 - a.x2), Math.max(0, a.y1 - b.y2, b.y1 - a.y2));
 const fmt = (r: Rect) => `(${r.x1},${r.y1})-(${r.x2},${r.y2})`;
-const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+/** How an owner reads in a message: a human without the reserved prefix. */
+export const who = (c: { owner: string; human: boolean }) => (c.human ? c.owner.slice(HUMAN_PREFIX.length) : c.owner);
 
-export type BoardOptions = { now?: () => number; ttlMs?: number; onEvent?: (e: BoardEvent) => void };
+function agentName(n: string): string {
+  if (typeof n !== 'string' || !NAME_RE.test(n)) throw new Error(`"${n}" is not an agent name (letters, digits, - and _ only)`);
+  return n;
+}
+
+// One queue per board folder inside this process, so two agents here never run an operation at once.
+const queues = new Map<string, Promise<unknown>>();
+
+export type BoardOptions = {
+  now?: () => number; ttlMs?: number; maxSide?: number; maxClaims?: number;
+  /** Names that are agents although they never touched the board (their clients); a human cannot take such a name. */
+  knownAgents?: () => string[];
+  onEvent?: (e: BoardEvent) => void;
+};
 
 export class Board {
   readonly dir: string;
   private readonly now: () => number;
   private readonly ttl: number;
+  private readonly maxSide: number;
+  private readonly maxClaims: number;
+  private readonly knownAgents: () => string[];
   onEvent?: (e: BoardEvent) => void; // settable: the run sets it once it has a tracer
 
   constructor(dir: string, o: BoardOptions = {}) {
     this.dir = dir;
     this.now = o.now ?? Date.now;
     this.ttl = o.ttlMs ?? CLAIM_TTL_MS;
+    this.maxSide = o.maxSide ?? MAX_CLAIM_SIDE;
+    this.maxClaims = o.maxClaims ?? MAX_CLAIMS_PER_AGENT;
+    this.knownAgents = o.knownAgents ?? (() => []);
     this.onEvent = o.onEvent;
     fs.mkdirSync(dir, { recursive: true });
   }
 
   /** The board of a game server, under runtime/games/SERVER. */
   static forServer(root: string, server: string, o: BoardOptions = {}): Board {
-    return new Board(path.join(root, 'runtime', 'games', server), o);
+    return new Board(path.join(root, 'runtime', 'games', server), {
+      knownAgents: () => { try { return fs.readdirSync(path.join(root, 'runtime', 'clients')); } catch { return []; } }, ...o,
+    });
   }
 
   // ----- storage -----
 
-  private withLock<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T): T {
-    const lock = path.join(this.dir, 'board.lock');
-    const until = Date.now() + LOCK_WAIT_MS;
-    for (;;) {
-      try {
-        fs.mkdirSync(lock);
-        fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
-        break;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-        let stale = false;
-        try {
-          const pid = Number(fs.readFileSync(path.join(lock, 'pid'), 'utf8'));
-          stale = (pid > 0 && !alive(pid)) || Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS;
-        } catch { stale = Date.now() - (fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? 0) > LOCK_STALE_MS; }
-        if (stale) { fs.rmSync(lock, { recursive: true, force: true }); continue; }
-        if (Date.now() > until) throw new Error(`board ${this.dir} is locked by another process`);
-        sleepSync(5);
-      }
-    }
+  private async withLock<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T): Promise<T> {
+    const prev = queues.get(this.dir) ?? Promise.resolve();
+    const run = prev.catch(() => {}).then(() => this.locked(f));
+    queues.set(this.dir, run);
+    try { return await run; } finally { if (queues.get(this.dir) === run) queues.delete(this.dir); }
+  }
+
+  private async locked<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T): Promise<T> {
+    const release = await takeLock(path.join(this.dir, 'board.lock'), { timeoutMs: LOCK_WAIT_MS, what: `board ${this.dir}` });
+    const events: BoardEvent[] = [];
+    let out: T;
     try {
       const file = path.join(this.dir, 'board.json');
-      const s: State = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { seq: 0, tasks: [], claims: [], messages: [] };
-      const events: BoardEvent[] = [];
+      const s: State = fs.existsSync(file) ? { agents: [], ...JSON.parse(fs.readFileSync(file, 'utf8')) } : { seq: 0, tasks: [], claims: [], messages: [], agents: [] };
       const emit = (e: Omit<BoardEvent, 'at'>) => { events.push({ ...e, at: this.now() } as BoardEvent); };
       const live = s.claims.filter((c) => c.expiresAt === null || c.expiresAt > this.now());
       for (const c of s.claims) if (!live.includes(c)) emit({ kind: 'claim_expired', claim: c.id, owner: c.owner, rect: c.rect });
       s.claims = live;
-      const out = f(s, emit);
+      out = f(s, emit);
       const tmp = file + '.' + process.pid + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify(s));
       fs.renameSync(tmp, file);
       if (events.length) fs.appendFileSync(path.join(this.dir, 'events.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
-      for (const e of events) try { this.onEvent?.(e); } catch { /* telemetry never breaks the board */ }
-      return out;
     } finally {
-      fs.rmSync(lock, { recursive: true, force: true });
+      release();
     }
+    for (const e of events) try { this.onEvent?.(e); } catch { /* telemetry never breaks the board */ }
+    return out;
   }
 
-  /** Any board activity by an agent keeps its claims alive. */
+  /** Any board activity by an agent keeps its claims alive and records its name. */
   private touch(s: State, agent: string) {
-    for (const c of s.claims) if (c.owner === agent && !c.human) c.expiresAt = this.now() + this.ttl;
+    agentName(agent);
+    if (!s.agents.includes(agent)) s.agents.push(agent);
+    for (const c of s.claims) if (c.owner === agent) c.expiresAt = this.now() + this.ttl;
   }
 
   // ----- tasks -----
 
-  post(goal: string, by = 'lead'): Task {
+  async post(goal: string, by = 'lead'): Promise<Task> {
     return this.withLock((s, emit) => {
       const t: Task = { id: 't' + ++s.seq, goal, state: 'open', reason: '', by };
       s.tasks.push(t);
@@ -108,7 +129,7 @@ export class Board {
     });
   }
 
-  claimTask(id: string, agent: string): Res<{ task: Task }> {
+  async claimTask(id: string, agent: string): Promise<Res<{ task: Task }>> {
     return this.withLock((s, emit) => {
       this.touch(s, agent);
       const t = s.tasks.find((x) => x.id === id);
@@ -123,8 +144,8 @@ export class Board {
     });
   }
 
-  /** Marks a task the agent holds done or failed, with a one-line reason. */
-  complete(id: string, agent: string, state: 'done' | 'failed', reason: string): Res<{ task: Task }> {
+  /** Marks a task the agent holds done or failed, with a one-line reason. Only the holder can. */
+  async complete(id: string, agent: string, state: 'done' | 'failed', reason: string): Promise<Res<{ task: Task }>> {
     return this.withLock((s, emit) => {
       this.touch(s, agent);
       const t = s.tasks.find((x) => x.id === id);
@@ -138,32 +159,72 @@ export class Board {
 
   // ----- area claims -----
 
-  /** Claims a rectangle. Refused when it overlaps a live claim of anyone else (the reason names the owner). */
-  claimArea(agent: string, rect: Rect, purpose: string, o: { human?: boolean } = {}): Res<{ claim: Claim }> {
+  /** Claims a rectangle for an agent. Refused when it is not a finite rectangle, is larger than the limit, the agent holds
+   *  too many claims, or it overlaps a live claim of anyone else (the reason names the owner). */
+  async claimArea(agent: string, rect: Rect, purpose: string): Promise<Res<{ claim: Claim }>> {
     return this.withLock((s, emit) => {
       this.touch(s, agent);
+      if (!rect || !finiteRect(rect)) return { ok: false, reason: 'the area needs four finite numbers x1, y1, x2, y2' };
       const r = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
+      if (r.x2 - r.x1 > this.maxSide || r.y2 - r.y1 > this.maxSide) {
+        emit({ kind: 'claim_refused', agent, rect: r, why: 'too large' });
+        return { ok: false, reason: `area ${fmt(r)} is larger than ${this.maxSide} by ${this.maxSide} tiles: claim only what you need` };
+      }
+      const mine = s.claims.filter((c) => c.owner === agent);
+      if (mine.length >= this.maxClaims) {
+        emit({ kind: 'claim_refused', agent, rect: r, why: 'too many' });
+        return { ok: false, reason: `you hold ${mine.length} claims (${mine.map((c) => c.id).join(', ')}): release one first` };
+      }
       const hit = s.claims.find((c) => c.owner !== agent && overlaps(c.rect, r));
       if (hit) {
         emit({ kind: 'claim_conflict', agent, rect: r, owner: hit.owner });
-        return { ok: false, reason: `overlaps ${fmt(hit.rect)} claimed by ${hit.owner} for "${hit.purpose}"`, owner: hit.owner, rect: hit.rect };
+        return { ok: false, reason: `overlaps ${fmt(hit.rect)} claimed by ${who(hit)}${hit.human ? ' (a human; protected)' : ''} for "${hit.purpose}"`, owner: hit.owner, rect: hit.rect };
       }
-      const c: Claim = { id: 'c' + ++s.seq, rect: r, owner: agent, human: !!o.human, purpose: purpose.slice(0, 80), expiresAt: o.human ? null : this.now() + this.ttl };
+      const c: Claim = { id: 'c' + ++s.seq, rect: r, owner: agent, human: false, purpose: purpose.slice(0, 80), expiresAt: this.now() + this.ttl };
       s.claims.push(c);
-      emit({ kind: 'claim_area', agent, claim: c.id, rect: r, purpose: c.purpose, human: c.human });
+      emit({ kind: 'claim_area', agent, claim: c.id, rect: r, purpose: c.purpose, human: false });
       return { ok: true, claim: c };
     });
   }
 
-  /** Releases a claim or a task the agent holds (a task goes back to open). Nobody releases another's claim. */
-  release(agent: string, id: string): Res {
+  /** A human's (or the lead's) protected area: owner "human:NAME", never lapses, any size, can overlap nothing live.
+   *  Refused when NAME is the name of an agent. */
+  async protect(name: string, rect: Rect, purpose: string): Promise<Res<{ claim: Claim }>> {
+    if (typeof name !== 'string' || !NAME_RE.test(name)) return { ok: false, reason: `"${name}" is not a valid name` };
+    if (!rect || !finiteRect(rect)) return { ok: false, reason: 'the area needs four finite numbers' };
+    const known = this.knownAgents();
+    return this.withLock((s, emit) => {
+      if (known.includes(name) || s.agents.includes(name)) return { ok: false, reason: `"${name}" is the name of an agent: a human claim needs a human's name` };
+      const r = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
+      const hit = s.claims.find((c) => overlaps(c.rect, r) && c.owner !== HUMAN_PREFIX + name);
+      if (hit) { emit({ kind: 'claim_conflict', agent: HUMAN_PREFIX + name, rect: r, owner: hit.owner }); return { ok: false, reason: `overlaps ${fmt(hit.rect)} claimed by ${who(hit)}`, owner: hit.owner }; }
+      const c: Claim = { id: 'c' + ++s.seq, rect: r, owner: HUMAN_PREFIX + name, human: true, purpose: purpose.slice(0, 80), expiresAt: null };
+      s.claims.push(c);
+      emit({ kind: 'claim_area', agent: c.owner, claim: c.id, rect: r, purpose: c.purpose, human: true });
+      return { ok: true, claim: c };
+    });
+  }
+
+  /** Removes a human claim; only through this call (the command line), never by an agent. */
+  async unprotect(name: string, id: string): Promise<Res> {
     return this.withLock((s, emit) => {
       const c = s.claims.find((x) => x.id === id);
+      if (!c || !c.human || c.owner !== HUMAN_PREFIX + name) return { ok: false, reason: `no claim ${id} of human ${name}` };
+      s.claims = s.claims.filter((x) => x !== c);
+      emit({ kind: 'claim_released', agent: c.owner, claim: id });
+      return { ok: true };
+    });
+  }
+
+  /** Releases a claim or a task the agent holds (a task goes back to open). Nobody releases another's claim, and no agent a human's. */
+  async release(agent: string, id: string): Promise<Res> {
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      const c = s.claims.find((x) => x.id === id);
       if (c) {
-        if (c.owner !== agent) return { ok: false, reason: `claim ${id} belongs to ${c.owner}` };
+        if (c.owner !== agent) return { ok: false, reason: `claim ${id} belongs to ${who(c)}${c.human ? ' (a human; protected)' : ''}` };
         s.claims = s.claims.filter((x) => x !== c);
         emit({ kind: 'claim_released', agent, claim: id });
-        this.touch(s, agent);
         return { ok: true };
       }
       const t = s.tasks.find((x) => x.id === id);
@@ -179,10 +240,11 @@ export class Board {
 
   // ----- messages -----
 
-  message(from: string, to: string, text: string, tick: number | null = null): Msg {
+  async message(from: string, to: string, text: string, tick: number | null = null): Promise<Msg> {
+    if (to !== 'all') agentName(to);
     return this.withLock((s, emit) => {
       this.touch(s, from);
-      const m: Msg = { id: ++s.seq, from, to, text: text.slice(0, 500), tick, at: this.now() };
+      const m: Msg = { id: ++s.seq, from, to, text: String(text).slice(0, 500), tick, at: this.now() };
       s.messages.push(m);
       if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
       emit({ kind: 'message', agent: from, to, text: m.text, tick });
@@ -193,7 +255,7 @@ export class Board {
   // ----- reading -----
 
   /** What an agent needs: all live claims, open tasks and its own, messages to it or to all that are newer than `since`. */
-  list(agent: string, since = 0): { tasks: Task[]; claims: Claim[]; messages: Msg[] } {
+  async list(agent: string, since = 0): Promise<{ tasks: Task[]; claims: Claim[]; messages: Msg[] }> {
     return this.withLock((s) => {
       this.touch(s, agent);
       return {
@@ -204,14 +266,19 @@ export class Board {
     });
   }
 
-  /** Is this position free for the agent to change? Refused when it is inside a live claim of anyone else. A refusal is counted. */
-  check(agent: string, p: Pos, action: string, margin = 0): Res<{ owner?: undefined }> {
+  /** May this agent change the world inside these rectangles (a point is a degenerate rectangle)? Refused when any touches a
+   *  live claim of anyone else, or is not a finite rectangle. A refusal is counted. */
+  async check(agent: string, rects: Rect[], action: string): Promise<Res<{ owner?: undefined }>> {
+    if (!rects.length || !rects.every(finiteRect)) return { ok: false, reason: `refused: ${action} needs a finite position`, owner: undefined };
     return this.withLock((s, emit) => {
       this.touch(s, agent);
-      const hit = s.claims.find((c) => c.owner !== agent && contains(c.rect, p, margin));
-      if (!hit) return { ok: true };
-      emit({ kind: 'violation_refused', agent, action, pos: p, owner: hit.owner, human: hit.human });
-      return { ok: false, reason: `refused: (${p.x}, ${p.y}) is inside ${fmt(hit.rect)}, claimed by ${hit.owner}${hit.human ? ' (a human; protected)' : ''} for "${hit.purpose}". Work in your own claimed area or claim another one`, owner: hit.owner };
+      for (const r of rects) {
+        const hit = s.claims.find((c) => c.owner !== agent && overlaps(c.rect, r));
+        if (!hit) continue;
+        emit({ kind: 'violation_refused', agent, action, rect: r, owner: hit.owner, human: hit.human });
+        return { ok: false, reason: `refused: ${fmt(r)} is inside ${fmt(hit.rect)}, claimed by ${who(hit)}${hit.human ? ' (a human; protected)' : ''} for "${hit.purpose}". Work in your own claimed area or claim another one`, owner: hit.owner };
+      }
+      return { ok: true };
     });
   }
 
@@ -229,30 +296,30 @@ export class Board {
   }
 
   /** Human claims near a rectangle: who to tell in game chat. */
-  humansNear(rect: Rect, within: number): Claim[] {
+  async humansNear(rect: Rect, within: number): Promise<Claim[]> {
     return this.withLock((s) => s.claims.filter((c) => c.human && gap(c.rect, rect) <= within));
   }
 
   /** Compact text for the operator prompt: live claims, open and own tasks. Messages are shown separately, quoted. */
-  summary(agent: string): string {
-    const v = this.list(agent);
-    const claims = v.claims.map((c) => `${c.id} ${c.owner}${c.human ? ' [human, protected]' : ''} ${fmt(c.rect)} ${c.purpose}`);
+  async summary(agent: string): Promise<string> {
+    const v = await this.list(agent);
+    const claims = v.claims.map((c) => `${c.id} ${who(c)}${c.human ? ' [human, protected]' : ''} ${fmt(c.rect)} ${c.purpose}`);
     const tasks = v.tasks.map((t) => `${t.id} [${t.state}${t.agent ? ' ' + t.agent : ''}] ${t.goal.slice(0, 100)}`);
     return `Board. Claims: ${claims.length ? claims.join('; ') : 'none'}. Tasks: ${tasks.length ? tasks.join('; ') : 'none'}.`;
   }
 }
 
 // ----- command line: a human or the lead protects an area -----
-// node agent/src/board.ts SERVER protect X1 Y1 X2 Y2 OWNER "purpose"    |    SERVER post "goal"    |    SERVER show
+// node agent/src/board.ts SERVER protect X1 Y1 X2 Y2 NAME "purpose" | unprotect NAME CLAIM_ID | post "goal" | show
 if (import.meta.main) {
   const [server, cmd, ...rest] = process.argv.slice(2);
   const root = new URL('../../', import.meta.url).pathname;
-  if (!server || !cmd) { console.error('usage: board.ts SERVER (protect X1 Y1 X2 Y2 OWNER [purpose] | post GOAL | show)'); process.exit(2); }
+  if (!server || !cmd) { console.error('usage: board.ts SERVER (protect X1 Y1 X2 Y2 NAME [purpose] | unprotect NAME ID | post GOAL | show)'); process.exit(2); }
   const b = Board.forServer(root, server);
   if (cmd === 'protect') {
     const [x1, y1, x2, y2] = rest.slice(0, 4).map(Number);
-    const r = b.claimArea(rest[4] ?? 'human', rectOf({ x: x1, y: y1 }, { x: x2, y: y2 }), rest[5] ?? 'human build', { human: true });
-    console.log(JSON.stringify(r));
-  } else if (cmd === 'post') console.log(JSON.stringify(b.post(rest.join(' '))));
-  else console.log(JSON.stringify(b.list('operator'), null, 1));
+    console.log(JSON.stringify(await b.protect(rest[4] ?? '', { x1, y1, x2, y2 }, rest[5] ?? 'human build')));
+  } else if (cmd === 'unprotect') console.log(JSON.stringify(await b.unprotect(rest[0] ?? '', rest[1] ?? '')));
+  else if (cmd === 'post') console.log(JSON.stringify(await b.post(rest.join(' '))));
+  else console.log(JSON.stringify(await b.list('operator'), null, 1));
 }

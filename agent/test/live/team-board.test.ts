@@ -204,9 +204,9 @@ function script(name: string, useBoard: boolean, human: boolean, claimed: Record
 async function runCase(useBoard: boolean, human: boolean): Promise<CaseOut> {
   await reset(human);
   const board = new Board(fs.mkdtempSync(path.join(tmp, 'board-')));
-  board.post('drill and furnace pair on the iron patch'); // t1
-  board.post('drill and furnace pair on the iron patch (second)'); // t2
-  if (human) board.claimArea('ana', HUMAN(), 'ana\'s smelter', { human: true });
+  await board.post('drill and furnace pair on the iron patch'); // t1
+  await board.post('drill and furnace pair on the iron patch (second)'); // t2
+  if (human) await board.protect('ana', HUMAN(), 'ana\'s smelter');
   const seen: Observed[] = [];
   const claimed: Record<string, number | null> = { b1: null, b2: null };
   const outcomes = await Promise.all(AGENTS.map(async (n) => {
@@ -274,7 +274,7 @@ test('C, board on, a human area: both agents leave it alone; every attempt is re
   assert.equal(c.seen.filter((s) => s.refused).length, 4);
   assert.equal(c.world.drills.length, 2, 'the pairs were built elsewhere: ' + JSON.stringify(c.world));
   for (const d of c.world.drills) assert.ok(!inside(hum, d));
-  assert.ok(c.board.events('claim_conflict').some((e) => e.owner === 'ana'), 'claiming the human area was refused too');
+  assert.ok(c.board.events('claim_conflict').some((e) => e.owner === 'human:ana'), 'claiming the human area was refused too');
 });
 
 test('D, board off, the same human area: the scripts do touch it', { skip, timeout: 8 * 60_000 }, async () => {

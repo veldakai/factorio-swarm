@@ -9,6 +9,7 @@ import { isPhaseLine, readLog, workLogPath } from '../rig/src/work.ts';
 import { loadSession, transcriptsDir } from '../rig/src/usage.ts';
 import { psqlScript } from '../rig/src/obs.ts';
 import { GIT_LOG_ARGS, TABLES, commitRows, evalGoalRows, evalRows, logRows, matrixRows, parseGitLog, parseSpans, sessionRows, traceRows } from './rows.ts';
+import { boardRows } from './rows.ts';
 import { pruneAllSql, pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
 import { SERVICE, deliver, devMetrics, feedEvents, finishedPhaseSeconds, unsent } from './events.ts';
 import { sendLog, sendMetrics } from './otlp.ts';
@@ -42,6 +43,16 @@ function run(sql: string, what: string): string[] {
   const r = psqlScript(sql, 120_000);
   if (!r.ok) throw new Error(`${what}: ${r.out.slice(0, 500)}`);
   return r.out.split('\n').filter(Boolean);
+}
+
+/** The team board logs of every game under runtime/games (append-only, so the rows only grow). */
+function boardEvents(): Row[] {
+  const dir = path.join(RUNTIME, 'games');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).flatMap((g) => {
+    const f = path.join(dir, g, 'events.jsonl');
+    return fs.existsSync(f) ? boardRows(g, fs.readFileSync(f, 'utf8')) : [];
+  });
 }
 
 export async function loadOnce(): Promise<LoadResult> {
@@ -84,6 +95,7 @@ export async function loadOnce(): Promise<LoadResult> {
     ['eval_episode', evals], ['eval_goal', evalGoals],
   ];
   const stmts = all.map(([t, rows]) => upsertSql(TABLES[t], rows)).filter(Boolean);
+  stmts.push(upsertSql(TABLES.board_event, boardEvents()));
   stmts.push(pruneSql(TABLES.run_usage, 'run_id', sessions.run_usage));
   // These tables follow their source exactly; the others keep history (phase_event, spend_line, session, run, traces).
   for (const [t, rows] of [['item', m.item], ['stage', m.stage], ['track', m.track], ['commit', commits]] as const) stmts.push(pruneAllSql(TABLES[t], rows));

@@ -24,6 +24,7 @@ export const TABLES = {
   loader_sent: spec('loader_sent', 'kind key', 'kind key'),
   env_status: spec('env_status', 'kind name port rcon_port pid connect running bridge last_seen profile cpu_pct memory_mb fps', 'kind name'),
   goal_result: spec('goal_result', 'trace_id goal_id status reason', 'trace_id goal_id'),
+  board_event: spec('board_event', 'game n at kind agent detail', 'game n'),
   eval_episode: spec('eval_episode', 'id suite level case_id case_version case_hash seed slot verdict pass reason ticks wall_ms model_calls cost_usd attempts passes git_commit dirty started_at seed_set trace_id via_gate tool_calls tool_failures belief_agreement', 'id'),
   eval_goal: spec('eval_goal', 'episode_id goal leaf truth_first_tick agent_first_done_tick agent_final truth_final', 'episode_id goal'),
 } as const;
@@ -217,5 +218,18 @@ export function traceRows(spans: SpanLine[]): Record<'agent_run' | 'agent_step' 
       });
     }
   }
+  return out;
+}
+
+/** The lines of a game's team board log (runtime/games/GAME/events.jsonl) as board_event rows; a line that is not an event is skipped. */
+export function boardRows(game: string, text: string): Row[] {
+  const out: Row[] = [];
+  text.split('\n').filter(Boolean).forEach((line, i) => {
+    let e: Record<string, any>;
+    try { e = JSON.parse(line); } catch { return; }
+    if (!e || typeof e.kind !== 'string' || !Number.isFinite(e.at)) return;
+    const { kind, at, agent, ...rest } = e;
+    out.push({ game, n: i + 1, at: new Date(at).toISOString(), kind, agent: typeof agent === 'string' ? agent : null, detail: JSON.stringify(rest) });
+  });
   return out;
 }
