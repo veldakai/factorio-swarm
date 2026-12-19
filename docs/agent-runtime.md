@@ -38,18 +38,20 @@ evaluate charter from Memory -> all done? finish -> else next goal -> one task -
 | Fresh task | Each task starts a new conversation. Only the Memory and one line, `last attempt reported: ...` (the last final text for that goal, 400 characters), carry over |
 | Latch | A goal that was once done stays done for the run; the driver records a `goal_done` event with tick and id |
 | Stuck | The same goal handed out three times without becoming done ends the run as `stuck`, with the last report |
-| Stopped | A stopped task (budget, max_steps, timeout, refusal, model_error) ends the run with that reason. `--max-steps` and the 30 minute limit apply per task |
+| Capped | A task that uses all its `--max-steps` is an attempt like any other (the next one is told so), not an error; three on one goal end the run as `stuck` |
+| Claim | A task that ends with `finish_task` is a claim, `done` or `blocked` with a reason. It is recorded next to what the checks say right after the task. A false `done` is told so in the next attempt; `blocked` ends the run as `blocked` |
+| Stopped | A stopped task (budget, timeout, refusal, model_error) ends the run with that reason. The 30 minute limit applies per task |
 
-The CLI prints the outcome line (`complete`, `stuck` or `stopped (reason)`), one line per goal with state and reason, tasks, steps and cost, and the trace path. Code: `agent/src/driver.ts`.
-Trace: a `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, tasks, steps, cost, `swarm.goal.ID` = `status: reason`) is the parent of the `task` spans. An `evaluate` span before each task and once at the end carries the same per-goal results and `swarm.goals_done`, so progress can be plotted over time.
+The CLI prints the outcome line (`complete`, `stuck`, `blocked` or `stopped (reason)`), one line per goal with state and reason, one per claim, tasks, steps and cost, and the trace path. The complete line counts the goals the tree lists (`all 6 goals done (5 tasks, 1 milestones)`), later goals apart. Code: `agent/src/driver.ts`.
+Trace: a `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, tasks, steps, `swarm.capped_tasks`, cost, `swarm.goal.ID` = `status: reason`, `swarm.claim.ID` = claim and check) is the parent of the `task` spans and of one `claim` span per claim (`swarm.claim_status`, `swarm.claim_reason`, `swarm.check_status`, `swarm.check_reason`). An `evaluate` span before each task and once at the end carries the same per-goal results and `swarm.goals_done`, so progress can be plotted over time.
 
 ## Outcome
 
 | Outcome | Meaning |
 | --- | --- |
-| `done` | The model gave a final answer. `problem` is true when it is a structured `PROBLEM` report (tried / saw / need) |
+| `done` | The model gave a final answer, or called `finish_task` (then `claim` holds status and reason, and `problem` is true for `blocked`). `problem` is also true for a text answer that is a structured `PROBLEM` report (tried / saw / need) |
 | `stopped: budget` | Spend cap reached; the reason says when it can continue. Never continues silently |
-| `stopped: max_steps` | Step limit reached |
+| `stopped: max_steps` | Step limit reached. Recorded on the span as `swarm.outcome` = `capped` with no error status; `swarm agent run` still exits 1 for it (see goals.md) |
 | `stopped: timeout` | Wall clock, or one tool call over its limit (a tool cannot be cancelled, so the task stops) |
 | `stopped: refusal` | The model declined; the category is in the detail |
 | `stopped: model_error` | API error, `max_tokens`, or an unexpected stop reason |
@@ -172,7 +174,8 @@ task                      swarm.agent, swarm.goal, swarm.outcome, swarm.steps, s
   step N
     chat MODEL            gen_ai.request.model, gen_ai.usage.{input,output}_tokens,
                           gen_ai.usage.cache_read.input_tokens, gen_ai.usage.cache_creation.input_tokens,
-                          swarm.rung, swarm.cost_usd, swarm.stop_reason
+                          swarm.rung, swarm.cost_usd, swarm.stop_reason,
+                          swarm.text (the model's words, 1500 characters), swarm.tool_calls (name(arguments), 300 each)
     tool NAME             gen_ai.tool.name, swarm.tool.arguments, swarm.tool.ok, swarm.tool.reason
 ```
 
@@ -183,8 +186,21 @@ which posts it to the OTLP collector with the same ids, derives metrics and Loki
 waits or fails the run (queues are bounded; failures are counted as dropped). What reaches Grafana
 and how: [observability.md](observability.md#game-agent-live). `swarm agent run` prints
 `telemetry URL: N sent, M dropped` and, when Grafana is up, the trace's Explore URL.
-`FSWARM_OTLP` sets the endpoint (default `http://127.0.0.1:4318`). The model's text between tool
-calls goes to Loki only, not into the trace file.
+`FSWARM_OTLP` sets the endpoint (default `http://127.0.0.1:4318`). The model's text also goes to Loki.
+
+A task span also carries `swarm.outcome` (`done`, `capped` for the step limit, `stopped`) and, after `finish_task`,
+`swarm.claim_status` and `swarm.claim_reason`.
+
+### Model sidecar (for replay)
+
+`runtime/traces/RUN/AGENT.model.jsonl` has one line per answered model call, written by the same tracer
+(`Tracer.record`) and never sent to telemetry. A line is `{traceId, spanId, step, at, request, response}`; `spanId` is the
+`chat` span. The first call of a task holds the system prompt, the tools and all messages; later calls only the messages
+added since (`from` is the index of the first), so a request can be rebuilt without copying the conversation each time.
+`request.hash` covers system, tools and all messages. Failed calls are not recorded.
+`agent/src/replay.ts`: `loadModelRecords(file)` and `replayModel(records)`, a Model that answers from the
+recording and throws when the request hash differs (the prompt, the tools or a tool result changed). Unit-tested
+with a fake player; no golden trace promotion command exists yet.
 
 ## Live smoke
 

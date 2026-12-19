@@ -472,12 +472,33 @@ export const feedLab: Tool = changing({
   run: (h, i) => h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined),
 }, ['inventory', 'at']); // research is left on purpose: a lab fed with packs changes progress over time and its short window covers that
 
+// ---------- ending a task ----------
+
+/** The tool that ends a task. The loop recognises it by name: its claim is recorded next to what the goal checks say. */
+export const FINISH_TOOL = 'finish_task';
+
+export const finishTask: Tool = {
+  name: FINISH_TOOL,
+  description:
+    'End your task and say how it went. status "done": you believe the goal is met (the run still checks it against what you looked at, so look first). ' +
+    'status "blocked": you cannot go on; the reason says what stops you and what you tried. The task stops at once, so call it alone, last.',
+  input_schema: schema({
+    status: { type: 'string', description: 'done or blocked.', enum: ['done', 'blocked'] },
+    reason: { type: 'string', description: 'One or two sentences: what you did and saw, or what stops you.' },
+  }),
+  async run(_h, i) {
+    const reason = String(i.reason ?? '').trim();
+    if (!reason) return { ok: false, reason: 'say why in "reason"' };
+    return { ok: true, recorded: i.status, note: 'the task ends now' };
+  },
+};
+
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
 export function defaultTools(): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, mine, gather, pickItem, place, craft, chat, openMap, closeMap, closeGui,
     openEntity, readOpened, insertInto, takeFrom, pickFromSlot, putInSlot,
-    lookTechnologies, startResearch, setRecipe, feedLab,
+    lookTechnologies, startResearch, setRecipe, feedLab, finishTask,
   );
 }

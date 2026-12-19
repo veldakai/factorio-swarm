@@ -16,6 +16,12 @@ export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembe
 export type SeenPatch = Omit<Patch, 'amount'>; // the map shows where ore is, not how much
 export type Around = { rect: Box; entities: Entity[]; resources: SeenPatch[] };
 export type MapView = { rect: Box; position: Pos; zoom: number; render_mode: string; patches: SeenPatch[] };
+/** The research screen: queue, what can be started, and the names of the finished technologies. */
+export type TechnologiesView = research.ResearchView & { researched: string[] };
+const RESEARCHED = `local out = {}
+for n, t in pairs(game.get_player(A.player).force.technologies) do if t.researched then out[#out + 1] = n end end
+table.sort(out)
+return helpers.table_to_json(out)`;
 export type Richness = { resource: string; position: Pos; amount: number }; // amount of the hovered tile
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -221,14 +227,16 @@ export class Looks {
    * The research screen: opens it (T), reads the queue, progress and the technologies that can be started with their
    * cost in packs, closes it. Remembered like any look; starting research or feeding a lab makes it stale.
    */
-  async technologies(opts: { refresh?: boolean } = {}): Promise<Seen<research.ResearchView>> {
-    const { now, hit } = await this.recalled<research.ResearchView>('technologies', 'me', opts.refresh);
+  async technologies(opts: { refresh?: boolean } = {}): Promise<Seen<TechnologiesView>> {
+    const { now, hit } = await this.recalled<TechnologiesView>('technologies', 'me', opts.refresh);
     if (hit) return hit;
     const g = await this.gameView();
     if (!g.ok) return g;
     const r = await research.lookResearchScreen(this.p);
     if (!r.ok) return r;
-    return this.fresh('technologies', 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
+    // The screen also marks finished technologies (green): read them in the same look.
+    const researched: string[] = await senses.query(this.p.bridge, RESEARCHED, { player: this.p.name });
+    return this.fresh('technologies', 'me', { ...r.view, researched }, { tick: await senses.tick(this.p.bridge), wall: now.wall });
   }
 
   /** Motor, kept here so tools reach it through the looks: starts or queues a technology through the research screen. */

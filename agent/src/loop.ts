@@ -2,14 +2,18 @@
 // Every model call is preceded by a budget check and every wait has a timeout. The result is a structured
 // outcome, never a silent stop.
 import { costUsd, type Budget } from './budget.ts';
-import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ToolUseBlock } from './model.ts';
-import { validateInput, type Hands, type ToolRegistry, type ToolResult } from './tools.ts';
-import type { Span, Tracer } from './trace.ts';
+import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelResponse, type ToolUseBlock } from './model.ts';
+import { FINISH_TOOL, validateInput, type Hands, type ToolRegistry, type ToolResult } from './tools.ts';
+import { requestHash, type Span, type Tracer } from './trace.ts';
 
 export type StopCause = 'budget' | 'max_steps' | 'timeout' | 'refusal' | 'model_error';
 
+/** What the operator declared with finish_task. */
+export type FinishClaim = { status: 'done' | 'blocked'; reason: string };
+
 export type Outcome =
-  | { kind: 'done'; text: string; problem: boolean; steps: number; costUsd: number; messages: Message[] }
+  /** claim is set when the operator ended the task with finish_task; text is then its reason and problem is true for blocked. */
+  | { kind: 'done'; text: string; problem: boolean; claim?: FinishClaim; steps: number; costUsd: number; messages: Message[] }
   | { kind: 'stopped'; reason: StopCause; detail: string; steps: number; costUsd: number; messages: Message[]; resumeAtMs?: number };
 
 export type RunTaskOptions = {
@@ -40,6 +44,8 @@ export type RunTaskOptions = {
 const MAX_RESULT_CHARS = 12_000;
 const RELEASE_TIMEOUT_MS = 3000;
 const HOOK_TIMEOUT_MS = 90_000;
+const TEXT_CHARS = 1500; // the model's words kept on a chat span
+const CALL_CHARS = 300; // one tool call kept on a chat span
 
 type Timed<T> = { timedOut: false; value: T } | { timedOut: true };
 
@@ -86,14 +92,20 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
   const specs = o.tools.specs();
   let cost = 0;
   let steps = 0;
+  let recorded = 0; // messages already in the sidecar
 
   const task = o.tracer.startSpan('task', { attributes: { 'swarm.agent': o.agent, 'swarm.goal': o.goal, 'swarm.max_steps': o.maxSteps, 'swarm.playbooks': o.playbooks ?? [] } });
   const finish = (out: Outcome): Outcome => {
-    task.setAttributes({ 'swarm.outcome': out.kind, 'swarm.steps': steps, 'swarm.cost_usd': cost });
+    // A task that used all its steps is capped, which is not an error: its status stays unset.
+    const capped = out.kind === 'stopped' && out.reason === 'max_steps';
+    task.setAttributes({ 'swarm.outcome': capped ? 'capped' : out.kind, 'swarm.steps': steps, 'swarm.cost_usd': cost });
     if (out.kind === 'stopped') {
       task.setAttributes({ 'swarm.stop_reason': out.reason, 'swarm.stop_detail': out.detail });
-      task.setStatus('ERROR', `${out.reason}: ${out.detail}`);
-    } else task.setStatus('OK');
+      if (!capped) task.setStatus('ERROR', `${out.reason}: ${out.detail}`);
+    } else {
+      if (out.claim) task.setAttributes({ 'swarm.claim_status': out.claim.status, 'swarm.claim_reason': out.claim.reason.slice(0, 500) });
+      task.setStatus('OK');
+    }
     task.end();
     return out;
   };
@@ -123,6 +135,18 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
       attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.system': 'anthropic', 'gen_ai.request.model': o.model.id, 'swarm.rung': rung },
     });
     const ctl = new AbortController();
+    const note = (extra: { response: ModelResponse }) => {
+      if (!o.tracer.record) return;
+      const first = recorded === 0;
+      try {
+        o.tracer.record({
+          traceId: span.traceId, spanId: span.spanId, step: steps, at: new Date().toISOString(),
+          request: { hash: requestHash({ system: o.system, tools: specs, messages }), from: recorded, ...(first ? { system: o.system, tools: specs } : {}), messages: messages.slice(recorded) },
+          ...extra,
+        });
+        recorded = messages.length;
+      } catch { /* the sidecar never breaks the run */ }
+    };
     let res;
     try {
       const t = await within(o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), deadline - Date.now(), () => ctl.abort());
@@ -133,6 +157,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
         return stop('timeout', `task exceeded ${Math.round(o.timeoutMs / 1000)} s during a model call`);
       }
       res = t.value;
+      note({ response: res });
     } catch (e) {
       const err = toModelError(e);
       span.setAttributes({ 'error.type': err.kind });
@@ -141,6 +166,8 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
       ended(null);
       return stop('model_error', `${err.kind}: ${err.message}`);
     }
+    const said = textOf(res.content);
+    const chosen = toolUses(res.content).map((c) => `${c.name}(${JSON.stringify(c.input)})`.slice(0, CALL_CHARS));
     const usd = costUsd(res.model || o.model.id, res.usage);
     cost += usd;
     o.budget.spend(usd);
@@ -149,6 +176,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
       'gen_ai.usage.input_tokens': res.usage.input, 'gen_ai.usage.output_tokens': res.usage.output,
       'gen_ai.usage.cache_read.input_tokens': res.usage.cacheRead, 'gen_ai.usage.cache_creation.input_tokens': res.usage.cacheWrite,
       'swarm.cost_usd': usd, 'swarm.stop_reason': res.stopReason,
+      'swarm.text': said.slice(0, TEXT_CHARS), 'swarm.tool_calls': chosen,
     });
     span.setStatus('OK');
     span.end();
@@ -176,12 +204,19 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
 
     // ----- tool calls, one after another
     const results: Block[] = [];
+    let claim: FinishClaim | undefined;
     for (const call of calls) {
       const r = await runTool(o, call, step, Math.min(toolTimeout, deadline - Date.now()));
       if (r === 'timeout') return ended(stop('timeout', `tool ${call.name} did not finish in time`))!;
       results.push(r);
+      if (call.name === FINISH_TOOL && !r.is_error) { // the operator ends the task: later calls in this turn do not run
+        claim = { status: call.input.status as FinishClaim['status'], reason: String(call.input.reason).trim() };
+        for (const rest of calls.slice(results.length)) results.push({ type: 'tool_result', tool_use_id: rest.id, content: JSON.stringify({ ok: false, reason: 'skipped: the task ended' }), is_error: true });
+        break;
+      }
     }
     messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results });
+    if (claim) return ended(finish({ kind: 'done', text: claim.reason, problem: claim.status === 'blocked', claim, steps, costUsd: cost, messages }))!;
     ended(null);
   }
 }

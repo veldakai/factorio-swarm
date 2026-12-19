@@ -172,3 +172,6 @@
 {"at":"2026-12-19T17:10:03.528Z","item":"gather-routine","phase":"review","agent":"reviewer"}
 {"at":"2026-12-19T17:12:35.280Z","item":"playbook-burner","phase":"committed","commit":"096b0aa"}
 {"at":"2026-12-19T17:13:48.899Z","item":"gather-routine","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: clean errors, distinct reasons, wood figure, peaceful server"}
+{"at":"2026-12-19T17:16:38.554Z","item":"client-profiles","phase":"accepted","note":"Not reviewed; lead read the measurements. OBS capture of a stream client and the Grafana gauges not verified"}
+{"at":"2026-12-19T17:16:38.640Z","item":"client-profiles","phase":"committed","commit":"05ab971"}
+{"at":"2026-12-19T17:17:47.578Z","item":"charter-v2","phase":"build","note":"step 1 done: checks, v2 charter, done detection, trace text, unit tests; next live smoke"}

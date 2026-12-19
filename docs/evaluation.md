@@ -388,9 +388,8 @@ A gate is taken by `swarm eval gate stage-N` on one commit.
 | Scripted live cases (level 2 `scripted`) | tools, looks, motor and routines in the real game | every change by tag, nightly all |
 | Charter truth twins | agent check and truth check agree on fixture states | every change (unit, against recorded RCON answers) |
 
-Replay needs the full assistant content per model call, which the trace does not keep
-today: add a sidecar `runtime/traces/RUN/AGENT.model.jsonl` (request hash, response
-content). A **golden trace** is a passing real episode promoted with
+Replay reads the sidecar `runtime/traces/RUN/AGENT.model.jsonl` (request hash, response
+content; built, see [agent-runtime.md](agent-runtime.md#model-sidecar-for-replay)). A **golden trace** is a passing real episode promoted with
 `swarm eval golden add TRACE`; keep about 5, re-recorded when the prompt prefix changes.
 
 ## Reflexes and playbooks

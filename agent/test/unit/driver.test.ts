@@ -102,8 +102,9 @@ test('the same goal handed out three times without becoming done ends the run as
 test('a stopped task stops the run with its reason', async () => {
   const budget = await rig([{ say: 'x' }], { cap: 0 }).run();
   assert.deepEqual([budget.outcome, budget.stopReason, budget.tasks], ['stopped', 'budget', 1]);
-  const steps = await rig([{ say: '' }], { model: new ScriptedModel([calls([['glance', {}]]), calls([['glance', {}]])]), maxSteps: 1 }).run();
-  assert.deepEqual([steps.outcome, steps.stopReason], ['stopped', 'max_steps']);
+  // A task that uses all its steps is an attempt, not an error: three of them on one goal end the run as stuck.
+  const steps = await rig([{ say: '' }], { model: new ScriptedModel([calls([['glance', {}]]), calls([['glance', {}]]), calls([['glance', {}]])]), maxSteps: 1 }).run();
+  assert.deepEqual([steps.outcome, steps.stopReason, steps.tasks, steps.capped], ['stuck', undefined, 3, 3]);
   const err = await rig([{ say: '' }], { model: new ScriptedModel([new ModelError('api', 'boom')]) }).run();
   assert.deepEqual([err.outcome, err.stopReason], ['stopped', 'model_error']);
   assert.match(err.detail, /boom/);

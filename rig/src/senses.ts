@@ -271,6 +271,8 @@ export type Hovered = {
   contents?: Item[]; // chests: their items; crafting machines: "Contents" = ingredients and products together
   fuel?: Item[]; // burner machines
   ammo?: Item[]; // ammo turrets
+  drop_target?: { name: string; position: Pos }; // mining drills: what the output arrow points at (a furnace, a chest), nothing when it drops on the ground
+  mining_target?: { name: string; position: Pos }; // mining drills: the ore tile under the drill's mining area that it works
 };
 
 const HOVERED = PRE + `
@@ -278,7 +280,12 @@ local e = P.selected
 if not e then return '{}' end
 local t = e.type
 local function items(inv) if inv and #inv > 0 and not inv.is_empty() then return inv.get_contents() end end
-local contents, ammo
+local contents, ammo, drop, mining
+if t == 'mining-drill' then
+  local d, m = e.drop_target, e.mining_target
+  if d then drop = {name = d.name, position = d.position} end
+  if m then mining = {name = m.name, position = m.position} end
+end
 if t == 'container' or t == 'logistic-container' or t == 'linked-container' then
   contents = items(e.get_inventory(defines.inventory.chest))
 elseif t == 'assembling-machine' or t == 'furnace' then
@@ -298,7 +305,7 @@ return J{name = e.name, type = t, position = e.position,
   status = e.status and rev(defines.entity_status, e.status) or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
-  contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo}`;
+  contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
 
 /** The entity under this player's cursor with what the hover panel shows, or null. */
 export async function hovered(b: Bridge, player: string): Promise<Hovered | null> {

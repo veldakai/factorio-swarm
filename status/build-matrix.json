@@ -260,9 +260,9 @@
         {
           "id": "client-profiles",
           "title": "Client resource profiles: background, watch, stream",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "Measure client cost, find levers, add background/watch/stream profiles"
+          "note": "Not reviewed; lead read the measurements. OBS capture of a stream client and the Grafana gauges not verified"
         },
         {
           "id": "hands-reliability",
@@ -336,7 +336,7 @@
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "reading code; starting v2 charter and checks"
+          "note": "step 1 done: checks, v2 charter, done detection, trace text, unit tests; next live smoke"
         }
       ]
     },

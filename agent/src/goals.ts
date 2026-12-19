@@ -1,10 +1,12 @@
 // Goals: a charter (what a run is for) holds a tree of goals, each with a check that says done or not done.
 // Pure: no game access. State checks read only the look Memory (an agent knows a goal is met only by having
 // looked); event checks read a list of recorded events passed in; rate checks need a look that does not exist yet.
+// An entity check reads the hover looks ("at") of that entity: only fresh looks count, a stale one gives unknown.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Memory } from '../../rig/src/memory.ts';
+import type { Memory, Clock } from '../../rig/src/memory.ts';
+import type { Hovered } from '../../rig/src/senses.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 
@@ -14,7 +16,17 @@ export const TICKS_PER_HOUR = 60 * 60 * 60;
 export type StateCheck =
   | { kind: 'state'; is: 'inventory_at_least'; item: string; count: number }
   | { kind: 'state'; is: 'seen_at_least'; entity: string; count: number }
-  | { kind: 'state'; is: 'machine_status'; entity: string; status: string };
+  | { kind: 'state'; is: 'machine_status'; entity: string; status: string }
+  /** At least count looked-at entities whose output lands in one of the named entities (a drill into a furnace or chest). */
+  | { kind: 'state'; is: 'output_into'; entity: string; into: string[]; count: number }
+  /** At least count looked-at entities that mine the named resource (a drill standing on ore). */
+  | { kind: 'state'; is: 'on_resource'; entity: string; resource: string; count: number }
+  /** At least count looked-at entities that hold fuel. */
+  | { kind: 'state'; is: 'has_fuel'; entity: string; count: number }
+  /** At least count looked-at entities with status working. */
+  | { kind: 'state'; is: 'working_count'; entity: string; count: number }
+  /** A technology is started (current, queued or finished) or finished. */
+  | { kind: 'state'; is: 'research'; tech: string; state: 'started' | 'done' };
 export type GameEvent = { tick: number; name: string; data?: Record<string, unknown> };
 export type EventCheck = { kind: 'event'; name: string; where?: Record<string, unknown> };
 export type RateCheck = { kind: 'rate'; item: string; perMinute: number; windowMinutes: number };
@@ -25,7 +37,8 @@ export function rateRequires(c: RateCheck, opts: CalcOptions = {}): Plan {
   return plan(loadGameData(), { [c.item]: c.perMinute }, opts);
 }
 
-export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; check?: Check; deadlineHours?: number; children?: Goal[] };
+/** later: the reason this goal is not reachable with today's hands. It is checked and shown but never handed out, and a run is complete without it. */
+export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; check?: Check; deadlineHours?: number; children?: Goal[]; later?: string };
 export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[] };
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
@@ -35,7 +48,7 @@ export type Results = Map<string, Verdict>;
 export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number };
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
-const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status'];
+const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'working_count', 'research'];
 
 // ---------- loading ----------
 
@@ -64,6 +77,7 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
     if (typeof g.title !== 'string' || !g.title) throw bad(`goal "${g.id}" has no title`);
     if (g.kind !== 'milestone' && g.kind !== 'task') throw bad(`goal "${g.id}": kind must be milestone or task, not ${JSON.stringify(g.kind)}`);
     if (g.deadlineHours !== undefined && !(typeof g.deadlineHours === 'number' && g.deadlineHours > 0)) throw bad(`goal "${g.id}": deadlineHours must be a number above 0`);
+    if (g.later !== undefined && (typeof g.later !== 'string' || !g.later)) throw bad(`goal "${g.id}": later must be the reason, as text`);
     if (g.check !== undefined) checkOk(g.check, g.id, bad);
     const kids = g.children;
     if (kids !== undefined && !Array.isArray(kids)) throw bad(`goal "${g.id}": children must be a list`);
@@ -81,7 +95,15 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
   if (c.kind === 'state') {
     if (!STATES.includes(c.is)) throw bad(`goal "${id}": unknown state word "${c.is}" (known: ${STATES.join(', ')})`);
     if (c.is === 'machine_status') { str(c.entity, 'entity'); str(c.status, 'status'); }
-    else { str(c.is === 'inventory_at_least' ? c.item : c.entity, c.is === 'inventory_at_least' ? 'item' : 'entity'); pos(c.count, 'count'); }
+    else if (c.is === 'output_into') {
+      str(c.entity, 'entity'); pos(c.count, 'count');
+      if (!Array.isArray(c.into) || !c.into.length || c.into.some((n: unknown) => typeof n !== 'string' || !n)) throw bad(`goal "${id}": into must be a list of entity names`);
+    } else if (c.is === 'on_resource') { str(c.entity, 'entity'); str(c.resource, 'resource'); pos(c.count, 'count'); }
+    else if (c.is === 'has_fuel' || c.is === 'working_count') { str(c.entity, 'entity'); pos(c.count, 'count'); }
+    else if (c.is === 'research') {
+      str(c.tech, 'tech');
+      if (c.state !== 'started' && c.state !== 'done') throw bad(`goal "${id}": research state must be started or done`);
+    } else { str(c.is === 'inventory_at_least' ? c.item : c.entity, c.is === 'inventory_at_least' ? 'item' : 'entity'); pos(c.count, 'count'); }
   } else if (c.kind === 'event') {
     str(c.name, 'event name');
     if (c.where !== undefined && (typeof c.where !== 'object' || c.where === null || Array.isArray(c.where))) throw bad(`goal "${id}": where must be an object`);
@@ -123,6 +145,7 @@ function rollUp(kids: Verdict[]): Verdict {
 export function next(charter: Charter, results: Results): Goal | undefined {
   const find = (gs: Goal[]): Goal | undefined => {
     for (const g of gs) {
+      if (g.later) continue;
       if (g.children?.length && !g.check) { const f = find(g.children); if (f) return f; continue; }
       if (results.get(g.id)?.status !== 'done') return g;
     }
@@ -135,6 +158,7 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
   const now = { tick, wall: 0 };
   switch (c.kind) {
     case 'rate':
+      // No production statistics look exists yet, so there is nothing to compare with rateRequires(c).
       return { status: 'unknown', reason: 'needs the production statistics look' };
     case 'event': {
       const hit = events.find((e) => e.name === c.name && Object.entries(c.where ?? {}).every(([k, v]) => e.data?.[k] === v));
@@ -151,6 +175,11 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
     const have = f.value.filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0);
     return have >= c.count ? { status: 'done', reason: `${have} ${c.item} in the inventory` } : { status: 'not_done', reason: `${have} of ${c.count} ${c.item} in the inventory` };
   }
+  if (c.is === 'output_into') return entityCount(memory, now, c, (h) => !!h.drop_target && c.into.includes(h.drop_target.name), `output into a ${c.into.join(' or ')}`);
+  if (c.is === 'on_resource') return entityCount(memory, now, c, (h) => h.mining_target?.name === c.resource, `standing on ${c.resource}`);
+  if (c.is === 'has_fuel') return entityCount(memory, now, c, (h) => (h.fuel ?? []).some((i) => i.count > 0), 'with fuel');
+  if (c.is === 'working_count') return entityCount(memory, now, c, (h) => h.status === 'working', 'working');
+  if (c.is === 'research') return researchCheck(memory, now, c);
   // The other two read what was seen on screen or hovered; the freshest looks that are still fresh count.
   if (c.is === 'seen_at_least') {
     let best = -1, any = false;
@@ -177,4 +206,45 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
   }
   if (!fresh) return unknown(named ? `the last look at a ${c.entity} is stale` : `no ${c.entity} looked at`, 'look_at');
   return { status: 'not_done', reason: `${c.entity} seen ${last ?? 'with no status'}, not ${c.status}` };
+}
+
+/**
+ * At least c.count entities named c.entity, among those hovered, for which holds is true. Only fresh looks count: a stale
+ * look that might have made the count gives unknown; with no fresh look at all it is unknown too, else not done.
+ */
+function entityCount(memory: Memory, now: Clock, c: { entity: string; count: number }, holds: (h: Hovered) => boolean, what: string): Verdict {
+  const facts: { h: Hovered; stale: boolean }[] = [];
+  for (const key of memory.keys('at')) {
+    const f = memory.recall<Hovered>('at', key, now);
+    if (f && f.value.name === c.entity) facts.push({ h: f.value, stale: f.stale });
+  }
+  const fresh = facts.filter((f) => !f.stale);
+  const ok = fresh.filter((f) => holds(f.h)).length;
+  const stale = facts.length - fresh.length;
+  const text = `${ok} of ${c.count} ${c.entity} ${what}`;
+  if (ok >= c.count) return { status: 'done', reason: text };
+  if (!facts.length) return { status: 'unknown', reason: `no ${c.entity} looked at`, look: 'look_at' };
+  if (!fresh.length || ok + stale >= c.count) return { status: 'unknown', reason: `${text}; ${stale} look${stale === 1 ? '' : 's'} at a ${c.entity} ${stale === 1 ? 'is' : 'are'} stale`, look: 'look_at' };
+  return { status: 'not_done', reason: `${text} (${fresh.length} looked at; look_at each one)` };
+}
+
+/** Research from the research screen look (technologies) and the HUD glance (research). Done needs the screen's list of researched ones. */
+function researchCheck(memory: Memory, now: Clock, c: { tech: string; state: 'started' | 'done' }): Verdict {
+  const screen = memory.recall<{ current: { name: string } | null; queue: string[]; researched?: string[] }>('technologies', 'me', now);
+  const hud = memory.recall<{ name: string } | null>('research', 'me', now);
+  const screenOk = screen && !screen.stale ? screen.value : undefined;
+  const hudFresh = !!hud && !hud.stale;
+  const hudName = hudFresh ? hud!.value?.name : undefined;
+  const finished = screenOk?.researched?.includes(c.tech);
+  if (c.state === 'done') {
+    if (finished) return { status: 'done', reason: `${c.tech} is researched` };
+    if (!screenOk || !screenOk.researched) return { status: 'unknown', reason: screen ? `the research screen look is ${screen.ageTicks} ticks old` : 'the research screen was never looked at', look: 'look_technologies' };
+    return { status: 'not_done', reason: `${c.tech} is not researched yet${screenOk.current ? ` (researching ${screenOk.current.name})` : ''}` };
+  }
+  if (finished) return { status: 'done', reason: `${c.tech} is researched` };
+  if (screenOk && (screenOk.current?.name === c.tech || screenOk.queue.includes(c.tech))) return { status: 'done', reason: `${c.tech} is being researched` };
+  if (hudName === c.tech) return { status: 'done', reason: `${c.tech} is being researched` };
+  if (!screenOk && !hud) return { status: 'unknown', reason: 'research never looked at', look: 'look_research' };
+  if (!screenOk && !hudFresh) return { status: 'unknown', reason: 'the research looks are stale', look: 'look_research' };
+  return { status: 'not_done', reason: `${c.tech} is not being researched` };
 }
