@@ -380,3 +380,64 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     return fail(`error: ${(err as Error).message}`);
   }
 }
+
+// ---------- inserters ----------
+
+/** Where a drill or inserter drops: the point its arm or arrow points at, and what stands there (read when the entity is hovered). */
+const DROP = `local P = game.get_player(A.player)
+local e = P.surface.find_entities_filtered{position = A.position, radius = 0.6, name = A.name}[1]
+if not e then return '{}' end
+local d = e.drop_position
+local t = e.drop_target
+if not t and d then
+  for _, o in ipairs(e.surface.find_entities_filtered{area = {{d.x - 0.05, d.y - 0.05}, {d.x + 0.05, d.y + 0.05}}}) do
+    if o ~= e and o.type ~= 'resource' and o.type ~= 'character' and o.type ~= 'item-entity' and o.type ~= 'corpse' then t = o break end
+  end
+end
+return helpers.table_to_json{drop = d, target = t and {name = t.name, position = t.position} or nil}`;
+export async function dropOf(b: Bridge, player: string, e: { name: string; position: Pos }): Promise<{ drop: Pos; target?: { name: string; position: Pos } } | null> {
+  const r = await query(b, DROP, { player, position: e.position, name: e.name });
+  return r.drop ? r : null;
+}
+
+export type InserterHands = Pick<Player, 'place' | 'select' | 'bridge' | 'name' | 'insertInto' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'pickUpEntity'>;
+export type InserterResult = Result<{ entity: InserterEnds & { name: string }; pickupTile: Pos; dropTile: Pos; pickupFrom?: string; dropInto?: string; fuelled?: number }>;
+
+/**
+ * Places an inserter on tile `at` that carries items toward `carries` (it picks up on the opposite side and drops on this side), by
+ * hand: picks the item, turns the cursor, builds, then hovers it and reads where its arm points; a burner inserter is fuelled.
+ * Pre: the item in the bag (and the fuel, for a burner inserter). Post: pickup tile and drop tile are the neighbours of `at` on the
+ * wanted axis (read back), else the inserter is picked up again and the result says why. Names what stands on each end.
+ */
+export async function placeInserter(h: InserterHands, o: { at: Pos; carries: Dir; item?: string; fuel?: { item: string; count: number } }): Promise<InserterResult> {
+  try {
+    const item = o.item ?? 'inserter';
+    if (!isDir(o.carries)) return { ok: false, reason: `unknown direction "${o.carries}"` };
+    if (item !== 'inserter' && item !== 'burner-inserter' && !/inserter$/.test(item)) return { ok: false, reason: `${item} is not an inserter` };
+    const at = centre(o.at);
+    const want = { pick: { x: Math.floor(at.x - vec(o.carries).x), y: Math.floor(at.y - vec(o.carries).y) }, drop: { x: Math.floor(at.x + vec(o.carries).x), y: Math.floor(at.y + vec(o.carries).y) } };
+    const placed = await h.place(item, at, { direction: opposite(o.carries) }); // the entity faces the side it picks up from (measured)
+    if (!placed.ok) return placed;
+    const e = placed.entity;
+    const g = await h.closeGui();
+    if (g.ok) await h.select(e); // the gesture: hover it, then read where the arm points
+    const ends = await inserterEnds(h.bridge, h.name, e);
+    if (!ends) return { ok: false, reason: 'the inserter is gone after placing' };
+    const pickTile = tileOf(ends.pickup), dropTile = tileOf(ends.drop);
+    if (pickTile.x !== want.pick.x || pickTile.y !== want.pick.y || dropTile.x !== want.drop.x || dropTile.y !== want.drop.y) {
+      await h.pickUpEntity(e);
+      return { ok: false, reason: `the arm picks up at ${pickTile.x},${pickTile.y} and drops at ${dropTile.x},${dropTile.y}, not ${want.pick.x},${want.pick.y} and ${want.drop.x},${want.drop.y}; picked it up again` };
+    }
+    let fuelled: number | undefined;
+    if (item === 'burner-inserter' && o.fuel) {
+      const f = await h.insertInto(e, o.fuel.item, o.fuel.count);
+      if (!f.ok) return { ok: false, reason: `fuel: ${f.reason}`, entity: { ...ends, name: e.name } };
+      fuelled = f.moved;
+    }
+    return { ok: true, entity: { ...ends, name: e.name }, pickupTile: pickTile, dropTile, pickupFrom: ends.pickup_target?.name, dropInto: ends.drop_target?.name, fuelled };
+  } catch (err) {
+    await h.releaseAll().catch(() => {});
+    await h.clearCursor().catch(() => {});
+    return { ok: false, reason: `error: ${(err as Error).message}` };
+  }
+}
