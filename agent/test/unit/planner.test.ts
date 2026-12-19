@@ -1,0 +1,261 @@
+// Planner tests without network: validation, triggers, the cap, replans, with scripted model answers.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Memory } from '../../../rig/src/memory.ts';
+import { Budget } from '../../src/budget.ts';
+import { createTracer, type SpanRecord } from '../../src/trace.ts';
+import type { Goal, Results, Charter } from '../../src/goals.ts';
+import { Planner, planDue, validatePlan, worldSummary, loadIntent, buildPrompt, calcSummary, PLANNER_SYSTEM, PLAN_SCHEMA, type PlanModel, type PlanReply, type RawPlan } from '../../src/planner.ts';
+
+const charter: Charter = { name: 'c', version: 1, text: 'reach red science', profile: { targets: { 'automation-science-pack': 30 } }, goals: [] };
+const usage = { input: 3000, output: 2000, cacheRead: 0, cacheWrite: 0 };
+
+const goal = (id: string, o: Partial<Goal> = {}): Goal => ({ id, title: id, kind: 'task', check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 2 }, ...o });
+const raw = (goals: RawPlan['goals'], o: Partial<RawPlan> = {}): RawPlan => ({ goals, drops: [], tasks: [], looks: [], note: 'n', ...o });
+const rg = (id: string, parent: string | null = null, o: Record<string, unknown> = {}): RawPlan['goals'][number] =>
+  ({ id, title: id, kind: 'task', parent, check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 2 }, ...o });
+const done = (...ids: string[]): Results => new Map(ids.map((i) => [i, { status: 'done' as const, reason: 'ok' }]));
+const ctx = (old: Goal[], results: Results = new Map()) => ({ old, results, playbooks: new Set(['burner-city']) });
+const errs = (v: ReturnType<typeof validatePlan>) => (v.ok ? [] : v.errors).join(' | ');
+
+test('validation: a good plan becomes a tree, in order, with parents', () => {
+  const v = validatePlan(raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('a', 'm'), rg('b', 'm')], { tasks: [{ goal: 'a', reason: 'first', playbooks: ['burner-city'] }] }), ctx([]));
+  assert.ok(v.ok);
+  if (v.ok) { assert.deepEqual(v.goals[0].children?.map((g) => g.id), ['a', 'b']); assert.equal(v.changed, true); assert.equal(v.tasks[0].goal, 'a'); }
+});
+
+test('validation rejects an uncheckable goal: unknown state word, leaf without check, event kind, bad numbers', () => {
+  assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'feels_good', entity: 'x', count: 1 } })]), ctx([]))), /unknown state word/);
+  assert.match(errs(validatePlan(raw([rg('a', null, { check: undefined })]), ctx([]))), /neither a check nor children/);
+  assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'event', name: 'x' } })]), ctx([]))), /event checks/);
+  assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'x', count: 0 } })]), ctx([]))), /above 0/);
+});
+
+test('validation rejects a cycle and a missing parent', () => {
+  const m = (id: string, parent: string): RawPlan['goals'][number] => ({ id, title: id, kind: 'milestone', parent });
+  assert.match(errs(validatePlan(raw([m('a', 'b'), m('b', 'a')]), ctx([]))), /cycle/);
+  assert.match(errs(validatePlan(raw([rg('a', 'ghost')]), ctx([]))), /not in the tree/);
+  assert.match(errs(validatePlan(raw([rg('a', 'a')]), ctx([]))), /cycle/);
+});
+
+test('validation: a rate check needs later; with later it is accepted but never handed out', () => {
+  const rate = { kind: 'rate', item: 'automation-science-pack', perMinute: 30, windowMinutes: 10 };
+  assert.match(errs(validatePlan(raw([rg('r', null, { check: rate })]), ctx([]))), /needs?|give it later/);
+  const v = validatePlan(raw([rg('r', null, { check: rate, later: 'no statistics look' }), rg('a')], { tasks: [{ goal: 'r', reason: 'x', playbooks: [] }] }), ctx([]));
+  assert.match(errs(v), /marked later/);
+});
+
+test('validation: size and depth limits', () => {
+  const many = Array.from({ length: 61 }, (_, i) => rg('g' + i));
+  assert.match(errs(validatePlan(raw(many), ctx([]))), /61 goals/);
+  const deep: RawPlan['goals'] = [1, 2, 3, 4, 5].map((n) => ({ id: 'd' + n, title: 'd', kind: 'milestone', parent: n === 1 ? null : 'd' + (n - 1) }));
+  deep.push(rg('leaf', 'd5'));
+  assert.match(errs(validatePlan(raw(deep), ctx([]))), /levels deep/);
+});
+
+test('validation: finished goals stay, with their check; a dropped goal needs a reason', () => {
+  const old = [goal('a'), goal('b'), goal('c')];
+  const res = done('a');
+  assert.match(errs(validatePlan(raw([rg('b'), rg('c')]), ctx(old, res))), /"a" is done and must stay/);
+  assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 9 } }), rg('b'), rg('c')]), ctx(old, res))), /check may not change/);
+  assert.match(errs(validatePlan(raw([rg('a'), rg('b')]), ctx(old, res))), /"c" is gone from the tree without a reason/);
+  const ok = validatePlan(raw([rg('a'), rg('b')], { drops: [{ id: 'c', reason: 'not needed' }] }), ctx(old, res));
+  assert.ok(ok.ok);
+  if (ok.ok) assert.deepEqual(ok.drops, [{ id: 'c', reason: 'not needed' }]);
+  assert.match(errs(validatePlan(raw([rg('a'), rg('b'), rg('c')], { drops: [{ id: 'c', reason: 'x' }] }), ctx(old, res))), /both kept and dropped/);
+  assert.match(errs(validatePlan(raw([rg('a'), rg('b'), rg('c')], { drops: [{ id: 'zz', reason: 'x' }] }), ctx(old, res))), /not a goal of the old tree/);
+});
+
+test('validation: tasks name open leaves, known playbooks, at most three; unknown looks are rejected', () => {
+  const old = [goal('a'), goal('b')];
+  const base = [rg('a'), rg('b')];
+  assert.match(errs(validatePlan(raw(base, { tasks: [{ goal: 'a', reason: 'x', playbooks: ['nope'] }] }), ctx(old))), /playbook "nope"/);
+  assert.match(errs(validatePlan(raw(base, { tasks: [{ goal: 'a', reason: 'x', playbooks: [] }] }), ctx(old, done('a')))), /already done/);
+  assert.match(errs(validatePlan(raw(base, { tasks: [{ goal: 'zz', reason: 'x', playbooks: [] }] }), ctx(old))), /not in the tree/);
+  assert.match(errs(validatePlan(raw(base, { tasks: [{ goal: 'a', reason: '', playbooks: [] }] }), ctx(old))), /no reason/);
+  const four = ['a', 'b', 'a', 'b'].map((g) => ({ goal: g, reason: 'x', playbooks: [] }));
+  assert.match(errs(validatePlan(raw(base, { tasks: four }), ctx(old))), /most allowed is 3/);
+  assert.match(errs(validatePlan(raw(base, { looks: [{ look: 'look_everything', why: 'x' }] }), ctx(old))), /not a look/);
+});
+
+test('validation: a plan that changes nothing says so', () => {
+  const old = [goal('a'), goal('b')];
+  const v = validatePlan(raw([rg('a', null, { title: 'a' }), rg('b')], { tasks: [{ goal: 'a', reason: 'x', playbooks: [] }] }), ctx(old));
+  assert.ok(v.ok);
+  if (v.ok) assert.equal(v.changed, false);
+});
+
+test('triggers: start once; events always; tick only after the interval, boundary included', () => {
+  assert.equal(planDue('start', undefined, 0), true);
+  assert.equal(planDue('start', 0, 100), false);
+  for (const e of ['milestone_done', 'task_blocked', 'attempts_exhausted', 'owner_instruction'] as const) {
+    assert.equal(planDue(e, 1000, 1001), true, e);
+    assert.equal(planDue(e, undefined, 0), true, e);
+  }
+  assert.equal(planDue('tick', undefined, 0), true);
+  assert.equal(planDue('tick', 0, 10 * 3600 - 1), false);
+  assert.equal(planDue('tick', 0, 10 * 3600), true);
+  assert.equal(planDue('tick', 600, 600 + 5 * 3600, 5), true);
+});
+
+// ---------- the planner with a scripted model ----------
+
+const reply = (plan: unknown, o: Partial<PlanReply> = {}): PlanReply => ({ text: typeof plan === 'string' ? plan : JSON.stringify(plan), stopReason: 'end_turn', usage, model: 'claude-opus-5-5', ...o });
+class Script implements PlanModel {
+  readonly id = 'claude-opus-5-5';
+  calls: { system: string; user: string }[] = [];
+  private steps: (PlanReply | Error)[];
+  constructor(steps: (PlanReply | Error)[]) { this.steps = steps; }
+  async call(system: string, user: string): Promise<PlanReply> {
+    this.calls.push({ system, user });
+    const s = this.steps.shift();
+    if (!s) throw new Error('script out of answers');
+    if (s instanceof Error) throw s;
+    return s;
+  }
+}
+function setup(steps: (PlanReply | Error)[], o: { cap?: number; spent?: number } = {}) {
+  let t = 1_000_000;
+  const budget = new Budget({ capUsdPerHour: o.cap ?? 0.5, now: () => t });
+  if (o.spent) budget.spend(o.spent);
+  const spans: SpanRecord[] = [];
+  const model = new Script(steps);
+  const planner = new Planner({ model, budget, memory: new Memory(), charter, tracer: createTracer({ sink: (r) => spans.push(r) }), playbooks: [{ name: 'burner-city', description: 'd' }], calc: () => 'calc line' });
+  return { planner, model, budget, spans, advance: (ms: number) => { t += ms; } };
+}
+const first = raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('a', 'm'), rg('b', 'm')], { tasks: [{ goal: 'a', reason: 'start here', playbooks: ['burner-city'] }], looks: [{ look: 'look_around', why: 'see' }], note: 'built' });
+
+test('a plan is a span at rung planner with cost, spent through the budget', async () => {
+  const s = setup([reply(first)]);
+  const r = await s.planner.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(r.kind, 'plan');
+  if (r.kind !== 'plan') return;
+  assert.equal(r.goals.length, 1);
+  assert.equal(r.tasks[0].goal, 'a');
+  const cost = (3000 * 4 + 2000 * 20) / 1e6;
+  assert.ok(Math.abs(r.costUsd - cost) < 1e-9);
+  assert.ok(Math.abs(s.budget.spent() - cost) < 1e-9);
+  const span = s.spans.find((x) => x.name === 'plan')!;
+  assert.equal(span.attributes['swarm.rung'], 'planner');
+  assert.equal(span.attributes['swarm.cost_usd'], cost);
+  assert.equal(span.attributes['swarm.trigger'], 'start');
+  assert.equal(s.planner.hint('a')?.reason, 'start here');
+  assert.equal(s.planner.wantedLooks[0].look, 'look_around');
+});
+
+test('the cap holds: no call when the cap is spent, nor when one plan could end above it', async () => {
+  const over = setup([reply(first)], { spent: 0.5 });
+  const r1 = await over.planner.plan('tick', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(r1.kind, 'skipped');
+  assert.equal(over.model.calls.length, 0);
+  const near = setup([reply(first)], { spent: 0.4 }); // under the cap, but a worst-case plan costs about $0.25
+  const r2 = await near.planner.plan('tick', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(r2.kind, 'skipped');
+  assert.match((r2 as { reason: string }).reason, /planner cap/);
+  assert.equal(near.model.calls.length, 0);
+  const span = near.spans.find((x) => x.name === 'plan')!;
+  assert.equal(span.attributes['swarm.outcome'], 'skipped');
+});
+
+test('the cap frees up as spend leaves the one hour window', async () => {
+  const s = setup([reply(first)], { spent: 0.45 });
+  assert.equal((await s.planner.plan('tick', { goals: [], results: new Map(), outcomes: [], tick: 0 })).kind, 'skipped');
+  s.advance(3_600_001);
+  assert.equal((await s.planner.plan('tick', { goals: [], results: new Map(), outcomes: [], tick: 0 })).kind, 'plan');
+});
+
+test('a replan after a blocked task keeps finished goals; a plan that drops one is sent back once', async () => {
+  const old = [{ id: 'm', title: 'm', kind: 'milestone' as const, children: [goal('a'), goal('b'), goal('c')] }];
+  const results = done('a');
+  const bad = raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('b', 'm'), rg('c', 'm')], { drops: [] });
+  const good = raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('a', 'm'), rg('b1', 'm'), rg('b2', 'm'), rg('c', 'm')], { drops: [{ id: 'b', reason: 'blocked: split in two' }], tasks: [{ goal: 'b1', reason: 'smaller', playbooks: [] }] });
+  const s = setup([reply(bad), reply(good)]);
+  const r = await s.planner.plan('task_blocked', { goals: old, results, outcomes: [{ goal: 'b', status: 'blocked', reason: 'no coal near' }], tick: 7200 });
+  assert.equal(r.kind, 'plan');
+  assert.equal(s.model.calls.length, 2);
+  assert.match(s.model.calls[1].user, /REJECTED/);
+  assert.match(s.model.calls[1].user, /"a" is done and must stay/);
+  assert.match(s.model.calls[0].user, /b: blocked: no coal near/);
+  if (r.kind === 'plan') {
+    const ids = r.goals[0].children!.map((g) => g.id);
+    assert.deepEqual(ids, ['a', 'b1', 'b2', 'c']);
+    assert.equal(r.changed, true);
+  }
+  assert.equal(s.model.calls[0].system, s.model.calls[1].system); // byte-stable
+});
+
+test('rejected twice: the old tree stays and the plan says why; both calls are paid', async () => {
+  const bad = raw([rg('x', null, { check: { kind: 'state', is: 'nonsense', entity: 'x', count: 1 } })]);
+  const s = setup([reply(bad), reply('not json')]);
+  const r = await s.planner.plan('tick', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(r.kind, 'rejected');
+  assert.ok(r.costUsd > 0);
+  assert.equal(s.spans.find((x) => x.name === 'plan')!.status.code, 'ERROR');
+});
+
+test('an unchanged plan is reported as unchanged and returns the old tree', async () => {
+  const old = [goal('a'), goal('b')];
+  const s = setup([reply(raw([rg('a'), rg('b')], { tasks: [{ goal: 'a', reason: 'go', playbooks: [] }], note: '' }))]);
+  const r = await s.planner.plan('tick', { goals: old, results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(r.kind, 'plan');
+  if (r.kind === 'plan') { assert.equal(r.changed, false); assert.equal(r.goals, old); }
+});
+
+test('refusal, max_tokens and a model error leave the tree alone and are named', async () => {
+  const s = setup([reply('', { stopReason: 'refusal', stopDetails: { category: 'cyber' } }), reply('{"goals":', { stopReason: 'max_tokens' }), new Error('boom')]);
+  const c = { goals: [], results: new Map(), outcomes: [], tick: 0 };
+  const a = await s.planner.plan('tick', c), b = await s.planner.plan('tick', c), d = await s.planner.plan('tick', c);
+  assert.equal(a.kind, 'refused'); assert.match((a as { reason: string }).reason, /cyber/);
+  assert.equal(b.kind, 'truncated');
+  assert.equal(d.kind, 'error');
+  assert.ok(a.costUsd > 0 && b.costUsd > 0);
+});
+
+test('owner rules reach the prompt; a change in them is noticed once', async () => {
+  let rules = ['always keep 10 coal in the bag'];
+  const spans: SpanRecord[] = [];
+  const model = new Script([reply(first)]);
+  const p = new Planner({ model, budget: new Budget({ capUsdPerHour: 5 }), memory: new Memory(), charter, tracer: createTracer({ sink: (r) => spans.push(r) }), rules: () => rules, calc: () => 'c' });
+  assert.equal(p.ownerChanged(), false);
+  rules = [...rules, 'no steam yet'];
+  assert.equal(p.ownerChanged(), true);
+  await p.plan('owner_instruction', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(p.ownerChanged(), false);
+  assert.match(model.calls[0].user, /always keep 10 coal in the bag/);
+  assert.match(model.calls[0].user, /no steam yet/);
+});
+
+test('the world summary comes from Memory only: ages, stale, never looked', () => {
+  const m = new Memory();
+  assert.match(worldSummary(m, 0), /inventory: never looked at/);
+  assert.match(worldSummary(m, 0), /research screen: never looked at/);
+  m.remember('inventory', 'me', [{ name: 'coal', count: 5 }], { tick: 0, wall: 0 });
+  m.remember('at', '1', { name: 'burner-mining-drill', status: 'working' }, { tick: 3000, wall: 0 });
+  const w = worldSummary(m, 4000);
+  assert.match(w, /5 coal/);
+  assert.match(w, /stale/); // inventory 4000 ticks old, window 1800
+  assert.match(w, /1 burner-mining-drill \(1 fresh; working/);
+});
+
+test('calculator figures reach the prompt from targets and rate goals; a refusal is passed on as text', () => {
+  const rate = goal('r', { check: { kind: 'rate', item: 'x', perMinute: 5, windowMinutes: 10 }, later: 'l' });
+  assert.match(calcSummary([rate], { y: 2 }, { calc: (i, n) => `${i} at ${n}` }), /y at 2[\s\S]*x at 5/);
+  assert.match(calcSummary([], { y: 2 }, { calc: () => { throw new Error('several recipes'); } }), /calculator refused: several recipes/);
+  assert.match(calcSummary([], {}), /no rate goals/);
+  assert.match(calcSummary([], { 'automation-science-pack': 30 }), /assembling-machine-1/); // the real calculator
+});
+
+test('the system prompt has no varying parts and the schema forbids extra fields', () => {
+  assert.ok(!/\d{4}-\d{2}-\d{2}/.test(PLANNER_SYSTEM));
+  assert.equal((PLAN_SCHEMA as any).additionalProperties, false);
+  const p = buildPrompt({ charter, goals: [], results: new Map(), tick: 0, event: 'start', world: 'w', calc: 'c', outcomes: [], rules: [], playbooks: [], budget: { spent: 0, cap: 0.5 } });
+  assert.match(p, /TRIGGER: start/);
+});
+
+test('charters/starter-intent.json loads as intent only', () => {
+  const c = loadIntent('starter-intent');
+  assert.equal(c.goals.length, 0);
+  assert.match(c.text, /red science at 30 per minute/);
+  assert.equal((c.profile.targets as Record<string, number>)['automation-science-pack'], 30);
+  assert.throws(() => loadIntent('no-such-charter'), /cannot read/);
+});

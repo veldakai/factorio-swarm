@@ -1,0 +1,19 @@
+{
+  "name": "starter-intent",
+  "version": 1,
+  "text": "From an empty map reach automated red science at 30 per minute with a readable base. Prefer drill-into-furnace early. No hand-feeding once power is on.",
+  "profile": {
+    "speed": "relaxed",
+    "scale": "small",
+    "preferences": [
+      "prefer drill-into-furnace early",
+      "no hand-feeding once power is on",
+      "readable base: regular rows, labelled modules"
+    ],
+    "acceptableDebt": "anything hand-fed, before power is on",
+    "targets": {
+      "automation-science-pack": 30
+    }
+  },
+  "goals": []
+}
