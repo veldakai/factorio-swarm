@@ -292,7 +292,7 @@ export class Player {
     const r = await this.until(
       () => this.hover(e.position),
       (h) => !h.ok || (h.selected?.name === e.name && dist(h.selected.position, e.position) < 0.01),
-      600,
+      1800, // on a freshly joined client the view takes about a second to settle after a walk
     );
     if (!r.value.ok) return r.value;
     if (!r.held) return { ok: false, reason: 'not selectable', selected: r.value.selected };
@@ -385,7 +385,8 @@ export class Player {
     for (let i = 0; i < 3; i++) {
       if ((await this.self()).opened === 'none') return { ok: true };
       await this.tap('toggle-menu');
-      await new Promise((r) => setTimeout(r, 120));
+      // a cold client can take about a second to close a GUI the first time: wait for it before pressing again
+      await this.until(() => this.self(), (s) => s.opened === 'none', 700, 40);
     }
     const s = await this.self();
     return s.opened === 'none' ? { ok: true } : { ok: false, reason: 'gui still open', opened: s.opened };
