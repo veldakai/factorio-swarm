@@ -2,7 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readDashboards, dashboardQueries, substitute } from '../../../obs/check.ts';
-import { navProblems, TABS } from '../../../obs/nav.ts';
+import { navProblems, STREAM_UIDS, TABS } from '../../../obs/nav.ts';
+import { GENERATED } from '../../../obs/live.ts';
+import { STREAM_PARAMS } from '../../../obs/check.ts';
+import { Telemetry } from '../../../agent/src/telemetry.ts';
+import fs from 'node:fs';
+import path from 'node:path';
 import { parseObsArgs } from '../../src/obs.ts';
 import { envMetrics, envRows, parseFreeMb, parseRssMb } from '../../../obs/env.ts';
 
@@ -13,11 +18,11 @@ const KNOWN = new Set(['postgres', 'prometheus', 'loki', 'tempo', '-- Grafana --
 
 test('every dashboard has a stable uid, the swarm tag, a refresh and the navigation row', () => {
   const ds = readDashboards();
-  assert.deepEqual(ds.map((d) => d.uid).sort(), ['swarm-agents', 'swarm-cost', 'swarm-eval', 'swarm-flow', 'swarm-home', 'swarm-item', 'swarm-matrix']);
+  assert.deepEqual(ds.map((d) => d.uid).sort(), ['swarm-agents', 'swarm-cost', 'swarm-eval', 'swarm-flow', 'swarm-home', 'swarm-item', 'swarm-live', 'swarm-matrix', 'swarm-stream-agent', 'swarm-stream-team']);
   for (const d of ds) {
     assert.ok(d.tags?.includes('swarm'), d.uid);
     assert.match(String(d.refresh), /^\d+s$/, d.uid);
-    assert.ok(d.panels.some((p) => p.id === 100), `${d.uid}: navigation panel`);
+    assert.equal(d.panels.some((p) => p.id === 100), !STREAM_UIDS.includes(d.uid), `${d.uid}: navigation panel`);
     const ids = d.panels.map((p) => p.id);
     assert.equal(new Set(ids).size, ids.length, `${d.uid}: panel ids are unique`);
   }
@@ -43,7 +48,7 @@ test('the dashboards of the home page and links exist', () => {
 test('the navigation is the same generated row on every dashboard and lists every dashboard', () => {
   const ds = readDashboards();
   assert.deepEqual(navProblems(ds as never), []);
-  assert.deepEqual(TABS.map((t) => t.uid).sort(), ds.map((d) => d.uid).sort());
+  assert.deepEqual(TABS.map((t) => t.uid).sort(), ds.map((d) => d.uid).filter((u) => !STREAM_UIDS.includes(u)).sort());
 });
 
 test('substitute replaces $name and ${name} but not longer names', () => {
@@ -134,4 +139,70 @@ test('server memory and the machine row become gauges; a stopped server sends no
   assert.deepEqual(by['swarm.env.server_memory_mb'].map((p) => [p.attrs?.server, p.value]), [['s1', 480]]);
   assert.deepEqual(by['swarm.env.machine_free_mb'].map((p) => p.value), [9000]);
   assert.equal(rows.find((r) => r.kind === 'machine')?.memory_mb, 9000);
+});
+
+test('Live is the tab after Home, and the three live files are what obs/live.ts generates', () => {
+  const order = TABS.map((x) => x.label);
+  assert.equal(order[order.indexOf('Home') + 1], 'Live');
+  const dir = path.join(path.dirname(new URL(import.meta.url).pathname), '../../../obs/grafana/dashboards');
+  for (const [f, make] of Object.entries(GENERATED)) assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')), JSON.parse(JSON.stringify(make())), `${f} is stale: run node obs/live.ts`);
+});
+
+test('the Live page repeats one card per running agent and has the event feed', () => {
+  const live = dash('swarm-live');
+  const row = live.panels.find((p) => p.type === 'row' && p.repeat === 'agent');
+  assert.ok(row, 'repeated row');
+  const titles = live.panels.map((p) => p.title);
+  for (const need of ['Doing now', 'In its own words', 'Last tool calls', 'Goals', 'Steps, cost, cost per hour, minutes']) assert.ok(titles.includes(need), need);
+  assert.match(sqlOf(live.panels.find((p) => p.type === 'logs' && /Goals done/.test(p.title))), /outcome\|claim\|heard\|rule/);
+});
+
+test('the stream dashboards hide every variable, carry the stream tag and fit their panels', () => {
+  for (const uid of STREAM_UIDS) {
+    const d = readDashboards().find((x) => x.uid === uid)! as unknown as { tags: string[]; refresh: string; templating: { list: { hide: number }[] }; panels: any[] };
+    assert.ok(d.tags.includes('stream'), uid);
+    assert.equal(d.refresh, '5s');
+    assert.ok(d.templating.list.length > 0 && d.templating.list.every((v) => v.hide === 2), uid);
+    for (const p of d.panels) assert.ok(p.gridPos.x + p.gridPos.w <= 24, uid);
+  }
+  const strip = dash('swarm-stream-team').panels;
+  assert.ok(strip.every((p) => p.repeat === 'agent' && p.repeatDirection === 'h'));
+  const side = dash('swarm-stream-agent').panels;
+  assert.ok(Math.max(...side.map((p) => p.gridPos.y + p.gridPos.h)) <= 25, 'the side panel fits 1080 pixels');
+  assert.match(STREAM_PARAMS, /hideTimePicker=true.*hideVariables=true/);
+});
+
+test('navProblems flags a variable that shows on a stream dashboard', () => {
+  const bad = { uid: 'swarm-stream-team', panels: [], templating: { list: [{ name: 'agent', hide: 0 }] } };
+  assert.match(navProblems([bad] as never).join(), /shows a variable/);
+});
+
+// ----- what the agent emits for the Live page
+const span = (name: string, attributes: Record<string, any>, status = { code: 'OK' }) => ({
+  traceId: 't'.repeat(32), spanId: 's'.repeat(16), parentSpanId: null, name, kind: 'INTERNAL' as const,
+  startTimeUnixNano: '1000000000', endTimeUnixNano: '2000000000', status, attributes, resource: {},
+}) as never;
+const bodies = (t: Telemetry): string[] => t.take().filter((r) => r.path === '/v1/logs').flatMap((r) => (r.body as any).resourceLogs[0].scopeLogs[0].logRecords.map((l: any) => l.body.stringValue));
+const kinds = (t: Telemetry): string[] => t.take().filter((r) => r.path === '/v1/logs').flatMap((r) => (r.body as any).resourceLogs[0].scopeLogs[0].logRecords.map((l: any) => l.attributes.find((a: any) => a.key === 'swarm.kind')?.value.stringValue));
+
+test('telemetry: a task start line carries the goal and the check, without the boilerplate', () => {
+  const t = new Telemetry({ agent: 'x1', run: 'r', flushMs: 0 });
+  t.noteTaskStart('Charter c v1: text\nYour goal now: Place a stone furnace\nIt counts as done when you have seen 1 stone-furnace. Only what you have looked at counts, so look before you finish.\nFinish soon.');
+  const logs = t.take().find((r) => r.path === '/v1/logs')!;
+  const rec = (logs.body as any).resourceLogs[0].scopeLogs[0].logRecords[0];
+  assert.equal(rec.body.stringValue, 'task goal: Place a stone furnace | done when you have seen 1 stone-furnace.');
+  assert.ok(!('traceId' in rec), 'no trace id before the first span');
+});
+
+test('telemetry: claims, heard chat and added rules become log lines of their own kind', () => {
+  const t = new Telemetry({ agent: 'x1', run: 'r', flushMs: 0 });
+  t.onSpan(span('claim', { 'swarm.goal_id': 'g1', 'swarm.claim_status': 'blocked', 'swarm.claim_reason': 'no ore in sight', 'swarm.check_status': 'not_done' }));
+  t.onSpan(span('chat claude-haiku-5-5', { 'gen_ai.request.model': 'claude-haiku-5-5', 'swarm.rung': 'reflex', 'swarm.reflex': 'chat-line', 'swarm.answer': '{"kind":"instruction"}' }));
+  t.onSpan(span('chat claude-haiku-5-5', { 'gen_ai.request.model': 'claude-haiku-5-5', 'swarm.rung': 'reflex', 'swarm.reflex': 'interpret-rule', 'swarm.answer': '{"rule":"stay near the ore"}' }));
+  const all = t.take().filter((r) => r.path === '/v1/logs').flatMap((r) => (r.body as any).resourceLogs[0].scopeLogs[0].logRecords as any[]);
+  const byKind = (k: string) => all.filter((l) => l.attributes.some((a: any) => a.key === 'swarm.kind' && a.value.stringValue === k));
+  assert.match(byKind('claim')[0].body.stringValue, /^claim g1 blocked: no ore in sight/);
+  assert.equal(byKind('claim')[0].severityText, 'WARN');
+  assert.match(byKind('heard')[0].body.stringValue, /instruction/);
+  assert.match(byKind('rule')[0].body.stringValue, /stay near the ore/);
 });

@@ -6,12 +6,14 @@ import path from 'node:path';
 import { ROOT } from '../rig/src/paths.ts';
 import { sleep } from '../rig/src/proc.ts';
 import { DATA_DIR, PORTS, env, psqlScript } from '../rig/src/obs.ts';
-import { navProblems } from './nav.ts';
+import { STREAM_UIDS, navProblems } from './nav.ts';
 import { newSpanId, newTraceId, sendLog, sendMetric, sendSpan } from './otlp.ts';
 
 export const DASHBOARD_DIR = path.join(ROOT, 'obs/grafana/dashboards');
 export const SHOT_DIR = path.join(DATA_DIR, 'shots');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+/** Added to a stream URL: hides the time picker and refresh controls, the variable bar and the links of kiosk mode. */
+export const STREAM_PARAMS = '&_dash.hideTimePicker=true&_dash.hideVariables=true&_dash.hideLinks=true';
 const GRAFANA = `http://127.0.0.1:${PORTS.grafana[0]}`;
 
 type Ds = { type?: string; uid?: string };
@@ -63,7 +65,7 @@ export async function configureOrg(): Promise<void> {
   if (r.status !== 200) throw new Error(`org preferences: ${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
 }
 
-export async function checkPanels(vars: Record<string, string> = { item: 'registry' }): Promise<{ total: number; failures: string[] }> {
+export async function checkPanels(vars: Record<string, string> = { item: 'registry', agent: 'e21' }): Promise<{ total: number; failures: string[] }> {
   const failures: string[] = [];
   let total = 0;
   for (const d of readDashboards()) {
@@ -129,7 +131,7 @@ export function shots(size = '1920,1080', only?: string[]): string[] {
   try {
     for (const d of readDashboards().filter((x) => !only || only.includes(x.uid))) {
       const file = path.join(SHOT_DIR, size === '1920,1080' ? `${d.uid}.png` : `${d.uid}-${size.replace(',', 'x')}.png`);
-      const r = spawnSync(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${profile}`, `--window-size=${size}`, '--virtual-time-budget=12000', `--screenshot=${file}`, `${GRAFANA}/d/${d.uid}/x?orgId=1&kiosk&from=now-6h&to=now&var-item=registry`], { timeout: 90_000, encoding: 'utf8' });
+      const r = spawnSync(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${profile}`, `--window-size=${size}`, '--virtual-time-budget=12000', `--screenshot=${file}`, `${GRAFANA}/d/${d.uid}/x?orgId=1&kiosk&from=now-6h&to=now&var-item=registry${STREAM_UIDS.includes(d.uid) ? STREAM_PARAMS : ''}`], { timeout: 90_000, encoding: 'utf8' });
       if (r.status !== 0 || !fs.existsSync(file)) throw new Error(`screenshot of ${d.uid} failed: ${(r.stderr ?? '').slice(-200)}`);
       files.push(file);
     }
@@ -150,7 +152,7 @@ export async function runCheck(withShots: boolean): Promise<void> {
   const { total, failures } = await checkPanels();
   console.log(`dashboards: ${total} panel queries, ${failures.length} failing`);
   for (const f of failures) console.log(`  FAIL ${f}`);
-  if (withShots) for (const f of [...shots(), ...shots('1280,720', ['swarm-home', 'swarm-cost'])]) console.log(`screenshot: ${f}`);
+  if (withShots) for (const f of [...shots(), ...shots('1280,720', ['swarm-home', 'swarm-cost']), ...shots('640,1080', ['swarm-stream-agent']), ...shots('1920,300', ['swarm-stream-team'])]) console.log(`screenshot: ${f}`);
   if (failures.length) throw new Error('some panel queries fail');
   console.log('check passed');
 }

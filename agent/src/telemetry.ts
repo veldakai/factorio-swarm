@@ -78,6 +78,16 @@ export class Telemetry {
   /** The model's own words from the call that just returned; attached to the chat span that ends next. */
   noteModelText(text: string): void { this.pendingText = text; }
 
+  /** The first request of a task: the goal it works on and what counts as done, for the live view (a task span only ends with the task). */
+  noteTaskStart(prompt: string): void {
+    try {
+      const goal = /^Your goal now: (.+)$/m.exec(prompt)?.[1] ?? cut(prompt.replace(/\s+/g, ' '), 200);
+      const check = (/^It counts as done when (.+)$/m.exec(prompt)?.[1] ?? '').replace(/\s*Only what you have looked at counts.*$/, '');
+      this.queue(this.logs, { atMs: Date.now(), severity: 'INFO', body: `task goal: ${cut(goal, 300)}${check ? ` | done when ${cut(check, 300)}` : ''}`, traceId: this.traceIds[0] ?? '', spanId: '',
+        attrs: { 'swarm.agent': this.o.agent, 'swarm.run': this.o.run, 'swarm.kind': 'task', 'swarm.goal': cut(goal, 300), 'swarm.check': cut(check, 300) } });
+    } catch { /* telemetry must not break the run */ }
+  }
+
   private queue<T>(q: T[], item: T): void {
     q.push(item);
     if (q.length > this.o.maxQueue) { q.shift(); this.stats.dropped++; }
@@ -120,6 +130,9 @@ export class Telemetry {
       const text = this.pendingText;
       this.pendingText = '';
       if (text) this.log(r, 'INFO', `says: ${cut(text, 2000)}`, { 'swarm.kind': 'says' });
+      const reflex = str(a['swarm.reflex']);
+      if (reflex === 'chat-line') this.log(r, 'INFO', `heard: ${cut(str(a['swarm.answer']), 300)}`, { 'swarm.kind': 'heard' });
+      else if (reflex === 'interpret-rule') this.log(r, 'INFO', `rule: ${cut(str(a['swarm.answer']), 300)}`, { 'swarm.kind': 'rule' });
     } else if (r.name.startsWith('tool ')) {
       const tool = str(a['gen_ai.tool.name']);
       const ok = a['swarm.tool.ok'] === true;
@@ -127,6 +140,10 @@ export class Telemetry {
       const reason = str(a['swarm.tool.reason']);
       this.log(r, ok ? 'INFO' : 'WARN', `tool ${tool} ${ok ? 'ok' : 'failed'}${reason ? ` reason=${cut(reason, 300)}` : ''} ${ms(r)}ms`,
         { 'swarm.kind': 'tool', 'gen_ai.tool.name': tool, 'swarm.tool.ok': ok, ...(reason ? { 'swarm.tool.reason': cut(reason, 300) } : {}), 'swarm.tool.arguments': cut(str(a['swarm.tool.arguments']), 500), 'swarm.duration_ms': ms(r) });
+    } else if (r.name === 'claim') {
+      const status = str(a['swarm.claim_status']);
+      this.log(r, status === 'blocked' ? 'WARN' : 'INFO', `claim ${str(a['swarm.goal_id'])} ${status}: ${cut(str(a['swarm.claim_reason']), 300)} (check ${str(a['swarm.check_status'])})`,
+        { 'swarm.kind': 'claim', 'swarm.claim_status': status });
     } else if (r.name === 'task') {
       const outcome = str(a['swarm.outcome']);
       const stopReason = str(a['swarm.stop_reason']);
@@ -186,7 +203,7 @@ export class Telemetry {
     }
     if (logs.length) {
       out.push({ path: '/v1/logs', items: logs.length, body: { resourceLogs: [{ resource, scopeLogs: [{ scope, logRecords: logs.map((l) => ({
-        timeUnixNano: nanoOf(l.atMs), severityText: l.severity, body: { stringValue: l.body }, attributes: attrList(l.attrs), traceId: l.traceId, spanId: l.spanId,
+        timeUnixNano: nanoOf(l.atMs), severityText: l.severity, body: { stringValue: l.body }, attributes: attrList(l.attrs), ...(l.traceId ? { traceId: l.traceId } : {}), ...(l.spanId ? { spanId: l.spanId } : {}),
       })) }] }] } });
     }
     if (this.counters.size || this.gauges.size) {
@@ -242,6 +259,8 @@ export function telemetryModel(m: Model, t: Telemetry): Model {
     async call(req: ModelRequest, signal: AbortSignal): Promise<ModelResponse> {
       const res = await m.call(req, signal);
       t.noteModelText(textOf(res.content));
+      const first = req.messages[0];
+      if (req.messages.length === 1 && typeof first?.content === 'string') t.noteTaskStart(first.content);
       return res;
     },
   };

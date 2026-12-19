@@ -576,7 +576,7 @@
           "title": "Live view: each agent, task and reason",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "Live page and stream views for game agents"
+          "note": "built, verifying and committing"
         },
         {
           "id": "agent-messages",

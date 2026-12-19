@@ -11,6 +11,7 @@ export const NAV_HEIGHT = 2;
 /** The tabs in the order the owner works: overview, the work, money, the game, the evaluation, one item. */
 export const TABS = [
   { uid: 'swarm-home', slug: 'home', label: 'Home', title: 'Home', purpose: 'Where the project stands right now' },
+  { uid: 'swarm-live', slug: 'live', label: 'Live', title: 'Live', purpose: 'Who is doing what and why, right now' },
   { uid: 'swarm-matrix', slug: 'build-matrix', label: 'Matrix', title: 'Build matrix', purpose: 'Every track and stage, what is done and what blocks' },
   { uid: 'swarm-flow', slug: 'development-flow', label: 'Flow', title: 'Development flow', purpose: 'Who works on what, phase by phase, and what it produced' },
   { uid: 'swarm-cost', slug: 'cost', label: 'Cost', title: 'Cost', purpose: 'What a session, an item and a commit cost' },
@@ -19,10 +20,13 @@ export const TABS = [
   { uid: 'swarm-item', slug: 'item', label: 'Item', title: 'Item', purpose: 'One build-matrix item: phases, runs, commits, events' },
 ];
 
+/** The stream dashboards (OBS browser sources): no navigation row, no visible variables. */
+export const STREAM_UIDS = ['swarm-stream-agent', 'swarm-stream-team'];
+
 // Variables carried over to the target dashboard when the current one has them.
 const SHARED_VARS = ['session', 'range', 'item'];
 
-type Dash = { uid: string; title?: string; links?: unknown[]; panels: { id: number; type?: string; gridPos: { x: number; y: number; w: number; h: number } }[]; templating?: { list: { name: string }[] } };
+type Dash = { uid: string; title?: string; links?: unknown[]; panels: { id: number; type?: string; gridPos: { x: number; y: number; w: number; h: number } }[]; templating?: { list: { name: string; hide?: number }[] } };
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -63,6 +67,11 @@ export function applyNav(d: Dash & Record<string, any>): void {
 export function navProblems(dashes: Dash[]): string[] {
   const out: string[] = [];
   for (const d of dashes) {
+    if (STREAM_UIDS.includes(d.uid)) {
+      if (d.panels.some((p) => p.id === NAV_PANEL_ID)) out.push(d.uid + ': a stream dashboard has no navigation panel');
+      if ((d.templating?.list ?? []).some((v: { hide?: number }) => v.hide !== 2)) out.push(d.uid + ': a stream dashboard shows a variable');
+      continue;
+    }
     const nav = d.panels.filter((p) => p.id === NAV_PANEL_ID);
     if (nav.length !== 1) { out.push(d.uid + ': navigation panel missing; run node obs/nav.ts'); continue; }
     if (JSON.stringify(nav[0]) !== JSON.stringify(navPanel(d))) out.push(d.uid + ': navigation differs from the generated one; run node obs/nav.ts');
@@ -76,6 +85,7 @@ export function navProblems(dashes: Dash[]): string[] {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'grafana/dashboards');
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
+    if (f.startsWith('stream-')) continue; // the stream dashboards have no navigation (obs/live.ts)
     const p = path.join(dir, f);
     const d = JSON.parse(fs.readFileSync(p, 'utf8'));
     applyNav(d);

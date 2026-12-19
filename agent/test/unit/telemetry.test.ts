@@ -127,7 +127,7 @@ test('logs: one line per tool call and model call, the model text, and the outco
     await tele.close();
     const traceId = JSON.parse(fs.readFileSync(file, 'utf8').split('\n')[0]).traceId;
     const logs = logsOf(f.sent);
-    assert.ok(logs.every((l) => l.traceId === traceId && l.spanId));
+    assert.ok(logs.filter((l) => attr(l.attributes, 'swarm.kind') !== 'task').every((l) => l.traceId === traceId && l.spanId)); // a task start line is written before any span ends
     const bodies = logs.map((l) => l.body.stringValue as string);
     assert.equal(bodies.filter((b) => b.startsWith('model ')).length, 2);
     assert.ok(bodies.some((b) => b.startsWith('tool nope failed reason=unknown tool')));

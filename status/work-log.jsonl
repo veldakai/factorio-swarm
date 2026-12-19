@@ -196,3 +196,4 @@
 {"at":"2026-12-19T17:47:07.591Z","item":"build-hands","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"direction, power, belts, inserters hands"}
 {"at":"2026-12-19T17:47:10.788Z","item":"gui-research","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"recipe picker layout independent of dialog height"}
 {"at":"2026-12-19T17:50:54.595Z","item":"hands-reliability","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: lab y, putInSlot half-stack, ready() hover probe, mine stale facts"}
+{"at":"2026-12-19T17:54:59.896Z","item":"live-agents","phase":"build","agent":"observability","model":"claude-sonnet-5-5","note":"built, verifying and committing"}
