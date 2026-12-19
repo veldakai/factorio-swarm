@@ -27,6 +27,7 @@ import { Ears } from './ears.ts';
 import { Board } from './board.ts';
 import { BOARD_PROMPT, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
+import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -63,7 +64,9 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
   /** The shared board of this game: its tools, the guard and the prompt hook are added for this agent. */
   board?: Board;
   /** The planner's model (--planner); the real one when absent. */
-  planModel?: PlanModel };
+  planModel?: PlanModel;
+  /** SIGINT or SIGTERM of the process: a charter run writes its last evaluate span and ends as stopped (interrupted). */
+  signal?: AbortSignal };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -126,6 +129,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer,
         lookProduction: async (frames) => { for (const f of frames) await conn.hands.looks.production(f, { refresh: true }); },
+        where: async () => (await conn.hands.self()).position,
+        refuelRound: () => refuelRound(conn.hands as unknown as RefuelHands),
+        ...(d.signal ? { signal: d.signal } : {}),
         ...(planner ? { planner } : {}) });
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
       return [...describeCharter(r, charter, file), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];
@@ -135,6 +141,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const ok = out.kind === 'done' && !out.problem;
     return [...describeOutcome(out, file), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' ? 'blocked' : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
   } finally {
+    // A killed run may have a primitive in flight that holds a key: let go before the connection closes.
+    if (d.signal?.aborted) await Promise.race([conn.hands.releaseAll(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
     conn.close();
     if (tele) await tele.close(discard); // already closed on the normal paths
   }
@@ -174,8 +182,18 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const run = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
   const telemetry = new Telemetry({ agent: a.agent, run, ...(a.charter ? { charter: a.charter } : {}) });
   onLayoutFallback((what) => telemetry.noteLayoutFallback(what));
+  const stop = new AbortController();
+  // Only a charter run takes the signals (it must write its last evaluate span); anything else keeps the default and dies at once.
+  const onSignal = (name: string, code: number) => () => {
+    if (stop.signal.aborted) return;
+    process.exitCode = code;
+    stop.abort(new Error(name));
+    setTimeout(() => process.exit(code), 20_000).unref(); // the wind-down is bounded too
+  };
+  const onTerm = onSignal('SIGTERM', 143), onInt = onSignal('SIGINT', 130);
+  if (a.charter) { process.on('SIGTERM', onTerm); process.on('SIGINT', onInt); }
   const lines = await executeRun(a, {
-    model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
       const up = await p.ready(); // a client that has just joined has no character for about 30 s
@@ -184,7 +202,9 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
       return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s) };
     },
   });
+  process.off('SIGTERM', onTerm); process.off('SIGINT', onInt);
   for (const line of lines) console.log(line);
+  if (stop.signal.aborted) process.exit(process.exitCode ?? 1); // a task in flight was abandoned: nothing else may keep the process alive
   const id = telemetry.traceIds[0];
   const url = id && telemetry.stats.sent > 0 ? await traceUrl(id) : undefined;
   if (url) console.log(`trace ${id}: ${url}`);

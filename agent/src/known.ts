@@ -1,0 +1,114 @@
+// What the agent has built and knows, as short lines for a task prompt. Read only from Memory: facts the agent's own looks
+// wrote (hover panels, kind "at") and the placements it made (kind "placed"). Nothing is read from the game here.
+import type { Clock, Memory } from '../../rig/src/memory.ts';
+import type { Hovered, Pos } from '../../rig/src/senses.ts';
+
+/** What the place tool remembers: the entity it put down, before any hover of it. */
+export type Placed = { name: string; position: Pos };
+export const KNOWN_CAP = 12;
+const SKIP_TYPES = new Set(['resource', 'tree', 'simple-entity', 'fish', 'cliff', 'character', 'item-entity']);
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const where = (p: Pos) => `${r1(p.x)}, ${r1(p.y)}`;
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+
+export type Known = { name: string; position: Pos; looked: boolean; stale: boolean; ageTicks?: number; line: string };
+
+function age(ticks: number): string {
+  const s = Math.round(ticks / 60);
+  return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`;
+}
+const count = (l?: { name: string; count: number }[]) => (l ?? []).reduce((s, i) => s + i.count, 0);
+
+function describe(h: Hovered): string {
+  const parts: string[] = [];
+  if (h.mining_target) parts.push(`on ${h.mining_target.name}`);
+  if (h.drop_target) parts.push(`output into ${h.drop_target.name} at ${where(h.drop_target.position)}`);
+  else if (h.type === 'mining-drill') parts.push('output on the ground');
+  if (h.fuel?.length) parts.push(`fuel ${h.fuel.map((i) => `${i.count} ${i.name}`).join(', ')}`);
+  else if (h.type === 'mining-drill' || /furnace|boiler/.test(h.name)) parts.push('no fuel');
+  if (h.contents?.length) parts.push(`holds ${h.contents.slice(0, 4).map((i) => `${i.count} ${i.name}`).join(', ')}`);
+  if (h.status) parts.push(h.status);
+  return parts.join('; ');
+}
+
+/** Every entity the agent knows of, once each: a hover fact wins over a placement at the same spot. Stale first, then nearest to `from`. */
+export function knownThings(memory: Memory, now: Clock, from?: Pos): Known[] {
+  const out: Known[] = [];
+  for (const key of memory.keys('at')) {
+    const f = memory.recall<Hovered>('at', key, now);
+    if (!f || !f.value.name || !f.value.position || SKIP_TYPES.has(f.value.type)) continue;
+    const h = f.value;
+    const base = `${h.name} at ${where(h.position)}`;
+    const what = describe(h);
+    out.push({ name: h.name, position: h.position, looked: true, stale: f.stale, ageTicks: f.ageTicks,
+      line: `${base}${what ? `: ${what}` : ''}; looked ${age(f.ageTicks)} ago${f.stale ? ' (stale: look_at it again)' : ''}` });
+  }
+  for (const key of memory.keys('placed')) {
+    const f = memory.recall<Placed>('placed', key, now);
+    if (!f || out.some((k) => k.name === f.value.name && dist(k.position, f.value.position) < 1)) continue;
+    out.push({ name: f.value.name, position: f.value.position, looked: false, stale: true, line: `${f.value.name} at ${where(f.value.position)}: you placed it, not looked at yet` });
+  }
+  const d = (k: Known) => (from ? dist(k.position, from) : 0);
+  return out.sort((a, b) => Number(b.stale) - Number(a.stale) || d(a) - d(b));
+}
+
+/** The "what you have built and know" lines of a task prompt, capped. Empty when nothing is known. */
+export function knownLines(memory: Memory, now: Clock, from?: Pos, cap = KNOWN_CAP): string[] {
+  const all = knownThings(memory, now, from);
+  if (!all.length) return [];
+  const lines = all.slice(0, cap).map((k) => `- ${k.line}${from ? ` (${Math.round(dist(k.position, from))} tiles away)` : ''}`);
+  if (all.length > cap) lines.push(`- and ${all.length - cap} more`);
+  return ['What you have built and know (from your own looks and placements; stale ones need a look_at before they count):', ...lines];
+}
+
+/** The agent took this entity back (pick up): it is no longer known, however it was remembered. */
+export function forgetEntity(memory: Memory, name: string, position: Pos): void {
+  const now = { tick: 0, wall: 0 };
+  for (const kind of ['at', 'placed']) {
+    for (const key of memory.keys(kind)) {
+      const v = memory.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
+      if (v?.name === name && v.position && dist(v.position, position) < 0.5) memory.forget(kind, key);
+    }
+  }
+}
+
+/** The remembered ones of this entity whose look is stale: where look_at should go to settle a check that is unknown. */
+export function staleOf(memory: Memory, now: Clock, entity: string, from?: Pos, cap = 8): string[] {
+  const list = knownThings(memory, now, from).filter((k) => k.name === entity && k.stale);
+  const lines = list.slice(0, cap).map((k) => `${k.name} at ${where(k.position)}${k.looked ? ` (last look ${age(k.ageTicks ?? 0)} old)` : ' (never looked at)'}`);
+  if (list.length > cap) lines.push(`and ${list.length - cap} more`);
+  return lines;
+}
+
+/** Names the agent has built or looked at, for checking a claim: Memory plus the entities of goals already done. */
+export function knownNames(memory: Memory, now: Clock, extra: string[] = []): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const k of knownThings(memory, now)) m.set(k.name, (m.get(k.name) ?? 0) + 1);
+  for (const n of extra) if (!m.has(n)) m.set(n, 1);
+  return m;
+}
+
+/**
+ * A blocked claim that says an entity does not exist, or that only one exists, while the agent's own Memory (or a latched goal) holds
+ * it (or more of it). Returns the entity name, or undefined. Words are matched loosely: a false refusal costs one attempt, the list it
+ * comes with is the answer to the claim.
+ */
+export function contradicted(reason: string, names: Map<string, number>): string | undefined {
+  const text = reason.toLowerCase().replace(/[-_]/g, ' ');
+  const qualifier = '(?:(?!more|spare|extra|free|empty|working|running|fuelled|fueled|powered|usable|fuel|left)\\w+\\s+)?';
+  const notLeft = '(?!\\s+(?:in (?:your|my|the) (?:inventory|bag)|in inventory|left|available|to place|to build))';
+  for (const [name, n] of names) {
+    const full = name.replace(/-/g, ' ');
+    const short = full.split(' ').pop()!;
+    for (const alias of new Set([full, short])) {
+      const word = `${alias.replace(/[.*+?^${}()|[\]\\\\]/g, '\\$&')}(?:e?s)?`;
+      const none = new RegExp(
+        `\\b(?:no|zero|0|not any|none of the|without any|never (?:built|placed|made))\\s+${qualifier}${word}\\b${notLeft}`
+        + `|\\b${word}\\s+(?:does not|doesn't|do not|don't|did not|didn't|is not|isn't|are not|aren't)\\s+(?:exist|there|built|placed|standing)\\b`
+        + `|\\b(?:have|has|built|placed|there is|there are)\\s+(?:not|no)\\s+${qualifier}${word}\\b${notLeft}`);
+      if (none.test(text)) return name;
+      if (n > 1 && new RegExp(`\\bonly\\s+(?:one|1|a single|a lone)\\s+(?:\\w+\\s+)?${word}\\b`).test(text)) return name;
+    }
+  }
+  return undefined;
+}

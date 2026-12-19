@@ -1,0 +1,139 @@
+// Unit tests: the refuel round (routine refuel_round) against a fake world of burner machines.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Memory } from '../../src/memory.ts';
+import { refuelRound, rememberedBurners, shortWay, type RefuelHands } from '../../src/routines/refuel.ts';
+import type { Pos } from '../../src/senses.ts';
+
+type M = { name: string; type: string; position: Pos; fuel: number; status: string };
+const drill = (x: number, y: number, fuel = 0): M => ({ name: 'burner-mining-drill', type: 'mining-drill', position: { x, y }, fuel, status: fuel ? 'working' : 'no_fuel' });
+const furnace = (x: number, y: number, fuel = 0): M => ({ name: 'stone-furnace', type: 'furnace', position: { x, y }, fuel, status: 'working' });
+
+/** A fake player in a fake world. fail names calls that go wrong: walk (reason by machine x), look, insert (by x), throwAt (the nth hover throws). */
+function world(machines: M[], o: { coal?: number; me?: Pos; walkFails?: number[]; lookFails?: Record<number, string>; insertFails?: Record<number, string>; throwOnLook?: number } = {}) {
+  const memory = new Memory();
+  const log: string[] = [];
+  let coal = o.coal ?? 200;
+  let me = o.me ?? { x: 0, y: 0 };
+  let hovers = 0;
+  const at = (p: Pos) => machines.find((m) => Math.hypot(m.position.x - p.x, m.position.y - p.y) < 0.5);
+  const hands = {
+    self: async () => ({ position: me }),
+    walkTo: async (p: Pos) => { log.push(`walk ${p.x},${p.y}`); if (o.walkFails?.includes(p.x)) return { ok: false, reason: 'no path' }; me = { ...p }; return { ok: true, position: p }; },
+    insertInto: async (e: { position: Pos }, item: string, n?: number) => {
+      const m = at(e.position)!;
+      log.push(`insert ${m.position.x} ${item} ${n}`);
+      if (o.insertFails?.[m.position.x]) return { ok: false, reason: o.insertFails[m.position.x], moved: 0 };
+      m.fuel += n!; coal -= n!;
+      return { ok: true, moved: n!, requested: n! };
+    },
+    releaseAll: async () => { log.push('release'); },
+    looks: {
+      memory,
+      changed: (kind: string) => { log.push(`changed ${kind}`); memory.invalidate(kind); },
+      inventory: async () => ({ ok: true, value: [{ name: 'coal', count: coal }, { name: 'wood', count: 3 }], tick: 1, ageTicks: 0, remembered: false }),
+      at: async (t: { position: Pos }) => {
+        hovers++;
+        if (o.throwOnLook === hovers) throw new Error('character is nil');
+        const m = at(t.position);
+        if (o.lookFails?.[t.position.x]) return { ok: false, reason: o.lookFails[t.position.x] };
+        if (!m) return { ok: false, reason: 'nothing there' };
+        const v = { name: m.name, type: m.type, position: m.position, status: m.status, ...(m.fuel ? { fuel: [{ name: 'coal', count: m.fuel }] } : {}) };
+        memory.remember('at', `${m.name}@${m.position.x},${m.position.y}`, v, { tick: 100 + hovers, wall: 0 });
+        return { ok: true, value: v, tick: 100 + hovers, ageTicks: 0, remembered: false };
+      },
+    },
+  };
+  for (const m of machines) memory.remember('at', `${m.name}@${m.position.x},${m.position.y}`, { name: m.name, type: m.type, position: m.position }, { tick: 1, wall: 0 });
+  return { hands: hands as unknown as RefuelHands, log, memory, machines, coal: () => coal };
+}
+
+test('tops every remembered burner machine up to the target, hovers each one, and reports what it held and added', async () => {
+  const w = world([drill(10, 0, 5), furnace(20, 0, 20), drill(30, 0)]);
+  const r = await refuelRound(w.hands);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.machines.map((m) => [m.name, m.had, m.added, m.now]), [['burner-mining-drill', 5, 15, 20], ['stone-furnace', 20, 0, 20], ['burner-mining-drill', 0, 20, 20]]);
+  assert.equal(w.coal(), 200 - 35);
+  assert.equal(r.left, 165);
+  assert.deepEqual(r.unreachable, []);
+  // the facts are fresh after the visit: not invalidated by the insert that came before the last hover
+  assert.equal(w.memory.recall('at', 'burner-mining-drill@10,0', { tick: 200, wall: 0 })!.stale, false);
+  assert.ok(w.log.includes('changed inventory'));
+});
+
+test('never spends the reserve: the last machines get what is left above it, then nothing, and are still visited', async () => {
+  const w = world([drill(10, 0), drill(20, 0), drill(30, 0)], { coal: 40 });
+  const r = await refuelRound(w.hands, { target: 20, reserve: 10 });
+  assert.deepEqual(r.machines.map((m) => m.added), [20, 10, 0]);
+  assert.equal(w.coal(), 10);
+  assert.equal(r.machines[2].note, 'kept the reserve');
+  assert.equal(r.machines[2].now, 0);
+  // exactly at the boundary: the reserve is the carried amount, nothing may move
+  const b = await refuelRound(world([drill(10, 0)], { coal: 10 }).hands, { reserve: 10 });
+  assert.deepEqual(b.machines.map((m) => m.added), [0]);
+});
+
+test('a machine that cannot be reached or looked at is reported, the others are still done', async () => {
+  const w = world([drill(10, 0), drill(20, 0), drill(30, 0), drill(40, 0)], { walkFails: [20], lookFails: { 30: 'off screen' }, insertFails: { 40: 'out of reach' } });
+  const r = await refuelRound(w.hands);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.unreachable.map((u) => [u.x, u.reason]), [[20, 'walk: no path'], [30, 'look: off screen']]);
+  assert.deepEqual(r.machines.map((m) => [m.x, m.added, m.note]), [[10, 20, undefined], [40, 0, 'out of reach']]);
+});
+
+test('a machine that is gone is reported as gone', async () => {
+  const w = world([drill(10, 0)]);
+  w.machines.length = 0;
+  const r = await refuelRound(w.hands, { machines: [{ name: 'burner-mining-drill', position: { x: 10, y: 0 } }] });
+  assert.deepEqual(r.unreachable.map((u) => u.reason), ['nothing there any more']);
+});
+
+test('walks the short way round, and not at all to a machine already within reach', async () => {
+  const w = world([drill(50, 0), drill(5, 0), drill(30, 0), drill(100, 0)], { me: { x: 0, y: 0 } });
+  const r = await refuelRound(w.hands);
+  assert.deepEqual(r.machines.map((m) => m.x), [5, 30, 50, 100]);
+  assert.ok(!w.log.includes('walk 5,0')); // 5 tiles away: in reach
+  assert.deepEqual(shortWay({ x: 0, y: 0 }, [{ position: { x: 10, y: 0 } }, { position: { x: 1, y: 0 } }, { position: { x: 5, y: 0 } }]).map((m) => m.position.x), [1, 5, 10]);
+  // 2-opt: a nearest-neighbour trap, the path from the origin to 0,10 / 6,6 / 10,0 / 0,-1
+  const trap = shortWay({ x: 0, y: 0 }, [{ position: { x: 0, y: 10 } }, { position: { x: 0, y: -1 } }, { position: { x: 6, y: 6 } }, { position: { x: 10, y: 0 } }]);
+  const len = (p: { position: Pos }[]) => p.reduce((s, m, i) => s + Math.hypot(m.position.x - (i ? p[i - 1].position.x : 0), m.position.y - (i ? p[i - 1].position.y : 0)), 0);
+  assert.ok(len(trap) <= len([{ position: { x: 0, y: -1 } }, { position: { x: 10, y: 0 } }, { position: { x: 6, y: 6 } }, { position: { x: 0, y: 10 } }]) + 1e-9);
+});
+
+test('a named list wins over memory; no machines known is a plain failure', async () => {
+  const w = world([drill(10, 0), drill(20, 0)]);
+  const r = await refuelRound(w.hands, { machines: [{ name: 'burner-mining-drill', position: { x: 20, y: 0 } }] });
+  assert.deepEqual(r.machines.map((m) => m.x), [20]);
+  const none = await refuelRound(world([]).hands);
+  assert.deepEqual([none.ok, (none as { reason: string }).reason], [false, 'no burner machine remembered: look_at your drills and furnaces first, or name them']);
+  assert.equal((await refuelRound(w.hands, { target: 0 })).ok, false);
+  assert.equal((await refuelRound(w.hands, { reserve: -1 })).ok, false);
+});
+
+test('placed machines count, ore tiles and chests do not; a hover that shows a fuel slot counts', () => {
+  const m = new Memory();
+  m.remember('placed', 'stone-furnace@1,1', { name: 'stone-furnace', position: { x: 1, y: 1 } }, { tick: 1, wall: 0 });
+  m.remember('placed', 'wooden-chest@2,2', { name: 'wooden-chest', position: { x: 2, y: 2 } }, { tick: 1, wall: 0 });
+  m.remember('at', 'stone-furnace@1,1', { name: 'stone-furnace', type: 'furnace', position: { x: 1, y: 1 } }, { tick: 2, wall: 0 }); // the same one, hovered
+  m.remember('at', 'coal@5,5', { name: 'coal', type: 'resource', position: { x: 5, y: 5 } }, { tick: 2, wall: 0 });
+  m.remember('at', 'x@6,6', { name: 'modded-burner', type: 'furnace', position: { x: 6, y: 6 }, fuel: [{ name: 'coal', count: 1 }] }, { tick: 2, wall: 0 });
+  assert.deepEqual(rememberedBurners(m).map((x) => x.name).sort(), ['modded-burner', 'stone-furnace']);
+});
+
+test('a sense that throws mid-round ends it as ok false with the rows so far, and lets go of input', async () => {
+  const w = world([drill(10, 0), drill(20, 0), drill(30, 0)], { throwOnLook: 5 }); // the third machine's first hover
+  const r = await refuelRound(w.hands);
+  assert.equal(r.ok, false);
+  assert.match((r as { reason: string }).reason, /character is nil/);
+  assert.equal(r.machines.length, 2);
+  assert.ok(w.log.includes('release'));
+  assert.equal(w.log.filter((l) => l === 'changed inventory').pop(), 'changed inventory'); // the inventory fact is stale at the end
+});
+
+test('time runs out: the machines not reached are listed', async () => {
+  let t = 0;
+  const w = world([drill(10, 0), drill(20, 0), drill(30, 0)]);
+  const r = await refuelRound(w.hands, { maxSeconds: 5, now: () => (t += 3000) });
+  assert.ok(r.machines.length < 3);
+  assert.ok(r.unreachable.some((u) => u.reason === 'out of time'));
+});

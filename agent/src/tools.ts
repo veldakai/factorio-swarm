@@ -8,6 +8,8 @@ import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER } from '../../rig/src/routines/power.ts';
+import { refuelRound, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
+import { forgetEntity } from './known.ts';
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
@@ -678,12 +680,92 @@ export const finishTask: Tool = {
   },
 };
 
+// ---------- what the agent built, and fuel rounds ----------
+
+/** place: also remembers what it put down (kind "placed"), so the agent knows its own buildings before it has hovered them. */
+export function rememberingPlace(tool: Tool): Tool {
+  return {
+    ...tool,
+    async run(h, i) {
+      const r = await tool.run(h, i);
+      const e = r.ok ? (r.entity as { name?: string; position?: { x: number; y: number } } | undefined) : undefined;
+      if (e?.name && e.position) {
+        try { h.looks.memory.remember('placed', `${e.name}@${e.position.x},${e.position.y}`, { name: e.name, position: e.position }, { tick: (await h.self()).tick, wall: Date.now() }); } catch { /* the placement is done; the note is only a memory */ }
+      }
+      return r;
+    },
+  };
+}
+
+/** pick_up_entity: a machine taken back is no longer known. */
+export function forgettingPickUp(tool: Tool): Tool {
+  return {
+    ...tool,
+    async run(h, i) {
+      const r = await tool.run(h, i);
+      if (r.ok) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number });
+      return r;
+    },
+  };
+}
+
+/**
+ * insert_into: after a transfer that worked, hover the machine again (the gesture of looking at what it holds now) and remember
+ * that, instead of leaving only a stale fact. The hover can fail (off screen); then the fact stays stale.
+ */
+export function freshAfterInsert(tool: Tool): Tool {
+  return {
+    ...tool,
+    description: `${tool.description} Afterwards it hovers the machine, so the answer also says what it holds now.`,
+    async run(h, i) {
+      const r = await tool.run(h, i);
+      if (!r.ok) return r;
+      try {
+        const l = await h.looks.at({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, { refresh: true });
+        if (l.ok) { const v = hoveredOut(l.value); return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}) } }; }
+      } catch { /* the transfer worked; the fact stays stale */ }
+      return r;
+    },
+  };
+}
+
+const parseMachine = (s: string): Machine | undefined => {
+  const m = /^\s*([a-z0-9-]+)\s*[@ ]\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(s);
+  return m ? { name: m[1], position: { x: Number(m[2]), y: Number(m[3]) } } : undefined;
+};
+
+export const refuelRoundTool: Tool = {
+  name: 'refuel_round',
+  description:
+    `Fuel round over your burner machines: visits every drill, furnace and boiler you have placed or looked at (or the ones you name), walks the short way round, ` +
+    `tops each up to target fuel (use ${DEFAULT_TARGET}; it never spends the last reserve you carry, use ${DEFAULT_RESERVE}) and hovers each one in the same visit, so the answer and your facts are fresh. ` +
+    'Returns per machine what it held, what was added and its status, and the ones it could not reach. Prefer it to fuelling one by one: use it when goals ask for fuel or working, and before leaving the base. ' +
+    'It stops after about four minutes. Fails with "no burner machine remembered" or "inventory: ...".',
+  // Every parameter is required: the API allows 24 optional ones across all tools and the set is at that limit.
+  input_schema: schema({
+    target: bounded({ type: 'integer', description: `Fuel items each machine should hold afterwards. Use ${DEFAULT_TARGET}.` }, 1, 50),
+    reserve: bounded({ type: 'integer', description: `Fuel items to keep in your inventory, never spent. Use ${DEFAULT_RESERVE}.` }, 0, 200),
+    machines: { type: 'array', items: { type: 'string' }, description: 'Only these machines, each written name@x,y, for example burner-mining-drill@12.5,-3. An empty list means every remembered one.' },
+  }),
+  routine: { name: REFUEL.name, version: REFUEL.version },
+  effect: 'global', // it works on every machine you know of, wherever they stand
+  async run(h, i) {
+    const named = (i.machines as string[] | undefined)?.map((s) => ({ s, m: parseMachine(s) }));
+    const bad = named?.find((n) => !n.m);
+    if (bad) return { ok: false, reason: `machines: cannot read "${bad.s}", write name@x,y` };
+    const r = await refuelRound(h as unknown as RefuelHands, {
+      target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}),
+    });
+    return r as ToolResult;
+  },
+};
+
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
 export function defaultTools(opts: { rateGoals?: () => RateCheck[] } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, mine, gather, pickItem, place, rotate, pickUpEntity, placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
-    openEntity, readOpened, insertInto, takeFrom, pickFromSlot, putInSlot,
+    walkTo, mine, gather, pickItem, rememberingPlace(place), rotate, forgettingPickUp(pickUpEntity), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
+    openEntity, readOpened, freshAfterInsert(insertInto), takeFrom, pickFromSlot, putInSlot, refuelRoundTool,
     lookTechnologies, startResearch, setRecipe, feedLab, lookProduction, gapReportTool(opts.rateGoals), waitSeconds, finishTask,
   );
 }

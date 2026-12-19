@@ -6,7 +6,7 @@ import { textOf, toolUses, toModelError, type Block, type Message, type Model, t
 import { FINISH_TOOL, validateInput, type Hands, type ToolRegistry, type ToolResult } from './tools.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
 
-export type StopCause = 'budget' | 'max_steps' | 'timeout' | 'refusal' | 'model_error';
+export type StopCause = 'budget' | 'max_steps' | 'timeout' | 'refusal' | 'model_error' | 'interrupted';
 
 /** What the operator declared with finish_task. */
 export type FinishClaim = { status: 'done' | 'blocked'; reason: string };

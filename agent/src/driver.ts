@@ -2,6 +2,8 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
+import type { Pos } from '../../rig/src/senses.ts';
+import { contradicted, knownLines, knownNames, staleOf } from './known.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
 import { evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
@@ -9,6 +11,9 @@ import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 
 export const MAX_ATTEMPTS = 3;
+/** Model attempts at the final check, each after the coded sequence (refuel round, production look, evaluate). */
+export const MAX_FINAL_ATTEMPTS = 2;
+const SIGNAL_CHECK_MS = 8000;
 /** Plans one run may ask for, a stop against a planner that keeps changing the tree. */
 export const MAX_REPLANS = 30;
 const REPORT_CHARS = 400;
@@ -28,7 +33,13 @@ export type DriverOptions = {
   /** The game tick, for fact ages and deadlines. */
   clock: { tick(): Promise<number> };
   tracer: Tracer;
-  limits?: { maxAttempts?: number };
+  limits?: { maxAttempts?: number; maxFinalAttempts?: number };
+  /** Where the body stands, for the nearest-first order of the known list. Without it the list is not ordered by distance. */
+  where?: () => Promise<Pos | undefined>;
+  /** The refuel round (tops up every remembered burner machine and hovers it). Run by the final sequence when a final check is open; its result goes on the span. */
+  refuelRound?: () => Promise<unknown>;
+  /** SIGINT or SIGTERM of the process: the driver writes one last evaluate span and ends the run as stopped (interrupted). */
+  signal?: AbortSignal;
   /** Makes the production look for these frames (the gesture: open the statistics window, pick the frame). Called before a run is called complete. */
   lookProduction?: (frames: Frame[]) => Promise<void>;
   /** The planner rung (swarm agent run --planner). Without it the charter's tree is walked as written. */
@@ -53,6 +64,8 @@ export type CharterResult = {
   claims: Claim[];
   /** Tasks that ended at their step cap. They count as attempts, not as errors. */
   capped: number;
+  /** Blocked claims that contradicted Memory or a latched goal and were refused (an attempt, not a blocked verdict). */
+  refusedBlocked: number;
 };
 
 /** How a goal's check reads in plain words. */
@@ -79,8 +92,11 @@ function howCheck(g: Goal): string {
   return `when you have looked at a ${c.entity} and its status is ${c.status}`;
 }
 
-/** The goal text one task gets. Nothing from earlier tasks except the short last-attempt line. */
-export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefined, lastReport?: string, outline?: string[]): string {
+/** What the prompt adds from Memory: the known list, and the remembered ones a look_at should go to. */
+export type PromptExtras = { known?: string[]; hover?: string[] };
+
+/** The goal text one task gets: the charter, the goal, what Memory holds of what the agent built, and the short last-attempt line. */
+export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefined, lastReport?: string, outline?: string[], extras: PromptExtras = {}): string {
   const profile = Object.entries(charter.profile).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`).join('; ');
   const lines = [
     `Charter ${charter.name} v${charter.version}: ${charter.text}`,
@@ -91,6 +107,8 @@ export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefi
   ];
   if (verdict?.status === 'unknown' && verdict.look) lines.push(`Right now it is unknown (${verdict.reason}); the look ${verdict.look} would settle it.`);
   else if (verdict) lines.push(`Right now: ${verdict.reason}.`);
+  if (extras.hover?.length) lines.push(`Look at these with look_at (name and position), they are what the check needs: ${extras.hover.join('; ')}.`);
+  if (extras.known?.length) lines.push(...extras.known);
   if (lastReport !== undefined) lines.push(lastReport ? `last attempt reported: ${lastReport}` : 'last attempt ended without a report');
   lines.push('When you are done, or cannot go on, call finish_task with status done or blocked and a short reason (what you did and saw; for blocked, what stops you). Your claim is recorded next to what the checks say, and the task stops there. The task also ends by itself when the check turns done after one of your looks.');
   return lines.join('\n');
@@ -162,7 +180,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
   const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
 
-  let tasks = 0, steps = 0, costUsd = 0, capped = 0;
+  let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0;
   const claims: Claim[] = [];
   let results: Results = new Map();
   const end = (outcome: CharterResult['outcome'], detail: string, stopReason?: StopCause): CharterResult => {
@@ -171,13 +189,44 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (const c of claims) span.setAttributes({ [`swarm.claim.${c.goal}`]: `${c.status}: ${c.reason} | check ${c.check}: ${c.checkReason}` });
     if (outcome === 'complete') span.setStatus('OK'); else span.setStatus('ERROR', `${outcome}: ${detail}`);
     span.end();
-    return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: lines(results), tasks, steps, costUsd, claims, capped };
+    return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: lines(results), tasks, steps, costUsd, claims, capped, refusedBlocked };
   };
+
+  // What Memory holds of what the agent built, for the prompts, and the entities the latched goals already stand for.
+  const bodyAt = async (): Promise<Pos | undefined> => { try { return await o.where?.(); } catch { return undefined; } };
+  const known = async (): Promise<string[]> => knownLines(memory, { tick: await o.clock.tick(), wall: 0 }, await bodyAt());
+  const hoverFor = async (g: Goal, v: Verdict | undefined): Promise<string[]> => {
+    const c = g.check;
+    if (v?.status !== 'unknown' || c?.kind !== 'state' || !('entity' in c)) return [];
+    return staleOf(memory, { tick: await o.clock.tick(), wall: 0 }, c.entity, await bodyAt());
+  };
+  const doneEntities = (): string[] => nodes.filter((n) => latched.has(n.g.id) && n.g.check?.kind === 'state' && 'entity' in n.g.check).map((n) => (n.g.check as { entity: string }).entity);
+  const contradiction = async (reason: string): Promise<{ entity: string; list: string[] } | undefined> => {
+    const now = { tick: await o.clock.tick(), wall: 0 };
+    const entity = contradicted(reason, knownNames(memory, now, doneEntities()));
+    return entity ? { entity, list: knownLines(memory, now, await bodyAt()) } : undefined;
+  };
+
+  // A kill: one last evaluate span, then the run ends as stopped. The task in flight is abandoned; the caller exits.
+  let killed = false;
+  let killedDone: (r: CharterResult) => void = () => {};
+  const killedResult = new Promise<CharterResult>((r) => { killedDone = r; });
+  const onAbort = () => {
+    killed = true;
+    void (async () => {
+      try { await Promise.race([check(), new Promise((r) => setTimeout(r, SIGNAL_CHECK_MS))]); } catch { /* the span of the last task stays */ }
+      const why = o.signal?.reason instanceof Error ? o.signal.reason.message : 'signal';
+      killedDone(end('stopped', `interrupted: ${why}`, 'interrupted'));
+    })();
+  };
+  if (o.signal?.aborted) onAbort(); else o.signal?.addEventListener('abort', onAbort, { once: true });
+  const drop = () => o.signal?.removeEventListener('abort', onAbort);
   const finalGoal: Goal = { id: FINAL, title: 'Final check', kind: 'task' };
-  const finalText = () => [
+  const finalText = (knownList: string[]) => [
     `Charter ${charter.name} v${charter.version}: ${charter.text}`,
     'Final check: every goal below was true once, but these are true only right now. Look at each one again now (hover each machine, open the chest), fix what is no longer true, and look again. The run is complete only when all of them hold at the same time.',
     ...finalsOpen().map((g) => `- ${g.title} (it counts when ${howChecked(g)}); now: ${live.get(g.id)?.reason ?? 'not looked at'}`),
+    ...knownList,
     ...(reports.get(FINAL) ? [`last attempt reported: ${reports.get(FINAL)}`] : []),
     'When you are done, or cannot go on, call finish_task with status done or blocked and a short reason. The task also ends by itself when everything holds after one of your looks.',
   ].join('\n');
@@ -206,35 +255,57 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   const newMilestones = () => nodes.filter((n) => n.g.kind === 'milestone' && results.get(n.g.id)?.status === 'done' && !seenMilestones.has(n.g.id)).map((n) => { seenMilestones.add(n.g.id); return n.g.id; });
 
-  try {
+  /** The final check, in code: refuel and hover every burner machine when a final check is open, look at production for the rate frames, evaluate (a span). */
+  const finalSequence = async (): Promise<void> => {
+    results = await check(true); // the facts may have aged since the last evaluation
+    let ran = false;
+    const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': finalsOpen().length } });
+    try {
+      if (o.refuelRound && finalsOpen().length && !killed) {
+        ran = true;
+        try { seq.setAttributes({ 'swarm.refuel': JSON.stringify(await o.refuelRound()).slice(0, 1500) }); } catch (e) { seq.setAttributes({ 'swarm.refuel': `failed: ${(e as Error).message}`.slice(0, 300) }); }
+      }
+      const frames = rateFrames(charter);
+      if (o.lookProduction && frames.length && !killed) { ran = true; try { await o.lookProduction(frames); } catch (e) { seq.setAttributes({ 'swarm.production_look': `failed: ${(e as Error).message}`.slice(0, 300) }); } }
+    } finally {
+      if (ran) results = await check(); // the evaluate span, whatever happened above
+      seq.setAttributes({ 'swarm.finals_open_after': finalsOpen().length });
+      seq.end();
+    }
+  };
+
+  const body = async (): Promise<CharterResult> => { try {
     results = await check();
     await replan('start');
     newMilestones();
     for (;;) {
+      if (killed) return await killedResult;
       if (o.planner) await replan(o.planner.ownerChanged() ? 'owner_instruction' : 'tick');
       let goal = next(charter, results);
       const final = !goal;
       if (!goal) {
-        const frames = rateFrames(charter);
-        if (o.lookProduction && frames.length) { await o.lookProduction(frames); results = await check(); }
+        await finalSequence();
+        if (killed) return await killedResult;
         if (!finalsOpen().length) return end('complete', completeText(nodes));
         goal = finalGoal;
       }
       const n = attempts.get(goal.id) ?? 0;
-      if (n >= maxAttempts) {
+      if (n >= (final ? (o.limits?.maxFinalAttempts ?? MAX_FINAL_ATTEMPTS) : maxAttempts)) {
         if (goal.id !== FINAL && await replan('attempts_exhausted', goal.id)) continue;
         if (blockedBy.has(goal.id)) return end('blocked', `${goal.id}: ${blockedBy.get(goal.id)} (declared blocked in ${n} attempts)`);
         return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) || 'the last attempt ended without a report'}`);
       }
       const hint = final ? undefined : o.planner?.hint(goal.id);
-      const text = final ? finalText() : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results))
+      const text = final ? finalText(await known()) : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results), { known: await known(), hover: await hoverFor(goal, results.get(goal.id)) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '');
       const hooks: TaskHooks = { afterTool: async (tool) => {
+        if (killed) return 'stop';
         if (!tool.startsWith('look_')) return; // only a look adds a fact
         const r = await check(true);
         return (final ? finalsOpen().length === 0 : r.get(goal!.id)?.status === 'done') ? 'stop' : undefined;
       } };
       const out = await o.runOne(text, tracer, hooks);
+      if (killed) return await killedResult;
       tasks++; steps += out.steps; costUsd += out.costUsd;
       attempts.set(goal.id, n + 1);
       blockedBy.delete(goal.id);
@@ -248,6 +319,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           continue;
         }
         return end('stopped', `${out.reason}: ${out.detail}`, out.reason);
+      }
+      if (out.claim?.status === 'blocked') {
+        // A blocked claim that says something does not exist while Memory (or a latched goal) holds it is not a verdict: it is refused with the list, as one attempt.
+        const c = await contradiction(out.claim.reason);
+        if (c) {
+          refusedBlocked++;
+          claims.push({ goal: goal.id, status: 'blocked', reason: out.claim.reason, check: results.get(goal.id)?.status ?? 'unknown', checkReason: `refused: contradicts what you built (${c.entity})` });
+          o.tracer.startSpan('claim', { parent: span, attributes: { 'swarm.goal_id': goal.id, 'swarm.claim_status': 'blocked', 'swarm.claim_reason': out.claim.reason.slice(0, 500), 'swarm.claim_refused': c.entity } }).end();
+          reports.set(goal.id, `your blocked claim was refused: you said ${c.entity} is missing, but you built or looked at it. ${c.list.join(' ')}`.slice(0, 1500));
+          continue;
+        }
       }
       if (out.claim) {
         const v: Verdict = final ? (finalsOpen().length ? { status: 'not_done', reason: `still open: ${finalsOpen().map((g) => g.id).join(', ')}` } : { status: 'done', reason: 'all final checks hold' }) : results.get(goal.id)!;
@@ -274,6 +356,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     span.setStatus('ERROR', (e as Error).message);
     span.end();
     throw e;
+  } };
+  try {
+    return await Promise.race([body(), killedResult]);
+  } finally {
+    drop();
   }
 }
 
