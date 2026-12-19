@@ -408,7 +408,7 @@
           "title": "Runner for action and behaviour cases (levels 1-2)",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "level 1 runner built, awaiting review"
+          "note": "ports race, timeout cancel, seeds, level 2 runner, saves"
         },
         {
           "id": "milestone-saves",
