@@ -208,6 +208,12 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Two API rejections fixed; request check passes against the real API. Lead verifying with the first real run"
+        },
+        {
+          "id": "roadmap",
+          "title": "Roadmap: stage exits, critical path, hard problems",
+          "state": "done",
+          "changed": "2026-12-19"
         }
       ]
     },
@@ -239,7 +245,9 @@
         {
           "id": "gui-research",
           "title": "GUI: research",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "research, lab, assembler GUI primitives"
         },
         {
           "id": "item-transfer",
@@ -270,6 +278,13 @@
           "id": "playbook-standards",
           "title": "Playbook: build standards",
           "state": "todo"
+        },
+        {
+          "id": "gather-routine",
+          "title": "First routine: gather a resource by hand",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "gather routine: first routine, rig/src/routines/gather.ts"
         }
       ]
     },
@@ -366,6 +381,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Lead will verify on the first real run; not sent to the reviewer"
+        },
+        {
+          "id": "obs-nav",
+          "title": "One navigation across all dashboards",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "verified by screenshots and swarm obs check"
         }
       ]
     },
@@ -376,12 +398,26 @@
         {
           "id": "case-runner",
           "title": "Runner for action and behaviour cases (levels 1-2)",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "eval case schema, locks, action runner, postgres rows"
         },
         {
           "id": "milestone-saves",
           "title": "Milestone saves as episode starting points",
           "state": "todo"
+        },
+        {
+          "id": "eval-plan",
+          "title": "Test plan: levels 1-4, seeds, scoring, gates",
+          "state": "done",
+          "changed": "2026-12-19"
+        },
+        {
+          "id": "seed-study",
+          "title": "Seed study: burner city on four seeds, findings",
+          "state": "doing",
+          "changed": "2026-12-19"
         }
       ]
     },
@@ -398,6 +434,13 @@
           "id": "rulebook",
           "title": "Owner rulebook with scopes",
           "state": "todo"
+        },
+        {
+          "id": "reflex-layer",
+          "title": "Reflex layer: typed small-model decisions, Haiku now, Jev slot",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "reflex provider, chat-line reflex, rulebook"
         }
       ]
     },
@@ -461,7 +504,9 @@
         {
           "id": "calculator",
           "title": "Calculator from the game data dump",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "production calculator from game data dump"
         },
         {
           "id": "gap-report",

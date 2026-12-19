@@ -15,20 +15,7 @@
     "to": "now"
   },
   "style": "dark",
-  "links": [
-    {
-      "asDropdown": false,
-      "icon": "external link",
-      "includeVars": false,
-      "keepTime": true,
-      "tags": [
-        "swarm"
-      ],
-      "targetBlank": false,
-      "title": "Swarm dashboards",
-      "type": "dashboards"
-    }
-  ],
+  "links": [],
   "annotations": {
     "list": [
       {
@@ -119,13 +106,29 @@
   },
   "panels": [
     {
+      "id": 100,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 2
+      },
+      "options": {
+        "mode": "html",
+        "content": "<div style=\"white-space:nowrap\"><a href=\"/d/swarm-home/home?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Home</a><a href=\"/d/swarm-matrix/build-matrix?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Matrix</a><a href=\"/d/swarm-flow/development-flow?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Flow</a><a href=\"/d/swarm-cost/cost?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#3274d9;color:#fff;\" aria-current=\"page\">Cost</a><a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Agents</a><a href=\"/d/swarm-item/item?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Item</a><span style=\"margin-left:16px;color:#9fa7b3;font-size:14px\"><b style=\"color:#e6e9ee\">Cost</b> &middot; What a session, an item and a commit cost</span></div>"
+      }
+    },
+    {
       "id": 1,
       "type": "stat",
       "title": "Session cost",
       "description": "Measured cost of the selected session: lead and every sub-agent run of it, from the Claude Code transcripts.",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 2,
         "w": 3,
         "h": 4
       },
@@ -186,7 +189,7 @@
       "description": "Measured cost of every session in the transcripts directory.",
       "gridPos": {
         "x": 6,
-        "y": 0,
+        "y": 2,
         "w": 2,
         "h": 4
       },
@@ -247,7 +250,7 @@
       "description": "Lead share of cost: lead cost divided by session cost, for the selected session. Red above a third.",
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 2,
         "w": 2,
         "h": 4
       },
@@ -314,7 +317,7 @@
       "description": "Session cost (lead included) divided by the items accepted in the session (distinct items with an accepted phase line between the session start and the next session start).",
       "gridPos": {
         "x": 10,
-        "y": 0,
+        "y": 2,
         "w": 3,
         "h": 4
       },
@@ -375,7 +378,7 @@
       "description": "The same figure without the lead: sub-agent cost of the session divided by items accepted in it.",
       "gridPos": {
         "x": 13,
-        "y": 0,
+        "y": 2,
         "w": 3,
         "h": 4
       },
@@ -436,7 +439,7 @@
       "description": "Session cost (lead included) divided by the commits made in the session (between its start and the next session start).",
       "gridPos": {
         "x": 16,
-        "y": 0,
+        "y": 2,
         "w": 3,
         "h": 4
       },
@@ -497,7 +500,7 @@
       "description": "The same figure without the lead: sub-agent cost of the session divided by commits in it.",
       "gridPos": {
         "x": 19,
-        "y": 0,
+        "y": 2,
         "w": 3,
         "h": 4
       },
@@ -557,7 +560,7 @@
       "title": "Cache",
       "gridPos": {
         "x": 22,
-        "y": 0,
+        "y": 2,
         "w": 2,
         "h": 4
       },
@@ -621,7 +624,7 @@
       "title": "Cost so far by role",
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 6,
         "w": 8,
         "h": 8
       },
@@ -677,7 +680,7 @@
       "title": "Cost so far by model",
       "gridPos": {
         "x": 8,
-        "y": 4,
+        "y": 6,
         "w": 8,
         "h": 8
       },
@@ -733,7 +736,7 @@
       "title": "Tokens so far by kind",
       "gridPos": {
         "x": 16,
-        "y": 4,
+        "y": 6,
         "w": 8,
         "h": 8
       },
@@ -789,7 +792,7 @@
       "title": "Cost by role, agent type and model (selected session)",
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 14,
         "w": 9,
         "h": 8
       },
@@ -870,7 +873,7 @@
       "title": "Cost per item by role (selected session)",
       "gridPos": {
         "x": 9,
-        "y": 12,
+        "y": 14,
         "w": 6,
         "h": 8
       },
@@ -916,7 +919,7 @@
       "title": "Per session",
       "gridPos": {
         "x": 15,
-        "y": 12,
+        "y": 14,
         "w": 9,
         "h": 8
       },
@@ -1031,7 +1034,7 @@
       "title": "What is measured",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 22,
         "w": 24,
         "h": 4
       },
@@ -1051,7 +1054,7 @@
       "description": "Measured cost since midnight (Prometheus running totals, so it is low when the loader started emitting later today). The exact per-session figure is Session cost.",
       "gridPos": {
         "x": 3,
-        "y": 0,
+        "y": 2,
         "w": 3,
         "h": 4
       },

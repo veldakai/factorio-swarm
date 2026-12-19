@@ -15,20 +15,7 @@
     "to": "now"
   },
   "style": "dark",
-  "links": [
-    {
-      "asDropdown": false,
-      "icon": "external link",
-      "includeVars": false,
-      "keepTime": true,
-      "tags": [
-        "swarm"
-      ],
-      "targetBlank": false,
-      "title": "Swarm dashboards",
-      "type": "dashboards"
-    }
-  ],
+  "links": [],
   "annotations": {
     "list": [
       {
@@ -119,12 +106,28 @@
   },
   "panels": [
     {
+      "id": 100,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 2
+      },
+      "options": {
+        "mode": "html",
+        "content": "<div style=\"white-space:nowrap\"><a href=\"/d/swarm-home/home?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Home</a><a href=\"/d/swarm-matrix/build-matrix?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Matrix</a><a href=\"/d/swarm-flow/development-flow?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#3274d9;color:#fff;\" aria-current=\"page\">Flow</a><a href=\"/d/swarm-cost/cost?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Cost</a><a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Agents</a><a href=\"/d/swarm-item/item?orgId=1&${__url_time_range}&${session:queryparam}&${range:queryparam}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Item</a><span style=\"margin-left:16px;color:#9fa7b3;font-size:14px\"><b style=\"color:#e6e9ee\">Development flow</b> &middot; Who works on what, phase by phase, and what it produced</span></div>"
+      }
+    },
+    {
       "id": 1,
       "type": "bargauge",
       "title": "Done by stage",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 2,
         "w": 4,
         "h": 8
       },
@@ -189,7 +192,7 @@
       "title": "Done by track",
       "gridPos": {
         "x": 4,
-        "y": 0,
+        "y": 2,
         "w": 4,
         "h": 8
       },
@@ -254,7 +257,7 @@
       "title": "In flow now",
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 2,
         "w": 16,
         "h": 8
       },
@@ -523,7 +526,7 @@
       "title": "Phase of each item",
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 10,
         "w": 24,
         "h": 8
       },
@@ -623,7 +626,7 @@
       "title": "Activity (10 min)",
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 18,
         "w": 8,
         "h": 7
       },
@@ -684,7 +687,7 @@
       "title": "Review and fix rounds per item",
       "gridPos": {
         "x": 8,
-        "y": 16,
+        "y": 18,
         "w": 8,
         "h": 7
       },
@@ -729,7 +732,7 @@
       "title": "Latest events",
       "gridPos": {
         "x": 16,
-        "y": 16,
+        "y": 18,
         "w": 8,
         "h": 7
       },
@@ -770,7 +773,7 @@
       "title": "Commits",
       "gridPos": {
         "x": 0,
-        "y": 23,
+        "y": 25,
         "w": 24,
         "h": 6
       },

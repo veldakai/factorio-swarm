@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ROOT } from '../rig/src/paths.ts';
 import { sleep } from '../rig/src/proc.ts';
 import { DATA_DIR, PORTS, env, psqlScript } from '../rig/src/obs.ts';
+import { navProblems } from './nav.ts';
 import { newSpanId, newTraceId, sendLog, sendMetric, sendSpan } from './otlp.ts';
 
 export const DASHBOARD_DIR = path.join(ROOT, 'obs/grafana/dashboards');
@@ -121,14 +122,14 @@ export async function storeProof(): Promise<string[]> {
 }
 
 /** Headless Chrome screenshots of every dashboard in kiosk mode at 1920x1080. No window opens. */
-export function shots(): string[] {
+export function shots(size = '1920,1080', only?: string[]): string[] {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-chrome-'));
   const files: string[] = [];
   try {
-    for (const d of readDashboards()) {
-      const file = path.join(SHOT_DIR, `${d.uid}.png`);
-      const r = spawnSync(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${profile}`, '--window-size=1920,1080', '--virtual-time-budget=12000', `--screenshot=${file}`, `${GRAFANA}/d/${d.uid}/x?orgId=1&kiosk&from=now-6h&to=now&var-item=registry`], { timeout: 90_000, encoding: 'utf8' });
+    for (const d of readDashboards().filter((x) => !only || only.includes(x.uid))) {
+      const file = path.join(SHOT_DIR, size === '1920,1080' ? `${d.uid}.png` : `${d.uid}-${size.replace(',', 'x')}.png`);
+      const r = spawnSync(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${profile}`, `--window-size=${size}`, '--virtual-time-budget=12000', `--screenshot=${file}`, `${GRAFANA}/d/${d.uid}/x?orgId=1&kiosk&from=now-6h&to=now&var-item=registry`], { timeout: 90_000, encoding: 'utf8' });
       if (r.status !== 0 || !fs.existsSync(file)) throw new Error(`screenshot of ${d.uid} failed: ${(r.stderr ?? '').slice(-200)}`);
       files.push(file);
     }
@@ -141,11 +142,15 @@ export function shots(): string[] {
 export async function runCheck(withShots: boolean): Promise<void> {
   await api('POST', '/api/admin/provisioning/dashboards/reload'); // pick up edited dashboard files now, not at the next poll
   await sleep(3000);
+  const nav = navProblems(readDashboards() as never);
+  console.log(`navigation: ${nav.length ? nav.length + ' problems' : 'same on all ' + readDashboards().length + ' dashboards'}`);
+  for (const n of nav) console.log(`  FAIL ${n}`);
+  if (nav.length) throw new Error('navigation differs between dashboards');
   for (const l of await storeProof()) console.log(l);
   const { total, failures } = await checkPanels();
   console.log(`dashboards: ${total} panel queries, ${failures.length} failing`);
   for (const f of failures) console.log(`  FAIL ${f}`);
-  if (withShots) for (const f of shots()) console.log(`screenshot: ${f}`);
+  if (withShots) for (const f of [...shots(), ...shots('1280,720', ['swarm-home', 'swarm-cost'])]) console.log(`screenshot: ${f}`);
   if (failures.length) throw new Error('some panel queries fail');
   console.log('check passed');
 }

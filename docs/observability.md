@@ -113,8 +113,17 @@ is the `service_name` label in Prometheus and Loki.
 
 ## Dashboards
 
-Provisioned from `obs/grafana/dashboards/*.json` (dark, tag `swarm`, a row of links on top
-of each). Home is the default for anonymous viewers.
+Provisioned from `obs/grafana/dashboards/*.json` (dark, tag `swarm`). Home is the default for
+anonymous viewers.
+
+**Navigation.** Every dashboard starts with the same tab row (Home, Matrix, Flow, Cost, Agents,
+Item) in the same place, the current page filled blue, and its title and purpose beside it.
+Tabs keep the time range and carry `session`, `range` and `item` where the current page has
+them. Page controls (Session, Range, Commits, Item) sit in Grafana's own bar above the tabs.
+The row is a transparent HTML text panel (id 100, y=0, h=2) generated from one list in
+`obs/nav.ts`: a library panel cannot know the active page, and dashboard links omit the current
+page and sit after the variables. To add a dashboard, add it to `TABS` and run
+`node obs/nav.ts`; `swarm obs check` fails when any dashboard lacks the row or differs.
 
 | Dashboard | URL | Refresh | Answers |
 | --- | --- | --- | --- |
@@ -161,8 +170,8 @@ usage and traces are only read at the 15 s pass. Dashboards poll at 15 s or 30 s
 
 `swarm obs check` proves the stores (emits a span, metric and log line and reads each back,
 Postgres, Grafana health and data sources) and runs every panel and annotation query through
-the Grafana API; `--shots` also saves a headless 1920x1080 kiosk screenshot per dashboard
-to `runtime/obs/shots/`. Edit a dashboard in the UI, then export its JSON back into the file.
+the Grafana API and the navigation check; `--shots` also saves a headless 1920x1080 screenshot
+per dashboard (and 1280x720 for Home and Cost) to `runtime/obs/shots/`. Edit a dashboard in the UI, then export its JSON back into the file.
 Cost today (Cost) comes from Prometheus running totals, so it is low when the loader started emitting later in the day; Session cost is the exact figure.
 Note: cost per item by role stands in for phases (builder = build and fix, reviewer = review). The Tempo link of a run works (agent traces reach Tempo live, see Game agent, live). Loki `item` and `kind` are structured metadata:
 `{service_name="swarm-dev"} | item="x"`.

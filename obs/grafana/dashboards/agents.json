@@ -15,20 +15,7 @@
     "to": "now"
   },
   "style": "dark",
-  "links": [
-    {
-      "asDropdown": false,
-      "icon": "external link",
-      "includeVars": false,
-      "keepTime": true,
-      "tags": [
-        "swarm"
-      ],
-      "targetBlank": false,
-      "title": "Swarm dashboards",
-      "type": "dashboards"
-    }
-  ],
+  "links": [],
   "annotations": {
     "list": [
       {
@@ -50,13 +37,29 @@
   },
   "panels": [
     {
+      "id": 100,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 2
+      },
+      "options": {
+        "mode": "html",
+        "content": "<div style=\"white-space:nowrap\"><a href=\"/d/swarm-home/home?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Home</a><a href=\"/d/swarm-matrix/build-matrix?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Matrix</a><a href=\"/d/swarm-flow/development-flow?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Flow</a><a href=\"/d/swarm-cost/cost?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Cost</a><a href=\"/d/swarm-agents/game-agents?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#3274d9;color:#fff;\" aria-current=\"page\">Agents</a><a href=\"/d/swarm-item/item?orgId=1&${__url_time_range}\" style=\"display:inline-block;padding:6px 16px;margin-right:4px;border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;background:#22252b;color:#c7d0d9;\">Item</a><span style=\"margin-left:16px;color:#9fa7b3;font-size:14px\"><b style=\"color:#e6e9ee\">Game agents</b> &middot; Servers, clients and the agents playing</span></div>"
+      }
+    },
+    {
       "id": 11,
       "type": "table",
       "title": "Environment: servers and agent clients",
       "description": "What swarm status shows, read by the loader every 15 s (read-only: a pid check and a bridge ping, with a time limit). seen_s_ago is the age of the reading; red above 60 s means the loader is not running.",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 2,
         "w": 14,
         "h": 7
       },
@@ -204,7 +207,7 @@
       "description": "Game servers whose process runs (Prometheus, from the loader).",
       "gridPos": {
         "x": 14,
-        "y": 0,
+        "y": 2,
         "w": 5,
         "h": 7
       },
@@ -262,7 +265,7 @@
       "description": "Agent clients whose bridge answers a ping (Prometheus, from the loader).",
       "gridPos": {
         "x": 19,
-        "y": 0,
+        "y": 2,
         "w": 5,
         "h": 7
       },
@@ -319,7 +322,7 @@
       "title": "Game-agent runs",
       "gridPos": {
         "x": 0,
-        "y": 7,
+        "y": 9,
         "w": 6,
         "h": 4
       },
@@ -376,7 +379,7 @@
       "title": "Steps",
       "gridPos": {
         "x": 6,
-        "y": 7,
+        "y": 9,
         "w": 6,
         "h": 4
       },
@@ -433,7 +436,7 @@
       "title": "Game-agent cost",
       "gridPos": {
         "x": 12,
-        "y": 7,
+        "y": 9,
         "w": 6,
         "h": 4
       },
@@ -492,7 +495,7 @@
       "title": "Tool success rate",
       "gridPos": {
         "x": 18,
-        "y": 7,
+        "y": 9,
         "w": 6,
         "h": 4
       },
@@ -561,7 +564,7 @@
       "title": "Runs",
       "gridPos": {
         "x": 0,
-        "y": 11,
+        "y": 13,
         "w": 24,
         "h": 8
       },
@@ -675,7 +678,7 @@
       "title": "Tool calls by tool",
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 21,
         "w": 10,
         "h": 8
       },
@@ -790,7 +793,7 @@
       "title": "Model calls by model and rung",
       "gridPos": {
         "x": 10,
-        "y": 19,
+        "y": 21,
         "w": 14,
         "h": 8
       },
@@ -846,7 +849,7 @@
       "title": "Goal results per charter",
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 29,
         "w": 24,
         "h": 6
       },

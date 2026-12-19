@@ -125,3 +125,19 @@
 {"at":"2026-12-19T16:20:35.786Z","item":"api-live","phase":"accepted","note":"Two API rejections fixed; request check passes against the real API. Lead verifying with the first real run"}
 {"at":"2026-12-19T16:20:35.864Z","item":"api-live","phase":"committed","commit":"1470c64"}
 {"at":"2026-12-19T16:25:00.032Z","item":"burner-city-live","phase":"accepted","note":"First real run: charter complete in 54 steps, 0.22 USD, about 3.5 min. Server truth: 20 iron plates, 1 drill, 2 furnaces; no desync. One run on one map only"}
+{"at":"2026-12-19T16:37:02.607Z","item":"seed-study","phase":"review","agent":"seed-101","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T16:37:02.805Z","item":"seed-study","phase":"review","agent":"seed-404","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T16:37:02.841Z","item":"seed-study","phase":"review","agent":"seed-202","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T16:37:02.916Z","item":"eval-plan","phase":"build","agent":"test-architect","model":"claude-opus-5-5"}
+{"at":"2026-12-19T16:37:03.067Z","item":"gui-research","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"research, lab, assembler GUI primitives"}
+{"at":"2026-12-19T16:37:03.572Z","item":"gather-routine","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"gather routine: first routine, rig/src/routines/gather.ts"}
+{"at":"2026-12-19T16:37:03.677Z","item":"roadmap","phase":"build","agent":"planner","model":"claude-opus-5-5"}
+{"at":"2026-12-19T16:37:03.848Z","item":"calculator","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"production calculator from game data dump"}
+{"at":"2026-12-19T16:37:05.130Z","item":"seed-study","phase":"review","agent":"seed-303","model":"claude-sonnet-5-5"}
+{"at":"2026-12-19T16:37:10.796Z","item":"reflex-layer","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"reflex provider, chat-line reflex, rulebook"}
+{"at":"2026-12-19T16:37:35.044Z","item":"obs-nav","phase":"build","agent":"observability","model":"claude-sonnet-5-5","note":"design shared nav panel generated from one source"}
+{"at":"2026-12-19T16:39:45.121Z","item":"roadmap","phase":"committed","commit":"51d0439"}
+{"at":"2026-12-19T16:41:23.335Z","item":"eval-plan","phase":"committed","commit":"79a4b37"}
+{"at":"2026-12-19T16:42:08.139Z","item":"case-runner","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"eval case schema, locks, action runner, postgres rows"}
+{"at":"2026-12-19T16:42:27.310Z","item":"calculator","phase":"review","agent":"reviewer"}
+{"at":"2026-12-19T16:42:30.131Z","item":"obs-nav","phase":"review","agent":"observability","model":"claude-sonnet-5-5","note":"verified by screenshots and swarm obs check"}
