@@ -25,7 +25,6 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          (default); attach: a human takes over; detach: hand back
   swarm client call <agent> '<json>'       raw bridge request
   swarm status
-  swarm dashboard [--port 8787]          live status page (build matrix, environment) on 127.0.0.1
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]...
                                          one model-driven task in the agent's running client (needs credentials)
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
@@ -262,16 +261,6 @@ function work(sub: string | undefined, rest: string[]): void {
   } else throw new Error('usage: swarm work phase|spend|link|usage|list');
 }
 
-async function dashboard(rest: string[]): Promise<void> {
-  const port = Number(flag(parseArgs(rest), 'port') ?? 8787);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('--port must be 1-65535');
-  const { startDashboard } = await import('../../dashboard/server.ts');
-  const d = await startDashboard({ port });
-  console.log(`dashboard on http://127.0.0.1:${port}/  (Ctrl-C to stop)`);
-  process.on('SIGINT', () => d.close().then(() => process.exit(0)));
-  await new Promise<void>(() => {});
-}
-
 async function agentCmd(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub !== 'run') throw new Error('usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]...');
   const { runAgentCommand } = await import('../../agent/src/run.ts');
@@ -288,7 +277,6 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'work') work(sub, rest);
   else if (cmd === 'agent') await agentCmd(sub, rest);
   else if (cmd === 'obs') await (await import('./obs.ts')).obsCommand(sub, rest);
-  else if (cmd === 'dashboard') await dashboard(argv.slice(1));
   else if (!cmd || cmd === 'help' || cmd === '--help') console.log(HELP);
   else throw new Error(`unknown command ${cmd} (try: swarm help)`);
 }

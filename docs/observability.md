@@ -1,7 +1,8 @@
 # Observability
 
-Status: working. The stack runs, `swarm obs load` fills Postgres from the project's files,
-and development metrics and the event feed reach Prometheus and Loki. Five dashboards are provisioned (below).
+Status: working. Grafana is the project's dashboard (the home-made status page is gone). The stack runs,
+`swarm obs load` fills Postgres from the project's files, and development metrics and the event
+feed reach Prometheus and Loki. Six dashboards are provisioned (below).
 Verified against this repository's real files; the game-agent tables only against a
 hand-made trace file (no real trace exists yet). Working rules: `.claude/skills/observability`.
 
@@ -117,10 +118,11 @@ of each). Home is the default for anonymous viewers.
 
 | Dashboard | URL | Refresh | Answers |
 | --- | --- | --- | --- |
-| Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, items in flow, cost, commits, latest events |
-| Development flow | /d/swarm-flow | 15 s | done by stage and track, items in flow, phase timeline (coloured by phase name), rounds, events, commits |
-| Cost | /d/swarm-cost | 30 s | session and total cost, lead share, cost per accepted item and per commit (with and without the lead), running totals by role, model and kind, per item, per session |
-| Game agents | /d/swarm-agents | 30 s | runs, tool success, model calls, goal results (empty until traces exist) |
+| Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, current stage and goal, items in flow, blocked items with notes, servers and agent clients (bridge answers), cost, commits, latest events |
+| Build matrix | /d/swarm-matrix | 15 s | every track by stage with done/total, blocked items with notes, every item of the current stage, all items with state, phase and note |
+| Development flow | /d/swarm-flow | 15 s | done by stage and track, items in flow (title, agent, model, time in phase, time left, cost, note), phase timeline (coloured by phase name), rounds, events, commits |
+| Cost | /d/swarm-cost | 30 s | session, today and total cost, lead share, cost per accepted item and per commit (with and without the lead), running totals by role, model and kind, per item, per session |
+| Game agents | /d/swarm-agents | 30 s | servers and agent clients, runs, tool success, model calls, goal results (empty until traces exist) |
 | Item | /d/swarm-item?var-item=ID | 30 s | one item: phases, runs, commits, events (linked from tables) |
 
 OBS browser source, 1920x1080, no chrome around the panels:
@@ -161,6 +163,7 @@ usage and traces are only read at the 15 s pass. Dashboards poll at 15 s or 30 s
 Postgres, Grafana health and data sources) and runs every panel and annotation query through
 the Grafana API; `--shots` also saves a headless 1920x1080 kiosk screenshot per dashboard
 to `runtime/obs/shots/`. Edit a dashboard in the UI, then export its JSON back into the file.
+Cost today (Cost) comes from Prometheus running totals, so it is low when the loader started emitting later in the day; Session cost is the exact figure.
 Note: cost per item by role stands in for phases (builder = build and fix, reviewer = review). The Tempo link of a run works (agent traces reach Tempo live, see Game agent, live). Loki `item` and `kind` are structured metadata:
 `{service_name="swarm-dev"} | item="x"`.
 
@@ -196,6 +199,16 @@ Cost sums over every session in the transcripts directory, not only the newest o
 **Loki feed:** one line per phase event and per commit, `{service_name="swarm-dev"}` with
 fields `kind` (phase or commit) and `item` (structured metadata). `swarm.loader_sent` remembers what was sent.
 
+## Environment
+
+`swarm obs load` reads what `swarm status` shows (server and client files, a pid check, a bridge
+ping with a 2 s limit; read-only, it starts nothing, the whole check is cut off after 8 s) and
+writes table `env_status` (one row per server and client, `last_seen` = the loader pass) and gauges
+`swarm_env_running{kind}`, `swarm_env_known{kind}`, `swarm_env_bridge_up{agent}`. Home and Game agents
+show both; `seen_s_ago` above 60 s means the loader is not running. Rows follow the source: a removed
+client's row is deleted. Unit-tested; the `running` and `answers` states have not been seen live
+(nothing was running when this was built).
+
 ## Tables (schema swarm)
 
 | Table | Key | Loaded from |
@@ -206,6 +219,7 @@ fields `kind` (phase or commit) and `item` (structured metadata). `swarm.loader_
 | commit | hash | git log; item from the work log commit field, else an `Item: id` trailer, else a subject that starts with `id:`; otherwise null (a common word in a subject proves nothing) |
 | session, run | id | Claude Code transcripts; the lead is a run of role lead |
 | run_usage | run_id, item, model | transcripts through usage.ts; item is empty when no phase line names the run |
+| env_status | kind, name | server and client files, pid check, bridge ping (swarm status) |
 | agent_run, agent_step, model_call, tool_call, goal_result | span or trace ids | runtime/traces/RUN/AGENT.jsonl |
 | loader_sent | kind, key | written by the loader |
 
@@ -226,7 +240,7 @@ status `running` (steps and cost so far, no outcome); the next load fills it in.
 
 Views: `phase_span` (each phase with its duration), `item_current`, `item_cost`,
 `item_overview` (one row per matrix item: state, phase, cost, commits), `run_role`,
-`session_window`, `session_summary` (definitions above). Each table
+`session_window`, `session_summary` (definitions above), `stage_progress` (items per stage by state; the current stage is the first with done < total). Each table
 carries a comment naming its source file (`\dt+ swarm.*`).
 
 ## Example queries
@@ -255,6 +269,39 @@ Postgres, inside the podman machine (12 GB, shared with other containers).
 Anything that writes the work log or the build matrix in a test uses a scratch copy:
 `FSWARM_WORKLOG=/tmp/x.jsonl` and `FSWARM_MATRIX=/tmp/m.json` (honoured by `swarm work`,
 `swarm matrix` and the loader).
+
+## Build matrix and work log
+
+The sources the loader reads. `status/build-matrix.json` is the build matrix, `status/work-log.jsonl` has one JSON
+line per phase change, hand-entered spend or run link. Change them with the CLI:
+
+```sh
+./swarm matrix list [--state doing]
+./swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
+./swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]
+./swarm work phase <item-id> <brief|build|review|fix|accepted|committed|blocked> [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
+./swarm work spend <item-id> --role <lead|builder|reviewer|council> --tokens N [--ms N] [--agent NAME] [--model ID]
+./swarm work link <item-id> --run AGENT-ID [--at ISO-TIME] [--note "text"]
+./swarm work usage [--session DIR]
+./swarm work list
+```
+
+`matrix add` checks that the track and stage exist and the id is new, lower case with dashes. `matrix set` sets
+`updated` and the item's `changed` date; an omitted `--note` keeps the old note, `--note ""` removes it.
+`work phase` also sets the matrix state (brief, build, review, fix: doing; accepted, committed: done; blocked:
+blocked). `FSWARM_MATRIX=<file>` and `FSWARM_WORKLOG=<file>` point both at other files (use them in tests).
+
+**Cost is measured** from the Claude Code transcripts (`$CLAUDE_CONFIG_DIR/projects/<project path>/`, or
+`FSWARM_TRANSCRIPTS` / `--session`): the lead's file and the sub-agent files under `SESSION/subagents/`. Only
+ids, models, timestamps and token counts are read. Tokens are priced by kind per model family (rates copied from
+`agent/src/budget.ts`; an unknown family is billed at the dearest; cache writes at the 5-minute rate).
+
+| Rule | Behaviour |
+| --- | --- |
+| Run to item, automatic | a worker's `swarm work phase ITEM PHASE` commands in its transcript link the run to ITEM from that moment; a later command for another item moves the link; calls before the first command go to its item |
+| Run to item, by hand | `--run AGENT-ID` on `work phase`, or `work link`; the latest line at or before a call wins; a prefix of 8+ characters of the id works |
+| No link | the run is unattributed (the lead's session is role `lead`) |
+| Hand-entered `work spend` | only for items with no linked run, at one blended rate, an estimate |
 
 ## Not built yet
 

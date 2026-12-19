@@ -59,11 +59,11 @@ of work, so briefs stay short and the same mistakes are not repeated.
 3. `work-reviewer` gets the brief and the report, re-runs the checks, returns
    ACCEPT, ACCEPT WITH FIXES or REJECT with findings.
 4. Fixes go back to the same builder; only the changed part is re-reviewed.
-5. The lead spot-checks, accepts and marks the build-matrix item, which the dashboard shows at once.
+5. The lead spot-checks, accepts and marks the build-matrix item, which Grafana shows at once.
 
 Tasks are kept small: one build-matrix item or less per brief. A builder commits its own
 files when its checks pass and commits review fixes separately, so the history and the
-dashboard's recent activity move with the work.
+commits table of the dashboard move with the work.
 
 Doc-only edits and one-line changes skip step 3.
 

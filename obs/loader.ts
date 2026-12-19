@@ -12,6 +12,7 @@ import { GIT_LOG_ARGS, TABLES, commitRows, logRows, matrixRows, parseGitLog, par
 import { pruneAllSql, pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
 import { SERVICE, deliver, devMetrics, feedEvents, finishedPhaseSeconds, unsent } from './events.ts';
 import { sendLog, sendMetrics } from './otlp.ts';
+import { collectEnv, envMetrics } from './env.ts';
 
 const LOADER_SENT: TableSpec = { table: 'loader_sent', cols: ['kind', 'key'], key: ['kind', 'key'] };
 const tracesDir = (): string => process.env.FSWARM_TRACES ?? path.join(RUNTIME, 'traces');
@@ -66,15 +67,23 @@ export async function loadOnce(): Promise<LoadResult> {
     for (const k of Object.keys(traces)) traces[k].push(...(r as Record<string, Row[]>)[k]);
   }
 
+  // The environment is read-only and bounded in time; when it cannot be read this pass keeps the rows of the last one.
+  let env: Row[] | null = null;
+  try { env = await collectEnv(); } catch (e) { warnings.push(`environment: ${(e as Error).message}`); }
+
   const all: [keyof typeof TABLES, Row[]][] = [
     ['stage', m.stage], ['track', m.track], ['item', m.item], ['phase_event', l.phase_event], ['spend_line', l.spend_line], ['commit', commits],
     ['session', sessions.session], ['run', sessions.run], ['run_usage', sessions.run_usage],
-    ['agent_run', traces.agent_run], ['agent_step', traces.agent_step], ['model_call', traces.model_call], ['tool_call', traces.tool_call], ['goal_result', traces.goal_result],
+    ['env_status', env ?? []], ['agent_run', traces.agent_run], ['agent_step', traces.agent_step], ['model_call', traces.model_call], ['tool_call', traces.tool_call], ['goal_result', traces.goal_result],
   ];
   const stmts = all.map(([t, rows]) => upsertSql(TABLES[t], rows)).filter(Boolean);
   stmts.push(pruneSql(TABLES.run_usage, 'run_id', sessions.run_usage));
   // These tables follow their source exactly; the others keep history (phase_event, spend_line, session, run, traces).
   for (const [t, rows] of [['item', m.item], ['stage', m.stage], ['track', m.track], ['commit', commits]] as const) stmts.push(pruneAllSql(TABLES[t], rows));
+
+  // env_status follows the source exactly, also down to nothing (pruneAllSql keeps a table whose source read as empty).
+  if (env && !env.length) stmts.push("WITH d AS (DELETE FROM swarm.env_status RETURNING 1) SELECT 'env_status-pruned|' || count(*) FROM d;");
+  else if (env) stmts.push(pruneAllSql(TABLES.env_status, env));
 
   const counts: Counts = new Map();
   for (const line of run(stmts.filter(Boolean).join('\n'), 'load')) {
@@ -94,7 +103,7 @@ export async function loadOnce(): Promise<LoadResult> {
   const metricsOk = await sendMetrics({ service: SERVICE }, devMetrics({
     usage, itemStates: m.item.map((r) => String(r.state)), currentPhases: itemIds.map((id) => last.get(id) ?? null),
     phaseSeconds: finishedPhaseSeconds(lines), commits: commits.length,
-  }));
+  }).concat(env ? envMetrics(env) : []));
 
   // Feed: each phase line and commit goes to Loki once.
   const sent = new Set(run("SELECT kind || '|' || key FROM swarm.loader_sent;", 'sent').map((s) => { const i = s.indexOf('|'); return `${s.slice(0, i)}\0${s.slice(i + 1)}`; }));
@@ -133,7 +142,8 @@ export async function loadWatch(intervalMs: number, stop: () => boolean, beat: (
   const pass = async () => {
     try {
       const r = await loadOnce();
-      const changed = [...r.counts.values()].some((c) => c.inserted || c.updated || c.deleted) || r.logsSent > 0 || !r.metricsOk || r.logsFailed > 0;
+      // env_status gets a new last_seen every pass: that alone is not a change worth logging
+      const changed = [...r.counts].some(([t, c]) => t !== 'env_status' && (c.inserted || c.updated || c.deleted)) || r.logsSent > 0 || !r.metricsOk || r.logsFailed > 0;
       if (changed || first) console.log(`[${new Date().toISOString()}]\n${formatResult(r)}`); // quiet passes are not logged
     } catch (e) { console.error(`load failed: ${(e as Error).message}`); }
     first = false;

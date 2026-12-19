@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "graphTooltip": 1,
   "refresh": "15s",
@@ -125,7 +125,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
+        "w": 4,
         "h": 8
       },
       "datasource": {
@@ -188,9 +188,9 @@
       "type": "bargauge",
       "title": "Done by track",
       "gridPos": {
-        "x": 6,
+        "x": 4,
         "y": 0,
-        "w": 6,
+        "w": 4,
         "h": 8
       },
       "datasource": {
@@ -253,9 +253,9 @@
       "type": "table",
       "title": "In flow now",
       "gridPos": {
-        "x": 12,
+        "x": 8,
         "y": 0,
-        "w": 12,
+        "w": 16,
         "h": 8
       },
       "datasource": {
@@ -272,7 +272,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select item, phase, agent, round((extract(epoch from now() - since)/60)::numeric,1) as minutes, round(cost_usd::numeric,2) as cost_usd from swarm.item_overview where phase in ('brief','build','review','fix','blocked') order by since"
+          "rawSql": "select o.item, o.title, o.phase, o.agent, c.model, round((extract(epoch from now() - o.since) / 60)::numeric) as minutes, (select round(((percentile_cont(0.5) within group (order by s.seconds)) / 60)::numeric) from swarm.phase_span s where s.phase = o.phase and not s.open having count(*) >= 3) - round((extract(epoch from now() - o.since) / 60)::numeric) as left_min, round(o.cost_usd::numeric, 2) as cost_usd, coalesce(c.note, '') as note from swarm.item_overview o join swarm.item_current c on c.item = o.item where o.phase in ('brief','build','review','fix','accepted','blocked') or (o.phase = 'committed' and o.since > now() - interval '1 hour') order by (o.phase = 'blocked') desc, o.since"
         }
       ],
       "fieldConfig": {
@@ -306,58 +306,6 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "phase"
-            },
-            "properties": [
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background"
-                }
-              },
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "brief": {
-                        "color": "gray",
-                        "index": 1
-                      },
-                      "build": {
-                        "color": "blue",
-                        "index": 2
-                      },
-                      "review": {
-                        "color": "purple",
-                        "index": 3
-                      },
-                      "fix": {
-                        "color": "orange",
-                        "index": 4
-                      },
-                      "accepted": {
-                        "color": "green",
-                        "index": 5
-                      },
-                      "committed": {
-                        "color": "dark-green",
-                        "index": 6
-                      },
-                      "blocked": {
-                        "color": "red",
-                        "index": 7
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
               "options": "minutes"
             },
             "properties": [
@@ -378,13 +326,196 @@
                 "value": "currencyUSD"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "phase"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "brief": {
+                        "color": "gray",
+                        "index": 0
+                      },
+                      "build": {
+                        "color": "blue",
+                        "index": 1
+                      },
+                      "review": {
+                        "color": "purple",
+                        "index": 2
+                      },
+                      "fix": {
+                        "color": "orange",
+                        "index": 3
+                      },
+                      "accepted": {
+                        "color": "green",
+                        "index": 4
+                      },
+                      "committed": {
+                        "color": "dark-green",
+                        "index": 5
+                      },
+                      "blocked": {
+                        "color": "red",
+                        "index": 6
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "left_min"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "item"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "title"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "phase"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "minutes"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "left_min"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cost_usd"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
           }
         ]
       },
       "options": {
         "showHeader": true,
         "cellHeight": "sm"
-      }
+      },
+      "description": "Unfinished items and those committed in the last hour. minutes: time in the phase. left_min: median of finished phases of this kind (needs three) minus minutes; negative is overdue. accepted means waiting to commit. A blocked item is first and red, with its note."
     },
     {
       "id": 4,

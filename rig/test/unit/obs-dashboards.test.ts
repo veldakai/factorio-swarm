@@ -8,7 +8,7 @@ const KNOWN = new Set(['postgres', 'prometheus', 'loki', 'tempo', '-- Grafana --
 
 test('every dashboard has a stable uid, the swarm tag, a refresh and the link row', () => {
   const ds = readDashboards();
-  assert.deepEqual(ds.map((d) => d.uid).sort(), ['swarm-agents', 'swarm-cost', 'swarm-flow', 'swarm-home', 'swarm-item']);
+  assert.deepEqual(ds.map((d) => d.uid).sort(), ['swarm-agents', 'swarm-cost', 'swarm-flow', 'swarm-home', 'swarm-item', 'swarm-matrix']);
   for (const d of ds) {
     assert.ok(d.tags?.includes('swarm'), d.uid);
     assert.match(String(d.refresh), /^\d+s$/, d.uid);
@@ -32,7 +32,7 @@ test('every query uses a provisioned data source and carries a query text', () =
 test('the dashboards of the home page and links exist', () => {
   const home = readDashboards().find((d) => d.uid === 'swarm-home')!;
   const text = JSON.stringify(home);
-  for (const uid of ['swarm-flow', 'swarm-cost', 'swarm-agents']) assert.ok(text.includes(`/d/${uid}/`), uid);
+  for (const uid of ['swarm-flow', 'swarm-matrix', 'swarm-cost', 'swarm-agents']) assert.ok(text.includes(`/d/${uid}/`), uid);
 });
 
 test('substitute replaces $name and ${name} but not longer names', () => {

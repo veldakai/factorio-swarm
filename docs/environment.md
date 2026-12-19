@@ -93,7 +93,7 @@ Cost per client on an M5 Pro: about 3.3 GB of memory and a fifth of one core at
 | `swarm client window <agent> --front \| --back \| --attach \| --detach [--frame x,y,w,h]` | Show, park, hand over or move the window |
 | `swarm client call <agent> '<json>'` | Raw bridge request, for debugging |
 | `swarm status` | Servers, clients, whether each is running and reachable |
-| `swarm dashboard [--port 8787]` | Live status page on 127.0.0.1 (see [dashboard.md](dashboard.md)) |
+| `swarm obs up` / `load` / `check` | The Grafana dashboard and its stores (see [observability.md](observability.md)) |
 | `swarm matrix set <item-id> <state> [--note "text"]` / `swarm matrix list [--state S]` | Update or list items of the build matrix |
 
 Everything lives under `runtime/`:

@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "graphTooltip": 1,
   "refresh": "30s",
@@ -185,9 +185,9 @@
       "title": "All sessions cost",
       "description": "Measured cost of every session in the transcripts directory.",
       "gridPos": {
-        "x": 3,
+        "x": 6,
         "y": 0,
-        "w": 3,
+        "w": 2,
         "h": 4
       },
       "datasource": {
@@ -246,7 +246,7 @@
       "title": "Lead",
       "description": "Lead share of cost: lead cost divided by session cost, for the selected session. Red above a third.",
       "gridPos": {
-        "x": 6,
+        "x": 8,
         "y": 0,
         "w": 2,
         "h": 4
@@ -313,9 +313,9 @@
       "title": "$ per accepted item",
       "description": "Session cost (lead included) divided by the items accepted in the session (distinct items with an accepted phase line between the session start and the next session start).",
       "gridPos": {
-        "x": 8,
+        "x": 10,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
@@ -374,9 +374,9 @@
       "title": "$/accepted, no lead",
       "description": "The same figure without the lead: sub-agent cost of the session divided by items accepted in it.",
       "gridPos": {
-        "x": 12,
+        "x": 13,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
@@ -1043,6 +1043,68 @@
         "mode": "markdown",
         "content": "Cost is **measured from the Claude Code transcripts** (lead and sub-agent runs, per token kind, at the price table in `rig/src/usage.ts`), not from a bill. A **session** runs from its first activity to the start of the next one. **Per accepted item** and **per commit** divide the session cost, lead included (and, next to it, without the lead), by the items accepted and the commits made inside that session window. Roles (lead, builder, reviewer, council, research) come from the view `swarm.run_role`. The charts show running totals over the chosen range, not rates. Not measured: work outside this machine's transcripts, hand-entered spend lines, and the game agents' model calls until their traces are loaded. Loaded every 15 s."
       }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Cost today",
+      "description": "Measured cost since midnight (Prometheus running totals, so it is low when the loader started emitting later today). The exact per-session figure is Session cost.",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(swarm_dev_cost_usd_total) - min_over_time((sum(swarm_dev_cost_usd_total))[$__range:1m] @ end())",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "n/a",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "currencyUSD",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "timeFrom": "now/d",
+      "hideTimeOverride": true
     }
   ]
 }

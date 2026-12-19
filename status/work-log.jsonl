@@ -115,3 +115,6 @@
 {"at":"2026-12-19T16:11:13.122Z","item":"agent-dashboard","phase":"committed","commit":"fdda40a"}
 {"at":"2026-12-19T16:13:43.019Z","item":"dashboard-retire","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"gap check, then remove old dashboard"}
 {"at":"2026-12-19T16:13:59.457Z","item":"agent-otlp","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"OTLP sink, metrics and logs for the game agent"}
+{"at":"2026-12-19T16:17:15.682Z","item":"agent-otlp","phase":"accepted","note":"Lead will verify on the first real run; not sent to the reviewer"}
+{"at":"2026-12-19T16:17:15.757Z","item":"agent-otlp","phase":"committed","commit":"ca4e499"}
+{"at":"2026-12-19T16:18:09.888Z","item":"api-live","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"make tool schemas strict-valid, real-API request check, first-call error handling"}

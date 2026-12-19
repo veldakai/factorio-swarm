@@ -48,7 +48,7 @@ test('every published port is on 127.0.0.1 and avoids the status dashboard and g
   const published = args.filter((_, i) => args[i - 1] === '-p');
   assert.equal(published.length, Object.keys(PORTS).length);
   for (const p of published) assert.ok(p.startsWith('127.0.0.1:'), p);
-  for (const [h] of Object.values(PORTS)) assert.ok(![8787, 34297, 34298, 27115, 27116].includes(h), String(h));
+  for (const [h] of Object.values(PORTS)) assert.ok(![34297, 34298, 27115, 27116].includes(h), String(h));
 });
 
 test('OTLP payloads have the shapes the collector expects', () => {

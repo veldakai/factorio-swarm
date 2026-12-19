@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "graphTooltip": 1,
   "refresh": "30s",
@@ -50,12 +50,276 @@
   },
   "panels": [
     {
+      "id": 11,
+      "type": "table",
+      "title": "Environment: servers and agent clients",
+      "description": "What swarm status shows, read by the loader every 15 s (read-only: a pid check and a bridge ping, with a time limit). seen_s_ago is the age of the reading; red above 60 s means the loader is not running.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 14,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select kind, name, case when running then 'running' else 'stopped' end as state, case when kind = 'client' then (case when bridge then 'answers' else 'no answer' end) else '-' end as bridge, coalesce(connect, 'port ' || port) as detail, pid, round(extract(epoch from now() - last_seen)) as seen_s_ago from swarm.env_status order by kind desc, name"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No server or client is registered",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "running": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "stopped": {
+                        "color": "gray",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bridge"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "answers": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "no answer": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "-": {
+                        "color": "transparent",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "seen_s_ago"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 60
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Servers running",
+      "description": "Game servers whose process runs (Prometheus, from the loader).",
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 5,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(swarm_env_running{kind=\"server\"})",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Clients with bridge",
+      "description": "Agent clients whose bridge answers a ping (Prometheus, from the loader).",
+      "gridPos": {
+        "x": 19,
+        "y": 0,
+        "w": 5,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(swarm_env_bridge_up)",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
       "id": 1,
       "type": "stat",
       "title": "Game-agent runs",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 7,
         "w": 6,
         "h": 4
       },
@@ -112,7 +376,7 @@
       "title": "Steps",
       "gridPos": {
         "x": 6,
-        "y": 0,
+        "y": 7,
         "w": 6,
         "h": 4
       },
@@ -169,7 +433,7 @@
       "title": "Game-agent cost",
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 7,
         "w": 6,
         "h": 4
       },
@@ -228,7 +492,7 @@
       "title": "Tool success rate",
       "gridPos": {
         "x": 18,
-        "y": 0,
+        "y": 7,
         "w": 6,
         "h": 4
       },
@@ -297,7 +561,7 @@
       "title": "Runs",
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 11,
         "w": 24,
         "h": 8
       },
@@ -411,7 +675,7 @@
       "title": "Tool calls by tool",
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 19,
         "w": 10,
         "h": 8
       },
@@ -526,7 +790,7 @@
       "title": "Model calls by model and rung",
       "gridPos": {
         "x": 10,
-        "y": 12,
+        "y": 19,
         "w": 14,
         "h": 8
       },
@@ -582,7 +846,7 @@
       "title": "Goal results per charter",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 27,
         "w": 24,
         "h": 6
       },

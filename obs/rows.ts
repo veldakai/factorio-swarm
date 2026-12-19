@@ -22,6 +22,7 @@ export const TABLES = {
   model_call: spec('model_call', 'span_id trace_id step_span model rung stop_reason input output cache_read cache_write cost_usd started_at duration_ms', 'span_id'),
   tool_call: spec('tool_call', 'span_id trace_id step_span tool ok reason started_at duration_ms', 'span_id'),
   loader_sent: spec('loader_sent', 'kind key', 'kind key'),
+  env_status: spec('env_status', 'kind name port rcon_port pid connect running bridge last_seen', 'kind name'),
   goal_result: spec('goal_result', 'trace_id goal_id status reason', 'trace_id goal_id'),
 } as const;
 

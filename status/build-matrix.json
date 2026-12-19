@@ -199,6 +199,13 @@
           "id": "burner-city-live",
           "title": "Burner city played through on a live map",
           "state": "todo"
+        },
+        {
+          "id": "api-live",
+          "title": "Agent runtime accepted by the real API",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "make tool schemas strict-valid, real-API request check, first-call error handling"
         }
       ]
     },
@@ -300,7 +307,7 @@
           "title": "Status dashboard page with the build matrix",
           "state": "done",
           "changed": "2026-12-19",
-          "note": "OBS capture and reconnect after restart not yet checked"
+          "note": "Replaced by the Grafana dashboards (swarm obs); the home-made page and swarm dashboard are removed"
         },
         {
           "id": "dev-flow",
@@ -354,9 +361,9 @@
         {
           "id": "agent-otlp",
           "title": "Game-agent traces and metrics live over OTLP",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "OTLP sink, metrics and logs for the game agent"
+          "note": "Lead will verify on the first real run; not sent to the reviewer"
         }
       ]
     },

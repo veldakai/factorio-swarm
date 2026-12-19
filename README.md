@@ -42,8 +42,7 @@ To play alongside: connect your own Factorio to `127.0.0.1:<port>` (see `swarm s
 | --- | --- |
 | [docs/environment.md](docs/environment.md) | How the pieces fit, what is allowed, how to operate it |
 | [docs/bridge.md](docs/bridge.md) | The in-client library: protocol, internals, porting to a new game version |
-| [docs/dashboard.md](docs/dashboard.md) | The live status page: build matrix, environment, how to show it in OBS |
-| [docs/observability.md](docs/observability.md) | The telemetry and records stack in podman (Grafana, Prometheus, Loki, Tempo, Postgres): `swarm obs` |
+| [docs/observability.md](docs/observability.md) | The dashboard (Grafana) and the stack behind it in podman (Prometheus, Loki, Tempo, Postgres): `swarm obs`, the build matrix and work log |
 | [docs/agents.md](docs/agents.md) | The agent harness design: decision ladder, goals, phases, roles, improvement loop |
 | [docs/agent-runtime.md](docs/agent-runtime.md) | The model loop: `swarm agent run`, tools, spend cap, trace |
 | [docs/goals.md](docs/goals.md) | Charters: goal trees with checks evaluated from what was looked at |
@@ -54,7 +53,7 @@ To play alongside: connect your own Factorio to `127.0.0.1:<port>` (see `swarm s
 ```
 bridge/     native library injected into the game client (Objective-C)
 rig/        TypeScript: bridge client, senses, motor primitives, the swarm CLI
-dashboard/  the live status page (plain HTML/JS plus a small Node server)
+obs/        observability as code: Grafana dashboards, Postgres schema, loader
 docs/       documentation
 runtime/    game copy, servers, clients, logs (not in git)
 ```
