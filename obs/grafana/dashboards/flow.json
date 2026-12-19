@@ -66,7 +66,56 @@
     ]
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "session",
+        "label": "Session",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "postgres"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false,
+        "hide": 0,
+        "description": "Session (newest first, newest is the default) that the session figures describe.",
+        "query": {
+          "rawSql": "select case when row_number() over (order by started_at desc)=1 then 'newest ' else '' end || to_char(started_at at time zone 'UTC','MM-DD HH24:MI') || ' UTC  ' || left(session_id,8) as __text, session_id as __value from swarm.session_window order by started_at desc",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true
+        },
+        "definition": "sessions",
+        "current": {},
+        "options": []
+      },
+      {
+        "name": "range",
+        "label": "Range",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "postgres"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false,
+        "hide": 0,
+        "description": "Time range of the charts: from the start of the selected session to now (default), a fixed window, or the dashboard time picker.",
+        "query": {
+          "rawSql": "select txt as __text, val as __value from (select 0 as o, 'session start to now' as txt, (ceil(extract(epoch from now() - started_at)/60) + 2)::int || 'm' as val from swarm.session_window where session_id = '$session' union all select 1, 'last hour', '1h' union all select 2, 'last 6 hours', '6h' union all select 3, 'last 24 hours', '24h' union all select 4, 'last 7 days', '7d' union all select 5, 'dashboard time picker', 'picker') t order by o",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true
+        },
+        "definition": "range",
+        "current": {},
+        "options": []
+      }
+    ]
   },
   "panels": [
     {
@@ -361,7 +410,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "select occurred_at as time, item as metric, case phase when 'brief' then 1 when 'build' then 2 when 'review' then 3 when 'fix' then 4 when 'accepted' then 5 when 'committed' then null else 7 end as value from swarm.phase_event where $__timeFilter(occurred_at) order by 1"
+          "rawSql": "select occurred_at as time, item as metric, case phase when 'brief' then 1 when 'build' then 2 when 'review' then 3 when 'fix' then 4 when 'accepted' then 5 when 'committed' then 6 when 'blocked' then 7 else 0 end as value from swarm.phase_event where $__timeFilter(occurred_at) order by 1"
         }
       ],
       "fieldConfig": {
@@ -373,46 +422,47 @@
                 "1": {
                   "text": "brief",
                   "color": "gray",
-                  "index": 1
+                  "index": 0
                 },
                 "2": {
                   "text": "build",
                   "color": "blue",
-                  "index": 2
+                  "index": 1
                 },
                 "3": {
                   "text": "review",
                   "color": "purple",
-                  "index": 3
+                  "index": 2
                 },
                 "4": {
                   "text": "fix",
                   "color": "orange",
-                  "index": 4
+                  "index": 3
                 },
                 "5": {
                   "text": "accepted",
                   "color": "green",
-                  "index": 5
+                  "index": 4
                 },
                 "6": {
                   "text": "committed",
                   "color": "dark-green",
-                  "index": 6
+                  "index": 5
                 },
                 "7": {
                   "text": "blocked",
                   "color": "red",
-                  "index": 7
+                  "index": 6
                 }
               }
             }
           ],
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "gray"
           },
           "custom": {
-            "fillOpacity": 80,
+            "fillOpacity": 85,
             "lineWidth": 0
           }
         },
@@ -422,13 +472,19 @@
         "mergeValues": true,
         "showValue": "never",
         "alignValue": "left",
-        "rowHeight": 0.85,
+        "rowHeight": 0.8,
         "legend": {
           "showLegend": true,
           "displayMode": "list",
           "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
         }
-      }
+      },
+      "description": "Phase of each item over time, one row per item, coloured by phase name (same colours as the phase cell of \"In flow now\"). A phase lasts until the next phase line of the item. Range: see the Range variable.",
+      "timeFrom": "$range",
+      "hideTimeOverride": true
     },
     {
       "id": 5,
@@ -487,7 +543,9 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "timeFrom": "$range",
+      "hideTimeOverride": true
     },
     {
       "id": 6,
@@ -571,7 +629,9 @@
         "enableLogDetails": false,
         "dedupStrategy": "none",
         "prettifyLogMessage": false
-      }
+      },
+      "timeFrom": "$range",
+      "hideTimeOverride": true
     },
     {
       "id": 8,

@@ -326,14 +326,16 @@
         {
           "id": "registry",
           "title": "Run registry: runs, episodes, reviews",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "fixing review findings on the loader (crash-safe feed, commit matching, pruning)"
+          "note": "Reviewed; fixes applied. Game-agent tables not yet fed by a real run"
         },
         {
           "id": "agent-dashboard",
           "title": "First agent dashboard: who does what and why",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "fix dashboard faults: phase timeline, session range, cost rates, definitions, roles"
         },
         {
           "id": "work-usage",

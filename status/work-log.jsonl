@@ -106,3 +106,8 @@
 {"at":"2026-12-19T15:54:33.402Z","item":"registry","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing observability loader 7bb4bbc"}
 {"at":"2026-12-19T15:54:36.189Z","item":"registry","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing observability loader 7bb4bbc"}
 {"at":"2026-12-19T16:00:14.261Z","item":"registry","phase":"fix","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"fixing review findings on the loader (crash-safe feed, commit matching, pruning)"}
+{"at":"2026-12-19T16:03:27.488Z","item":"agent-dashboard","phase":"accepted","note":"Lead looked at the Flow and Cost screenshots and re-ran obs check; not sent to the reviewer. Game agents panels proven with a synthetic trace only"}
+{"at":"2026-12-19T16:03:27.567Z","item":"agent-dashboard","phase":"committed","commit":"6872a1e"}
+{"at":"2026-12-19T16:03:27.646Z","item":"registry","phase":"accepted","note":"Reviewed; fixes applied. Game-agent tables not yet fed by a real run"}
+{"at":"2026-12-19T16:03:27.725Z","item":"registry","phase":"committed","commit":"696b8df"}
+{"at":"2026-12-19T16:03:50.490Z","item":"agent-dashboard","phase":"fix","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"fix dashboard faults: phase timeline, session range, cost rates, definitions, roles"}

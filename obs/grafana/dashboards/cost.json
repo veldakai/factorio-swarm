@@ -66,17 +66,67 @@
     ]
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "session",
+        "label": "Session",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "postgres"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false,
+        "hide": 0,
+        "description": "Session (newest first, newest is the default) that the session figures describe.",
+        "query": {
+          "rawSql": "select case when row_number() over (order by started_at desc)=1 then 'newest ' else '' end || to_char(started_at at time zone 'UTC','MM-DD HH24:MI') || ' UTC  ' || left(session_id,8) as __text, session_id as __value from swarm.session_window order by started_at desc",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true
+        },
+        "definition": "sessions",
+        "current": {},
+        "options": []
+      },
+      {
+        "name": "range",
+        "label": "Range",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "postgres"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false,
+        "hide": 0,
+        "description": "Time range of the charts: from the start of the selected session to now (default), a fixed window, or the dashboard time picker.",
+        "query": {
+          "rawSql": "select txt as __text, val as __value from (select 0 as o, 'session start to now' as txt, (ceil(extract(epoch from now() - started_at)/60) + 2)::int || 'm' as val from swarm.session_window where session_id = '$session' union all select 1, 'last hour', '1h' union all select 2, 'last 6 hours', '6h' union all select 3, 'last 24 hours', '24h' union all select 4, 'last 7 days', '7d' union all select 5, 'dashboard time picker', 'picker') t order by o",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true
+        },
+        "definition": "range",
+        "current": {},
+        "options": []
+      }
+    ]
   },
   "panels": [
     {
       "id": 1,
       "type": "stat",
-      "title": "Cost today",
+      "title": "Session cost",
+      "description": "Measured cost of the selected session: lead and every sub-agent run of it, from the Claude Code transcripts.",
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
@@ -93,18 +143,19 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select coalesce(sum(u.cost_usd),0) as cost from swarm.run_usage u join swarm.run r on r.id = u.run_id where $__timeFilter(r.last_at)"
+          "rawSql": "select cost_usd as v from swarm.session_summary where session_id = '$session'"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
           "decimals": 2,
+          "noValue": "n/a",
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "blue",
                 "value": null
               }
             ]
@@ -126,17 +177,17 @@
         "graphMode": "none",
         "textMode": "value",
         "justifyMode": "center"
-      },
-      "timeFrom": "now/d"
+      }
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "Cost, everything measured",
+      "title": "All sessions cost",
+      "description": "Measured cost of every session in the transcripts directory.",
       "gridPos": {
-        "x": 4,
+        "x": 3,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
@@ -153,13 +204,14 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select coalesce(sum(cost_usd),0) as cost from swarm.run_usage"
+          "rawSql": "select coalesce(sum(cost_usd),0) as v from swarm.run_usage"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
           "decimals": 2,
+          "noValue": "n/a",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -191,7 +243,75 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Lead share of cost",
+      "title": "Lead",
+      "description": "Lead share of cost: lead cost divided by session cost, for the selected session. Red above a third.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 2,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select lead_share as v from swarm.session_summary where session_id = '$session'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 0,
+          "noValue": "n/a",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.3334
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "$ per accepted item",
+      "description": "Session cost (lead included) divided by the items accepted in the session (distinct items with an accepted phase line between the session start and the next session start).",
       "gridPos": {
         "x": 8,
         "y": 0,
@@ -212,78 +332,14 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select coalesce(sum(u.cost_usd) filter (where r.role='lead') / nullif(sum(u.cost_usd),0),0) as lead_share from swarm.run_usage u join swarm.run r on r.id = u.run_id"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "decimals": 0,
-          "min": 0,
-          "max": 1,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 0.3334
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center"
-      }
-    },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "Cost per accepted item",
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 4,
-        "h": 4
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "postgres"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "select coalesce(sum(cost_usd)/nullif(count(*),0),0) as per_item from swarm.item_overview where state='done'"
+          "rawSql": "select per_accepted_usd as v from swarm.session_summary where session_id = '$session'"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
           "decimals": 2,
+          "noValue": "n/a",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -315,9 +371,10 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Cost per commit",
+      "title": "$/accepted, no lead",
+      "description": "The same figure without the lead: sub-agent cost of the session divided by items accepted in it.",
       "gridPos": {
-        "x": 16,
+        "x": 12,
         "y": 0,
         "w": 4,
         "h": 4
@@ -336,13 +393,14 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select coalesce((select sum(cost_usd) from swarm.run_usage)/nullif((select count(*) from swarm.commit),0),0) as per_commit"
+          "rawSql": "select per_accepted_ex_lead_usd as v from swarm.session_summary where session_id = '$session'"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
           "decimals": 2,
+          "noValue": "n/a",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -374,11 +432,133 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Cache read share of tokens",
+      "title": "$ per commit",
+      "description": "Session cost (lead included) divided by the commits made in the session (between its start and the next session start).",
       "gridPos": {
-        "x": 20,
+        "x": 16,
         "y": 0,
-        "w": 4,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select per_commit_usd as v from swarm.session_summary where session_id = '$session'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 2,
+          "noValue": "n/a",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "$/commit, no lead",
+      "description": "The same figure without the lead: sub-agent cost of the session divided by commits in it.",
+      "gridPos": {
+        "x": 19,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select per_commit_ex_lead_usd as v from swarm.session_summary where session_id = '$session'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 2,
+          "noValue": "n/a",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Cache",
+      "gridPos": {
+        "x": 22,
+        "y": 0,
+        "w": 2,
         "h": 4
       },
       "datasource": {
@@ -432,12 +612,13 @@
         "graphMode": "none",
         "textMode": "value",
         "justifyMode": "center"
-      }
+      },
+      "description": "Cache-read tokens divided by all tokens, all sessions. Green from 80 percent."
     },
     {
-      "id": 7,
+      "id": 9,
       "type": "timeseries",
-      "title": "Dollars per hour by role",
+      "title": "Cost so far by role",
       "gridPos": {
         "x": 0,
         "y": 4,
@@ -455,8 +636,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (role) (rate(swarm_dev_cost_usd_total[2m])) * 3600",
-          "legendFormat": "{{role}}",
+          "expr": "sum by (grp) (label_replace(label_replace(swarm_dev_cost_usd_total, \"grp\", \"$1\", \"role\", \"(.*)\"), \"grp\", \"research\", \"role\", \"general-purpose|Explore|Plan|claude-code-guide|web-fetch|statusline-setup\")) - min_over_time((sum by (grp) (label_replace(label_replace(swarm_dev_cost_usd_total, \"grp\", \"$1\", \"role\", \"(.*)\"), \"grp\", \"research\", \"role\", \"general-purpose|Explore|Plan|claude-code-guide|web-fetch|statusline-setup\")))[$__range:1m] @ end())",
+          "legendFormat": "{{grp}}",
           "range": true,
           "instant": false
         }
@@ -466,7 +647,7 @@
           "unit": "currencyUSD",
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 25,
+            "fillOpacity": 40,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -485,12 +666,15 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "description": "Running measured cost inside the chosen range (Range variable), stacked by role: the total at each moment minus its value at the start of the range, so it starts at zero and ends at the cost of the range. Not a rate: the loader writes running totals, which a rate turns into spikes. general-purpose, Explore, Plan, claude-code-guide and web-fetch are shown as research, like the role view in the database. Prometheus has totals only from when the loader first emitted them; the exact session figures come from the database.",
+      "timeFrom": "$range",
+      "hideTimeOverride": true
     },
     {
-      "id": 8,
+      "id": 10,
       "type": "timeseries",
-      "title": "Dollars per hour by model",
+      "title": "Cost so far by model",
       "gridPos": {
         "x": 8,
         "y": 4,
@@ -508,7 +692,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model) (rate(swarm_dev_cost_usd_total[2m])) * 3600",
+          "expr": "sum by (model) (swarm_dev_cost_usd_total) - min_over_time((sum by (model) (swarm_dev_cost_usd_total))[$__range:1m] @ end())",
           "legendFormat": "{{model}}",
           "range": true,
           "instant": false
@@ -519,7 +703,7 @@
           "unit": "currencyUSD",
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 25,
+            "fillOpacity": 40,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -538,12 +722,15 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "description": "Cumulative measured cost inside the chosen range, stacked by model (running total minus its value at the start of the range; not a rate). Prometheus has totals only from when the loader first emitted them, so the start of a long range can be flat; the exact session figures above come from the database.",
+      "timeFrom": "$range",
+      "hideTimeOverride": true
     },
     {
-      "id": 9,
+      "id": 11,
       "type": "timeseries",
-      "title": "Tokens per hour by kind",
+      "title": "Tokens so far by kind",
       "gridPos": {
         "x": 16,
         "y": 4,
@@ -561,7 +748,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (kind) (rate(swarm_dev_tokens_total[2m])) * 3600",
+          "expr": "sum by (kind) (swarm_dev_tokens_total) - min_over_time((sum by (kind) (swarm_dev_tokens_total))[$__range:1m] @ end())",
           "legendFormat": "{{kind}}",
           "range": true,
           "instant": false
@@ -572,7 +759,7 @@
           "unit": "short",
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 25,
+            "fillOpacity": 40,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -591,16 +778,19 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "description": "Cumulative tokens inside the chosen range, stacked by kind (input, output, cache_read, cache_write; value minus the value at the start of the range; not a rate). Prometheus has totals only from when the loader first emitted them, so the start of a long range can be flat; the exact session figures above come from the database.",
+      "timeFrom": "$range",
+      "hideTimeOverride": true
     },
     {
-      "id": 10,
+      "id": 12,
       "type": "table",
-      "title": "Exact totals by role and model",
+      "title": "Cost by role, agent type and model (selected session)",
       "gridPos": {
         "x": 0,
         "y": 12,
-        "w": 7,
+        "w": 9,
         "h": 8
       },
       "datasource": {
@@ -617,7 +807,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select r.role, u.model, round(sum(u.cost_usd)::numeric,2) as cost_usd, sum(u.input+u.output+u.cache_read+u.cache_write) as tokens from swarm.run_usage u join swarm.run r on r.id = u.run_id group by 1,2 order by 3 desc"
+          "rawSql": "select rr.role, coalesce(rr.agent_type,'(lead)') as agent_type, u.model, round(sum(u.cost_usd)::numeric,2) as cost_usd, sum(u.input+u.output+u.cache_read+u.cache_write) as tokens, count(distinct u.run_id) as runs from swarm.run_usage u join swarm.run_role rr on rr.run_id = u.run_id where rr.session_id = '$session' group by 1,2,3 order by 4 desc"
         }
       ],
       "fieldConfig": {
@@ -653,22 +843,35 @@
                 "value": "short"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "runs"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              }
+            ]
           }
         ]
       },
       "options": {
         "showHeader": true,
         "cellHeight": "sm"
-      }
+      },
+      "description": "Roles come from the view swarm.run_role: lead, builder, reviewer, council, research (guides, fetches, exploration), other. The agent type is its own column."
     },
     {
-      "id": 11,
+      "id": 13,
       "type": "barchart",
-      "title": "Cost per item, by role (builder = build and fix, reviewer = review)",
+      "title": "Cost per item by role (selected session)",
       "gridPos": {
-        "x": 7,
+        "x": 9,
         "y": 12,
-        "w": 9,
+        "w": 6,
         "h": 8
       },
       "datasource": {
@@ -685,7 +888,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select u.item, sum(u.cost_usd) filter (where r.role='builder') as builder, sum(u.cost_usd) filter (where r.role='reviewer') as reviewer, sum(u.cost_usd) filter (where r.role='council') as council, sum(u.cost_usd) filter (where r.role not in ('builder','reviewer','council')) as other from swarm.run_usage u join swarm.run r on r.id = u.run_id where u.item <> '' group by u.item order by sum(u.cost_usd) desc limit 14"
+          "rawSql": "select u.item, sum(u.cost_usd) filter (where rr.role='builder') as builder, sum(u.cost_usd) filter (where rr.role='reviewer') as reviewer, sum(u.cost_usd) filter (where rr.role='council') as council, sum(u.cost_usd) filter (where rr.role='research') as research, sum(u.cost_usd) filter (where rr.role not in ('builder','reviewer','council','research')) as other from swarm.run_usage u join swarm.run_role rr on rr.run_id = u.run_id where u.item <> '' and rr.session_id = '$session' group by u.item order by sum(u.cost_usd) desc limit 14"
         }
       ],
       "fieldConfig": {
@@ -704,16 +907,17 @@
           "placement": "bottom"
         },
         "showValue": "never"
-      }
+      },
+      "description": "Measured cost of the runs linked to each item in the selected session, by role (view swarm.run_role). The top 14 items."
     },
     {
-      "id": 12,
+      "id": 14,
       "type": "table",
       "title": "Per session",
       "gridPos": {
-        "x": 16,
+        "x": 15,
         "y": 12,
-        "w": 8,
+        "w": 9,
         "h": 8
       },
       "datasource": {
@@ -730,7 +934,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select left(r.session_id,8) as session, min(r.first_at) as started, round(sum(u.cost_usd)::numeric,2) as cost_usd, round((sum(u.cost_usd) filter (where r.role='lead')/nullif(sum(u.cost_usd),0))::numeric*100) as lead_pct from swarm.run_usage u join swarm.run r on r.id = u.run_id group by r.session_id order by min(r.first_at) desc"
+          "rawSql": "select left(session_id,8) as session, started_at as started, round(cost_usd::numeric,2) as cost_usd, round(cost_ex_lead_usd::numeric,2) as no_lead_usd, round((lead_share*100)::numeric) as lead_pct, accepted, round(per_accepted_usd::numeric,2) as per_accepted_usd from swarm.session_summary order by started_at desc"
         }
       ],
       "fieldConfig": {
@@ -788,23 +992,48 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "no_lead_usd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "per_accepted_usd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
           }
         ]
       },
       "options": {
         "showHeader": true,
         "cellHeight": "sm"
-      }
+      },
+      "description": "One row per session: measured cost with and without the lead, lead share (red above a third), items accepted, and cost per accepted item (lead included)."
     },
     {
-      "id": 13,
+      "id": 15,
       "type": "text",
       "title": "What is measured",
       "gridPos": {
         "x": 0,
         "y": 20,
         "w": 24,
-        "h": 3
+        "h": 4
       },
       "fieldConfig": {
         "defaults": {},
@@ -812,7 +1041,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Cost is **measured from the Claude Code transcripts** (lead and sub-agent runs, per token kind, at the price table in `rig/src/usage.ts`), not from a bill. Not measured: work done outside this machine's transcripts, hand-entered spend lines (shown as estimates only in `swarm work list`), and the game agents' model calls until their traces are loaded. \"Today\" counts runs that were active today. Loaded every 15 s."
+        "content": "Cost is **measured from the Claude Code transcripts** (lead and sub-agent runs, per token kind, at the price table in `rig/src/usage.ts`), not from a bill. A **session** runs from its first activity to the start of the next one. **Per accepted item** and **per commit** divide the session cost, lead included (and, next to it, without the lead), by the items accepted and the commits made inside that session window. Roles (lead, builder, reviewer, council, research) come from the view `swarm.run_role`. The charts show running totals over the chosen range, not rates. Not measured: work outside this machine's transcripts, hand-entered spend lines, and the game agents' model calls until their traces are loaded. Loaded every 15 s."
       }
     }
   ]

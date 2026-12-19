@@ -56,7 +56,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
+        "w": 5,
         "h": 5
       },
       "datasource": {
@@ -114,9 +114,9 @@
       "type": "stat",
       "title": "Items in flow",
       "gridPos": {
-        "x": 6,
+        "x": 5,
         "y": 0,
-        "w": 6,
+        "w": 4,
         "h": 5
       },
       "datasource": {
@@ -169,11 +169,12 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Cost, measured",
+      "title": "Cost, newest session",
+      "description": "Measured cost of the newest session, lead included (same figure as \"Session cost\" on the Cost dashboard).",
       "gridPos": {
-        "x": 12,
+        "x": 9,
         "y": 0,
-        "w": 6,
+        "w": 5,
         "h": 5
       },
       "datasource": {
@@ -190,13 +191,12 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select coalesce(sum(cost_usd),0) as cost from swarm.run_usage"
+          "rawSql": "select cost_usd as v from swarm.session_summary order by started_at desc limit 1"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 2,
+          "noValue": "n/a",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -208,7 +208,70 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "unit": "currencyUSD",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "$ per accepted item",
+      "description": "Newest session cost (lead included) divided by the items accepted in that session; the Cost dashboard shows the same figure and the one without the lead.",
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 5,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select per_accepted_usd as v from swarm.session_summary order by started_at desc limit 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "n/a",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "currencyUSD",
+          "decimals": 2
         },
         "overrides": []
       },
@@ -228,11 +291,11 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Commits",
+      "title": "Commits (all)",
       "gridPos": {
-        "x": 18,
+        "x": 19,
         "y": 0,
-        "w": 6,
+        "w": 5,
         "h": 5
       },
       "datasource": {

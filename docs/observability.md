@@ -1,7 +1,7 @@
 # Observability
 
 Status: working. The stack runs, `swarm obs load` fills Postgres from the project's files,
-and development metrics and the event feed reach Prometheus and Loki. No dashboards yet.
+and development metrics and the event feed reach Prometheus and Loki. Five dashboards are provisioned (below).
 Verified against this repository's real files; the game-agent tables only against a
 hand-made trace file (no real trace exists yet). Working rules: `.claude/skills/observability`.
 
@@ -84,7 +84,7 @@ is the `service_name` label in Prometheus and Loki.
 | Path | What |
 | --- | --- |
 | `obs/grafana/provisioning/datasources/` | Prometheus, Loki, Tempo, Postgres; trace-to-logs, trace-to-metrics, log-to-trace links |
-| `obs/grafana/dashboards/` | dashboard JSON files, loaded automatically (empty) |
+| `obs/grafana/dashboards/` | dashboard JSON files, loaded automatically |
 | `obs/sql/NNNN_name.sql` | Postgres migrations, applied in order and recorded in `public.schema_migrations` |
 | `runtime/obs/obs.env` | generated passwords (git-ignored) |
 | podman volumes `swarm-obs-lgtm-data`, `swarm-obs-pg-data` | the data |
@@ -97,13 +97,37 @@ of each). Home is the default for anonymous viewers.
 | Dashboard | URL | Refresh | Answers |
 | --- | --- | --- | --- |
 | Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, items in flow, cost, commits, latest events |
-| Development flow | /d/swarm-flow | 15 s | done by stage and track, items in flow, phase timeline, rounds, events, commits |
-| Cost | /d/swarm-cost | 30 s | today and total, rates by role, model and kind, lead share, per item, per session |
+| Development flow | /d/swarm-flow | 15 s | done by stage and track, items in flow, phase timeline (coloured by phase name), rounds, events, commits |
+| Cost | /d/swarm-cost | 30 s | session and total cost, lead share, cost per accepted item and per commit (with and without the lead), running totals by role, model and kind, per item, per session |
 | Game agents | /d/swarm-agents | 30 s | runs, tool success, model calls, goal results (empty until traces exist) |
 | Item | /d/swarm-item?var-item=ID | 30 s | one item: phases, runs, commits, events (linked from tables) |
 
 OBS browser source, 1920x1080, no chrome around the panels:
-`http://127.0.0.1:3030/d/swarm-flow/x?orgId=1&kiosk&from=now-6h&to=now`.
+`http://127.0.0.1:3030/d/swarm-flow/x?orgId=1&kiosk`.
+
+**Session and range (Development flow, Cost).** Variable `Session` lists the sessions, newest
+first and selected by default; it scopes the session figures. Variable `Range` sets the time
+range of the charts: session start to now (default), last hour, 6 hours, 24 hours, 7 days, or
+"dashboard time picker" (the charts then follow the picker). The charts carry a relative-time
+override from `Range`, so the picker only applies to them in that last mode.
+
+**Definitions** (database views, migration `0005_session_views.sql`):
+
+| Term | Definition |
+| --- | --- |
+| Session | from its first activity to the start of the next session (the newest is open) |
+| Role | view `swarm.run_role`: lead; builder (`*-engineer`); reviewer (`work-reviewer`, `play-reviewer`); council; research (general-purpose, Explore, Plan, claude-code-guide, web-fetch, statusline-setup); other. The agent type is its own column |
+| Session cost | measured cost of every run of the session, lead included; "no lead" leaves the lead out |
+| Cost per accepted item | session cost divided by distinct items with an `accepted` phase line inside the session window; also shown without the lead |
+| Cost per commit | session cost divided by commits made inside the session window; also shown without the lead |
+| Lead share | lead cost divided by session cost; red above a third |
+
+View `swarm.session_summary` holds all of these per session; Home shows the newest session's
+cost and cost per accepted item with the same definition. The Cost charts plot running totals
+(value minus its value at the start of the range), not rates: the loader writes cumulative totals,
+and a rate of those is a row of spikes. Prometheus has totals only from when the loader first
+emitted them, so a range that starts earlier is flat at first. The Prometheus `role` label still
+carries the raw agent type; the Cost chart maps it to research in the query.
 
 Refresh chain: `swarm obs up` starts `swarm obs load --watch` in the background (pid
 `runtime/obs/loader.pid`, log `runtime/obs/loader.log`; `swarm obs status` shows it,
@@ -116,8 +140,7 @@ usage and traces are only read at the 15 s pass. Dashboards poll at 15 s or 30 s
 Postgres, Grafana health and data sources) and runs every panel and annotation query through
 the Grafana API; `--shots` also saves a headless 1920x1080 kiosk screenshot per dashboard
 to `runtime/obs/shots/`. Edit a dashboard in the UI, then export its JSON back into the file.
-Notes: cost "today" counts runs active today; cost per item by role stands in for phases
-(builder = build and fix, reviewer = review). The Tempo link of a run works once spans reach
+Note: cost per item by role stands in for phases (builder = build and fix, reviewer = review). The Tempo link of a run works once spans reach
 Tempo (agent traces are files for now). Loki `item` and `kind` are structured metadata:
 `{service_name="swarm-dev"} | item="x"`.
 
@@ -182,7 +205,8 @@ again on the next run: at worst twice, never lost.
 status `running` (steps and cost so far, no outcome); the next load fills it in.
 
 Views: `phase_span` (each phase with its duration), `item_current`, `item_cost`,
-`item_overview` (one row per matrix item: state, phase, cost, commits). Each table
+`item_overview` (one row per matrix item: state, phase, cost, commits), `run_role`,
+`session_window`, `session_summary` (definitions above). Each table
 carries a comment naming its source file (`\dt+ swarm.*`).
 
 ## Example queries
