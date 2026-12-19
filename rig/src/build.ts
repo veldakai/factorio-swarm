@@ -194,3 +194,48 @@ export async function inserterEnds(b: Bridge, player: string, e: { name: string;
   const r = await query(b, INSERTER_ENDS, { player, position: e.position, name: e.name });
   return r.pickup ? r : null;
 }
+
+// Charted water and the pump spots beside it: what a player sees as green pump ghosts along a shore.
+const SHORE = `local P = game.get_player(A.player)
+local s, f = P.surface, P.force
+local function charted(x, y) return f.is_chunk_charted(s, {math.floor(x / 32), math.floor(y / 32)}) end
+local water, key = {}, {}
+for _, t in ipairs(s.find_tiles_filtered{area = {A.box.left_top, A.box.right_bottom}, collision_mask = 'player'}) do
+  local p = t.position
+  if charted(p.x, p.y) then
+    water[#water+1] = {math.floor(p.x), math.floor(p.y)}
+    key[math.floor(p.x) .. ',' .. math.floor(p.y)] = true
+  end
+end
+local near = A.near
+table.sort(water, function(a, b) return (a[1] - near.x)^2 + (a[2] - near.y)^2 < (b[1] - near.x)^2 + (b[2] - near.y)^2 end)
+local seen, out, checks = {}, {}, 0
+for i = 1, math.min(#water, A.scan) do
+  local w = water[i]
+  for _, d in ipairs{{0, -1}, {1, 0}, {0, 1}, {-1, 0}} do
+    local x, y = w[1] + d[1], w[2] + d[2]
+    local k = x .. ',' .. y
+    if not key[k] and not seen[k] and charted(x, y) then
+      seen[k] = true
+      local pos = {x + 0.5, y + 0.5}
+      for _, dir in ipairs{0, 4, 8, 12} do
+        checks = checks + 1
+        if s.can_place_entity{name = 'offshore-pump', position = pos, direction = dir, force = P.force, build_check_type = defines.build_check_type.manual} then
+          out[#out+1] = {x = pos[1], y = pos[2], dir = dir, d = (pos[1] - near.x)^2 + (pos[2] - near.y)^2}
+        end
+      end
+    end
+  end
+end
+table.sort(out, function(a, b) return a.d < b.d end)
+local res = {}
+for i = 1, math.min(#out, A.limit) do res[i] = out[i] end
+return helpers.table_to_json{spots = res, water = #water}`;
+
+export type ShoreSpot = { position: Pos; direction: Dir };
+/** Valid offshore-pump spots (green ghost) on charted shore inside `box`, nearest to `near` first. `water` counts the water tiles seen. */
+export async function shoreSpots(b: Bridge, player: string, box: Box, near: Pos, limit = 12, scan = 250): Promise<{ spots: ShoreSpot[]; water: number }> {
+  const r = await query(b, SHORE, { player, box, near, limit, scan });
+  const spots = (Array.isArray(r.spots) ? r.spots : []).map((s: { x: number; y: number; dir: number }) => ({ position: { x: s.x, y: s.y }, direction: dirOf(s.dir)! }));
+  return { spots, water: r.water };
+}

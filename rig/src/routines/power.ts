@@ -1,0 +1,245 @@
+// Routine power (plain code, no model): steam power from an offshore pump to a consumer, as a player builds it.
+// Finds a shore in view (green pump ghosts), lays out pump, boiler and steam engine so their fluid connections line up
+// (computed from the client's prototype data), chains small electric poles to the consumer, fuels the boiler, and checks
+// by what the player sees: the hover panel of the engine, the boiler and the consumer. Pre: items in the bag and a
+// character. Post (ok): the consumer's status is not "no power" on two looks 1.5 s apart (sustained for that long, not
+// for ever: the fuel runs out). A consumer that is already powered is left alone (ok, nothing placed). Every failure
+// comes back as {ok: false, reason, placed}, never a throw; entities already placed stay and the hand is empty.
+import type { Player } from '../player.ts';
+import type { Box, Entity, Pos } from '../senses.ts';
+import * as senses from '../senses.ts';
+import { boxAt, canPlace, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
+
+export const POWER = { name: 'power', version: 1 } as const;
+
+export type PowerHands = Pick<Player, 'self' | 'view' | 'toWorld' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'window'>;
+export type PowerOptions = {
+  /** The entity to power (a lab): its name and position as the look at the area shows them. */
+  consumer: { name: string; position: Pos };
+  engines?: number; // 1 or 2 steam engines
+  fuel?: { item: string; count: number };
+  maxSeconds: number;
+  now?: () => number;
+};
+export type Piece = { name: string; position: Pos; direction: Dir };
+type Summary = { routine: string; version: number; seconds: number; placed: Piece[]; statuses: Record<string, string | null> };
+export type PowerResult = ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
+
+/** Hover statuses that mean no usable power (a lab with power and no research reads no_research_in_progress). */
+const UNPOWERED = /no_power|low_power|no_fuel/;
+const POLE_WIRE = 7.4; // tiles between two poles (the pole reaches 7.5)
+const SPOTS_TRIED = 6;
+const sq = (b: Box) => ({ x: (b.left_top.x + b.right_bottom.x) / 2, y: (b.left_top.y + b.right_bottom.y) / 2 });
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const near = (a: Pos, b: Pos, eps = 0.6) => dist(a, b) <= eps;
+const sameTile = (a: Pos, b: Pos) => Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y);
+
+/**
+ * All ways to join boiler and engines to a pump (and `pipes` straight pipes between): each a list of pieces whose
+ * fluid connections meet, none overlapping another or the pump. Nearest the consumer first.
+ */
+export function layouts(p: { pump: Proto; boiler: Proto; engine: Proto }, pump: { position: Pos; direction: Dir }, consumer: Pos, engines: number, pipes: number): Piece[][] {
+  const out: { pieces: Piece[]; score: number }[] = [];
+  const pc = connections(p.pump, pump.position, pump.direction)[0];
+  const lead: Piece[] = [];
+  let from: Conn = pc;
+  for (let i = 0; i < pipes; i++) {
+    const t = target(from);
+    lead.push({ name: 'pipe', position: t, direction: 'north' });
+    from = { fluidbox: 0, tile: t, dir: pc.dir, flow: 'input-output' };
+  }
+  for (const bo of joinTo(from, p.boiler, { fluidbox: 0 })) {
+    const steam = bo.conns.find((c) => c.fluidbox === 1);
+    if (!steam) continue;
+    const chain: Piece[] = [{ name: 'boiler', position: bo.position, direction: bo.direction }];
+    let conn: Conn = steam;
+    let ok = true;
+    for (let e = 0; e < engines && ok; e++) {
+      const opts = joinTo(conn, p.engine);
+      if (!opts.length) { ok = false; break; }
+      const o = opts[0];
+      chain.push({ name: 'steam-engine', position: o.position, direction: o.direction });
+      const far = o.conns.find((c) => c.dir === conn.dir && !near(target(c), conn.tile, 0.01));
+      if (!far) { if (e < engines - 1) ok = false; break; }
+      conn = far;
+    }
+    if (!ok) continue;
+    const all = [...lead, ...chain];
+    const boxes = all.map((x) => boxAt(x.name === 'pipe' ? pipeProto : x.name === 'boiler' ? p.boiler : p.engine, x.position, x.direction));
+    const pumpBox = boxAt(p.pump, pump.position, pump.direction);
+    let clash = boxes.some((b) => overlaps(b, pumpBox));
+    for (let i = 0; i < boxes.length && !clash; i++) for (let j = i + 1; j < boxes.length; j++) if (overlaps(boxes[i], boxes[j])) clash = true;
+    if (clash) continue;
+    const last = chain[chain.length - 1];
+    out.push({ pieces: all, score: dist(last.position, consumer) + 0.1 * pipes });
+  }
+  return out.sort((a, b) => a.score - b.score).map((o) => o.pieces);
+}
+const pipeProto: Proto = { name: 'pipe', item: 'pipe', supportsDirection: false, box: { left_top: { x: -0.29, y: -0.29 }, right_bottom: { x: 0.29, y: 0.29 } }, fluidboxes: [] };
+
+/** A pole's powered square (half side `supply`) touches this box. */
+export const covers = (pole: Pos, supply: number, b: Box): boolean =>
+  overlaps({ left_top: { x: pole.x - supply, y: pole.y - supply }, right_bottom: { x: pole.x + supply, y: pole.y + supply } }, b, 0.1);
+
+/**
+ * Small poles from the engines to the consumer: the first covers an engine, each next one is within wire reach of the
+ * one before, the last covers the consumer. `free` says (asynchronously, in batches) which tile centres can take a pole.
+ * Greedy: always the free tile nearest the consumer within reach. Returns null when it cannot get closer.
+ */
+export async function polePath(
+  o: { engines: Box[]; consumer: Box; keepOut: Box[]; supply: number; wire?: number; max?: number },
+  free: (tiles: Pos[]) => Promise<boolean[]>,
+): Promise<Pos[] | null> {
+  const wire = o.wire ?? POLE_WIRE, max = o.max ?? 14;
+  const target = sq(o.consumer);
+  const tilesAround = (c: Pos, r: number): Pos[] => {
+    const out: Pos[] = [];
+    for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++) for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
+      const p = { x: Math.floor(c.x) + dx + 0.5, y: Math.floor(c.y) + dy + 0.5 };
+      const pb: Box = { left_top: { x: p.x - 0.5, y: p.y - 0.5 }, right_bottom: { x: p.x + 0.5, y: p.y + 0.5 } };
+      if (dist(p, c) <= r && !o.keepOut.some((k) => overlaps(k, pb)) && !overlaps(o.consumer, pb)) out.push(p);
+    }
+    return out;
+  };
+  const pickFree = async (cands: Pos[]): Promise<Pos | null> => {
+    for (let i = 0; i < cands.length; i += 16) {
+      const batch = cands.slice(i, i + 16);
+      const ok = await free(batch);
+      const k = ok.findIndex(Boolean);
+      if (k >= 0) return batch[k];
+    }
+    return null;
+  };
+  // first pole: covers an engine, nearest the consumer
+  const first: Pos[] = [];
+  for (const e of o.engines) first.push(...tilesAround(sq(e), 5).filter((p) => covers(p, o.supply, e)));
+  first.sort((a, b) => dist(a, target) - dist(b, target));
+  let cur = await pickFree(first);
+  if (!cur) return null;
+  const chain = [cur];
+  while (!covers(cur, o.supply, o.consumer)) {
+    if (chain.length >= max) return null;
+    const c0: Pos = cur;
+    const cands = tilesAround(c0, wire).filter((p) => dist(p, target) < dist(c0, target) - 0.9).sort((a, b) => dist(a, target) - dist(b, target));
+    // prefer a tile that already covers the consumer, else the nearest free one
+    const next = await pickFree(cands);
+    if (!next) return null;
+    chain.push(next);
+    cur = next;
+  }
+  return chain;
+}
+
+export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult> {
+  const now = o.now ?? Date.now;
+  const t0 = now();
+  const placed: Piece[] = [];
+  const statuses: Record<string, string | null> = {};
+  const summary = (): Summary => ({ routine: POWER.name, version: POWER.version, seconds: Math.round((now() - t0) / 100) / 10, placed, statuses });
+  const fail = async (reason: string): Promise<PowerResult> => {
+    await h.releaseAll().catch(() => {});
+    await h.clearCursor().catch(() => {});
+    return { ok: false, reason, ...summary() };
+  };
+  try {
+    const engines = o.engines ?? 1;
+    const fuel = o.fuel ?? { item: 'coal', count: 10 };
+    if (!(engines === 1 || engines === 2)) return fail('engines must be 1 or 2');
+    if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
+    const left = () => o.maxSeconds * 1000 - (now() - t0);
+    const me = await h.self();
+    if (!me.reach) return fail('no character');
+    const have = (item: string) => me.inventory.filter((i) => i.name === item).reduce((a, i) => a + i.count, 0) + (me.cursor?.name === item ? me.cursor.count : 0);
+    const need: Record<string, number> = { 'offshore-pump': 1, boiler: 1, 'steam-engine': engines, [fuel.item]: fuel.count };
+    const poleFor = (await protos(h.bridge, ['small-electric-pole']))['small-electric-pole'];
+    const [cons] = await h.nearby(0.6, { center: o.consumer.position, names: [o.consumer.name], limit: 1 });
+    if (!cons) return fail(`consumer ${o.consumer.name} not found at that position`);
+    // Already powered (for example by an earlier run): nothing to build.
+    const g0 = await h.closeGui();
+    if (g0.ok && (await h.select(cons)).ok) {
+      const st = (await senses.hovered(h.bridge, h.name))?.status ?? null;
+      if (st && !UNPOWERED.test(st)) { statuses[o.consumer.name] = st; return { ok: true, ...summary() }; }
+    }
+    for (const [item, n] of Object.entries(need)) if (have(item) < n) return fail(`missing ${item}: have ${have(item)}, need ${n}`);
+    if (have('small-electric-pole') < 1) return fail('missing small-electric-pole: have 0, need at least 1');
+    const P = await protos(h.bridge, ['offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole']);
+    if (!P['offshore-pump'] || !P.boiler || !P['steam-engine'] || !poleFor) return fail('this game has no steam power prototypes');
+    const proto = { pump: P['offshore-pump'], boiler: P.boiler, engine: P['steam-engine'] };
+
+    // 1. a shore in view
+    const v = await h.view();
+    const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
+    const found = await shoreSpots(h.bridge, h.name, { left_top: a, right_bottom: c }, cons.position, 24);
+    if (!found.spots.length) return fail(found.water === 0 ? 'no water in view: walk toward water and look again' : 'water in view but no free shore for a pump');
+
+    // 2. a layout that fits: pick the first spot (nearest the consumer) whose pump, boiler, engines are all green
+    let chosen: { spot: ShoreSpot; pieces: Piece[] } | null = null;
+    for (const spot of found.spots.slice(0, SPOTS_TRIED)) {
+      for (const pipes of [0, 1, 2]) {
+        for (const pieces of layouts(proto, spot, cons.position, engines, pipes).slice(0, 6)) {
+          const g = await canPlace(h.bridge, h.name, pieces.filter((x) => x.name !== 'pipe').map((x) => x));
+          if (g.every((x) => x.ok) && (pipes === 0 || have('pipe') >= pipes)) { chosen = { spot, pieces }; break; }
+        }
+        if (chosen) break;
+      }
+      if (chosen) break;
+    }
+    if (!chosen) return fail('no layout fits: pump, boiler and engine are blocked at every shore spot tried');
+    const pumpBox = boxAt(proto.pump, chosen.spot.position, chosen.spot.direction);
+    const boxes = chosen.pieces.map((x) => boxAt(x.name === 'pipe' ? pipeProto : x.name === 'boiler' ? proto.boiler : proto.engine, x.position, x.direction));
+    const engineBoxes = chosen.pieces.map((x, i) => (x.name === 'steam-engine' ? boxes[i] : null)).filter((b): b is Box => !!b);
+
+    // 3. poles
+    const supply = poleFor.supplyArea ?? 2.5;
+    const poles = await polePath({ engines: engineBoxes, consumer: cons.box, keepOut: [pumpBox, ...boxes], supply },
+      async (tiles) => (await canPlace(h.bridge, h.name, tiles.map((t) => ({ name: 'small-electric-pole', position: t, direction: 'north' as Dir })))).map((x) => x.ok));
+    if (!poles) return fail('no pole path from the engine to the consumer: blocked or too far');
+    if (have('small-electric-pole') < poles.length) return fail(`missing small-electric-pole: have ${have('small-electric-pole')}, need ${poles.length}`);
+
+    // 4. build, in the order the water flows; each piece is skipped when it already stands there
+    const build: Piece[] = [{ name: 'offshore-pump', position: chosen.spot.position, direction: chosen.spot.direction }, ...chosen.pieces,
+      ...poles.map((p) => ({ name: 'small-electric-pole', position: p, direction: 'north' as Dir }))];
+    const entities: Record<string, Entity> = {};
+    for (const piece of build) {
+      if (left() < 0) return fail('timeout');
+      const there = (await h.nearby(0.6, { center: piece.position, names: [piece.name], limit: 1 }))[0];
+      let e = there;
+      if (!e) {
+        const r = await h.place(piece.name, piece.position, { direction: piece.direction });
+        if (!r.ok) return fail(`${piece.name} at ${piece.position.x},${piece.position.y}: ${r.reason}`);
+        e = r.entity;
+      }
+      if (piece.name !== 'small-electric-pole' && piece.name !== 'pipe' && !near(e.position, piece.position, 0.3))
+        return fail(`${piece.name} stands at ${e.position.x},${e.position.y}, not ${piece.position.x},${piece.position.y}: its connections do not line up`);
+      placed.push({ name: piece.name, position: e.position, direction: piece.direction });
+      entities[piece.name + (piece.name === 'steam-engine' ? placed.filter((q) => q.name === piece.name).length : '')] = e;
+    }
+
+    // 5. fuel
+    const boiler = entities.boiler;
+    const ins = await h.insertInto(boiler, fuel.item, fuel.count);
+    if (!ins.ok) return fail(`fuel: ${ins.reason}`);
+
+    // 6. look: engine, boiler, then the consumer twice
+    const status = async (e: { name: string; position: Pos }): Promise<string | null> => {
+      const g = await h.closeGui();
+      if (!g.ok) return null;
+      const s = await h.select(e);
+      if (!s.ok) return null;
+      return (await senses.hovered(h.bridge, h.name))?.status ?? null;
+    };
+    let lastOk = false;
+    while (left() > 0) {
+      statuses.boiler = await status(boiler);
+      statuses.engine = await status(entities['steam-engine1']);
+      statuses[o.consumer.name] = await status(cons);
+      const powered = !!statuses[o.consumer.name] && !UNPOWERED.test(statuses[o.consumer.name]!);
+      if (powered && lastOk) return { ok: true, ...summary() };
+      lastOk = powered;
+      await new Promise((r) => setTimeout(r, powered ? 1500 : 1000));
+    }
+    return fail(`the ${o.consumer.name} is not powered (engine ${statuses.engine}, boiler ${statuses.boiler}, ${o.consumer.name} ${statuses[o.consumer.name]})`);
+  } catch (err) {
+    return fail(`error: ${(err as Error).message}`);
+  }
+}
