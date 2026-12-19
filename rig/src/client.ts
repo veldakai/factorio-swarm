@@ -1,11 +1,40 @@
 // Client lifecycle: launch a Factorio game client with the bridge injected, stop it, talk to its bridge socket.
 import fs from 'node:fs';
 import path from 'node:path';
-import { BIN, DYLIB, RUNTIME, clientDir, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
+import { execFile } from 'node:child_process';
+import { BIN, DYLIB, RUNTIME, clientDir, configIni, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
 import { isRunning, spawnDetached, stopProcess, waitFor, withTimeout } from './proc.ts';
 import { Bridge, type Reply, type Step } from './bridge.ts';
 
-export type ClientInfo = { agent: string; connect: string; pid?: number; started: string };
+export type ClientInfo = { agent: string; connect: string; pid?: number; started: string; profile?: Profile; size?: string };
+
+/** What a client costs: background (unwatched: half-resolution sprites, effects off, window hidden), watch (same
+ *  graphics, window parked where a person can bring it up), stream (full quality for capture). See docs/environment.md. */
+export type Profile = 'background' | 'watch' | 'stream';
+export const PROFILE_NAMES: Profile[] = ['background', 'watch', 'stream'];
+const CHEAP = [
+  'graphics-quality=medium', 'texture-compression-level=low-quality',
+  'show-smoke=false', 'show-clouds=false', 'show-fog=false', 'show-space-dust=false', 'show-decoratives=false',
+  'show-particles=false', 'show-animated-water=false', 'show-tree-distortion=false', 'additional-terrain-effects=false',
+  'light-occlusion=false', 'high-quality-animations=false', 'high-quality-shadows=false', 'high-quality-terrain=false',
+];
+/** graphics: lines for config.ini [graphics] (read at launch); window: the bridge window order after joining. */
+export const PROFILES: Record<Profile, { graphics: string[]; window: 'out' | 'back' }> = {
+  background: { graphics: ['cache-sprite-atlas=true', ...CHEAP], window: 'out' },
+  watch: { graphics: ['cache-sprite-atlas=true', ...CHEAP], window: 'back' },
+  stream: { graphics: ['cache-sprite-atlas=true'], window: 'back' },
+};
+
+export function parseProfile(s: string | undefined): Profile {
+  if (s === undefined) return 'background';
+  if (!(PROFILE_NAMES as string[]).includes(s)) throw new Error(`--profile must be one of ${PROFILE_NAMES.join(', ')}`);
+  return s as Profile;
+}
+
+/** The client's config.ini: the shared base plus the profile's graphics lines. Written at every start. */
+export function profileIni(dir: string, profile: Profile): string {
+  return configIni(dir) + PROFILES[profile].graphics.map((l) => l + '\n').join('');
+}
 
 export function parseSize(s: string): string {
   if (!/^\d{3,5}x\d{3,5}$/.test(s)) throw new Error('--size must look like 1280x720');
@@ -46,16 +75,59 @@ export async function bridgeReachable(agent: string): Promise<boolean> {
 }
 
 /** Clients with their running state and whether the bridge answers a ping. */
-export async function clientStatus(): Promise<{ agent: string; connect: string; pid?: number; running: boolean; bridge: boolean }[]> {
+export async function clientStatus(): Promise<{ agent: string; connect: string; pid?: number; running: boolean; bridge: boolean; profile?: Profile }[]> {
   return Promise.all(
     listClients().map(async (c) => {
       const running = clientRunning(c);
-      return { agent: c.agent, connect: c.connect, pid: c.pid, running, bridge: running && (await bridgeReachable(c.agent)) };
+      return { agent: c.agent, connect: c.connect, pid: c.pid, running, bridge: running && (await bridgeReachable(c.agent)), profile: c.profile };
     }),
   );
 }
 
-export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean }): Promise<ClientInfo> {
+export type ClientUsage = { agent: string; cpuPct: number | null; memoryMb: number | null; fps: number | null };
+
+/** "4796M", "1829M-", "512K", "2G" (top's MEM column, the physical footprint including graphics memory) to MB. */
+export function parseTopMem(s: string): number | null {
+  const m = /^(\d+(?:\.\d+)?)([KMGB])[+-]?$/.exec(s.trim());
+  if (!m) return null;
+  return Math.round(Number(m[1]) * ({ B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 } as Record<string, number>)[m[2]]);
+}
+
+const run = (cmd: string, args: string[], ms: number) =>
+  new Promise<string>((resolve) => execFile(cmd, args, { timeout: ms, maxBuffer: 8 << 20 }, (e, out) => resolve(e ? '' : out)));
+
+/** CPU (ps, a decaying average, percent of one core), physical footprint (top) and rendered frames per second
+ *  (two bridge pings sampleMs apart) of the given running clients. Read-only; unknown values are null. */
+export async function clientUsage(clients: { agent: string; pid?: number }[], sampleMs = 1000): Promise<ClientUsage[]> {
+  const live = clients.filter((c) => c.pid);
+  if (!live.length) return [];
+  const frames = async (agent: string): Promise<number | null> => {
+    try { const r = await bridgeRequest(agent, { op: 'ping' }, 2000); return r.ok ? Number(r.frames) : null; } catch { return null; }
+  };
+  const t0 = Date.now();
+  const [f0, ps, top] = await Promise.all([
+    Promise.all(live.map((c) => frames(c.agent))),
+    run('ps', ['-o', 'pid=,pcpu=', '-p', live.map((c) => c.pid).join(',')], 5000),
+    run('top', ['-l', '1', '-stats', 'pid,mem'], 5000),
+  ]);
+  await new Promise((r) => setTimeout(r, Math.max(0, sampleMs - (Date.now() - t0))));
+  const f1 = await Promise.all(live.map((c) => frames(c.agent)));
+  const secs = (Date.now() - t0) / 1000;
+  const col = (text: string) => new Map(text.split('\n').map((l) => l.trim().split(/\s+/)).filter((p) => /^\d+$/.test(p[0])).map((p) => [Number(p[0]), p[1]]));
+  const cpu = col(ps), mem = col(top);
+  return live.map((c, i) => {
+    const a = f0[i], b = f1[i];
+    return {
+      agent: c.agent,
+      cpuPct: cpu.has(c.pid!) ? Number(cpu.get(c.pid!)) : null,
+      memoryMb: mem.has(c.pid!) ? parseTopMem(mem.get(c.pid!)!) : null,
+      fps: a !== null && b !== null && secs > 0 ? Math.round(((b - a) / secs) * 10) / 10 : null,
+    };
+  });
+}
+
+export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile }): Promise<ClientInfo> {
+  const profile = opts.profile ?? 'background';
   requireName('agent', agent);
   const dir = clientDir(agent);
   const sock = sockPath(agent);
@@ -64,6 +136,7 @@ export async function startClient(agent: string, connect: string, opts: { size: 
   const existing = readJson<ClientInfo>(path.join(dir, 'client.json'));
   if (existing && clientRunning(existing)) throw new Error(`client ${agent} is already running (pid ${existing.pid})`);
   ensureDataDir(dir);
+  fs.writeFileSync(path.join(dir, 'config/config.ini'), profileIni(dir, profile));
   const player = path.join(dir, 'player-data.json');
   if (!fs.existsSync(player)) writeJson(player, { 'service-username': agent, 'service-token': '' });
   fs.rmSync(sock, { force: true });
@@ -76,12 +149,35 @@ export async function startClient(agent: string, connect: string, opts: { size: 
     '--disable-audio',
     '--window-size', opts.size,
   ], { cwd: dir, env, outFile: path.join(dir, 'client.out') });
-  const info: ClientInfo = { agent, connect, pid, started: new Date().toISOString() };
+  const info: ClientInfo = { agent, connect, pid, started: new Date().toISOString(), profile, size: opts.size };
   writeJson(path.join(dir, 'client.json'), info);
   const log = path.join(dir, 'factorio-current.log');
   const inGame = () => fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('to(InGame)');
   await waitFor('client bridge and InGame', async () => inGame() && (await bridgeReachable(agent)), 120_000, () => isRunning(pid, dir));
+  if (!opts.attached) await applyWindow(agent, profile);
   return info;
+}
+
+/** Hides (background) or parks (watch, stream) the window. Never brings it to the front. */
+async function applyWindow(agent: string, profile: Profile): Promise<void> {
+  const r = await bridgeRequest(agent, { op: 'window', order: PROFILES[profile].window });
+  if (!r.ok) throw new Error(`window ${PROFILES[profile].window} failed: ${r.error}`);
+}
+
+/** Switches a client's profile. Between background and watch only the window changes; to or from stream the
+ *  graphics settings change, which needs a restart (the player leaves and rejoins, about 5 s with the atlas cache). */
+export async function setProfile(agent: string, profile: Profile): Promise<{ restarted: boolean; info: ClientInfo }> {
+  const info = loadClient(agent);
+  if (!clientRunning(info)) throw new Error(`client ${agent} is not running`);
+  const before = info.profile ?? 'stream'; // clients started before profiles ran at full quality
+  if (PROFILES[before].graphics.join() === PROFILES[profile].graphics.join()) {
+    await applyWindow(agent, profile);
+    const next = { ...info, profile };
+    writeJson(path.join(clientDir(agent), 'client.json'), next);
+    return { restarted: false, info: next };
+  }
+  await stopClient(agent);
+  return { restarted: true, info: await startClient(agent, info.connect, { size: info.size ?? '1280x720', attached: false, profile }) };
 }
 
 export async function stopClient(agent: string): Promise<string> {

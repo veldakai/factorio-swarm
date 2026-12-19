@@ -166,3 +166,9 @@
 {"at":"2026-12-19T17:04:03.067Z","item":"gui-research","phase":"review","agent":"reviewer"}
 {"at":"2026-12-19T17:06:29.495Z","item":"gui-research","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"screen-open probe, self-verifying sequence, failure-path tests"}
 {"at":"2026-12-19T17:09:10.860Z","item":"gather-routine","phase":"review","agent":"rig-builder","note":"builder done, ready for review"}
+{"at":"2026-12-19T17:09:52.424Z","item":"playbook-burner","phase":"build","agent":"playbook-writer","model":"claude-opus-5-5"}
+{"at":"2026-12-19T17:09:52.521Z","item":"hands-reliability","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"fixing hand and sense defects from seed study"}
+{"at":"2026-12-19T17:09:56.796Z","item":"charter-v2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"reading code; starting v2 charter and checks"}
+{"at":"2026-12-19T17:10:03.528Z","item":"gather-routine","phase":"review","agent":"reviewer"}
+{"at":"2026-12-19T17:12:35.280Z","item":"playbook-burner","phase":"committed","commit":"096b0aa"}
+{"at":"2026-12-19T17:13:48.899Z","item":"gather-routine","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: clean errors, distinct reasons, wood figure, peaceful server"}

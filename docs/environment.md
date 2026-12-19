@@ -75,8 +75,67 @@ Because a parked window ignores the mouse, you move it with a command, not by dr
 | `swarm client window a1 --attach` | Hand it to a human: a normal, focusable window |
 | `swarm client window a1 --detach` | Give it back to the agent |
 
-Cost per client on an M5 Pro: about 3.3 GB of memory and a fifth of one core at
-1280x720. A client simulates the whole game, like any multiplayer client.
+A client simulates the whole game, like any multiplayer client. What it costs depends on
+its profile (next section).
+
+## Client profiles
+
+What a client costs depends on whether anyone looks at it. `swarm client start` takes
+`--profile`; the profile is kept in `client.json` and shown by `swarm status`.
+
+| Profile | Use | Graphics (config.ini, read at launch) | Window |
+| --- | --- | --- | --- |
+| `background` (default) | Tests, unattended agents | Medium sprite quality (half resolution), low-quality texture compression, smoke, clouds, fog, decoratives, particles, animated water, light occlusion and high-quality shadows, animations and terrain off | Hidden (`order out`): nothing on the desktop |
+| `watch` | A person may look at it | Same as background | Parked below normal windows; `swarm client window --front` to look |
+| `stream` | OBS capture | Full quality | Parked |
+
+All three turn on the game's sprite atlas cache (`atlas-cache.dat` in the client folder,
+about 0.9 GB), so a restart joins in 3 to 12 s instead of 20 to 90 s. The first start
+after a change of graphics settings rebuilds it.
+
+Switch at run time with `swarm client profile <agent> <profile>`. Between background and
+watch only the window changes. To or from stream the client restarts (graphics settings
+are read at launch): the player leaves and rejoins.
+
+Measured on an M5 Pro, 48 GB, Factorio 2.1.25, 1280x720 window, one idle client on a
+fresh map, with about twelve other game processes running (so CPU and GPU are noisy,
+plus or minus 3 points):
+
+| Profile | Memory (physical footprint) | of which graphics | GPU | CPU (one core) | Frames per second | Join |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before profiles (full quality, window parked) | 4.86 GB (peak 6.6 GB while loading) | 4.23 GB | 8 to 10 % | 13 to 15 % | 60 | 20 to 90 s |
+| `stream` | 4.77 GB | 4.25 GB | 15 to 19 % | 13 % | 60 | 17 s (cache build) |
+| `background` | 1.81 GB | 1.29 GB | 4 to 12 % | 13 % | 60 | 3 to 12 s |
+
+Graphics memory is GPU memory: it is wired, so macOS cannot compress or swap it. Walking
+did not change these numbers. CPU is mostly the game simulation every client has to run;
+rendering is about 2 % of a core, so skipping frames would save little.
+
+Each setting on its own (idle, same conditions):
+
+| Setting | Memory | Effect | Used |
+| --- | --- | --- | --- |
+| `graphics-quality=medium` | 4.86 to 2.15 GB | Sprites at half resolution; GUI layout unchanged | background, watch |
+| `texture-compression-level=low-quality` | a further 0.2 GB | Slightly blurrier sprites | background, watch |
+| Visual effects off (list above) | a further 0.03 GB | GPU a few points lower | background, watch |
+| `cache-sprite-atlas=true` | none | Join 3 to 12 s | all |
+| Window hidden (`order out`) | none | GPU about 1 point lower; frames and screenshots continue | background |
+| `video-memory-usage=low` | none (graphics moves to ordinary memory: 4.97 GB) | | no |
+| `optimize-for-low-vram=true` | none on top of medium | | no |
+| `render-in-native-resolution=false` | 0.15 GB | GPU halves, but the GUI scale becomes 0.75 instead of 1.25 and the measured GUI layouts no longer apply | no |
+
+Not possible: a client without graphics (the game's only no-graphics modes are the
+server, benchmarks and `--test-scenario`, none of which joins a multiplayer game), and
+sharing sprite memory between clients (each process owns its GPU textures; the atlas cache
+only speeds up loading).
+
+Live tests in the background profile (hidden window): `player`, `gui`, `machines`,
+`looks`, run twice, give the same results as full quality (`gui` 3/3, `machines` 11/12,
+`looks` 10/12, `player` 5/6: the same four tests fail in every profile), no desync. Not verified yet: OBS capture of a `stream`
+client.
+
+Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
+`swarm.env.client_memory_mb` and `swarm.env.client_fps` per running client.
 
 ## Operating it: the `swarm` CLI
 
@@ -87,7 +146,8 @@ Cost per client on an M5 Pro: about 3.3 GB of memory and a fifth of one core at
 | `swarm server start <name> [--lan]` | Start it (local only; `--lan` opens the game port to the network) |
 | `swarm server stop <name>` | Save and stop |
 | `swarm server rcon <name> <command>` | Operator console command |
-| `swarm client start <agent> (--server <name> \| --connect host:port) [--size WxH] [--attached]` | Start an agent's client and wait until it is in game |
+| `swarm client start <agent> (--server <name> \| --connect host:port) [--size WxH] [--attached] [--profile background\|watch\|stream]` | Start an agent's client and wait until it is in game |
+| `swarm client profile <agent> background\|watch\|stream` | Switch profile; to or from stream restarts the client |
 | `swarm client stop <agent>` | Stop it |
 | `swarm client shot <agent> [--scale 0.5] [--out file]` | Save what the agent sees |
 | `swarm client window <agent> --front \| --back \| --attach \| --detach [--frame x,y,w,h]` | Show, park, hand over or move the window |
@@ -115,8 +175,9 @@ Each agent window is a normal macOS window titled "Factorio: Space Age", so OBS 
 capture can pick it up. Factorio normally stops drawing when macOS reports its window as
 covered or on another Space; the bridge removes that (the same fix as the earlier
 `Factorio (capture).app` experiment), so an agent window keeps producing frames wherever
-it is. An OBS capture against this build has not been re-run yet; do that before the
-first stream.
+it is. Start the captured client with `--profile stream` (or switch it with
+`swarm client profile <agent> stream`); background clients have no window to capture.
+An OBS capture against this build has not been re-run yet; do that before the first stream.
 
 ## Senses and motor primitives
 

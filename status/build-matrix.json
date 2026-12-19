@@ -263,6 +263,13 @@
           "state": "doing",
           "changed": "2026-12-19",
           "note": "Measure client cost, find levers, add background/watch/stream profiles"
+        },
+        {
+          "id": "hands-reliability",
+          "title": "Hand defects found by the seed study",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "fixing hand and sense defects from seed study"
         }
       ]
     },
@@ -280,19 +287,22 @@
         {
           "id": "playbook-burner",
           "title": "Playbook: burner city",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19"
         },
         {
           "id": "playbook-standards",
           "title": "Playbook: build standards",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "first version, untested in play"
         },
         {
           "id": "gather-routine",
           "title": "First routine: gather a resource by hand",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "builder done, ready for review"
+          "note": "review fixes: clean errors, distinct reasons, wood figure, peaceful server"
         }
       ]
     },
@@ -320,6 +330,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Reviewed; at most three attempts per goal under the shared cap. Not yet run with a real model"
+        },
+        {
+          "id": "charter-v2",
+          "title": "Burner city v2 charter, entity checks, done detection, trace text",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "reading code; starting v2 charter and checks"
         }
       ]
     },

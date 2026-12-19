@@ -84,6 +84,10 @@ force has actually charted or can see.
   raise the window are ignored, and App Nap is disabled. The window always reports itself
   "visible": Factorio stops rendering when macOS says its window is occluded (covered, or
   on another Space), and this keeps it drawing.
+- **Hidden window.** `window` with `order: out` removes the window from the screen (the
+  `background` client profile does this). The game keeps rendering at 60 fps, input,
+  `lua` and `screenshot` keep working, and `order: back` brings it back parked. Measured
+  on 2.1.25 with the live tests `player`, `gui`, `machines`, `looks`.
 
 ## Porting to a new Factorio version
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { APP, ROOT, DYLIB, clientDir, requireName } from './paths.ts';
 import { flag, parseArgs, isRunning } from './proc.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
-import { bridgeRequest, clientStatus, loadClient, parseSize, screenshot, startClient, stopClient, windowRequest } from './client.ts';
+import { bridgeRequest, clientStatus, loadClient, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
 import { addItem, isState, listItems, readMatrix, setItemState, writeMatrix } from './matrix.ts';
 import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
 import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
@@ -18,6 +18,11 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm server stop <name>
   swarm server rcon <name> <command...>
   swarm client start <agent> (--server <name> | --connect host:port) [--size 1280x720] [--attached]
+                 [--profile background|watch|stream]
+                                         background (default): cheap graphics, window hidden; watch: same,
+                                         window parked; stream: full quality for capture
+  swarm client profile <agent> background|watch|stream
+                                         switch at run time (to or from stream restarts the client)
   swarm client stop <agent>
   swarm client shot <agent> [--out file] [--scale 0.5]
   swarm client window <agent> (--front | --back | --attach | --detach) [--frame x,y,w,h]
@@ -76,8 +81,8 @@ async function status(): Promise<void> {
   const yn = (b: boolean) => (b ? 'yes' : 'no');
   console.log(table([['SERVER', 'PORT', 'RCON', 'PID', 'RUNNING'], ...serverStatus().map((s) => [s.name, String(s.port), String(s.rconPort), String(s.pid ?? '-'), yn(s.running)])]));
   console.log();
-  const rows: string[][] = [['CLIENT', 'CONNECT', 'PID', 'RUNNING', 'BRIDGE']];
-  for (const c of await clientStatus()) rows.push([c.agent, c.connect, String(c.pid ?? '-'), yn(c.running), yn(c.bridge)]);
+  const rows: string[][] = [['CLIENT', 'CONNECT', 'PID', 'RUNNING', 'BRIDGE', 'PROFILE']];
+  for (const c of await clientStatus()) rows.push([c.agent, c.connect, String(c.pid ?? '-'), yn(c.running), yn(c.bridge), c.profile ?? '-']);
   console.log(table(rows));
 }
 
@@ -115,8 +120,13 @@ async function client(sub: string | undefined, rest: string[]): Promise<void> {
       connect = `127.0.0.1:${info.port}`;
     }
     if (!connect) throw new Error('give --server <name> or --connect host:port');
-    const info = await startClient(agent, connect, { size: parseSize(flag(a, 'size') ?? '1280x720'), attached: a.flags.attached === true });
-    console.log(`client ${agent} in game (pid ${info.pid}, ${connect})`);
+    const profile = parseProfile(flag(a, 'profile'));
+    const info = await startClient(agent, connect, { size: parseSize(flag(a, 'size') ?? '1280x720'), attached: a.flags.attached === true, profile });
+    console.log(`client ${agent} in game (pid ${info.pid}, ${connect}, profile ${profile})`);
+  } else if (sub === 'profile') {
+    if (!a.pos[1]) throw new Error('usage: swarm client profile <agent> background|watch|stream');
+    const r = await setProfile(agent, parseProfile(a.pos[1]));
+    console.log(`client ${agent}: profile ${r.info.profile}${r.restarted ? ` (restarted, pid ${r.info.pid})` : ''}`);
   } else if (sub === 'stop') {
     console.log(`client ${agent}: ${await stopClient(agent)}`);
   } else if (sub === 'shot') {
@@ -130,7 +140,7 @@ async function client(sub: string | undefined, rest: string[]): Promise<void> {
     if (!a.pos[1]) throw new Error("usage: swarm client call <agent> '<json>'");
     loadClient(agent);
     console.log(JSON.stringify(await bridgeRequest(agent, JSON.parse(a.pos[1]))));
-  } else throw new Error('usage: swarm client start|stop|shot|window|call <agent>');
+  } else throw new Error('usage: swarm client start|stop|profile|shot|window|call <agent>');
 }
 
 function matrix(sub: string | undefined, rest: string[]): void {
