@@ -27,6 +27,8 @@ Defined in `.claude/agents/`.
 | `work-reviewer` | Checks a finished change against its brief: reads the diff, re-runs the checks, verifies the rules | Sonnet | no |
 | `play-reviewer` | Reads a recorded session or episode and files findings | Sonnet (Haiku for small episodes) | no |
 | `council-member` | One critic with one lens | Sonnet | no |
+| `obs-engineer` | Observability stack and telemetry: collector, stores, Postgres loader, Grafana dashboards as code | Sonnet | yes |
+| `cost-analyst` | Reads measured usage of development and of game agents; returns the few changes that would save the most | Sonnet | no |
 
 Searching code and the old repository uses Claude Code's built-in `Explore` agent.
 
@@ -45,6 +47,9 @@ of work, so briefs stay short and the same mistakes are not repeated.
 | `review-work` | work-reviewer | Review steps, the standing rules to check, the verdict format |
 | `review-play` | play-reviewer | What to look for at each evaluation level, the finding format |
 | `council-critique` | council-member | The six lenses and the critique format |
+| `reflect` | lead | Reviewing your own work: what moves to a skill, an agent, a new role or an automation |
+| `observability` | obs-engineer | What goes into which store, how code emits, dashboards as code, how to verify |
+| `cost-review` | cost-analyst | What to read, what to look for, the finding format |
 | `workforce` | lead | Who gets what, what a brief contains, when to review and convene a council, cost discipline, upkeep |
 
 ## How a change flows
@@ -105,5 +110,19 @@ The lead owns the line-up and decides what each agent knows.
 
 Skills stay short: every line must change behaviour. This page is updated with any change.
 
-Not yet exercised: `play-reviewer` and the council wait for the first recorded sessions
+## Roles: when a concern gets its own specialist
+
+A role is created when a concern keeps coming back, has its own data and know-how, and
+someone can say what it reads, what it returns and who acts on it. Otherwise it is a
+line in a skill.
+
+| Concern | Decision | Reason |
+| --- | --- | --- |
+| Cost ("CFO") | `cost-analyst`, advises only | Cost came up repeatedly; the first estimate was five times too low; the lead was 46% of spend |
+| Observability | `obs-engineer` | A stack of its own (stores, collector, dashboards) with rules unlike rig code |
+| Release and commits | No role; the `delivery` skill | Every builder commits its own work; nothing left to coordinate |
+| Security and fair play | No role; standing rules in `review-work` | Checked on every change already |
+| Game design and factory quality | No role yet; a council lens | Waits for the first recorded play |
+
+Not yet exercised: `cost-analyst`, `obs-engineer`, `play-reviewer` and the council wait for the first recorded sessions
 and evaluation results.

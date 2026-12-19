@@ -1,0 +1,257 @@
+// swarm obs: brings the observability stack (podman pod: grafana/otel-lgtm + postgres) up and down.
+import { spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT, RUNTIME } from './paths.ts';
+import { sleep } from './proc.ts';
+
+export const OBS_DIR = path.join(ROOT, 'obs');
+export const DATA_DIR = path.join(RUNTIME, 'obs');
+export const ENV_FILE = path.join(DATA_DIR, 'obs.env');
+
+export const POD = 'swarm-obs';
+export const LGTM = { name: 'swarm-obs-lgtm', image: 'docker.io/grafana/otel-lgtm:0.44.0', volume: 'swarm-obs-lgtm-data' };
+export const PG = { name: 'swarm-obs-postgres', image: 'docker.io/library/postgres:18.7-alpine3.25', volume: 'swarm-obs-pg-data' };
+
+/** Host ports, all bound to 127.0.0.1. [host, container]. */
+export const PORTS = {
+  grafana: [3030, 3000],
+  otlp: [4318, 4318],
+  prometheus: [9090, 9090],
+  loki: [3100, 3100],
+  tempo: [3200, 3200],
+  postgres: [5433, 5432],
+} as const;
+const host = (k: keyof typeof PORTS): number => PORTS[k][0];
+
+export type ObsCommand = { cmd: 'up' | 'down' | 'status' | 'reset' };
+
+export function parseObsArgs(sub: string | undefined, rest: string[]): ObsCommand {
+  if (sub === 'up' || sub === 'down' || sub === 'status') {
+    if (rest.length) throw new Error(`swarm obs ${sub} takes no arguments`);
+    return { cmd: sub };
+  }
+  if (sub === 'reset') {
+    if (rest.length !== 1 || rest[0] !== '--yes') throw new Error('swarm obs reset removes all stored telemetry and records: add --yes to confirm');
+    return { cmd: 'reset' };
+  }
+  throw new Error('usage: swarm obs up|down|status|reset --yes');
+}
+
+// ---- pure helpers -------------------------------------------------------------------
+
+/** Migration files are NNNN_name.sql; returns them in order, ignoring anything else. */
+export function migrationFiles(names: string[]): string[] {
+  return names.filter((n) => /^\d{4}_[a-z0-9_]+\.sql$/.test(n)).sort();
+}
+
+export const pendingMigrations = (files: string[], applied: string[]): string[] => files.filter((f) => !applied.includes(f));
+
+export const checksum = (sql: string): string => createHash('sha256').update(sql).digest('hex').slice(0, 16);
+
+/** One migration as a script that also records itself; run with psql --single-transaction. */
+export function migrationScript(name: string, sql: string): string {
+  return `${sql}\nINSERT INTO public.schema_migrations (name, checksum) VALUES ('${name}', '${checksum(sql)}');\n`;
+}
+
+export const MIGRATIONS_TABLE = 'CREATE TABLE IF NOT EXISTS public.schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());';
+
+export type Secrets = { grafanaPassword: string; pgPassword: string };
+
+export const newSecrets = (): Secrets => ({ grafanaPassword: randomBytes(12).toString('hex'), pgPassword: randomBytes(12).toString('hex') });
+
+export function envText(s: Secrets): string {
+  return [
+    'GF_SECURITY_ADMIN_USER=admin',
+    `GF_SECURITY_ADMIN_PASSWORD=${s.grafanaPassword}`,
+    'POSTGRES_USER=swarm',
+    'POSTGRES_DB=swarm',
+    `POSTGRES_PASSWORD=${s.pgPassword}`,
+    `SWARM_PG_PASSWORD=${s.pgPassword}`,
+    '',
+  ].join('\n');
+}
+
+export function parseEnv(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const m = /^([A-Z_]+)=(.*)$/.exec(line);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+
+/** Arguments for podman pod create: every port published on 127.0.0.1 only. */
+export function podCreateArgs(): string[] {
+  const args = ['pod', 'create', '--name', POD];
+  for (const [h, c] of Object.values(PORTS)) args.push('-p', `127.0.0.1:${h}:${c}`);
+  return args;
+}
+
+export function lgtmCreateArgs(dir: string, envFile: string): string[] {
+  const g = path.join(dir, 'grafana');
+  return [
+    'create', '--name', LGTM.name, '--pod', POD, '--env-file', envFile,
+    '-e', 'GF_AUTH_ANONYMOUS_ENABLED=true', '-e', 'GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer', '-e', 'GF_SECURITY_ALLOW_EMBEDDING=true',
+    '-e', 'GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=',
+    '-v', `${LGTM.volume}:/data`,
+    '-v', `${g}/provisioning/datasources/datasources.yaml:/otel-lgtm/grafana/conf/provisioning/datasources/grafana-datasources.yaml:ro`,
+    '-v', `${g}/provisioning/dashboards/swarm.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/swarm.yaml:ro`,
+    '-v', `${g}/dashboards:/swarm-dashboards:ro`,
+    LGTM.image,
+  ];
+}
+
+export function pgCreateArgs(envFile: string): string[] {
+  return ['create', '--name', PG.name, '--pod', POD, '--env-file', envFile, '-v', `${PG.volume}:/var/lib/postgresql`, PG.image];
+}
+
+// ---- podman -------------------------------------------------------------------------
+
+type Res = { ok: boolean; out: string };
+
+function podman(args: string[], timeoutMs = 60_000, input?: string): Res {
+  const r = spawnSync('podman', args, { encoding: 'utf8', timeout: timeoutMs, input });
+  return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
+}
+
+function need(args: string[], timeoutMs?: number, input?: string): string {
+  const r = podman(args, timeoutMs, input);
+  if (!r.ok) throw new Error(`podman ${args.slice(0, 3).join(' ')} failed: ${r.out.slice(0, 400)}`);
+  return r.out;
+}
+
+function requirePodman(): void {
+  const r = podman(['info', '--format', '{{.Host.Arch}}'], 20_000);
+  if (!r.ok) throw new Error(`podman is not reachable (${r.out.slice(0, 200)}). Start the VM with: podman machine start`);
+}
+
+const exists = (kind: 'pod' | 'container' | 'volume', name: string): boolean => podman([kind, 'exists', name], 15_000).ok;
+
+function loadSecrets(): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(ENV_FILE)) fs.writeFileSync(ENV_FILE, envText(newSecrets()), { mode: 0o600 });
+}
+
+export const env = (): Record<string, string> => parseEnv(fs.readFileSync(ENV_FILE, 'utf8'));
+
+function psql(sql: string, input?: string, timeoutMs = 30_000): Res {
+  const e = env();
+  const args = ['exec', '-i', PG.name, 'psql', '-U', e.POSTGRES_USER, '-d', e.POSTGRES_DB, '-v', 'ON_ERROR_STOP=1', '--single-transaction', '-tA'];
+  return podman(input === undefined ? [...args, '-c', sql] : args, timeoutMs, input);
+}
+
+// ---- health -------------------------------------------------------------------------
+
+async function httpOk(url: string, okStatus: (s: number) => boolean = (s) => s >= 200 && s < 300): Promise<boolean> {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    await r.arrayBuffer();
+    return okStatus(r.status);
+  } catch {
+    return false;
+  }
+}
+
+type Part = { part: string; port: number; check: () => Promise<boolean> };
+
+function parts(): Part[] {
+  return [
+    { part: 'grafana', port: host('grafana'), check: () => httpOk(`http://127.0.0.1:${host('grafana')}/api/health`) },
+    { part: 'collector (otlp/http)', port: host('otlp'), check: () => httpOk(`http://127.0.0.1:${host('otlp')}/v1/traces`, (s) => s === 405 || s === 200) },
+    { part: 'prometheus', port: host('prometheus'), check: () => httpOk(`http://127.0.0.1:${host('prometheus')}/-/ready`) },
+    { part: 'loki', port: host('loki'), check: () => httpOk(`http://127.0.0.1:${host('loki')}/ready`) },
+    { part: 'tempo', port: host('tempo'), check: () => httpOk(`http://127.0.0.1:${host('tempo')}/ready`) },
+    { part: 'postgres', port: host('postgres'), check: async () => podman(['exec', PG.name, 'pg_isready', '-U', 'swarm'], 10_000).ok },
+  ];
+}
+
+async function waitHealthy(timeoutMs: number): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  let bad: string[] = [];
+  while (Date.now() < end) {
+    bad = [];
+    for (const p of parts()) if (!(await p.check())) bad.push(p.part);
+    if (!bad.length) return;
+    await sleep(2000);
+  }
+  throw new Error(`not healthy after ${Math.round(timeoutMs / 1000)} s: ${bad.join(', ')} (see: podman logs ${LGTM.name})`);
+}
+
+// ---- commands -----------------------------------------------------------------------
+
+export const urls = (): string[] => [
+  `grafana   http://127.0.0.1:${host('grafana')}/   (admin password in ${ENV_FILE}; anonymous viewers allowed)`,
+  `otlp/http http://127.0.0.1:${host('otlp')}`,
+  `prometheus http://127.0.0.1:${host('prometheus')}`,
+  `loki      http://127.0.0.1:${host('loki')}`,
+  `tempo     http://127.0.0.1:${host('tempo')}`,
+  `postgres  127.0.0.1:${host('postgres')}  (user swarm, db swarm, schema swarm)`,
+];
+
+function applyMigrations(): string[] {
+  need(['exec', PG.name, 'true']);
+  const r0 = psql(MIGRATIONS_TABLE);
+  if (!r0.ok) throw new Error(`migrations table: ${r0.out}`);
+  const applied = psql('SELECT name FROM public.schema_migrations ORDER BY name');
+  if (!applied.ok) throw new Error(`reading migrations: ${applied.out}`);
+  const dir = path.join(OBS_DIR, 'sql');
+  const files = migrationFiles(fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+  const todo = pendingMigrations(files, applied.out.split('\n').filter(Boolean));
+  for (const f of todo) {
+    const r = psql('', migrationScript(f, fs.readFileSync(path.join(dir, f), 'utf8')));
+    if (!r.ok) throw new Error(`migration ${f} failed: ${r.out.slice(0, 400)}`);
+  }
+  return todo;
+}
+
+export async function obsUp(): Promise<void> {
+  requirePodman();
+  loadSecrets();
+  if (!exists('pod', POD)) {
+    need(podCreateArgs());
+    console.log(`created pod ${POD}`);
+  }
+  if (!exists('container', LGTM.name)) need(lgtmCreateArgs(OBS_DIR, ENV_FILE), 300_000);
+  if (!exists('container', PG.name)) need(pgCreateArgs(ENV_FILE), 300_000);
+  need(['pod', 'start', POD], 120_000);
+  await waitHealthy(180_000);
+  const done = applyMigrations();
+  console.log(done.length ? `migrations applied: ${done.join(', ')}` : 'migrations: up to date');
+  console.log(urls().join('\n'));
+}
+
+export function obsDown(): void {
+  requirePodman();
+  if (!exists('pod', POD)) return void console.log('stack not created');
+  need(['pod', 'stop', '-t', '30', POD], 120_000);
+  console.log('stack stopped, data kept');
+}
+
+export async function obsStatus(): Promise<void> {
+  requirePodman();
+  const rows: string[][] = [['PART', 'RUNNING', 'PORT', 'HEALTHY']];
+  const state = (name: string) => (exists('container', name) ? podman(['inspect', '-f', '{{.State.Running}}', name], 15_000).out : 'false');
+  for (const p of parts()) {
+    const c = p.part === 'postgres' ? PG.name : LGTM.name;
+    rows.push([p.part, state(c) === 'true' ? 'yes' : 'no', String(p.port), (await p.check()) ? 'yes' : 'no']);
+  }
+  const w = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
+  console.log(rows.map((r) => r.map((c, i) => c.padEnd(w[i])).join('  ').trimEnd()).join('\n'));
+}
+
+export function obsReset(): void {
+  requirePodman();
+  if (exists('pod', POD)) need(['pod', 'rm', '-f', '-t', '10', POD], 120_000);
+  for (const v of [LGTM.volume, PG.volume]) if (exists('volume', v)) need(['volume', 'rm', '-f', v]);
+  console.log('stack and data volumes removed (credentials in runtime/obs/obs.env kept)');
+}
+
+export async function obsCommand(sub: string | undefined, rest: string[]): Promise<void> {
+  const { cmd } = parseObsArgs(sub, rest);
+  if (cmd === 'up') await obsUp();
+  else if (cmd === 'down') obsDown();
+  else if (cmd === 'status') await obsStatus();
+  else obsReset();
+}

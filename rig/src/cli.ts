@@ -31,6 +31,7 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
   swarm matrix list [--state <state>]
   swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]
+  swarm obs up|down|status|reset --yes   observability stack in podman (docs/observability.md)
   swarm work phase <item-id> <brief|build|review|fix|accepted|committed|blocked>
                  [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
                                          log the phase and keep the build matrix in step
@@ -285,6 +286,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'matrix') matrix(sub, rest);
   else if (cmd === 'work') work(sub, rest);
   else if (cmd === 'agent') await agentCmd(sub, rest);
+  else if (cmd === 'obs') await (await import('./obs.ts')).obsCommand(sub, rest);
   else if (cmd === 'dashboard') await dashboard(argv.slice(1));
   else if (!cmd || cmd === 'help' || cmd === '--help') console.log(HELP);
   else throw new Error(`unknown command ${cmd} (try: swarm help)`);

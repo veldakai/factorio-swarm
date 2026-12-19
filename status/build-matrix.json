@@ -184,9 +184,9 @@
         {
           "id": "agent-live-smoke",
           "title": "Agent loop against the live game with a scripted model",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "Lead's cold-start re-run failed 4 of 10 (walk, mine, inventory gain, trace order)"
+          "note": "Lead re-ran from a cold start: 10 of 10. Found and fixed two cold-client timing defects in closeGui and select"
         },
         {
           "id": "spend-cap",
@@ -319,7 +319,9 @@
         {
           "id": "obs-stack",
           "title": "Metrics, logs, traces and Grafana in podman",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "obs stack: podman, otel, grafana, postgres, swarm obs commands"
         },
         {
           "id": "registry",
@@ -334,9 +336,9 @@
         {
           "id": "work-usage",
           "title": "Cost from transcripts; matrix add command",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "auto-link runs from their own phase commands, backfill links, lead breakdown"
+          "note": "Lead checked the table and tests; not sent to the reviewer. Automatic linking tested on synthetic transcripts only"
         }
       ]
     },

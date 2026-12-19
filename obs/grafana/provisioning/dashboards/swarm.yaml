@@ -1,0 +1,11 @@
+# Loads every JSON file under obs/grafana/dashboards/ (mounted at /swarm-dashboards).
+apiVersion: 1
+
+providers:
+  - name: swarm
+    type: file
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /swarm-dashboards
+      foldersFromFilesStructure: true

@@ -94,3 +94,8 @@
 {"at":"2026-12-19T14:00:00.000Z","item":"goal-driver","run":"a4f729b1","link":true,"note":"backfilled by the lead from its records"}
 {"at":"2026-12-19T14:00:00.000Z","item":"goal-driver","run":"a85b0cbd","link":true,"note":"backfilled by the lead from its records"}
 {"at":"2026-12-19T14:00:00.000Z","item":"work-usage","run":"aa529bcb","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T15:28:48.534Z","item":"work-usage","phase":"accepted","note":"Lead checked the table and tests; not sent to the reviewer. Automatic linking tested on synthetic transcripts only"}
+{"at":"2026-12-19T15:28:48.606Z","item":"work-usage","phase":"committed","commit":"ddd3153"}
+{"at":"2026-12-19T15:29:22.508Z","item":"agent-live-smoke","phase":"accepted","note":"Lead re-ran from a cold start: 10 of 10. Found and fixed two cold-client timing defects in closeGui and select"}
+{"at":"2026-12-19T15:29:22.585Z","item":"agent-live-smoke","phase":"committed","commit":"953b74c"}
+{"at":"2026-12-19T15:43:39.893Z","item":"obs-stack","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"obs stack: podman, otel, grafana, postgres, swarm obs commands"}
