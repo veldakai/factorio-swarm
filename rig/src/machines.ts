@@ -3,7 +3,7 @@
 // what a human sees in that window (inventory slots by role, recipe, status).
 import type { Bridge } from './bridge.ts';
 import { query, type Pos, type Item } from './senses.ts';
-import { readTree, entitySlot, choose, type Found } from './layout.ts';
+import { readTree, entitySlot, choose, noteFallback, lastTreeError, type Found } from './layout.ts';
 
 /** One inventory of the opened entity: its slot count and the occupied slots (1-based index). */
 export type Slots = { size: number; items: { slot: number; name: string; count: number }[] };
@@ -137,10 +137,15 @@ const MAIN_SIZE = `return tostring(#game.get_player(A.player).get_main_inventory
 export async function findSlot(p: { bridge: Bridge; name: string; window: { pxPerPt: number } }, key: string, opened: Opened, role: string, slot: number): Promise<Found | null> {
   const table = slotPoint(key, opened.name, role, slot);
   const t = await readTree(p.bridge, p.window.pxPerPt);
-  if (!t) return choose(null, table);
-  const sizes: Record<string, number> = Object.fromEntries(Object.entries(opened.inventories).map(([r, s]) => [r, s.size]));
-  sizes.character = Number(await query(p.bridge, MAIN_SIZE, { player: p.name }));
-  return choose(entitySlot(t, sizes, role, slot), table);
+  let w: ReturnType<typeof entitySlot> = null;
+  if (t) {
+    const sizes: Record<string, number> = Object.fromEntries(Object.entries(opened.inventories).map(([r, s]) => [r, s.size]));
+    sizes.character = Number(await query(p.bridge, MAIN_SIZE, { player: p.name }));
+    w = entitySlot(t, sizes, role, slot);
+  }
+  const f = choose(w, table);
+  if (f && f.method === 'table') { f.fallback = t ? `${opened.name} ${role} not found on screen` : lastTreeError() || 'no gui op'; noteFallback('slot', f.fallback); }
+  return f;
 }
 
 /** Item totals of one inventory of the opened entity. */

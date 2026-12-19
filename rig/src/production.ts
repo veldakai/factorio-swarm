@@ -1,21 +1,23 @@
 // Production like a player: open the production statistics window (P), click the time frame, read, close it.
 // What is read, exactly: the force's flow statistics (items made and used per minute) for the REQUESTED frame, which
-// are the numbers the window draws once that frame is selected. What is not read: the frame the window really has
-// selected. Neither Lua (no gui children, no player property) nor the bridge can read it back, so a click that missed
-// is not noticed; the click is the visible gesture and the layout was checked on a screenshot. Open state IS read
-// (gui type production). Acts only through bridge input; the Lua is read-only.
+// are the numbers the window draws once that frame is selected. With the bridge's gui op the frame button is found on
+// screen and the look is only taken once that button shows pressed in (what the player sees selected); without the op the
+// measured layout is clicked and the frame cannot be checked. Open state is read by gui type production. Acts only
+// through bridge input; the Lua is read-only.
 import { query, type Pos } from './senses.ts';
 import { closeModals } from './research.ts';
+import { readTree, productionWindow, centre, noteFallback, lastTreeError } from './layout.ts';
 import type { Player, Result } from './player.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The time frames of the window a player uses for rates: the last minute, ten minutes, hour. */
 export type Frame = '1m' | '10m' | '1h';
-export const FRAMES: Record<Frame, { minutes: number; index: string }> = {
-  '1m': { minutes: 1, index: 'one_minute' },
-  '10m': { minutes: 10, index: 'ten_minutes' },
-  '1h': { minutes: 60, index: 'one_hour' },
+/** button: its place in the window's row of frame buttons (5s, 1m, 10m, 1h, ...). */
+export const FRAMES: Record<Frame, { minutes: number; index: string; button: number }> = {
+  '1m': { minutes: 1, index: 'one_minute', button: 1 },
+  '10m': { minutes: 10, index: 'ten_minutes', button: 2 },
+  '1h': { minutes: 60, index: 'one_hour', button: 3 },
 };
 export const FRAME_NAMES = Object.keys(FRAMES) as Frame[];
 
@@ -119,12 +121,28 @@ export async function lookProduction(p: Player, frame: Frame): Promise<Result<{ 
   if (!FRAMES[frame]) return { ok: false, reason: `unknown time frame ${frame} (${FRAME_NAMES.join(', ')})` };
   const key = `${p.window.w}x${p.window.h}@${(await p.self()).scale}`;
   const l = PRODUCTION_LAYOUTS[key];
-  if (!l) return { ok: false, reason: `no production window layout for ${key}` };
+  const widgets = (await readTree(p.bridge, p.window.pxPerPt)) !== null;
+  if (!l && !widgets) return { ok: false, reason: `no production window layout for ${key}` };
   try {
     const o = await open(p);
     if (!o.ok) return o;
-    await p.click(l.itemsTab); await sleep(200);
-    await p.click(l.frames[frame]); await sleep(300);
+    const seen = async () => { const t = await readTree(p.bridge, p.window.pxPerPt); return t && productionWindow(t); };
+    const win = widgets ? await seen() : null;
+    if (win && win.tabs.length && win.frames.length > FRAMES[frame].button) {
+      await p.click(centre(win.tabs[0])); await sleep(200); // Items
+      let ok = false;
+      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+        await p.click(centre(win.frames[FRAMES[frame].button].rect));
+        const r = await p.until(seen, (w) => !!w?.frames[FRAMES[frame].button]?.toggled, 1000, 100);
+        ok = r.held;
+      }
+      if (!ok) return { ok: false, reason: `the ${frame} button did not show selected` };
+    } else {
+      if (!l) return { ok: false, reason: 'production window controls not found on screen' };
+      noteFallback('production', widgets ? 'production window controls not found on screen' : lastTreeError() || 'no gui op');
+      await p.click(l.itemsTab); await sleep(200);
+      await p.click(l.frames[frame]); await sleep(300);
+    }
     const w = await readWindow(p, frame);
     if (!w.open) return { ok: false, reason: 'production window closed before it was read' };
     return { ok: true, view: { frame, rows: w.rows } };

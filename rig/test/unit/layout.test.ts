@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readTree, parseTree, demangle, entitySlot, entitySlots, picker, recipeButton, researchScreen, queueCrossOf, choose, windows, centre } from '../../src/layout.ts';
+import { readTree, noteFallback, onFallback, fallbacks, lastTreeError, coveringWindows, productionWindow, parseTree, demangle, entitySlot, entitySlots, picker, recipeButton, researchScreen, queueCrossOf, choose, windows, centre } from '../../src/layout.ts';
 
 // Real widget trees read from a client (2.1.25, 1280x720, 2 pixels per point, scale 1.25, nothing researched).
 const fx = JSON.parse(readFileSync(new URL('./fixtures/gui-2.1.25-1280x720.json', import.meta.url), 'utf8'));
 const tree = (k: string) => parseTree({ widgets: fx.trees[k] }, 2);
+// The same with everything researched (bigger dialogs, quality, 90 inventory slots), plus the production window and game menu.
+const ev = JSON.parse(readFileSync(new URL('./fixtures/gui-2.1.25-1280x720-everything.json', import.meta.url), 'utf8'));
+const evTree = (k: string) => parseTree(ev.trees[k], 2);
 const MAIN = 80;
 
 test('demangle: plain, nested and templated class names', () => {
@@ -92,14 +95,72 @@ test('choose: widget wins and reports its distance to the table; table alone is 
   assert.equal(choose(null, null), null);
 });
 
-test('readTree: a bridge without the gui op gives null (and is not asked again); other errors throw', async () => {
+test('readTree fails closed: no op, missing symbols, an error reply or a dead socket all give null, never a throw', async () => {
   let asked = 0;
   const old = { raw: async () => { asked++; return { ok: false, error: 'unknown op gui' }; } } as any;
   assert.equal(await readTree(old, 2), null);
   assert.equal(await readTree(old, 2), null);
-  assert.equal(asked, 1);
+  assert.equal(asked, 1); // not asked again
   const broken = { raw: async () => ({ ok: false, error: 'gui symbols missing (unsupported Factorio version)' }) } as any;
-  await assert.rejects(readTree(broken, 2), /gui symbols missing/);
+  assert.equal(await readTree(broken, 2), null);
+  assert.match(lastTreeError(), /symbols missing/);
+  assert.equal(await readTree({ raw: async () => { throw new Error('socket closed'); } } as any, 2), null);
+  assert.equal(await readTree({ raw: async () => ({ ok: true }) } as any, 2), null); // a reply without widgets
   const ok = { raw: async () => ({ ok: true, widgets: fx.trees.picker }) } as any;
   assert.ok((await readTree(ok, 2))!.widgets.length > 10);
+});
+
+test('fallbacks are counted and reported to listeners; a throwing listener does not break the hands', () => {
+  const seen: string[] = [];
+  onFallback(() => { throw new Error('listener bug'); });
+  onFallback((what, reason) => seen.push(`${what}|${reason}`));
+  noteFallback('slot', 'no gui op');
+  noteFallback('slot', 'no gui op');
+  assert.equal(fallbacks.get('slot: no gui op'), 2);
+  assert.deepEqual(seen, ['slot|no gui op', 'slot|no gui op']);
+});
+
+test('everything researched: drill fuel moved, inventory of 90, picker with the quality confirm button', () => {
+  const d = entitySlots(evTree('burner-mining-drill'), { fuel: 1, modules: 0, burnt: 0, character: 90 })!;
+  assert.deepEqual(centre(d.fuel[0].rect), { x: 663.5, y: 381 }); // 386 on a fresh world
+  assert.equal(d.character.length, 90);
+  assert.deepEqual(centre(d.character[0].rect), { x: 391, y: 246 }); // 258.5 on a fresh world
+  const p = picker(evTree('picker'))!;
+  assert.deepEqual(centre(p.search), { x: 705, y: 160 });
+  assert.equal(p.cells.length, 1);
+  assert.deepEqual(centre(p.confirm!), { x: 761.25, y: 493.75 });
+  assert.equal(picker(tree('picker'))!.confirm, null); // no quality on a fresh world
+});
+
+test('look-alikes are not picked: module slots, the inventory beside the machine, the selection panel and quick bar', () => {
+  const t = evTree('assembling-machine-2');
+  const a = entitySlots(t, { input: 1, output: 1, modules: 2, trash: 0, character: 90 })!;
+  assert.deepEqual(centre(a.input[0].rect), { x: 663.5, y: 383.5 });
+  assert.deepEqual(centre(a.output[0].rect), { x: 888.5, y: 383.5 });
+  assert.equal(a.modules.length, 2);
+  assert.deepEqual(centre(a.modules[0].rect), { x: 663.5, y: 421 });
+  for (const ws of Object.values(a)) for (const w of ws) assert.equal(w.cls, 'InventoryGuiSlot'); // never SimpleSlot (selection panel) or QuickBarItemSlot
+  // The player's 90 slots are never taken for the machine's: with a wrong main size they are left out, not shifted onto input.
+  const noChar = entitySlots(t, { input: 1, output: 1, modules: 2, character: 80 })!;
+  assert.equal(noChar.character, undefined);
+  assert.deepEqual(centre(noChar.input[0].rect), { x: 663.5, y: 383.5 });
+  assert.equal(entitySlots(t, { input: 1, output: 1, modules: 3, character: 90 }), null); // module count mismatch: no guess
+  assert.equal(entitySlots(t, { contents: 90, character: 90 }), null); // a chest-shaped question on a machine window
+});
+
+test('open windows: research screen, picker and game menu cover the game; an entity window does not', () => {
+  assert.deepEqual(coveringWindows(evTree('research')), ['TechnologyGui']);
+  assert.deepEqual(coveringWindows(evTree('picker')), ['AssemblingMachineSelectRecipeGui']);
+  assert.deepEqual(coveringWindows(evTree('game-menu')), ['MultiplayerMenuGui']);
+  assert.deepEqual(coveringWindows(evTree('burner-mining-drill')), []);
+});
+
+test('production window: frame buttons in order with the selected one pressed in, Items tab first', () => {
+  const w = productionWindow(evTree('production'))!;
+  assert.ok(w.frames.length >= 4);
+  assert.deepEqual(w.frames.map((f) => f.toggled).slice(0, 5), [false, false, false, true, false]); // 1h selected
+  assert.deepEqual(centre(w.frames[1].rect), { x: 400.75, y: 52.25 }); // 1m, where the measured table clicks
+  assert.deepEqual(centre(w.tabs[0]), { x: 314.75, y: 83 });
+  assert.equal(productionWindow(evTree('research')), null);
+  assert.equal(productionWindow(tree('stone-furnace')), null); // old trees have no toggled column
 });

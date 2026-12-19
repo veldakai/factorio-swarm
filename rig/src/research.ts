@@ -8,7 +8,7 @@
 // again before returning, also on failure.
 import { query, type Pos } from './senses.ts';
 import { totals } from './machines.ts';
-import { readTree, researchScreen, centre, queueCrossOf, type ResearchScreen } from './layout.ts';
+import { readTree, researchScreen, centre, queueCrossOf, coveringWindows, noteFallback, lastTreeError, type ResearchScreen } from './layout.ts';
 import type { Player, Result } from './player.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -152,6 +152,10 @@ export async function parkMouse(p: Player): Promise<void> {
  * the same by glancing at the hover panel. 'unknown' when there is nothing on screen to hover.
  */
 export async function modalOpen(p: Player): Promise<'open' | 'closed' | 'unknown'> {
+  // With the gui op the open windows are seen directly (research screen, recipe picker, game menu); hovering is the fallback.
+  const t = await readTree(p.bridge, p.window.pxPerPt);
+  if (t) return coveringWindows(t).length ? 'open' : 'closed';
+  noteFallback('modal', lastTreeError() || 'no gui op');
   const v = await p.view();
   if (v.render_mode !== 'game') return 'unknown';
   const { w, h } = p.window;
@@ -256,10 +260,12 @@ export function queueCross(l: ResearchLayout, k: number): Pos {
  * prerequisites are not researched, and a full queue. opts.search is what to type when the name
  * is not what the screen shows (default: the name with spaces for dashes).
  */
-export async function startResearch(p: Player, name: string, opts: { search?: string } = {}): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number; layout?: 'widget' | 'table' }>> {
+export async function startResearch(p: Player, name: string, opts: { search?: string } = {}): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number; layout?: 'widget' | 'table'; fallback?: string }>> {
   const { key, layout: l } = await layoutOf(p);
-  const widgets = (await readTree(p.bridge, p.window.pxPerPt)) !== null; // the bridge can list the screen's widgets
+  let widgets = (await readTree(p.bridge, p.window.pxPerPt)) !== null; // the bridge can list the screen's widgets
+  let fallback: string | undefined = widgets ? undefined : lastTreeError() || 'no gui op';
   if (!l && !widgets) return { ok: false, reason: `no research screen layout for ${key}` };
+  if (fallback) noteFallback('research', fallback);
   const text = opts.search ?? searchText(name);
   const o = await openScreen(p);
   if (!o.ok) return o;
@@ -267,7 +273,10 @@ export async function startResearch(p: Player, name: string, opts: { search?: st
   try {
     // Every control is looked up on screen right before its click; the measured table only without the gui op.
     const scr0 = widgets ? await onScreen(p) : null;
-    if (widgets && !scr0) return { ok: false, reason: 'research screen not found on screen' };
+    if (widgets && !scr0) { // the screen does not show what layout.ts looks for (a class renamed by an update): use the table
+      if (!l) return { ok: false, reason: 'research screen not found on screen' };
+      widgets = false; fallback = 'research screen not found on screen'; noteFallback('research', fallback);
+    }
     const s = await techState(p, name, text);
     if (!s.known) return { ok: false, reason: 'unknown technology', queue: s.queue };
     if (s.researched) return { ok: false, reason: 'already researched' };
@@ -276,7 +285,7 @@ export async function startResearch(p: Player, name: string, opts: { search?: st
     if (s.missing!.length) return { ok: false, reason: `prerequisites not researched: ${s.missing!.join(', ')}` };
     if (s.queue.includes(name)) return { ok: true, current: s.current, queue: s.queue, already: true };
     if (s.queue.length >= QUEUE_MAX) return { ok: false, reason: `research queue is full (${QUEUE_MAX})`, queue: s.queue };
-    const method = widgets ? 'widget' as const : 'table' as const;
+    const method = widgets ? 'widget' as const : 'table' as const; // decided once the screen was seen
     const search = scr0 ? centre(scr0.search) : l!.search;
     await p.click(search); searchAt = search; await sleep(250);
     await p.type(text); await sleep(450);
@@ -286,11 +295,12 @@ export async function startResearch(p: Player, name: string, opts: { search?: st
       if (widgets && !scr?.results[k]) break; // the screen shows no further result
       await p.click(scr ? centre(scr.results[k]) : resultPoint(l!, k)); await sleep(300);
       const sel = widgets ? await onScreen(p) : null; // the start button moves with the selected technology's text
+      if (widgets && !sel?.start && l) { fallback = 'start button not found on screen'; noteFallback('research', fallback); }
       const start = sel?.start ? centre(sel.start) : l?.start;
       if (!start) return { ok: false, reason: 'start research button not found on screen' };
       await p.click(start);
       const r = await p.until(() => techState(p, name, text), (x) => x.queue.includes(name), 1500, 100);
-      if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1, layout: method };
+      if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1, layout: method, ...(fallback ? { fallback } : {}) };
       // Another technology may have been queued by mistake: take it out again with its cross, and check it by name.
       for (const wrong of r.value.queue.filter((n) => !s.queue.includes(n))) {
         const idx = r.value.queue.indexOf(wrong);

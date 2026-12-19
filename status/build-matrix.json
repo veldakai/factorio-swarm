@@ -446,12 +446,14 @@
           "title": "Runner for action and behaviour cases (levels 1-2)",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "review fixes: signals, held-out holes, lock takeover, gate seeds, level 3 milestone"
+          "note": "belief metrics, ms-burner-city-2, variance baseline, playbook A/B"
         },
         {
           "id": "milestone-saves",
           "title": "Milestone saves as episode starting points",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "burner-start saves by script for 8 seeds with staleness check"
         },
         {
           "id": "eval-plan",
@@ -613,7 +615,9 @@
         {
           "id": "multi-seed",
           "title": "Several seeds in parallel",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "Two slots in parallel; gate runs all 8 seeds"
         }
       ]
     },

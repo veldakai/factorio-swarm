@@ -149,7 +149,7 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm server start <name> [--lan]` | Start it (local only; `--lan` opens the game port to the network) |
 | `swarm server stop <name>` | Save and stop |
 | `swarm server rcon <name> <command>` | Operator console command |
-| `swarm client start <agent> (--server <name> \| --connect host:port) [--size WxH] [--attached] [--profile background\|watch\|stream]` | Start an agent's client and wait until it is in game |
+| `swarm client start <agent> (--server <name> \| --connect host:port) [--size WxH] [--attached] [--profile background\|watch\|stream] [--bridge exp]` | Start an agent's client and wait until it is in game; `--bridge exp` loads the experimental bridge build in this client only |
 | `swarm client profile <agent> background\|watch\|stream` | Switch profile; to or from stream restarts the client |
 | `swarm client stop <agent>` | Stop it |
 | `swarm client shot <agent> [--scale 0.5] [--out file]` | Save what the agent sees |
@@ -301,15 +301,18 @@ moves from y 258 on a fresh world to y 160. So the hands look the controls up on
 | Entity window slots | `machines.findSlot(p, key, opened, role, slot)`: the slot tables of the open window, matched to the inventory sizes the opened entity reports; `character` is the player's inventory beside it. Burner fuel sits in its own panel. Sizes that do not match give no widget answer |
 | Recipe picker | `picker`: magnifier, search box, result cells shown after the search, and the confirm button that appears once quality is researched (then a click on a cell only selects it). `recipeButton`: the button beside the recipe in the machine window |
 | Research screen | `researchScreen`: magnifier, search box, start button of the selected technology, the list cells inside its scrolled area, the seven queue cells |
-| Open windows | `windows`: the dialogs on top of the game by class (`MiningDrillGui`, `TechnologyGui`, ...) |
+| Open windows | `coveringWindows`: research screen, recipe picker, game menu (`modalOpen` uses it; hovering an entity is the fallback) |
+| Production window | `productionWindow`: the time-frame buttons with the selected one pressed in, and the tabs. `lookProduction` reads only once the asked frame shows selected |
 
-- Every answer is a `Found`: the point, `method` (`widget` or `table`), a confidence, and the
-  distance `off` to the measured table when there is one. The tables below are the fallback
-  for a bridge library without the op; they only cover 1280x720 at scale 1.25 on a fresh world.
+- Every answer is a `Found`: the point, `method` (`widget` or `table`), a confidence, the
+  distance `off` to the measured table when there is one, and `fallback` (why) when the table
+  was used. The tables are the fallback when the widgets cannot be read (no op, missing symbols,
+  any error) or a window is not recognised (a class renamed by an update); each fallback is
+  counted (`swarm_agent_gui_layout_fallbacks`). They only cover 1280x720 at scale 1.25.
+- `pickFromSlot`, `putInSlot` and `takeFrom` use `findSlot`.
 - No keyboard path avoids positions in the picker: typing without opening the search box, and
   Ctrl+F, do not filter it (2.1.25).
-- Not switched yet: `player.ts` (`pickFromSlot`, `putInSlot`, `takeFrom`) still calls the
-  fixed `slotPoint`, and its character-screen table `GUI_LAYOUTS` is not covered.
+- Not switched yet: the character screen (E) table `GUI_LAYOUTS` in `player.ts`.
 
 ### Research, labs and recipe picker
 
@@ -317,7 +320,8 @@ Working, live tested on 2.1.25 (`research.test.ts`, `machines.test.ts`, `layout.
 Positions are window points; the ones in the table are the measured fallback (1280x720, scale
 1.25, fresh world): with the `gui` op every control is found on screen (section above). Neither window has a `gui_type` (`self().opened` stays `none`),
 so they cannot be read back. They can be seen, though: while the research screen or the game
-menu covers the world, the game selects nothing under the mouse. `modalOpen` hovers an entity
+menu covers the world, the game selects nothing under the mouse. With the `gui` op `modalOpen`
+sees the open windows directly; without it, it hovers an entity
 on screen and reads the selection (a player glances at the hover panel). Each primitive closes any
 covering window first, presses T and checks the screen is open (a chat box that swallowed T is
 closed with Escape and T tried again), works, verifies by the force's research queue or the

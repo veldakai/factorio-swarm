@@ -8,6 +8,8 @@ export const RUNTIME = path.join(ROOT, 'runtime');
 export const APP = path.join(RUNTIME, 'factorio.app');
 export const BIN = path.join(APP, 'Contents/MacOS/factorio');
 export const DYLIB = path.join(RUNTIME, 'bridge/libfswarm-bridge.dylib');
+/** The experimental build (make -C bridge exp), loaded only by a client started with --bridge exp. */
+export const DYLIB_EXP = path.join(RUNTIME, 'bridge-exp/libfswarm-bridge.dylib');
 
 export const serverDir = (name: string) => path.join(RUNTIME, 'servers', name);
 export const clientDir = (agent: string) => path.join(RUNTIME, 'clients', agent);

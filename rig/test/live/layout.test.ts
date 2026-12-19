@@ -93,4 +93,7 @@ for (const [state, s] of Object.entries(STATES)) {
   });
 }
 
-test('done', () => { p.close(); setTimeout(() => process.exit(0), 100); });
+test('done: the world is left as it was found (nothing researched, empty queue)', async () => {
+  await truth(`local f = P.force f.cancel_current_research() f.research_queue = {} f.reset() return true`);
+  p.close(); setTimeout(() => process.exit(0), 100);
+});

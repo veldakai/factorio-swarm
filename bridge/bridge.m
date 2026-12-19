@@ -492,7 +492,7 @@ static NSDictionary *luaOp(NSDictionary *r) {
 // ---------- the game's own GUI widgets (read-only) ----------
 // The game draws every window (entity windows, the recipe picker, the research screen) with
 // its own toolkit, agui. Where a widget sits on screen is what a player sees, so listing the
-// visible widgets with their rectangles is fair. Only exported const functions are called,
+// visible widgets with their class and rectangle (nothing else) is fair. Only exported const functions are called,
 // on the main thread, on widgets reached from agui::Gui::instance; the class name comes from
 // the C++ type info (Itanium ABI), read with fault-safe reads. Nothing is written.
 static struct {
@@ -505,6 +505,7 @@ static struct {
   struct { int32_t x, y, w, h; } (*sizeRect)(void *w); // agui::Widget::getSizeRectangle() const
   size_t (*privCount)(void *w);                      // agui::Widget::getPrivateChildCount() const
   void *(*privAt)(void *w, unsigned i);              // agui::Widget::getPrivateChildAt(unsigned) const
+  bool (*isToggled)(void *button);                   // agui::Button::isToggled() const
 } G;
 static void resolveGui(void) {
   G.instance = dlsym(RTLD_MAIN_ONLY, "_ZN4agui3Gui8instanceE");
@@ -516,7 +517,11 @@ static void resolveGui(void) {
   G.sizeRect = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget16getSizeRectangleEv");
   G.privCount = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget20getPrivateChildCountEv");
   G.privAt = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget17getPrivateChildAtEj");
+  G.isToggled = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Button9isToggledEv");
 }
+// Classes known to be an agui::Button at offset 0 (their constructors build Button on the same
+// object, 2.1.25), so isToggled may be asked: a pressed-in button is what the player sees selected.
+static bool isPlainButton(NSString *cls) { return [cls isEqual:@"N4agui10TextButtonE"]; }
 // The dynamic class of a C++ object: vtable at +0, type_info at vtable[-1], its mangled name at +8.
 static NSString *className(uintptr_t obj) {
   uintptr_t vt = 0, ti = 0, np = 0;
@@ -526,34 +531,41 @@ static NSString *className(uintptr_t obj) {
   for (size_t i = 0; i < sizeof raw - 1; i++) { if (!readBytes(np + i, raw + i, 1)) return nil; if (!raw[i]) break; }
   return @(raw); // mangled: "10ItemSlot", "N4agui6ButtonE"
 }
-typedef struct { NSMutableArray *out; NSUInteger max; bool all; } WalkCtx;
-// Depth first, visible widgets only. Each entry: class, rectangle in agui units (window
-// pixels), depth, index among its parent's children and the entry index of its parent.
-static void walk(void *w, int depth, NSInteger parent, int index, WalkCtx *c) {
+typedef struct { NSMutableArray *out; NSUInteger max; } WalkCtx;
+typedef struct { int32_t x0, y0, x1, y1; } Clip;
+// Depth first, only what a player can see: visible widgets that are not wholly cut away by a sized
+// ancestor (a list cell scrolled out of its pane, a hidden frame are left out, with all below them).
+// Each entry: class, rectangle in agui units (window pixels), depth, index among its parent's
+// children, the entry index of its parent, and for a text button whether it is pressed in (else null).
+static void walk(void *w, int depth, NSInteger parent, int index, Clip clip, WalkCtx *c) {
   uintptr_t vt = 0;
-  if (c->out.count >= c->max || depth > 64 || !readPtr((uintptr_t)w, &vt)) return;
-  bool vis = G.isVisible(w);
-  if (!vis && !c->all) return;
-  NSString *cls = className((uintptr_t)w) ?: @"?";
+  if (c->out.count >= c->max || depth > 64 || !readPtr((uintptr_t)w, &vt) || !G.isVisible(w)) return;
   uint64_t p = G.absPos(w);
   __typeof__(G.sizeRect(w)) r = G.sizeRect(w);
+  int32_t x = (int32_t)(p & 0xffffffff), y = (int32_t)(p >> 32);
+  if (r.w > 0 && r.h > 0) {
+    clip = (Clip){MAX(clip.x0, x), MAX(clip.y0, y), MIN(clip.x1, x + r.w), MIN(clip.y1, y + r.h)};
+    if (clip.x1 <= clip.x0 || clip.y1 <= clip.y0) return;
+  }
   NSInteger me = c->out.count;
-  [c->out addObject:@[cls, @((int32_t)(p & 0xffffffff)), @((int32_t)(p >> 32)), @(r.w), @(r.h), @(depth), @(index), @(parent), @(vis)]];
+  NSString *cls = className((uintptr_t)w) ?: @"?";
+  id toggled = G.isToggled && isPlainButton(cls) ? @(G.isToggled(w)) : NSNull.null;
+  [c->out addObject:@[cls, @(x), @(y), @(r.w), @(r.h), @(depth), @(index), @(parent), toggled]];
   // Private children (a window's frame and content) first, numbered from -1 down; then the public ones from 0.
   size_t np = G.privCount(w), n = G.childCount(w);
   if (np > 4096 || n > 4096) return;
-  for (unsigned i = 0; i < np; i++) { void *ch = G.privAt(w, i); if (ch) walk(ch, depth + 1, me, -1 - (int)i, c); }
-  for (unsigned i = 0; i < n; i++) { void *ch = G.childAt(w, i); if (ch) walk(ch, depth + 1, me, (int)i, c); }
+  for (unsigned i = 0; i < np; i++) { void *ch = G.privAt(w, i); if (ch) walk(ch, depth + 1, me, -1 - (int)i, clip, c); }
+  for (unsigned i = 0; i < n; i++) { void *ch = G.childAt(w, i); if (ch) walk(ch, depth + 1, me, (int)i, clip, c); }
 }
-static NSDictionary *guiOnMain(NSUInteger max, bool all) {
+static NSDictionary *guiOnMain(NSUInteger max) {
   if (!G.instance || !G.getTop || !G.childCount || !G.childAt || !G.isVisible || !G.absPos || !G.sizeRect || !G.privCount || !G.privAt)
     return err(@"gui symbols missing (unsupported Factorio version)");
   void *gui = *G.instance;
   void *top = gui ? G.getTop(gui) : NULL;
   if (!top) return err(@"no gui");
-  WalkCtx c = {[NSMutableArray new], max, all};
-  walk(top, 0, -1, 0, &c);
-  return @{@"ok": @YES, @"fields": @[@"class", @"x", @"y", @"w", @"h", @"depth", @"index", @"parent", @"visible"], @"widgets": c.out,
+  WalkCtx c = {[NSMutableArray new], max};
+  walk(top, 0, -1, 0, (Clip){INT32_MIN, INT32_MIN, INT32_MAX, INT32_MAX}, &c);
+  return @{@"ok": @YES, @"fields": @[@"class", @"x", @"y", @"w", @"h", @"depth", @"index", @"parent", @"toggled"], @"widgets": c.out,
            @"truncated": @(c.out.count >= max)};
 }
 
@@ -580,10 +592,7 @@ static NSDictionary *handle(NSDictionary *r) {
   if ([op isEqual:@"lua"]) return luaOp(r);
   if ([op isEqual:@"console"]) { NSUInteger n = [r[@"limit"] unsignedIntegerValue] ?: 50; return onMain(^{ return consoleOnMain(n); }); }
   if ([op isEqual:@"window"]) return onMain(^{ return windowOp(r); });
-  if ([op isEqual:@"gui"]) {
-    NSUInteger n = [r[@"limit"] unsignedIntegerValue] ?: 20000; bool all = [r[@"all"] boolValue];
-    return onMain(^{ return guiOnMain(n, all); });
-  }
+  if ([op isEqual:@"gui"]) { NSUInteger n = [r[@"limit"] unsignedIntegerValue] ?: 20000; return onMain(^{ return guiOnMain(n); }); }
   if ([op isEqual:@"key"] || [op isEqual:@"text"] || [op hasPrefix:@"mouse_"])
     return onMain(^{ return inputOp(op, r) ?: err(@"bad input op"); });
   return err([NSString stringWithFormat:@"unknown op %@", op]);

@@ -77,6 +77,8 @@ export class Telemetry {
 
   /** The model's own words from the call that just returned; attached to the chat span that ends next. */
   noteModelText(text: string): void { this.pendingText = text; }
+  /** The hands used a measured GUI table instead of finding the control on screen (rig/src/layout.ts): counted, so it shows. */
+  noteLayoutFallback(what: string): void { this.count('swarm.agent.gui_layout_fallbacks', { agent: this.o.agent, what }); }
 
   /** The first request of a task: the goal it works on and what counts as done, for the live view (a task span only ends with the task). */
   noteTaskStart(prompt: string): void {

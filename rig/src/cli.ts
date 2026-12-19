@@ -5,7 +5,7 @@ import path from 'node:path';
 import { APP, ROOT, DYLIB, clientDir, requireName } from './paths.ts';
 import { flag, parseArgs, isRunning } from './proc.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
-import { bridgeRequest, clientStatus, loadClient, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
+import { bridgeRequest, clientStatus, loadClient, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
 import { addItem, isState, listItems, readMatrix, setItemState, writeMatrix } from './matrix.ts';
 import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
 import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
@@ -18,9 +18,10 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm server stop <name>
   swarm server rcon <name> <command...>
   swarm client start <agent> (--server <name> | --connect host:port) [--size 1280x720] [--attached]
-                 [--profile background|watch|stream]
+                 [--profile background|watch|stream] [--bridge exp]
                                          background (default): cheap graphics, window hidden; watch: same,
-                                         window parked; stream: full quality for capture
+                                         window parked; stream: full quality for capture;
+                                         --bridge exp loads the build of make -C bridge exp (this client only)
   swarm client profile <agent> background|watch|stream
                                          switch at run time (to or from stream restarts the client)
   swarm client stop <agent>
@@ -121,8 +122,8 @@ async function client(sub: string | undefined, rest: string[]): Promise<void> {
     }
     if (!connect) throw new Error('give --server <name> or --connect host:port');
     const profile = parseProfile(flag(a, 'profile'));
-    const info = await startClient(agent, connect, { size: parseSize(flag(a, 'size') ?? '1280x720'), attached: a.flags.attached === true, profile });
-    console.log(`client ${agent} in game (pid ${info.pid}, ${connect}, profile ${profile})`);
+    const info = await startClient(agent, connect, { size: parseSize(flag(a, 'size') ?? '1280x720'), attached: a.flags.attached === true, profile, bridge: parseBridge(flag(a, 'bridge')) });
+    console.log(`client ${agent} in game (pid ${info.pid}, ${connect}, profile ${profile}${info.bridge === 'exp' ? ', experimental bridge' : ''})`);
   } else if (sub === 'profile') {
     if (!a.pos[1]) throw new Error('usage: swarm client profile <agent> background|watch|stream');
     const r = await setProfile(agent, parseProfile(a.pos[1]));

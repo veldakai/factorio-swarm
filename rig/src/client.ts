@@ -2,11 +2,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { BIN, DYLIB, RUNTIME, clientDir, configIni, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
+import { BIN, DYLIB, DYLIB_EXP, RUNTIME, clientDir, configIni, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
 import { isRunning, spawnDetached, stopProcess, waitFor, withTimeout } from './proc.ts';
 import { Bridge, type Reply, type Step } from './bridge.ts';
 
-export type ClientInfo = { agent: string; connect: string; pid?: number; started: string; profile?: Profile; size?: string };
+export type ClientInfo = { agent: string; connect: string; pid?: number; started: string; profile?: Profile; size?: string; bridge?: BridgeBuild };
+/** Which bridge library a client loads: the shared one, or exp (make -C bridge exp) to try a build in one client. */
+export type BridgeBuild = 'shared' | 'exp';
+export function parseBridge(s: string | undefined): BridgeBuild {
+  if (s === undefined || s === 'shared') return 'shared';
+  if (s === 'exp') return 'exp';
+  throw new Error('--bridge must be shared or exp');
+}
 
 /** What a client costs: background (unwatched: half-resolution sprites, effects off, window hidden), watch (same
  *  graphics, window parked where a person can bring it up), stream (full quality for capture). See docs/environment.md. */
@@ -126,13 +133,15 @@ export async function clientUsage(clients: { agent: string; pid?: number }[], sa
   });
 }
 
-export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile }): Promise<ClientInfo> {
+export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile; bridge?: BridgeBuild }): Promise<ClientInfo> {
   const profile = opts.profile ?? 'background';
+  const build = opts.bridge ?? 'shared';
+  const dylib = build === 'exp' ? DYLIB_EXP : DYLIB;
   requireName('agent', agent);
   const dir = clientDir(agent);
   const sock = sockPath(agent);
   if (!socketPathOk(sock)) throw new Error(`socket path too long (${sock})`);
-  if (!fs.existsSync(DYLIB)) throw new Error('bridge library missing (run: swarm setup)');
+  if (!fs.existsSync(dylib)) throw new Error(build === 'exp' ? 'experimental bridge missing (run: make -C bridge exp)' : 'bridge library missing (run: swarm setup)');
   const existing = readJson<ClientInfo>(path.join(dir, 'client.json'));
   if (existing && clientRunning(existing)) throw new Error(`client ${agent} is already running (pid ${existing.pid})`);
   ensureDataDir(dir);
@@ -141,7 +150,7 @@ export async function startClient(agent: string, connect: string, opts: { size: 
   if (!fs.existsSync(player)) writeJson(player, { 'service-username': agent, 'service-token': '' });
   fs.rmSync(sock, { force: true });
   fs.rmSync(path.join(dir, 'factorio-current.log'), { force: true });
-  const env: Record<string, string> = { DYLD_INSERT_LIBRARIES: DYLIB, FSWARM_SOCK: sock, FSWARM_LOG: path.join(dir, 'bridge.log') };
+  const env: Record<string, string> = { DYLD_INSERT_LIBRARIES: dylib, FSWARM_SOCK: sock, FSWARM_LOG: path.join(dir, 'bridge.log') };
   if (opts.attached) env.FSWARM_ATTACHED = '1';
   const pid = spawnDetached(BIN, [
     '-c', path.join(dir, 'config/config.ini'),
@@ -149,7 +158,7 @@ export async function startClient(agent: string, connect: string, opts: { size: 
     '--disable-audio',
     '--window-size', opts.size,
   ], { cwd: dir, env, outFile: path.join(dir, 'client.out') });
-  const info: ClientInfo = { agent, connect, pid, started: new Date().toISOString(), profile, size: opts.size };
+  const info: ClientInfo = { agent, connect, pid, started: new Date().toISOString(), profile, size: opts.size, ...(build === 'exp' ? { bridge: build } : {}) };
   writeJson(path.join(dir, 'client.json'), info);
   const log = path.join(dir, 'factorio-current.log');
   const inGame = () => fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('to(InGame)');
@@ -177,7 +186,7 @@ export async function setProfile(agent: string, profile: Profile): Promise<{ res
     return { restarted: false, info: next };
   }
   await stopClient(agent);
-  return { restarted: true, info: await startClient(agent, info.connect, { size: info.size ?? '1280x720', attached: false, profile }) };
+  return { restarted: true, info: await startClient(agent, info.connect, { size: info.size ?? '1280x720', attached: false, profile, bridge: info.bridge ?? 'shared' }) };
 }
 
 export async function stopClient(agent: string): Promise<string> {

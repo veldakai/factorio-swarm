@@ -26,6 +26,7 @@ import { Rulebook, withRules } from './rulebook.ts';
 import { Ears } from './ears.ts';
 import { Board } from './board.ts';
 import { BOARD_PROMPT, traceBoard, withBoard } from './board-tools.ts';
+import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -172,6 +173,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   if (!fs.existsSync(sockPath(a.agent))) throw new Error(`client ${a.agent} has no bridge socket: is it running? (swarm status)`);
   const run = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
   const telemetry = new Telemetry({ agent: a.agent, run, ...(a.charter ? { charter: a.charter } : {}) });
+  onLayoutFallback((what) => telemetry.noteLayoutFallback(what));
   const lines = await executeRun(a, {
     model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: async () => {

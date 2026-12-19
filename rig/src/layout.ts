@@ -8,12 +8,15 @@ import type { Bridge } from './bridge.ts';
 import type { Pos } from './senses.ts';
 
 export type Rect = { x: number; y: number; w: number; h: number };
-/** One visible widget, in window points. `clip` is its rectangle cut to every sized ancestor (a scrolled-away cell has none). */
-export type Widget = { i: number; cls: string; rect: Rect; clip: Rect | null; depth: number; index: number; parent: number };
+/**
+ * One visible widget, in window points. `clip` is its rectangle cut to every sized ancestor (a scrolled-away cell has none).
+ * `toggled`: for a text button, whether it is pressed in (a selected time frame); null for every other widget.
+ */
+export type Widget = { i: number; cls: string; rect: Rect; clip: Rect | null; depth: number; index: number; parent: number; toggled: boolean | null };
 export type Tree = { widgets: Widget[]; children: number[][] };
 
 /** A point to click, how it was found, and how sure that is (1: a widget whose count matched what the game reports). */
-export type Found = { at: Pos; rect?: Rect; method: 'widget' | 'table'; confidence: number; table?: Pos; off?: number };
+export type Found = { at: Pos; rect?: Rect; method: 'widget' | 'table'; confidence: number; table?: Pos; off?: number; fallback?: string };
 
 /** Class names come mangled from the C++ type info ("10ItemSlot", "N4agui6ButtonE"); template arguments are kept as they are. */
 export function demangle(s: string): string {
@@ -36,35 +39,60 @@ const intersect = (a: Rect, b: Rect): Rect | null => {
 export const centre = (r: Rect): Pos => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
 /** Builds the tree from a `gui` reply; pxPerPt converts the toolkit's window pixels to points. */
-export function parseTree(reply: { widgets: unknown[][] }, pxPerPt: number): Tree {
+export function parseTree(reply: { widgets: unknown[][]; fields?: string[] }, pxPerPt: number): Tree {
   const widgets: Widget[] = [];
   const children: number[][] = [];
+  const tg = reply.fields?.indexOf('toggled') ?? -1;
   reply.widgets.forEach((w, i) => {
     const [cls, x, y, ww, hh, depth, index, parent] = w as [string, number, number, number, number, number, number, number];
+    const toggled = tg >= 0 && typeof w[tg] === 'boolean' ? (w[tg] as boolean) : null;
     const rect = { x: x / pxPerPt, y: y / pxPerPt, w: ww / pxPerPt, h: hh / pxPerPt };
     let clip: Rect | null = rect.w > 0 && rect.h > 0 ? rect : null;
     for (let j = parent; clip && j >= 0; j = widgets[j].parent) {
       const a = widgets[j].rect;
       if (a.w > 0 && a.h > 0) clip = intersect(clip, a);
     }
-    widgets.push({ i, cls: demangle(cls), rect, clip, depth, index, parent });
+    widgets.push({ i, cls: demangle(cls), rect, clip, depth, index, parent, toggled });
     children.push([]);
     if (parent >= 0) children[parent].push(i);
   });
   return { widgets, children };
 }
 
-const absent = new WeakSet<Bridge>();
-/** The visible widgets now, or null when the bridge library has no `gui` op (then use the tables). */
+// ---------- falling back to the tables ----------
+
+/** Every use of a measured table instead of the screen, by what was looked for and why: a silent fallback must show. */
+export const fallbacks = new Map<string, number>();
+const listeners: ((what: string, reason: string) => void)[] = [];
+/** Calls fn on every fallback (the agent run counts them as the metric swarm.gui.layout_fallbacks). */
+export function onFallback(fn: (what: string, reason: string) => void): void { listeners.push(fn); }
+/** Records that `what` (slot, picker, research, production, modal) was found by table, not on screen, and why. */
+export function noteFallback(what: string, reason: string): void {
+  const k = `${what}: ${reason}`;
+  fallbacks.set(k, (fallbacks.get(k) ?? 0) + 1);
+  for (const fn of listeners) { try { fn(what, reason); } catch { /* a listener never breaks the hands */ } }
+}
+
+const absent = new WeakMap<Bridge, string>();
+/**
+ * The visible widgets now, or null when they cannot be read: a bridge library without the `gui` op, a game build whose
+ * symbols are gone, or any other error. Null means "use the tables"; it never throws. lastTreeError says why.
+ */
 export async function readTree(b: Bridge, pxPerPt: number): Promise<Tree | null> {
   if (absent.has(b)) return null;
-  const r = await b.raw({ op: 'gui' }, 5000);
+  let r: Awaited<ReturnType<Bridge['raw']>>;
+  try { r = await b.raw({ op: 'gui' }, 5000); } catch (e) { lastError = String((e as Error).message); return null; }
   if (!r.ok) {
-    if (/unknown op/.test(String(r.error))) { absent.add(b); return null; }
-    throw new Error(`bridge gui: ${r.error}`);
+    lastError = String(r.error);
+    if (/unknown op|symbols missing/.test(lastError)) absent.set(b, lastError); // will not change while this client runs
+    return null;
   }
-  return parseTree(r as unknown as { widgets: unknown[][] }, pxPerPt);
+  if (!Array.isArray(r.widgets)) { lastError = 'gui reply without widgets'; return null; }
+  return parseTree(r as unknown as { widgets: unknown[][]; fields?: string[] }, pxPerPt);
 }
+let lastError = '';
+/** Why the last readTree gave null. */
+export const lastTreeError = (): string => lastError;
 
 /** Every widget below i (depth first, screen order). */
 export function descendants(t: Tree, i: number): Widget[] {
@@ -90,6 +118,26 @@ const dialog = (t: Tree, test: (cls: string) => boolean): Widget | null =>
   windows(t).find((w) => !HUD.has(w.cls) && test(w.cls)) ?? null;
 /** Can a player see and click it: on screen, inside every scrolled area. */
 const shown = (w: Widget): boolean => !!w.clip && w.clip.w >= w.rect.w / 2 && w.clip.h >= w.rect.h / 2;
+
+/** The windows that cover the game and take the mouse: the research screen, the recipe picker, the game menu. Null without a tree. */
+export function coveringWindows(t: Tree): string[] {
+  return windows(t).map((w) => w.cls).filter((c) => c === 'TechnologyGui' || c === 'AssemblingMachineSelectRecipeGui' || c.includes('SelectListGui') || /MenuGui$/.test(c));
+}
+
+// ---------- production statistics ----------
+
+export type ProductionWindow = { frames: { rect: Rect; toggled: boolean }[]; tabs: Rect[] };
+/** The production window, when open: its row of time-frame buttons (5s, 1m, 10m, 1h, ... in order; the selected one pressed in) and its tabs (Items first). */
+export function productionWindow(t: Tree): ProductionWindow | null {
+  const win = dialog(t, (c) => c === 'ProductionGui');
+  if (!win) return null;
+  const all = descendants(t, win.i);
+  const row = all.find((w) => t.children[w.i].filter((k) => t.widgets[k].cls === 'agui::TextButton' && t.widgets[k].toggled !== null).length >= 4);
+  const tabs = all.find((w) => w.cls === 'agui::TabbedPane');
+  if (!row || !tabs) return null;
+  const frames = t.children[row.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'agui::TextButton' && w.toggled !== null).map((w) => ({ rect: w.rect, toggled: w.toggled! }));
+  return { frames, tabs: descendants(t, tabs.i).filter((w) => w.cls === 'agui::Tab').map((w) => w.rect) };
+}
 
 // ---------- entity windows ----------
 

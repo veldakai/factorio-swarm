@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { validName, socketPathOk, configIni } from '../../src/paths.ts';
 import { parseArgs, flag } from '../../src/proc.ts';
 import { pickPorts } from '../../src/server.ts';
-import { parseSize, windowRequest } from '../../src/client.ts';
+import { parseSize, windowRequest, parseBridge } from '../../src/client.ts';
 import { parseRunArgs } from '../../../agent/src/args.ts';
 
 test('pickPorts takes the base pair when nothing is used', () => {
@@ -62,4 +62,11 @@ test('agent run arguments: defaults, flags and errors', () => {
   assert.throws(() => parseRunArgs(['--goal', 'x']), /usage/);
   assert.throws(() => parseRunArgs(['a1', '--goal', 'x', '--cap', '-1']), /--cap/);
   assert.throws(() => parseRunArgs(['a1', '--goal', 'x', '--max-steps', '2.5']), /--max-steps/);
+});
+
+test('parseBridge: shared by default, exp on request, anything else refused', () => {
+  assert.equal(parseBridge(undefined), 'shared');
+  assert.equal(parseBridge('shared'), 'shared');
+  assert.equal(parseBridge('exp'), 'exp');
+  assert.throws(() => parseBridge('/tmp/evil.dylib'), /shared or exp/);
 });

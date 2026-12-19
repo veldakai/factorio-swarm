@@ -354,7 +354,7 @@ test('putInSlot: a whole stack, single items, into chest and furnace slots', asy
   await clean();
 });
 
-test('takeFrom with an item takes only that item; unknown layouts return errors', async () => {
+test('takeFrom with an item takes only that item; a window without a measured table is found on screen', async () => {
   await clean();
   const c = await build('iron-chest', 3, 2);
   await fillSlot(c, 1, 1, 'coal', 50); await fillSlot(c, 1, 2, 'iron-plate', 40); await fillSlot(c, 1, 25, 'coal', 11);
@@ -371,16 +371,13 @@ test('takeFrom with an item takes only that item; unknown layouts return errors'
   assert.equal(!no.ok && no.reason, 'item not in the entity');
   assert.equal((await p.self()).opened, 'none');
 
-  // An entity without a measured layout (the assembling machine's slots depend on its recipe).
+  // An entity without a measured table (the assembling machine's slots depend on its recipe): found on screen (gui op).
   const lab = await build('assembling-machine-1', -3, 5, "e.set_recipe('iron-gear-wheel') e.get_inventory(defines.inventory.crafter_input).insert{name = 'iron-plate', count = 3}");
   const u = await p.takeFrom(lab, 'iron-plate');
-  assert.equal(u.ok, false);
-  assert.match(!u.ok ? u.reason : '', /no GUI layout for assembling-machine-1/);
-  const u2 = await p.pickFromSlot(lab, 'input', 1);
-  assert.equal(u2.ok, false);
-  assert.match(!u2.ok ? u2.reason : '', /no GUI layout for assembling-machine-1/);
+  assert.ok(u.ok, JSON.stringify(u));
+  assert.deepEqual(u.taken, { 'iron-plate': 3 });
   await p.closeGui();
-  assert.deepEqual(await entInv(lab, 2), { 'iron-plate': 3 }); // nothing moved by a guess
+  assert.deepEqual(await entInv(lab, 2), {}); // the input slot is empty on the server
   await plainClickStillOpens(c);
   await clean();
 });

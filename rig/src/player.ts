@@ -827,9 +827,9 @@ export class Player {
         if (role === 'trash') continue;
         for (const it of s.items) {
           if (it.name !== item) continue;
-          const at = machines.slotPoint(key, e.name, role, it.slot);
+          const at = await machines.findSlot(this, key, o.opened, role, it.slot); // on screen; the measured table as fallback
           if (!at) return { ok: false, reason: `no GUI layout for ${e.name} ${role} at ${key}` };
-          spots.push(at);
+          spots.push(at.at);
         }
       }
       if (!spots.length) return { ok: false, reason: 'item not in the entity' };
@@ -854,10 +854,10 @@ export class Player {
     const inv = o.opened.inventories[role];
     if (!inv) return { ok: false, reason: `${e.name} has no ${role} inventory` };
     if (slot < 1 || slot > inv.size) return { ok: false, reason: `slot ${slot} outside 1..${inv.size}` };
-    const at = machines.slotPoint(await this.layoutKey(), e.name, role, slot);
-    if (!at) return { ok: false, reason: `no GUI layout for ${e.name} ${role} at ${await this.layoutKey()}` };
+    const f = await machines.findSlot(this, await this.layoutKey(), o.opened, role, slot); // on screen; the measured table as fallback
+    if (!f) return { ok: false, reason: `no GUI layout for ${e.name} ${role} at ${await this.layoutKey()}` };
     const it = inv.items.find((i) => i.slot === slot);
-    return { ok: true, at, opened: o.opened, item: it ? { name: it.name, count: it.count } : null };
+    return { ok: true, at: f.at, opened: o.opened, item: it ? { name: it.name, count: it.count } : null };
   }
 
   /**
@@ -946,8 +946,9 @@ export class Player {
       const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
       const mine = slots.find(([, name]) => name === item);
       if (!mine) return { ok: false, reason: 'not in inventory' };
-      const at = machines.slotPoint(key, e.name, 'character', mine[0]);
-      if (!at) return { ok: false, reason: `no GUI layout for ${e.name} character at ${key}` };
+      const f = await machines.findSlot(this, key, s.opened, 'character', mine[0]);
+      if (!f) return { ok: false, reason: `no GUI layout for ${e.name} character at ${key}` };
+      const at = f.at;
       await this.click(at);
       held = (await this.until(() => this.self(), (x) => !!x.cursor, 800)).value.cursor;
       if (held?.name !== item) {

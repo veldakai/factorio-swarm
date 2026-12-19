@@ -78,7 +78,7 @@ answers.
 | Store | What | Labels |
 | --- | --- | --- |
 | Tempo | the span tree: task, step, chat, tool (charter, evaluate) | trace id |
-| Prometheus | `swarm_agent_model_calls`, `_tokens` (kind), `_cost_usd`, `_tool_calls` (ok), `_steps`, `_tasks` (outcome), `_budget_pauses`, `_goals` (gauge by state), `_telemetry_dropped` | agent, model, rung, tool, ok, kind, charter, state |
+| Prometheus | `swarm_agent_model_calls`, `_tokens` (kind), `_cost_usd`, `_tool_calls` (ok), `_steps`, `_tasks` (outcome), `_budget_pauses`, `_gui_layout_fallbacks` (what: slot, picker, research, production, modal), `_goals` (gauge by state), `_telemetry_dropped` | agent, model, rung, tool, ok, kind, charter, state, what |
 | Loki | one line per tool call, model call, task start (goal and check), goal change, claim, task and charter outcome, chat heard, rule added, and the model's own words (`says: ...`) | `service_name`, structured metadata `trace_id`, `swarm_kind`, `swarm_agent`, `swarm_run` |
 
 Sending never waits for the stack: queues are in memory and bounded (2000 spans, 2000 lines;

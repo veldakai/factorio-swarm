@@ -33,8 +33,9 @@ runtime/factorio.app/Contents/MacOS/factorio -c <client dir>/config/config.ini -
   `/usr/bin/env`, `nohup`) loses `DYLD_INSERT_LIBRARIES` (System Integrity Protection).
 - `FSWARM_ATTACHED=1` starts the window as a normal, focusable one (for a human to drive).
 - Normally you never type this: `swarm client start` does it.
-- `make -C bridge exp` builds the same source to `runtime/bridge-exp/`, to try a change in one
-  client of your own before every client gets it.
+- `make -C bridge exp` builds the same source to `runtime/bridge-exp/`; `swarm client start NAME
+  --bridge exp` loads that build into one client (kept on restarts of that client), so a change is
+  tried without touching the others. `make -C bridge` and a restart deploy it to every client.
 
 ## Protocol
 
@@ -53,7 +54,7 @@ Every reply has `ok`; failures add `error`.
 | `screenshot` | `path` (.png or .jpg), `scale`, `quality` | Writes the last finished frame |
 | `lua` | `code` (a chunk that returns a string) | Read-only query of game state; returns `result` |
 | `console` | `limit` | The player's on-screen console, newest first: chat lines (`from`, `message.s` = `": text"`), map pings as `[gps=x,y]` tags, game notices |
-| `gui` | `limit` (default 20000), `all` (also invisible widgets) | The game's own GUI widgets that are shown: `fields` names the columns of each `widgets` row: class (mangled C++ name), x, y, w, h (window pixels), depth, index among the parent's children (private children count down from -1), parent row, visible. Read-only |
+| `gui` | `limit` (default 20000) | What the player sees of the game's own GUI: only visible widgets not wholly cut away by a scrolled or sized parent. `fields` names the columns of each `widgets` row: class (mangled C++ name), x, y, w, h (window pixels), depth, index among the parent's children (private children count down from -1), parent row, toggled (a text button pressed in, such as the selected time frame; null for anything else). Read-only |
 | `window` | `detached`, `frame` [x,y,w,h], `order` (`front`, `back`, `out`) | `back` parks the window below all others (default); `front` floats it on top for watching; `detached:false` hands it to a human |
 
 Window points versus pixels: on a Retina display a 1280x720 window is 2560x1440 pixels.
@@ -86,7 +87,9 @@ force has actually charted or can see.
   is an exported variable; from `Gui::getTop()` the bridge walks each widget's private and public
   children with exported const functions (`getPrivateChildCount/At`, `getChildCount/At`,
   `isVisible`, `getAbsolutePosition`, `getSizeRectangle`) on the main thread. The class name is
-  read from the C++ type info (vtable[-1], name at +8) with fault-safe reads. Nothing is written.
+  read from the C++ type info (vtable[-1], name at +8) with fault-safe reads. For `agui::TextButton`
+  (a `Button` at offset 0: its constructor builds `Button` on the same object) the exported
+  `agui::Button::isToggled()` says whether it is pressed in. Nothing is written.
   A full walk is about 150 to 350 widgets and takes 2 ms (median, 1476x900).
 - **Window.** `NSWindow`/`NSApplication` methods are swizzled: no activation, no key
   window, `ignoresMouseEvents`, window level below normal, the game's own attempts to
@@ -116,7 +119,19 @@ The `console` op adds a few layout facts (also 2.1.25): the item list sits at
 and a parameter vector at `+0x20` with 0x58-byte elements.
 
 The `gui` op needs no offsets: only the exported symbols above (it answers "gui symbols
-missing" when one is gone). What can change in an update is the class names `rig/src/layout.ts`
+missing" when one is gone).
+
+After an update, for the `gui` op:
+
+| Check | How |
+| --- | --- |
+| Symbols resolve | `swarm client call NAME '{"op":"gui"}'` answers `ok` |
+| `TextButton` still a `Button` at offset 0 | `disassemble -n 'agui::TextButton::TextButton(agui::ButtonStyle const*)'`: `Button::Button` called on the same `x0` |
+| Class names and nesting | `npm test` (`layout.test.ts` against saved trees), then `node --test rig/test/live/layout.test.ts` on a client with the new game |
+| No silent fallback | `swarm_agent_gui_layout_fallbacks` stays at 0 in Grafana; a rise means the hands use the measured tables (`fallback` in the primitive's result says why) |
+
+The hands fail closed: an error from the op, missing symbols or a window `layout.ts` no longer
+recognises all make them use the measured tables, counted as a fallback. What can change in an update is the class names `rig/src/layout.ts`
 matches (`InventoryGuiSlot`, `BurnerInfo`, `InventoryGui`, `RecipeSlot`, `SearchBar`,
 `RecipeInfoWidget`, `QualityGui`, `TechnologyGui`, `TechnologySlot`, `TechnologyListGui`,
 `ResearchQueueGui`, `FeaturedTechnologyGui`) and how they nest: `npm test` checks them against
