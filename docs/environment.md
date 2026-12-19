@@ -272,6 +272,10 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   - Ready: a client has no character for about 30 s after joining. `Player.ready()` waits for
     it (timeout, reason); `swarm agent run` and the live fixtures call it first. Senses return
     `health: null, reach: null` meanwhile and no longer throw "No manual crafter".
+    A fresh world starts with the crash-site cutscene (about 900 ticks, 15 s): the view moves and
+    the game answers no hover, so `ready()` waits it out (measured 3 to 13 s after the client
+    joined, alone and with a second client joining; the probe looks up what to hover each time).
+    Live test `ready`.
   - Hover waits 6 game ticks after the mouse moves (the game picks the entity 4 to 5 ticks
     later), not a fixed 50 ms. For about 10 s after a client joins the game answers a mouse
     move only after about 0.5 s (measured 33 ticks, then 3), and ignores the first move:

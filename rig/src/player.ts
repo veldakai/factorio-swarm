@@ -147,9 +147,9 @@ export class Player {
    */
   private async hoverWarm(timeoutMs: number): Promise<{ ok: true } | { ok: false; reason: string }> {
     const end = Date.now() + timeoutMs;
-    const me = await this.self();
-    const cands = (await this.nearby(7, { limit: 30 })).filter((e) => e.type !== 'character');
-    if (!cands.length) return { ok: true };
+    // A fresh world starts with the crash-site cutscene (about 900 ticks): the character flies in, the view moves and the game
+    // answers no hover at all. What is in view when ready() starts is gone a moment later, so the entity to probe is looked up
+    // again on every try, and the same one is kept while it answers (a neighbour may cover another one).
     const answers = async (at: Pos, want: string | null): Promise<boolean> => {
       const v = await this.view();
       const s = this.toScreen(at, v);
@@ -163,16 +163,23 @@ export class Player {
         await new Promise((r) => setTimeout(r, 10));
       }
     };
-    let fast = 0;
-    for (let i = 0; Date.now() < end; i++) {
-      const e = cands[i % cands.length];
-      const hit = await answers(e.position, e.name) ; // the neighbour may cover the point: that is a slow answer too, try the next
+    let fast = 0, pick = 0, seenAny = false;
+    while (Date.now() < end) {
+      const cands = (await this.nearby(7, { limit: 30 })).filter((e) => e.type !== 'character');
+      if (!cands.length) {
+        if (!seenAny) return { ok: true }; // nothing in view at the start: nothing to probe
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
+      seenAny = true;
+      const e = cands[pick % cands.length];
+      const hit = await answers(e.position, e.name);
       await this.moveMouse({ x: this.window.w - 30, y: this.window.h - 30 });
       await new Promise((r) => setTimeout(r, 150));
-      fast = hit ? fast + 1 : 0;
+      if (hit) fast++;
+      else { fast = 0; pick++; }
       if (fast >= 3) return { ok: true };
     }
-    void me;
     return { ok: false, reason: `player ${this.name}: the game does not answer mouse moves at normal speed after ${Math.round(timeoutMs / 1000)} s` };
   }
   nearby(radius = 32, opts: Parameters<typeof senses.nearby>[3] = {}): Promise<Entity[]> {
