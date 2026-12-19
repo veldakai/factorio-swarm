@@ -7,7 +7,7 @@ and a fake player. **Not yet run against the real API or a live game.**
 ## Run it
 
 ```
-swarm agent run a1 --goal "mine 10 iron ore" [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N]
+swarm agent run a1 --goal "mine 10 iron ore" [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]...
 ```
 
 | Option | Default | Meaning |
@@ -15,6 +15,7 @@ swarm agent run a1 --goal "mine 10 iron ore" [--model ID] [--cap DOLLARS_PER_HOU
 | `--model` | `claude-sonnet-5-5` | Operator rung model (price table in `agent/src/budget.ts`) |
 | `--cap` | 1 | Spend cap, dollars per rolling hour, per agent. The spend is kept in `runtime/agents/AGENT/spend.json`, so the cap holds across restarts |
 | `--max-steps` | 50 | Model calls before the task stops |
+| `--playbook` | none | Load `playbooks/NAME.md` into the system prompt. Repeatable. See Playbooks |
 
 It needs the agent's client running (`swarm status`) and Anthropic credentials
 (`ANTHROPIC_API_KEY`, or `ant auth login`). Without usable credentials it prints one line
@@ -56,13 +57,38 @@ to the model as an error result with the reason. Tools bound their own output (n
 Tools now: `self_state`, `nearby_entities`, `walk_to`, `mine`, `pick_item`, `place`, `craft`,
 `chat`, `open_map`, `close_map`, `close_gui`.
 
+## Playbooks
+
+A playbook is written know-how a model loads when relevant (an LLM skill): one Markdown
+file, `playbooks/NAME.md`. Format, loader and wiring work and are unit-tested;
+`playbooks/example.md` is a format example, the real texts come later.
+
+```
+---
+name: example          must equal the file name
+version: 1             whole number, raised on every change of meaning
+description: one line saying when to load it
+applies: early, builder   optional: phase and role names, comma separated
+---
+The know-how, written for the model.
+```
+
+| Part | Behaviour |
+| --- | --- |
+| Loader | `agent/src/playbooks.ts`: `loadPlaybook(name)`, `listPlaybooks()`. Returns name, version, description, applies, body and a short content hash. A missing file or front matter, a bad version or a name that differs from the file name is a one-line error, raised before the game is touched |
+| System prompt | Operator prompt, then a catalogue (one line per available playbook: name and description), then each loaded playbook, sorted by name. The same set gives the same bytes, so the prompt-cache prefix holds between runs |
+| Trace | The `task` span records `swarm.playbooks`, a list of `name@version#hash` (empty when none). The hash tells apart two edits that kept the same version |
+
+The model cannot load a playbook itself yet: the operator picks them with `--playbook`.
+
 ## Trace
 
 `runtime/traces/RUN/AGENT.jsonl`, one finished span per line (children before parents),
 shaped like OpenTelemetry spans (times are unix nanoseconds as strings):
 
 ```
-task                      swarm.agent, swarm.goal, swarm.outcome, swarm.steps, swarm.cost_usd
+task                      swarm.agent, swarm.goal, swarm.outcome, swarm.steps, swarm.cost_usd,
+                          swarm.playbooks (list of name@version#hash)
   step N
     chat MODEL            gen_ai.request.model, gen_ai.usage.{input,output}_tokens,
                           gen_ai.usage.cache_read.input_tokens, gen_ai.usage.cache_creation.input_tokens,

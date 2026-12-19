@@ -30,6 +30,8 @@ export type RunTaskOptions = {
   rung?: string;
   /** Continue an earlier task's conversation (the messages of a stopped outcome) instead of starting from the goal. */
   resume?: Message[];
+  /** Playbooks in the system prompt, as name@version#hash; recorded on the task span. */
+  playbooks?: string[];
 };
 
 // Last resort: tools bound their own output, so a result this long means a tool needs a narrower query.
@@ -82,7 +84,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
   let cost = 0;
   let steps = 0;
 
-  const task = o.tracer.startSpan('task', { attributes: { 'swarm.agent': o.agent, 'swarm.goal': o.goal, 'swarm.max_steps': o.maxSteps } });
+  const task = o.tracer.startSpan('task', { attributes: { 'swarm.agent': o.agent, 'swarm.goal': o.goal, 'swarm.max_steps': o.maxSteps, 'swarm.playbooks': o.playbooks ?? [] } });
   const finish = (out: Outcome): Outcome => {
     task.setAttributes({ 'swarm.outcome': out.kind, 'swarm.steps': steps, 'swarm.cost_usd': cost });
     if (out.kind === 'stopped') {

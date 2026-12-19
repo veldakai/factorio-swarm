@@ -2,15 +2,24 @@
 import { parseArgs, flag } from '../../rig/src/proc.ts';
 import { DEFAULT_MODEL } from './defaults.ts';
 
-export type RunArgs = { agent: string; goal: string; model: string; capUsdPerHour: number; maxSteps: number };
+export type RunArgs = { agent: string; goal: string; model: string; capUsdPerHour: number; maxSteps: number; playbooks?: string[] };
 
 export const DEFAULT_CAP_USD_PER_HOUR = 1;
 export const DEFAULT_MAX_STEPS = 50;
 
-const USAGE = 'usage: swarm agent run <agent> --goal "text" [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N]';
+const USAGE = 'usage: swarm agent run <agent> --goal "text" [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]...';
 
 export function parseRunArgs(argv: string[]): RunArgs {
-  const a = parseArgs(argv);
+  // parseArgs keeps one value per flag; --playbook may repeat, so take those out first.
+  const playbooks: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--playbook') {
+      if (i + 1 >= argv.length) throw new Error('--playbook needs a value');
+      playbooks.push(argv[++i]);
+    } else rest.push(argv[i]);
+  }
+  const a = parseArgs(rest);
   const agent = a.pos[0];
   const goal = flag(a, 'goal');
   if (!agent || !goal || a.pos.length > 1) throw new Error(USAGE);
@@ -18,5 +27,5 @@ export function parseRunArgs(argv: string[]): RunArgs {
   const maxSteps = Number(flag(a, 'max-steps') ?? DEFAULT_MAX_STEPS);
   if (!Number.isFinite(cap) || cap < 0) throw new Error('--cap must be dollars per hour, 0 or more');
   if (!Number.isInteger(maxSteps) || maxSteps < 1) throw new Error('--max-steps must be a whole number, 1 or more');
-  return { agent, goal, model: flag(a, 'model') ?? DEFAULT_MODEL, capUsdPerHour: cap, maxSteps };
+  return { agent, goal, model: flag(a, 'model') ?? DEFAULT_MODEL, capUsdPerHour: cap, maxSteps, ...(playbooks.length ? { playbooks } : {}) };
 }

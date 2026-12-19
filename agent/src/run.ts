@@ -9,6 +9,7 @@ import { Budget } from './budget.ts';
 import { runTask, type Outcome } from './loop.ts';
 import { AnthropicModel, type Model } from './model.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
+import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { defaultTools, type Hands } from './tools.ts';
 import { fileTracer } from './trace.ts';
 import { takeLock } from './lock.ts';
@@ -24,7 +25,7 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 }
 
 export type Connection = { hands: Hands; close(): void };
-export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string };
+export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -41,12 +42,15 @@ export async function executeRun(a: RunArgs, d: RunDeps): Promise<string[]> {
 }
 
 async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
+  const dir = d.playbooksDir ?? PLAYBOOKS_DIR;
+  const loaded = [...new Set(a.playbooks ?? [])].map((n) => loadPlaybook(n, dir)); // before anything is touched
+  const system = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir));
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
   const { tracer, file } = fileTracer(d.tracesDir, d.run, a.agent);
   const conn = await d.connect();
   try {
     const out = await runTask({
-      agent: a.agent, goal: a.goal, system: OPERATOR_PROMPT, model: d.model,
+      agent: a.agent, goal: a.goal, system, playbooks: loaded.map(playbookId).sort(), model: d.model,
       tools: defaultTools(), hands: conn.hands, budget, tracer, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
     });
     if (out.kind === 'stopped' && out.reason === 'model_error' && /^(auth|client):/.test(out.detail) && out.steps <= 1) {
