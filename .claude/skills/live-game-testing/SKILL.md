@@ -41,6 +41,6 @@ At --scale 0.5 a screenshot's pixel coordinates equal window points, which makes
 After anything that adds or changes Lua queries: confirm the client is still in game (bridge ping, senses work) and that the server log has no desync line. For a new heavy query run the soak test: FSWARM_SOAK=1 node --test rig/test/live/soak.test.ts
 
 ## Run
-- node --test rig/test/live/            all live tests
+- node --test --test-concurrency=1 rig/test/live/    all live tests (in parallel the files change each other's world)
 - node --test rig/test/live/FILE.ts     one file
 Report pass and fail counts exactly as printed.

@@ -24,6 +24,8 @@ Read docs/bridge.md first. It is the contract; keep it true in the same change.
 ## Build and test
 - make -C bridge (no warnings), then restart clients: the library loads at launch.
 - A new op needs: an entry in the protocol table in docs/bridge.md, a method or use in rig/src, and a live test.
+- A read op returns only what is visible on screen. No flag or mode that returns hidden, clipped or off-screen data, not even for debugging.
+- Try a change in one client first: make -C bridge exp, then swarm client start NAME --bridge exp. The shared library is deployed by the lead when no client is running.
 - Follow the live-game-testing skill for running clients.
 
 ## Report format

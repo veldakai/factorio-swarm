@@ -23,7 +23,7 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - Act through input. Verify the effect through senses before returning.
 - Return {ok: true, ...} or {ok: false, reason, ...} for expected game situations. Throw only for programming errors.
 - Leave no key or mouse button held on any exit path.
-- Nothing seed-specific: no fixed coordinates, no assumptions about the map.
+- Nothing seed-specific: no fixed coordinates, no assumptions about the map. Tests too: a live test finds or builds what it needs (a lake, an ore patch) by fixture.
 - Every wait has a timeout.
 
 ## Before you report done
@@ -34,6 +34,8 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - Then record, commit and report as the delivery skill says.
 
 ## Rules that came out of reviews
+- Every refusal, retry or re-plan loop has a cap for the whole run, not only per goal.
+- A path that abandons running work (a signal, a timeout race) is traced for double side effects, such as a second span or a second click.
 - Use the narrowest existing sense for a fact (senses.tick for the tick, not self()).
 - A cap, limit or remembered state: say and test whether it survives a process restart.
 - Fail on missing external credentials or configuration before touching a live client.
