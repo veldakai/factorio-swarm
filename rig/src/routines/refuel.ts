@@ -39,6 +39,17 @@ const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const fuelOf = (h: Hovered) => (h.fuel ?? []).reduce((s, i) => s + i.count, 0);
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
+/** A machine that is gone is no longer known: every placement and hover fact of that name at that spot is dropped (as pick_up_entity does). */
+function forgetMachine(mem: Looks['memory'], m: Machine): void {
+  const now = { tick: 0, wall: 0 };
+  for (const kind of ['at', 'placed']) {
+    for (const key of mem.keys(kind)) {
+      const v = mem.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
+      if (v?.name === m.name && v.position && dist(v.position, m.position) < 0.5) mem.forget(kind, key);
+    }
+  }
+}
+
 /** The burner machines Memory knows, once each (a hover fact wins over a placement). */
 export function rememberedBurners(memory: Looks['memory'], now = { tick: 0, wall: 0 }): Machine[] {
   const out: Machine[] = [];
@@ -116,7 +127,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       }
       const look = await h.looks.at({ name: m.name, position: m.position }, { refresh: true });
       if (!look.ok) {
-        if (/nothing there/.test(look.reason)) { mem.forget('placed', `${m.name}@${m.position.x},${m.position.y}`); lost('nothing there any more'); } else lost(`look: ${look.reason}`);
+        if (/nothing there/.test(look.reason)) { forgetMachine(mem, m); lost('nothing there any more'); } else lost(`look: ${look.reason}`);
         continue;
       }
       const had = fuelOf(look.value);

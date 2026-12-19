@@ -78,7 +78,7 @@ test('contradicted: says an entity is missing or alone while Memory holds more; 
   const names = new Map([[DRILL, 2], ['stone-furnace', 1], ['wooden-chest', 1]]);
   for (const t of ['only one drill exists', 'There is no burner mining drill on coal', 'I have no drills placed', 'the wooden chest does not exist', 'zero stone furnaces built'])
     assert.ok(contradicted(t, names), t);
-  for (const t of ['no stone furnace in inventory', 'no coal in the chest', 'no working drill', 'cannot reach the water, no path', 'no more furnaces to place', 'only one iron patch charted'])
+  for (const t of ['no stone furnace in inventory', 'no coal in the chest', 'no working drill', 'cannot reach the water, no path', 'no more furnaces to place', 'only one iron patch charted', 'no drill spots left on the patch', 'no drill positions free on the ore'])
     assert.equal(contradicted(t, names), undefined, t);
   assert.equal(contradicted('only one furnace exists', names), undefined); // one known, one claimed: no contradiction
   assert.equal(contradicted('no furnace exists', knownNames(new Memory(), { tick: 0, wall: 0 }, ['stone-furnace'])), 'stone-furnace'); // a latched goal stands for it
@@ -102,15 +102,28 @@ test('a blocked claim that says the drills do not exist is refused with the list
   hover(memory, 30, 9, 50);
   const r = blockedRun('Blocked: only one drill exists, I cannot fuel two', memory);
   const out = await r.run();
-  assert.equal(out.outcome, 'stuck'); // three refused attempts, never "blocked"
+  assert.equal(out.outcome, 'blocked'); // refused once; the same claim again with the same known list stands
   assert.equal(out.tasks, 3);
-  assert.equal(out.refusedBlocked, 3);
+  assert.equal(out.refusedBlocked, 1);
   const second = r.model.requests[1].messages[0].content as string;
   assert.match(second, /your blocked claim was refused: you said burner-mining-drill is missing, but you built or looked at it/);
   assert.match(second, /burner-mining-drill at 12, 3/);
   assert.match(second, /burner-mining-drill at 30, 9/);
   const refused = r.spans.filter((s) => s.name === 'claim' && s.attributes['swarm.claim_refused'] === DRILL);
-  assert.equal(refused.length, 3);
+  assert.equal(refused.length, 1);
+});
+
+test('a repeated blocked claim is refused again while the known list changes, at most 3 times per run', async () => {
+  const memory = new Memory();
+  hover(memory, 12, 3, 50);
+  hover(memory, 30, 9, 50);
+  const r = blockedRun('Blocked: only one drill exists, I cannot fuel two', memory, 6);
+  const out = await runCharter({
+    agent: 'a1', charter: fuelGoal, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, limits: { maxAttempts: 6 },
+    runOne: async (goal, t) => { hover(memory, 40 + memory.keys('at').length, 9, 50); return runTask({ agent: 'a1', goal, system: 'S', model: r.model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 }); },
+  });
+  assert.equal(out.refusedBlocked, 3); // the cap, though the list changed every attempt
+  assert.equal(out.outcome, 'blocked');
 });
 
 test('an ordinary blocked claim still counts as blocked, three of them end the run as blocked', async () => {
@@ -131,7 +144,7 @@ const finalCharter: Charter = {
   ],
 };
 
-function finalRig(o: { refresh?: boolean; maxSteps?: number; signal?: AbortSignal; hang?: boolean; finalAttempts?: number } = {}) {
+function finalRig(o: { refresh?: boolean; maxSteps?: number; signal?: AbortSignal; hang?: boolean; finalAttempts?: number; killIn?: AbortController } = {}) {
   const memory = new Memory();
   hover(memory, 12, 3, 0, { fuel: [{ name: 'coal', count: 5 }] }); // fuelled now: latched at the first evaluation
   const order: string[] = [];
@@ -145,6 +158,7 @@ function finalRig(o: { refresh?: boolean; maxSteps?: number; signal?: AbortSigna
     limits: { maxFinalAttempts: o.finalAttempts ?? 2 },
     refuelRound: async () => {
       order.push('refuel');
+      if (o.killIn) { o.killIn.abort(new Error('SIGTERM')); await new Promise((res) => setTimeout(res, 40)); } // the kill lands while the round is running
       if (o.refresh) hover(memory, 12, 3, tick, { fuel: [{ name: 'coal', count: 20 }] });
       return { ok: true, machines: [{ name: DRILL, added: 15 }] };
     },
@@ -179,6 +193,14 @@ test('a final check that stays open is handed to the model only after the sequen
   const tail = r.order.slice(r.order.indexOf('refuel'));
   assert.deepEqual(tail, ['refuel', 'production 10m', 'evaluate', 'task', 'evaluate', 'refuel', 'production 10m', 'evaluate', 'task', 'evaluate', 'refuel', 'production 10m', 'evaluate']);
   assert.match(r.model.requests[0].messages[0].content as string, /Final check: .*Two drills hold fuel/s);
+});
+
+test('a kill during the final sequence writes exactly one evaluate span, not a second one from the abandoned sequence', async () => {
+  const ctl = new AbortController();
+  const r = finalRig({ killIn: ctl, signal: ctl.signal });
+  const out = await r.run();
+  assert.equal(out.outcome, 'stopped');
+  assert.deepEqual(r.order.slice(r.order.indexOf('refuel')), ['refuel', 'evaluate']);
 });
 
 test('a kill (SIGTERM) in the middle of a task writes one last evaluate span and ends the run as stopped, interrupted', async () => {

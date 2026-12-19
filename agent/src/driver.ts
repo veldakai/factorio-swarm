@@ -3,7 +3,7 @@
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
-import { contradicted, knownLines, knownNames, staleOf } from './known.ts';
+import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
 import { evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
@@ -12,6 +12,8 @@ import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 
 export const MAX_ATTEMPTS = 3;
+/** Blocked claims refused for contradicting Memory, per run. */
+export const MAX_REFUSALS = 3;
 /** Model attempts at the final check, each after the coded sequence (refuel round, production look, evaluate). */
 export const MAX_FINAL_ATTEMPTS = 2;
 const SIGNAL_CHECK_MS = 8000;
@@ -182,6 +184,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
 
   let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0;
+  const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused
   const claims: Claim[] = [];
   let results: Results = new Map();
   const end = (outcome: CharterResult['outcome'], detail: string, stopReason?: StopCause): CharterResult => {
@@ -270,7 +273,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const frames = rateFrames(charter);
       if (o.lookProduction && frames.length && !killed) { ran = true; try { await o.lookProduction(frames); } catch (e) { seq.setAttributes({ 'swarm.production_look': `failed: ${(e as Error).message}`.slice(0, 300) }); } }
     } finally {
-      if (ran) results = await check(); // the evaluate span, whatever happened above
+      if (ran && !killed) results = await check(); // the evaluate span, whatever happened above (a kill has written its own)
       seq.setAttributes({ 'swarm.finals_open_after': finalsOpen().length });
       seq.end();
     }
@@ -324,8 +327,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       }
       if (out.claim?.status === 'blocked') {
         // A blocked claim that says something does not exist while Memory (or a latched goal) holds it is not a verdict: it is refused with the list, as one attempt.
-        const c = await contradiction(out.claim.reason);
-        if (c) {
+        // After the first refusal of a goal a repeated claim stands unless the known list changed since; at most MAX_REFUSALS per run.
+        const c = refusedBlocked >= MAX_REFUSALS ? undefined : await contradiction(out.claim.reason);
+        const sig = knownSignature(memory, { tick: await o.clock.tick(), wall: 0 });
+        if (c && refusedWith.get(goal.id) !== sig) {
+          refusedWith.set(goal.id, sig);
           refusedBlocked++;
           claims.push({ goal: goal.id, status: 'blocked', reason: out.claim.reason, check: results.get(goal.id)?.status ?? 'unknown', checkReason: `refused: contradicts what you built (${c.entity})` });
           o.tracer.startSpan('claim', { parent: span, attributes: { 'swarm.goal_id': goal.id, 'swarm.claim_status': 'blocked', 'swarm.claim_reason': out.claim.reason.slice(0, 500), 'swarm.claim_refused': c.entity } }).end();

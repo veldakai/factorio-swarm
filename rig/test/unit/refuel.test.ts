@@ -95,6 +95,15 @@ test('a machine that is gone is reported as gone', async () => {
   assert.deepEqual(r.unreachable.map((u) => u.reason), ['nothing there any more']);
 });
 
+test('a machine that is gone is forgotten everywhere: its hover and placement facts leave Memory', async () => {
+  const w = world([drill(10, 0), drill(30, 0)]);
+  w.memory.remember('placed', 'burner-mining-drill@10,0', { name: 'burner-mining-drill', position: { x: 10, y: 0 } }, { tick: 1, wall: 0 });
+  w.machines.splice(0, 1); // the first one is gone from the world
+  await refuelRound(w.hands);
+  assert.deepEqual(w.memory.keys('at'), ['burner-mining-drill@30,0']);
+  assert.deepEqual(w.memory.keys('placed'), []);
+});
+
 test('walks the short way round, and not at all to a machine already within reach', async () => {
   const w = world([drill(50, 0), drill(5, 0), drill(30, 0), drill(100, 0)], { me: { x: 0, y: 0 } });
   const r = await refuelRound(w.hands);

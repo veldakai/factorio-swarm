@@ -62,6 +62,11 @@ export function knownLines(memory: Memory, now: Clock, from?: Pos, cap = KNOWN_C
   return ['What you have built and know (from your own looks and placements; stale ones need a look_at before they count):', ...lines];
 }
 
+/** What the agent knows, as one string: names, places and whether each was looked at (not ages). Equal strings mean the known list did not change. */
+export function knownSignature(memory: Memory, now: Clock): string {
+  return knownThings(memory, now).map((k) => `${k.name}@${where(k.position)}${k.looked ? '+' : '-'}`).sort().join('|');
+}
+
 /** The agent took this entity back (pick up): it is no longer known, however it was remembered. */
 export function forgetEntity(memory: Memory, name: string, position: Pos): void {
   const now = { tick: 0, wall: 0 };
@@ -97,7 +102,8 @@ export function knownNames(memory: Memory, now: Clock, extra: string[] = []): Ma
 export function contradicted(reason: string, names: Map<string, number>): string | undefined {
   const text = reason.toLowerCase().replace(/[-_]/g, ' ');
   const qualifier = '(?:(?!more|spare|extra|free|empty|working|running|fuelled|fueled|powered|usable|fuel|left)\\w+\\s+)?';
-  const notLeft = '(?!\\s+(?:in (?:your|my|the) (?:inventory|bag)|in inventory|left|available|to place|to build))';
+  // The noun phrase must end at the entity: "no drill spots left on the patch" denies a place to build, not the drill.
+  const notLeft = '(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:placed|built|made|exists?|existing|yet|anywhere|here|there|nearby|around|at all|so|and|but|because|which|that|on|near|in the world|standing)\\b)';
   for (const [name, n] of names) {
     const full = name.replace(/-/g, ' ');
     const short = full.split(' ').pop()!;
