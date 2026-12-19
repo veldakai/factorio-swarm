@@ -41,6 +41,10 @@ under rung `reflex`. The cost goes through the same `Budget` as the operator's.
 | `HaikuProvider` | Claude Haiku 5.5, Messages API, structured outputs (`output_config.format` with a JSON schema), thinking off, low effort |
 | `JevProvider` | Needs `JEV_API_URL` and `JEV_API_KEY`; without them construction fails with "Jev is not configured". With them it still throws "protocol not implemented" until the API details exist. An ask turns that into an escalation |
 
+## Confidence
+
+The confidence is the model's own claim, not a measurement. It varies from run to run for the same line (a line it hedges on can come back at 0.5 once and 0.9 the next time), and it moves with small changes such as the speaker label. Treat it as a hint, choose the threshold from the accuracy per confidence band below, and read the low-confidence log (every answer under the threshold, with reflex name and version, input, answer and confidence, one JSON line each in `runtime/agents/AGENT/low-confidence.jsonl`; `listLowConfidence(file)` reads it). Many hedged lines of one kind mean the question needs reshaping.
+
 ## Evaluating
 
 Labelled cases live in `reflexes/cases/NAME.jsonl`: `{input, expect, split}` with split
@@ -51,7 +55,7 @@ swarm reflex eval chat-line --split held [--misses] [--cap 0.5] [--provider haik
 ```
 
 It prints accuracy per field (over all cases, and over the confident ones), the confusion
-table, the escalation rate, cost per 1000 lines and latency. It needs credentials and spends
+table, accuracy per confidence band (below 0.6, 0.6 to 0.8, above 0.8), the escalation rate, cost per 1000 lines and latency. It needs credentials and spends
 real money, capped by `--cap` (default 0.50 USD). Unit tests use a scripted provider and
 never touch the network.
 
@@ -71,6 +75,16 @@ Measured on Haiku 5.5, 2026-12-19, threshold 0.7:
 | escalation rate | 7.8% | 10.4% |
 | cost per 1000 lines | 0.041 USD | 0.034 USD |
 | latency mean, p95 | 1.1 s, 1.4 s | 1.1 s, 1.2 s |
+
+Accuracy by the model's own confidence, all 150 cases (every field right):
+
+| Band | Cases | Accuracy |
+| --- | --- | --- |
+| below 0.6 | 0 | - |
+| 0.6 to 0.8 | 54 | 92.6% |
+| above 0.8 | 96 | 99.0% |
+
+The model hedges at exactly 0.6 or 0.5; at threshold 0.7 about 5% of lines escalate and the band under it is still 93% right, so 0.7 keeps rules strict without escalating much. The server console is shown to the reflex as the speaker "operator": the raw name `<server>` made it hedge on clear instructions.
 
 Version 1 scored 96.1% and 92.2% on tune before the wording was sharpened. The remaining
 misses are lines a person would also find ambiguous ("hmm", "ok") and mostly come back

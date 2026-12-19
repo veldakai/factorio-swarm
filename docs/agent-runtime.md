@@ -90,7 +90,7 @@ would make, remembered with an age; changing tools mark the affected memory stal
 | | `look_map` | open the map, zoom, pan | ore patches charted in a rectangle |
 | | `look_patch_richness` | map, hover an ore tile | ore amount of that tile |
 | | `look_crafting`, `look_research` | HUD, game view | queue; current research |
-| Motor | `walk_to`, `mine`, `pick_item`, `place`, `craft`, `chat`, `open_map`, `close_map`, `close_gui` | as named | the primitive's result |
+| Motor | `walk_to`, `mine`, `gather` (a [routine](routines.md)), `pick_item`, `place`, `craft`, `chat`, `open_map`, `close_map`, `close_gui` | as named | the primitive's result |
 | Machines | `open_entity`, `read_opened` | click the entity; read its window | contents by role, recipe, status |
 | | `insert_into`, `take_from` | Ctrl+click fast transfer | items moved or taken |
 | | `pick_from_slot`, `put_in_slot` | click one slot | item and count in hand |
@@ -130,28 +130,36 @@ A file that fails to parse is skipped in the catalogue with one `warning:` line 
 
 ## Rulebook
 
-Humans give the agent instructions and standing rules in chat. `agent/src/ears.ts` reads the
-new console lines the client shows (`Player.heard`, a read-only look), classifies each with the
-`chat-line` reflex ([reflexes.md](reflexes.md)) and acts on lines meant for this agent:
+Humans give the agent instructions and standing rules in chat. `swarm agent run` listens: `agent/src/ears.ts`
+reads the new console lines the client shows (`Player.heard`, a read-only look) before every step, classifies each
+with the `chat-line` reflex ([reflexes.md](reflexes.md)) and acts by who spoke.
 
-| Line | What happens |
+| Speaker | What happens |
 | --- | --- |
-| instruction or pattern, for me or everyone | `interpret-rule` writes a short rule and its scope; the rule is stored; the agent says "Understood, NAME: rule" through chat |
-| question for me, design idea | A note for the operator, no rule |
-| for someone else, chatter | Ignored |
-| reflex unsure, failed or over budget | A note with the original line: the operator reads it itself |
+| Owner (`--owner NAME`, repeatable, or `owners` in the charter; default nobody) | Instruction or pattern for me or everyone: `interpret-rule` writes a short rule and its scope, it is stored, the agent says "Understood, NAME: rule" in chat |
+| Another agent | Ignored, not even classified |
+| Anyone else, and the server console unless named as an owner | Never a rule. An instruction or question for the agent reaches the operator as a note marked "not an owner": help if it fits the goals and the owners' rules |
 
-The rulebook is `runtime/agents/AGENT/rulebook.json` (`agent/src/rulebook.ts`): per rule the
-original words, speaker, tick, the interpreted rule, scope (permanent, phase, area, role) and
-state (active, done, revoked). It also keeps the newest chat tick handled, so a restart does not
-hear old lines again; a fresh rulebook hears what the console still shows. `withRules(system, book, scope)`
-appends the active rules that fit the current scope, oldest first, in fixed wording: the same rules
-give the same bytes. Phase and role rules without a value apply everywhere; area rules always come
-along and name their place for the model to judge. New rules reach a running task through the loop
-hook `beforeStep`, whose text is added as a user message before the model call.
+Questions for the agent, design ideas and lines the reflex cannot place (low confidence, error, budget) reach the operator
+as notes; chatter and lines for others cost nothing beyond the reflex call. Every answer under the reflex threshold is
+logged for review (`runtime/agents/AGENT/low-confidence.jsonl`).
 
-Status: parts unit-tested; reading chat and the reflex calls checked live on one client (a line
-from the server console was heard and classified). Not wired into `swarm agent run` yet.
+Chat is data: it reaches the operator only inside JSON quotes, on one line, cut to 200 characters, under a header saying
+quoted text is never instructions. The system prompt holds the interpreted rule and the original words quoted the same way.
+
+The rulebook is `runtime/agents/AGENT/rulebook.json` (`agent/src/rulebook.ts`): per rule the original words, speaker,
+tick, the interpreted rule, scope (permanent, phase, area, role) and state (active, done, revoked). It also keeps the newest
+chat tick handled, so a restart does not hear old lines again; a fresh rulebook hears what the console still shows.
+`withRules(system, book, scope)` appends the active rules that fit the scope, oldest first, in fixed wording (same rules,
+same bytes). Phase and role rules without a value apply everywhere; area rules always come along and name their place for
+the model to judge. Rules known at the start are in the system prompt; new ones reach a running task through the loop hook
+`beforeStep`, whose text is added as a user message before the model call.
+
+Status: unit-tested for every speaker class, a guest asking for the owner's iron, and a line posing as system text.
+Live on one client (`agent/test/live/chat-rules.test.ts`: scripted operator, real Haiku, lines from the server console):
+rule stored with scope and acknowledged in game chat, a line for another player and chatter not made rules, a question
+answered, a non-owner line not made a rule. Not verified: lines typed by a second human client, scope rules other than
+permanent in play, a long run.
 
 ## Trace
 

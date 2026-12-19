@@ -31,7 +31,7 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm eval check | run --level action [--case ID] [--seed N] [--slot ev1] [--keep]
                                          evaluation cases (docs/evaluation.md): validate them, or run a level on a slot
   swarm status
-  swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]...
+  swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...
                                          one model-driven task in the agent's running client (needs credentials)
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
   swarm matrix list [--state <state>]
@@ -271,7 +271,7 @@ function work(sub: string | undefined, rest: string[]): void {
 }
 
 async function agentCmd(sub: string | undefined, rest: string[]): Promise<void> {
-  if (sub !== 'run') throw new Error('usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]...');
+  if (sub !== 'run') throw new Error('usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...');
   const { runAgentCommand } = await import('../../agent/src/run.ts');
   await runAgentCommand(rest);
 }

@@ -19,6 +19,10 @@ import { takeLock } from './lock.ts';
 import { loadCharter } from './goals.ts';
 import { describeCharter, runCharter } from './driver.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import type { ConsoleLine } from '../../rig/src/senses.ts';
+import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
+import { Rulebook, withRules } from './rulebook.ts';
+import { Ears } from './ears.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -31,8 +35,14 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 }
 
 /** memory and tick are what a charter run needs: the Memory the looks write to, and the game tick. */
-export type Connection = { hands: Hands; close(): void; memory?: Memory; tick?: () => Promise<number> };
-export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry; warn?: (line: string) => void };
+export type Connection = { hands: Hands; close(): void; memory?: Memory; tick?: () => Promise<number>;
+  /** Console lines after a tick (Player.heard). Without it the agent does not listen to chat. */
+  heard?: (sinceTick: number) => Promise<ConsoleLine[]> };
+export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry;
+  /** Where the owner rulebook and the low-confidence log are kept; with the reflex provider and a connection that can hear, the agent listens to chat. */
+  agentDir?: string; reflexProvider?: ReflexProvider;
+  /** Names of the other agents (their chat is never a rule or a request). */
+  agentNames?: string[]; warn?: (line: string) => void };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -51,7 +61,9 @@ export async function executeRun(a: RunArgs, d: RunDeps): Promise<string[]> {
 async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const dir = d.playbooksDir ?? PLAYBOOKS_DIR;
   const loaded = [...new Set(a.playbooks ?? [])].map((n) => loadPlaybook(n, dir)); // before anything is touched
-  const system = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
+  const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
+  const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
+  const system = book ? withRules(base, book) : base; // the rules known at the start; new ones arrive as chat notes
   const charter = a.charter ? loadCharter(a.charter, d.chartersDir) : undefined; // before anything is touched
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
   const tele = d.telemetry;
@@ -59,10 +71,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const model = tele ? telemetryModel(d.model, tele) : d.model;
   const conn = await d.connect();
   let discard = false;
+  const ears = book && conn.heard
+    ? new Ears({ heard: conn.heard, say: (t) => conn.hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    : undefined;
   try {
     const one = (goal: string, t: Tracer) => runTask({
       agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
       tools: defaultTools(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
+      ...(ears ? { beforeStep: () => ears.poll() } : {}),
     });
     const firstCallFailed = (detail: string, steps: number) => {
       const auth = /^(auth|client):/.test(detail);
@@ -124,11 +140,11 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const run = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
   const telemetry = new Telemetry({ agent: a.agent, run, ...(a.charter ? { charter: a.charter } : {}) });
   const lines = await executeRun(a, {
-    model, run, telemetry, tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    model, run, telemetry, agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
       const looks = new Looks(p);
-      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge) };
+      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s) };
     },
   });
   for (const line of lines) console.log(line);

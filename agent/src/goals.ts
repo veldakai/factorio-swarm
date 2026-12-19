@@ -26,7 +26,7 @@ export function rateRequires(c: RateCheck, opts: CalcOptions = {}): Plan {
 }
 
 export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; check?: Check; deadlineHours?: number; children?: Goal[] };
-export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[] };
+export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[] };
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
 /** look names the look tool that would settle an unknown. */
@@ -53,6 +53,7 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
   if (!Number.isInteger(j.version) || j.version < 1) throw bad(`version must be a whole number, 1 or more, not ${JSON.stringify(j.version)}`);
   if (typeof j.text !== 'string' || !j.text) throw bad('text is missing');
   if (j.profile !== undefined && (typeof j.profile !== 'object' || j.profile === null || Array.isArray(j.profile))) throw bad('profile must be an object');
+  if (j.owners !== undefined && (!Array.isArray(j.owners) || j.owners.some((o: unknown) => typeof o !== 'string' || !o))) throw bad('owners must be a list of player names');
   if (!Array.isArray(j.goals) || !j.goals.length) throw bad('goals must be a non-empty list');
   const ids = new Set<string>();
   const node = (g: any, where: string): void => {
@@ -70,7 +71,7 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
     for (const c of kids ?? []) node(c, `child of "${g.id}"`);
   };
   for (const g of j.goals) node(g, 'a top-level goal');
-  return { name, version: j.version, text: j.text, profile: j.profile ?? {}, goals: j.goals };
+  return { name, version: j.version, text: j.text, profile: j.profile ?? {}, goals: j.goals, ...(j.owners ? { owners: j.owners } : {}) };
 }
 
 function checkOk(c: any, id: string, bad: (why: string) => Error): void {

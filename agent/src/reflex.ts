@@ -215,7 +215,26 @@ export type AskDeps = {
   parent?: Span;
   /** Per ask. Default 20 s. */
   timeoutMs?: number;
+  /** Called for an answer that came back under the threshold (never throws into the ask). */
+  onLowConfidence?: (r: LowConfidence) => void;
 };
+
+/** One answer the reflex was not sure of: a signal that the question needs reshaping. */
+export type LowConfidence = { at: string; reflex: string; version: number; hash: string; input: Input; answer: Record<string, string>; confidence: number; threshold: number };
+
+/** An onLowConfidence that appends one JSON line per record (runtime/agents/AGENT/low-confidence.jsonl). */
+export function lowConfidenceLog(file: string): (r: LowConfidence) => void {
+  return (r) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, JSON.stringify(r) + '\n');
+  };
+}
+
+/** The records of a low-confidence file, oldest first; a missing file is an empty list. */
+export function listLowConfidence(file: string): LowConfidence[] {
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l) as LowConfidence);
+}
 
 const FREE_TEXT_MAX = 300;
 
@@ -283,6 +302,9 @@ export async function ask(def: ReflexDef, input: Input, deps: AskDeps): Promise<
     answer[f.name] = f.answers ? v : v.trim().slice(0, FREE_TEXT_MAX);
   }
   const confidence = typeof j.confidence === 'number' && Number.isFinite(j.confidence) ? Math.min(1, Math.max(0, j.confidence)) : 0;
-  if (confidence < def.threshold) return done(answer, confidence, true, `confidence ${confidence.toFixed(2)} is below ${def.threshold}`);
+  if (confidence < def.threshold) {
+    try { deps.onLowConfidence?.({ at: new Date().toISOString(), reflex: def.name, version: def.version, hash: def.hash, input, answer, confidence, threshold: def.threshold }); } catch { /* logging never breaks an ask */ }
+    return done(answer, confidence, true, `confidence ${confidence.toFixed(2)} is below ${def.threshold}`);
+  }
   return done(answer, confidence, false);
 }

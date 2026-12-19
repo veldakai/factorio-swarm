@@ -128,6 +128,22 @@ test('a refusal, an error, bad JSON, a value outside the enum, a long stop: all 
   }
 });
 
+test('an answer under the threshold is handed to onLowConfidence, a throwing logger changes nothing', async () => {
+  const seen: any[] = [];
+  const r = await ask(def, input, { provider: new Fake(() => instr(0.3)), onLowConfidence: (x) => seen.push(x) });
+  assert.equal(r.escalate, true);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].reflex, 'chat-line');
+  assert.equal(seen[0].version, def.version);
+  assert.deepEqual(seen[0].input, input);
+  assert.deepEqual(seen[0].answer, { kind: 'instruction', addressed_to: 'me' });
+  assert.equal(seen[0].confidence, 0.3);
+  await ask(def, input, { provider: new Fake(() => instr(0.95)), onLowConfidence: (x) => seen.push(x) });
+  assert.equal(seen.length, 1); // a confident answer is not logged
+  const again = await ask(def, input, { provider: new Fake(() => instr(0.3)), onLowConfidence: () => { throw new Error('disk full'); } });
+  assert.equal(again.escalate, true);
+});
+
 test('an out-of-range confidence is clamped; a missing one counts as zero', async () => {
   assert.equal((await ask(def, input, { provider: new Fake(() => instr(7)) })).confidence, 1);
   const none = await ask(def, input, { provider: new Fake(() => okReply({ kind: 'chatter', addressed_to: 'nobody' })) });
@@ -213,8 +229,11 @@ test('the evaluation counts accuracy, confusion, escalation, cost per 1000 and l
   assert.ok(Math.abs(rep.costPer1000 - (rep.totalCost / 4) * 1000) < 1e-9);
   assert.ok(rep.latencyMs.p95 >= rep.latencyMs.p50);
   assert.equal(rep.misses.length, 3);
+  // bands by self-reported confidence: a 0.9 right, b 0.9 wrong (above 0.8); c 0.2 right, d none (below 0.6)
+  assert.deepEqual(rep.bands, [{ band: 'below 0.6', n: 2, accuracy: 0.5 }, { band: '0.6 to 0.8', n: 0, accuracy: 0 }, { band: 'above 0.8', n: 2, accuracy: 0.5 }]);
   const text = formatReport(rep, true).join('\n');
   assert.match(text, /kind: accuracy 50\.0%/);
   assert.match(text, /per 1000 lines/);
+  assert.match(text, /by the model's own confidence.*below 0\.6: 50\.0% of 2, 0\.6 to 0\.8: - of 0, above 0\.8: 50\.0% of 2/);
   assert.match(text, /miss: "a"|miss: "b"/);
 });

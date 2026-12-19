@@ -37,6 +37,8 @@ export type EvalReport = {
   costPer1000: number;
   totalCost: number;
   latencyMs: { mean: number; p50: number; p95: number };
+  /** Confidence is the model's own claim, so it is checked against the facts: accuracy (every field right) by confidence band. */
+  bands: { band: string; n: number; accuracy: number }[];
   misses: { input: Input; expect: Record<string, string>; got: Record<string, string> | null; confidence: number; reason?: string }[];
 };
 
@@ -71,13 +73,19 @@ export async function runEval(def: ReflexDef, cases: Case[], deps: AskDeps, conc
     const wrong = def.outputs.some((f) => f.answers && r.answer?.[f.name] !== c.expect[f.name]);
     return wrong || r.escalate ? [{ input: c.input, expect: c.expect, got: r.answer, confidence: r.confidence, reason: r.reason }] : [];
   });
+  const BANDS: [string, (c: number) => boolean][] = [['below 0.6', (c) => c < 0.6], ['0.6 to 0.8', (c) => c >= 0.6 && c <= 0.8], ['above 0.8', (c) => c > 0.8]];
+  const bands = BANDS.map(([band, inBand]) => {
+    const idx = cases.map((_, i) => i).filter((i) => inBand(results[i].confidence));
+    const right = idx.filter((i) => def.outputs.every((f) => !f.answers || results[i].answer?.[f.name] === cases[i].expect[f.name])).length;
+    return { band, n: idx.length, accuracy: idx.length ? right / idx.length : 0 };
+  });
   return {
     reflex: def.name, version: def.version, provider: deps.provider.id, n, fields,
     escalationRate: results.filter((r) => r.escalate).length / n,
     noAnswerRate: results.filter((r) => !r.answer).length / n,
     costPer1000: (totalCost / n) * 1000, totalCost,
     latencyMs: { mean: sorted.reduce((a, b) => a + b, 0) / n, p50: sorted[Math.floor(n * 0.5)] ?? 0, p95: sorted[Math.min(n - 1, Math.floor(n * 0.95))] ?? 0 },
-    misses,
+    bands, misses,
   };
 }
 
@@ -94,6 +102,7 @@ export function formatReport(r: EvalReport, showMisses = false): string[] {
     out.push(`  ${'expected \\ got'.padEnd(w + 2)}${cols.map((c) => c.padStart(14)).join('')}`);
     for (const e of rows) out.push(`  ${e.padEnd(w + 2)}${cols.map((c) => String(f.confusion[e][c] ?? 0).padStart(14)).join('')}`);
   }
+  out.push(`accuracy by the model's own confidence (every field right): ${r.bands.map((b) => `${b.band}: ${b.n ? pct(b.accuracy) : '-'} of ${b.n}`).join(', ')}`);
   out.push(`escalation rate ${pct(r.escalationRate)} (no answer at all ${pct(r.noAnswerRate)})`);
   out.push(`cost $${r.totalCost.toFixed(4)} total, $${r.costPer1000.toFixed(3)} per 1000 lines`);
   out.push(`latency mean ${r.latencyMs.mean.toFixed(0)} ms, p50 ${r.latencyMs.p50} ms, p95 ${r.latencyMs.p95} ms`);

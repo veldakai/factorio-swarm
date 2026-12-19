@@ -158,3 +158,4 @@
 {"at":"2026-12-19T16:59:52.741Z","item":"seed-study","phase":"review","agent":"seed-101","note":"done"}
 {"at":"2026-12-19T17:00:11.013Z","item":"case-runner","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"ports race, timeout cancel, seeds, level 2 runner, saves"}
 {"at":"2026-12-19T17:00:33.930Z","item":"seed-study","phase":"review","agent":"seed-303","note":"done"}
+{"at":"2026-12-19T17:03:33.747Z","item":"reflex-layer","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: owners, quoted chat, confidence bands"}
