@@ -175,7 +175,7 @@ export function validatePlan(raw: unknown, ctx: ValidateCtx): Validated {
   if (depthOf(goals) > MAX_DEPTH) bad(`the tree is ${depthOf(goals)} levels deep, the most allowed is ${MAX_DEPTH}`);
   for (const g of flat(goals)) {
     if (g.check?.kind === 'rate' && !g.later && !ctx.rateReadable) bad(`goal "${g.id}" has a rate check, which cannot be read yet: give it later (the reason)`);
-    const want = ctx.required && g.check ? requiredFor(g.check, ctx.required) : undefined;
+    const want = ctx.required && g.check && !doneIds.has(g.id) ? requiredFor(g.check, ctx.required) : undefined;
     const have = (g.check as { count?: number } | undefined)?.count;
     if (want !== undefined && have !== undefined && Math.abs(have - want) > Math.max(1, Math.ceil(want * 0.2))) {
       const note = byId.get(g.id)?.countNote;

@@ -360,6 +360,8 @@ test('calculator counts: from the real plan for red science; goals that count ma
   assert.ok(staged.ok);
   if (staged.ok) assert.equal(staged.flags[0].goal, 'i');
   assert.equal(requiredFor({ kind: 'state', is: 'inventory_at_least', item: 'x', count: 3 }, req), undefined);
+  const finishedOld = [goal('i', { check: { kind: 'state', is: 'on_resource', entity: 'burner-mining-drill', resource: 'iron-ore', count: 2 } })];
+  assert.ok(validatePlan(raw([]), { ...ctx(finishedOld, done('i')), required: req }).ok); // a finished goal's count is history
   assert.ok(validatePlan(raw([rg('s', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 2 } })]), ctx([])).ok); // no calculator, no rule
 });
 

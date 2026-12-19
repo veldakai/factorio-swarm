@@ -570,7 +570,7 @@
           "title": "Planner rung: owns the goal tree, replans on events",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "planner module, tests, real calls"
+          "note": "fixing: commit check, replan 2 read-only done goals, calculator-checked counts, parseCharter export"
         }
       ]
     },

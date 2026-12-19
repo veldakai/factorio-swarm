@@ -176,8 +176,7 @@ the tree has a cycle, an unknown parent, a duplicate or badly formed id, more th
 levels; a leaf has no check, or a check the loader does not accept (the same loader a charter file
 goes through); a rate goal is not `later` while rates cannot be read; a task is not a leaf, is done or
 later, has no reason, or names an unknown playbook; more than three tasks; an unknown look; a goal
-vanished without a reason in `drops`. A finished goal cannot be dropped and gets its own check
-back. Fields a check does not read are cut, and a count of 0 is read as 1 (the model leaves it at 0
+vanished without a reason in `drops`. Finished goals are read-only: they are shown to the model as context, left out of its answer and kept by code. Counts in open goals that the calculator knows (drills on a resource, furnaces, assemblers) must match its number within 20 percent (at least 1), or the goal says why in `countNote`. Fields a check does not read are cut, and a count of 0 is read as 1 (the model leaves it at 0
 when `min` carries the meaning). No call is made when the hour's spend plus the worst case of one
 plan (all output tokens) would pass the cap. A refusal, `max_tokens` or a model error leaves the
 tree as it was.
@@ -187,8 +186,8 @@ tree as it was.
 | Plan | Input / output tokens | Cost |
 | --- | --- | --- |
 | First plan, empty world | 1.4k / 1.7k (2.4k cached) | 0.04 to 0.05 USD |
-| Replan, 28-goal tree and a real world summary | 5.8k / 3.3k | 0.14 to 0.20 USD |
+| Replan, 28-goal tree (21 finished, not re-sent) and a real world summary | 4.5k / 2.0k | 0.06 USD |
 | Replan after a blocked task | 2.4k / 1.7k | 0.04 to 0.05 USD |
 
-At one plan per 10 game minutes and about 0.05 USD a plan, a run spends well under the cap. Not
+At one plan per 10 game minutes and about 0.05 USD a plan, a run spends well under the cap. Before finished goals became read-only the replan cost 0.14 to 0.20 USD: the model re-wrote the whole tree (3.3k output tokens, thinking included) and a rejection paid for a second call. Not
 measured: plans inside a live run, and how plans change play.

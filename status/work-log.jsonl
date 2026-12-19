@@ -202,3 +202,6 @@
 {"at":"2026-12-19T17:58:21.348Z","item":"hands-reliability","phase":"accepted","note":"Reviewed; leftovers fixed; cold run green apart from setRecipe. Three defects not reproduced, only hardened. Fixed slot coordinates break once research changes dialog heights: item gui-layout"}
 {"at":"2026-12-19T17:58:21.437Z","item":"hands-reliability","phase":"committed","commit":"41524c5"}
 {"at":"2026-12-19T17:58:38.425Z","item":"gui-layout","phase":"build","agent":"bridge-engineer","model":"claude-opus-5-5","note":"find GUI slot positions at run time (bridge widget tree, probing, layout calc) behind rig/src/layout.ts"}
+{"at":"2026-12-19T17:59:19.573Z","item":"planner","phase":"review","agent":"builder","model":"claude-sonnet-5-5","note":"built and committed; ready for review"}
+{"at":"2026-12-19T17:59:22.585Z","item":"planner","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"the review line just before was recorded by mistake; build is finished and committed, waiting for review"}
+{"at":"2026-12-19T17:59:49.710Z","item":"planner","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"fixing: commit check, replan 2 read-only done goals, calculator-checked counts, parseCharter export"}
