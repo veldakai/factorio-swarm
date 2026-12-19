@@ -226,7 +226,7 @@ function windowed(g: Goal, c: { entity: string; count: number }, input: EvalInpu
     const left = Math.max(0, Math.ceil((need - mostSpan) / 360) / 10);
     return { status: 'not_done', reason: `${text}; the looks cover ${(mostSpan / 3600).toFixed(1)} minutes: look at each one again in about ${left} minutes`, look: 'look_at' };
   }
-  return { status: 'not_done', reason: `${text}; ${stopped} stopped (no fuel, output full, or idle in two looks in a row: the window starts again), ${seen} looked at` };
+  return { status: 'not_done', reason: `${text}; ${stopped} stopped (no fuel, output full, or idle in two looks in a row: the window starts again), ${stale} with a stale look, ${seen} looked at` };
 }
 
 function rollUp(kids: Verdict[]): Verdict {
