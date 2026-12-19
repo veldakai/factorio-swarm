@@ -139,10 +139,27 @@ A span has `traceId`, `spanId`, `parentSpanId`, `name`, `startTimeUnixNano`,
 `endTimeUnixNano`, `status` (`OK` or `ERROR`), `attributes` and `resource` (run, agent).
 An OTLP exporter replaces `fileSink` in `trace.ts`; the loop only sees `Tracer`.
 
+## Live smoke
+
+`agent/test/live/agent-loop.test.ts` runs a scripted model (no network) through the real loop, tools,
+looks and Player in a running client: glance, look_around, walk_to a tree taken from the look,
+mine, look_inventory (fresh after mining), craft, place, a deliberate out-of-reach failure,
+open_entity, read_opened, insert_into, take_from, look_map, and a final text turn. It checks
+tool results against RCON, the trace and a clean end (no key held, no window open, no desync).
+Passes against server `dev`, client `a1`. It is not part of `npm test`.
+
+```
+./swarm server start dev && ./swarm client start a1 --server dev
+node --test agent/test/live/
+```
+
+Observed: `insert_into` leaves no window open (it must click in the world), so
+`read_opened` right after it fails with "no entity window open"; open the entity again first.
+
 ## Not verified
 
 - No real API call has been made: the request shape is checked against the SDK types and a
   fake client, not the live API.
 - Cost after a server-side refusal fallback is priced at the model that answered; the
   declined part is not separated.
-- No run against a live game.
+- Only one scripted episode has run against a live game (see Live smoke); a real model has never driven the tools.
