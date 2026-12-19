@@ -1,6 +1,6 @@
 ---
 name: obs-engineer
-description: Builds and changes the observability stack and telemetry of factorio-swarm (OpenTelemetry emit code, collector, Prometheus, Loki, Tempo, Postgres schema and loader, Grafana data sources and dashboards as code, the swarm obs commands). Use for any work in obs/ or on what rig/, agent/ and dashboard/ emit.
+description: Builds and changes the observability stack and telemetry of factorio-swarm (OpenTelemetry emit code, collector, Prometheus, Loki, Tempo, Postgres schema and loader, Grafana data sources and dashboards as code, the swarm obs commands). Use for any work in obs/ or on what rig/ and agent/ emit.
 model: sonnet
 skills:
   - delivery

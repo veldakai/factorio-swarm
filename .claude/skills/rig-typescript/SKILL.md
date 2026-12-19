@@ -1,6 +1,6 @@
 ---
 name: rig-typescript
-description: Conventions for TypeScript work in rig/, agent/ and dashboard/ (bridge client, senses, motor primitives, routines, CLI, agent runtime, dashboard). Load before writing or changing any TypeScript file in this repository.
+description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge client, senses, motor primitives, routines, CLI, agent runtime, observability loader). Load before writing or changing any TypeScript file in this repository.
 ---
 
 # Working in rig/
@@ -8,7 +8,7 @@ description: Conventions for TypeScript work in rig/, agent/ and dashboard/ (bri
 ## Stack rules
 - Node 26 runs the .ts files directly (type stripping). So: no enums, no parameter properties, no namespaces, no decorators. Relative imports end in .ts.
 - ES modules. Zero runtime dependencies. Dev dependencies only for type checking.
-- The zero-dependency rule is for rig/ and dashboard/. agent/ may use the Anthropic SDK; nothing under rig/ imports it. agent/ reaches the game only through Player primitives and Looks.
+- The zero-dependency rule is for rig/ and obs/. agent/ may use the Anthropic SDK; nothing under rig/ imports it. agent/ reaches the game only through Player primitives and Looks.
 - Small, plain, readable. A short comment at the top of each file saying what it is for. No speculative options or abstractions.
 
 ## Fair-play rules (never break these)

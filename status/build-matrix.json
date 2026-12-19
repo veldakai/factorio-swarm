@@ -198,14 +198,16 @@
         {
           "id": "burner-city-live",
           "title": "Burner city played through on a live map",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "First real run: charter complete in 54 steps, 0.22 USD, about 3.5 min. Server truth: 20 iron plates, 1 drill, 2 furnaces; no desync. One run on one map only"
         },
         {
           "id": "api-live",
           "title": "Agent runtime accepted by the real API",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "still building; the review entry at 16:20 was logged by mistake, not a review"
+          "note": "Two API rejections fixed; request check passes against the real API. Lead verifying with the first real run"
         }
       ]
     },

@@ -1,6 +1,6 @@
 ---
 name: observability
-description: Architecture and working rules for factorio-swarm's observability stack (OpenTelemetry, Prometheus, Loki, Tempo, Postgres, Grafana in podman): what goes into which store, how code emits it, how dashboards are kept as code and how to verify. Load before any work in obs/ or on telemetry emitted by rig/, agent/ or dashboard/.
+description: Architecture and working rules for factorio-swarm's observability stack (OpenTelemetry, Prometheus, Loki, Tempo, Postgres, Grafana in podman): what goes into which store, how code emits it, how dashboards are kept as code and how to verify. Load before any work in obs/ or on telemetry emitted by rig/ or agent/.
 ---
 
 # Observability
@@ -19,7 +19,7 @@ Commits are records, not a time series: rows in Postgres, shown in Grafana as a 
 
 ## How code emits
 - Telemetry (traces, metrics, logs) leaves the code as OpenTelemetry over OTLP/HTTP to one collector on 127.0.0.1. The collector fans out to Tempo, Prometheus and Loki. Code never talks to those three directly.
-- rig/ and dashboard/ stay free of runtime dependencies: send OTLP as JSON with fetch, in one small module. agent/ already has a Tracer interface: add an OTLP exporter beside the file writer.
+- rig/ and obs/ stay free of runtime dependencies: send OTLP as JSON with fetch, in one small module. agent/ already has a Tracer interface: add an OTLP exporter beside the file writer.
 - Records go to Postgres through one loader that reads the project's own append-only files (status/work-log.jsonl, git log, transcript usage, runtime/traces) and upserts by natural key, so it can be re-run and a wiped database can be rebuilt. The files stay the source of truth; the database is the place to query.
 - Emitting must never break or slow the thing observed: short timeouts, failures counted and dropped, nothing awaited on the agent's action path.
 - Low-cardinality labels only (agent, role, model, rung, tool, item). Ids and free text go into records, logs and span attributes, never into metric labels.

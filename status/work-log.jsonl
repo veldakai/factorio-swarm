@@ -122,3 +122,6 @@
 {"at":"2026-12-19T16:19:33.149Z","item":"dashboard-retire","phase":"committed","commit":"4ac0a37"}
 {"at":"2026-12-19T16:20:04.050Z","item":"api-live","phase":"review","note":"x"}
 {"at":"2026-12-19T16:20:10.919Z","item":"api-live","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"still building; the review entry at 16:20 was logged by mistake, not a review"}
+{"at":"2026-12-19T16:20:35.786Z","item":"api-live","phase":"accepted","note":"Two API rejections fixed; request check passes against the real API. Lead verifying with the first real run"}
+{"at":"2026-12-19T16:20:35.864Z","item":"api-live","phase":"committed","commit":"1470c64"}
+{"at":"2026-12-19T16:25:00.032Z","item":"burner-city-live","phase":"accepted","note":"First real run: charter complete in 54 steps, 0.22 USD, about 3.5 min. Server truth: 20 iron plates, 1 drill, 2 furnaces; no desync. One run on one map only"}

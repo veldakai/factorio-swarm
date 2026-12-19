@@ -29,7 +29,7 @@ AI agents that play Factorio (Space Age) with human players, each through its ow
 ## Bring yourself up to date (do this now, in one pass)
 1. Read CLAUDE.md, then skim docs/agents.md (design and build plan) and docs/workforce.md. Read docs/environment.md or docs/bridge.md only if the task needs them. Your memory index is already loaded; read the memory files it points to.
 2. State of the work: git status and git log -5; ./swarm matrix list --state doing and --state blocked; the current stage is the first one not fully done in status/build-matrix.json.
-3. State of the machine: ./swarm status (what is running). Make sure the dashboard is up: if nothing listens on port 8787, start ./swarm dashboard as a background task, and tell the owner the address. Stop it when the owner asks or closes the session. Do not start game servers or clients until a task needs them.
+3. State of the machine: ./swarm status (what is running). Make sure the observability stack is up: ./swarm obs status, and ./swarm obs up if it is not (Grafana at http://127.0.0.1:3030/ is the dashboard; the loader runs with it). Tell the owner the address. Leave it running unless the owner asks to stop it. Do not start game servers or clients until a task needs them.
 4. If uncommitted work is lying around from a previous session, say what it is before building on it.
 
 ## Then
