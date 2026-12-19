@@ -10,7 +10,7 @@ test('the default registry lists the tool set in a fixed order, with strict-read
   const specs = defaultTools().specs();
   assert.deepEqual(specs.map((s) => s.name), [
     'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research',
-    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
+    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'setup_power', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
     'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot',
     'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'wait', 'finish_task']);
   for (const s of specs) {
@@ -233,17 +233,53 @@ test('each changing tool marks the kinds it can change as stale, and leaves the 
     pick_from_slot: { name: 'c', x: 1, y: 1, role: 'contents', slot: 1 }, put_in_slot: { name: 'c', x: 1, y: 1, role: 'contents', slot: 1 },
     start_research: { name: 'automation' }, set_recipe: { name: 'assembling-machine-1', x: 1, y: 1, recipe: 'iron-gear-wheel' },
     feed_lab: { name: 'lab', x: 1, y: 1, pack: 'automation-science-pack' },
+    rotate: { name: 'transport-belt', x: 1, y: 1, direction: 'east' }, pick_up_entity: { name: 'transport-belt', x: 1, y: 1 },
+    place_inserter: { x: 1, y: 1, carries: 'east', item: 'inserter' }, lay_belt: { from_x: 1, from_y: 1, to_x: 4, to_y: 1 }, setup_power: { name: 'lab', x: 1, y: 1 },
   };
   const want: Record<string, string[]> = {
     mine: ['inventory', 'around', 'at', 'richness', 'map'], pick_item: ['inventory'], place: ['inventory', 'around', 'at'], craft: ['inventory', 'crafting'],
     open_entity: ['inventory'], insert_into: ['inventory', 'at'], take_from: ['inventory', 'at'], pick_from_slot: ['inventory', 'at'], put_in_slot: ['inventory', 'at'],
     start_research: ['research', 'technologies'], set_recipe: ['inventory', 'at'], feed_lab: ['inventory', 'at'],
+    rotate: ['around', 'at'], pick_up_entity: ['inventory', 'around', 'at'], place_inserter: ['inventory', 'around', 'at'],
+    lay_belt: ['inventory', 'around', 'at'], setup_power: ['inventory', 'around', 'at'], // the last three fail on the fake bridge: the kinds are marked anyway
   };
   for (const [name, kinds] of Object.entries(want)) {
     const { hands, calls } = fakeHands();
     await run(name, hands, input[name]);
     assert.deepEqual(calls.filter((c) => c[0] === 'looks.changed').map((c) => c[1]).sort(), [...kinds].sort(), name);
   }
+});
+
+test('building tools: direction reaches the primitive, rotate and pick up pass their entity, schemas take only the four directions', async () => {
+  const { hands, calls } = fakeHands();
+  await run('place', hands, { item: 'transport-belt', x: 5, y: 6, direction: 'west' });
+  await run('place', hands, { item: 'transport-belt', x: 5, y: 6 });
+  const places = calls.filter((c) => c[0] === 'place');
+  assert.deepEqual(places[0].slice(1), ['transport-belt', { x: 5, y: 6 }, { direction: 'west' }]);
+  assert.deepEqual(places[1].slice(1), ['transport-belt', { x: 5, y: 6 }]); // no direction: nothing extra is passed
+  assert.deepEqual(await run('rotate', hands, { name: 'transport-belt', x: 1, y: 2, direction: 'south' }), { ok: true, entity: { name: 'transport-belt', position: { x: 1, y: 2 }, direction: 'south' } });
+  assert.deepEqual(calls.find((c) => c[0] === 'rotateEntity')!.slice(1), [{ name: 'transport-belt', position: { x: 1, y: 2 } }, 'south']);
+  assert.deepEqual((await run('pick_up_entity', hands, { name: 'transport-belt', x: 1, y: 2 })), { ok: true, gained: { 'transport-belt': 1 } });
+  const specs = Object.fromEntries(defaultTools().specs().map((s) => [s.name, s.input_schema as any]));
+  for (const [tool, prop] of [['place', 'direction'], ['rotate', 'direction'], ['place_inserter', 'carries']] as const)
+    assert.deepEqual(specs[tool].properties[prop].enum, ['north', 'east', 'south', 'west'], tool);
+  assert.deepEqual(specs.place.required, ['item', 'x', 'y']);
+  assert.match(validateInput(specs.place, { item: 'i', x: 1, y: 1, direction: 'up' })!, /one of/);
+  assert.equal(validateInput(specs.place, { item: 'i', x: 1, y: 1, direction: 'north' }), null);
+  assert.equal(validateInput(specs.setup_power, { name: 'lab', x: 1, y: 1 }), null);
+  assert.deepEqual(specs.place_inserter.properties.item.enum, ['inserter', 'burner-inserter']);
+});
+
+test('routine tools fail as results, not throws, when the game does not answer; the rotate and pick up failures pass through', async () => {
+  const { hands } = fakeHands({ rotateEntity: async () => ({ ok: false, reason: 'transport-belt cannot be rotated' }), pickUpEntity: async () => ({ ok: false, reason: 'not found' }) });
+  for (const [name, input] of [['place_inserter', { x: 1, y: 1, carries: 'east', item: 'inserter' }], ['lay_belt', { from_x: 1, from_y: 1, to_x: 4, to_y: 1 }], ['setup_power', { name: 'lab', x: 1, y: 1 }]] as const) {
+    const r = await run(name, hands, input);
+    assert.equal(r.ok, false, name);
+    assert.match(r.reason, /error:|unexpected|answers nothing|missing|not found/, name);
+  }
+  assert.deepEqual(await run('rotate', hands, { name: 'transport-belt', x: 1, y: 1, direction: 'east' }), { ok: false, reason: 'transport-belt cannot be rotated' });
+  assert.deepEqual(await run('pick_up_entity', hands, { name: 'x', x: 1, y: 1 }), { ok: false, reason: 'not found' });
+  assert.equal(defaultTools().get('setup_power')!.routine!.name, 'power');
 });
 
 test('mining makes a remembered ore richness and map look stale', async () => {

@@ -4,7 +4,7 @@ import type { Hands } from '../../src/tools.ts';
 
 export type Calls = [string, ...unknown[]][];
 type Fn = (...a: any[]) => any;
-type MotorKey = Exclude<keyof Hands, 'looks'>;
+type MotorKey = Exclude<keyof Hands, 'looks' | 'bridge' | 'name' | 'window'>; // the rest are functions; those three are data (set below)
 type LookKey = keyof Hands['looks'];
 const MOTOR_LOOKS = ['startResearch', 'setRecipe', 'feedLab'] as const; // motor primitives reached through the looks: no memory
 
@@ -44,6 +44,17 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     pickFromSlot: async () => ({ ok: true, item: 'wood', count: 10 }),
     putInSlot: async () => ({ ok: true, item: 'wood', count: 10 }),
     releaseAll: async () => {},
+    rotateEntity: async (e: any, d: any) => ({ ok: true, entity: { ...e, direction: d } }),
+    pickUpEntity: async () => ({ ok: true, gained: { 'transport-belt': 1 } }),
+    view: async () => ({ position: { x: 1, y: 2 }, zoom: 1, render_mode: 'game', density: 2 }),
+    toScreen: (p: any) => ({ x: 640 + p.x * 16, y: 360 + p.y * 16 }),
+    toWorld: (s: any) => ({ x: (s.x - 640) / 16, y: (s.y - 360) / 16 }),
+    hover: async () => ({ ok: true, screen: { x: 640, y: 360 }, selected: null }),
+    select: async () => ({ ok: true, screen: { x: 640, y: 360 } }),
+    tap: async () => {},
+    clearCursor: async () => ({ ok: true }),
+    seq: async () => ({}),
+    until: async (read: Fn, pred: Fn) => { const v = await read(); return { held: pred(v), value: v }; },
   };
   const values: Record<Exclude<LookKey, 'changed' | typeof MOTOR_LOOKS[number]>, [string, () => unknown]> = {
     inventory: ['inventory', () => [{ name: 'wood', count: 4 }, { name: 'stone', count: 9 }, { name: 'wood', count: 1 }]],
@@ -81,7 +92,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
       return { ok: true, value: make(), tick, ageTicks: 0, remembered: false };
     };
   }
-  const hands: any = { looks };
+  const hands: any = { looks, name: 'a1', window: { w: 1280, h: 720, pxPerPt: 2 }, bridge: { raw: async () => { throw new Error('the fake bridge answers nothing'); } } };
   for (const k of Object.keys(base) as MotorKey[]) {
     hands[k] = (...a: unknown[]) => { calls.push([k, ...a]); return (over[k] ?? base[k])(...a); };
   }

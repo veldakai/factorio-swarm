@@ -7,10 +7,14 @@ import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src/routines/gather.ts';
+import { power as powerRoutine, POWER } from '../../rig/src/routines/power.ts';
+import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
+import type { PowerHands } from '../../rig/src/routines/power.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'call' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
-  | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'releaseAll'>;
+  | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'releaseAll'
+  | 'rotateEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'hover' | 'select' | 'tap' | 'seq' | 'until' | 'bridge' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
   | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab'>;
@@ -306,14 +310,89 @@ export const pickItem: Tool = changing({
   run: (h, i) => h.pickItem(i.item as string),
 }, ['inventory']); // only moves a stack between inventory and hand; nothing in the world changes
 
+const direction: Prop = { type: 'string', description: 'north, east, south or west.', enum: [...DIRS] };
+
 export const place: Tool = changing({
   name: 'place',
   description:
     'Build an item from your inventory at a world position: walks into reach, picks the item, closes windows and clicks the spot. ' +
-    'Returns the new entity once it is visible there. Fails with "item cannot be placed", "not in inventory" or "not placed (blocked or out of reach)".',
-  input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y }),
-  run: (h, i) => h.place(i.item as string, { x: i.x as number, y: i.y as number }),
+    'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, an inserter picks up from that side ' +
+    '(and drops on the opposite one), a boiler puts its steam out that side. Leave it out for things that do not turn. The result says which way it ended up facing. ' +
+    'Returns the new entity once it is visible there. Fails with "item cannot be placed", "not in inventory" or "not placed (blocked or out of reach)", the last naming what is in the way.',
+  input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction }, ['item', 'x', 'y']),
+  run: (h, i) => i.direction === undefined ? h.place(i.item as string, { x: i.x as number, y: i.y as number })
+    : h.place(i.item as string, { x: i.x as number, y: i.y as number }, { direction: i.direction as (typeof DIRS)[number] }),
 }, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
+
+export const rotate: Tool = changing({
+  name: 'rotate',
+  description:
+    'Turn a building so that it faces a direction (hovers it and presses R until it does). Stand within about 10 tiles of it first (walk_to). ' +
+    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)".',
+  input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y, direction }),
+  run: (h, i) => h.rotateEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.direction as (typeof DIRS)[number]),
+}, ['around', 'at']); // nothing enters or leaves the inventory by turning
+
+export const pickUpEntity: Tool = changing({
+  name: 'pick_up_entity',
+  description:
+    'Pick up a building you placed (hold the mining button on it): it goes back to your inventory with everything inside it. Use it to undo a misplaced belt, inserter or machine. ' +
+    'Fails with "not found" or "cannot be picked up".',
+  input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y }),
+  run: (h, i) => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
+}, ['inventory', 'around', 'at']);
+
+export const placeInserterTool: Tool = changing({
+  name: 'place_inserter',
+  description:
+    'Build an inserter on a tile so that it carries items toward a direction: it picks up from the tile behind it and drops on the tile in front. ' +
+    'Looks at where its arm points and tells you the tile and the thing at each end ("pickup_from", "drop_into"), or picks it up again if it points wrong. ' +
+    'A burner inserter needs fuel afterwards (put_in_slot or insert_into). Fails with "not in inventory" or "not placed (blocked ...)".',
+  input_schema: schema({
+    x, y, carries: { ...direction, description: 'The way items travel: north, east, south or west.' },
+    item: { type: 'string', description: 'inserter or burner-inserter.', enum: ['inserter', 'burner-inserter'] },
+  }),
+  async run(h, i) {
+    const r = await placeInserter(h as unknown as InserterHands, { at: { x: i.x as number, y: i.y as number }, carries: i.carries as (typeof DIRS)[number], item: i.item as string });
+    if (!r.ok) return r;
+    return { ok: true, name: r.entity.name, pickup_tile: r.pickupTile, drop_tile: r.dropTile, pickup_from: r.pickupFrom ?? null, drop_into: r.dropInto ?? null };
+  },
+}, ['inventory', 'around', 'at']);
+
+export const layBeltTool: Tool = changing({
+  name: 'lay_belt',
+  description:
+    'Lay a conveyor belt from one tile to another by dragging with the mouse held, as a player does: walks along, follows an L-shaped route (turns once) that is clear, ' +
+    'and checks every tile faces the way the belt runs. Needs one transport-belt per tile in your inventory. The last belt keeps the way the belt was running; turn it with rotate (for example to feed a machine). ' +
+    'Returns the tile count and seconds. Fails with "missing transport-belt: have N, need M" or "both routes are blocked at X,Y by NAME".',
+  input_schema: schema({
+    from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
+    to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
+  }),
+  async run(h, i) {
+    const r = await layBelt(h as unknown as BeltHands, { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number },
+      { maxSeconds: 80 });
+    if (!r.ok) return r;
+    return { ok: true, tiles: r.tiles, placed: r.placed, corrected: r.corrected, seconds: r.seconds, first: r.path[0].tile, last: r.path[r.path.length - 1].tile, last_direction: r.path[r.path.length - 1].direction };
+  },
+}, ['inventory', 'around', 'at']); // walks and builds; ore and map facts are unchanged
+
+export const setupPower: Tool = changing({
+  name: 'setup_power',
+  description:
+    'Give a building electric power from steam, as a player would: finds a shore in view, builds an offshore pump, a boiler and one steam engine (about 900 kW, power for about 15 labs) joined end to end, ' +
+    'runs small electric poles to the building, fuels the boiler and checks that the building shows power. Needs in the inventory: offshore-pump, boiler, steam-engine, ' +
+    'small-electric-pole (a few), 10 coal (it all goes into the boiler). Water must be in view: walk toward a lake first. ' +
+    'Returns what it placed and the status of boiler, engine and building. Fails with "missing ITEM: have N, need M", "no water in view", "no layout fits" or "no pole path".',
+  input_schema: schema({
+    name: { type: 'string', description: 'Entity to power, for example "lab".' }, x, y,
+  }),
+  routine: { name: POWER.name, version: POWER.version },
+  async run(h, i) {
+    const r = await powerRoutine(h as unknown as PowerHands, { consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: 100 });
+    return { ...r, placed: r.placed.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction })) };
+  },
+}, ['inventory', 'around', 'at']); // walks and builds; the lab's status is an "at" fact
 
 export const craft: Tool = changing({
   name: 'craft',
@@ -512,7 +591,7 @@ export const finishTask: Tool = {
 export function defaultTools(): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, mine, gather, pickItem, place, craft, chat, openMap, closeMap, closeGui,
+    walkTo, mine, gather, pickItem, place, rotate, pickUpEntity, placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
     openEntity, readOpened, insertInto, takeFrom, pickFromSlot, putInSlot,
     lookTechnologies, startResearch, setRecipe, feedLab, waitSeconds, finishTask,
   );
