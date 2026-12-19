@@ -124,8 +124,11 @@ The layer agents are built on lives in `rig/src`:
 
 | File | Gives you |
 | --- | --- |
-| `senses.ts` | `self()` (position, zoom, inventory, cursor, opened GUI, health, crafting queue, research), `nearby(radius)` (entities in charted chunks around the player), `resources()` (ore patches from the charted map), `chat()` (chat lines and map pings) |
-| `player.ts` | `walkTo` (closed loop, walks around obstacles), `hover`, `mine`, `chat`, `openMap` / `closeMap` / zoom, `pickItem` (click an inventory slot), `place`, `craft` |
+| `senses.ts` | `self()` (position, zoom, inventory, cursor, opened GUI, health, crafting queue, research), `nearby(radius)` (entities in charted chunks around the player), `entitiesIn(box)`, `resources(box?)` (ore patches from charted chunks, limited to the box when given), `hovered()` (what the hover panel shows), `chat()` (chat lines and map pings) |
+| `memory.ts` | `Memory`: looked-at facts with game tick, wall time and a freshness window per kind; `recall` gives value, age and `stale`; `invalidate` after the agent changes something. Pure, no game access |
+| `looks.ts` | `Looks`: each look makes the gesture, then the gaze-limited query, and remembers it. `inventory` (E), `around` (viewport only), `at` (hover), `map(area)` (zoom, drag-pan, ore in the visible part, no amounts), `richness` (hover a patch in map view), `crafting` and `research` (HUD glances). A fresh fact is returned with no input unless `refresh` |
+| `player.ts` | `walkTo` (closed loop, walks around obstacles), `hover`, `mine`, `chat`, `openMap` / `closeMap` / zoom, `pickItem` (click an inventory slot), `place`, `craft`, `openEntity` / `closeGui`, `opened` (read the open entity), `insertInto` / `takeFrom` (Ctrl+click fast transfer), `pickFromSlot` / `putInSlot` (exact slot and count) |
+| `machines.ts` | `readOpened`: inventories by role (contents, fuel, input, output, modules, burnt), recipe, status and progress of the entity whose GUI is open; `ENTITY_GUI_LAYOUTS` (slot positions: wooden and iron chest, stone furnace) |
 | `keys.ts` | Default Factorio key bindings as SDL key names |
 
 Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.25):
@@ -134,11 +137,45 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   player. Zoom is readable (default 1.5). Not valid on the map view.
 - **Reach.** Mining trees, rocks and ore needs the short resource reach (about 2.7 tiles),
   not the 10-tile build reach.
+- **Map view.** `player.position` and `zoom` are the map centre and zoom (the character's own position
+  is separate), with the same points-per-tile formula as game view. A left-button drag of d points pans the
+  centre by d / points-per-tile tiles the other way. Hovering ore selects it only in `chart_zoomed_in`
+  (zoom 0.25 and up; off by one tile at 0.25, exact at 0.63), not in the flat `chart` view.
+  Every map open starts at the default zoom (0.1575) centred on the character, whatever the last view
+  was, so `map` and `richness` leave nothing to restore.
+- **Hover panel** (right side of the screen), measured on 2.1.25 with five entity kinds. `hovered()`
+  returns only these fields:
+
+  | Entity | Panel shows |
+  | --- | --- |
+  | any | name, status, health |
+  | ore tile | amount |
+  | chest | contents |
+  | assembling machine, furnace | "Contents": ingredients and products together; fuel (furnace) |
+  | gun turret | ammo |
+  | burner mining drill | fuel only (no output items) |
 - **Mouse wheel.** One event is one notch, whatever its value.
 - **GUI layout** is fixed for a given window size and GUI scale: inventory slots are 25
   points, 10 per row. Known layouts are stored in `GUI_LAYOUTS`; an unknown size returns
   an error instead of guessing. Every GUI click is verified (did the cursor get the item?).
 - **No "local player" in queries.** Senses find their player by name.
+- **Machines and containers (live tested: wooden and iron chest, stone furnace, burner
+  mining drill, assembling machine 1, lab).** A left click on an entity in reach opens its
+  GUI (verified against `opened_gui_type` and the entity's name and position). 2.1 renamed
+  the inventories: furnaces and assemblers use `crafter_input` / `crafter_output`; roles are
+  decided by entity type, not by inventory number.
+- **Fast transfer (2.1.25).** Items in hand, Ctrl+left on the entity in the world: moves what
+  fits of the stack, then the hand refills from the inventory. Ctrl+right: half (30 becomes
+  15, 15 becomes 7). Fuel goes to fuel, ore to input. Empty hand, Ctrl+left on a furnace:
+  its output only; on a chest: everything; Ctrl+right on a chest: half of each stack. With
+  a chest GUI open, Ctrl+left on a slot moves every stack of that item; on an empty slot it
+  moves everything, so never click an empty slot.
+- **Slot clicks.** Right click on a slot takes half, or with the same item in hand puts one
+  item. Exact counts are taken by a right click and put-backs, so a count costs one click
+  per item put back. Entity GUI layouts (1280x720, scale 1.25; slots 25 points, hit
+  anywhere inside): chest slot 1 at (651, 346) 10 per row, furnace input (651, 371), output
+  (876, 371), fuel (651, 409); the furnace dialog sits 5 points higher than the chest one.
+  Other entities have no layout yet and return an error.
 - **Desync soak.** 2,361 state reads at 20 Hz over two minutes of walking: no desync.
 
 Tests: `npm test` (pure logic) and `node --test rig/test/live/` (needs a running server

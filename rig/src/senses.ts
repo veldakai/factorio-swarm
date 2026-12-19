@@ -142,13 +142,19 @@ export function nearby(
   });
 }
 
-// One row per (charted chunk, resource): amount, tile count, coordinate sums, extent.
+// One row per (charted chunk, resource): amount, tile count, coordinate sums, extent. With A.box only
+// chunks and tiles inside that box are read.
 const RESOURCES = PRE + `
-local f, surf, rows = P.force, P.surface, {}
+local f, surf, rows, box = P.force, P.surface, {}, A.box
 for ch in surf.get_chunks() do
-  if f.is_chunk_charted(surf, ch) then
+  local ca = ch.area
+  if f.is_chunk_charted(surf, ch) and (not box or (ca.right_bottom.x > box.left_top.x and ca.left_top.x < box.right_bottom.x
+      and ca.right_bottom.y > box.left_top.y and ca.left_top.y < box.right_bottom.y)) then
     local agg = {}
-    for _, e in ipairs(surf.find_entities_filtered{area = ch.area, type = 'resource'}) do
+    local area = ca
+    if box then area = {left_top = {x = math.max(ca.left_top.x, box.left_top.x), y = math.max(ca.left_top.y, box.left_top.y)},
+      right_bottom = {x = math.min(ca.right_bottom.x, box.right_bottom.x), y = math.min(ca.right_bottom.y, box.right_bottom.y)}} end
+    for _, e in ipairs(surf.find_entities_filtered{area = area, type = 'resource'}) do
       local a = agg[e.name]
       local x, y = e.position.x, e.position.y
       if not a then a = {r = e.name, cx = ch.x, cy = ch.y, n = 0, amt = 0, sx = 0, sy = 0,
@@ -164,9 +170,10 @@ return #rows > 0 and J(rows) or '[]'`;
 type ChunkRow = { r: string; cx: number; cy: number; n: number; amt: number; sx: number; sy: number;
   x0: number; y0: number; x1: number; y1: number };
 
-/** Ore patches seen on this player's map: per resource, chunks that touch (8-neighbour) form one patch. */
-export async function resources(b: Bridge, player: string): Promise<Patch[]> {
-  const rows: ChunkRow[] = await query(b, RESOURCES, { player });
+/** Ore patches on this player's map: per resource, chunks that touch (8-neighbour) form one patch. With `box`
+ *  (what the player is looking at) only charted tiles inside it count and patches are clipped to it. */
+export async function resources(b: Bridge, player: string, box?: Box): Promise<Patch[]> {
+  const rows: ChunkRow[] = await query(b, RESOURCES, { player, box });
   const byKey = new Map(rows.map((c) => [`${c.r}|${c.cx}|${c.cy}`, c]));
   const seen = new Set<string>();
   const patches: Patch[] = [];
@@ -198,6 +205,102 @@ export async function resources(b: Bridge, player: string): Promise<Patch[]> {
     });
   }
   return patches.sort((a, b) => a.resource.localeCompare(b.resource) || b.amount - a.amount);
+}
+
+const ENTITIES = PRE + `
+local p, f, surf, bx = P.position, P.force, P.surface, A.box
+local es = surf.find_entities_filtered{area = {{bx.left_top.x, bx.left_top.y}, {bx.right_bottom.x, bx.right_bottom.y}}, type = A.types, name = A.names}
+local out = {}
+for _, e in ipairs(es) do
+  local ep = e.position
+  if (A.resources or e.type ~= 'resource') and f.is_chunk_charted(surf, {math.floor(ep.x / 32), math.floor(ep.y / 32)}) then
+    local b = e.bounding_box
+    local dx = math.max(b.left_top.x - p.x, 0, p.x - b.right_bottom.x)
+    local dy = math.max(b.left_top.y - p.y, 0, p.y - b.right_bottom.y)
+    out[#out+1] = {e, dx*dx + dy*dy}
+  end
+end
+table.sort(out, function(a, b) return a[2] < b[2] end)
+local res = {}
+for i = 1, math.min(#out, A.limit) do
+  local e = out[i][1]
+  res[i] = {name = e.name, type = e.type, position = e.position, box = e.bounding_box, direction = e.direction,
+    amount = e.type == 'resource' and e.amount or nil, minable = e.minable, dist = math.sqrt(out[i][2])}
+end
+return #res > 0 and J(res) or '[]'`;
+
+/** Entities inside `box` (what is on screen) from charted chunks, nearest to the player first; resource tiles only with opts.resources. */
+export function entitiesIn(b: Bridge, player: string, box: Box,
+  opts: { limit?: number; types?: string[]; names?: string[]; resources?: boolean } = {}): Promise<Entity[]> {
+  return query(b, ENTITIES, { player, box, limit: opts.limit ?? 500, types: opts.types, names: opts.names, resources: opts.resources });
+}
+
+/** Exactly what the hover panel (right side of the screen) shows, measured on 2.1.25 with a chest, stone furnace,
+ *  assembling machine, gun turret and burner mining drill. Fields the panel omits are never filled in. */
+export type Hovered = {
+  name: string; type: string; position: Pos;
+  status?: string; // defines.entity_status name (the coloured line under the name)
+  health?: { now: number; max: number };
+  amount?: number; // ore tiles
+  contents?: Item[]; // chests: their items; crafting machines: "Contents" = ingredients and products together
+  fuel?: Item[]; // burner machines
+  ammo?: Item[]; // ammo turrets
+};
+
+const HOVERED = PRE + `
+local e = P.selected
+if not e then return '{}' end
+local t = e.type
+local function items(inv) if inv and #inv > 0 and not inv.is_empty() then return inv.get_contents() end end
+local contents, ammo
+if t == 'container' or t == 'logistic-container' or t == 'linked-container' then
+  contents = items(e.get_inventory(defines.inventory.chest))
+elseif t == 'assembling-machine' or t == 'furnace' then
+  local m, order = {}, {}
+  for _, inv in ipairs{e.get_inventory(defines.inventory.crafter_input) or false, e.get_inventory(defines.inventory.crafter_output) or false} do
+    for _, it in ipairs(inv and inv.get_contents() or {}) do
+      local k = it.name .. '|' .. (it.quality or 'normal')
+      if not m[k] then m[k] = {name = it.name, count = 0, quality = it.quality}; order[#order+1] = k end
+      m[k].count = m[k].count + it.count
+    end
+  end
+  if #order > 0 then contents = {}; for _, k in ipairs(order) do contents[#contents+1] = m[k] end end
+elseif t == 'ammo-turret' then
+  ammo = items(e.get_inventory(defines.inventory.turret_ammo))
+end
+return J{name = e.name, type = t, position = e.position,
+  status = e.status and rev(defines.entity_status, e.status) or nil,
+  health = e.health and {now = e.health, max = e.max_health} or nil,
+  amount = t == 'resource' and e.amount or nil,
+  contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo}`;
+
+/** The entity under this player's cursor with what the hover panel shows, or null. */
+export async function hovered(b: Bridge, player: string): Promise<Hovered | null> {
+  const h = await query(b, HOVERED, { player });
+  return h.name ? h : null;
+}
+
+const TILE = PRE + `
+local surf, f, c = P.surface, P.force, A.near
+local best, bd
+for _, e in ipairs(surf.find_entities_filtered{position = c, radius = A.radius, name = A.resource}) do
+  local ep = e.position
+  if f.is_chunk_charted(surf, {math.floor(ep.x / 32), math.floor(ep.y / 32)}) then
+    local d = (ep.x - c.x)^2 + (ep.y - c.y)^2
+    if not bd or d < bd then best, bd = ep, d end
+  end
+end
+return best and J(best) or '{}'`;
+
+/** The charted tile of `resource` nearest to `near` within `radius` (ore is visible on the map; its amount is not). */
+export async function resourceTile(b: Bridge, player: string, resource: string, near: Pos, radius = 40): Promise<Pos | null> {
+  const r = await query(b, TILE, { player, resource, near, radius });
+  return typeof r.x === 'number' ? r : null;
+}
+
+/** The client's game tick. */
+export async function tick(b: Bridge): Promise<number> {
+  return Number(await query(b, 'return tostring(game.tick)'));
 }
 
 export type Ping = { x: number; y: number; surface?: string };

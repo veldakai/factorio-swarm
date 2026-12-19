@@ -1,0 +1,275 @@
+// Looks: every state query an agent makes, paired with the visible gesture a human would make (open the
+// character screen, hover the thing, open the map and pan there). A look answers only for what is being
+// looked at, remembers it with its age (memory.ts), and a recent fact is returned without repeating the gesture.
+// Also holds the map-view motor helpers (pan by dragging, zoom to fit) that player.ts does not have.
+import type { Step } from './bridge.ts';
+import { Memory, type Clock } from './memory.ts';
+import type { Player, Result, View } from './player.ts';
+import * as senses from './senses.ts';
+import type { Box, Entity, Hovered, Item, Patch, Pos, SelfState } from './senses.ts';
+import { MOUSE } from './keys.ts';
+
+/** What a look returns: the value, when it was seen, and whether it came from memory (no gesture made). */
+export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembered: boolean }>;
+export type SeenPatch = Omit<Patch, 'amount'>; // the map shows where ore is, not how much
+export type Around = { rect: Box; entities: Entity[]; resources: SeenPatch[] };
+export type MapView = { rect: Box; position: Pos; zoom: number; render_mode: string; patches: SeenPatch[] };
+export type Richness = { resource: string; position: Pos; amount: number }; // amount of the hovered tile
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const posKey = (p: Pos) => `${r2(p.x)},${r2(p.y)}`;
+const MIN_HOVER_ZOOM = 0.5; // below this a hovered map tile can be one off; measured at 0.25 (off by one) and 0.63 (exact)
+const MAP_FIT = 0.8; // the area should fill at most this much of the window when the map is zoomed to it
+
+/** The world rectangle a view shows (window centred on the view position). */
+export function viewRect(p: Player, v: View): Box {
+  const k = p.ptsPerTile(v);
+  const hw = p.window.w / 2 / k, hh = p.window.h / 2 / k;
+  return { left_top: { x: v.position.x - hw, y: v.position.y - hh }, right_bottom: { x: v.position.x + hw, y: v.position.y + hh } };
+}
+
+export class Looks {
+  readonly p: Player;
+  readonly memory: Memory;
+
+  constructor(p: Player, memory: Memory = new Memory()) {
+    this.p = p;
+    this.memory = memory;
+  }
+
+  /** The agent changed something (used items, crafted, placed): facts of this kind must be looked at again. */
+  changed(kind: string, key?: string): void {
+    this.memory.invalidate(kind, key);
+  }
+
+  private async clock(): Promise<Clock> {
+    return { tick: await senses.tick(this.p.bridge), wall: Date.now() };
+  }
+
+  private async recalled<T>(kind: string, key: string, force: boolean | undefined): Promise<{ now: Clock; hit?: Seen<T> }> {
+    const now = await this.clock();
+    if (!force) {
+      const f = this.memory.recall<T>(kind, key, now);
+      if (f && !f.stale) return { now, hit: { ok: true, value: f.value, tick: f.tick, ageTicks: f.ageTicks, remembered: true } };
+    }
+    return { now };
+  }
+
+  private fresh<T>(kind: string, key: string, value: T, now: Clock): Seen<T> {
+    this.memory.remember(kind, key, value, now);
+    return { ok: true, value, tick: now.tick, ageTicks: 0, remembered: false };
+  }
+
+  /** Back to the game view (closing the map is what a person would do before looking at the world). */
+  private async gameView(): Promise<Result> {
+    if ((await this.p.view()).render_mode === 'game') return { ok: true };
+    return this.p.closeMap();
+  }
+
+  // ---------- inventory ----------
+
+  /** Opens the character screen (E), reads the inventory, closes it again if it was not open before. */
+  async inventory(opts: { refresh?: boolean } = {}): Promise<Seen<Item[]>> {
+    const { now, hit } = await this.recalled<Item[]>('inventory', 'me', opts.refresh);
+    if (hit) return hit;
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const wasOpen = (await this.p.self()).opened === 'controller';
+    const o = await this.p.openInventory();
+    if (!o.ok) return o;
+    const s = await this.p.self();
+    if (!wasOpen) {
+      const c = await this.p.closeGui();
+      if (!c.ok) return c;
+    }
+    return this.fresh('inventory', 'me', s.inventory, { tick: s.tick, wall: now.wall });
+  }
+
+  // ---------- the screen ----------
+
+  /** What is on screen in game view: entities and ore inside the viewport rectangle only. Looking at the screen needs no gesture. */
+  async around(opts: { refresh?: boolean } = {}): Promise<Seen<Around>> {
+    // Memory first, so a remembered answer costs no input. In game view the key is where the player stands and zoom.
+    let v = await this.p.view();
+    if (v.render_mode === 'game') {
+      const { hit } = await this.recalled<Around>('around', `${posKey(v.position)}@${r2(v.zoom)}`, opts.refresh);
+      if (hit) return hit;
+    }
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const c = await this.p.closeGui();
+    if (!c.ok) return c;
+    v = await this.p.view();
+    const rect = viewRect(this.p, v);
+    const key = `${posKey(v.position)}@${r2(v.zoom)}`;
+    const now = await this.clock();
+    const [entities, patches] = await Promise.all([
+      senses.entitiesIn(this.p.bridge, this.p.name, rect),
+      senses.resources(this.p.bridge, this.p.name, rect),
+    ]);
+    return this.fresh('around', key, { rect, entities, resources: patches.map(hideAmount) }, now);
+  }
+
+  /** Hovers something on screen (an entity or a position) and reads what its hover panel shows: name, type, status, contents, ore amount. */
+  async at(target: { name?: string; position: Pos }, opts: { refresh?: boolean } = {}): Promise<Seen<Hovered>> {
+    const key = posKey(target.position);
+    const { now, hit } = await this.recalled<Hovered>('at', key, opts.refresh);
+    if (hit) return hit;
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const c = await this.p.closeGui();
+    if (!c.ok) return c;
+    type Probe = { fail: string } | { h: Hovered | null };
+    const r = await this.p.until(async (): Promise<Probe> => {
+      const hv = await this.p.hover(target.position);
+      return hv.ok ? { h: await senses.hovered(this.p.bridge, this.p.name) } : { fail: hv.reason };
+    }, (x) => 'fail' in x || (x.h !== null && (target.name === undefined || (x.h.name === target.name && Math.hypot(x.h.position.x - target.position.x, x.h.position.y - target.position.y) < 0.5))), 800);
+    if ('fail' in r.value) return { ok: false, reason: r.value.fail };
+    const v = r.value.h;
+    if (!r.held || !v) return { ok: false, reason: 'nothing there' };
+    return this.fresh('at', key, v, now);
+  }
+
+  // ---------- the map ----------
+
+  /**
+   * Opens the map, zooms so `area` fits and pans to it by dragging, reads the ore patches inside the visible
+   * rectangle (charted chunks only; no amounts), and closes the map again unless keepOpen.
+   */
+  async map(area: Box, opts: { refresh?: boolean; keepOpen?: boolean } = {}): Promise<Seen<MapView>> {
+    const key = `${posKey(area.left_top)}|${posKey(area.right_bottom)}`;
+    const { now, hit } = await this.recalled<MapView>('map', key, opts.refresh);
+    if (hit) return hit;
+    const o = await this.p.openMap();
+    if (!o.ok) return o;
+    try {
+      const centre = { x: (area.left_top.x + area.right_bottom.x) / 2, y: (area.left_top.y + area.right_bottom.y) / 2 };
+      const z = await this.zoomToFit(area);
+      if (!z.ok) return z;
+      const pan = await this.panTo(centre);
+      if (!pan.ok) return pan;
+      const v = await this.p.view();
+      const rect = viewRect(this.p, v);
+      const patches = await senses.resources(this.p.bridge, this.p.name, rect);
+      return this.fresh('map', key, { rect, position: v.position, zoom: v.zoom, render_mode: v.render_mode, patches: patches.map(hideAmount) }, now);
+    } finally {
+      if (!opts.keepOpen) await this.p.closeMap().catch(() => {});
+    }
+  }
+
+  /**
+   * Hovers a patch in map view to learn how rich it is. The game reveals it as the hovered ore tile's amount,
+   * and only when the map is zoomed in enough to show the terrain. Pans to the patch and zooms in first.
+   */
+  async richness(patch: { resource: string; centroid: Pos }, opts: { refresh?: boolean } = {}): Promise<Seen<Richness>> {
+    const key = `${patch.resource}@${posKey({ x: Math.round(patch.centroid.x), y: Math.round(patch.centroid.y) })}`;
+    const { now, hit } = await this.recalled<Richness>('richness', key, opts.refresh);
+    if (hit) return hit;
+    const tile = await senses.resourceTile(this.p.bridge, this.p.name, patch.resource, patch.centroid);
+    if (!tile) return { ok: false, reason: 'no such ore charted near there' };
+    const o = await this.p.openMap();
+    if (!o.ok) return o;
+    try {
+      for (let i = 0; i < 8; i++) {
+        const v = await this.p.view();
+        if (v.render_mode === 'chart_zoomed_in' && v.zoom >= MIN_HOVER_ZOOM) break;
+        const z = await this.p.zoom(1);
+        if (!z.ok) return { ok: false, reason: 'cannot zoom the map in far enough' };
+      }
+      const pan = await this.panTo(tile);
+      if (!pan.ok) return pan;
+      const r = await this.p.until(async () => {
+        const v = await this.p.view();
+        await this.p.moveMouse(this.p.toScreen(tile, v));
+        await sleep(60);
+        return (await this.p.self()).selected;
+      }, (s) => s?.name === patch.resource && s.amount !== undefined, 1000);
+      const sel = r.value;
+      if (!r.held || !sel || sel.amount === undefined) return { ok: false, reason: 'hover did not select the ore' };
+      return this.fresh('richness', key, { resource: sel.name, position: sel.position, amount: sel.amount }, now);
+    } finally {
+      await this.p.closeMap().catch(() => {});
+    }
+  }
+
+  // ---------- HUD glances ----------
+
+  /** The crafting queue is on the HUD in game view: a glance, no gesture beyond leaving the map. */
+  async crafting(opts: { refresh?: boolean } = {}): Promise<Seen<SelfState['crafting']>> {
+    const { now, hit } = await this.recalled<SelfState['crafting']>('crafting', 'me', opts.refresh);
+    if (hit) return hit;
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const s = await this.p.self();
+    return this.fresh('crafting', 'me', s.crafting, { tick: s.tick, wall: now.wall });
+  }
+
+  /** The current research and its progress are on the HUD in game view: a glance. */
+  async research(opts: { refresh?: boolean } = {}): Promise<Seen<SelfState['research']>> {
+    const { now, hit } = await this.recalled<SelfState['research']>('research', 'me', opts.refresh);
+    if (hit) return hit;
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const s = await this.p.self();
+    return this.fresh('research', 'me', s.research, { tick: s.tick, wall: now.wall });
+  }
+
+  // ---------- map view motor primitives ----------
+  // Measured (Factorio 2.1.25, 1280x720): in map view player.position is the map centre and player.zoom its
+  // zoom (the character's own position is separate), with the same points-per-tile formula as game view.
+  // Dragging with the left button pans: a drag of d points moves the centre by d / ptsPerTile tiles opposite.
+
+  /** Zooms the map out until `area` fits the window, then in as far as it still fits. */
+  private async zoomToFit(area: Box): Promise<Result> {
+    const w = area.right_bottom.x - area.left_top.x, h = area.right_bottom.y - area.left_top.y;
+    const fits = (v: View) => { const k = this.p.ptsPerTile(v); return w * k <= this.p.window.w * MAP_FIT && h * k <= this.p.window.h * MAP_FIT; };
+    for (let i = 0; i < 12 && !fits(await this.p.view()); i++) {
+      const z = await this.p.zoom(-1);
+      if (!z.ok) return { ok: false, reason: 'area does not fit even zoomed out' };
+    }
+    for (let i = 0; i < 12; i++) {
+      const z = await this.p.zoom(1);
+      if (!z.ok) break; // zoom limit
+      if (!fits(await this.p.view())) { await this.p.zoom(-1); break; }
+    }
+    return fits(await this.p.view()) ? { ok: true } : { ok: false, reason: 'area does not fit the map window' };
+  }
+
+  /** Drags the map until its centre is within a tile or two of `target` (closed loop on the sensed centre). */
+  private async panTo(target: Pos): Promise<Result> {
+    const maxX = this.p.window.w * 0.35, maxY = this.p.window.h * 0.35;
+    const clamp = (n: number, m: number) => Math.max(-m, Math.min(m, n));
+    let v = await this.p.view();
+    for (let i = 0; i < 12; i++) {
+      const k = this.p.ptsPerTile(v);
+      const dx = (target.x - v.position.x) * k, dy = (target.y - v.position.y) * k;
+      if (Math.hypot(dx, dy) < Math.max(3, k)) return { ok: true };
+      const mx = clamp(-dx, maxX), my = clamp(-dy, maxY);
+      const cx = this.p.window.w / 2, cy = this.p.window.h / 2;
+      const steps: Step[] = [
+        { op: 'mouse_move', x: cx, y: cy }, { op: 'wait', ms: 50 },
+        { op: 'mouse_button', button: MOUSE.left, down: true }, { op: 'wait', ms: 50 },
+        { op: 'mouse_move', x: cx + mx / 2, y: cy + my / 2 }, { op: 'wait', ms: 50 },
+        { op: 'mouse_move', x: cx + mx, y: cy + my }, { op: 'wait', ms: 100 },
+        { op: 'mouse_button', button: MOUSE.left, down: false },
+      ];
+      try {
+        await this.p.seq(steps);
+      } finally {
+        await this.p.call({ op: 'mouse_button', button: MOUSE.left, down: false }).catch(() => {}); // never leave it held
+      }
+      const before = v.position;
+      const r = await this.p.until(() => this.p.view(), (x) => x.position.x !== before.x || x.position.y !== before.y, 600, 50);
+      await sleep(150); // let the map settle
+      v = await this.p.view();
+      if (!r.held) return { ok: false, reason: 'map did not pan' };
+    }
+    return { ok: false, reason: 'could not centre the map there' };
+  }
+}
+
+function hideAmount(p: Patch): SeenPatch {
+  const { amount: _amount, ...rest } = p;
+  return rest;
+}
