@@ -31,7 +31,10 @@ children are done. A node with a deadline that is not done after that many game 
 A state check reads only what the agent remembers having looked at. A fact that is stale,
 or was never looked at, gives **unknown**, and the result names the look that would settle
 it (`look_inventory`, `look_around`, `look_at`). A state check describes now, not history:
-stone spent on a furnace no longer counts as carried.
+stone spent on a furnace no longer counts as carried. So never use a state check for
+something its own milestone consumes; check the outcome (placed, working) instead.
+
+A node that is still unknown past its deadline is reported late, not unknown.
 
 ## Use
 

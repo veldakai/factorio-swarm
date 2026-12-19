@@ -139,33 +139,56 @@ test('roll-up, own check on a milestone, late and next()', () => {
   assert.equal(next(c, r), undefined);
 });
 
-test('burner-city loads and evaluates from all unknown to done', () => {
+test('burner-city loads and reaches done in a realistic order of facts', () => {
   const c = loadCharter('burner-city');
   assert.equal(c.name, 'burner-city');
   const m = new Memory();
   let r = evaluate(c, ev(m, 0));
   assert.equal(r.get('burner-city')!.status, 'unknown');
-  assert.equal(next(c, r)!.id, 'have-wood');
-  assert.equal(next(c, r) && r.get('have-wood')!.look, 'look_inventory');
+  assert.equal(next(c, r)!.id, 'furnace-placed');
+  assert.equal(r.get('furnace-placed')!.look, 'look_around');
 
-  inv(m, { wood: 4, stone: 10, coal: 12 }, 100);
+  // Materials in hand, nothing built yet.
+  inv(m, { wood: 10, stone: 10, coal: 12 }, 100);
   around(m, ['tree'], 100);
-  at(m, 'stone-furnace', 'no_fuel', 100);
   r = evaluate(c, ev(m, 110));
-  assert.equal(r.get('have-wood')!.status, 'not_done');
-  assert.equal(r.get('gather-by-hand')!.status, 'not_done');
-  assert.equal(next(c, r)!.id, 'have-wood');
+  assert.equal(r.get('furnace-placed')!.status, 'not_done');
+  assert.equal(next(c, r)!.id, 'furnace-placed');
 
-  inv(m, { wood: 10, stone: 10, coal: 12, 'iron-plate': 20 }, 120);
-  around(m, ['stone-furnace', 'burner-mining-drill', 'iron-ore'], 120);
-  at(m, 'burner-mining-drill', 'working', 120);
-  r = evaluate(c, ev(m, 130));
-  assert.equal(r.get('gather-by-hand')!.status, 'done');
+  // Furnace placed: the stone is spent, the inventory no longer holds it.
+  inv(m, { wood: 10, coal: 12 }, 200);
+  around(m, ['stone-furnace'], 200);
+  r = evaluate(c, ev(m, 210));
+  assert.equal(r.get('furnace-placed')!.status, 'done');
+  assert.equal(next(c, r)!.id, 'drill-placed');
+
+  // Drill placed and fuelled, working; the coal went down.
+  inv(m, { coal: 6 }, 300);
+  around(m, ['stone-furnace', 'burner-mining-drill', 'iron-ore'], 300);
+  at(m, 'burner-mining-drill', 'working', 300);
+  at(m, 'stone-furnace', 'no_fuel', 300);
+  r = evaluate(c, ev(m, 310));
   assert.equal(r.get('drill-working')!.status, 'done');
   assert.equal(next(c, r)!.id, 'furnace-smelting');
 
-  at(m, 'stone-furnace', 'working', 125, 'f2');
-  r = evaluate(c, ev(m, 130));
+  at(m, 'stone-furnace', 'working', 320, 'f2');
+  r = evaluate(c, ev(m, 330));
+  assert.equal(next(c, r)!.id, 'iron-plates');
+
+  inv(m, { coal: 3, 'iron-plate': 20 }, 400);
+  around(m, ['stone-furnace', 'burner-mining-drill'], 400);
+  at(m, 'burner-mining-drill', 'working', 400);
+  at(m, 'stone-furnace', 'working', 400, 'f2');
+  r = evaluate(c, ev(m, 410));
   assert.equal(r.get('burner-city')!.status, 'done');
   assert.equal(next(c, r), undefined);
+});
+
+test('deadline: one tick before is not late, the boundary tick is', () => {
+  const c = charterOf([task('a', { kind: 'event', name: 'never' }, { deadlineHours: 2 })]);
+  const m = new Memory();
+  const edge = 2 * TICKS_PER_HOUR;
+  assert.equal(evaluate(c, ev(m, edge - 1)).get('a')!.status, 'not_done');
+  assert.equal(evaluate(c, ev(m, edge)).get('a')!.status, 'late');
+  assert.equal(evaluate(c, ev(m, edge, [{ tick: 1, name: 'never' }])).get('a')!.status, 'done');
 });

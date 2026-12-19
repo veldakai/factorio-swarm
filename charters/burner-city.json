@@ -18,46 +18,6 @@
       "kind": "milestone",
       "children": [
         {
-          "id": "gather-by-hand",
-          "title": "Gather starting materials by hand",
-          "kind": "milestone",
-          "children": [
-            {
-              "id": "have-wood",
-              "title": "Carry at least 10 wood",
-              "kind": "task",
-              "check": {
-                "kind": "state",
-                "is": "inventory_at_least",
-                "item": "wood",
-                "count": 10
-              }
-            },
-            {
-              "id": "have-stone",
-              "title": "Carry at least 10 stone",
-              "kind": "task",
-              "check": {
-                "kind": "state",
-                "is": "inventory_at_least",
-                "item": "stone",
-                "count": 10
-              }
-            },
-            {
-              "id": "have-coal",
-              "title": "Carry at least 10 coal",
-              "kind": "task",
-              "check": {
-                "kind": "state",
-                "is": "inventory_at_least",
-                "item": "coal",
-                "count": 10
-              }
-            }
-          ]
-        },
-        {
           "id": "furnace-placed",
           "title": "Place a stone furnace",
           "kind": "task",
@@ -70,7 +30,7 @@
         },
         {
           "id": "drill-placed",
-          "title": "Place a burner mining drill on iron ore",
+          "title": "Place a burner mining drill",
           "kind": "task",
           "check": {
             "kind": "state",
@@ -81,7 +41,7 @@
         },
         {
           "id": "drill-working",
-          "title": "The burner drill is mining",
+          "title": "A burner mining drill is working",
           "kind": "task",
           "check": {
             "kind": "state",
@@ -92,7 +52,7 @@
         },
         {
           "id": "furnace-smelting",
-          "title": "The stone furnace is smelting iron",
+          "title": "A stone furnace is working",
           "kind": "task",
           "check": {
             "kind": "state",
