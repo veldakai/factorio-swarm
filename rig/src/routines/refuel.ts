@@ -101,6 +101,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
     const inv = await h.looks.inventory({ refresh: true });
     if (!inv.ok) return fail(`inventory: ${inv.reason}`);
     carried = left = inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0);
+    if (left - reserve <= 0) return fail(`you carry ${left} ${item} and ${reserve} of it stay in the bag: take some from your coal chest or gather first (nothing was visited)`);
     let me = (await h.self()).position;
     todo = shortWay(me, todo);
     for (let k = 0; k < todo.length; k++) {

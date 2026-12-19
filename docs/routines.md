@@ -137,5 +137,5 @@ It orders the machines by nearest neighbour and 2-opt from where the body stands
 so the facts that fuel and working goals read are fresh. A machine it cannot reach or see is listed in `unreachable` with the reason
 (`walk: ...`, `look: ...`, `nothing there any more`, `out of time`); the others are still done. Result:
 `{ok, item, target, reserve, carried, left, machines: [{name, x, y, had, added, now, status, note?}], unreachable, seconds}`.
-A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
+When the bag holds no more than `reserve` of the fuel it fails at once (`you carry N coal and R of it stay in the bag`) without walking. A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
 driver runs the same routine in its final sequence ([goals.md](goals.md)).

@@ -13,6 +13,12 @@ Status: unit-tested and live-smoked (the iron line, scripted model). One real ru
 no playbook, Factorio 2.1.25): all 21 goals not marked later done in 14 tasks, 228 steps, 0.069 USD, about 20 minutes;
 RCON agreed on the drills (2 on iron into furnaces, 1 on coal into a chest), the lab and automation queued. Fuel and
 working are "now" checks, kept by the latch: at the end of the run the server showed most machines out of fuel.
+After the continuity changes (known list, `refuel_round`, coded final sequence; playbook burner-city v2) two runs, seeds 1577936
+and 111730, claude-haiku-5-5, 1500 s limit: both passed the fuel and drills-working goals (before: stuck at drills-fuelled after
+8 to 10 minutes, the looks went stale as fast as they were made) and stopped at the limit with 16 and 18 of 35 goal lines done,
+0.04 and 0.05 USD, 10 and 3 refuel rounds, no refused or false blocked claim. Open: `furnaces-working` (sustained 2 minutes)
+starts its count again at any look that finds one furnace idle between two ore arrivals, which took 5 to 10 minutes per run; the
+final sequence ran live only in `rig/test/live/final-sequence.test.ts`, no run reached it.
 
 | Milestone | Goals (check) |
 | --- | --- |

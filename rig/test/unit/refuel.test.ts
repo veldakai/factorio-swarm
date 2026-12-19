@@ -68,9 +68,16 @@ test('never spends the reserve: the last machines get what is left above it, the
   assert.equal(w.coal(), 10);
   assert.equal(r.machines[2].note, 'kept the reserve');
   assert.equal(r.machines[2].now, 0);
-  // exactly at the boundary: the reserve is the carried amount, nothing may move
-  const b = await refuelRound(world([drill(10, 0)], { coal: 10 }).hands, { reserve: 10 });
-  assert.deepEqual(b.machines.map((m) => m.added), [0]);
+  // exactly at the boundary: the reserve is all it carries, nothing may move and nobody is visited
+  const wb = world([drill(10, 0)], { coal: 10, me: { x: 100, y: 0 } });
+  const b = await refuelRound(wb.hands, { reserve: 10 });
+  assert.equal(b.ok, false);
+  assert.match((b as { reason: string }).reason, /you carry 10 coal and 10 of it stay in the bag/);
+  assert.deepEqual(wb.log.filter((l) => /^walk|^insert/.test(l)), []);
+  assert.equal(b.machines.length, 0);
+  // one above the boundary: one coal goes in
+  const wa = world([drill(10, 0)], { coal: 11 });
+  assert.deepEqual((await refuelRound(wa.hands, { reserve: 10 })).machines.map((m) => m.added), [1]);
 });
 
 test('a machine that cannot be reached or looked at is reported, the others are still done', async () => {
