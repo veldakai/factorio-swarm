@@ -26,7 +26,7 @@
   "limits": {
     "wallSeconds": 1800,
     "usd": 0.4,
-    "expectUsd": 0.15
+    "expectUsd": 0.08
   },
   "score": {
     "goals": "truth"

@@ -23,7 +23,7 @@ export type Episode = {
   verdict: Verdict; pass: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number;
   attempts: number; passes: number; seedSet: string; viaGate: boolean;
   /** Level 3 only. */
-  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (b) gated at 0 */ falseDone?: number; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
+  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (a) at the final evaluation, gated at 0 */ falseDone?: number; /** (b) declared done before truth first held, reported */ earlyDone?: number; earlyDoneLeadS?: number | null; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
 };
 
 export const resultsDir = (): string => process.env.FSWARM_EVAL_RESULTS ?? path.join(RUNTIME, 'eval/results');
@@ -207,11 +207,11 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
             const ep: Episode = {
               kind: 'episode', id: `${suite}:${mc.id}:${slot.seed}`, suite, level: 'milestone', case: mc.id, version: mc.version, hash, seed: slot.seed, slot: slotName, verdict, pass: r.pass,
               reason: r.reason, ticks: r.ticks, wallMs: r.wallMs, modelCalls: r.modelCalls, costUsd: r.costUsd, attempts: 1, passes: r.pass ? 1 : 0, seedSet: seedSetOf(slot.seed), viaGate: o.viaGate === true,
-              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, finalAgreement: r.finalTotal ? r.finalAgree / r.finalTotal : null, falseDone: r.falseDone, timeToKnowTicks: r.timeToKnow, playbooks: o.playbooks ?? mc.agents[0].playbooks, ...(o.variant ? { variant: o.variant } : {}), goals: r.goals, traceId: r.traceId, outcome: r.outcome,
+              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, finalAgreement: r.finalTotal ? r.finalAgree / r.finalTotal : null, falseDone: r.falseDone, earlyDone: r.earlyDone, earlyDoneLeadS: r.earlyLeadS, timeToKnowTicks: r.timeToKnow, playbooks: o.playbooks ?? mc.agents[0].playbooks, ...(o.variant ? { variant: o.variant } : {}), goals: r.goals, traceId: r.traceId, outcome: r.outcome,
             };
             episodes.push(ep);
             fs.appendFileSync(file, JSON.stringify(ep) + '\n');
-            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'}  false done ${r.falseDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
+            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'}  false done ${r.falseDone}  early done ${r.earlyDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
           } finally {
             await slot.close();
           }

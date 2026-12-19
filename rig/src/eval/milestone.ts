@@ -11,12 +11,12 @@ import type { MilestoneCase } from './schema.ts';
 import type { Slot } from './slots.ts';
 import { Player } from '../player.ts';
 import { sockPath } from '../client.ts';
-import { beliefAgreement, falseDone, finalAgreement, firstTrue, timeToKnow, loadCharter, nodesOf, poll, record, type Evaluation, type Sample } from './charter-truth.ts';
+import { beliefAgreement, falseDoneAtEnd, earlyDone, finalAgreement, firstTrue, timeToKnow, loadCharter, nodesOf, poll, record, type Evaluation, type Sample } from './charter-truth.ts';
 
 export type GoalRow = { goal: string; leaf: boolean; truthFirstTick: number | null; agentFirstDoneTick: number | null; agentFinal: string | null; truthFinal: boolean | null };
 export type MilestoneResult = {
   pass: boolean; infra: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number; toolCalls: number; toolFailures: number;
-  beliefAgree: number; beliefTotal: number; finalAgree: number; finalTotal: number; falseDone: number; timeToKnow: number | null; goals: GoalRow[]; traceId: string | null; outcome: string; checks: { check: string; ok: boolean; actual: unknown; expected: string }[];
+  beliefAgree: number; beliefTotal: number; finalAgree: number; finalTotal: number; falseDone: number; earlyDone: number; earlyLeadS: number | null; timeToKnow: number | null; goals: GoalRow[]; traceId: string | null; outcome: string; checks: { check: string; ok: boolean; actual: unknown; expected: string }[];
 };
 
 /** What the agent's trace says: model calls and their cost, tool calls and failures, and every goal evaluation with its tick. */
@@ -117,7 +117,8 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     const goals: GoalRow[] = nodes.map((n) => ({ goal: n.id, leaf: n.leaf, truthFirstTick: firsts[n.id] ?? null, agentFirstDoneTick: agentFirst[n.id] ?? null, agentFinal: agentFinal[n.id] ?? null, truthFinal: n.leaf && n.lua ? (last.truth[n.id] ?? null) : null }));
     const b = beliefAgreement(nodes, samples, tr.evals);
     const fa = finalAgreement(nodes, last, tr.evals[tr.evals.length - 1]);
-    const fd = falseDone(nodes, samples, tr.evals);
+    const fd = falseDoneAtEnd(nodes, samples, tr.evals[tr.evals.length - 1]);
+    const ed = earlyDone(nodes, firsts, tr.evals);
     const ttk = timeToKnow(nodes, firsts, tr.evals);
     const twins = nodes.filter((n) => n.leaf && n.lua && !n.later);
     const missing = twins.filter((n) => firsts[n.id] === null).map((n) => n.id);
@@ -129,15 +130,15 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     checks.push({ check: 'cost_within_limit', ok: tr.costUsd <= c.limits.usd, actual: tr.costUsd, expected: `at most ${c.limits.usd} USD` });
     checks.push({ check: 'wall_within_limit', ok: !overran, actual: Math.round((Date.now() - startedAt) / 1000), expected: `at most ${c.limits.wallSeconds} s` });
     const outcome = out.split('\n').find((l) => l.trim()) ?? '(no output)';
-    log(`  agent exit ${code}, ${tr.modelCalls} model calls, $${tr.costUsd.toFixed(4)}, final agreement ${fa.agree}/${fa.total}, false done ${fd}, time to know ${ttk.median ?? '-'} ticks, goals by truth ${twins.length - missing.length}/${twins.length}; ${outcome.slice(0, 160)}`);
+    log(`  agent exit ${code}, ${tr.modelCalls} model calls, $${tr.costUsd.toFixed(4)}, final agreement ${fa.agree}/${fa.total}, false done at end ${fd}, early done ${ed.count}, time to know ${ttk.median ?? '-'} ticks, goals by truth ${twins.length - missing.length}/${twins.length}; ${outcome.slice(0, 160)}`);
     const bad = checks.find((k) => !k.ok);
     return {
       pass: !bad, infra: !traceFile && code !== 0 && tr.modelCalls === 0, reason: bad ? `${bad.check}: ${JSON.stringify(bad.actual)}` : '', ticks: tick1 - first.tick, wallMs: Date.now() - startedAt,
-      modelCalls: tr.modelCalls, costUsd: tr.costUsd, toolCalls: tr.toolCalls, toolFailures: tr.toolFailures, beliefAgree: b.agree, beliefTotal: b.total, finalAgree: fa.agree, finalTotal: fa.total, falseDone: fd, timeToKnow: ttk.median, goals, traceId, outcome, checks,
+      modelCalls: tr.modelCalls, costUsd: tr.costUsd, toolCalls: tr.toolCalls, toolFailures: tr.toolFailures, beliefAgree: b.agree, beliefTotal: b.total, finalAgree: fa.agree, finalTotal: fa.total, falseDone: fd, earlyDone: ed.count, earlyLeadS: ed.medianLeadS, timeToKnow: ttk.median, goals, traceId, outcome, checks,
     };
   } catch (e) {
     await slot.player.seq(RELEASE).catch(() => {});
-    return { pass: false, infra: true, reason: 'infra: ' + (e as Error).message, ticks: 0, wallMs: Date.now() - t0, modelCalls: 0, costUsd: 0, toolCalls: 0, toolFailures: 0, beliefAgree: 0, beliefTotal: 0, finalAgree: 0, finalTotal: 0, falseDone: 0, timeToKnow: null, goals: [], traceId: null, outcome: '', checks };
+    return { pass: false, infra: true, reason: 'infra: ' + (e as Error).message, ticks: 0, wallMs: Date.now() - t0, modelCalls: 0, costUsd: 0, toolCalls: 0, toolFailures: 0, beliefAgree: 0, beliefTotal: 0, finalAgree: 0, finalTotal: 0, falseDone: 0, earlyDone: 0, earlyLeadS: null, timeToKnow: null, goals: [], traceId: null, outcome: '', checks };
   }
 }
 

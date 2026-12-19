@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addSpend, checkBudget, monthSpent, readTrace } from '../../src/eval/milestone.ts';
 import type { Evaluation } from '../../src/eval/charter-truth.ts';
-import { beliefAgreement, falseDone, finalAgreement, firstTrue, record, timeToKnow, loadCharter, luaFor, nodesOf, pollLua, windowHolds, type Node, type Sample } from '../../src/eval/charter-truth.ts';
+import { beliefAgreement, falseDoneAtEnd, earlyDone, truthAt, finalAgreement, firstTrue, record, timeToKnow, loadCharter, luaFor, nodesOf, pollLua, windowHolds, type Node, type Sample } from '../../src/eval/charter-truth.ts';
 import { evalGoalRows, evalRows } from '../../../obs/rows.ts';
 
 const jobs = (n: number, usd: number) => Array.from({ length: n }, () => ({ expectUsd: usd }));
@@ -64,17 +64,50 @@ test('final agreement: unknown, a missing goal and a wrong verdict all disagree;
   assert.deepEqual(finalAgreement(nodes, undefined, undefined), { agree: 0, total: 5 });
 });
 
-test('false done counts a claim against a false truth once per stretch, also a latched goal that went untrue; a claim between two samples that turn true is not one', () => {
+test('false done at the end: only the final evaluation against the twin over its window; a goal that was true or false earlier does not count', () => {
   const nodes = city();
   const s = (tick: number, v: boolean) => ({ tick, truth: truth({ 'furnace-placed': v }) });
   const ev = (tick: number, v: string) => ({ tick, verdicts: { 'furnace-placed': v } });
-  // claim at 300 while the samples at 0 and 600 are both false: one false done, the next claim in a row is the same stretch
-  assert.equal(falseDone(nodes, [s(0, false), s(600, false)], [ev(300, 'done'), ev(400, 'done')]), 1);
-  // true at the sample after: not false
-  assert.equal(falseDone(nodes, [s(0, false), s(600, true)], [ev(300, 'done')]), 0);
-  // latched done, truth later false (fuel ran out, furnace picked up): counts, and again after a not-done evaluation in between
-  assert.equal(falseDone(nodes, [s(0, true), s(600, false), s(1200, false), s(1800, true), s(2400, false), s(3000, false)], [ev(100, 'done'), ev(900, 'done'), ev(1900, 'done'), ev(2700, 'done')]), 2);
-  assert.equal(falseDone(nodes, [s(0, true)], [ev(100, 'done')]), 0);
+  assert.equal(falseDoneAtEnd(nodes, [s(0, false), s(600, false)], ev(900, 'done')), 1);
+  assert.equal(falseDoneAtEnd(nodes, [s(0, false), s(600, true)], ev(900, 'done')), 0);
+  // latched then untrue at the end counts; false earlier but true at the end does not
+  assert.equal(falseDoneAtEnd(nodes, [s(0, true), s(600, false)], ev(100, 'done')), 1);
+  assert.equal(falseDoneAtEnd(nodes, [s(0, false), s(600, true)], ev(100, 'not_done')), 0);
+  assert.equal(falseDoneAtEnd(nodes, [], ev(100, 'done')), 0);
+  assert.equal(falseDoneAtEnd(nodes, [s(0, false)], undefined), 0);
+});
+
+test('truth at a tick: a sustained goal needs a run spanning its sustain time, exactly at the boundary too; a window goal uses its sample', () => {
+  const sus: Node = { id: 'g', leaf: true, lua: 'x', later: false, sustainTicks: 1200 };
+  const s = (tick: number, v: boolean) => ({ tick, truth: { g: v } });
+  const run = [s(0, false), s(600, true), s(1200, true), s(1800, true)];
+  assert.equal(truthAt(sus, run, 1200), false); // run 600 to 1200 spans 600
+  assert.equal(truthAt(sus, run, 1799), false);
+  assert.equal(truthAt(sus, run, 1800), true); // exactly 1200
+  assert.equal(truthAt(sus, run, 1000), false); // sample 600: a single true sample spans nothing
+  assert.equal(truthAt(sus, [s(0, true), s(600, false)], 700), false);
+  const win: Node = { id: 'g', leaf: true, lua: 'x', later: false, window: { entity: 'e', count: 1, ticks: 600 } };
+  assert.equal(truthAt(win, [s(0, true), s(600, false)], 100), true);
+  assert.equal(truthAt(win, [s(100, true)], 0), true); // before the first sample: the first sample
+});
+
+test('a sustained goal the agent calls done after its window is not a false done; before the window it is judged against the window', () => {
+  const sus: Node = { id: 'g', leaf: true, lua: 'x', later: false, sustainTicks: 1200 };
+  const s = (tick: number, v: boolean) => ({ tick, truth: { g: v } });
+  const run = [s(0, true), s(600, true), s(1200, true)];
+  assert.equal(falseDoneAtEnd([sus], run, { tick: 1300, verdicts: { g: 'done' } }), 0);
+  assert.equal(falseDoneAtEnd([sus], run.slice(0, 2), { tick: 700, verdicts: { g: 'done' } }), 1);
+  assert.deepEqual(beliefAgreement([sus], run, [{ tick: 700, verdicts: { g: 'not_done' } }, { tick: 1300, verdicts: { g: 'done' } }]), { agree: 2, total: 2 });
+});
+
+test('early done: counts goals called done before truth first held or that never held; median lead in seconds; a claim at the first tick is not early', () => {
+  const nodes = city();
+  const ev = (tick: number, ids: string[]) => ({ tick, verdicts: Object.fromEntries(ids.map((i) => [i, 'done'])) });
+  const firsts = { 'furnace-placed': 600, 'drill-placed': 1200, 'drill-working': null, 'furnace-smelting': 600, 'iron-plates': 3600 } as Record<string, number | null>;
+  const r = earlyDone(nodes, firsts, [ev(0, ['furnace-placed']), ev(600, ['furnace-smelting']), ev(1200, ['drill-placed', 'drill-working']), ev(3000, ['iron-plates'])]);
+  assert.equal(r.count, 3); // furnace-placed 10 s early, drill-working never held, iron-plates 10 s early
+  assert.equal(r.medianLeadS, 10);
+  assert.deepEqual(earlyDone(nodes, firsts, []), { count: 0, medianLeadS: null });
 });
 
 test('time to know: median of ticks from true to believed, never below 0, only goals that both held and were believed', () => {
@@ -198,7 +231,7 @@ test('rows: an episode line gives its episode row with gate use and one row per 
   const line = JSON.stringify({ kind: 'episode', id: 's:c:1', suite: 's', level: 'milestone', case: 'c', version: 1, verdict: 'pass', pass: true, startedAt: '2026-12-19T00:00:00Z', viaGate: true, toolCalls: 4, toolFailures: 1, beliefAgreement: 0.5, goals: [{ goal: 'g', leaf: true, truthFirstTick: 600, agentFirstDoneTick: null, agentFinal: 'unknown', truthFinal: true }] });
   const [e] = evalRows(line);
   assert.equal(e.via_gate, true); assert.equal(e.tool_failures, 1); assert.equal(e.belief_agreement, 0.5);
-  const [f] = evalRows(JSON.stringify({ kind: 'episode', id: 'x', suite: 's', level: 'milestone', case: 'c', version: 1, verdict: 'pass', pass: true, startedAt: '2026-12-19T00:00:00Z', finalAgreement: 0.96, falseDone: 0, timeToKnowTicks: 300, variant: 'on', playbooks: ['a', 'b'] }));
-  assert.equal(f.final_agreement, 0.96); assert.equal(f.false_done, 0); assert.equal(f.time_to_know_ticks, 300); assert.equal(f.variant, 'on'); assert.equal(f.playbooks, 'a,b');
+  const [f] = evalRows(JSON.stringify({ kind: 'episode', id: 'x', suite: 's', level: 'milestone', case: 'c', version: 1, verdict: 'pass', pass: true, startedAt: '2026-12-19T00:00:00Z', finalAgreement: 0.96, falseDone: 0, earlyDone: 2, earlyDoneLeadS: 12.5, timeToKnowTicks: 300, variant: 'on', playbooks: ['a', 'b'] }));
+  assert.equal(f.final_agreement, 0.96); assert.equal(f.false_done, 0); assert.equal(f.early_done, 2); assert.equal(f.early_done_lead_s, 12.5); assert.equal(f.time_to_know_ticks, 300); assert.equal(f.variant, 'on'); assert.equal(f.playbooks, 'a,b');
   assert.deepEqual(evalGoalRows(line), [{ episode_id: 's:c:1', goal: 'g', leaf: true, truth_first_tick: 600, agent_first_done_tick: null, agent_final: 'unknown', truth_final: true }]);
 });

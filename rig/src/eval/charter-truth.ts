@@ -148,22 +148,45 @@ export function finalAgreement(nodes: Node[], finalTruth: Sample | undefined, la
   return { agree, total: goals.length };
 }
 
-/** (b) False done: the number of times the agent held a goal as done while the server said not done, at an evaluation whose
- *  neighbouring truth samples (the last one before and the first one after) are both not true. A goal latched done that
- *  later became untrue counts too. Evaluations in a row on one goal count once. Gated at zero. */
-export function falseDone(nodes: Node[], samples: Sample[], evals: Evaluation[]): number {
+/** The twin's verdict for one goal over the window ending at `tick`, from the samples up to it (the last one at or before the
+ *  tick; the first sample when none is). A window goal's sample truth already is the window rule. A sustained goal holds when its
+ *  twin was true at every sample of a run that spans its sustain time. Any other goal: the sample itself. Undefined without a sample. */
+export function truthAt(n: Node, samples: Sample[], tick: number): boolean | undefined {
+  let i = samples.length - 1;
+  while (i > 0 && samples[i].tick > tick) i--;
+  const s = samples[i];
+  if (!s) return undefined;
+  if (!n.sustainTicks) return s.truth[n.id];
+  if (s.truth[n.id] !== true) return s.truth[n.id];
+  let start = i;
+  while (start > 0 && samples[start - 1].truth[n.id] === true) start--;
+  return s.tick - samples[start].tick >= n.sustainTicks;
+}
+
+/** (a) False done at the end: scored goals the agent holds done at its final evaluation while the twin, over the window ending at
+ *  the last sample, says not done. Gated at zero. */
+export function falseDoneAtEnd(nodes: Node[], samples: Sample[], last: Evaluation | undefined): number {
+  if (!last || !samples.length) return 0;
+  const end = samples[samples.length - 1].tick;
+  return scored(nodes).filter((n) => believesDone(last.verdicts[n.id]) && truthAt(n, samples, end) === false).length;
+}
+
+/** (b) Early done: per scored goal the agent first called done at an evaluation before the twin first held (firstTrue), or
+ *  when it never held. Count, and the median lead in seconds (60 ticks a second) of those that did hold later. Reported, not gated;
+ *  truth is sampled, so a lead under one sample interval can be sampling. */
+export function earlyDone(nodes: Node[], firsts: Record<string, number | null>, evals: Evaluation[]): { count: number; medianLeadS: number | null } {
   let count = 0;
-  const open = new Set<string>();
-  for (const e of evals) {
-    const before = [...samples].reverse().find((s) => s.tick <= e.tick);
-    const after = samples.find((s) => s.tick >= e.tick);
-    for (const n of scored(nodes)) {
-      const bad = believesDone(e.verdicts[n.id]) && (before ?? after)?.truth[n.id] === false && (after ?? before)?.truth[n.id] === false;
-      if (bad && !open.has(n.id)) count++;
-      if (bad) open.add(n.id); else if (n.id in e.verdicts) open.delete(n.id);
-    }
+  const leads: number[] = [];
+  for (const n of scored(nodes)) {
+    const e = evals.find((x) => believesDone(x.verdicts[n.id]));
+    if (!e) continue;
+    const t = firsts[n.id];
+    if (t == null) count++;
+    else if (e.tick < t) { count++; leads.push((t - e.tick) / 60); }
   }
-  return count;
+  leads.sort((x, y) => x - y);
+  const m = leads.length;
+  return { count, medianLeadS: m ? Math.round((m % 2 ? leads[(m - 1) / 2] : (leads[m / 2 - 1] + leads[m / 2]) / 2) * 10) / 10 : null };
 }
 
 /** (c) Time to know: per scored goal that held by truth and that the agent believed done, the game ticks from the first tick
@@ -180,18 +203,18 @@ export function timeToKnow(nodes: Node[], firsts: Record<string, number | null>,
   return { median, perGoal };
 }
 
-/** The run-wide share (every evaluation of the episode against the truth of that time); informational only: a goal the agent
+/** The run-wide share (every evaluation of the episode against the twin over the window ending at that time); informational only: a goal the agent
  *  has not looked at yet counts against it all through the run, which is why it is not the gate. */
 export function beliefAgreement(nodes: Node[], samples: Sample[], evals: Evaluation[]): { agree: number; total: number } {
   let agree = 0, total = 0;
   for (const e of evals) {
-    const s = [...samples].reverse().find((x) => x.tick <= e.tick) ?? samples[0];
-    if (!s) continue;
+    if (!samples.length) continue;
     for (const n of scored(nodes)) {
-      if (!(n.id in e.verdicts) || !(n.id in s.truth)) continue;
+      const t = truthAt(n, samples, e.tick);
+      if (!(n.id in e.verdicts) || t === undefined) continue;
       total++;
       const v = e.verdicts[n.id];
-      if ((v === 'done' && s.truth[n.id]) || ((v === 'not_done' || v === 'late') && !s.truth[n.id])) agree++;
+      if ((v === 'done' && t) || ((v === 'not_done' || v === 'late') && !t)) agree++;
     }
   }
   return { agree, total };

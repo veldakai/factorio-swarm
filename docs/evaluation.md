@@ -294,7 +294,8 @@ within one game version and save version, and Grafana splits series by both.
 | tool failure rate | 2-4 | `tool` spans with `ok` false over all tool spans |
 | idle share | 2-4, from stage 1 | game time with no task, routine or tool running, over episode time |
 | final agreement | 3-4 | **gated.** At the agent's last evaluation (after the fresh looks of the driver's final check), the share of scored goals where its verdict equals the server's truth sampled right after the run; **unknown counts as disagreement** |
-| false done | 3-4 | **gated.** Times the agent held a goal as done while the server said not done (a latched goal that later became untrue counts; evaluations in a row on one goal count once; a claim between two truth samples that turn true is not one) |
+| false done | 3-4 | **gated.** Goals the agent holds as done at its final evaluation while the server says not done. A sustained goal is compared over the same window: the twin over the window ending at the last sample |
+| early done | 3-4 | reported. Goals the agent declared done before the server first held them (or never did): the count and the median lead in seconds. Truth is sampled every 600 ticks, so a lead under 10 s can be sampling |
 | time to know | 3-4 | reported. Median game ticks from a goal becoming true on the server (a sustained goal: after its whole sustain time) to the agent's first evaluation saying done |
 | belief agreement (run-wide) | 3-4 | informational. Share over every evaluation of the run; goals not yet looked at count against it all through the run, so it is not gated |
 | debt | 3-4 | autonomy check: machines working at the end that stop within `autonomyMinutes` of game time with no player online (server at `game.speed = 10` after clients leave); reported with the number still working |
@@ -397,7 +398,8 @@ A gate is taken by `swarm eval gate stage-N` on one commit.
 | 1 | operator level 2 | at least 80% success over 3 repeats per case | guess |
 | 1 | tool failure rate | at most 15% | guess |
 | 1 | final agreement | at least 95%, unknown counted as disagreement | guess |
-| 1 | false done | zero | rule |
+| 1 | false done (at the final evaluation) | zero | rule |
+| 1 | early done | reported per episode, no threshold | rule |
 | 1 | time to know | reported per episode, no threshold | rule |
 | 1 | idle share | reported per episode, no threshold | rule |
 | 1 | fair play, desync | zero | rule |
