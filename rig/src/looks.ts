@@ -10,6 +10,7 @@ import type { Box, Entity, Hovered, Item, Patch, Pos, SelfState } from './senses
 import { MOUSE } from './keys.ts';
 import * as research from './research.ts';
 import * as recipes from './recipes.ts';
+import * as production from './production.ts';
 
 /** What a look returns: the value, when it was seen, and whether it came from memory (no gesture made). */
 export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembered: boolean }>;
@@ -17,6 +18,7 @@ export type SeenPatch = Omit<Patch, 'amount'>; // the map shows where ore is, no
 export type Around = { rect: Box; entities: Entity[]; resources: SeenPatch[] };
 export type MapView = { rect: Box; position: Pos; zoom: number; render_mode: string; patches: SeenPatch[] };
 export type TechnologiesView = research.ResearchView;
+export type ProductionView = production.ProductionView;
 export type Richness = { resource: string; position: Pos; amount: number }; // amount of the hovered tile
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -235,6 +237,21 @@ export class Looks {
     const r = await research.lookResearchScreen(this.p);
     if (!r.ok) return r;
     return this.fresh('technologies', 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
+  }
+
+  /**
+   * The production statistics window: opens it (P), picks the time frame, reads items made and used per minute over it, closes it.
+   * Remembered per frame with a freshness window that grows with the frame (memory.ts). Time passing is what makes it stale.
+   */
+  async production(frame: production.Frame, opts: { refresh?: boolean } = {}): Promise<Seen<ProductionView>> {
+    const kind = `production_${frame}`;
+    const { now, hit } = await this.recalled<ProductionView>(kind, 'me', opts.refresh);
+    if (hit) return hit;
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const r = await production.lookProduction(this.p, frame);
+    if (!r.ok) return r;
+    return this.fresh(kind, 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
   }
 
   /** Motor, kept here so tools reach it through the looks: starts or queues a technology through the research screen. */
