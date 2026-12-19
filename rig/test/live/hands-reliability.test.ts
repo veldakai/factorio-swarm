@@ -90,3 +90,46 @@ test('mine with a GUI open closes it first; mining out of reach or a missing til
   assert.ok(!s.ok && /a GUI is open/.test(s.reason), JSON.stringify(s));
   await p.closeGui();
 });
+
+test('burner machines: fuel can be put in and taken back by slot (drill, boiler, burner inserter); lab science slot', async () => {
+  const home = await arena(truth);
+  const bx = Math.floor(home.x) + 6, by = Math.floor(home.y) - 8;
+  await truth(`local s = P.surface
+    for _, e in ipairs(s.find_entities_filtered{area = {{${bx - 12}, ${by - 4}}, {${bx + 12}, ${by + 12}}}, name = {'burner-mining-drill', 'boiler', 'burner-inserter', 'lab', 'stone'}}) do e.destroy() end
+    for dx = -3, 3 do for dy = -2, 3 do s.create_entity{name = 'stone', position = {${bx} + dx + 0.5, ${by} + dy - 0.5}, amount = 500} end end
+    s.create_entity{name = 'burner-mining-drill', position = {${bx}, ${by}}, force = P.force}
+    s.create_entity{name = 'boiler', position = {${bx + 8}, ${by}}, force = P.force}
+    s.create_entity{name = 'burner-inserter', position = {${bx + 8.5}, ${by + 5.5}}, force = P.force}
+    s.create_entity{name = 'lab', position = {${bx - 8.5}, ${by + 0.5}}, force = P.force}
+    P.get_main_inventory().insert{name = 'coal', count = 40} P.get_main_inventory().insert{name = 'automation-science-pack', count = 10}
+    return true`);
+  await new Promise((r) => setTimeout(r, 500));
+  const count = (name: string, inv: string) => truth(`local e = P.surface.find_entities_filtered{name = '${name}', position = P.position, radius = 60}[1]
+    return e.get_inventory(defines.inventory.${inv}) and e.get_inventory(defines.inventory.${inv}).get_item_count() or e.get_fuel_inventory().get_item_count()`);
+  for (const name of ['burner-mining-drill', 'boiler', 'burner-inserter']) {
+    await truth(`P.get_main_inventory().insert{name = 'coal', count = 20} return true`); // insertInto moved a whole stack last round
+    await new Promise((r) => setTimeout(r, 200));
+    const [e] = await p.nearby(80, { names: [name] });
+    await p.walkTo({ x: e.position.x + 3, y: e.position.y + 3.5 }, 1.5);
+    const [at] = await p.nearby(80, { names: [name] });
+    const put = await p.putInSlot(at, 'fuel', 1, { item: 'coal', n: 5 });
+    assert.ok(put.ok, `${name} put: ${JSON.stringify(put)}`); // used to fail: no GUI layout for ${name} fuel
+    assert.equal(await truth(`return P.surface.find_entities_filtered{name = '${name}', position = P.position, radius = 60}[1].get_fuel_inventory().get_item_count('coal')`) >= 4, true); // a running machine burns some
+    await p.clearCursor();
+    const got = await p.pickFromSlot(at, 'fuel', 1, 3);
+    assert.ok(got.ok && got.count === 3, `${name} pick: ${JSON.stringify(got)}`);
+    assert.ok((await truth(`return P.surface.find_entities_filtered{name = '${name}', position = P.position, radius = 60}[1].get_fuel_inventory().get_item_count('coal')`)) <= 2);
+    await p.clearCursor();
+    await p.closeGui();
+    const ins = await p.insertInto(at, 'coal', 4);
+    assert.ok(ins.ok, `${name} insert: ${JSON.stringify(ins)}`);
+  }
+  const [lab] = await p.nearby(80, { names: ['lab'] });
+  await p.walkTo({ x: lab.position.x + 3, y: lab.position.y + 3.5 }, 1.5);
+  const [lab2] = await p.nearby(80, { names: ['lab'] });
+  const put = await p.putInSlot(lab2, 'input', 1, { item: 'automation-science-pack', n: 2 });
+  assert.ok(put.ok, JSON.stringify(put));
+  assert.equal(await truth(`return P.surface.find_entities_filtered{name = 'lab', position = P.position, radius = 60}[1].get_inventory(defines.inventory.lab_input).get_item_count('automation-science-pack')`), 2);
+  await p.clearCursor();
+  await p.closeGui();
+});

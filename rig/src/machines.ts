@@ -26,6 +26,7 @@ const ROLES = `local ROLES = {
   ['assembling-machine'] = {[1] = 'fuel', [2] = 'input', [3] = 'output', [4] = 'modules', [6] = 'burnt', [7] = 'dump', [8] = 'trash'},
   lab = {[1] = 'fuel', [2] = 'input', [3] = 'modules', [6] = 'burnt', [8] = 'trash'},
   ['mining-drill'] = {[1] = 'fuel', [2] = 'modules', [6] = 'burnt'},
+  boiler = {[1] = 'fuel', [6] = 'burnt'}, inserter = {[1] = 'fuel', [6] = 'burnt'},
 }`;
 
 const OPENED = `local P = game.get_player(A.player)
@@ -87,6 +88,25 @@ export const ENTITY_GUI_LAYOUTS: Record<string, Record<string, Record<string, Sl
   '1280x720@1.25': {
     'wooden-chest': CHEST,
     'iron-chest': CHEST,
+    // Burner machines: the fuel slot (measured with coal in it). The dialog is centred, so every machine has its own
+    // height and the player's inventory panel beside it sits at its own y.
+    'burner-mining-drill': {
+      character: { origin: { x: 378.5, y: 246.5 }, cols: 10 },
+      fuel: { origin: { x: 651, y: 379 }, cols: 1 },
+    },
+    boiler: {
+      character: { origin: { x: 378.5, y: 246.5 }, cols: 10 },
+      fuel: { origin: { x: 651, y: 346 }, cols: 1 },
+    },
+    'burner-inserter': {
+      character: { origin: { x: 378.5, y: 214.5 }, cols: 10 },
+      fuel: { origin: { x: 651, y: 351.5 }, cols: 1 },
+    },
+    // Science packs in the order the lab shows them (12 with Space Age), rows of 10.
+    lab: {
+      character: { origin: { x: 378.5, y: 234.5 }, cols: 10 },
+      input: { origin: { x: 651, y: 374.5 }, cols: 10 },
+    },
     'stone-furnace': {
       character: { origin: { x: 378.5, y: 241.5 }, cols: 10 }, // the player's own inventory shown beside it
       input: { origin: { x: 651, y: 371 }, cols: 1 },
