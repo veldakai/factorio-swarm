@@ -5,6 +5,7 @@ import { validName, socketPathOk, configIni } from '../../src/paths.ts';
 import { parseArgs, flag } from '../../src/proc.ts';
 import { pickPorts } from '../../src/server.ts';
 import { parseSize, windowRequest } from '../../src/client.ts';
+import { parseRunArgs } from '../../../agent/src/args.ts';
 
 test('pickPorts takes the base pair when nothing is used', () => {
   assert.deepEqual(pickPorts({ game: new Set(), rcon: new Set() }), { port: 34297, rconPort: 27115 });
@@ -49,4 +50,14 @@ test('parseSize and config', () => {
   assert.equal(parseSize('1280x720'), '1280x720');
   assert.throws(() => parseSize('big'));
   assert.match(configIni('/x/y'), /write-data=\/x\/y\n/);
+});
+
+test('agent run arguments: defaults, flags and errors', () => {
+  assert.deepEqual(parseRunArgs(['a1', '--goal', 'mine iron']), { agent: 'a1', goal: 'mine iron', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50 });
+  const r = parseRunArgs(['a1', '--goal', 'x', '--model', 'claude-haiku-5-5', '--cap', '0.25', '--max-steps', '7']);
+  assert.deepEqual([r.model, r.capUsdPerHour, r.maxSteps], ['claude-haiku-5-5', 0.25, 7]);
+  assert.throws(() => parseRunArgs(['a1']), /usage/);
+  assert.throws(() => parseRunArgs(['--goal', 'x']), /usage/);
+  assert.throws(() => parseRunArgs(['a1', '--goal', 'x', '--cap', '-1']), /--cap/);
+  assert.throws(() => parseRunArgs(['a1', '--goal', 'x', '--max-steps', '2.5']), /--max-steps/);
 });

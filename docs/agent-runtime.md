@@ -1,0 +1,83 @@
+# Agent runtime
+
+The loop that lets a Claude model play one task through the rig's motor primitives and
+senses, with a spend cap and a trace of everything. Status: unit-tested with a fake model
+and a fake player. **Not yet run against the real API or a live game.**
+
+## Run it
+
+```
+swarm agent run a1 --goal "mine 10 iron ore" [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N]
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--model` | `claude-sonnet-5-5` | Operator rung model (price table in `agent/src/budget.ts`) |
+| `--cap` | 1 | Spend cap, dollars per rolling hour, per agent. The spend is kept in `runtime/agents/AGENT/spend.json`, so the cap holds across restarts |
+| `--max-steps` | 50 | Model calls before the task stops |
+
+It needs the agent's client running (`swarm status`) and Anthropic credentials
+(`ANTHROPIC_API_KEY`, or `ant auth login`). Without usable credentials it prints one line
+and exits 1 (the model is built first; if the SDK can only tell on its first request, the bridge is closed and the trace file removed). One run per agent: `runtime/agents/AGENT/run.lock` holds the pid; a second run is refused at once, and a lock whose process is dead is taken over. The task also stops after 30 minutes of wall clock. It prints the outcome, cost
+and the trace file path.
+
+## Outcome
+
+| Outcome | Meaning |
+| --- | --- |
+| `done` | The model gave a final answer. `problem` is true when it is a structured `PROBLEM` report (tried / saw / need) |
+| `stopped: budget` | Spend cap reached; the reason says when it can continue. Never continues silently |
+| `stopped: max_steps` | Step limit reached |
+| `stopped: timeout` | Wall clock, or one tool call over its limit (a tool cannot be cancelled, so the task stops) |
+| `stopped: refusal` | The model declined; the category is in the detail |
+| `stopped: model_error` | API error, `max_tokens`, or an unexpected stop reason |
+
+Whenever a task stops, the loop asks the hands to release every held key and button (`releaseAll`, optional on `Hands`, 3 s limit). A stopped outcome keeps its `messages`; pass them as `resume` to `runTask` to continue.
+
+## How it works
+
+```
+runTask: budget check -> model call -> tool calls, one after another -> one user message -> repeat
+```
+
+| File | Role |
+| --- | --- |
+| `agent/src/loop.ts` | `runTask`, the loop and its outcome |
+| `agent/src/model.ts` | `Model` interface; `AnthropicModel` (Messages API, prompt caching on tools and system, adaptive thinking, refusal fallback); `ScriptedModel` for tests |
+| `agent/src/tools.ts` | Tool registry and the first tool set; handlers take `Hands`, which `Player` satisfies |
+| `agent/src/budget.ts` | Price table, cost from usage (cache read and write included), rolling cap |
+| `agent/src/trace.ts` | `Tracer` interface and the file writer |
+| `agent/src/prompt.ts` | The operator system prompt |
+
+To add a tool, write a `Tool` (name, description for the model, strict schema, handler) and
+add it in `defaultTools()`. A handler returns the primitive's `{ok, ...}`; `{ok: false}` goes
+to the model as an error result with the reason. Tools bound their own output (nearby entities: nearest `limit`, counts by name for everything found, how many were left out; inventory summed by item). A result over 12000 characters is replaced by a valid JSON error telling the model to narrow the query.
+
+Tools now: `self_state`, `nearby_entities`, `walk_to`, `mine`, `pick_item`, `place`, `craft`,
+`chat`, `open_map`, `close_map`, `close_gui`.
+
+## Trace
+
+`runtime/traces/RUN/AGENT.jsonl`, one finished span per line (children before parents),
+shaped like OpenTelemetry spans (times are unix nanoseconds as strings):
+
+```
+task                      swarm.agent, swarm.goal, swarm.outcome, swarm.steps, swarm.cost_usd
+  step N
+    chat MODEL            gen_ai.request.model, gen_ai.usage.{input,output}_tokens,
+                          gen_ai.usage.cache_read.input_tokens, gen_ai.usage.cache_creation.input_tokens,
+                          swarm.rung, swarm.cost_usd, swarm.stop_reason
+    tool NAME             gen_ai.tool.name, swarm.tool.arguments, swarm.tool.ok, swarm.tool.reason
+```
+
+A span has `traceId`, `spanId`, `parentSpanId`, `name`, `startTimeUnixNano`,
+`endTimeUnixNano`, `status` (`OK` or `ERROR`), `attributes` and `resource` (run, agent).
+An OTLP exporter replaces `fileSink` in `trace.ts`; the loop only sees `Tracer`.
+
+## Not verified
+
+- No real API call has been made: the request shape is checked against the SDK types and a
+  fake client, not the live API.
+- Cost after a server-side refusal fallback is priced at the model that answered; the
+  declined part is not separated.
+- No run against a live game.

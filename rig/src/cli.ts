@@ -24,6 +24,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm client call <agent> '<json>'       raw bridge request
   swarm status
   swarm dashboard [--port 8787]          live status page (build matrix, environment) on 127.0.0.1
+  swarm agent run <agent> --goal "text" [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N]
+                                         one model-driven task in the agent's running client (needs credentials)
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
   swarm matrix list [--state <state>]
 `;
@@ -138,6 +140,12 @@ async function dashboard(rest: string[]): Promise<void> {
   await new Promise<void>(() => {});
 }
 
+async function agentCmd(sub: string | undefined, rest: string[]): Promise<void> {
+  if (sub !== 'run') throw new Error('usage: swarm agent run <agent> --goal "text" [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N]');
+  const { runAgentCommand } = await import('../../agent/src/run.ts');
+  await runAgentCommand(rest);
+}
+
 async function main(argv: string[]): Promise<void> {
   const [cmd, sub, ...rest] = argv;
   if (cmd === 'setup') setup(flag(parseArgs(argv.slice(1)), 'from'));
@@ -145,6 +153,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'client') await client(sub, rest);
   else if (cmd === 'status') await status();
   else if (cmd === 'matrix') matrix(sub, rest);
+  else if (cmd === 'agent') await agentCmd(sub, rest);
   else if (cmd === 'dashboard') await dashboard(argv.slice(1));
   else if (!cmd || cmd === 'help' || cmd === '--help') console.log(HELP);
   else throw new Error(`unknown command ${cmd} (try: swarm help)`);

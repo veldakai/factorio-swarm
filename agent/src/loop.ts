@@ -1,0 +1,214 @@
+// The agent loop: one task, run by calling the model and executing its tool calls one after another.
+// Every model call is preceded by a budget check and every wait has a timeout. The result is a structured
+// outcome, never a silent stop.
+import { costUsd, type Budget } from './budget.ts';
+import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ToolUseBlock } from './model.ts';
+import { validateInput, type Hands, type ToolRegistry, type ToolResult } from './tools.ts';
+import type { Span, Tracer } from './trace.ts';
+
+export type StopCause = 'budget' | 'max_steps' | 'timeout' | 'refusal' | 'model_error';
+
+export type Outcome =
+  | { kind: 'done'; text: string; problem: boolean; steps: number; costUsd: number; messages: Message[] }
+  | { kind: 'stopped'; reason: StopCause; detail: string; steps: number; costUsd: number; messages: Message[]; resumeAtMs?: number };
+
+export type RunTaskOptions = {
+  agent: string;
+  goal: string;
+  system: string;
+  model: Model;
+  tools: ToolRegistry;
+  hands: Hands;
+  budget: Budget;
+  tracer: Tracer;
+  maxSteps: number;
+  /** Wall clock for the whole task. */
+  timeoutMs: number;
+  /** One tool call. A tool still running at this limit stops the task: there is only one body. Default 120 s. */
+  toolTimeoutMs?: number;
+  /** Decision rung recorded on model spans. Default "operator". */
+  rung?: string;
+  /** Continue an earlier task's conversation (the messages of a stopped outcome) instead of starting from the goal. */
+  resume?: Message[];
+};
+
+// Last resort: tools bound their own output, so a result this long means a tool needs a narrower query.
+const MAX_RESULT_CHARS = 12_000;
+const RELEASE_TIMEOUT_MS = 3000;
+
+type Timed<T> = { timedOut: false; value: T } | { timedOut: true };
+
+async function within<T>(work: Promise<T>, ms: number, onTimeout?: () => void): Promise<Timed<T>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<{ timedOut: true }>((r) => {
+    timer = setTimeout(() => { onTimeout?.(); r({ timedOut: true }); }, Math.max(0, ms));
+  });
+  work.catch(() => {}); // an abandoned call must not become an unhandled rejection
+  try {
+    return await Promise.race([work.then((value) => ({ timedOut: false as const, value })), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Runs one task. On every exit that is not a normal finish (stopped outcome or a thrown error) it asks the hands to
+ * release all keys and buttons, because an abandoned primitive may still hold one.
+ */
+export async function runTask(o: RunTaskOptions): Promise<Outcome> {
+  let out: Outcome;
+  try {
+    out = await runLoop(o);
+  } catch (e) {
+    await release(o);
+    throw e;
+  }
+  if (out.kind === 'stopped') await release(o);
+  return out;
+}
+
+async function release(o: RunTaskOptions): Promise<void> {
+  if (!o.hands.releaseAll) return;
+  try { await within(o.hands.releaseAll(), RELEASE_TIMEOUT_MS); } catch { /* nothing more to do */ }
+}
+
+async function runLoop(o: RunTaskOptions): Promise<Outcome> {
+  const started = Date.now();
+  const deadline = started + o.timeoutMs;
+  const toolTimeout = o.toolTimeoutMs ?? 120_000;
+  const rung = o.rung ?? 'operator';
+  const messages: Message[] = o.resume ? [...o.resume] : [{ role: 'user', content: o.goal }];
+  const specs = o.tools.specs();
+  let cost = 0;
+  let steps = 0;
+
+  const task = o.tracer.startSpan('task', { attributes: { 'swarm.agent': o.agent, 'swarm.goal': o.goal, 'swarm.max_steps': o.maxSteps } });
+  const finish = (out: Outcome): Outcome => {
+    task.setAttributes({ 'swarm.outcome': out.kind, 'swarm.steps': steps, 'swarm.cost_usd': cost });
+    if (out.kind === 'stopped') {
+      task.setAttributes({ 'swarm.stop_reason': out.reason, 'swarm.stop_detail': out.detail });
+      task.setStatus('ERROR', `${out.reason}: ${out.detail}`);
+    } else task.setStatus('OK');
+    task.end();
+    return out;
+  };
+  const stop = (reason: StopCause, detail: string, resumeAtMs?: number): Outcome =>
+    finish({ kind: 'stopped', reason, detail, steps, costUsd: cost, messages, resumeAtMs });
+
+  for (;;) {
+    if (Date.now() >= deadline) return stop('timeout', `task exceeded ${Math.round(o.timeoutMs / 1000)} s`);
+    if (steps >= o.maxSteps) return stop('max_steps', `reached ${o.maxSteps} steps`);
+    const b = o.budget.check();
+    if (!b.ok) return stop('budget', b.reason, b.resumeAtMs);
+
+    steps++;
+    const step = o.tracer.startSpan(`step ${steps}`, { parent: task, attributes: { 'swarm.step': steps } });
+    const ended = (out: Outcome | null): Outcome | null => { step.end(); return out; };
+
+    // ----- model call
+    const span = o.tracer.startSpan(`chat ${o.model.id}`, {
+      parent: step, kind: 'CLIENT',
+      attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.system': 'anthropic', 'gen_ai.request.model': o.model.id, 'swarm.rung': rung },
+    });
+    const ctl = new AbortController();
+    let res;
+    try {
+      const t = await within(o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), deadline - Date.now(), () => ctl.abort());
+      if (t.timedOut) {
+        span.setStatus('ERROR', 'task timeout');
+        span.end();
+        ended(null);
+        return stop('timeout', `task exceeded ${Math.round(o.timeoutMs / 1000)} s during a model call`);
+      }
+      res = t.value;
+    } catch (e) {
+      const err = toModelError(e);
+      span.setAttributes({ 'error.type': err.kind });
+      span.setStatus('ERROR', err.message);
+      span.end();
+      ended(null);
+      return stop('model_error', `${err.kind}: ${err.message}`);
+    }
+    const usd = costUsd(res.model || o.model.id, res.usage);
+    cost += usd;
+    o.budget.spend(usd);
+    span.setAttributes({
+      'gen_ai.response.model': res.model, 'gen_ai.response.finish_reasons': [res.stopReason],
+      'gen_ai.usage.input_tokens': res.usage.input, 'gen_ai.usage.output_tokens': res.usage.output,
+      'gen_ai.usage.cache_read.input_tokens': res.usage.cacheRead, 'gen_ai.usage.cache_creation.input_tokens': res.usage.cacheWrite,
+      'swarm.cost_usd': usd, 'swarm.stop_reason': res.stopReason,
+    });
+    span.setStatus('OK');
+    span.end();
+
+    // ----- what the stop reason means
+    if (res.stopReason === 'refusal') {
+      const d = res.stopDetails;
+      return ended(stop('refusal', `${d?.category ?? 'no category'}${d?.explanation ? ': ' + d.explanation : ''}`))!;
+    }
+    if (res.stopReason === 'end_turn' || res.stopReason === 'stop_sequence') {
+      messages.push({ role: 'assistant', content: res.content });
+      const text = textOf(res.content);
+      return ended(finish({ kind: 'done', text, problem: /^PROBLEM\b/.test(text), steps, costUsd: cost, messages }))!;
+    }
+    if (res.stopReason === 'pause_turn') {
+      messages.push({ role: 'assistant', content: res.content });
+      ended(null);
+      continue;
+    }
+    const calls = toolUses(res.content);
+    // A reply cut at max_tokens may hold a half-written tool call: never run it.
+    if (res.stopReason !== 'tool_use' || calls.length === 0) {
+      return ended(stop('model_error', `unexpected stop reason ${res.stopReason}${calls.length ? ' with tool calls' : ''}`))!;
+    }
+
+    // ----- tool calls, one after another
+    const results: Block[] = [];
+    for (const call of calls) {
+      const r = await runTool(o, call, step, Math.min(toolTimeout, deadline - Date.now()));
+      if (r === 'timeout') return ended(stop('timeout', `tool ${call.name} did not finish in time`))!;
+      results.push(r);
+    }
+    messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results });
+    ended(null);
+  }
+}
+
+async function runTool(o: RunTaskOptions, call: ToolUseBlock, parent: Span, limitMs: number): Promise<Block | 'timeout'> {
+  const span = o.tracer.startSpan(`tool ${call.name}`, {
+    parent,
+    attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': call.name, 'gen_ai.tool.call.id': call.id, 'swarm.tool.arguments': JSON.stringify(call.input) },
+  });
+  const tool = o.tools.get(call.name);
+  let result: ToolResult;
+  if (!tool) result = { ok: false, reason: `unknown tool "${call.name}"` };
+  else {
+    const bad = validateInput(tool.input_schema, call.input);
+    if (bad) result = { ok: false, reason: `bad arguments: ${bad}` };
+    else {
+      try {
+        const t = await within(tool.run(o.hands, call.input), limitMs);
+        if (t.timedOut) {
+          span.setAttributes({ 'swarm.tool.ok': false, 'swarm.tool.reason': 'timeout' });
+          span.setStatus('ERROR', 'timeout');
+          span.end();
+          return 'timeout';
+        }
+        result = t.value;
+      } catch (e) {
+        result = { ok: false, reason: `tool crashed: ${e instanceof Error ? e.message : String(e)}` };
+      }
+    }
+  }
+  span.setAttributes({ 'swarm.tool.ok': result.ok, ...(result.ok ? {} : { 'swarm.tool.reason': result.reason }) });
+  span.setStatus(result.ok ? 'OK' : 'ERROR', result.ok ? undefined : result.reason);
+  span.end();
+  let text = JSON.stringify(result);
+  let failed = !result.ok;
+  if (text.length > MAX_RESULT_CHARS) {
+    text = JSON.stringify({ ok: false, reason: `result too large (${text.length} characters); narrow the query: smaller radius, lower limit or a name filter` });
+    failed = true;
+  }
+  return { type: 'tool_result', tool_use_id: call.id, content: text, ...(failed ? { is_error: true } : {}) };
+}
+

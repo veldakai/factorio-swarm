@@ -1,0 +1,286 @@
+// Unit tests: the agent loop with a scripted model and a fake player, and the trace it writes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Budget } from '../../src/budget.ts';
+import { runTask, type RunTaskOptions } from '../../src/loop.ts';
+import { ModelError, ScriptedModel, calls, reply, say } from '../../src/model.ts';
+import { defaultTools } from '../../src/tools.ts';
+import { createTracer, fileTracer, type SpanRecord } from '../../src/trace.ts';
+import { fakeClock, fakeHands, sleep } from './helpers.ts';
+
+function setup(model: ScriptedModel, over: Partial<RunTaskOptions> = {}, hands = fakeHands()) {
+  const spans: SpanRecord[] = [];
+  const opts: RunTaskOptions = {
+    agent: 'a1', goal: 'get iron', system: 'SYS', model, tools: defaultTools(), hands: hands.hands,
+    budget: new Budget({ capUsdPerHour: 100 }), tracer: createTracer({ sink: (r) => spans.push(r) }),
+    maxSteps: 10, timeoutMs: 5000, ...over,
+  };
+  return { opts, spans, calls: hands.calls, run: () => runTask(opts) };
+}
+const results = (m: any): any[] => m.content;
+
+test('a scripted multi-step task reaches done', async () => {
+  const model = new ScriptedModel([
+    calls([['self_state', {}]]),
+    calls([['walk_to', { x: 5, y: 6 }]]),
+    say('Reached the ore; self_state shows me at 5,6.'),
+  ]);
+  const t = setup(model);
+  const out = await t.run();
+  assert.equal(out.kind, 'done');
+  if (out.kind === 'done') {
+    assert.equal(out.text, 'Reached the ore; self_state shows me at 5,6.');
+    assert.equal(out.problem, false);
+    assert.equal(out.steps, 3);
+    assert.ok(out.costUsd > 0);
+  }
+  assert.deepEqual(t.calls.map((c) => c[0]), ['self', 'walkTo']);
+  // The goal opens the conversation, and each request carries the history so far.
+  assert.deepEqual(model.requests[0].messages, [{ role: 'user', content: 'get iron' }]);
+  assert.equal(model.requests[0].system, 'SYS');
+  assert.equal(model.requests[0].tools.length, 11);
+  const last = model.requests[2].messages;
+  assert.deepEqual(last.map((m) => m.role), ['user', 'assistant', 'user', 'assistant', 'user']);
+  assert.equal(results(last[4])[0].tool_use_id, 't1');
+  assert.match(results(last[4])[0].content, /"ok":true/);
+});
+
+test('a failing tool is reported back as an error result with the reason, not thrown', async () => {
+  const model = new ScriptedModel([calls([['mine', { name: 'tree', x: 1, y: 1 }]]), say('could not')]);
+  const t = setup(model, {}, fakeHands({ mine: async () => ({ ok: false, reason: 'out of reach' }) }));
+  const out = await t.run();
+  assert.equal(out.kind, 'done');
+  const r = results(model.requests[1].messages[2])[0];
+  assert.equal(r.is_error, true);
+  assert.match(r.content, /out of reach/);
+  const tool = t.spans.find((s) => s.name === 'tool mine')!;
+  assert.equal(tool.status.code, 'ERROR');
+  assert.equal(tool.attributes['swarm.tool.ok'], false);
+  assert.equal(tool.attributes['swarm.tool.reason'], 'out of reach');
+});
+
+test('unknown tools, bad arguments and crashing tools become error results', async () => {
+  const model = new ScriptedModel([
+    calls([['teleport', {}], ['walk_to', { x: 'a', y: 1 }], ['chat', { text: 'hi' }]]),
+    say('ok'),
+  ]);
+  const t = setup(model, {}, fakeHands({ chat: async () => { throw new Error('bridge gone'); } }));
+  assert.equal((await t.run()).kind, 'done');
+  const rs = results(model.requests[1].messages[2]);
+  assert.match(rs[0].content, /unknown tool/);
+  assert.match(rs[1].content, /bad arguments/);
+  assert.match(rs[2].content, /tool crashed: bridge gone/);
+  assert.ok(rs.every((r: any) => r.is_error));
+  assert.deepEqual(t.calls.map((c) => c[0]), ['chat']); // invalid calls never reached the player
+});
+
+test('several tool calls in one turn run in order, never together, and come back in one user message', async () => {
+  let active = 0, maxActive = 0;
+  const order: string[] = [];
+  const slow = (name: string) => async () => {
+    active++; maxActive = Math.max(maxActive, active); order.push(name + ':start');
+    await sleep(15);
+    order.push(name + ':end'); active--;
+    return { ok: true };
+  };
+  const model = new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }], ['mine', { name: 'tree', x: 1, y: 1 }], ['chat', { text: 'x' }]]), say('done')]);
+  const t = setup(model, {}, fakeHands({ walkTo: slow('walk'), mine: slow('mine'), chat: slow('chat') }));
+  await t.run();
+  assert.equal(maxActive, 1);
+  assert.deepEqual(order, ['walk:start', 'walk:end', 'mine:start', 'mine:end', 'chat:start', 'chat:end']);
+  const msgs = model.requests[1].messages;
+  assert.equal(msgs.length, 3); // goal, assistant turn, ONE user message
+  assert.deepEqual(results(msgs[2]).map((r: any) => r.tool_use_id), ['t1', 't2', 't3']);
+  assert.ok(results(msgs[2]).every((r: any) => r.type === 'tool_result'));
+});
+
+test('budget: the task pauses with a reason before the next call, and can resume later', async () => {
+  const clock = fakeClock();
+  const budget = new Budget({ capUsdPerHour: 0.01, now: clock.now });
+  // 1M output tokens on Sonnet 5.5 costs $10, far over the cap.
+  const dear = { usage: { input: 0, output: 1_000_000, cacheRead: 0, cacheWrite: 0 } };
+  const model = new ScriptedModel([calls([['self_state', {}]], dear), say('finished')]);
+  const out = await setup(model, { budget }).run();
+  assert.equal(out.kind, 'stopped');
+  if (out.kind !== 'stopped') return;
+  assert.equal(out.reason, 'budget');
+  assert.match(out.detail, /spend cap reached/);
+  assert.equal(model.requests.length, 1); // never silently continued
+  assert.equal(out.resumeAtMs, clock.now() + 3_600_000);
+  clock.advance(3_600_001);
+  const again = await setup(model, { budget, resume: out.messages }).run();
+  assert.equal(again.kind, 'done');
+  assert.equal(model.requests[1].messages.length, 3); // goal, assistant turn, tool results: nothing lost
+});
+
+test('max steps ends the task with a reason', async () => {
+  const model = new ScriptedModel(Array.from({ length: 5 }, () => calls([['self_state', {}]])));
+  const out = await setup(model, { maxSteps: 3 }).run();
+  assert.equal(out.kind, 'stopped');
+  if (out.kind === 'stopped') { assert.equal(out.reason, 'max_steps'); assert.equal(out.steps, 3); }
+  assert.equal(model.requests.length, 3);
+});
+
+test('timeout: a model call that outlives the task is abandoned and aborted', async () => {
+  let aborted = false;
+  const hang = (_: unknown, signal: AbortSignal) => new Promise<never>(() => signal.addEventListener('abort', () => { aborted = true; }));
+  const model = new ScriptedModel([hang as any]);
+  const out = await setup(model, { timeoutMs: 40 }).run();
+  assert.equal(out.kind, 'stopped');
+  if (out.kind === 'stopped') assert.equal(out.reason, 'timeout');
+  assert.equal(aborted, true);
+});
+
+test('timeout: a tool that hangs stops the task and the unanswered turn is not kept', async () => {
+  const model = new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }]]), say('never')]);
+  const t = setup(model, { toolTimeoutMs: 30 }, fakeHands({ walkTo: () => new Promise(() => {}) }));
+  const out = await t.run();
+  assert.equal(out.kind, 'stopped');
+  if (out.kind === 'stopped') {
+    assert.equal(out.reason, 'timeout');
+    assert.match(out.detail, /walk_to/);
+    assert.equal(out.messages.length, 1); // resumable: no assistant turn without its results
+  }
+  assert.equal(model.requests.length, 1);
+});
+
+test('refusal stops the task and carries the category', async () => {
+  const model = new ScriptedModel([reply([], { stopReason: 'refusal', stopDetails: { category: 'cyber', explanation: 'x' } })]);
+  const out = await setup(model).run();
+  assert.equal(out.kind, 'stopped');
+  if (out.kind === 'stopped') { assert.equal(out.reason, 'refusal'); assert.match(out.detail, /cyber/); }
+});
+
+test('model errors stop the task; max_tokens never runs a half-written tool call', async () => {
+  const e = await setup(new ScriptedModel([new ModelError('rate_limit', 'slow down')])).run();
+  assert.equal(e.kind === 'stopped' && e.reason, 'model_error');
+  if (e.kind === 'stopped') assert.match(e.detail, /rate_limit/);
+
+  const t = setup(new ScriptedModel([calls([['chat', { text: 'cut' }]], { stopReason: 'max_tokens' })]));
+  const m = await t.run();
+  assert.equal(m.kind === 'stopped' && m.reason, 'model_error');
+  if (m.kind === 'stopped') assert.match(m.detail, /max_tokens/);
+  assert.equal(t.calls.length, 0);
+});
+
+test('pause_turn is continued; a PROBLEM report is flagged', async () => {
+  const model = new ScriptedModel([reply([{ type: 'text', text: 'hm' }], { stopReason: 'pause_turn' }), say('PROBLEM\ntried: a\nsaw: b\nneed: c')]);
+  const out = await setup(model).run();
+  assert.equal(out.kind === 'done' && out.problem, true);
+  assert.equal(model.requests[1].messages.length, 2);
+});
+
+test('the trace is a tree: task, steps, then the model call and each tool call under their step', async () => {
+  const model = new ScriptedModel([
+    calls([['self_state', {}], ['chat', { text: 'x' }]], { usage: { input: 100, output: 20, cacheRead: 5000, cacheWrite: 700 } }),
+    say('done'),
+  ]);
+  const t = setup(model);
+  await t.run();
+  const by = (n: string) => t.spans.filter((s) => s.name === n);
+  const task = by('task')[0];
+  assert.equal(task.parentSpanId, null);
+  assert.equal(task.attributes['swarm.agent'], 'a1');
+  assert.equal(task.attributes['swarm.outcome'], 'done');
+  assert.equal(task.attributes['swarm.steps'], 2);
+  const steps = t.spans.filter((s) => s.name.startsWith('step '));
+  assert.equal(steps.length, 2);
+  assert.ok(steps.every((s) => s.parentSpanId === task.spanId));
+  const chats = t.spans.filter((s) => s.name.startsWith('chat '));
+  assert.equal(chats.length, 2);
+  assert.equal(chats[0].parentSpanId, steps[0].spanId);
+  assert.equal(chats[1].parentSpanId, steps[1].spanId);
+  const a = chats[0].attributes;
+  assert.equal(a['gen_ai.operation.name'], 'chat');
+  assert.equal(a['gen_ai.request.model'], 'claude-sonnet-5-5');
+  assert.equal(a['swarm.rung'], 'operator');
+  assert.equal(a['gen_ai.usage.input_tokens'], 100);
+  assert.equal(a['gen_ai.usage.output_tokens'], 20);
+  assert.equal(a['gen_ai.usage.cache_read.input_tokens'], 5000);
+  assert.equal(a['gen_ai.usage.cache_creation.input_tokens'], 700);
+  assert.equal(a['swarm.stop_reason'], 'tool_use');
+  assert.ok(Math.abs((a['swarm.cost_usd'] as number) - (200 + 200 + 500 + 1750) / 1e6) < 1e-12);
+  const tools = t.spans.filter((s) => s.name.startsWith('tool '));
+  assert.deepEqual(tools.map((s) => s.name), ['tool self_state', 'tool chat']);
+  assert.ok(tools.every((s) => s.parentSpanId === steps[0].spanId));
+  assert.equal(tools[1].attributes['swarm.tool.arguments'], '{"text":"x"}');
+  assert.equal(tools[0].attributes['swarm.tool.ok'], true);
+  assert.equal(new Set(t.spans.map((s) => s.traceId)).size, 1);
+  assert.equal(new Set(t.spans.map((s) => s.spanId)).size, t.spans.length);
+  for (const s of t.spans) assert.ok(BigInt(s.endTimeUnixNano) >= BigInt(s.startTimeUnixNano));
+});
+
+test('the file tracer writes runtime/traces/RUN/AGENT.jsonl, one span per line', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-trace-'));
+  try {
+    const { tracer, file } = fileTracer(dir, 'run1', 'a1');
+    assert.equal(file, path.join(dir, 'run1', 'a1.jsonl'));
+    const model = new ScriptedModel([calls([['self_state', {}]]), say('ok')]);
+    const t = setup(model, { tracer });
+    await t.run();
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as SpanRecord);
+    assert.equal(lines.length, 6); // task, 2 steps, 2 model calls, 1 tool call
+    assert.deepEqual(lines.map((l) => l.name).sort(), ['chat claude-sonnet-5-5', 'chat claude-sonnet-5-5', 'step 1', 'step 2', 'task', 'tool self_state']);
+    assert.equal(lines[0].resource['swarm.run'], 'run1');
+    assert.equal(lines[0].resource['swarm.agent'], 'a1');
+    assert.match(lines[0].traceId, /^[0-9a-f]{32}$/);
+    assert.match(lines[0].spanId, /^[0-9a-f]{16}$/);
+    assert.match(lines[0].startTimeUnixNano, /^\d{16,}$/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('hands are released on a tool timeout and on every other early exit, not on a normal finish', async () => {
+  const withRelease = (over = {}) => {
+    const h = fakeHands(over);
+    let n = 0;
+    (h.hands as any).releaseAll = async () => { n++; };
+    return { h, count: () => n };
+  };
+  // tool timeout
+  let r = withRelease({ walkTo: () => new Promise(() => {}) });
+  await setup(new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }]])]), { toolTimeoutMs: 20 }, r.h).run();
+  assert.equal(r.count(), 1);
+  // max steps, budget, refusal, model error, model timeout
+  r = withRelease();
+  await setup(new ScriptedModel([calls([['self_state', {}]])]), { maxSteps: 1 }, r.h).run();
+  assert.equal(r.count(), 1);
+  r = withRelease();
+  await setup(new ScriptedModel([say('x')]), { budget: new Budget({ capUsdPerHour: 0 }) }, r.h).run();
+  assert.equal(r.count(), 1);
+  r = withRelease();
+  await setup(new ScriptedModel([reply([], { stopReason: 'refusal' })]), {}, r.h).run();
+  assert.equal(r.count(), 1);
+  r = withRelease();
+  await setup(new ScriptedModel([new ModelError('overloaded', 'x')]), {}, r.h).run();
+  assert.equal(r.count(), 1);
+  r = withRelease();
+  await setup(new ScriptedModel([() => new Promise<never>(() => {})]), { timeoutMs: 20 }, r.h).run();
+  assert.equal(r.count(), 1);
+  // a release that hangs or throws does not hang or break the run
+  const hung = fakeHands();
+  (hung.hands as any).releaseAll = () => new Promise(() => {});
+  const t0 = Date.now();
+  const out = await setup(new ScriptedModel([calls([['self_state', {}]])]), { maxSteps: 1 }, hung).run();
+  assert.equal(out.kind, 'stopped');
+  assert.ok(Date.now() - t0 < 5000);
+  // normal finish
+  r = withRelease();
+  assert.equal((await setup(new ScriptedModel([say('ok')]), {}, r.h).run()).kind, 'done');
+  assert.equal(r.count(), 0);
+});
+
+test('a result that is still too long comes back as a valid JSON error, never cut mid-JSON', async () => {
+  const model = new ScriptedModel([calls([['chat', { text: 'x' }]]), say('ok')]);
+  const t = setup(model, {}, fakeHands({ chat: async () => ({ ok: true, blob: 'z'.repeat(20_000) }) }));
+  await t.run();
+  const r = results(model.requests[1].messages[2])[0];
+  assert.equal(r.is_error, true);
+  const parsed = JSON.parse(r.content);
+  assert.equal(parsed.ok, false);
+  assert.match(parsed.reason, /narrow the query/);
+});
