@@ -282,7 +282,13 @@ local t = e.type
 local function items(inv) if inv and #inv > 0 and not inv.is_empty() then return inv.get_contents() end end
 local contents, ammo, drop, mining
 if t == 'mining-drill' then
-  local d, m = e.drop_target, e.mining_target
+  -- drop_target only fills in once the drill has put out its first piece; the arrow points at the entity on the drop position either way
+  local d, m, dp = e.drop_target, e.mining_target, e.drop_position
+  if not d and dp then
+    for _, o in ipairs(e.surface.find_entities_filtered{area = {{dp.x - 0.05, dp.y - 0.05}, {dp.x + 0.05, dp.y + 0.05}}}) do
+      if o ~= e and o.type ~= 'resource' and o.type ~= 'character' and o.type ~= 'item-entity' and o.type ~= 'corpse' then d = o break end
+    end
+  end
   if d then drop = {name = d.name, position = d.position} end
   if m then mining = {name = m.name, position = m.position} end
 end
