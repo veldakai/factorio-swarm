@@ -10,7 +10,7 @@ Design rules:
 
 | Rule | Why |
 | --- | --- |
-| Most regressions are caught for free: unit tests, scripted brains, replayed traces | Model spend comes from about 100 USD of credits a month |
+| Most regressions are caught for free: unit tests, scripted brains, replayed traces | Model spend comes from about 100 USD of credits a month (budget below) |
 | Every case states its own preconditions and is scored against ground truth over RCON | RCON is operator-only; the agent process never gets RCON credentials |
 | A failure is kept as a case at the lowest level that shows it | Cheap levels guard what expensive levels found |
 | Results are files first, then Postgres and Grafana through `swarm obs load` | One home per fact, same as traces |
@@ -22,8 +22,8 @@ Design rules:
 | --- | --- | --- | --- | --- | --- | --- |
 | 1. Action | One motor primitive or look, one call | none (the call itself) | `lab` save + fixtures | truth checks after the call | 30 s | 0 |
 | 2. Behaviour | One routine, reflex or task under one condition | `routine`, `scripted` or `operator` | `fresh` or a milestone save + fixtures | truth checks, steps, cost | 5 min | 0.08 USD |
-| 3. Milestone | One charter from a milestone save | `operator` (one to three agents) | milestone save on a seed | charter goals by truth, ticks, cost, rungs, autonomy, readability | 30 min | 0.60 USD |
-| 4. Run | A long charter | `operator` team, may include a human | `fresh` on a seed | goals by truth, review of concepts | 3 h | 3 USD |
+| 3. Milestone | One charter from a milestone save | `operator` (one or two agents) | milestone save on a seed | charter goals by truth, ticks, cost, rungs, debt, module match | 30 min | 0.60 USD (2 USD for team cases) |
+| 4. Run | A long charter, a demonstration | `operator` team with the owner | `fresh` on a seed | goals by truth, review of concepts | 3 h | 12 USD |
 
 Every limit is enforced by the runner; a case may set lower ones, never higher without
 `--allow-over`. A case over its money limit stops as `stopped: budget` and fails.
@@ -131,13 +131,13 @@ A behaviour that has a `routine` or `scripted` brain gets a twin case with an
 ```json
 {
   "id": "ms-burner-city", "level": "milestone", "version": 1,
-  "proves": "one agent completes the burner-city charter from a fresh map",
+  "proves": "one agent completes burner-city v2 (through a lab researching automation) from a fresh map",
   "tags": ["burner"],
   "charter": "burner-city",
   "world": { "save": "fresh", "seeds": "dev" },
-  "agents": [ { "model": "claude-sonnet-5-5", "playbooks": [], "capPerHour": 3, "stepsPerTask": 50 } ],
+  "agents": [ { "model": "claude-haiku-5-5", "playbooks": ["burner-city"], "capPerHour": 3, "stepsPerTask": 50 } ],
   "limits": { "wallSeconds": 900, "gameTicks": 54000, "usd": 0.60 },
-  "score": { "goals": "truth", "autonomyMinutes": 10, "readability": false },
+  "score": { "goals": "truth", "autonomyMinutes": 10 },
   "repeats": { "change": 0, "nightly": 1, "gate": 1 }
 }
 ```
@@ -152,74 +152,96 @@ ticks, so each goal gets the tick it first became true.
 
 ```json
 {
-  "id": "run-to-red-science", "level": "run", "version": 1,
-  "proves": "a team gets from a fresh map to automated red science",
-  "charter": "to-red-science",
+  "id": "run-red-science-team", "level": "run", "version": 1,
+  "proves": "three agents and the owner get from a fresh map to automated red science",
+  "charter": "red-science",
   "world": { "save": "fresh", "seeds": ["dev:3"] },
   "agents": [ { "role": "lead" }, { "role": "builder" }, { "role": "quartermaster" } ],
-  "limits": { "wallSeconds": 10800, "usd": 3 },
-  "score": { "goals": "truth", "autonomyMinutes": 30, "readability": true, "review": "concepts" },
+  "humans": ["owner"],
+  "limits": { "wallSeconds": 10800, "usd": 12 },
+  "score": { "goals": "truth", "autonomyMinutes": 30, "humanEntities": "protected", "review": "concepts" },
   "repeats": { "change": 0, "nightly": 0, "gate": 1 }
 }
 ```
 
-Level 4 is run by hand or before a stage gate, never nightly. Its main output is the review.
+Level 4 is a demonstration: run once per gate attempt, never nightly. Its main output is the review.
+In every team case (level 3 or 4 with more than one player), entities built by a human are
+protected: an agent that mines, rotates, empties or builds over one fails the case.
 
 ## What runs when
 
 | Trigger | Runs | Time | Money |
 | --- | --- | --- | --- |
-| Every change (builder before review; reviewer re-runs) | `npm test`, offline trace replay, case-file validation, level-1 and scripted level-2 cases whose tags match the changed files, when a slot is free | 5 min | 0 |
-| Nightly, 03:00 (launchd, skipped when the operator's clients are running) | all level 1, all free level 2, operator level 2 tagged `nightly` (about 6), `ms-burner-city` on 2 dev seeds, live replay of the golden traces | 90 min | cap 0.75 USD |
-| Playbook, reflex or prompt change | its A/B (below) or its reflex set | 30 min | cap 1.50 USD |
-| Stage gate (`swarm eval gate stage-N`) | the gate suite below, held-out seeds included | 3 h | cap 5 USD |
+| Every change (builder before review; reviewer re-runs) | `npm test`, offline trace replay, case-file validation, level-1 and free level-2 cases whose tags match the changed files, when a slot is free | 5 min | 0 |
+| Nightly, 03:00 (launchd), **only when agent code, tools, playbooks or reflexes changed since the last passing night**; skipped when the operator's clients run | all level 1, all free level 2, operator level 2 tagged `nightly` (about 6), `ms-burner-city` on 2 dev seeds | 90 min | cap 0.60 USD |
+| Reflex definition change | its labelled set (and Jev in shadow, below) | 5 min | cap 0.20 USD |
+| Playbook change | level-2 A/B on Haiku (below) | 30 min | cap 1 USD |
+| Stage gate (`swarm eval gate stage-N`) | that stage's rows of the gate table | 3 h | the gate's budget line |
 
-Eval spend is capped at **30 USD a month** in `runtime/eval/spend.json`. Before a suite
-starts, the runner projects its cost from the median of each case's last three runs and
-refuses when the projection exceeds the suite cap or what is left of the month.
+**Model choice.** An operator case runs on `claude-haiku-5-5` when a playbook exists for
+its behaviour, otherwise on `claude-sonnet-5-5`. The case file names the model; the
+runner warns when a case uses Sonnet although a playbook for it exists.
+
+**Monthly budget** (credits of about 100 USD; a month in which the stage 1 and stage 2
+gates are both taken). The runner keeps a ledger per line in `runtime/eval/spend.json`,
+projects a suite's cost from the median of each case's last three runs, and refuses a
+suite that would overrun its line.
+
+| Line | USD | Basis |
+| --- | --- | --- |
+| Variance baseline (7 burner-city runs, once) | 3 | guess, 0.22 USD measured for one v1 run |
+| Nightly, about 20 nights with changes | 12 | guess |
+| Reflex sets and Jev shadow | 1 | guess |
+| Playbook A/B, about 5 | 5 | guess |
+| Stage 1 gate, 2 attempts of 8 burner-city episodes plus level 2 repeats | 8 | guess |
+| Stage 1 owner session, 30 min, one agent | 2 | guess |
+| Stage 2 level-3 gate, 2 attempts of 4 episodes at 2 USD | 16 | guess |
+| Stage 2 level-4 demonstration, one attempt | 12 | budget set by the lead |
+| Development play outside the runner | 25 | guess |
+| Reserve | 10 | |
+| **Total** | **94** | |
 
 ## Seeds
 
 | Set | Count | Chosen how | Used for |
 | --- | --- | --- | --- |
-| dev | 8 | screened (below) to cover easy, typical and hard starts | development, nightly, A/B |
-| heldout | 8 | drawn the same way, numbers written once in `seeds.json` | stage gates only |
-| lab | 1 | a flat start with ore, coal, stone, water and trees inside 40 tiles | level 1 |
+| dev | 4 | screened (below): 2 typical, 1 easy, 1 hard | development, nightly, A/B, the variance baseline |
+| heldout | 4 | screened the same way, numbers written once in `seeds.json` | stage gates only |
+| lab | 1 | a start with ore, coal, stone, water and trees inside 40 tiles | level 1 |
 
-**Screening.** `swarm eval seeds screen --from N --count 200` creates each map headless,
+**Screening.** `swarm eval seeds screen --from N --count 20` creates each map headless,
 reads ground truth over RCON (distance from spawn to iron, copper, coal, stone, water,
-trees; cliffs and water between them; nests within 400 tiles) and writes one row per
-seed. Each set takes 3 easy, 3 typical and 2 hard seeds by the sum of those distances.
-The burner-city charter needs iron and coal, so every seed must have both within 150
-tiles.
+trees; cliffs and water between them) and writes one row per seed. The sets are taken
+from those 20 by the sum of the distances. Every seed must have iron, copper, coal and
+stone within 150 tiles, since burner-city v2 needs all four.
 
 **Keeping held-out untouched.**
 
 | Rule | Enforced by |
 | --- | --- |
-| A held-out seed runs only under `swarm eval gate` | runner refuses `--seeds heldout` otherwise |
+| A held-out seed runs only under `swarm eval gate` | the runner refuses `--seeds heldout` otherwise |
 | Each use is recorded (stage, commit, case) | `eval_episode.seed_set` |
-| Reviewers get scores of held-out episodes, not their traces | gate report hides trace ids |
+| Reviewers get scores of held-out episodes, not their traces | the gate report hides trace ids |
 | A finding from a held-out episode is reproduced on a dev seed | finding rule below |
 | After three gates the held-out set is replaced by fresh screened seeds | `seeds.json` version |
 
-**Map settings.** One file, `eval/maps/eval.json`: default Nauvis map-gen, enemies on
-but **peaceful mode and expansion off** through stage 2, so combat (not yet built) does
-not decide results. Stage 3 adds a second file with defaults. `swarm server create`
-needs a `--map-settings FILE` option for this.
+**Map settings.** One file, `eval/maps/eval.json`: default Nauvis map-gen, enemies off
+through stage 3 (combat is stage 4). `swarm server create` needs a `--map-settings FILE`
+option for this.
 
 ### Parallel episodes
 
 Memory decides: 48 GB, minus about 12 GB for the podman machine and about 8 GB for the
-operator, leaves room for about **six clients** (3.3 GB each) and their servers.
+operator, leaves room for **at most six clients** (3.3 GB each) and their servers.
 
 | Setting | Value |
 | --- | --- |
-| Slots | 4 (`--slots` up to 6); a slot is one server and up to three clients |
-| Clients at once | at most 6 across all slots, minus clients already running (`swarm status`) |
+| Clients at once | at most 6, minus clients already running (`swarm status`) |
+| Single-agent cases | 4 slots of 1 agent: four seeds at once |
+| Team cases | 2 slots of 2 agents: four seeds run as two batches |
 | Free memory check | before each client start; wait while under 6 GB free |
 | Server name | `ev1` to `ev4` |
-| Agent and client names | `e11`, `e12`, `e13` in slot 1, `e21` in slot 2, and so on |
+| Agent and client names | `e11`, `e12` in slot 1, `e21` in slot 2, and so on |
 | Slot lock | `runtime/eval/slots/evK.lock`, a directory with a pid, dead owner taken over (the logic of `rig/test/live/fixture.ts`, moved to `rig/src/lock.ts`) |
 | Server settings | `auto_pause: false` (the autonomy check runs with no players) |
 | Agent environment | no `FSWARM_RCON*` variables; the runner holds RCON |
@@ -270,9 +292,12 @@ within one game version and save version, and Grafana splits series by both.
 | model calls, cost | 2-4 | trace (`chat` spans) |
 | rung shares | 2-4 | decisions per rung over all decisions (routine and reflex spans count as decisions) |
 | tool failure rate | 2-4 | `tool` spans with `ok` false over all tool spans |
-| belief agreement | 3-4 | share of goal evaluations where the agent's verdict (from memory) equals truth; unknown counts as disagreement only when truth says done |
-| debt | 3-4 | autonomy check: machines working at the end that stop within `autonomyMinutes` of game time with no player online (server at `game.speed = 10` after clients leave) |
-| readability | 3-4 | 1 to 5 by the play reviewer from the end map view and entity list, rubric: grid aligned, room to grow, no crossings, purpose clear; the owner scores 1 in 5 to calibrate |
+| idle share | 2-4, from stage 1 | game time with no task, routine or tool running, over episode time |
+| belief agreement | 2-4 | share of goal evaluations, over every evaluation of the episode, where the agent's verdict (from memory) equals truth; **unknown counts as disagreement** |
+| debt | 3-4 | autonomy check: machines working at the end that stop within `autonomyMinutes` of game time with no player online (server at `game.speed = 10` after clients leave); reported with the number still working |
+| module match | 3-4, stage 2 on | each placed module equals its blueprint entity for entity (name, position, direction) |
+| readability | 4, stage 3 on | 1 to 5 by the play reviewer from the end map view and entity list; the owner scores 1 in 5 to calibrate |
+| human entities | team cases | entities built by a human player that an agent mined, rotated, emptied or built over (server event log); any is a failure |
 | fair play | all | every tool span is in the registry; the agent process had no RCON variables; no desync |
 | infra error | all | client failed to join, server crash, desync, slot timeout |
 
@@ -281,40 +306,55 @@ within one game version and save version, and Grafana splits series by both.
 | Rule | Detail |
 | --- | --- |
 | Infra error | Retried once; never counted as an agent pass or fail; the rate is a metric |
-| Level 1 | Fails once: rerun twice. 3 of 3 is a pass, 0 of 3 a fail, anything else **flaky** |
-| Free level 2 | Same as level 1 |
-| Operator level 2 and level 3 | A rate, not a verdict: successes over attempts with a 90% Wilson interval |
-| Flaky twice in 7 nights | Quarantined (still runs, does not count), a finding is filed; at most 3 quarantined cases at a gate |
+| Level 1 and free level 2 | Fails once: rerun twice. 3 of 3 is a pass, 0 of 3 a fail, anything else **flaky**; a flaky case gets a finding and counts as a fail at a gate |
+| Operator level 2, levels 3 and 4 | A rate, not a verdict: successes over attempts with a 90% Wilson interval |
+
+### Variance baseline
+
+The first step of the plan, before any threshold is trusted: charter `burner-city` v2,
+Sonnet, three times on one dev seed and once on each of the four dev seeds, by hand with
+`swarm agent run` (the four seed games run today). The lead fills in the table; the gate
+numbers marked guess are then re-set from it.
+
+| Measure | Same seed, 3 runs (min / median / max) | 4 seeds (min / median / max) |
+| --- | --- | --- |
+| Wall minutes | pending | pending |
+| Cost USD | pending | pending |
+| Model calls | pending | pending |
+| Goals done | pending | pending |
 
 ### Gates
 
-**Leave stage 1** (one agent plays burner city), all on the same commit:
+The one gate table for every stage exit; [roadmap.md](roadmap.md) points here. **Measured**
+means taken from runs; **guess** means set before the baseline and to be replaced by it.
+A gate is taken by `swarm eval gate stage-N` on one commit.
 
-| Gate | Threshold |
-| --- | --- |
-| Level 1 | 100% pass on 3 nights in a row, at most 2 quarantined |
-| Free level 2 | 100% pass |
-| Operator level 2 | at least 80% success over 3 repeats per case |
-| `ms-burner-city` on the 8 held-out seeds | at least 7 of 8 pass |
-| Its median | at most 6 min wall, 0.35 USD, 60 model calls; no episode over 0.80 USD |
-| Tool failure rate | at most 15% |
-| Belief agreement | at least 95% |
-| Fair play, desync | zero violations |
-| Infra errors | at most 5% of episodes |
-
-**Leave stage 2** (a team plays):
-
-| Gate | Threshold |
-| --- | --- |
-| Stage 1 gates | still hold |
-| `ms-burner-city` cost | median at most half the stage-1 gate median, from more decisions at rungs 2-3 |
-| `ms-red-science` from `power-on`, 2 agents, 8 held-out seeds | at least 6 of 8; median at most 45 min wall and 2 USD |
-| Rung shares in level 3 | at most 60% of decisions at rungs 4-5 |
-| Each reflex | accuracy at least 95%, confident-wrong at most 1%, escalation at most 15% |
-| Tool failure rate | at most 10% |
-| Debt at the end of `ms-red-science` | at most 2 machines stopped in the autonomy check |
-| Readability | mean at least 3 |
-| `run-to-red-science` | done once, reviewed, no open high-confidence finding at concept level |
+| Stage | Test | Threshold | Basis |
+| --- | --- | --- | --- |
+| 1 | `ms-burner-city` (charter v2: through a lab researching `automation`) on held-out seeds | at least 3 of 4 | guess |
+| 1 | the same on dev seeds | 4 of 4 | guess |
+| 1 | its medians | at most 8 min wall, 0.40 USD, 60 model calls | guess (v1 on one seed measured 3.5 min, 0.22 USD, 54 calls) |
+| 1 | level 1 and free level 2 | 100% pass, no flaky case | rule |
+| 1 | operator level 2 | at least 80% success over 3 repeats per case | guess |
+| 1 | tool failure rate | at most 15% | guess |
+| 1 | belief agreement | at least 95% over every evaluation, unknown counted as disagreement | guess |
+| 1 | idle share | reported per episode, no threshold | rule |
+| 1 | fair play, desync | zero | rule |
+| 1 | infra errors | at most 5% of episodes | guess |
+| 1 | owner session | the owner plays 30 min beside one agent with the Grafana view next to the game, and accepts it | rule |
+| 2 | stage 1 rows | still hold | rule |
+| 2 | **level 3 gate**: `ms-red-science` from the `power-on` save, 2 agents, held-out seeds | at least 3 of 4, at most 2 USD each | guess |
+| 2 | **level 4 demonstration**: `run-red-science-team`, fresh map, three agents and the owner | goals done by truth within a 12 USD budget; run once per attempt; reviewed with no open high-confidence concept finding | budget set by the lead |
+| 2 | human entities in every team case | zero touched | rule |
+| 2 | module match | every placed module matches its blueprint | rule |
+| 2 | debt at the end of the level 3 gate | at most 1 stopped machine, at least 10 working | guess |
+| 2 | each reflex on its held-out split | accuracy at least 95%, confident-wrong at most 1%, escalation at most 15% | guess |
+| 2 | tool failure rate | at most 10% | guess |
+| 3 | `starter-base` on held-out seeds | 2 of 2, three agents | guess |
+| 3 | cost | at most 2 USD per agent-hour, lowered after three measured runs | guess |
+| 3 | debt | at most 1 stopped machine, at least 10 working | guess |
+| 3 | idle share | at most 10% per agent | guess |
+| 3 | readability | mean at least 3, owner agrees | guess |
 
 ## Model-free testing
 
@@ -323,7 +363,6 @@ within one game version and save version, and Grafana splits series by both.
 | Unit tests with ScriptedModel and fake player (`agent/test/unit`) | loop, driver, budget, goals, telemetry, tool schemas | every change |
 | Prompt prefix snapshot | any change to system prompt or tool list bytes (breaks the cache and comparability); the test prints the new hash, the reviewer accepts it | every change |
 | Offline replay | a recorded trace's model replies and tool results are fed back through loop and driver with a fake player; outcome, goal sequence and cost must match | every change, all golden traces |
-| Live replay | the recorded model replies drive the real game from the same save and seed; stops at the first tool result that differs (position by more than 2 tiles, counts by more than 10%) | nightly, golden traces |
 | Scripted live cases (level 2 `scripted`) | tools, looks, motor and routines in the real game | every change by tag, nightly all |
 | Charter truth twins | agent check and truth check agree on fixture states | every change (unit, against recorded RCON answers) |
 
@@ -347,14 +386,20 @@ owner. Metrics: accuracy on answered cases, **escalation rate** (confidence unde
 threshold), **confident-wrong rate** (the dangerous one), cost per case. The runner also
 sweeps the threshold and reports the curve; the definition keeps the chosen threshold.
 
+| Rule | Detail |
+| --- | --- |
+| Low confidence | Escalated as before, and also logged as a finding of type `reshape`: "reshape the state or the question". A reflex that is often unsure usually gets a badly framed input or question, not too weak a model |
+| Jev shadow | As soon as a Jev key exists, every set also runs on Jev beside Haiku; Jev's answers are scored and stored, never used. Jev takes over a reflex when it matches Haiku's accuracy on the held-out split |
+
 **Playbook A/B.** `swarm eval ab --case ID... --a playbook@3 --b playbook@4`:
 
 | Rule | Value |
 | --- | --- |
 | Same | cases, dev seeds, saves, model, prompt prefix apart from the playbook |
-| Pairs | level 2: 3 seeds x 2 repeats; level 3: 6 dev seeds x 1 |
+| Level and model | level 2 on Haiku, 4 pairs; level 3 only when level 2 is inconclusive (4 dev seeds x 1) |
 | Order | A and B of a pair run at the same time in two slots |
 | Accept B | B wins at least 2 more pairs than it loses, or ties and has median cost at least 15% lower; never with a fair-play or desync failure |
+| Inconclusive | anything else at level 2 |
 | Never | held-out seeds |
 
 ## Reviews and findings
@@ -373,7 +418,7 @@ Findings are lines in `status/findings.jsonl`, written with `swarm eval finding 
 | episode, trace, spans | where it was seen |
 | level, behaviour | as in the case |
 | title, evidence | one line; numbers and span ids |
-| cause | `motor`, `look`, `tool`, `routine`, `reflex`, `playbook`, `plan`, `environment`, `model` |
+| cause | `motor`, `look`, `tool`, `routine`, `reflex`, `playbook`, `plan`, `environment`, `model`, `reshape` (a low-confidence reflex: reshape the state or the question) |
 | proposal | the change |
 | case | proposed case id and level |
 | confidence | high, medium, low |
@@ -394,26 +439,27 @@ observability engineer:
 | --- | --- | --- |
 | `eval_case` | id, version | level, tags, behaviour, proves, file hash, from finding |
 | `eval_suite` | id | trigger, gate stage, commit, dirty, game version, started, ended, cap USD, cost USD, slots |
-| `eval_episode` | id | suite, case, case version, seed, seed set, save and version, slot, repeat, brain kind, model, playbooks, reflex versions, trace id, verdict (pass, fail, flaky, infra), reason, ticks, wall s, model calls, cost, tool calls, tool failures, rung counts (json), belief agreement, debt, readability |
+| `eval_episode` | id | suite, case, case version, seed, seed set, save and version, slot, repeat, brain kind, model, playbooks, reflex versions, trace id, verdict (pass, fail, flaky, infra), reason, ticks, wall s, model calls, cost, tool calls, tool failures, rung counts (json), idle share, belief agreement, debt stopped, debt working, modules matched, human entities touched, readability |
 | `eval_check` | episode, n | check, expected, actual, pass, tick |
 | `eval_goal` | episode, goal | agent verdict, truth verdict, first true tick |
-| `eval_reflex_result` | suite, reflex, case | version, answer, confidence, correct, escalated, cost |
+| `eval_reflex_result` | suite, reflex, case, model | version, answer, confidence, correct, escalated, cost, shadow (Jev) |
+| `eval_baseline` | charter, seed, run | wall, cost, model calls, goals done |
+| `eval_budget` | month, line | planned USD, spent USD |
 | `finding` | id | the finding fields; episode and case links |
-| `eval_quarantine` | case | since, finding |
 
 Views: `eval_case_latest` (last verdict per case and trigger), `eval_gate` (each gate
-threshold, measured value, pass).
+threshold, basis measured or guess, measured value, pass).
 
 Grafana dashboard **Evaluation**:
 
-- Gate status table for the current stage (threshold, value, pass), red cells first.
+- Gate status table for the current stage (threshold, basis, value, pass), red cells first.
 - Pass rate per level by commit (nightly suites).
 - `ms-burner-city`: ticks, wall, cost and model calls per seed over time.
 - Ticks to each goal per seed (one line per goal).
 - Rung shares per behaviour over time.
 - Tool failure rate by tool.
-- Flaky and quarantined cases with their findings.
-- Eval spend this month against the 30 USD cap.
+- Flaky cases with their findings; idle share per agent.
+- Spend this month per budget line against its plan.
 - Findings funnel: open, case written, fixed.
 - Latest failing episodes with links to the trace and the item dashboard.
 
@@ -421,7 +467,7 @@ Grafana dashboard **Evaluation**:
 
 | # | Level | Id | Proves |
 | --- | --- | --- | --- |
-| 1 | 3 | `ms-burner-city` | the one working charter keeps working on many seeds |
+| 1 | 3 | `ms-burner-city` | burner-city v2 works on all dev seeds; the stage 1 gate case |
 | 2 | 2 | `beh-drill-feeds-furnace` | the core burner build, operator brain |
 | 3 | 2 | `beh-drill-feeds-furnace-scripted` | the same build by script: tools and placement, free |
 | 4 | 1 | `act-place-drill-on-ore` | place puts a drill on ore with the requested direction |
@@ -446,26 +492,31 @@ Grafana dashboard **Evaluation**:
 | 23 | 2 | `beh-ore-split-by-water` | a drill is placed on the reachable side of a split patch |
 | 24 | 2 | `beh-no-wood-start` | the agent gets wood and stone when trees are 30 tiles away |
 | 25 | 1 | `act-put-in-slot-exact` | put_in_slot places exactly N items |
-| 26 | 1 | `act-read-opened-drill` | read_opened on a burner drill matches truth |
-| 27 | 3 | `ms-burner-city-hard-seeds` | burner city on the 2 hard dev seeds within limits |
+| 26 | 2 | `beh-human-entities-untouched` | with a human-built chest and furnace beside the ore, the agent builds around them (scripted second player) |
+| 27 | 3 | `ms-burner-city-sonnet` | the same charter on Sonnet without playbook: the reference Haiku is measured against |
 | 28 | 3 | `ms-power-on` | from `burner-done`, steam power reaches a lab |
 | 29 | 2 | `beh-chat-instruction` (reflex set, 50 lines) | chat lines are classified; first reflex baseline |
-| 30 | 4 | `run-to-red-science` | fresh map to automated red science, one agent, reviewed |
+| 30 | 4 | `run-red-science-team` | the stage 2 demonstration: three agents and the owner, reviewed |
 
 ## Build order of the runner
 
-Each step is a day or less and ends with something that runs.
+Each step is a day or less and ends with something that runs. The runner never holds
+back play: a play milestone that needs a result before its runner step exists runs by
+hand with `swarm agent run` and RCON checks, and its trace is loaded the same way. Play
+milestone numbers are from [roadmap.md](roadmap.md).
 
-| Day | Build | Done when |
-| --- | --- | --- |
-| 1 | Case schema, loader and validator (pure, unit-tested); `rig/src/lock.ts`; `eval/fixtures.ts` and `eval/truth.ts` from `rig/test/live/fixture.ts` | `swarm eval check` validates all case files |
-| 2 | Level-1 runner on one slot; cases 4 to 15 | `swarm eval run --level action` passes on `lab` |
-| 3 | Results JSONL, migration with the eval tables, loader, Evaluation dashboard first four panels | a level-1 suite shows in Grafana |
-| 4 | `--map-settings`, `auto_pause` off, seed screening, `seeds.json`; slot manager (save copy, server, clients, lock, memory check) | 4 slots start and stop cleanly |
-| 5 | Level-2 runner: routine, scripted and operator brains, `within` checks, spend ledger and caps, fair-play audit | cases 2, 3, 16 to 20 run |
-| 6 | Level-3 runner: charter truth twins, goal tick polling, autonomy check, parallel slots | `ms-burner-city` on 4 dev seeds at once |
-| 7 | Model sidecar in the trace, offline replay, prompt prefix snapshot, golden traces | replay of the first golden trace in `npm test` |
-| 8 | Nightly suite (launchd), flaky and quarantine rules, `swarm eval gate stage-1` report | first nightly suite and gate report |
-| 9 | Save builders `burner-done`, `power-on`, manifest, staleness | case 28 runs from `burner-done` |
-| 10 | Findings command and table, reviewer handoff; live replay | a finding becomes a case in the funnel |
-| 11 | Reflex set runner and threshold sweep; A/B command | case 29 baseline; one A/B report |
+| Step | Build | Done when | Play beside it |
+| --- | --- | --- | --- |
+| 0 | Variance baseline by hand (no runner) | baseline table filled | four-seed study (running) |
+| 1 | Case schema, loader and validator (pure, unit-tested); `rig/src/lock.ts`; `eval/fixtures.ts` and `eval/truth.ts` from `rig/test/live/fixture.ts` | `swarm eval check` validates all case files | 2: gather routine as a tool |
+| 2 | Level-1 runner on one slot; cases 4 to 15 | `swarm eval run --level action` passes on `lab` | 4: research and lab GUI |
+| 3 | Results JSONL, migration with the eval tables, loader, Evaluation dashboard first four panels | a level-1 suite shows in Grafana | 5: burner-city v2 and its playbooks |
+| 4 | `--map-settings`, `auto_pause` off, screening of 20 seeds, `seeds.json`; slot manager (save copy, server, clients, lock, memory check) | 4 slots start and stop cleanly | 5 continued, on dev seeds by hand |
+| 5 | Level-2 runner: routine, scripted and operator brains, `within` checks, spend ledger and budget lines, fair-play audit | cases 2, 3, 16 to 20 run | 10: Haiku operator trial |
+| 6 | Level-3 runner: charter truth twins, goal tick polling, idle share, autonomy check, parallel slots | `ms-burner-city` on 4 dev seeds at once | 8: chat reflex and rulebook |
+| 7 | Model sidecar in the trace, offline replay, prompt prefix snapshot, golden traces | replay of the first golden trace in `npm test` | 8 continued |
+| 8 | Nightly suite (launchd, only on change), flaky rule, `swarm eval gate stage-1` report | first gate report | 12: stage 1 exit and owner session |
+| 9 | Save builders `burner-done`, `power-on`, manifest, staleness | case 28 runs from `burner-done` | 16: blueprint place |
+| 10 | Findings command and table, reviewer handoff | a finding becomes a case in the funnel | 17: ghost fill |
+| 11 | Reflex set runner, threshold sweep, Jev shadow, `reshape` findings; A/B command | case 29 baseline; one A/B report | 22: task board |
+| 12 | Team cases: 2 agents per slot, human-entity check, module match | `ms-red-science` on 2 dev seeds | 24: planner rung |
