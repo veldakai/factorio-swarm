@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Player } from '../../rig/src/player.ts';
+import { tick } from '../../rig/src/senses.ts';
 import { Looks } from '../../rig/src/looks.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
@@ -97,7 +98,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
       const looks = new Looks(p);
-      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: async () => (await p.self()).tick };
+      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge) };
     },
   });
   for (const line of lines) console.log(line);

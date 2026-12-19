@@ -34,6 +34,7 @@ function rig(tasks: Task[], over: { maxAttempts?: number; model?: ScriptedModel;
   let tick = 100;
   let i = 0;
   const hands = fakeHands().hands;
+  const budget = new Budget({ capUsdPerHour: over.cap ?? 100 });
   const tracer = createTracer({ sink: (r) => spans.push(r) });
   const look = (items: Record<string, number>) => memory.remember('inventory', 'me', Object.entries(items).map(([name, count]) => ({ name, count })), { tick, wall: 0 });
   const run = (): Promise<CharterResult> => runCharter({
@@ -41,7 +42,7 @@ function rig(tasks: Task[], over: { maxAttempts?: number; model?: ScriptedModel;
     limits: { maxAttempts: over.maxAttempts },
     runOne: async (goal, t) => {
       tasks[i++]?.look?.(look);
-      return runTask({ agent: 'a1', goal, system: 'S', model, tools: defaultTools(), hands, budget: new Budget({ capUsdPerHour: over.cap ?? 100 }), tracer: t, maxSteps: over.maxSteps ?? 5, timeoutMs: 5000 });
+      return runTask({ agent: 'a1', goal, system: 'S', model, tools: defaultTools(), hands, budget, tracer: t, maxSteps: over.maxSteps ?? 5, timeoutMs: 5000 });
     },
   });
   return { run, model, events, spans, look };
@@ -107,6 +108,22 @@ test('a stopped task stops the run with its reason', async () => {
   assert.deepEqual([err.outcome, err.stopReason], ['stopped', 'model_error']);
   assert.match(err.detail, /boom/);
   assert.equal(err.goals.find((g) => g.id === 'wood')!.status, 'unknown');
+});
+
+test('a small spend cap stops the run in the middle of a charter with the budget reason', async () => {
+  const r = rig([{ say: 'got wood', look: (l) => l({ wood: 2 }) }, { say: 'never asked' }], { cap: 1e-9 });
+  const out = await r.run();
+  assert.deepEqual([out.outcome, out.stopReason, out.tasks], ['stopped', 'budget', 2]);
+  assert.equal(out.goals.find((g) => g.id === 'wood')!.status, 'done');
+  assert.notEqual(out.goals.find((g) => g.id === 'stone')!.status, 'done');
+  assert.equal(r.model.requests.length, 1);
+});
+
+test('an attempt that ended with no text says so in the next goal text', async () => {
+  const r = rig([{ say: '' }, { say: 'PROBLEM x' }]);
+  await r.run().catch(() => {});
+  assert.match(firstGoal(r.model, 1), /last attempt ended without a report/);
+  assert.doesNotMatch(firstGoal(r.model, 1), /last attempt reported/);
 });
 
 test('the last attempt report is carried into the next attempt, nothing else is', async () => {

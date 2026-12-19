@@ -63,7 +63,7 @@ export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefi
   ];
   if (verdict?.status === 'unknown' && verdict.look) lines.push(`Right now it is unknown (${verdict.reason}); the look ${verdict.look} would settle it.`);
   else if (verdict) lines.push(`Right now: ${verdict.reason}.`);
-  if (lastReport) lines.push(`last attempt reported: ${lastReport}`);
+  if (lastReport !== undefined) lines.push(lastReport ? `last attempt reported: ${lastReport}` : 'last attempt ended without a report');
   lines.push('Finish with a short report of what you did and saw. If you cannot go on, start the report with PROBLEM.');
   return lines.join('\n');
 }
@@ -123,15 +123,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
 
   try {
-    let handed: Goal | undefined;
     for (;;) {
       const goal = next(charter, (results = await check()));
       if (!goal) return end('complete', `all ${nodes.length} goals done`);
       const n = attempts.get(goal.id) ?? 0;
-      if (handed?.id === goal.id && n >= maxAttempts) {
-        return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) ?? 'none'}`);
+      if (n >= maxAttempts) {
+        return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) || 'the last attempt ended without a report'}`);
       }
-      handed = goal;
       const out = await o.runOne(goalText(charter, goal, results.get(goal.id), reports.get(goal.id)), tracer);
       tasks++; steps += out.steps; costUsd += out.costUsd;
       attempts.set(goal.id, n + 1);
