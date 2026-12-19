@@ -11,10 +11,10 @@ export const RATES: [family: string, usdPerMillion: number][] = [['haiku', 0.15]
 export const UNKNOWN_RATE = 3;
 
 /** Default phase durations (ms), used until three finished phases of that name are in the log. */
-export const DEFAULT_MS: Record<string, number> = { brief: 2 * 60_000, build: 8 * 60_000, review: 3 * 60_000, fix: 3 * 60_000 };
+export const DEFAULT_MS: Record<string, number> = { brief: 2 * 60_000, build: 8 * 60_000, review: 3 * 60_000, fix: 3 * 60_000, verify: 3 * 60_000 };
 const MIN_SAMPLES = 3;
 
-export const PHASES = ['brief', 'build', 'review', 'fix', 'accepted', 'committed', 'blocked'] as const;
+export const PHASES = ['brief', 'build', 'review', 'fix', 'verify', 'accepted', 'committed', 'blocked'] as const;
 export type Phase = (typeof PHASES)[number];
 export const ROLES = ['lead', 'builder', 'reviewer', 'council'] as const;
 export type Role = (typeof ROLES)[number];

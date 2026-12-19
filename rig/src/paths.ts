@@ -11,7 +11,9 @@ export const DYLIB = path.join(RUNTIME, 'bridge/libfswarm-bridge.dylib');
 /** The experimental build (make -C bridge exp), loaded only by a client started with --bridge exp. */
 export const DYLIB_EXP = path.join(RUNTIME, 'bridge-exp/libfswarm-bridge.dylib');
 
-export const serverDir = (name: string) => path.join(RUNTIME, 'servers', name);
+/** Where the servers live; FSWARM_SERVERS_ROOT moves it (unit tests use a temp directory and never read the machine's servers). */
+export const serversRoot = (): string => process.env.FSWARM_SERVERS_ROOT ?? path.join(RUNTIME, 'servers');
+export const serverDir = (name: string) => path.join(serversRoot(), name);
 export const clientDir = (agent: string) => path.join(RUNTIME, 'clients', agent);
 
 /** Server names and agent names share one rule: they end up in paths and socket names. */

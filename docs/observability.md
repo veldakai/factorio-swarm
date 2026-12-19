@@ -358,7 +358,7 @@ line per phase change, hand-entered spend or run link. Change them with the CLI:
 ./swarm matrix list [--state doing]
 ./swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
 ./swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]
-./swarm work phase <item-id> <brief|build|review|fix|accepted|committed|blocked> [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
+./swarm work phase <item-id> <brief|build|review|fix|verify|accepted|committed|blocked> [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
 ./swarm work spend <item-id> --role <lead|builder|reviewer|council> --tokens N [--ms N] [--agent NAME] [--model ID]
 ./swarm work link <item-id> --run AGENT-ID [--at ISO-TIME] [--note "text"]
 ./swarm work usage [--session DIR]
@@ -367,7 +367,7 @@ line per phase change, hand-entered spend or run link. Change them with the CLI:
 
 `matrix add` checks that the track and stage exist and the id is new, lower case with dashes. `matrix set` sets
 `updated` and the item's `changed` date; an omitted `--note` keeps the old note, `--note ""` removes it.
-`work phase` also sets the matrix state (brief, build, review, fix: doing; accepted, committed: done; blocked:
+`work phase` also sets the matrix state (brief, build, review, fix, verify: doing; accepted, committed: done; blocked:
 blocked). `FSWARM_MATRIX=<file>` and `FSWARM_WORKLOG=<file>` point both at other files (use them in tests).
 
 **Cost is measured** from the Claude Code transcripts (`$CLAUDE_CONFIG_DIR/projects/<project path>/`, or

@@ -44,7 +44,7 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]
   swarm obs up|down|status|load [--watch]|reset --yes
                                          observability stack in podman, and loading the records into it (docs/observability.md)
-  swarm work phase <item-id> <brief|build|review|fix|accepted|committed|blocked>
+  swarm work phase <item-id> <brief|build|review|fix|verify|accepted|committed|blocked>
                  [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
                                          log the phase and keep the build matrix in step
   swarm work spend <item-id> --role <lead|builder|reviewer|council> --tokens N [--ms N] [--agent NAME] [--model ID]

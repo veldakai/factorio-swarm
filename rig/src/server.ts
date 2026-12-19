@@ -5,7 +5,7 @@ import net from 'node:net';
 import dgram from 'node:dgram';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { BIN, RUNTIME, serverDir, ensureDataDir, readJson, writeJson, requireName } from './paths.ts';
+import { BIN, serverDir, serversRoot, ensureDataDir, readJson, writeJson, requireName } from './paths.ts';
 import { isRunning, spawnDetached, stopProcess, waitFor, withTimeout } from './proc.ts';
 import { Rcon } from './rcon.ts';
 import { lockDir, takeLock } from './lock.ts';
@@ -41,7 +41,7 @@ function tcpFree(port: number): Promise<boolean> {
 }
 
 export function listServers(): ServerInfo[] {
-  const root = path.join(RUNTIME, 'servers');
+  const root = serversRoot();
   if (!fs.existsSync(root)) return [];
   return fs.readdirSync(root).flatMap((n) => readJson<ServerInfo>(path.join(root, n, 'server.json')) ?? []);
 }

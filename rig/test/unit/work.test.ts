@@ -102,7 +102,7 @@ test('malformed lines are skipped and counted', () => {
 });
 
 test('every phase maps to a matrix state', () => {
-  for (const p of ['brief', 'build', 'review', 'fix'] as const) assert.equal(matrixState(p), 'doing');
+  for (const p of ['brief', 'build', 'review', 'fix', 'verify'] as const) assert.equal(matrixState(p), 'doing');
   assert.equal(matrixState('accepted'), 'done');
   assert.equal(matrixState('committed'), 'done');
   assert.equal(matrixState('blocked'), 'blocked');

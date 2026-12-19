@@ -6,7 +6,8 @@ import path from 'node:path';
 import { RUNTIME } from './paths.ts';
 
 /** Where the lock of a named thing lives: runtime/locks/KIND-NAME.lock. */
-export const lockDir = (kind: string, name: string): string => path.join(RUNTIME, 'locks', `${kind}-${name}.lock`);
+/** FSWARM_LOCKS_ROOT moves the lock directory (unit tests use a temp directory). */
+export const lockDir = (kind: string, name: string): string => path.join(process.env.FSWARM_LOCKS_ROOT ?? path.join(RUNTIME, 'locks'), `${kind}-${name}.lock`);
 
 const alive = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }

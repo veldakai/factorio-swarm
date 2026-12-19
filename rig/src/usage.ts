@@ -46,7 +46,7 @@ export type Run = { id: string; kind: 'lead' | 'agent'; agentType?: string; role
 
 // The phases of work.ts PHASES, repeated here so usage.ts stays free of work.ts. Together with a lower-case item id this keeps
 // a command that merely mentions the syntax (swarm work phase ITEM PHASE) from counting as a link.
-const PHASE_NAMES = 'brief|build|review|fix|accepted|committed|blocked';
+const PHASE_NAMES = 'brief|build|review|fix|verify|accepted|committed|blocked';
 const PHASE_COMMAND = new RegExp(`(?:^|[\\s;&|(])(?:\\./)?swarm\\s+work\\s+phase\\s+([a-z0-9][a-z0-9-]*)\\s+(?:${PHASE_NAMES})(?![a-z])`);
 
 /** The item of a `swarm work phase ITEM PHASE` command string, or undefined. */
