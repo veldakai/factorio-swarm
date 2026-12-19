@@ -9,7 +9,10 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`. Two exist: `burner-c
 ## burner-city-2
 
 Empty start to a small burner base and the first research. Order in the tree is the order of the work.
-Status: loads and is unit-tested; its real run is in the work log, not here.
+Status: unit-tested and live-smoked (the iron line, scripted model). One real run (claude-haiku-5-5, seed 20261,
+no playbook, Factorio 2.1.25): all 21 goals not marked later done in 14 tasks, 228 steps, 0.069 USD, about 20 minutes;
+RCON agreed on the drills (2 on iron into furnaces, 1 on coal into a chest), the lab and automation queued. Fuel and
+working are "now" checks, kept by the latch: at the end of the run the server showed most machines out of fuel.
 
 | Milestone | Goals (check) |
 | --- | --- |
