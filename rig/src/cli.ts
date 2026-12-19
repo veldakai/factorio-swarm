@@ -7,6 +7,7 @@ import { flag, parseArgs, isRunning } from './proc.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
 import { bridgeRequest, clientStatus, loadClient, parseSize, screenshot, startClient, stopClient, windowRequest } from './client.ts';
 import { isState, listItems, readMatrix, setItemState, writeMatrix } from './matrix.ts';
+import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath } from './work.ts';
 
 const HELP = `swarm - operator CLI for factorio-swarm
 
@@ -28,6 +29,11 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          one model-driven task in the agent's running client (needs credentials)
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
   swarm matrix list [--state <state>]
+  swarm work phase <item-id> <brief|build|review|fix|accepted|committed|blocked>
+                 [--agent NAME] [--model ID] [--note "text"] [--commit HASH]
+                                         log the phase and keep the build matrix in step
+  swarm work spend <item-id> --role <lead|builder|reviewer|council> --tokens N [--ms N] [--agent NAME] [--model ID]
+  swarm work list                        phase, time in phase, tokens, estimated cost and time left per item
 `;
 
 function run(cmd: string, args: string[]): void {
@@ -130,6 +136,50 @@ function matrix(sub: string | undefined, rest: string[]): void {
   } else throw new Error('usage: swarm matrix set|list');
 }
 
+const mins = (ms: number): string => {
+  const m = Math.round(Math.abs(ms) / 60_000);
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`;
+};
+const usd = (n: number): string => `$${n.toFixed(2)}`;
+
+function work(sub: string | undefined, rest: string[]): void {
+  const a = parseArgs(rest);
+  const opt = (name: string) => flag(a, name);
+  if (sub === 'phase') {
+    const [item, phase] = a.pos;
+    if (!item || !phase) throw new Error('usage: swarm work phase <item-id> <phase> [--agent NAME] [--model ID] [--note "text"] [--commit HASH]');
+    if (!isPhase(phase)) throw new Error(`unknown phase ${phase}`);
+    const m = readMatrix();
+    setItemState(m, item, matrixState(phase), { note: opt('note') }); // throws on an unknown item, before anything is written
+    appendLine({ at: new Date().toISOString(), item, phase, agent: opt('agent'), model: opt('model'), note: opt('note'), commit: opt('commit') });
+    writeMatrix(m);
+    console.log(`${item}: ${phase}`);
+  } else if (sub === 'spend') {
+    const [item] = a.pos;
+    const role = opt('role');
+    const tokens = Number(opt('tokens'));
+    const ms = opt('ms');
+    if (!item || !role || opt('tokens') === undefined) throw new Error('usage: swarm work spend <item-id> --role <role> --tokens N [--ms N] [--agent NAME] [--model ID]');
+    if (!isRole(role)) throw new Error(`unknown role ${role}`);
+    if (!Number.isInteger(tokens) || tokens < 0) throw new Error('--tokens must be a whole number, 0 or more');
+    if (ms !== undefined && !(Number(ms) >= 0)) throw new Error('--ms must be a number, 0 or more');
+    if (!listItems(readMatrix()).some((l) => l.item.id === item)) throw new Error(`unknown item ${item} (see: swarm matrix list)`);
+    appendLine({ at: new Date().toISOString(), item, role, agent: opt('agent'), model: opt('model'), tokens, ms: ms === undefined ? undefined : Number(ms) });
+    console.log(`${item}: ${tokens} tokens (${role})`);
+  } else if (sub === 'list') {
+    const { lines, skipped } = readLog();
+    const now = Date.now();
+    const s = summary(lines, now, skipped);
+    const rows = [['ITEM', 'PHASE', 'IN PHASE', 'TOKENS', 'COST (est)', 'LEFT (est)']];
+    for (const i of s.items) {
+      const left = i.etaMs === null ? '-' : i.overdue ? `${mins(i.etaMs)} (phase overdue)` : mins(i.etaMs);
+      rows.push([i.item, i.phase ?? '-', i.since ? mins(now - Date.parse(i.since)) : '-', String(i.tokens), usd(i.costUsd), left]);
+    }
+    if (rows.length > 1) console.log(table(rows));
+    console.log(`total: ${s.total.tokens} tokens, about ${usd(s.total.costUsd)} (estimate)${s.skipped ? `; ${s.skipped} malformed line(s) skipped in ${workLogPath()}` : ''}`);
+  } else throw new Error('usage: swarm work phase|spend|list');
+}
+
 async function dashboard(rest: string[]): Promise<void> {
   const port = Number(flag(parseArgs(rest), 'port') ?? 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('--port must be 1-65535');
@@ -153,6 +203,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'client') await client(sub, rest);
   else if (cmd === 'status') await status();
   else if (cmd === 'matrix') matrix(sub, rest);
+  else if (cmd === 'work') work(sub, rest);
   else if (cmd === 'agent') await agentCmd(sub, rest);
   else if (cmd === 'dashboard') await dashboard(argv.slice(1));
   else if (!cmd || cmd === 'help' || cmd === '--help') console.log(HELP);
