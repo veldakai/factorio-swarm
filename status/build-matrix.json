@@ -336,7 +336,7 @@
           "title": "Cost from transcripts; matrix add command",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "usage.ts from transcripts, work usage, matrix add"
+          "note": "auto-link runs from their own phase commands, backfill links, lead breakdown"
         }
       ]
     },

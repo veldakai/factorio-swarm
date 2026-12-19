@@ -75,3 +75,22 @@
 {"at":"2026-12-19T15:16:59.856Z","item":"agent-live-smoke","phase":"review","note":"Lead re-running the live test","commit":"717aa17"}
 {"at":"2026-12-19T15:17:44.843Z","item":"agent-live-smoke","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"Lead's cold-start re-run failed 4 of 10 (walk, mine, inventory gain, trace order)"}
 {"at":"2026-12-19T15:22:36.636Z","item":"work-usage","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"usage.ts from transcripts, work usage, matrix add"}
+{"at":"2026-12-19T15:26:52.814Z","item":"work-usage","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"auto-link runs from their own phase commands, backfill links, lead breakdown"}
+{"at":"2026-12-19T14:00:00.000Z","item":"looks","run":"a196d15b","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"gui-containers","run":"ad19103a","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"agent-runtime","run":"aa5fa946","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T15:05:00.000Z","item":"agent-tools","run":"aa5fa946","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T15:10:00.000Z","item":"playbook-loader","run":"aa5fa946","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"agent-runtime","run":"a24b25aa","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"looks","run":"af1bc46e","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"gui-containers","run":"a6377bf0","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"dev-flow","run":"aba85622","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"playbook-loader","run":"a3666606","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"agent-tools","run":"ab4d7511","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T15:08:56.000Z","item":"playbook-loader","run":"ab4d7511","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"charter","run":"a401c949","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"charter","run":"a1e2661d","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"agent-live-smoke","run":"a367c93c","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"goal-driver","run":"a4f729b1","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"goal-driver","run":"a85b0cbd","link":true,"note":"backfilled by the lead from its records"}
+{"at":"2026-12-19T14:00:00.000Z","item":"work-usage","run":"aa529bcb","link":true,"note":"backfilled by the lead from its records"}

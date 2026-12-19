@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { ROOT } from '../rig/src/paths.ts';
 import { matrixPath, parseMatrix } from '../rig/src/matrix.ts';
 import { attribute, loadSession, sumTokens, transcriptsDir, type Session } from '../rig/src/usage.ts';
-import { costOf, isPhaseLine, readLog, summary, workLogPath, type PhaseLine } from '../rig/src/work.ts';
+import { costOf, isPhaseLine, isSpendLine, readLog, summary, workLogPath, type PhaseLine } from '../rig/src/work.ts';
 import { serverStatus } from '../rig/src/server.ts';
 import { clientStatus } from '../rig/src/client.ts';
 
@@ -47,7 +47,7 @@ function workData() {
   const { lines, skipped } = readLog();
   const midnight = new Date().setHours(0, 0, 0, 0);
   const { session: sess, error: usageError } = session();
-  const att = sess ? attribute(sess, lines.filter(isPhaseLine), midnight) : null; // attribution is cheap; the parse is what is cached
+  const att = sess ? attribute(sess, lines.filter((l) => !isSpendLine(l)), midnight) : null; // attribution is cheap; the parse is what is cached
   const s = summary(lines, Date.now(), skipped, att);
   const titles: Record<string, string> = {};
   try {
@@ -56,7 +56,7 @@ function workData() {
   // Today: measured calls since midnight when transcripts are read, else the hand-entered spend lines of today.
   const today = att ? { tokens: sumTokens(att.since.tokens), costUsd: att.since.costUsd } : { tokens: 0, costUsd: 0 };
   for (const l of att ? [] : lines) {
-    if (isPhaseLine(l) || Date.parse(l.at) < midnight) continue;
+    if (!isSpendLine(l) || Date.parse(l.at) < midnight) continue;
     today.tokens += l.tokens;
     today.costUsd += costOf(l.tokens, l.model);
   }

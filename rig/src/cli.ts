@@ -7,7 +7,7 @@ import { flag, parseArgs, isRunning } from './proc.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
 import { bridgeRequest, clientStatus, loadClient, parseSize, screenshot, startClient, stopClient, windowRequest } from './client.ts';
 import { addItem, isState, listItems, readMatrix, setItemState, writeMatrix } from './matrix.ts';
-import { measure, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
+import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
 import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
 
 const HELP = `swarm - operator CLI for factorio-swarm
@@ -35,6 +35,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
                  [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
                                          log the phase and keep the build matrix in step
   swarm work spend <item-id> --role <lead|builder|reviewer|council> --tokens N [--ms N] [--agent NAME] [--model ID]
+  swarm work link <item-id> --run AGENT-ID [--at ISO-TIME] [--note "text"]
+                                         say a sub-agent run worked on an item from that time (for runs that did not record their own phase)
   swarm work usage [--session DIR]       tokens and cost measured from the Claude Code transcripts, per item, role and model
   swarm work list                        phase, time in phase, tokens, estimated cost and time left per item
 `;
@@ -185,6 +187,22 @@ function printUsage(att: Attribution, s: Summary): void {
   console.log(`\nmeasured total:  ${usd(all.c)}  (${tok(sumTokens(all.t))} tokens, session ${new Date(att.first).toISOString().slice(0, 16)}Z to ${new Date(att.last).toISOString().slice(0, 16)}Z)`);
   console.log(`lead's own:      ${usd(lead.c)}  (${all.c ? Math.round((lead.c / all.c) * 100) : 0}% of measured)`);
   console.log(`unattributed:    ${usd(un.c)}  (sub-agent runs no phase line names; link with: swarm work phase ITEM PHASE --run AGENT-ID)`);
+  const leadRows = att.rows.filter((r) => r.role === 'lead');
+  if (leadRows.length) {
+    const byKind = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    for (const r of leadRows) {
+      const p = priceFor(r.model).price;
+      for (const k of Object.keys(byKind) as (keyof Tokens)[]) byKind[k] += (r.tokens[k] * p[k]) / 1e6;
+    }
+    const lt = rowSum(leadRows).t;
+    const calls = leadRows.reduce((n, r) => n + r.calls, 0);
+    console.log(`\nLEAD: ${calls} model calls, ${usd(lead.c / Math.max(1, calls))} per call on average`);
+    console.log(table([['KIND', 'TOKENS', 'COST', 'SHARE'], ...(Object.keys(byKind) as (keyof Tokens)[]).map((k) => [k, tok(lt[k]), usd(byKind[k]), `${lead.c ? Math.round((byKind[k] / lead.c) * 100) : 0}%`])]));
+  }
+  if (att.loose.length) {
+    console.log('\nRUNS NOT LINKED TO AN ITEM (agent type, start, calls, cost; link with: swarm work link ITEM --run ID --at TIME)');
+    console.log(table(att.loose.map((r) => [r.id, r.agentType ?? '-', new Date(r.first).toISOString().slice(11, 19) + 'Z', String(r.calls), usd(r.costUsd)])));
+  }
   console.log(`hand-entered:    ${usd(u.estimate.costUsd)} counted (before this session), ${usd(u.covered.costUsd)} inside the session not counted again (items without a linked run; estimate)`);
   console.log(`grand total:     ${usd(s.total.costUsd)} = measured + hand-entered counted`);
   if (att.unknownModels.length) console.log(`note: no price for ${att.unknownModels.join(', ')}; billed at the dearest rates`);
@@ -225,11 +243,21 @@ function work(sub: string | undefined, rest: string[]): void {
     }
     if (rows.length > 1) console.log(table(rows));
     console.log(`total: ${s.total.tokens} tokens, about ${usd(s.total.costUsd)} (estimate)${s.skipped ? `; ${s.skipped} malformed line(s) skipped in ${workLogPath()}` : ''}`);
+  } else if (sub === 'link') {
+    const [item] = a.pos;
+    const run = opt('run');
+    const at = opt('at');
+    if (!item || !run) throw new Error('usage: swarm work link <item-id> --run AGENT-ID [--at ISO-TIME] [--note "text"]');
+    if (at !== undefined && !Number.isFinite(Date.parse(at))) throw new Error('--at must be a time such as 2026-12-19T14:50:00Z');
+    if (normRunId(run).length < 8) throw new Error('--run needs at least 8 characters of the agent id');
+    if (!listItems(readMatrix()).some((l) => l.item.id === item)) throw new Error(`unknown item ${item} (see: swarm matrix list)`);
+    appendLine({ at: at ? new Date(at).toISOString() : new Date().toISOString(), item, run, link: true, note: opt('note') });
+    console.log(`${item}: run ${run} from ${at ?? 'now'}`);
   } else if (sub === 'usage') {
     const { lines } = readLog();
     const att = measure(flag(a, 'session'), lines);
     printUsage(att, summary(lines, Date.now(), 0, att));
-  } else throw new Error('usage: swarm work phase|spend|usage|list');
+  } else throw new Error('usage: swarm work phase|spend|link|usage|list');
 }
 
 async function dashboard(rest: string[]): Promise<void> {

@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROOT } from '../../src/paths.ts';
-import { attribute, costUsd, loadSession, makeRun, normRunId, parseMessages, priceFor, roleOf, sumRows, type Session } from '../../src/usage.ts';
-import { summary, type Line } from '../../src/work.ts';
+import { attribute, costUsd, loadSession, makeRun, normRunId, parseMessages, phaseCommandItem, priceFor, roleOf, sumRows, type Session } from '../../src/usage.ts';
+import { parseLog, summary, type Line } from '../../src/work.ts';
 
 const T0 = Date.parse('2026-12-19T10:00:00Z');
 const MIN = 60_000;
@@ -189,5 +189,77 @@ test('swarm work phase --run stores the run id on the phase line', () => {
   const r = spawnSync('node', [path.join(ROOT, 'rig/src/cli.ts'), 'work', 'phase', 'a', 'build', '--run', 'agent-abc123'], { env: { ...process.env, FSWARM_MATRIX: mfile, FSWARM_WORKLOG: wfile }, encoding: 'utf8', timeout: 20_000 });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(fs.readFileSync(wfile, 'utf8')).run, 'agent-abc123');
+  fs.rmSync(dir, { recursive: true });
+});
+
+/** A line carrying one content block of a call: a Bash tool use (same message id as the call's usage line, as in real transcripts). */
+const bash = (id: string, min: number, command: string) => JSON.stringify({
+  type: 'assistant', timestamp: ts(min), message: { id, model: 'claude-sonnet-5-5', content: [{ type: 'tool_use', name: 'Bash', input: { command } }] },
+});
+
+test('phaseCommandItem matches only a real phase command', () => {
+  assert.equal(phaseCommandItem('./swarm work phase work-usage build --agent x'), 'work-usage');
+  assert.equal(phaseCommandItem('cd /x && swarm work phase a1 fix --note "y"'), 'a1');
+  assert.equal(phaseCommandItem('./swarm work phase ITEM PHASE'), undefined); // the syntax in docs
+  assert.equal(phaseCommandItem('./swarm work phase a committedx'), undefined);
+  assert.equal(phaseCommandItem('./swarm work spend a --role builder'), undefined);
+  assert.equal(phaseCommandItem('echo swarm work phases'), undefined);
+});
+
+test('a run links itself by its own phase command, and a later command moves the link', () => {
+  const t = text(
+    call('c1', 1, [M, 0, 0, 0]),
+    call('c2', 2, [M, 0, 0, 0]), bash('c2', 2, './swarm work phase first build --agent rig-engineer'), // the command sits on another line of the same call
+    call('c3', 5, [M, 0, 0, 0]),
+    call('c4', 6, [M, 0, 0, 0]), bash('c4', 6, './swarm work phase second fix --note "x"'),
+    call('c5', 9, [M, 0, 0, 0]),
+  );
+  const run = makeRun('r9', 'agent', t, 'rig-engineer');
+  assert.deepEqual(run.links.map((l) => [l.at - T0, l.item]), [[2 * MIN, 'first'], [6 * MIN, 'second']]);
+  const att = attribute({ dir: 'd', id: 's', runs: [run] }, []);
+  const inp = (item: string) => att.rows.filter((r) => r.item === item).reduce((a, r) => a + r.tokens.input, 0);
+  assert.deepEqual([inp('first'), inp('second')], [3 * M, 2 * M]); // c1 (before the first link), c2, c3 | c4, c5
+  assert.deepEqual([att.linkedRuns, att.unlinkedRuns, att.loose.length], [1, 0, 0]);
+});
+
+test('a link in a user or tool-result line, or a Read tool, is not a link', () => {
+  const user = JSON.stringify({ type: 'user', timestamp: ts(1), message: { content: [{ type: 'tool_result', content: './swarm work phase a build' }] } });
+  const read = JSON.stringify({ type: 'assistant', timestamp: ts(1), message: { id: 'x', content: [{ type: 'tool_use', name: 'Read', input: { command: './swarm work phase a build' } }] } });
+  assert.deepEqual(makeRun('r', 'agent', text(user, read, call('c1', 1, [1, 0, 0, 0]))).links, []);
+});
+
+test('an explicit --run line or link line (full id or 8+ character prefix) overrides the run\'s own links; the lead is never linked', () => {
+  const run = makeRun('abcdef123456', 'agent', text(call('c1', 1, [M, 0, 0, 0]), bash('c1', 1, './swarm work phase own build'), call('c2', 8, [M, 0, 0, 0])), 'rig-engineer');
+  const lead = makeRun('s', 'lead', text(call('l1', 1, [M, 0, 0, 0], 'claude-fable-5-2'), bash('l1', 1, './swarm work phase own build')));
+  const s: Session = { dir: 'd', id: 's', runs: [lead, run] };
+  const own = attribute(s, []);
+  assert.deepEqual(own.rows.filter((r) => r.item === 'own').map((r) => r.role), ['builder']);
+  const over = attribute(s, [{ at: ts(0), item: 'x', run: 'abcdef12' }, { at: ts(5), item: 'y', run: 'agent-abcdef123456' }, { at: ts(0), item: 'z', run: 'abcdef1' }]);
+  const inp = (i: string) => over.rows.filter((r) => r.item === i && r.role === 'builder').reduce((a, r) => a + r.tokens.input, 0);
+  assert.deepEqual([inp('x'), inp('y'), inp('z'), inp('own')], [M, M, 0, 0]); // 7 characters is too short a prefix
+  assert.equal(over.rows.find((r) => r.role === 'lead')!.item, null);
+});
+
+test('runs nothing names are listed by type and start time', () => {
+  const att = attribute(session(), []);
+  assert.deepEqual(att.loose.map((r) => [r.id, r.agentType, r.first, r.calls]), [['r1', 'rig-engineer', T0 + MIN, 4], ['r2', 'work-reviewer', T0 + 2 * MIN, 1]]);
+  assert.equal(att.rows.reduce((n, r) => n + r.calls, 0), 7); // calls are counted per row too
+});
+
+test('swarm work link validates and logs; the log still parses and summary ignores link lines', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'));
+  const mfile = path.join(dir, 'm.json');
+  fs.writeFileSync(mfile, JSON.stringify({ project: 'p', updated: 'u', states: [], stages: [{ id: 's0', title: 'S', goal: 'g' }], tracks: [{ id: 't', title: 'T' }], cells: [{ track: 't', stage: 's0', items: [{ id: 'a', title: 'A', state: 'todo' }] }] }));
+  const wfile = path.join(dir, 'w.jsonl');
+  const link = (...args: string[]) => spawnSync('node', [path.join(ROOT, 'rig/src/cli.ts'), 'work', 'link', ...args], { env: { ...process.env, FSWARM_MATRIX: mfile, FSWARM_WORKLOG: wfile }, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(link('a', '--run', 'abcdef123456', '--at', '2026-12-19T14:00:00Z').status, 0);
+  for (const bad of [['zz', '--run', 'abcdef123456'], ['a', '--run', 'abc'], ['a', '--run', 'abcdef123456', '--at', 'soon'], ['a']]) {
+    const r = link(...bad);
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr.trim().split('\n').length, 1, r.stderr);
+  }
+  const { lines, skipped } = parseLog(fs.readFileSync(wfile, 'utf8'));
+  assert.deepEqual([lines.length, skipped], [1, 0]);
+  assert.equal(summary(lines, T0).total.costUsd, 0);
   fs.rmSync(dir, { recursive: true });
 });

@@ -39,21 +39,48 @@ export function costUsd(model: string, t: Tokens): number {
 
 /** One model call. */
 export type Msg = { id: string; at: number; model: string; tokens: Tokens };
-/** One run: the lead's session, or one sub-agent. */
-export type Run = { id: string; kind: 'lead' | 'agent'; agentType?: string; role: string; msgs: Msg[]; first: number; last: number };
+/** A moment a worker recorded its own phase for an item (its Bash command `swarm work phase ITEM PHASE`). */
+export type SelfLink = { at: number; item: string };
+/** One run: the lead's session, or one sub-agent. links: items the run itself reported working on, in time order. */
+export type Run = { id: string; kind: 'lead' | 'agent'; agentType?: string; role: string; msgs: Msg[]; links: SelfLink[]; first: number; last: number };
+
+// The phases of work.ts PHASES, repeated here so usage.ts stays free of work.ts. Together with a lower-case item id this keeps
+// a command that merely mentions the syntax (swarm work phase ITEM PHASE) from counting as a link.
+const PHASE_NAMES = 'brief|build|review|fix|accepted|committed|blocked';
+const PHASE_COMMAND = new RegExp(`(?:^|[\\s;&|(])(?:\\./)?swarm\\s+work\\s+phase\\s+([a-z0-9][a-z0-9-]*)\\s+(?:${PHASE_NAMES})(?![a-z])`);
+
+/** The item of a `swarm work phase ITEM PHASE` command string, or undefined. */
+export const phaseCommandItem = (command: string): string | undefined => command.match(PHASE_COMMAND)?.[1];
 
 /**
  * Model calls in a transcript. A call is written on several lines with the same message id (one per content block, same
  * usage), and a resumed sub-agent appends to its file, so a message id counts once (first line). Lines without usage and
  * calls of the synthetic model (local notices) are skipped, as are lines that are not JSON.
  */
-export function parseMessages(text: string): Msg[] {
+export const parseMessages = (text: string): Msg[] => parseTranscript(text).msgs;
+
+/**
+ * Model calls plus the phase commands the run itself ran. Only the command string of Bash tool calls is read, and only
+ * to match PHASE_COMMAND; nothing else of any message is kept. A call's content blocks sit on separate lines with one
+ * message id, so commands are taken from every line while the usage is taken from the first.
+ */
+export function parseTranscript(text: string): { msgs: Msg[]; links: SelfLink[] } {
   const seen = new Set<string>();
   const out: Msg[] = [];
+  const links: SelfLink[] = [];
   for (const raw of text.split('\n')) {
-    if (!raw.includes('"usage"')) continue; // cheap filter: most lines are not model calls
+    const hasUsage = raw.includes('"usage"');
+    if (!hasUsage && !raw.includes('work phase')) continue; // cheap filter: most lines are neither
     let o: any;
     try { o = JSON.parse(raw); } catch { continue; }
+    if (o?.type === 'assistant' && raw.includes('work phase') && Array.isArray(o.message?.content)) {
+      const at = Date.parse(o.timestamp);
+      for (const b of o.message.content) {
+        const item = b?.type === 'tool_use' && b.name === 'Bash' && typeof b.input?.command === 'string' ? phaseCommandItem(b.input.command) : undefined;
+        if (item && Number.isFinite(at)) links.push({ at, item });
+      }
+    }
+    if (!hasUsage) continue;
     const m = o?.message;
     const u = m?.usage;
     if (o?.type !== 'assistant' || !u || typeof m.id !== 'string' || typeof m.model !== 'string' || m.model === '<synthetic>') continue;
@@ -63,7 +90,7 @@ export function parseMessages(text: string): Msg[] {
     const n = (x: unknown) => (typeof x === 'number' && x >= 0 ? x : 0);
     out.push({ id: m.id, at, model: m.model, tokens: { input: n(u.input_tokens), output: n(u.output_tokens), cacheRead: n(u.cache_read_input_tokens), cacheWrite: n(u.cache_creation_input_tokens) } });
   }
-  return out;
+  return { msgs: out, links: links.sort((a, b) => a.at - b.at) };
 }
 
 /** Role in the work log's vocabulary for a sub-agent type. */
@@ -76,8 +103,9 @@ export function roleOf(agentType?: string): string {
 }
 
 export function makeRun(id: string, kind: Run['kind'], text: string, agentType?: string): Run {
-  const msgs = parseMessages(text).sort((a, b) => a.at - b.at);
-  return { id, kind, agentType, role: kind === 'lead' ? 'lead' : roleOf(agentType), msgs, first: msgs[0]?.at ?? 0, last: msgs[msgs.length - 1]?.at ?? 0 };
+  const parsed = parseTranscript(text);
+  const msgs = parsed.msgs.sort((a, b) => a.at - b.at);
+  return { id, kind, agentType, role: kind === 'lead' ? 'lead' : roleOf(agentType), msgs, links: kind === 'lead' ? [] : parsed.links, first: msgs[0]?.at ?? 0, last: msgs[msgs.length - 1]?.at ?? 0 };
 }
 
 /** A run id as people write it: without the agent- prefix of the transcript file name, lower case. */
@@ -127,11 +155,13 @@ export type Sum = { tokens: Tokens; costUsd: number };
 /** Reads the session at `dir` (default: this project's newest session) and attributes it to items. Throws a one-line error when there are no transcripts. */
 export const measure = (dir: string | undefined, lines: RunLink[], sinceMs?: number): Attribution => attribute(loadSession(dir ?? transcriptsDir()), lines, sinceMs);
 
-/** What a phase line says about a run; the only fields attribution needs. */
+/** What a phase line or link line says about a run; the only fields attribution needs. */
 export type RunLink = { at: string; item: string; run?: string };
 
 /** Usage of one role and model, for one item (null: no phase line names the run). */
-export type Row = { item: string | null; role: string; model: string; tokens: Tokens; costUsd: number };
+export type Row = { item: string | null; role: string; model: string; tokens: Tokens; costUsd: number; calls: number };
+/** A sub-agent run that no link names, so it can be recognised by type and start time. */
+export type LooseRun = { id: string; agentType?: string; first: number; last: number; calls: number; costUsd: number };
 export type Attribution = {
   session: string;
   first: number;
@@ -139,49 +169,62 @@ export type Attribution = {
   rows: Row[];
   linkedRuns: number;
   unlinkedRuns: number;
+  loose: LooseRun[];
   unknownModels: string[];
   /** Usage of calls at or after the sinceMs given to attribute (all kinds, all runs). */
   since: Sum;
 };
 
+/** True when a link's run id (as typed or recorded: full, or a prefix of at least 8 characters) names this run. */
+const names = (runId: string, typed: string): boolean => {
+  const n = normRunId(typed);
+  return runId === n || (n.length >= 8 && runId.startsWith(n));
+};
+
 /**
- * Attributes every call to an item. A run is linked by the phase lines that carry its id (--run). A call goes to the item
- * of the latest such line at or before the call (a call before the first line goes to the first line's item), so a run
- * that served several items is split by the time between its phase lines. Runs no line names, and the lead, have item null.
+ * Attributes every call to an item. A run is linked by the log lines that carry its id (phase lines with --run, or link
+ * lines); when it has none, by the phase commands it ran itself. A call goes to the item of the latest link at or before
+ * the call (a call before the first link goes to the first link's item), so a run that served several items, or moved
+ * on to another, is split by the time between its links. Runs nothing names, and the lead, have item null.
  */
 export function attribute(session: Session, lines: RunLink[], sinceMs = Infinity): Attribution {
-  const byRun = new Map<string, RunLink[]>();
-  for (const l of lines) {
-    if (!l.run) continue;
-    const id = normRunId(l.run);
-    byRun.set(id, [...(byRun.get(id) ?? []), l]);
-  }
+  const typed = lines.filter((l) => l.run);
+  const loose: LooseRun[] = [];
   const rows = new Map<string, Row>();
   const unknown = new Set<string>();
   const since: Sum = { tokens: noTokens(), costUsd: 0 };
   let linkedRuns = 0, unlinkedRuns = 0, first = Infinity, last = 0;
   for (const run of session.runs) {
-    const links = (run.kind === 'agent' ? byRun.get(run.id) : undefined)?.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    if (run.kind === 'agent') links ? linkedRuns++ : unlinkedRuns++;
+    let links: { at: number; item: string }[] | undefined;
+    if (run.kind === 'agent') {
+      const explicit = typed.filter((l) => names(run.id, l.run!)).map((l) => ({ at: Date.parse(l.at), item: l.item }));
+      const found = explicit.length ? explicit : run.links;
+      links = found.length ? [...found].sort((a, b) => a.at - b.at) : undefined;
+      links ? linkedRuns++ : unlinkedRuns++;
+    }
+    const loosest: LooseRun = { id: run.id, agentType: run.agentType, first: run.first, last: run.last, calls: run.msgs.length, costUsd: 0 };
     for (const m of run.msgs) {
       first = Math.min(first, m.at);
       last = Math.max(last, m.at);
       let item: string | null = null;
       if (links) {
         item = links[0].item;
-        for (const l of links) if (Date.parse(l.at) <= m.at) item = l.item;
+        for (const l of links) if (l.at <= m.at) item = l.item;
       }
       if (!priceFor(m.model).known) unknown.add(m.model);
       const key = `${item}\0${run.role}\0${m.model}`;
       let r = rows.get(key);
-      if (!r) rows.set(key, (r = { item, role: run.role, model: m.model, tokens: noTokens(), costUsd: 0 }));
+      if (!r) rows.set(key, (r = { item, role: run.role, model: m.model, tokens: noTokens(), costUsd: 0, calls: 0 }));
       addTokens(r.tokens, m.tokens);
       const c = costUsd(m.model, m.tokens);
       r.costUsd += c;
+      r.calls++;
+      loosest.costUsd += c;
       if (m.at >= sinceMs) { addTokens(since.tokens, m.tokens); since.costUsd += c; }
     }
+    if (run.kind === 'agent' && !links) loose.push(loosest);
   }
-  return { session: session.id, first: Number.isFinite(first) ? first : 0, last, rows: [...rows.values()], linkedRuns, unlinkedRuns, unknownModels: [...unknown], since };
+  return { session: session.id, first: Number.isFinite(first) ? first : 0, last, rows: [...rows.values()], linkedRuns, unlinkedRuns, loose, unknownModels: [...unknown], since };
 }
 
 export const sumRows = (rows: Row[]): Sum => {

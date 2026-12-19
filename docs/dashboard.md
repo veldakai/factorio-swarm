@@ -61,6 +61,7 @@ phases (defaults until three samples exist). Cost: see below.
 ```sh
 ./swarm work phase <item-id> <brief|build|review|fix|accepted|committed|blocked> [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
 ./swarm work spend <item-id> --role <lead|builder|reviewer|council> --tokens N [--ms N] [--agent NAME] [--model ID]
+./swarm work link <item-id> --run AGENT-ID [--at ISO-TIME] [--note "text"]
 ./swarm work usage [--session DIR]
 ./swarm work list
 ```
@@ -81,8 +82,9 @@ billed at the dearest rates. A model call written on several lines counts once (
 
 | Rule | Behaviour |
 | --- | --- |
-| Link a run to an item | `swarm work phase ITEM PHASE --run AGENT-ID` (the id in the transcript file name, without `agent-`). A run's calls go to the item of the latest phase line naming it at or before the call, so a run that served several items is split by time |
-| No phase line names the run | Reported as unattributed; the lead's session is role `lead` |
+| Link a run to an item, automatically | A worker records its phase with `./swarm work phase ITEM PHASE`. When reading its transcript, the Bash commands of that form (only the command string, only to match this pattern) link the run to ITEM from that moment; a later command for another item moves the link. Calls before the first command go to its item |
+| Link by hand | `swarm work phase ITEM PHASE --run AGENT-ID`, or `swarm work link ITEM --run AGENT-ID [--at TIME]` (id as in the transcript file name without `agent-`; a prefix of 8+ characters works). Such lines override the run's own commands; the latest at or before a call wins, so a run serving several items is split by time |
+| No link at all | Reported as unattributed, listed by id, agent type and start time; the lead's session is role `lead`, with its cost by token kind and its number of model calls |
 | Hand-entered `work spend` | Used only for items with no linked run, at one blended rate per family, marked `~`. Spend dated inside the session is shown per item but not added to the total again (the unattributed runs hold it) |
 | Where the transcripts are | `$CLAUDE_CONFIG_DIR/projects/<project path>/`; `FSWARM_TRANSCRIPTS` or `--session` (project dir, session dir or session .jsonl) overrides. Missing: one line, and the page falls back to the estimate |
 | Refresh | The dashboard re-reads transcripts at most every 15 s; it does not watch them |

@@ -21,7 +21,9 @@ export type Role = (typeof ROLES)[number];
 
 export type PhaseLine = { at: string; item: string; phase: Phase; agent?: string; model?: string; note?: string; commit?: string; run?: string };
 export type SpendLine = { at: string; item: string; role: Role; agent?: string; model?: string; tokens: number; ms?: number };
-export type Line = PhaseLine | SpendLine;
+/** Says from `at` on a run (id or prefix of 8+ characters) worked on an item. For runs that did not record their own phases. */
+export type LinkLine = { at: string; item: string; run: string; link: true; note?: string };
+export type Line = PhaseLine | SpendLine | LinkLine;
 
 export type Totals = { tokens: number; costUsd: number };
 export type ItemSummary = {
@@ -67,6 +69,8 @@ export const workLogPath = () => process.env.FSWARM_WORKLOG ?? path.join(ROOT, '
 export const isPhase = (s: string): s is Phase => (PHASES as readonly string[]).includes(s);
 export const isRole = (s: string): s is Role => (ROLES as readonly string[]).includes(s);
 export const isPhaseLine = (l: Line): l is PhaseLine => 'phase' in l;
+export const isLinkLine = (l: Line): l is LinkLine => 'link' in l;
+export const isSpendLine = (l: Line): l is SpendLine => !('phase' in l) && !('link' in l);
 
 /** The build-matrix state an item takes when it enters a phase. */
 export const matrixState = (p: Phase): State => (p === 'accepted' || p === 'committed' ? 'done' : p === 'blocked' ? 'blocked' : 'doing');
@@ -87,8 +91,9 @@ export function parseLog(text: string): { lines: Line[]; skipped: number } {
       const o = JSON.parse(raw);
       const ok = o && typeof o === 'object' && typeof o.item === 'string' && typeof o.at === 'string' && Number.isFinite(Date.parse(o.at));
       const phase = ok && typeof o.phase === 'string' && isPhase(o.phase);
-      const spend = ok && !('phase' in o) && typeof o.role === 'string' && isRole(o.role) && Number.isFinite(o.tokens) && o.tokens >= 0;
-      if (phase || spend) lines.push(o as Line);
+      const link = ok && o.link === true && typeof o.run === 'string' && o.run.length > 0;
+      const spend = ok && !('phase' in o) && !('link' in o) && typeof o.role === 'string' && isRole(o.role) && Number.isFinite(o.tokens) && o.tokens >= 0;
+      if (phase || spend || link) lines.push(o as Line);
       else skipped++;
     } catch {
       skipped++;
@@ -160,6 +165,7 @@ export function summary(lines: Line[], now: number, skipped = 0, usage: Attribut
       phaseLines.set(l.item, [...(phaseLines.get(l.item) ?? []), l]);
       continue;
     }
+    if (isLinkLine(l)) continue;
     if (measured.has(l.item)) continue; // a linked run measured this item: the typed number would count it twice
     const cost = costOf(l.tokens, l.model);
     const t = spent.get(l.item) ?? zero();
