@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Player } from '../../rig/src/player.ts';
+import { Looks } from '../../rig/src/looks.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
@@ -79,7 +80,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const run = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
   const lines = await executeRun(a, {
     model, run, tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
-    connect: async () => { const p = await Player.connect(sockPath(a.agent), a.agent); return { hands: p, close: () => p.close() }; },
+    connect: async () => { const p = await Player.connect(sockPath(a.agent), a.agent); return { hands: Object.assign(p, { looks: new Looks(p) }), close: () => p.close() }; },
   });
   for (const line of lines) console.log(line);
   if (lines[0].startsWith('stopped')) throw new Error(`task stopped: ${lines[0].slice(9, lines[0].indexOf(')'))}`);

@@ -56,7 +56,7 @@ test('a credentials error after the first model call keeps the trace and reports
   try {
     let n = 0;
     const model = new AnthropicModel({ client: { beta: { messages: { create: async () => {
-      if (n++ === 0) return { model: 'claude-sonnet-5-5', stop_reason: 'tool_use', stop_details: null, content: [{ type: 'tool_use', id: 'x', name: 'self_state', input: {} }], usage: { input_tokens: 1, output_tokens: 1 } };
+      if (n++ === 0) return { model: 'claude-sonnet-5-5', stop_reason: 'tool_use', stop_details: null, content: [{ type: 'tool_use', id: 'x', name: 'glance', input: {} }], usage: { input_tokens: 1, output_tokens: 1 } };
       throw new Anthropic.AuthenticationError(401, {}, 'expired', new Headers());
     } } } } as any });
     const t = deps(dir, model);

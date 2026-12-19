@@ -1,23 +1,29 @@
-// Unit tests: the tool registry, argument validation and the first tool set against a fake player.
+// Unit tests: the tool registry, argument validation and every tool against a fake player with fake looks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultTools, ToolRegistry, validateInput, walkTo, type Tool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 
-test('the default registry lists the first tool set, in a fixed order, with strict-ready schemas', () => {
+const run = (name: string, h: any, input: Record<string, unknown> = {}): Promise<any> => defaultTools().get(name)!.run(h, input);
+
+test('the default registry lists the tool set in a fixed order, with strict-ready schemas', () => {
   const specs = defaultTools().specs();
-  assert.deepEqual(specs.map((s) => s.name), ['self_state', 'nearby_entities', 'walk_to', 'mine', 'pick_item', 'place', 'craft', 'chat', 'open_map', 'close_map', 'close_gui']);
+  assert.deepEqual(specs.map((s) => s.name), [
+    'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research',
+    'walk_to', 'mine', 'pick_item', 'place', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
+    'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot']);
   for (const s of specs) {
     assert.ok(s.description.length > 40, s.name);
     assert.equal((s.input_schema as any).additionalProperties, false, s.name);
   }
+  assert.ok(!specs.some((s) => s.name === 'self_state' || s.name === 'nearby_entities'));
 });
 
 test('a tool can be added to a registry; a duplicate name is refused', () => {
-  const extra: Tool = { name: 'look', description: 'x', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, run: async () => ({ ok: true }) };
+  const extra: Tool = { name: 'extra', description: 'x', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, run: async () => ({ ok: true }) };
   const r = defaultTools().add(extra);
-  assert.equal(r.specs().at(-1)!.name, 'look');
-  assert.ok(r.get('look'));
+  assert.equal(r.specs().at(-1)!.name, 'extra');
+  assert.ok(r.get('extra'));
   assert.throws(() => r.add(extra), /already registered/);
   assert.equal(new ToolRegistry().get('nope'), undefined);
 });
@@ -31,54 +37,153 @@ test('validateInput checks required, unknown, type, range and enum', () => {
   assert.match(validateInput(s, { x: 1, y: 2, tolerance: 0 })!, /out of range/);
   assert.match(validateInput(s, [])!, /object/);
   assert.match(validateInput(defaultTools().get('craft')!.input_schema, { recipe: 'x', count: 1.5 })!, /integer/);
-  assert.match(validateInput(defaultTools().get('nearby_entities')!.input_schema, { names: [1] })!, /list of strings/);
+  assert.equal(validateInput(defaultTools().get('look_inventory')!.input_schema, { refresh: true }), null);
+  assert.match(validateInput(defaultTools().get('look_inventory')!.input_schema, { refresh: 'yes' })!, /boolean/);
 });
 
-test('handlers pass the primitive result through, including {ok: false}', async () => {
-  const t = defaultTools();
-  const { hands, calls } = fakeHands({ mine: async () => ({ ok: false, reason: 'not found' }) });
-  assert.deepEqual(await t.get('walk_to')!.run(hands, { x: 3, y: 4 }), { ok: true, position: { x: 3, y: 4 } });
-  assert.deepEqual(await t.get('mine')!.run(hands, { name: 'tree', x: 1, y: 2 }), { ok: false, reason: 'not found' });
-  await t.get('place')!.run(hands, { item: 'stone-furnace', x: 5, y: 6 });
-  await t.get('craft')!.run(hands, { recipe: 'iron-gear-wheel', count: 2 });
-  await t.get('chat')!.run(hands, { text: 'hi' });
-  await t.get('open_map')!.run(hands, {});
-  await t.get('close_map')!.run(hands, {});
-  await t.get('close_gui')!.run(hands, {});
-  await t.get('pick_item')!.run(hands, { item: 'wood' });
-  assert.deepEqual(calls.map((c) => c[0]), ['walkTo', 'mine', 'place', 'craft', 'chat', 'openMap', 'closeMap', 'closeGui', 'pickItem']);
-  assert.deepEqual(calls[0][1], { x: 3, y: 4 });
-  assert.deepEqual(calls[1][1], { name: 'tree', position: { x: 1, y: 2 } });
-  assert.deepEqual(calls[2].slice(1), ['stone-furnace', { x: 5, y: 6 }]);
-});
-
-test('self_state and nearby_entities return compact views', async () => {
+test('glance shows only what the HUD shows: no inventory, no entities', async () => {
   const { hands, calls } = fakeHands();
-  const t = defaultTools();
-  const me: any = await t.get('self_state')!.run(hands, {});
-  assert.equal(me.ok, true);
-  assert.deepEqual(me.position, { x: 1, y: 2 });
-  assert.equal('resolution' in me, false);
-  const n: any = await t.get('nearby_entities')!.run(hands, { radius: 10, names: ['iron-ore'] });
-  assert.deepEqual(n.entities, [{ name: 'iron-ore', type: 'resource', position: { x: 10, y: 5.1 }, distance: 3.1, amount: 300 }]);
-  assert.equal(calls.at(-1)![1], 10);
-  assert.equal((calls.at(-1)![2] as any).limit, 200); // asks for more than it shows, to count what is left out
-  assert.deepEqual([n.found, n.shown, n.omitted, n.counts], [1, 1, 0, { 'iron-ore': 1 }]);
-  assert.deepEqual(me.inventory, { wood: 4 });
+  const g = await run('glance', hands);
+  assert.deepEqual(Object.keys(g).sort(), ['cursor', 'health', 'map_open', 'mining', 'ok', 'opened', 'position', 'walking']);
+  assert.deepEqual(g.position, { x: 1, y: 2 });
+  assert.equal(g.map_open, false);
+  assert.deepEqual(calls.map((c) => c[0]), ['self']); // no look, no gesture
 });
 
-test('long outputs are bounded by the tool and say what was left out', async () => {
-  const many = Array.from({ length: 200 }, (_, i) => ({ name: i % 2 ? 'tree-01' : 'iron-ore', type: 'x', position: { x: i, y: 0 }, box: {}, direction: 0, minable: true, dist: i }));
+test('a look tool returns the age and whether it was remembered, and honours refresh', async () => {
+  const { hands, calls } = fakeHands();
+  const a = await run('look_inventory', hands);
+  assert.deepEqual([a.ok, a.remembered, a.age_ticks], [true, false, 0]);
+  assert.deepEqual(a.items, { wood: 5, stone: 9 }); // summed by name
+  const b = await run('look_inventory', hands);
+  assert.equal(b.remembered, true);
+  assert.equal(b.age_ticks, 30);
+  const c = await run('look_inventory', hands, { refresh: true });
+  assert.deepEqual([c.remembered, c.age_ticks], [false, 0]);
+  assert.deepEqual(calls.filter((x) => x[0] === 'looks.inventory').map((x) => (x[1] as any).refresh), [undefined, undefined, true]);
+});
+
+test('every look tool answers with age and passes its arguments to the look', async () => {
+  const { hands, calls } = fakeHands();
+  for (const [name, input] of [
+    ['look_around', {}], ['look_at', { x: 3, y: 3, name: 'wooden-chest' }], ['look_map', { x1: 100, y1: 60, x2: 0, y2: 0 }],
+    ['look_patch_richness', { resource: 'iron-ore', x: 10, y: 5 }], ['look_crafting', {}], ['look_research', {}],
+  ] as [string, Record<string, unknown>][]) {
+    const r = await run(name, hands, input);
+    assert.equal(r.ok, true, name);
+    assert.equal(r.remembered, false, name);
+    assert.equal(typeof r.age_ticks, 'number', name);
+  }
+  assert.deepEqual(calls.find((c) => c[0] === 'looks.at')!.slice(1), [{ name: 'wooden-chest', position: { x: 3, y: 3 } }, { refresh: undefined }]);
+  assert.deepEqual(calls.find((c) => c[0] === 'looks.map')![1], { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 60 } }); // corners in any order
+  assert.deepEqual(calls.find((c) => c[0] === 'looks.richness')![1], { resource: 'iron-ore', centroid: { x: 10, y: 5 } });
+  assert.equal((await run('look_patch_richness', hands, { resource: 'iron-ore', x: 10, y: 5 })).amount, 1234);
+  assert.deepEqual((await run('look_research', hands)).research, { name: 'automation', progress: 0.25 });
+});
+
+test('look_around lists nearest first with counts by name; look_at and look_map are summarised', async () => {
+  const { hands } = fakeHands();
+  const a = await run('look_around', hands, { limit: 1 });
+  assert.deepEqual([a.found, a.entities.length, a.entities_omitted], [2, 1, 1]);
+  assert.equal(a.entities[0].name, 'tree-01');
+  assert.deepEqual(a.counts, { 'iron-ore': 1, 'tree-01': 1 });
+  assert.deepEqual(a.patches, [{ resource: 'iron-ore', tiles: 40, centroid: { x: 10, y: 5 } }]);
+  const m = await run('look_map', hands, { x1: 0, y1: 0, x2: 100, y2: 60 });
+  assert.deepEqual(m.patches, [{ resource: 'coal', tiles: 20, centroid: { x: 40.3, y: 20 } }]);
+  const at = await run('look_at', hands, { x: 3, y: 3 });
+  assert.deepEqual(at.contents, [{ name: 'wood', count: 10 }]);
+});
+
+test('long look outputs are bounded and say what was left out', async () => {
+  const many = Array.from({ length: 200 }, (_, i) => ({ name: i % 2 ? 'tree-01' : 'iron-ore', type: 'x', position: { x: i, y: 0 }, box: {}, direction: 0, minable: true, dist: 200 - i }));
   const inv = Array.from({ length: 45 }, (_, i) => ({ name: 'item-' + i, count: i + 1 }));
-  const { hands } = fakeHands({ nearby: async () => many, self: async () => ({ ...(await fakeHands().hands.self()), inventory: inv, crafting: Array.from({ length: 14 }, () => ({ recipe: 'r', count: 1 })) }) });
-  const t = defaultTools();
-  const n: any = await t.get('nearby_entities')!.run(hands, { limit: 5 });
-  assert.deepEqual([n.found, n.found_is_a_minimum, n.shown, n.omitted, n.entities.length], [200, true, 5, 195, 5]);
-  assert.deepEqual(n.counts, { 'tree-01': 100, 'iron-ore': 100 });
-  assert.equal(n.entities[0].distance, 0); // nearest first, as the sense returns them
-  const me: any = await t.get('self_state')!.run(hands, {});
-  assert.equal(Object.keys(me.inventory).length, 30);
-  assert.equal(me.inventory['item-44'], 45);
-  assert.equal(me.inventory_other_items, (1 + 15) * 15 / 2);
-  assert.deepEqual([me.crafting.length, me.crafting_omitted], [10, 4]);
-  assert.ok(JSON.stringify(me).length < 2000);});
+  const chest = Array.from({ length: 60 }, (_, i) => ({ slot: i + 1, name: 'x' + i, count: 1 }));
+  const { hands } = fakeHands({ opened: async () => ({ name: 'c', type: 'container', position: { x: 0, y: 0 }, status: 'normal', recipe: null, progress: null, inventories: { contents: { size: 60, items: chest } } }) }, {
+    around: async () => ({ ok: true, value: { rect: { left_top: { x: 0, y: 0 }, right_bottom: { x: 1, y: 1 } }, entities: many, resources: [] }, tick: 1, ageTicks: 0, remembered: false }),
+    inventory: async () => ({ ok: true, value: inv, tick: 1, ageTicks: 0, remembered: false }),
+  });
+  const a = await run('look_around', hands, { limit: 5 });
+  assert.deepEqual([a.found, a.entities.length, a.entities_omitted], [200, 5, 195]);
+  assert.deepEqual(a.counts, { 'tree-01': 100, 'iron-ore': 100 });
+  assert.equal(a.entities[0].distance, 1);
+  const i = await run('look_inventory', hands);
+  assert.equal(Object.keys(i.items).length, 40);
+  assert.equal(i.other_items, 15); // the five smallest stacks: 1+2+3+4+5
+  const o = await run('read_opened', hands);
+  assert.deepEqual([o.opened.inventories.contents.items.length, o.opened.inventories.contents.omitted], [30, 30]);
+  assert.ok(JSON.stringify(a).length < 3000);
+});
+
+test('motor tools pass the primitive result through, including {ok: false}', async () => {
+  const { hands, calls } = fakeHands({ mine: async () => ({ ok: false, reason: 'not found' }) });
+  assert.deepEqual(await run('walk_to', hands, { x: 3, y: 4 }), { ok: true, position: { x: 3, y: 4 } });
+  assert.deepEqual(await run('mine', hands, { name: 'tree', x: 1, y: 2 }), { ok: false, reason: 'not found' });
+  await run('place', hands, { item: 'stone-furnace', x: 5, y: 6 });
+  await run('craft', hands, { recipe: 'iron-gear-wheel', count: 2 });
+  await run('chat', hands, { text: 'hi' });
+  await run('open_map', hands);
+  await run('close_map', hands);
+  await run('close_gui', hands);
+  await run('pick_item', hands, { item: 'wood' });
+  const names = calls.map((c) => c[0]).filter((n) => !String(n).startsWith('looks.'));
+  assert.deepEqual(names, ['walkTo', 'mine', 'place', 'craft', 'chat', 'openMap', 'closeMap', 'closeGui', 'pickItem']);
+  assert.deepEqual(calls.find((c) => c[0] === 'walkTo')![1], { x: 3, y: 4 });
+  assert.deepEqual(calls.find((c) => c[0] === 'mine')![1], { name: 'tree', position: { x: 1, y: 2 } });
+  assert.deepEqual(calls.find((c) => c[0] === 'place')!.slice(1), ['stone-furnace', { x: 5, y: 6 }]);
+});
+
+test('machine tools call the hands with the entity, role and slot, and summarise the open window', async () => {
+  const { hands, calls } = fakeHands();
+  const e = { name: 'wooden-chest', position: { x: 3, y: 3 } };
+  const base = { name: 'wooden-chest', x: 3, y: 3 };
+  const o = await run('open_entity', hands, base);
+  assert.deepEqual(o.opened.inventories.contents, { size: 16, items: [{ slot: 1, name: 'wood', count: 10 }] });
+  assert.equal((await run('read_opened', hands)).opened.name, 'wooden-chest');
+  assert.equal((await run('insert_into', hands, { ...base, item: 'wood', count: 5 })).moved, 5);
+  assert.deepEqual((await run('take_from', hands, base)).taken, { 'iron-plate': 3 });
+  await run('pick_from_slot', hands, { ...base, role: 'contents', slot: 2, n: 3 });
+  await run('put_in_slot', hands, { ...base, role: 'contents', slot: 2, item: 'wood' });
+  const by = (n: string) => calls.find((c) => c[0] === n)!.slice(1);
+  assert.deepEqual(by('openEntity'), [e]);
+  assert.deepEqual(by('insertInto'), [e, 'wood', 5]);
+  assert.deepEqual(by('takeFrom'), [e, undefined]);
+  assert.deepEqual(by('pickFromSlot'), [e, 'contents', 2, 3]);
+  assert.deepEqual(by('putInSlot'), [e, 'contents', 2, { item: 'wood', n: undefined }]);
+  const { hands: none } = fakeHands({ opened: async () => null });
+  assert.deepEqual(await run('read_opened', none), { ok: false, reason: 'no entity window open' });
+  const { hands: far } = fakeHands({ openEntity: async () => ({ ok: false, reason: 'out of reach' }) });
+  assert.deepEqual(await run('open_entity', far, base), { ok: false, reason: 'out of reach' });
+});
+
+test('a failed look passes its reason through', async () => {
+  const { hands } = fakeHands({}, { at: async () => ({ ok: false, reason: 'nothing there' }) });
+  assert.deepEqual(await run('look_at', hands, { x: 1, y: 1 }), { ok: false, reason: 'nothing there' });
+});
+
+test('tools that change the inventory make the remembered inventory stale, even when they fail', async () => {
+  const cases: [string, Record<string, unknown>, string[]][] = [
+    ['mine', { name: 'tree', x: 1, y: 1 }, []], ['craft', { recipe: 'r' }, []], ['place', { item: 'i', x: 1, y: 1 }, []], ['pick_item', { item: 'wood' }, []],
+    ['insert_into', { name: 'c', x: 1, y: 1, item: 'wood' }, []], ['take_from', { name: 'c', x: 1, y: 1 }, []],
+    ['pick_from_slot', { name: 'c', x: 1, y: 1, role: 'contents', slot: 1 }, []], ['put_in_slot', { name: 'c', x: 1, y: 1, role: 'contents', slot: 1 }, []],
+  ];
+  for (const [name, input] of cases) {
+    const { hands, calls } = fakeHands();
+    assert.equal((await run('look_inventory', hands)).remembered, false);
+    assert.equal((await run('look_inventory', hands)).remembered, true, name);
+    await run(name, hands, input);
+    assert.ok(calls.some((c) => c[0] === 'looks.changed' && c[1] === 'inventory'), name);
+    assert.equal((await run('look_inventory', hands)).remembered, false, name); // looked at again
+  }
+  // a failing tool still invalidates
+  const { hands } = fakeHands({ mine: async () => ({ ok: false, reason: 'timeout' }) });
+  await run('look_inventory', hands);
+  await run('mine', hands, { name: 'tree', x: 1, y: 1 });
+  assert.equal((await run('look_inventory', hands)).remembered, false);
+  // crafting is told about craft; a pure look or walking does not invalidate
+  const f = fakeHands();
+  await run('craft', f.hands, { recipe: 'r' });
+  assert.ok(f.calls.some((c) => c[0] === 'looks.changed' && c[1] === 'crafting'));
+  await run('look_inventory', f.hands);
+  await run('walk_to', f.hands, { x: 1, y: 1 });
+  assert.equal((await run('look_inventory', f.hands)).remembered, true);
+});

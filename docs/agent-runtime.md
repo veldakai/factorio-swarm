@@ -54,32 +54,26 @@ To add a tool, write a `Tool` (name, description for the model, strict schema, h
 add it in `defaultTools()`. A handler returns the primitive's `{ok, ...}`; `{ok: false}` goes
 to the model as an error result with the reason. Tools bound their own output (nearby entities: nearest `limit`, counts by name for everything found, how many were left out; inventory summed by item). A result over 12000 characters is replaced by a valid JSON error telling the model to narrow the query.
 
-Tools now: `self_state`, `nearby_entities`, `walk_to`, `mine`, `pick_item`, `place`, `craft`,
-`chat`, `open_map`, `close_map`, `close_gui`.
+Tools (look, then know: facts come from look tools, each paired with the gesture a human
+would make, remembered with an age; changing tools mark the affected memory stale):
 
-## Playbooks
+| Group | Tool | Gesture | Returns |
+| --- | --- | --- | --- |
+| Glance | `glance` | none (the HUD) | position, health, hand, window or map open, walking, mining. Nothing else |
+| Look | `look_inventory` | open the character screen | item totals by name |
+| | `look_around` | look at the screen | nearest entities, counts by name, ore patches |
+| | `look_at` | hover | the hover panel of one entity or ore tile |
+| | `look_map` | open the map, zoom, pan | ore patches charted in a rectangle |
+| | `look_patch_richness` | map, hover an ore tile | ore amount of that tile |
+| | `look_crafting`, `look_research` | HUD, game view | queue; current research |
+| Motor | `walk_to`, `mine`, `pick_item`, `place`, `craft`, `chat`, `open_map`, `close_map`, `close_gui` | as named | the primitive's result |
+| Machines | `open_entity`, `read_opened` | click the entity; read its window | contents by role, recipe, status |
+| | `insert_into`, `take_from` | Ctrl+click fast transfer | items moved or taken |
+| | `pick_from_slot`, `put_in_slot` | click one slot | item and count in hand |
 
-A playbook is written know-how a model loads when relevant (an LLM skill): one Markdown
-file, `playbooks/NAME.md`. Format, loader and wiring work and are unit-tested;
-`playbooks/example.md` is a format example, the real texts come later.
-
-```
----
-name: example          must equal the file name
-version: 1             whole number, raised on every change of meaning
-description: one line saying when to load it
-applies: early, builder   optional: phase and role names, comma separated
----
-The know-how, written for the model.
-```
-
-| Part | Behaviour |
-| --- | --- |
-| Loader | `agent/src/playbooks.ts`: `loadPlaybook(name)`, `listPlaybooks()`. Returns name, version, description, applies, body and a short content hash. A missing file or front matter, a bad version or a name that differs from the file name is a one-line error, raised before the game is touched |
-| System prompt | Operator prompt, then a catalogue (one line per available playbook: name and description), then each loaded playbook, sorted by name. The same set gives the same bytes, so the prompt-cache prefix holds between runs |
-| Trace | The `task` span records `swarm.playbooks`, a list of `name@version#hash` (empty when none). The hash tells apart two edits that kept the same version |
-
-The model cannot load a playbook itself yet: the operator picks them with `--playbook`.
+Every look takes `refresh` and returns `age_ticks` (60 per second), `remembered` and
+`seen_at_tick`. Mining, crafting, placing and every transfer call `looks.changed` for
+inventory (and what they touch) even when they fail, so the next look repeats the gesture.
 
 ## Trace
 

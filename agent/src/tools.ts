@@ -1,12 +1,19 @@
-// The tools a model can call: the motor primitives and senses of the rig, described for the model.
+// The tools a model can call: the motor primitives, looks and machine hands of the rig, described for the model.
 // Add a tool by writing one Tool and registering it; the loop and the model code do not change.
+// Facts come from look tools, each paired with the visible gesture a human would make and remembered with an age;
+// the glance tool shows only what the HUD always shows.
 import type { Player } from '../../rig/src/player.ts';
+import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
+import type { Hovered, Item } from '../../rig/src/senses.ts';
+import type { Opened } from '../../rig/src/machines.ts';
 
-/** What tools may touch: the part of Player they use. The real Player satisfies it; tests pass a fake. */
-export type Hands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'mine' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui' | 'releaseAll'> & {
-  /** Releases every key and mouse button held. The loop calls it when it abandons a primitive. Player gets it from its owner. */
-  releaseAll?(): Promise<unknown>;
-};
+/** The primitives tools use. The real Player satisfies it; tests pass a fake. */
+type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
+  | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'releaseAll'>;
+/** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
+export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'>;
+/** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
+export type Hands = Motor & { looks: LooksHands };
 
 /** The primitives' result shape: {ok: true, ...} or {ok: false, reason, ...}. */
 export type ToolResult = { ok: true; [k: string]: unknown } | { ok: false; reason: string; [k: string]: unknown };
@@ -73,7 +80,10 @@ const schema = (properties: Schema['properties'], required: string[] = Object.ke
 const NONE = schema({});
 const x = { type: 'number', description: 'World x coordinate in tiles (east is larger).' } as const;
 const y = { type: 'number', description: 'World y coordinate in tiles (south is larger).' } as const;
+const refresh = { type: 'boolean', description: 'Repeat the gesture and read it again even if a recent answer is remembered. Default false.' } as const;
+const target = { name: { type: 'string', description: 'Entity name, for example "wooden-chest".' }, x, y } as const;
 const round = (n: number) => Math.round(n * 10) / 10;
+const pos = (p: { x: number; y: number }) => ({ x: round(p.x), y: round(p.y) });
 
 /** Counts by name, most numerous first, at most `max` names; the rest are summed into other. */
 function countBy<T>(list: T[], key: (t: T) => string, weight: (t: T) => number = () => 1, max = 20) {
@@ -84,55 +94,156 @@ function countBy<T>(list: T[], key: (t: T) => string, weight: (t: T) => number =
   const other = sorted.slice(max).reduce((a, [, n]) => a + n, 0);
   return other ? { counts, other } : { counts };
 }
+/** The first n entries and how many were left out. */
+const first = <T>(list: T[], n: number) => ({ list: list.slice(0, n), omitted: Math.max(0, list.length - n) });
 
-// The sense returns at most this many entities; asking for more than we show tells the model how many were left out.
-const NEARBY_FETCH = 200;
+/** The envelope of a look: what was seen, how old the answer is, and whether it came from memory (no gesture made). */
+function seen<T>(r: Seen<T>, shape: (v: T) => Record<string, unknown>): ToolResult {
+  if (!r.ok) return r;
+  return { ok: true, ...shape(r.value), age_ticks: r.ageTicks, remembered: r.remembered, seen_at_tick: r.tick };
+}
 
-export const selfState: Tool = {
-  name: 'self_state',
+/** A tool that changes the world or the inventory: whatever the outcome, remembered facts of these kinds are no longer trusted. */
+function changing(tool: Tool, kinds: string[]): Tool {
+  return {
+    ...tool,
+    async run(h, i) {
+      try { return await tool.run(h, i); } finally { for (const k of kinds) h.looks.changed(k); }
+    },
+  };
+}
+
+// ---------- glance: what the HUD always shows ----------
+
+export const glance: Tool = {
+  name: 'glance',
   description:
-    'Look at yourself: position, what is in your inventory and hands, what you are selected on under the cursor, any open window, ' +
-    'items being crafted, current research, health and your reach distances. Use it to check the result of any action. ' +
-    'Returns one object; "opened" is "none" when no window is open, and "render_mode" is "game" in the normal view.',
+    'Glance at the screen without any gesture: where you stand, your health, what is in your hand, whether a window or the map is open, ' +
+    'and whether you are walking or mining. It shows nothing else: use the look tools for inventory, surroundings and the rest. ' +
+    'Cheap; use it to check the result of walking, and before acting to see that no window is in the way.',
   input_schema: NONE,
   async run(h) {
     const s = await h.self();
-    // Inventory is summed by item name (largest first, 30 names at most); the crafting queue shows its first 10 entries.
-    const inv = countBy(s.inventory, (i) => i.name, (i) => i.count, 30);
-    return {
-      ok: true, position: s.position, surface: s.surface, tick: s.tick, render_mode: s.render_mode, opened: s.opened, health: s.health,
-      cursor: s.cursor, selected: s.selected, walking: s.walking.walking, mining: s.mining, reach: s.reach,
-      inventory: inv.counts, ...(inv.other ? { inventory_other_items: inv.other } : {}),
-      crafting: s.crafting.slice(0, 10), crafting_omitted: Math.max(0, s.crafting.length - 10), research: s.research,
-    };
+    return { ok: true, position: pos(s.position), health: s.health, cursor: s.cursor, opened: s.opened, map_open: s.render_mode !== 'game', walking: s.walking.walking, mining: s.mining.mining };
   },
 };
 
-export const nearbyEntities: Tool = {
-  name: 'nearby_entities',
+// ---------- looks ----------
+
+export const lookInventory: Tool = {
+  name: 'look_inventory',
   description:
-    'Look around: list entities (buildings, trees, rocks, ore tiles) near you that you have seen, nearest first. ' +
-    'Use it to find what to mine, walk to or build next to, and to confirm something was built. Each entry has name, type, ' +
-    'position, distance in tiles, and the amount for ore. Filter by name or type to keep the list short.',
-  input_schema: schema({
-    radius: { type: 'number', description: 'Search radius in tiles around you. Default 20.', minimum: 1, maximum: 64 },
-    limit: { type: 'integer', description: 'Most entries to list, nearest first. Default 20. The reply also counts everything found by name.', minimum: 1, maximum: 50 },
-    names: { type: 'array', items: { type: 'string' }, description: 'Only these entity names, for example ["iron-ore"].' },
-    types: { type: 'array', items: { type: 'string' }, description: 'Only these entity types, for example ["tree"].' },
-    resources: { type: 'boolean', description: 'Include ore tiles. Default true.' },
-  }, []),
+    'Open the character screen (E) and read your inventory, then close it. Prefer it before crafting or building to know what you carry. ' +
+    'Returns item totals by name, the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes.',
+  input_schema: schema({ refresh }, []),
   async run(h, i) {
-    const limit = (i.limit as number | undefined) ?? 20;
-    const all = await h.nearby((i.radius as number | undefined) ?? 20, {
-      limit: NEARBY_FETCH, names: i.names as string[] | undefined, types: i.types as string[] | undefined,
-      resources: i.resources as boolean | undefined,
+    return seen(await h.looks.inventory({ refresh: i.refresh as boolean | undefined }), (v: Item[]) => {
+      const c = countBy(v, (e) => e.name, (e) => e.count, 40);
+      return { items: c.counts, ...(c.other ? { other_items: c.other } : {}) };
     });
-    const list = all.slice(0, limit);
-    return {
-      ok: true, found: all.length, ...(all.length >= NEARBY_FETCH ? { found_is_a_minimum: true } : {}), shown: list.length, omitted: all.length - list.length,
-      ...countBy(all, (e) => e.name), entities: list.map((e) => ({ name: e.name, type: e.type, position: { x: round(e.position.x), y: round(e.position.y) }, distance: round(e.dist), ...(e.amount !== undefined ? { amount: e.amount } : {}) })) };
   },
 };
+
+export const lookAround: Tool = {
+  name: 'look_around',
+  description:
+    'Look at the game screen: the entities (trees, rocks, buildings, ore tiles) and ore patches inside the visible area around you, nearest first. ' +
+    'Prefer it to find what to mine, walk to or build next to. Returns counts of everything seen by name, the nearest `limit` entities with positions, ' +
+    'and the age of the answer; things move, so refresh after a while.',
+  input_schema: schema({ limit: { type: 'integer', description: 'Most entities to list, nearest first. Default 20.', minimum: 1, maximum: 50 }, refresh }, []),
+  async run(h, i) {
+    const limit = (i.limit as number | undefined) ?? 20;
+    return seen(await h.looks.around({ refresh: i.refresh as boolean | undefined }), (v: Around) => {
+      const sorted = [...v.entities].sort((a, b) => a.dist - b.dist);
+      const list = first(sorted, limit);
+      const patches = first(v.resources, 10);
+      return {
+        area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) },
+        found: v.entities.length, ...countBy(v.entities, (e) => e.name),
+        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), distance: round(e.dist) })), entities_omitted: list.omitted,
+        patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
+      };
+    });
+  },
+};
+
+function hoveredOut(v: Hovered): Record<string, unknown> {
+  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), status: v.status, health: v.health, amount: v.amount };
+  for (const k of ['contents', 'fuel', 'ammo'] as const) {
+    const l = v[k];
+    if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
+  }
+  return out;
+}
+
+export const lookAt: Tool = {
+  name: 'look_at',
+  description:
+    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount. ' +
+    'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
+    'Fails with "off screen" or "nothing there". Returns the age of the answer.',
+  input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
+  async run(h, i) {
+    return seen(await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined }), hoveredOut);
+  },
+};
+
+export const lookMap: Tool = {
+  name: 'look_map',
+  description:
+    'Open the map, zoom and pan it to a rectangle of the world and read the ore patches charted there (where they are, not how rich), then close the map. ' +
+    'Prefer it to find ore beyond the screen. Fails when the rectangle is too big for the map window. Returns the age of the answer.',
+  input_schema: schema({
+    x1: { type: 'number', description: 'West edge, world tiles.' }, y1: { type: 'number', description: 'North edge, world tiles.' },
+    x2: { type: 'number', description: 'East edge, world tiles.' }, y2: { type: 'number', description: 'South edge, world tiles.' }, refresh,
+  }, ['x1', 'y1', 'x2', 'y2']),
+  async run(h, i) {
+    const a = i as Record<string, number>;
+    const area = { left_top: { x: Math.min(a.x1, a.x2), y: Math.min(a.y1, a.y2) }, right_bottom: { x: Math.max(a.x1, a.x2), y: Math.max(a.y1, a.y2) } };
+    return seen(await h.looks.map(area, { refresh: i.refresh as boolean | undefined }), (v: MapView) => {
+      const p = first(v.patches, 15);
+      return {
+        seen_area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, zoom: round(v.zoom),
+        patches: p.list.map((e) => ({ resource: e.resource, tiles: e.tiles, centroid: pos(e.centroid) })), patches_omitted: p.omitted,
+      };
+    });
+  },
+};
+
+export const lookPatchRichness: Tool = {
+  name: 'look_patch_richness',
+  description:
+    'Open the map, zoom in on an ore patch and hover one of its tiles to read how much ore is left there, then close the map. ' +
+    'Prefer it to choose between patches. Give the patch resource and centroid from look_around or look_map. Returns the amount of the hovered tile and the age of the answer.',
+  input_schema: schema({ resource: { type: 'string', description: 'Ore name, for example "iron-ore".' }, x, y, refresh }, ['resource', 'x', 'y']),
+  async run(h, i) {
+    return seen(await h.looks.richness({ resource: i.resource as string, centroid: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined }),
+      (v) => ({ resource: v.resource, tile: pos(v.position), amount: v.amount }));
+  },
+};
+
+export const lookCrafting: Tool = {
+  name: 'look_crafting',
+  description: 'Look at the crafting queue shown on the HUD in game view (leaves the map first). Prefer it to see whether hand crafting has finished. Returns the queue and its age.',
+  input_schema: schema({ refresh }, []),
+  async run(h, i) {
+    return seen(await h.looks.crafting({ refresh: i.refresh as boolean | undefined }), (v) => {
+      const f = first(v, 20);
+      return { queue: f.list, queue_omitted: f.omitted };
+    });
+  },
+};
+
+export const lookResearch: Tool = {
+  name: 'look_research',
+  description: 'Look at the current research and its progress shown on the HUD in game view (leaves the map first). Returns null when nothing is being researched, and the age of the answer.',
+  input_schema: schema({ refresh }, []),
+  async run(h, i) {
+    return seen(await h.looks.research({ refresh: i.refresh as boolean | undefined }), (v) => ({ research: v }));
+  },
+};
+
+// ---------- motor ----------
 
 export const walkTo: Tool = {
   name: 'walk_to',
@@ -143,41 +254,41 @@ export const walkTo: Tool = {
   run: (h, i) => h.walkTo({ x: i.x as number, y: i.y as number }, i.tolerance as number | undefined),
 };
 
-export const mine: Tool = {
+export const mine: Tool = changing({
   name: 'mine',
   description:
-    'Mine one thing by hand (a tree, rock, ore tile or building), walking into reach first. Give the name and position as listed by nearby_entities. ' +
+    'Mine one thing by hand (a tree, rock, ore tile or building) by holding the mouse on it, walking into reach first. Give the name and position as listed by look_around. ' +
     'Returns what was added to your inventory. Fails with "not found", "out of reach" or "timeout". Ore tiles stay after mining; trees and rocks vanish.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "iron-ore" or "tree-01".' }, x, y }),
   run: (h, i) => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
-};
+}, ['inventory', 'around', 'at']);
 
-export const pickItem: Tool = {
+export const pickItem: Tool = changing({
   name: 'pick_item',
   description:
     'Take a whole stack of an item from your inventory into your hand (opens the character screen and clicks the slot). ' +
-    'Use it before placing by hand, or to check an item is really in your inventory. Fails with "not in inventory".',
+    'Use it before placing by hand. Fails with "not in inventory".',
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "stone-furnace".' } }),
   run: (h, i) => h.pickItem(i.item as string),
-};
+}, ['inventory']);
 
-export const place: Tool = {
+export const place: Tool = changing({
   name: 'place',
   description:
     'Build an item from your inventory at a world position: walks into reach, picks the item, closes windows and clicks the spot. ' +
     'Returns the new entity once it is visible there. Fails with "item cannot be placed", "not in inventory" or "not placed (blocked or out of reach)".',
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y }),
   run: (h, i) => h.place(i.item as string, { x: i.x as number, y: i.y as number }),
-};
+}, ['inventory', 'around', 'at']);
 
-export const craft: Tool = {
+export const craft: Tool = changing({
   name: 'craft',
   description:
     'Hand-craft an item from your inventory (opens the character screen, searches the recipe and clicks it). Crafting continues in the background; ' +
-    'check self_state "crafting" and "inventory" to see when it is finished. Fails with "unknown recipe", "recipe not researched" or "missing ingredients".',
+    'use look_crafting and look_inventory to see when it is finished. Fails with "unknown recipe", "recipe not researched" or "missing ingredients".',
   input_schema: schema({ recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' }, count: { type: 'integer', description: 'How many. Default 1.', minimum: 1, maximum: 100 } }, ['recipe']),
   run: (h, i) => h.craft(i.recipe as string, i.count as number | undefined),
-};
+}, ['inventory', 'crafting']);
 
 export const chat: Tool = {
   name: 'chat',
@@ -188,7 +299,7 @@ export const chat: Tool = {
 
 export const openMap: Tool = {
   name: 'open_map',
-  description: 'Open the map view (the M key). Returns the render mode. Use it to look at the wider area; close it again before walking or building.',
+  description: 'Open the map view (the M key) and leave it open. Returns the render mode. The look tools open and close the map themselves; use this only to work on the map yourself, and close it before walking or building.',
   input_schema: NONE,
   run: (h) => h.openMap(),
 };
@@ -207,7 +318,82 @@ export const closeGui: Tool = {
   run: (h) => h.closeGui(),
 };
 
-/** The first tool set. Looks and machine tools get added here as they arrive. */
+// ---------- machines and containers ----------
+
+function openedOut(o: Opened): Record<string, unknown> {
+  const inventories: Record<string, unknown> = {};
+  for (const [role, s] of Object.entries(o.inventories)) {
+    const f = first(s.items, 30);
+    inventories[role] = { size: s.size, items: f.list, ...(f.omitted ? { omitted: f.omitted } : {}) };
+  }
+  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, recipe: o.recipe, progress: o.progress, inventories };
+}
+
+export const openEntity: Tool = changing({
+  name: 'open_entity',
+  description:
+    'Walk up to a chest, furnace or machine and click it to open its window; returns what the window shows (contents by role, recipe, status). ' +
+    'Prefer it before moving items in or out by slot. Fails with "out of reach" if you are too far; walk closer first. Opening a window empties your hand.',
+  input_schema: schema(target),
+  async run(h, i) {
+    const r = await h.openEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
+    return r.ok ? { ok: true, opened: openedOut(r.opened) } : r;
+  },
+}, ['inventory']);
+
+export const readOpened: Tool = {
+  name: 'read_opened',
+  description: 'Read the machine or chest window that is open right now: contents by role (fuel, input, output, contents), recipe, status and progress. It shows only what the open window shows; fails with "no entity window open".',
+  input_schema: NONE,
+  async run(h) {
+    const o = await h.opened();
+    return o ? { ok: true, opened: openedOut(o) } : { ok: false, reason: 'no entity window open' };
+  },
+};
+
+export const insertInto: Tool = changing({
+  name: 'insert_into',
+  description:
+    'Put items from your inventory into a chest or machine in reach with Ctrl+click (fuel goes to fuel, ingredients to input). Moves whole stacks, so more than count can move. ' +
+    'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved.',
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: { type: 'integer', description: 'At least this many; omit for one stack.', minimum: 1, maximum: 10000 } }, ['name', 'x', 'y', 'item']),
+  run: (h, i) => h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined),
+}, ['inventory', 'at']);
+
+export const takeFrom: Tool = changing({
+  name: 'take_from',
+  description:
+    'Take the output or contents of a chest or machine in reach into your inventory with Ctrl+click on its window. Needs an empty hand. Returns what you gained. ' +
+    'Prefer it to collect furnace or assembler output or empty a chest.',
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there.' } }, ['name', 'x', 'y']),
+  run: (h, i) => h.takeFrom({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string | undefined),
+}, ['inventory', 'at']);
+
+const slotProps = { ...target, role: { type: 'string', description: 'Inventory role in the window: "contents", "fuel", "input", "output" or "modules".' }, slot: { type: 'integer', description: 'Slot number in that role, counting from 1.', minimum: 1, maximum: 200 } } as const;
+
+export const pickFromSlot: Tool = changing({
+  name: 'pick_from_slot',
+  description:
+    'Open a chest or machine and click one slot to take its stack (or exactly n of it) into your hand. Use it when you need a particular slot or amount; ' +
+    'otherwise take_from is simpler. The items stay in your hand until you put them somewhere.',
+  input_schema: schema({ ...slotProps, n: { type: 'integer', description: 'Take exactly this many; omit for the whole stack.', minimum: 1, maximum: 10000 } }, ['name', 'x', 'y', 'role', 'slot']),
+  run: (h, i) => h.pickFromSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, i.n as number | undefined),
+}, ['inventory', 'at']);
+
+export const putInSlot: Tool = changing({
+  name: 'put_in_slot',
+  description:
+    'Put items into one slot of a chest or machine. With item: opens it and takes that item from your inventory first. Without: your hand must already hold a stack and its window be open. ' +
+    'With n, puts exactly n. What is left stays in your hand. Use it for a particular slot or amount; otherwise insert_into is simpler.',
+  input_schema: schema({ ...slotProps, item: { type: 'string', description: 'Item to take from your inventory; omit to use what is in your hand.' }, n: { type: 'integer', description: 'Put exactly this many; omit for the whole stack.', minimum: 1, maximum: 10000 } }, ['name', 'x', 'y', 'role', 'slot']),
+  run: (h, i) => h.putInSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, { item: i.item as string | undefined, n: i.n as number | undefined }),
+}, ['inventory', 'at']);
+
+/** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
 export function defaultTools(): ToolRegistry {
-  return new ToolRegistry().add(selfState, nearbyEntities, walkTo, mine, pickItem, place, craft, chat, openMap, closeMap, closeGui);
+  return new ToolRegistry().add(
+    glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
+    walkTo, mine, pickItem, place, craft, chat, openMap, closeMap, closeGui,
+    openEntity, readOpened, insertInto, takeFrom, pickFromSlot, putInSlot,
+  );
 }

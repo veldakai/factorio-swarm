@@ -24,7 +24,7 @@ const results = (m: any): any[] => m.content;
 
 test('a scripted multi-step task reaches done', async () => {
   const model = new ScriptedModel([
-    calls([['self_state', {}]]),
+    calls([['glance', {}]]),
     calls([['walk_to', { x: 5, y: 6 }]]),
     say('Reached the ore; self_state shows me at 5,6.'),
   ]);
@@ -41,7 +41,7 @@ test('a scripted multi-step task reaches done', async () => {
   // The goal opens the conversation, and each request carries the history so far.
   assert.deepEqual(model.requests[0].messages, [{ role: 'user', content: 'get iron' }]);
   assert.equal(model.requests[0].system, 'SYS');
-  assert.equal(model.requests[0].tools.length, 11);
+  assert.equal(model.requests[0].tools.length, 23);
   const last = model.requests[2].messages;
   assert.deepEqual(last.map((m) => m.role), ['user', 'assistant', 'user', 'assistant', 'user']);
   assert.equal(results(last[4])[0].tool_use_id, 't1');
@@ -102,7 +102,7 @@ test('budget: the task pauses with a reason before the next call, and can resume
   const budget = new Budget({ capUsdPerHour: 0.01, now: clock.now });
   // 1M output tokens on Sonnet 5.5 costs $10, far over the cap.
   const dear = { usage: { input: 0, output: 1_000_000, cacheRead: 0, cacheWrite: 0 } };
-  const model = new ScriptedModel([calls([['self_state', {}]], dear), say('finished')]);
+  const model = new ScriptedModel([calls([['glance', {}]], dear), say('finished')]);
   const out = await setup(model, { budget }).run();
   assert.equal(out.kind, 'stopped');
   if (out.kind !== 'stopped') return;
@@ -117,7 +117,7 @@ test('budget: the task pauses with a reason before the next call, and can resume
 });
 
 test('max steps ends the task with a reason', async () => {
-  const model = new ScriptedModel(Array.from({ length: 5 }, () => calls([['self_state', {}]])));
+  const model = new ScriptedModel(Array.from({ length: 5 }, () => calls([['glance', {}]])));
   const out = await setup(model, { maxSteps: 3 }).run();
   assert.equal(out.kind, 'stopped');
   if (out.kind === 'stopped') { assert.equal(out.reason, 'max_steps'); assert.equal(out.steps, 3); }
@@ -163,7 +163,7 @@ test('model errors stop the task; max_tokens never runs a half-written tool call
   const m = await t.run();
   assert.equal(m.kind === 'stopped' && m.reason, 'model_error');
   if (m.kind === 'stopped') assert.match(m.detail, /max_tokens/);
-  assert.equal(t.calls.length, 0);
+  assert.deepEqual(t.calls.map((c) => c[0]), ['releaseAll']); // the tool never ran; only the exit release did
 });
 
 test('pause_turn is continued; a PROBLEM report is flagged', async () => {
@@ -175,7 +175,7 @@ test('pause_turn is continued; a PROBLEM report is flagged', async () => {
 
 test('the trace is a tree: task, steps, then the model call and each tool call under their step', async () => {
   const model = new ScriptedModel([
-    calls([['self_state', {}], ['chat', { text: 'x' }]], { usage: { input: 100, output: 20, cacheRead: 5000, cacheWrite: 700 } }),
+    calls([['glance', {}], ['chat', { text: 'x' }]], { usage: { input: 100, output: 20, cacheRead: 5000, cacheWrite: 700 } }),
     say('done'),
   ]);
   const t = setup(model);
@@ -204,7 +204,7 @@ test('the trace is a tree: task, steps, then the model call and each tool call u
   assert.equal(a['swarm.stop_reason'], 'tool_use');
   assert.ok(Math.abs((a['swarm.cost_usd'] as number) - (200 + 200 + 500 + 1750) / 1e6) < 1e-12);
   const tools = t.spans.filter((s) => s.name.startsWith('tool '));
-  assert.deepEqual(tools.map((s) => s.name), ['tool self_state', 'tool chat']);
+  assert.deepEqual(tools.map((s) => s.name), ['tool glance', 'tool chat']);
   assert.ok(tools.every((s) => s.parentSpanId === steps[0].spanId));
   assert.equal(tools[1].attributes['swarm.tool.arguments'], '{"text":"x"}');
   assert.equal(tools[0].attributes['swarm.tool.ok'], true);
@@ -218,12 +218,12 @@ test('the file tracer writes runtime/traces/RUN/AGENT.jsonl, one span per line',
   try {
     const { tracer, file } = fileTracer(dir, 'run1', 'a1');
     assert.equal(file, path.join(dir, 'run1', 'a1.jsonl'));
-    const model = new ScriptedModel([calls([['self_state', {}]]), say('ok')]);
+    const model = new ScriptedModel([calls([['glance', {}]]), say('ok')]);
     const t = setup(model, { tracer });
     await t.run();
     const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as SpanRecord);
     assert.equal(lines.length, 6); // task, 2 steps, 2 model calls, 1 tool call
-    assert.deepEqual(lines.map((l) => l.name).sort(), ['chat claude-sonnet-5-5', 'chat claude-sonnet-5-5', 'step 1', 'step 2', 'task', 'tool self_state']);
+    assert.deepEqual(lines.map((l) => l.name).sort(), ['chat claude-sonnet-5-5', 'chat claude-sonnet-5-5', 'step 1', 'step 2', 'task', 'tool glance']);
     assert.equal(lines[0].resource['swarm.run'], 'run1');
     assert.equal(lines[0].resource['swarm.agent'], 'a1');
     assert.match(lines[0].traceId, /^[0-9a-f]{32}$/);
@@ -247,7 +247,7 @@ test('hands are released on a tool timeout and on every other early exit, not on
   assert.equal(r.count(), 1);
   // max steps, budget, refusal, model error, model timeout
   r = withRelease();
-  await setup(new ScriptedModel([calls([['self_state', {}]])]), { maxSteps: 1 }, r.h).run();
+  await setup(new ScriptedModel([calls([['glance', {}]])]), { maxSteps: 1 }, r.h).run();
   assert.equal(r.count(), 1);
   r = withRelease();
   await setup(new ScriptedModel([say('x')]), { budget: new Budget({ capUsdPerHour: 0 }) }, r.h).run();
@@ -265,7 +265,7 @@ test('hands are released on a tool timeout and on every other early exit, not on
   const hung = fakeHands();
   (hung.hands as any).releaseAll = () => new Promise(() => {});
   const t0 = Date.now();
-  const out = await setup(new ScriptedModel([calls([['self_state', {}]])]), { maxSteps: 1 }, hung).run();
+  const out = await setup(new ScriptedModel([calls([['glance', {}]])]), { maxSteps: 1 }, hung).run();
   assert.equal(out.kind, 'stopped');
   assert.ok(Date.now() - t0 < 5000);
   // normal finish
