@@ -1,7 +1,7 @@
 # Evaluation
 
 How we test and score the game agents: four levels of cases, seeds, milestone saves,
-gates, and where results land. Status: **designed, not built.** What exists today: unit
+gates, and where results land. Status: **designed; level 1 runner built** (see Running it). What exists today: unit
 tests with a scripted model, live tests in `rig/test/live/` and `agent/test/live/`, and one
 real charter run (burner-city on one map: done in 54 model calls, about 3.5 minutes,
 0.22 USD; Factorio 2.1.25, claude-sonnet-5-5).
@@ -520,3 +520,40 @@ milestone numbers are from [roadmap.md](roadmap.md).
 | 10 | Findings command and table, reviewer handoff | a finding becomes a case in the funnel | 17: ghost fill |
 | 11 | Reflex set runner, threshold sweep, Jev shadow, `reshape` findings; A/B command | case 29 baseline; one A/B report | 22: task board |
 | 12 | Team cases: 2 agents per slot, human-entity check, module match | `ms-red-science` on 2 dev seeds | 24: planner rung |
+
+## Running it
+
+Status: **level 1 works** (five cases, one slot, results in Postgres). Levels 2 to 4, seeds
+screening, saves, spend ledger and gates are not built. Checked on game 2.1.25, seeds 4101 and
+4102, slots `ev1` and `ev2`.
+
+| Command | Does |
+| --- | --- |
+| `swarm eval check` | validates every file under `eval/cases/` |
+| `swarm eval run --level action [--case ID] [--seed N] [--slot ev1] [--keep]` | runs the action cases on a slot; one line per case, a summary, exit 1 unless all pass |
+| `swarm server create NAME --seed N --map-gen-settings FILE --map-settings FILE --no-auto-pause` | what the slot's server is made with (`eval/maps/`: peaceful, expansion off) |
+
+The slot's server is `evK` and its client `eK1`. `--seed` creates the server the first time; an existing
+slot must have the same seed. The runner stops only what it started, unless `--keep` leaves it
+running for the next run. It waits for 6 GB of free memory before it starts a client, strips
+`FSWARM_RCON*` from its own environment, and takes the slot lock and the client lock
+(`runtime/locks/`, `rig/src/lock.ts`, the same lock the live tests use).
+
+Each case: resolve the anchor, run the fixtures, call the primitive, poll the truth checks (up to
+`within` ticks), then the standing checks (client in game, no desync line). A failed case is run twice
+more: all failed is `fail`, a mix is `flaky`. An exception (RCON, bridge, setup) is an infra error,
+retried once, never counted as a pass or fail.
+
+Where this differs from the plan above:
+
+| Plan | Built |
+| --- | --- |
+| One map file `eval/maps/eval.json` | Two, because Factorio keeps peaceful mode in map-gen settings and expansion in map settings; both must be complete files, made from the game's examples |
+| `eval/fixtures.ts`, `eval/truth.ts` | `rig/src/eval/fixtures.ts` and `truth.ts` (the rig type-checks and tests that folder) |
+| `lab` save with a flat start | any seed; `arena` finds a dry spot near the anchor, clears it, and the anchor moves there |
+| Mining "fails cleanly beyond 2.7 tiles" | `mine` walks into reach itself, so the case checks the mined ore only |
+| `act-walk-around-rocks` | version 2 uses a closed wall of five rocks; with gaps (version 1) `walk_to` got stuck in 1 of 3 attempts on seed 4102 |
+
+Results: `runtime/eval/results/SUITE.jsonl`. `swarm obs load` writes one `swarm.eval_episode` row per case
+result (level, case id and version, seed, verdict, pass, reason, ticks, wall ms, model calls, cost, attempts,
+git commit) and the view `swarm.eval_case_latest`.

@@ -151,3 +151,7 @@
 {"at":"2026-12-19T16:45:19.611Z","item":"eval-plan","phase":"committed","commit":"5d4f3c4"}
 {"at":"2026-12-19T16:45:30.268Z","item":"roadmap","phase":"accepted","note":"Council of three reviewed; lead decisions applied. Numbers beyond burner city are guesses until the baseline"}
 {"at":"2026-12-19T16:45:31.370Z","item":"eval-plan","phase":"accepted","note":"Council of three reviewed; one gate table; baseline cells pending seed study"}
+{"at":"2026-12-19T16:47:49.835Z","item":"reflex-layer","phase":"review","agent":"reviewer"}
+{"at":"2026-12-19T16:47:50.762Z","item":"reflex-layer","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"wire ears and rulebook into swarm agent run, live proof"}
+{"at":"2026-12-19T16:59:40.924Z","item":"seed-study","phase":"review","agent":"seed-202","note":"done"}
+{"at":"2026-12-19T16:59:47.198Z","item":"case-runner","phase":"review","agent":"rig-engineer","note":"level 1 runner built, awaiting review"}

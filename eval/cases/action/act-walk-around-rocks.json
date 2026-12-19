@@ -1,8 +1,8 @@
 {
   "id": "act-walk-around-rocks",
   "level": "action",
-  "version": 1,
-  "proves": "walk_to arrives past a row of rocks within its timeout",
+  "version": 2,
+  "proves": "walk_to arrives past a closed wall of rocks (no gap to squeeze through) within its timeout",
   "tags": [
     "motor",
     "walk"
@@ -20,7 +20,15 @@
       "entity": "big-rock",
       "at": [
         0,
-        -3
+        -4
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "big-rock",
+      "at": [
+        0,
+        -2
       ]
     },
     {
@@ -36,7 +44,15 @@
       "entity": "big-rock",
       "at": [
         0,
-        3
+        2
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "big-rock",
+      "at": [
+        0,
+        4
       ]
     },
     {
@@ -78,7 +94,7 @@
     }
   ],
   "limits": {
-    "wallSeconds": 25
+    "wallSeconds": 28
   },
   "repeats": {
     "change": 1,

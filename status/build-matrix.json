@@ -408,7 +408,7 @@
           "title": "Runner for action and behaviour cases (levels 1-2)",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "eval case schema, locks, action runner, postgres rows"
+          "note": "level 1 runner built, awaiting review"
         },
         {
           "id": "milestone-saves",
@@ -426,7 +426,8 @@
           "id": "seed-study",
           "title": "Seed study: burner city on four seeds, findings",
           "state": "doing",
-          "changed": "2026-12-19"
+          "changed": "2026-12-19",
+          "note": "done"
         }
       ]
     },
@@ -451,7 +452,7 @@
           "title": "Reflex layer: typed small-model decisions, Haiku now, Jev slot",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "reflex provider, chat-line reflex, rulebook"
+          "note": "wire ears and rulebook into swarm agent run, live proof"
         }
       ]
     },
