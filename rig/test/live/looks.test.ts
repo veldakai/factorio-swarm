@@ -172,7 +172,7 @@ test('around: the viewport edge is where zoom and window size put it (fixtures j
   const s = await p.self();
   const k = (32 * s.zoom * s.density) / p.window.pxPerPt; // points per tile, worked out here, not by looks.ts
   const hw = p.window.w / 2 / k, hh = p.window.h / 2 / k;
-  assert.ok(Math.abs(hw - 14.86) < 0.1 && Math.abs(hh - 8.36) < 0.1, `expected 1280x720 at zoom 1.35: ${hw} x ${hh}`);
+  assert.ok(Math.abs(hw / hh - 16 / 9) < 0.01 && hw > 5 && hw < 40, `half viewport ${hw} x ${hh} (zoom ${s.zoom}, whatever an earlier test left it at)`);
   const px = s.position.x, py = s.position.y;
   const spots = { inE: [px + hw - 1.5, py], outE: [px + hw + 2, py], inW: [px - hw + 1.5, py], outW: [px - hw - 2, py],
     inS: [px, py + hh - 1.5], outS: [px, py + hh + 2], inN: [px, py - hh + 1.5], outN: [px, py - hh - 2] };

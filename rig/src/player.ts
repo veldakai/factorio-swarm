@@ -289,8 +289,11 @@ export class Player {
     const screen = this.toScreen(world, v);
     if (!this.onScreen(screen)) return { ok: false, reason: 'off screen', screen };
     await this.moveMouse(screen);
-    await new Promise((r) => setTimeout(r, 50)); // selection updates on the next game frame
-    return { ok: true, screen, selected: (await this.self()).selected };
+    // The game picks the entity under the cursor about 4 to 5 ticks after the mouse moved (measured on 2.1.25), so
+    // wait for 6 ticks by the game's own clock, not by the wall clock: a slow client needs longer.
+    const t0 = (await this.self()).tick;
+    const s = await this.until(() => this.self(), (x) => x.tick >= t0 + 6, 800, 10);
+    return { ok: true, screen, selected: s.value.selected };
   }
 
   /**
@@ -299,8 +302,21 @@ export class Player {
    * position) can cover that point and win, so when another entity is selected the cursor tries points around
    * and above the target until the target itself is selected.
    */
-  async select(e: { name: string; position: Pos }): Promise<Result<{ screen: Pos }>> {
+  async select(e: { name: string; position: Pos }, attempt = 0): Promise<Result<{ screen: Pos }>> {
     const is = (h: SelfState['selected']) => h?.name === e.name && dist(h.position, e.position) < 0.01;
+    // An open GUI covers the cursor: nothing in the world can be selected through it.
+    const gui = (await this.self()).opened;
+    if (gui !== 'none') return { ok: false, reason: `a GUI is open (${gui}): close it first` };
+    if (attempt > 0) { // second try: other points on the entity than the first try used (a neighbour may cover the first)
+      let last: SelfState['selected'] = null;
+      for (const [dx, dy] of [...SELECT_OFFSETS.slice(4), ...SELECT_OFFSETS.slice(0, 4)]) {
+        const h = await this.hover({ x: e.position.x + dx, y: e.position.y + dy });
+        if (!h.ok) continue;
+        last = h.selected;
+        if (is(h.selected)) return { ok: true, screen: h.screen };
+      }
+      return { ok: false, reason: 'not selectable', selected: last };
+    }
     // The view takes up to a second to settle after a walk (longer on a freshly joined client): until then the
     // cursor lands beside the target. So keep hovering the position for a while, longer while nothing is selected.
     const t0 = Date.now();
@@ -333,6 +349,11 @@ export class Player {
   async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number> }>> {
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: 'no character' };
+    // An open GUI covers the cursor and the world action would fail as "not selectable": close it, as a player would.
+    if (me.opened !== 'none') {
+      const g = await this.closeGui();
+      if (!g.ok) return { ok: false, reason: `a GUI is open (${me.opened}) and would not close` };
+    }
     const find = () => this.nearby(0.6, { center: target.position, names: [target.name], limit: 1, reach: true });
     let [e] = await find();
     if (!e) return { ok: false, reason: 'not found' };
@@ -359,16 +380,23 @@ export class Player {
     };
     await this.call({ op: 'mouse_button', button: MOUSE.right, down: true });
     try {
+      // The game starts mining within a moment. If the character is not mining and nothing came in after
+      // 2.5 s the tile is out of reach, blocked or empty: say so at once instead of waiting out the timeout.
+      const t0 = Date.now();
       const r = await this.until(
         async () => ({
           inv: (await this.self()).inventory,
+          mining: (await this.self()).mining.mining,
           gone: (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length === 0,
         }),
-        (s) => s.gone || total(s.inv) >= want,
+        (s) => s.gone || total(s.inv) >= want || (!s.mining && Date.now() - t0 > 2500 && Object.keys(gained(s.inv)).length === 0),
         timeoutMs,
         want > 1 ? 250 : 100,
       );
       if (!r.held) return { ok: false, reason: 'timeout', gained: gained(r.value.inv) };
+      if (!r.value.gone && total(r.value.inv) < want && !r.value.mining) {
+        return { ok: false, reason: 'not mining: the tile is out of reach, blocked or used up; walk closer or pick another tile', gained: gained(r.value.inv) };
+      }
       // The entity can vanish a tick before its products land in the inventory.
       const inv = await this.until(async () => (await this.self()).inventory, (i) => Object.keys(gained(i)).length > 0, 500);
       return { ok: true, gained: gained(inv.value) };
@@ -549,25 +577,30 @@ export class Player {
 
   /** Left-clicks an entity in reach to open its GUI; verified: the opened GUI is that entity. */
   async openEntity(e: { name: string; position: Pos }): Promise<Result<{ opened: machines.Opened }>> {
-    const same = (o: machines.Opened | null) => !!o && o.name === e.name && dist(o.position, e.position) < 0.01;
     const cur = await this.opened();
-    if (same(cur)) return { ok: true, opened: cur! };
+    if (cur && cur.name === e.name && dist(cur.position, e.position) < 0.5) return { ok: true, opened: cur };
     const r = await this.inReach(e);
     if (!r.ok) return r;
     const c = await this.clearCursor();
     if (!c.ok) return c;
     const g = await this.closeGui();
     if (!g.ok) return g;
-    const sel = await this.select(r.entity);
-    if (!sel.ok) return sel;
-    await this.click(sel.screen);
-    const o = await this.until(() => this.opened(), (x) => x !== null, 1500);
-    if (!o.value) return { ok: false, reason: 'gui did not open' };
-    if (!same(o.value)) {
-      await this.closeGui();
-      return { ok: false, reason: 'opened a different entity', opened: o.value.name };
+    // The entity found by the game's own query is the one meant, also when the caller's position was rounded.
+    const want = r.entity;
+    const isWant = (o: machines.Opened | null) => !!o && o.name === want.name && dist(o.position, want.position) < 0.01;
+    let why: Result<{ opened: machines.Opened }> = { ok: false, reason: 'gui did not open' };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const sel = await this.select(want, attempt);
+      if (!sel.ok) return attempt === 0 ? sel : why;
+      await this.click(sel.screen);
+      const o = await this.until(() => this.opened(), (x) => x !== null, 1500);
+      if (isWant(o.value)) return { ok: true, opened: o.value! };
+      if (o.value) { // another entity's window: close it and try other points on the right one
+        await this.closeGui();
+        why = { ok: false, reason: 'opened a different entity', opened: o.value.name };
+      } else why = { ok: false, reason: 'gui did not open' };
     }
-    return { ok: true, opened: o.value };
+    return why;
   }
 
   /**
@@ -738,7 +771,7 @@ export class Player {
     } else {
       if (!held) return { ok: false, reason: 'hand is empty' };
       const cur = await this.opened();
-      if (!cur || cur.name !== e.name || dist(cur.position, e.position) > 0.01) return { ok: false, reason: 'open the entity first (opening clears the hand)' };
+      if (!cur || cur.name !== e.name || dist(cur.position, e.position) > 0.5) return { ok: false, reason: 'open the entity first (opening clears the hand)' };
     }
     const s = await this.slotOf(e, role, slot);
     if (!s.ok) return s;
