@@ -4,7 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';
-import { lookResearchScreen, startResearch, feedLab } from '../../src/research.ts';
+import { lookResearchScreen, startResearch, feedLab, modalOpen } from '../../src/research.ts';
 
 const ctx = await connect();
 const { p, truth } = ctx;
@@ -26,7 +26,9 @@ const truthResearch = (): Promise<{ current: string | null; queue: string[]; pro
   return {current = f.current_research and f.current_research.name or nil, queue = q, progress = f.research_progress}`).then((r) => ({ current: r.current ?? null, queue: Array.isArray(r.queue) ? r.queue : [], progress: r.progress }));
 
 type Ent = { name: string; position: { x: number; y: number } };
-const clean = () => truth(`
+const landmark = { name: 'wooden-chest', position: { x: cx + 1.5, y: cy + 1.5 } }; // something on screen to hover: the game selects nothing while a window covers the world
+const clean = async () => { await cleanAll(); await build('wooden-chest', landmark.position.x, landmark.position.y); await sleep(300); };
+const cleanAll = () => truth(`
   for _, e in ipairs(P.surface.find_entities_filtered{position = {${home.x}, ${home.y}}, radius = 30, name = {'lab', 'small-electric-pole', 'electric-energy-interface', 'wooden-chest'}}) do e.destroy() end return true`);
 async function build(name: string, x: number, y: number): Promise<Ent> {
   await truth(`local e = P.surface.create_entity{name = '${name}', position = {${x}, ${y}}, force = P.force} if not e then error('cannot create ${name}') end return true`);
@@ -41,14 +43,12 @@ async function poweredLab(): Promise<Ent> {
   await sleep(500);
   return lab;
 }
-/** A plain click in the world opens a chest only when no screen covers the world: proof the research screen is closed. */
+/** A plain click in the world opens the landmark chest only when no window covers the world: proof the research screen is closed. */
 async function screenIsClosed(): Promise<void> {
-  const chest = await build('wooden-chest', cx + 1.5, cy + 1.5);
-  await sleep(300);
-  const r = await p.openEntity(chest);
+  const r = await p.openEntity(landmark);
   assert.ok(r.ok, 'a window is still covering the game: ' + JSON.stringify(r));
   await p.closeGui();
-  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{name = 'wooden-chest', position = {${chest.position.x}, ${chest.position.y}}, radius = 0.5}) do e.destroy() end return true`);
+  assert.equal(await modalOpen(p), 'closed');
 }
 
 await clean();
@@ -174,5 +174,71 @@ test('startResearch picks the right technology when another startable one has th
   assert.ok(wrongFirst.ok && wrongFirst.attempts === 2, JSON.stringify(wrongFirst));
   assert.deepEqual((await truthResearch()).queue, ['electric-engine']);
   await screenIsClosed();
+  await resetResearch();
+});
+
+const QUEUE = ['automation', 'electric-mining-drill', 'fast-inserter', 'gun-turret', 'lamp', 'logistics', 'logistic-science-pack'];
+const setQueue = (names: string[]) => truth(`local f = P.force f.research_queue = {} for _, n in ipairs({${names.map((n) => `'${n}'`).join(', ')}}) do f.add_research(n) end return true`);
+
+test('startResearch with the screen already open, a chat box open, or the game menu open', async () => {
+  await resetResearch(); await sleep(500);
+  await p.tap('open-technology-gui'); await sleep(900); // T would now close it
+  let r = await startResearch(p, 'automation');
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual((await truthResearch()).queue, ['automation']);
+  await screenIsClosed();
+
+  await p.tap('toggle-console'); await sleep(600); // T now goes to the chat line
+  r = await startResearch(p, 'lamp');
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual((await truthResearch()).queue, ['automation', 'lamp']);
+  await screenIsClosed();
+
+  await p.tap('toggle-menu'); await sleep(600); // the game menu
+  assert.equal(await modalOpen(p), 'open');
+  r = await startResearch(p, 'logistics');
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual((await truthResearch()).queue, ['automation', 'lamp', 'logistics']);
+  await screenIsClosed();
+  await resetResearch();
+});
+
+test('failures leave no window open: unknown, researched, not startable, full queue', async () => {
+  await resetResearch(); await sleep(500);
+  for (const [name, re] of [['no-such-tech', /^unknown/], ['electronics', /^already researched/], ['automation-2', /^prerequisites/]] as [string, RegExp][]) {
+    const r = await startResearch(p, name);
+    assert.equal(r.ok, false);
+    assert.match(!r.ok ? r.reason : '', re);
+    assert.equal(await modalOpen(p), 'closed', name);
+  }
+  await setQueue(QUEUE); await sleep(500);
+  assert.equal((await truthResearch()).queue.length, 7);
+  const full = await startResearch(p, 'radar');
+  assert.equal(full.ok, false);
+  assert.match(!full.ok ? full.reason : '', /queue is full \(7\)/);
+  assert.equal(await modalOpen(p), 'closed');
+  await screenIsClosed();
+  await resetResearch();
+});
+
+test('a wrong technology queued by mistake is removed by name from any queue cell: first, second, seventh', async () => {
+  await resetResearch();
+  await truth(`
+    local f = P.force
+    local function done(t) for _, pr in pairs(t.prerequisites) do done(pr) end t.researched = true end
+    for _, n in ipairs({'engine', 'electric-engine'}) do for _, pr in pairs(f.technologies[n].prerequisites) do done(pr) end end
+    for _, n in ipairs({'engine', 'electric-engine'}) do f.technologies[n].researched = false end
+    return true`);
+  await sleep(600);
+  const FILLER = ['gun-turret', 'stone-wall', 'radar', 'lamp', 'military', 'electric-mining-drill']; // not on the way to the engine
+  for (const n of [0, 1, 6]) {
+    const pre = FILLER.slice(0, n);
+    await setQueue(pre); await sleep(500);
+    assert.deepEqual((await truthResearch()).queue, pre);
+    const r = await startResearch(p, 'electric-engine', { search: 'engine' }); // the engine is the first result
+    assert.ok(r.ok && r.attempts === 2, n + ' ' + JSON.stringify(r));
+    assert.deepEqual((await truthResearch()).queue, [...pre, 'electric-engine'], 'queue of ' + n); // the engine is gone, the rest untouched
+    await screenIsClosed();
+  }
   await resetResearch();
 });

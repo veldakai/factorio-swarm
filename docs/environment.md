@@ -251,9 +251,15 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
 
 Working, live tested on 2.1.25 (1280x720, scale 1.25; `research.test.ts`, `machines.test.ts`).
 Positions are window points. Neither window has a `gui_type` (`self().opened` stays `none`),
-so they cannot be read back: each primitive opens its window, works, verifies by the force's
-research queue or the machine's recipe, and closes it again, also when it fails. Escape with
-nothing open opens the game menu, which `opened` does not show either, so never press it blind.
+so they cannot be read back. They can be seen, though: while the research screen or the game
+menu covers the world, the game selects nothing under the mouse. `modalOpen` hovers an entity
+on screen and reads the selection (a player glances at the hover panel). Each primitive closes any
+covering window first, presses T and checks the screen is open (a chat box that swallowed T is
+closed with Escape and T tried again), works, verifies by the force's research queue or the
+machine's recipe, and closes it again, also when it fails. Escape is only pressed while a window is
+seen open: with none open it would open the game menu. With nothing on screen to hover the
+primitives refuse (stand near an entity or a tree). Research queue: at most 7; the first cell
+is drawn apart from the other six.
 
 | Window | Facts |
 | --- | --- |

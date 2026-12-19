@@ -6,7 +6,7 @@
 // gesture and the machine's recipe is the proof. Whatever happens, the machine window is closed
 // before returning.
 import { query, type Pos } from './senses.ts';
-import { searchText, parkMouse } from './research.ts';
+import { searchText, parkMouse, closeModals } from './research.ts';
 import type { Player, Result } from './player.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -78,6 +78,7 @@ export async function setRecipe(p: Player, machine: { name: string; position: Po
   if (!info.enabled) return { ok: false, reason: 'recipe not researched' };
   if (!info.can) return { ok: false, reason: `${machine.name} cannot make this recipe` };
 
+  if ((await closeModals(p)) === 'open') return { ok: false, reason: 'a window covering the game would not close' }; // the game menu, for one
   const o = await p.openEntity(machine);
   if (!o.ok) return o;
   try {
@@ -104,6 +105,7 @@ export async function setRecipe(p: Player, machine: { name: string; position: Po
     return { ok: false, reason: 'recipe was not set (the picker search found no match)', recipe: recipeNow };
   } finally {
     await p.closeGui().catch(() => {});
+    await closeModals(p).catch(() => {}); // a picker or menu left behind would show here
     await parkMouse(p).catch(() => {});
   }
 }

@@ -32,13 +32,14 @@ export type ResearchLayout = {
   firstResult: Pos; // centre of the first cell of the list
   cell: { w: number; h: number; cols: number };
   start: Pos; // "Start research" (reads "Enqueue research" when the queue is not empty)
-  queueRemove: Pos; // the red cross on the first queue cell, shown on hover
+  queueRemove: Pos; // the red cross on the first queue cell, shown on hover (the sixth other cell's is at x = 321)
   queuePitch: number;
+  queueGap: number; // from the first cell's cross to the second cell's
 };
 export const RESEARCH_LAYOUTS: Record<string, ResearchLayout> = {
   '1280x720@1.25': {
     search: { x: 327, y: 288 }, firstResult: { x: 32, y: 327 }, cell: { w: 45, h: 62.5, cols: 7 },
-    start: { x: 298, y: 264 }, queueRemove: { x: 44, y: 86 }, queuePitch: 45,
+    start: { x: 298, y: 264 }, queueRemove: { x: 44, y: 86 }, queuePitch: 45, queueGap: 52,
   },
 };
 
@@ -124,18 +125,6 @@ async function layoutOf(p: Player): Promise<{ key: string; layout: ResearchLayou
   return { key, layout: RESEARCH_LAYOUTS[key] ?? null };
 }
 
-/** Opens the research screen with T from a clean state (game view, empty hand, no window). */
-async function openScreen(p: Player): Promise<Result> {
-  if ((await p.self()).render_mode !== 'game') return { ok: false, reason: 'map view is open: close it first' };
-  const c = await p.clearCursor();
-  if (!c.ok) return c;
-  const g = await p.closeGui();
-  if (!g.ok) return g;
-  await p.tap('open-technology-gui');
-  await sleep(900); // the screen has no readable state; a cold client needs this long to draw it
-  return { ok: true };
-}
-
 /**
  * Moves the mouse to a point where nothing is selected. A later click-to-open that starts with the
  * cursor over another entity can land on the old selection (a stale hover for one frame).
@@ -149,12 +138,72 @@ export async function parkMouse(p: Player): Promise<void> {
   }
 }
 
-/** Closes the research screen: collapse the search box if one is open (that clears the filter), then Escape. */
+/**
+ * Is a window that covers the world open (the research screen, the game menu)? Neither has a gui_type, but
+ * while one is open the game selects nothing under the mouse: hover an entity on screen and see. A player does
+ * the same by glancing at the hover panel. 'unknown' when there is nothing on screen to hover.
+ */
+export async function modalOpen(p: Player): Promise<'open' | 'closed' | 'unknown'> {
+  const v = await p.view();
+  if (v.render_mode !== 'game') return 'unknown';
+  const { w, h } = p.window;
+  const spots = (await p.nearby(14))
+    .filter((e) => e.type !== 'character')
+    .map((e) => e.position)
+    .filter((q) => { const s = p.toScreen(q, v); return s.x > w * 0.1 && s.x < w * 0.8 && s.y > h * 0.12 && s.y < h * 0.8; })
+    .slice(0, 3);
+  if (!spots.length) return 'unknown';
+  for (const q of spots) {
+    for (const dy of [0, -0.6]) { // a tree's selection box sits above its position
+      await p.moveMouse(p.toScreen({ x: q.x, y: q.y + dy }, v));
+      await sleep(250); // selection updates on the next frame
+      if ((await p.self()).selected !== null) return 'closed';
+    }
+  }
+  return 'open';
+}
+
+/** Presses Escape until no covering window is open (each press closes one; with none open it would open the game menu, so it is only pressed when one is seen). */
+export async function closeModals(p: Player): Promise<'closed' | 'open' | 'unknown'> {
+  let st = await modalOpen(p);
+  for (let i = 0; i < 3 && st === 'open'; i++) {
+    await p.tap('toggle-menu');
+    await sleep(450);
+    st = await modalOpen(p);
+  }
+  return st;
+}
+
+/**
+ * Opens the research screen with T from a clean state (game view, empty hand, no window), and proves it open:
+ * with it open the game selects nothing under the mouse. T that did not open it (a chat box had the key) is
+ * answered by Escape, then tried once more.
+ */
+async function openScreen(p: Player): Promise<Result> {
+  if ((await p.self()).render_mode !== 'game') return { ok: false, reason: 'map view is open: close it first' };
+  const c = await p.clearCursor();
+  if (!c.ok) return c;
+  const g = await p.closeGui();
+  if (!g.ok) return g;
+  const st = await closeModals(p); // a research screen or game menu left open is closed first
+  if (st === 'unknown') return { ok: false, reason: 'nothing on screen to tell whether a window is open: stand near an entity or a tree' };
+  if (st === 'open') return { ok: false, reason: 'a window covering the game would not close' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await p.tap('open-technology-gui');
+    await sleep(900);
+    if ((await modalOpen(p)) === 'open') return { ok: true };
+    await p.tap('toggle-menu'); // closes a chat box that swallowed T; with nothing to close it opens the game menu
+    await sleep(400);
+    await closeModals(p);
+  }
+  return { ok: false, reason: 'research screen did not open' };
+}
+
+/** Closes the research screen (search box first) and proves no covering window is left. */
 async function closeScreen(p: Player, l: ResearchLayout | null, searchOpen: boolean): Promise<void> {
   try {
     if (searchOpen && l) { await p.click(l.search); await sleep(250); }
-    await p.tap('toggle-menu');
-    await sleep(350);
+    await closeModals(p);
     await parkMouse(p);
   } finally {
     await p.releaseAll().catch(() => {});
@@ -172,47 +221,57 @@ export async function lookResearchScreen(p: Player): Promise<Result<{ view: Rese
   }
 }
 
+/** The research queue holds at most this many technologies. */
+export const QUEUE_MAX = 7;
+
+/** Cross that removes queue cell k (0 = the current research, drawn apart from the six others), shown on hover. */
+export function queueCross(l: ResearchLayout, k: number): Pos {
+  return { x: k === 0 ? l.queueRemove.x : l.queueRemove.x + l.queueGap + l.queuePitch * (k - 1), y: l.queueRemove.y };
+}
+
 /**
  * Starts a technology, or adds it to the end of the queue when something is being researched:
- * T, search for the name, click the first result, click Start research. Verified by the force's
+ * T, search for the name, click the first result, click Start research. Everything is read with
+ * the screen open, so it answers only for technologies the screen shows. Verified by the force's
  * research queue containing it. Fails with a reason for an unknown technology, one already
- * researched, one researched by an action (craft, build) instead of labs, and one whose
- * prerequisites are not researched. opts.search is what to type when the name is not what the
- * screen shows (default: the name with spaces for dashes).
+ * researched, one researched by an action (craft, build) instead of labs, one whose
+ * prerequisites are not researched, and a full queue. opts.search is what to type when the name
+ * is not what the screen shows (default: the name with spaces for dashes).
  */
 export async function startResearch(p: Player, name: string, opts: { search?: string } = {}): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number }>> {
-  const text = opts.search ?? searchText(name);
-  const s = await techState(p, name, text);
-  if (!s.known) return { ok: false, reason: 'unknown technology', queue: s.queue };
-  if (s.researched) return { ok: false, reason: 'already researched' };
-  if (s.trigger) return { ok: false, reason: `researched by an action, not by labs: ${s.trigger}` };
-  if (!s.enabled) return { ok: false, reason: 'technology is not available in this game' };
-  if (s.missing!.length) return { ok: false, reason: `prerequisites not researched: ${s.missing!.join(', ')}` };
-  if (s.queue.includes(name)) return { ok: true, current: s.current, queue: s.queue, already: true };
   const { key, layout: l } = await layoutOf(p);
   if (!l) return { ok: false, reason: `no research screen layout for ${key}` };
-
+  const text = opts.search ?? searchText(name);
   const o = await openScreen(p);
   if (!o.ok) return o;
   let searchOpen = false;
   try {
+    const s = await techState(p, name, text);
+    if (!s.known) return { ok: false, reason: 'unknown technology', queue: s.queue };
+    if (s.researched) return { ok: false, reason: 'already researched' };
+    if (s.trigger) return { ok: false, reason: `researched by an action, not by labs: ${s.trigger}` };
+    if (!s.enabled) return { ok: false, reason: 'technology is not available in this game' };
+    if (s.missing!.length) return { ok: false, reason: `prerequisites not researched: ${s.missing!.join(', ')}` };
+    if (s.queue.includes(name)) return { ok: true, current: s.current, queue: s.queue, already: true };
+    if (s.queue.length >= QUEUE_MAX) return { ok: false, reason: `research queue is full (${QUEUE_MAX})`, queue: s.queue };
     await p.click(l.search); searchOpen = true; await sleep(250);
     await p.type(text); await sleep(450);
     const tries = Math.min(Math.max(s.candidates ?? 1, 1), 4); // available technologies whose name contains this one: the first may be another
     for (let k = 0; k < tries; k++) {
       await p.click(resultPoint(l, k)); await sleep(300);
       await p.click(l.start);
-      const r = await p.until(() => techState(p, name), (x) => x.queue.includes(name), 1500, 100);
+      const r = await p.until(() => techState(p, name, text), (x) => x.queue.includes(name), 1500, 100);
       if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1 };
-      // Nothing changed, or another technology was queued by mistake: take that one out again with its cross.
-      const added = r.value.queue.length > s.queue.length ? r.value.queue.length - 1 : -1;
-      if (added >= 0 && added < 7) {
-        const cross = { x: l.queueRemove.x + l.queuePitch * added, y: l.queueRemove.y };
-        await p.moveMouse({ x: cross.x - 20, y: cross.y - 10 }); await sleep(200); // the cross shows on hover
-        await p.click(cross); await sleep(300);
+      // Another technology may have been queued by mistake: take it out again with its cross, and check it by name.
+      for (const wrong of r.value.queue.filter((n) => !s.queue.includes(n))) {
+        const idx = r.value.queue.indexOf(wrong);
+        await p.moveMouse({ x: queueCross(l, idx).x - 20, y: queueCross(l, idx).y - 10 }); await sleep(200); // the cross shows on hover
+        await p.click(queueCross(l, idx));
+        const gone = await p.until(() => techState(p, name, text), (x) => !x.queue.includes(wrong), 1500, 100);
+        if (!gone.held) return { ok: false, reason: `could not take ${wrong} out of the queue again`, queue: gone.value.queue };
       }
     }
-    return { ok: false, reason: 'technology was not queued (the search found no startable match)', queue: (await techState(p, name)).queue };
+    return { ok: false, reason: 'technology was not queued (the search found no startable match)', queue: (await techState(p, name, text)).queue };
   } finally {
     await closeScreen(p, l, searchOpen);
   }
@@ -227,6 +286,7 @@ export type LabState = { status: string; packs: Record<string, number> };
  * contents having grown.
  */
 export async function feedLab(p: Player, lab: { name: string; position: Pos }, pack: string, count?: number): Promise<Result<{ moved: number; lab: LabState }>> {
+  if ((await closeModals(p)) === 'open') return { ok: false, reason: 'a window covering the game would not close' };
   const before = await p.openEntity(lab);
   if (!before.ok) return before;
   if (before.opened.type !== 'lab') { await p.closeGui(); return { ok: false, reason: `${lab.name} is not a lab` }; }

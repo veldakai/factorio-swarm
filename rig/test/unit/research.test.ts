@@ -1,7 +1,7 @@
 // Unit tests: the pure parts of the research screen and recipe picker hands (layout maths, search text, cell order).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RESEARCH_LAYOUTS, resultPoint, searchText } from '../../src/research.ts';
+import { RESEARCH_LAYOUTS, resultPoint, searchText, queueCross, QUEUE_MAX } from '../../src/research.ts';
 import { PICKER_LAYOUTS, cellPoint, cellOrder } from '../../src/recipes.ts';
 
 test('search text is the name as the screen writes it', () => {
@@ -31,4 +31,12 @@ test('cell order tries the predicted cell first, then the rest, at most max, nev
   assert.deepEqual(cellOrder(5, 5), [4, 0, 1, 2]); // one past the last is clamped
   assert.deepEqual(cellOrder(-1, 3), [0, 1, 2]);
   assert.deepEqual(cellOrder(0, 0), [0]); // no match known: one blind try
+});
+
+test('queue crosses: the current research is drawn apart, the others step 45 points to the seventh at x = 321', () => {
+  const l = RESEARCH_LAYOUTS['1280x720@1.25'];
+  assert.equal(QUEUE_MAX, 7);
+  assert.deepEqual(queueCross(l, 0), { x: 44, y: 86 });
+  assert.deepEqual(queueCross(l, 1), { x: 96, y: 86 });
+  assert.deepEqual(queueCross(l, 6), { x: 321, y: 86 });
 });
