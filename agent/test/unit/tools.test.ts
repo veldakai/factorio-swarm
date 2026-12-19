@@ -10,7 +10,7 @@ test('the default registry lists the tool set in a fixed order, with strict-read
   const specs = defaultTools().specs();
   assert.deepEqual(specs.map((s) => s.name), [
     'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research',
-    'walk_to', 'mine', 'pick_item', 'place', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
+    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
     'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot',
     'look_technologies', 'start_research', 'set_recipe', 'feed_lab']);
   for (const s of specs) {
@@ -275,4 +275,20 @@ test('research tools: look_technologies lists the queue and what can be started;
   assert.equal(l.lab.status, 'working');
   const bad = fakeHands({}, { startResearch: async () => ({ ok: false, reason: 'already researched' }) });
   assert.deepEqual(await run('start_research', bad.hands, { name: 'x' }), { ok: false, reason: 'already researched' });
+});
+
+test('gather: arguments are checked (resource list, bounds at the edges) and the result is the routine result', async () => {
+  const schema = defaultTools().get('gather')!.input_schema;
+  assert.equal(validateInput(schema, { resource: 'coal', count: 1 }), null);
+  assert.equal(validateInput(schema, { resource: 'coal', count: 500, max_seconds: 80 }), null);
+  assert.match(validateInput(schema, { resource: 'coal', count: 0 })!, /out of range/);
+  assert.match(validateInput(schema, { resource: 'coal', count: 501 })!, /out of range/);
+  assert.match(validateInput(schema, { resource: 'coal', count: 5, max_seconds: 4 })!, /out of range/);
+  assert.match(validateInput(schema, { resource: 'coal', count: 5, max_seconds: 81 })!, /out of range/);
+  assert.match(validateInput(schema, { resource: 'gold', count: 5 })!, /one of/);
+  const { hands } = fakeHands({}, { map: async () => ({ ok: true, value: { rect: {}, position: { x: 0, y: 0 }, zoom: 0.3, render_mode: 'chart', patches: [] }, tick: 1, ageTicks: 0, remembered: false }) });
+  const r = await run('gather', hands, { resource: 'coal', count: 3 }); // fake world: nothing charted
+  assert.equal(r.ok, false);
+  assert.equal(r.routine, 'gather');
+  assert.match(r.reason, /no coal charted/);
 });

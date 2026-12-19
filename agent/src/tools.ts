@@ -6,9 +6,10 @@ import type { Player } from '../../rig/src/player.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
+import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src/routines/gather.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
-type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
+type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'releaseAll'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
@@ -33,6 +34,8 @@ export type Tool = {
   /** For the model: what it does in the game, when to use it, what comes back. */
   description: string;
   input_schema: Schema;
+  /** Set when the tool runs a routine: its name and version go on the tool span. */
+  routine?: { name: string; version: number };
   run(hands: Hands, input: Record<string, unknown>): Promise<ToolResult>;
 };
 
@@ -272,10 +275,27 @@ export const mine: Tool = changing({
   name: 'mine',
   description:
     'Mine one thing by hand (a tree, rock, ore tile or building) by holding the mouse on it, walking into reach first. Give the name and position as listed by look_around. ' +
-    'Returns what was added to your inventory. Fails with "not found", "out of reach" or "timeout". Ore tiles stay after mining; trees and rocks vanish.',
+    'Returns what was added to your inventory. Fails with "not found", "not selectable" (something covers it), "out of reach" or "timeout". Ore tiles stay after mining; trees and rocks vanish. ' +
+    'Mining one thing is slow work: for more than a couple of items use gather, which does the walking and the mining of many tiles in one call.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "iron-ore" or "tree-01".' }, x, y }),
   run: (h, i) => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
+
+export const gather: Tool = changing({
+  name: 'gather',
+  description:
+    'Gather a number of one resource by hand in one call: finds the nearest ore tiles or trees on screen, walks to them, mines tile after tile, ' +
+    'and when nothing is in view opens the map to find a charted patch (ores) or walks on to look for trees. Hand mining is slow (about 30 ore a minute, much faster for wood). ' +
+    'Prefer it to repeated mine calls whenever you need more than a couple of items. Returns how many were gathered (as the inventory shows), the seconds used and the tiles mined. ' +
+    'Fails with a reason such as "timeout" (then gathered still tells how far it got; call it again for the rest), "no iron-ore charted near here" or "mining keeps failing"; it can stop a little after max_seconds.',
+  input_schema: schema({
+    resource: { type: 'string', enum: [...GATHER_RESOURCES], description: 'What to gather: iron-ore, copper-ore, coal, stone, or wood from trees.' },
+    count: bounded({ type: 'integer', description: 'How many items to gather.' }, 1, 500),
+    max_seconds: bounded({ type: 'integer', description: 'Give up after about this many seconds. Default 60.' }, 5, 80),
+  }, ['resource', 'count']),
+  routine: { name: GATHER.name, version: GATHER.version },
+  run: (h, i) => gatherRoutine(h, { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 60 }),
+}, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust ore tiles and trees, and the routine walks
 
 export const pickItem: Tool = changing({
   name: 'pick_item',
@@ -456,7 +476,7 @@ export const feedLab: Tool = changing({
 export function defaultTools(): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, mine, pickItem, place, craft, chat, openMap, closeMap, closeGui,
+    walkTo, mine, gather, pickItem, place, craft, chat, openMap, closeMap, closeGui,
     openEntity, readOpened, insertInto, takeFrom, pickFromSlot, putInSlot,
     lookTechnologies, startResearch, setRecipe, feedLab,
   );

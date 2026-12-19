@@ -28,6 +28,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     self: async () => SELF,
     walkTo: async (p: any) => ({ ok: true, position: p }),
     mine: async () => ({ ok: true, gained: { 'iron-ore': 1 } }),
+    nearby: async () => [],
     pickItem: async () => ({ ok: true, count: 5 }),
     place: async () => ({ ok: true, entity: { name: 'stone-furnace' } }),
     craft: async () => ({ ok: true, queued: 1 }),

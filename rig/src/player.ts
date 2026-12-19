@@ -36,6 +36,8 @@ const sum = (items: { name: string; count: number }[]) => {
   for (const i of items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
   return m;
 };
+// Cursor offsets (tiles) select() tries around an entity's position: above it first (tall sprites), then the sides.
+const SELECT_OFFSETS: [number, number][] = [[0, -0.6], [0, -1.2], [-0.4, -0.6], [0.4, -0.6], [0, -1.8], [-0.4, 0], [0.4, 0], [-0.4, -1.2], [0.4, -1.2]];
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
 
@@ -287,16 +289,32 @@ export class Player {
     return { ok: true, screen, selected: (await this.self()).selected };
   }
 
-  /** Hovers an entity and checks the game selected exactly it (by name and position). */
+  /**
+   * Hovers an entity and checks the game selected exactly it (by name and position). The cursor goes on the
+   * entity's position first. In a forest a neighbour's selection box (a tree's reaches about 2 tiles above its
+   * position) can cover that point and win, so when another entity is selected the cursor tries points around
+   * and above the target until the target itself is selected.
+   */
   async select(e: { name: string; position: Pos }): Promise<Result<{ screen: Pos }>> {
+    const is = (h: SelfState['selected']) => h?.name === e.name && dist(h.position, e.position) < 0.01;
+    // The view takes up to a second to settle after a walk (longer on a freshly joined client): until then the
+    // cursor lands beside the target. So keep hovering the position for a while, longer while nothing is selected.
+    const t0 = Date.now();
     const r = await this.until(
       () => this.hover(e.position),
-      (h) => !h.ok || (h.selected?.name === e.name && dist(h.selected.position, e.position) < 0.01),
-      1800, // on a freshly joined client the view takes about a second to settle after a walk
+      (h) => !h.ok || is(h.selected) || (h.selected !== null && Date.now() - t0 > 700),
+      1800,
     );
     if (!r.value.ok) return r.value;
-    if (!r.held) return { ok: false, reason: 'not selectable', selected: r.value.selected };
-    return { ok: true, screen: r.value.screen };
+    if (is(r.value.selected)) return { ok: true, screen: r.value.screen };
+    let last = r.value.selected;
+    for (const [dx, dy] of SELECT_OFFSETS) {
+      const h = await this.hover({ x: e.position.x + dx, y: e.position.y + dy });
+      if (!h.ok) continue;
+      last = h.selected;
+      if (is(h.selected)) return { ok: true, screen: h.screen };
+    }
+    return { ok: false, reason: 'not selectable', selected: last };
   }
 
   // ---------- mining ----------
@@ -304,12 +322,14 @@ export class Player {
   /**
    * Mines one entity (tree, rock, ore tile, building) by holding the right mouse button on it.
    * Walks into reach first (verified with the game's own reach check). Done when the entity is
-   * gone or the inventory grew (ore tiles stay).
+   * gone or `want` items in total have been added to the inventory (default 1; ore tiles stay, so
+   * with a larger want one hold mines the same tile again and again). The position may be off by up
+   * to half a tile (a rounded coordinate): the nearest entity of that name there is mined.
    */
-  async mine(target: { name: string; position: Pos }, timeoutMs = 15000): Promise<Result<{ gained: Record<string, number> }>> {
+  async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number> }>> {
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: 'no character' };
-    const find = () => this.nearby(0.1, { center: target.position, names: [target.name], limit: 1, reach: true });
+    const find = () => this.nearby(0.6, { center: target.position, names: [target.name], limit: 1, reach: true });
     let [e] = await find();
     if (!e) return { ok: false, reason: 'not found' };
     // Measured: hand-mining trees, rocks and ore needs the resource reach (2.7 tiles, to the
@@ -319,7 +339,7 @@ export class Player {
     for (const slack of [0.5, 1.2]) {
       if (e.reachable) break;
       const tol = Math.max(0.3, (natural ? me.reach.resource : me.reach.reach) + half - slack);
-      await this.walkTo(e.position, tol);
+      await this.walkTo(e.position, tol, timeoutMs);
       [e] = await find();
       if (!e) return { ok: false, reason: 'not found' };
     }
@@ -327,6 +347,7 @@ export class Player {
     const sel = await this.select(e);
     if (!sel.ok) return sel;
     const before = sum((await this.self()).inventory);
+    const total = (inv: { name: string; count: number }[]) => Object.values(gained(inv)).reduce((a, n) => a + n, 0);
     const gained = (inv: { name: string; count: number }[]) => {
       const out: Record<string, number> = {};
       for (const [n, c] of sum(inv)) if (c > (before.get(n) ?? 0)) out[n] = c - (before.get(n) ?? 0);
@@ -339,11 +360,11 @@ export class Player {
           inv: (await this.self()).inventory,
           gone: (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length === 0,
         }),
-        (s) => s.gone || Object.keys(gained(s.inv)).length > 0,
+        (s) => s.gone || total(s.inv) >= want,
         timeoutMs,
-        100,
+        want > 1 ? 250 : 100,
       );
-      if (!r.held) return { ok: false, reason: 'timeout' };
+      if (!r.held) return { ok: false, reason: 'timeout', gained: gained(r.value.inv) };
       // The entity can vanish a tick before its products land in the inventory.
       const inv = await this.until(async () => (await this.self()).inventory, (i) => Object.keys(gained(i)).length > 0, 500);
       return { ok: true, gained: gained(inv.value) };

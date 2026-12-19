@@ -248,7 +248,7 @@
           "title": "GUI: research",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "research, lab, assembler GUI primitives"
+          "note": "screen-open probe, self-verifying sequence, failure-path tests"
         },
         {
           "id": "item-transfer",
@@ -292,7 +292,7 @@
           "title": "First routine: gather a resource by hand",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "gather routine: first routine, rig/src/routines/gather.ts"
+          "note": "builder done, ready for review"
         }
       ]
     },
@@ -450,9 +450,9 @@
         {
           "id": "reflex-layer",
           "title": "Reflex layer: typed small-model decisions, Haiku now, Jev slot",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "review fixes: owners, quoted chat, confidence bands"
+          "note": "Reviewed; owner-only rules and quoting fixed. Cases are builder-written, not real chat; Jev is a stub"
         }
       ]
     },
@@ -516,9 +516,9 @@
         {
           "id": "calculator",
           "title": "Calculator from the game data dump",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "review fixes: probabilities, loops, gap, machine choice, rate check"
+          "note": "Reviewed; probabilistic outputs and gap list fixed"
         },
         {
           "id": "gap-report",

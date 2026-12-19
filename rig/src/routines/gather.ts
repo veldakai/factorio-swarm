@@ -1,0 +1,172 @@
+// Routine gather (rung 2, plain code, no model): collect N of one resource by hand. It finds the nearest tiles or
+// trees on screen, walks into reach, holds the mouse on a tile until it is mined out or enough is gained, and moves on.
+// When nothing is on screen it looks at the map for a charted patch (ores) or walks on and looks again (trees).
+// Expected situations come back as {ok: false, reason, gathered}; keys and buttons are released on every exit.
+import type { Player } from '../player.ts';
+import type { Looks } from '../looks.ts';
+import type { Box, Entity, Pos } from '../senses.ts';
+
+export const GATHER = { name: 'gather', version: 1 } as const;
+export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'wood'] as const;
+export type GatherResource = (typeof GATHER_RESOURCES)[number];
+
+/** What the routine uses: the motor primitives and senses of the Player, and the looks that answer and remember. */
+export type GatherHands = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'releaseAll'> & {
+  looks: Pick<Looks, 'around' | 'map' | 'inventory' | 'changed'>;
+};
+export type GatherOptions = {
+  resource: GatherResource;
+  count: number;
+  maxSeconds: number;
+  /** Clock in ms; tests pass their own. */
+  now?: () => number;
+};
+type Summary = { resource: string; gathered: number; seconds: number; tiles: number; routine: string; version: number };
+export type GatherResult = ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
+
+const VERIFY_EVERY_MS = 20000; // inventory look at this interval, besides the start and the end
+const MAP_SIDES = [400, 200, 100]; // map areas tried when nothing is on screen (tiles, the whole side)
+const MAX_FAILS_IN_A_ROW = 12; // tiles skipped one after another without any gain
+const MAX_RELOCATIONS = 60;
+const RING_STEP = 45; // tiles between the rings of the tree search
+const MINE_MS = 45000; // one hold on one tile
+const key = (p: Pos) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const clampTo = (p: Pos, b: Box): Pos => ({ x: Math.max(b.left_top.x, Math.min(b.right_bottom.x, p.x)), y: Math.max(b.left_top.y, Math.min(b.right_bottom.y, p.y)) });
+
+export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherResult> {
+  const now = o.now ?? Date.now;
+  const t0 = now();
+  const deadline = t0 + o.maxSeconds * 1000;
+  const left = () => deadline - now();
+  const wood = o.resource === 'wood';
+  const item = o.resource;
+  let known = 0; // gained so far, from what each mine call reported
+  let base = 0; // inventory count of the item at the start
+  const used = new Set<string>();
+  const skip = new Set<string>(); // tiles that could not be selected, reached or mined
+  const summary = () => ({ resource: o.resource, gathered: known, seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
+  const fail = (reason: string): GatherResult => ({ ok: false, reason, ...summary() });
+  if (!(GATHER_RESOURCES as readonly string[]).includes(o.resource)) return fail(`unknown resource "${o.resource}"`);
+  if (!Number.isInteger(o.count) || o.count < 1) return fail('count must be a whole number of at least 1');
+  if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
+
+  const count = async () => {
+    const inv = await h.looks.inventory({ refresh: true });
+    return inv.ok ? inv.value.filter((i) => i.name === item).reduce((a, i) => a + i.count, 0) : null;
+  };
+  // The screen as the last look saw it: half extents of the viewport, used to keep to what is visible.
+  let half = { w: 10, h: 6 };
+  const look = async () => {
+    const a = await h.looks.around({ refresh: true });
+    if (!a.ok) return a;
+    half = { w: (a.value.rect.right_bottom.x - a.value.rect.left_top.x) / 2, h: (a.value.rect.right_bottom.y - a.value.rect.left_top.y) / 2 };
+    return a;
+  };
+  /** The tiles or trees on screen, nearest first, without those already given up on. */
+  const onScreen = async (): Promise<Entity[]> => {
+    const me = (await h.self()).position;
+    const list = await h.nearby(Math.max(half.w, half.h), wood ? { types: ['tree'], limit: 80 } : { names: [o.resource], resources: true, limit: 80 });
+    return list.filter((e) => e.minable && !skip.has(key(e.position)) && Math.abs(e.position.x - me.x) <= half.w - 0.5 && Math.abs(e.position.y - me.y) <= half.h - 0.5);
+  };
+
+  let leg = 0;
+  let blocked = 0; // walks in a row that found no way
+  let searched = 0; // points of the tree search visited
+  let start: Pos = { x: 0, y: 0 };
+  let goal: Pos | null = null; // where the last look at the map sent us; kept until reached or the way is blocked
+  /** Nothing on screen: walk to where more is. Returns a reason when there is nowhere to go. */
+  const relocate = async (): Promise<string | null> => {
+    if (++leg > MAX_RELOCATIONS) return 'gave up looking for more';
+    const me = (await h.self()).position;
+    const a = await look();
+    if (!a.ok) return a.reason;
+    let patches = wood ? [] : a.value.resources.filter((p) => p.resource === o.resource);
+    if (goal && ((!wood && patches.length) || dist(me, goal) <= 8 || blocked >= 3)) goal = null;
+    if (!wood && !patches.length && !goal) {
+      for (const side of MAP_SIDES) {
+        const area = { left_top: { x: me.x - side / 2, y: me.y - side / 2 }, right_bottom: { x: me.x + side / 2, y: me.y + side / 2 } };
+        const m = await h.looks.map(area, { refresh: true });
+        if (!m.ok) continue; // too big for the map window: try a smaller area
+        patches = m.value.patches.filter((p) => p.resource === o.resource);
+        break;
+      }
+      if (!patches.length) return `no ${o.resource} charted near here`;
+    }
+    let target: Pos = me;
+    if (wood) {
+      // Trees are not on the map: search in rings around where the routine started, eight points per ring.
+      if (!goal) {
+        const ring = Math.floor(searched / 8) + 1, angle = ((searched++ % 8) * Math.PI) / 4;
+        goal = { x: start.x + ring * RING_STEP * Math.cos(angle), y: start.y + ring * RING_STEP * Math.sin(angle) };
+      }
+      target = goal;
+    } else {
+      const near = goal ? null : patches.map((p) => ({ p, d: dist(me, clampTo(me, p.box)) })).sort((x, y) => x.d - y.d)[0].p;
+      if (near) target = goal = dist(me, clampTo(me, near.box)) > 1 ? clampTo(me, near.box) : near.centroid;
+      else target = goal!;
+    }
+    // Walk in legs of at most 60 tiles so the clock and the surroundings are re-read on the way. After a walk that
+    // found no way (water, cliffs), the next leg turns away from the straight line, alternating sides, a little more each time.
+    const d = dist(me, target);
+    const turn = blocked === 0 ? 0 : (blocked % 2 ? 1 : -1) * Math.ceil(blocked / 2) * 0.7;
+    const heading = Math.atan2(target.y - me.y, target.x - me.x) + turn;
+    const len = Math.min(d, 60);
+    target = { x: me.x + len * Math.cos(heading), y: me.y + len * Math.sin(heading) };
+    const w = await h.walkTo(target, 2, Math.max(1000, Math.min(left(), 40000)));
+    if (!w.ok && w.reason === 'not in game view') return w.reason;
+    blocked = w.ok ? 0 : blocked + 1;
+    return null; // a failed walk is not fatal: the next look decides
+  };
+
+  /** The loop. Returns null when the count is reached, else the reason it stopped. */
+  const run = async (): Promise<string | null> => {
+    const b = await count();
+    if (b === null) return 'could not read the inventory';
+    base = b;
+    start = (await h.self()).position;
+    let lastCheck = now();
+    let fails = 0;
+    while (known < o.count) {
+      if (left() <= 0) return 'timeout';
+      let tiles = await onScreen();
+      if (!tiles.length) {
+        await look(); // the visible gesture: look at the screen (refreshes the viewport extent)
+        tiles = await onScreen();
+      }
+      if (!tiles.length) {
+        const why = await relocate();
+        if (why) return why;
+        continue;
+      }
+      const t = tiles[0];
+      const r = await h.mine({ name: t.name, position: t.position }, Math.max(1000, Math.min(left(), MINE_MS)), o.count - known);
+      const got = Object.values((r as { gained?: Record<string, number> }).gained ?? {}).reduce((a, n) => a + n, 0);
+      if (got > 0) { known += got; used.add(key(t.position)); fails = 0; }
+      if (!r.ok && got === 0) {
+        if (r.reason === 'no character') return r.reason;
+        skip.add(key(t.position));
+        if (++fails >= MAX_FAILS_IN_A_ROW) return `mining keeps failing: ${r.reason}`;
+      }
+      if (now() - lastCheck >= VERIFY_EVERY_MS) {
+        lastCheck = now();
+        const c = await count();
+        if (c !== null) known = c - base;
+      }
+    }
+    return null;
+  };
+
+  let reason: string | null;
+  try {
+    reason = await run();
+  } finally {
+    await h.releaseAll();
+  }
+  // What counts is what the inventory shows now.
+  const c = await count().catch(() => null);
+  if (c !== null && reason !== 'could not read the inventory') known = Math.max(0, c - base);
+  for (const k of ['inventory', 'around', 'at', 'richness', 'map']) h.looks.changed(k);
+  if (reason === null && known < o.count) reason = 'inventory shows less than was mined';
+  return reason === null ? { ok: true, ...summary() } : fail(reason);
+}

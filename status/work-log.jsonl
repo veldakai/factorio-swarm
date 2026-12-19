@@ -159,3 +159,10 @@
 {"at":"2026-12-19T17:00:11.013Z","item":"case-runner","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"ports race, timeout cancel, seeds, level 2 runner, saves"}
 {"at":"2026-12-19T17:00:33.930Z","item":"seed-study","phase":"review","agent":"seed-303","note":"done"}
 {"at":"2026-12-19T17:03:33.747Z","item":"reflex-layer","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: owners, quoted chat, confidence bands"}
+{"at":"2026-12-19T17:04:01.026Z","item":"reflex-layer","phase":"accepted","note":"Reviewed; owner-only rules and quoting fixed. Cases are builder-written, not real chat; Jev is a stub"}
+{"at":"2026-12-19T17:04:01.109Z","item":"reflex-layer","phase":"committed","commit":"8da7cd2"}
+{"at":"2026-12-19T17:04:01.196Z","item":"calculator","phase":"accepted","note":"Reviewed; probabilistic outputs and gap list fixed"}
+{"at":"2026-12-19T17:04:01.281Z","item":"calculator","phase":"committed","commit":"93b30bb"}
+{"at":"2026-12-19T17:04:03.067Z","item":"gui-research","phase":"review","agent":"reviewer"}
+{"at":"2026-12-19T17:06:29.495Z","item":"gui-research","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"screen-open probe, self-verifying sequence, failure-path tests"}
+{"at":"2026-12-19T17:09:10.860Z","item":"gather-routine","phase":"review","agent":"rig-builder","note":"builder done, ready for review"}

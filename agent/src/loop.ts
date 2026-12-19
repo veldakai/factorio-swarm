@@ -192,6 +192,7 @@ async function runTool(o: RunTaskOptions, call: ToolUseBlock, parent: Span, limi
     attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': call.name, 'gen_ai.tool.call.id': call.id, 'swarm.tool.arguments': JSON.stringify(call.input) },
   });
   const tool = o.tools.get(call.name);
+  if (tool?.routine) span.setAttributes({ 'swarm.routine.name': tool.routine.name, 'swarm.routine.version': tool.routine.version });
   let result: ToolResult;
   if (!tool) result = { ok: false, reason: `unknown tool "${call.name}"` };
   else {

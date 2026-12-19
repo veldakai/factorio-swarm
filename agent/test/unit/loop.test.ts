@@ -41,7 +41,7 @@ test('a scripted multi-step task reaches done', async () => {
   // The goal opens the conversation, and each request carries the history so far.
   assert.deepEqual(model.requests[0].messages, [{ role: 'user', content: 'get iron' }]);
   assert.equal(model.requests[0].system, 'SYS');
-  assert.equal(model.requests[0].tools.length, 23);
+  assert.equal(model.requests[0].tools.length, defaultTools().specs().length);
   const last = model.requests[2].messages;
   assert.deepEqual(last.map((m) => m.role), ['user', 'assistant', 'user', 'assistant', 'user']);
   assert.equal(results(last[4])[0].tool_use_id, 't1');
@@ -60,6 +60,16 @@ test('a failing tool is reported back as an error result with the reason, not th
   assert.equal(tool.status.code, 'ERROR');
   assert.equal(tool.attributes['swarm.tool.ok'], false);
   assert.equal(tool.attributes['swarm.tool.reason'], 'out of reach');
+});
+
+test('a routine tool records the routine name and version on its span', async () => {
+  const model = new ScriptedModel([calls([['gather', { resource: 'coal', count: 3 }], ['mine', { name: 'tree', x: 1, y: 1 }]]), say('done')]);
+  const t = setup(model, {}, fakeHands());
+  await t.run();
+  const g = t.spans.find((s) => s.name === 'tool gather')!;
+  assert.equal(g.attributes['swarm.routine.name'], 'gather');
+  assert.equal(g.attributes['swarm.routine.version'], 1);
+  assert.equal(t.spans.find((s) => s.name === 'tool mine')!.attributes['swarm.routine.name'], undefined);
 });
 
 test('unknown tools, bad arguments and crashing tools become error results', async () => {
