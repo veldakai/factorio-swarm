@@ -752,20 +752,45 @@ export class Player {
     const start = await this.held(item);
     if (start === 0) return { ok: false, reason: 'not in inventory', moved: 0 };
     if (count !== undefined && count < start) {
-      // Ctrl+click moves a whole stack. For fuel the exact count goes into the fuel slot by right clicks, as a player splits it.
-      const fuel: boolean = await senses.query(this.bridge, 'local p = prototypes.item[A.item] return helpers.table_to_json{p and p.fuel_value and p.fuel_value > 0 and true or false}', { item }).then((x: boolean[]) => x[0]);
-      if (fuel) {
-        try {
-          const put = await this.putInSlot(e, 'fuel', 1, { item, n: count });
-          await this.clearCursor();
-          await this.closeGui();
-          return put.ok ? { ok: true, moved: put.count, requested: count } : { ok: false, reason: put.reason, moved: 0 };
-        } catch (err) {
-          await this.clearCursor().catch(() => {});
-          throw err;
+      // Ctrl+click moves a whole stack. For an exact count the target decides where the item goes, and the count is split off
+      // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
+      // else the first empty one); a machine with a fuel inventory takes a fuel item there (a burner machine's fuel wins over
+      // being an ingredient, e.g. wood or coal); a furnace takes anything else in its input slot. Every other target (labs,
+      // assemblers: slot depends on the recipe or pack) gets the whole stack by Ctrl+click, so count is only a lower bound.
+      const pr: { fuel: boolean; stack: number } = await senses.query(this.bridge, 'local p = prototypes.item[A.item] return helpers.table_to_json{fuel = p and p.fuel_value and p.fuel_value > 0 and true or false, stack = p and p.stack_size or 1}', { item });
+      let moved = 0, why = 'no slot takes it';
+      try {
+        let again = true;
+        while (moved < count && again) {
+          const o = await this.openEntity(e);
+          if (!o.ok) { why = o.reason; break; }
+          const inv = o.opened.inventories;
+          let where: { role: string; slots: number[] } | null = null;
+          if (inv.contents) {
+            const items = inv.contents.items;
+            const same = items.filter((i) => i.name === item).map((i) => i.slot);
+            const empty = Array.from({ length: inv.contents.size }, (_, k) => k + 1).filter((k) => !items.some((i) => i.slot === k));
+            where = { role: 'contents', slots: [...same, ...empty.slice(0, 1)] };
+          } else if (inv.fuel && pr.fuel) where = { role: 'fuel', slots: [1] };
+          else if (inv.input && /furnace/.test(e.name)) where = { role: 'input', slots: [1] };
+          if (!where) { if (moved === 0) { await this.closeGui(); where = null; } break; }
+          again = false;
+          for (const slot of where.slots) {
+            const put = await this.putInSlot(e, where.role, slot, { item, n: Math.min(count - moved, pr.stack) });
+            await this.clearCursor();
+            if (put.ok) { moved += put.count; again = true; break; }
+            why = put.reason;
+          }
         }
+        await this.clearCursor();
+        await this.closeGui();
+      } catch (err) {
+        await this.clearCursor().catch(() => {});
+        throw err;
       }
-      // Not a fuel: the whole stack goes (no slot is known for it), so "count" is a lower bound.
+      if (moved > 0) return { ok: true, moved, requested: count };
+      if (why !== 'no slot takes it') return { ok: false, reason: why, moved: 0 };
+      // no known slot for this target: fall through to the whole-stack move below
     }
     let last = start;
     try {
@@ -962,11 +987,17 @@ export class Player {
     const had = s.item?.count ?? 0;
     if (n === undefined) await this.click(s.at);
     else {
-      const read = async () => (await this.opened())?.inventories[role].items.find((i) => i.slot === slot)?.count ?? 0;
-      await this.rightClicks(s.at, n, read);
+      // Count clicks by the hand, not the slot: a running furnace smelts one ore out of its input slot at once.
+      const startHand = held.count;
+      await this.rightClicks(s.at, n, async () => startHand - ((await this.self()).cursor?.count ?? 0));
     }
     const slotCount = (o: machines.Opened | null) => o?.inventories[role].items.find((i) => i.slot === slot)?.count ?? 0;
-    const r = await this.until(() => this.opened(), (o) => slotCount(o) >= had + (n ?? 1), 1500);
+    if (n !== undefined) { // the hand says how many went in
+      const placed = held.count - ((await this.self()).cursor?.count ?? 0);
+      if (placed === 0) return { ok: false, reason: 'nothing was put in (slot full or does not take it)' };
+      return { ok: true, item: held.name, count: placed };
+    }
+    const r = await this.until(() => this.opened(), (o) => slotCount(o) >= had + 1, 1500);
     if (slotCount(r.value) === had) return { ok: false, reason: 'nothing was put in (slot full or does not take it)' };
     return { ok: true, item: held.name, count: slotCount(r.value) - had };
   }

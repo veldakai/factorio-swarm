@@ -172,20 +172,20 @@ test('insertInto: fuel goes to fuel, ore to input, plates to a chest; both sides
   assert.equal(count(await entList(c, 1), 'iron-plate'), 70);
   assert.equal(await mine('iron-plate'), 0);
 
-  // Documented: each click moves one whole stack (coal stacks to 50); clicking stops once count is reached.
+  // A count is exact (stacks of 50 are split off with right clicks); without a count the whole stack moves.
   await give('coal', 120);
   r = await p.insertInto(c, 'coal', 100);
   assert.ok(r.ok, JSON.stringify(r));
-  assert.equal(r.moved, 100); // two stacks
+  assert.equal(r.moved, 100);
   assert.equal(r.requested, 100);
   assert.equal(await mine('coal'), 20);
   assert.equal(count(await entList(c, 1), 'coal'), 100);
   await give('coal', 120);
-  r = await p.insertInto(c, 'coal', 101); // a third click moves the last 20: more than asked
+  r = await p.insertInto(c, 'coal', 101);
   assert.ok(r.ok, JSON.stringify(r));
-  assert.equal(r.moved, 120);
+  assert.equal(r.moved, 101);
   assert.equal(r.requested, 101);
-  assert.equal(await mine('coal'), 0);
+  assert.equal(await mine('coal'), 19);
 
   // nothing moves: the furnace fuel slot is full -> error, nothing lost, no key stuck
   await give('coal', 60);

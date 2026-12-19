@@ -120,3 +120,58 @@ test('insertInto puts exactly the fuel count asked for, not the stack', async ()
   assert.equal(await count('coal'), 17);
   assert.equal((await p.self()).cursor, null);
 });
+
+test('insertInto with a count goes where the target says, exactly that many: chest, furnace fuel, drill fuel, boiler fuel, furnace ore', async () => {
+  const { bx, by } = await ground({});
+  const spots: Record<string, [string, number, number]> = {
+    chest: ['wooden-chest', 4.5, -4.5], furnace: ['stone-furnace', 8, -4], drill: ['burner-mining-drill', 12, -4], boiler: ['boiler', 5, -8],
+  };
+  await truth(`local s = P.surface
+    ${Object.values(spots).map(([n, dx, dy]) => `s.create_entity{name = '${n}', position = {${bx} + ${dx}, ${by} + ${dy}}, force = P.force}`).join(' ')}
+    return true`);
+  await settle();
+  const get = async (name: string, inv: string) => truth(`local e = P.surface.find_entities_filtered{name = '${name}', position = {${bx}, ${by - 6}}, radius = 20}[1]
+    local i = e.${inv} return i and i.get_item_count('coal') or -1`);
+  const ent = async (name: string) => { const e = (await p.nearby(25, { names: [name], center: { x: bx, y: by - 6 } }))[0]; await p.walkTo({ x: e.position.x, y: e.position.y + 3 }, 1); return e; };
+  const bag = async (item: string) => truth(`return P.get_main_inventory().get_item_count('${item}')`);
+  const fill = async (item: string, n: number) => { await truth(`P.clear_cursor() P.get_main_inventory().clear() P.insert{name = '${item}', count = ${n}} return true`); await settle(400); };
+
+  await fill('coal', 20);
+  let r = await p.insertInto(await ent('wooden-chest'), 'coal', 7);
+  assert.ok(r.ok && r.moved === 7, 'chest: ' + JSON.stringify(r));
+  assert.equal(await get('wooden-chest', 'get_inventory(defines.inventory.chest)'), 7);
+  assert.equal(await bag('coal'), 13);
+  // a second call tops up the slot that already holds coal
+  r = await p.insertInto(await ent('wooden-chest'), 'coal', 2);
+  assert.ok(r.ok && r.moved === 2, 'chest again: ' + JSON.stringify(r));
+  assert.equal(await get('wooden-chest', 'get_inventory(defines.inventory.chest)'), 9);
+
+  for (const [name, count] of [['stone-furnace', 3], ['burner-mining-drill', 4], ['boiler', 5]] as const) {
+    await fill('coal', 20);
+    r = await p.insertInto(await ent(name), 'coal', count);
+    assert.ok(r.ok && r.moved === count, name + ': ' + JSON.stringify(r));
+    assert.equal(await get(name, 'get_fuel_inventory()'), count, name);
+    assert.equal(await bag('coal'), 20 - count, name);
+  }
+
+  await fill('iron-ore', 20);
+  r = await p.insertInto(await ent('stone-furnace'), 'iron-ore', 6);
+  assert.ok(r.ok && r.moved === 6, 'furnace ore: ' + JSON.stringify(r));
+  const ore = await truth(`local e = P.surface.find_entities_filtered{name = 'stone-furnace', position = {${bx}, ${by - 6}}, radius = 20}[1] return e.get_inventory(defines.inventory.crafter_input).get_item_count('iron-ore')`);
+  assert.ok(ore >= 5 && ore <= 6, 'ore in the furnace (one may be smelting): ' + ore);
+  await settle(600);
+  const srcNow = await truth(`local e = P.surface.find_entities_filtered{name = 'stone-furnace', position = {${bx}, ${by - 6}}, radius = 20}[1] return {e.get_inventory(defines.inventory.crafter_input).get_item_count('iron-ore'), e.get_inventory(defines.inventory.crafter_output).get_item_count('iron-plate'), P.cursor_stack.valid_for_read}`);
+  assert.equal(await bag('iron-ore'), 14, JSON.stringify(srcNow));
+  assert.equal((await p.self()).cursor, null);
+  assert.equal((await p.self()).opened, 'none');
+});
+
+test('insertInto without a count still moves the whole stack into a chest', async () => {
+  const { bx, by } = await ground({ coal: 12 });
+  await truth(`P.surface.create_entity{name = 'wooden-chest', position = {${bx + 3.5}, ${by + 0.5}}, force = P.force} return true`);
+  await settle();
+  const chest = (await p.nearby(10, { names: ['wooden-chest'], center: { x: bx + 3.5, y: by + 0.5 } }))[0];
+  await p.walkTo({ x: bx + 3.5, y: by + 3.5 }, 1);
+  const r = await p.insertInto(chest, 'coal');
+  assert.ok(r.ok && r.moved === 12, JSON.stringify(r));
+});

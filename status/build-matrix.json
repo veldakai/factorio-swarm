@@ -274,9 +274,9 @@
         {
           "id": "build-hands",
           "title": "Placing with direction: power, pipes, belts, inserters",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-19",
-          "note": "Reviewed; seed-free tests on two seeds; counts honoured. Underground belts, splitters, routed pipes not built. Two cold-start flakes under load"
+          "note": "insertInto count: the target decides, containers get exact count too"
         },
         {
           "id": "gui-layout",
