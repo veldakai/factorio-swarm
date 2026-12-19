@@ -153,13 +153,17 @@ export async function modalOpen(p: Player): Promise<'open' | 'closed' | 'unknown
     .filter((q) => { const s = p.toScreen(q, v); return s.x > w * 0.1 && s.x < w * 0.8 && s.y > h * 0.12 && s.y < h * 0.8; })
     .slice(0, 3);
   if (!spots.length) return 'unknown';
-  for (const q of spots) {
-    for (const dy of [0, -0.6]) { // a tree's selection box sits above its position
-      await p.moveMouse(p.toScreen({ x: q.x, y: q.y + dy }, v));
-      await sleep(250); // selection updates on the next frame
-      if ((await p.self()).selected !== null) return 'closed';
+  // A client that has just joined or been moved takes about a second before it selects anything: keep trying until the deadline.
+  const deadline = Date.now() + 1800;
+  do {
+    for (const q of spots) {
+      for (const dy of [0, -0.6]) { // a tree's selection box sits above its position
+        await p.moveMouse(p.toScreen({ x: q.x, y: q.y + dy }, v));
+        await sleep(250); // selection updates on the next frame
+        if ((await p.self()).selected !== null) return 'closed';
+      }
     }
-  }
+  } while (Date.now() < deadline);
   return 'open';
 }
 
