@@ -191,7 +191,9 @@ The layer agents are built on lives in `rig/src`:
 | `senses.ts` | `self()` (position, zoom, inventory, cursor, opened GUI, health, crafting queue, research), `nearby(radius)` (entities in charted chunks around the player), `entitiesIn(box)`, `resources(box?)` (ore patches from charted chunks, limited to the box when given), `hovered()` (what the hover panel shows), `chat()` (chat lines and map pings) |
 | `memory.ts` | `Memory`: looked-at facts with game tick, wall time and a freshness window per kind; `recall` gives value, age and `stale`; `invalidate` after the agent changes something. Pure, no game access |
 | `looks.ts` | `Looks`: each look makes the gesture, then the gaze-limited query, and remembers it. `inventory` (E), `around` (viewport only), `at` (hover), `map(area)` (zoom, drag-pan, ore in the visible part, no amounts), `richness` (hover a patch in map view), `crafting` and `research` (HUD glances), `production(frame)` (open the production window with P, click Items and the frame 1m, 10m or 1h, read items made and used per minute; the window has a gui type, so its open state is read). A fresh fact is returned with no input unless `refresh` |
-| `player.ts` | `walkTo` (closed loop, walks around obstacles), `hover`, `mine`, `chat`, `openMap` / `closeMap` / zoom, `pickItem` (click an inventory slot), `place`, `craft`, `openEntity` / `closeGui`, `opened` (read the open entity), `insertInto` / `takeFrom` (Ctrl+click fast transfer), `pickFromSlot` / `putInSlot` (exact slot and count), `releaseAll` |
+| `player.ts` | `walkTo` (closed loop, walks around obstacles), `hover`, `mine`, `chat`, `openMap` / `closeMap` / zoom, `pickItem` (click an inventory slot), `place` (with `direction`: turns the held item with R, reads the placed entity back, turns it with R if it came out wrong), `rotateEntity` (hover, R, verify), `pickUpEntity` (hold the mine button), `craft`, `openEntity` / `closeGui`, `opened` (read the open entity), `insertInto` / `takeFrom` (Ctrl+click fast transfer), `pickFromSlot` / `putInSlot` (exact slot and count), `releaseAll` |
+| `build.ts` | Building by hand, working on top of `player.ts`: directions and fluid-connection geometry from the client's prototype data (`protos`, `connections`, `joinTo`), the green or red ghost (`canPlace`, names what is in the way), `shoreSpots` (valid offshore pump spots on charted shore), `layBelt` (drag a belt run), `placeInserter` (arm read back), `inserterEnds`, `dropOf` |
+| `routines/power.ts` | `power`: pump, boiler, engine, poles and fuel for a consumer (see [routines.md](routines.md)) |
 | `machines.ts` | `readOpened`: inventories by role (contents, fuel, input, output, modules, burnt), recipe, status and progress of the entity whose GUI is open; `ENTITY_GUI_LAYOUTS` (slot positions: wooden and iron chest, stone furnace) |
 | `research.ts` | The research screen (T): `lookResearchScreen`, `startResearch` (search, click, Start research), `feedLab`; `RESEARCH_LAYOUTS` |
 | `recipes.ts` | `setRecipe`: assembling machine window, recipe picker, search, click; `PICKER_LAYOUTS` |
@@ -251,6 +253,21 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   fuel (651, 351.5; its dialog is higher, so the inventory panel sits at y 214.5), lab science
   slots (651, 374.5) 10 per row. The dialog is centred, so each entity has its own height.
   Assembling machines depend on the recipe (not measured). Other entities return an error.
+- **Building by hand** (live tests `build`, `build-power`, `build-belts`, `build-inserters`; 2.1.25, 1280x720):
+
+  | Fact | Value |
+  | --- | --- |
+  | Direction numbers | 16-way: north 0, east 4, south 8, west 12 |
+  | R | turns the held item or the hovered entity one quarter clockwise; a fresh pick starts facing north; the hand keeps its turn while it holds the same stack |
+  | Belt | direction = way items flow |
+  | Inserter | direction = the side it picks up from; it drops on the opposite side |
+  | Offshore pump | direction = the side it faces the water; output on the opposite side; a spot is valid only on shore (the pump ghost is green only there) |
+  | Fluid connections | read from prototype data: per rotation a tile inside the entity and the way it points; two entities join when each one's connection tile is the other's target tile and the directions are opposite. Verified: steam reached the engine |
+  | Belt drag | hold the left button and move over the tiles: every tile is built and follows the drag; the first tile takes the held direction, so a few come out wrong and are turned with R |
+  | Times | 24 belt tiles with a corner 6.6 s including walking (3.6 tiles/s); pump, boiler, engine and two poles to a lab 6.8 s; drill, 5 belts, inserter and furnace placed in 7.5 s, first plates after 15 s |
+  | `insertInto` | Ctrl+click moves the whole stack it takes: give each machine its own stack |
+
+  Not done: underground belts, splitters, pipes laid as a route (pipes appear only as 0 to 2 straight pieces between pump and boiler), power poles around obstacles beyond a greedy path, a pump when no shore is charted in view.
 - **Hands reliability (live tests `hands-reliability`).**
   - Ready: a client has no character for about 30 s after joining. `Player.ready()` waits for
     it (timeout, reason); `swarm agent run` and the live fixtures call it first. Senses return

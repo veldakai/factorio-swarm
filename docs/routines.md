@@ -10,6 +10,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | Routine | Version | Status |
 |---|---|---|
 | `gather` | 2 | working; live tests pass on a peaceful map (see below) |
+| `power` | 1 | working; live tests pass (see below) |
 
 ## gather
 
@@ -73,3 +74,48 @@ The selection defect behind "not selectable" in `Player.select`: a tree's select
 two tiles above its position, so in a forest a neighbour covers the target's position and the game
 selects the neighbour. `select` now tries points around and above the target and accepts the first
 that selects exactly the target. A tree completely covered by others stays unselectable and is skipped.
+
+## power
+
+Steam power for one building (a lab), from an offshore pump on a shore in view. Tool: `setup_power`.
+
+| Parameter | Meaning |
+|---|---|
+| `consumer` | name and position of the building to power |
+| `engines` | 1 or 2 steam engines (the tool builds 1) |
+| `fuel` | item and count for the boiler, default 10 coal (the whole stack in the bag goes in) |
+| `maxSeconds` | time limit (the tool uses 100) |
+
+Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (as many as the path needs, at least 1) and the fuel in the bag; water in view. Already powered consumer: nothing is built, result ok.
+Post (ok): the consumer's hover status is not no_power, low_power or no_fuel on two looks 1.5 s apart (sustained for that
+long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{name, position, direction}], statuses: {boiler, engine, <consumer>}, seconds}`.
+
+| Reason | Meaning |
+|---|---|
+| `missing ITEM: have N, need M` | checked before anything is built |
+| `no water in view` | no charted water on screen: walk toward water and look again |
+| `water in view but no free shore for a pump` | every shore tile is red |
+| `no layout fits` | at the first 6 shore spots, with 0 to 2 pipes, the boiler and engine collide with something |
+| `no pole path` | poles cannot reach the consumer (blocked, or more than 14 poles) |
+| `<item> at x,y: <place reason>` | a placement failed, naming what is in the way; what was placed is in `placed` and stays |
+| `<item> stands at ..., not ...` | the game put an entity elsewhere than planned, so connections would not line up |
+| `the <consumer> is not powered (engine .., boiler .., ..)` | built but no power after the time limit |
+
+How it works: shore spots are the green pump ghosts along charted water in view, nearest the consumer first. For each, the
+boiler and engine positions come from the prototypes' fluid connections (pump output, boiler water side, boiler steam side,
+engine end), checked green and not overlapping. Poles go greedily from the engine toward the consumer, each within wire reach
+(7.4 tiles) of the one before, the last covering the consumer. Then everything is placed in the order the water flows
+(each `place` turns the cursor with R and verifies the direction), the boiler is fuelled, and the engine, boiler and consumer
+are hovered and read. The routine never throws; the hand is cleared on every exit.
+
+Measured: 6.8 s from the call to a powered lab (pump on a shore 8 tiles from the lab, two poles), seed 4242 peaceful map.
+Not verified: two engines in a live game, a layout with pipes in a live game, lakes whose shore faces west or north (the live shore faces south; the unit tests cover the geometry).
+
+## Hands outside routines
+
+`layBelt(from, to)` (tool `lay_belt`) and `placeInserter` (tool `place_inserter`) are single procedures in `rig/src/build.ts`.
+`layBelt` takes the L-shaped route that is green, walks beside each stretch within reach, drags with the left button held and reads
+every tile back (a missing tile is placed, a wrong-facing one turned). Reasons: `missing transport-belt: have N, need M`,
+`both routes are blocked at X,Y by NAME`, `belt at X,Y: ...`, `timeout`.
+`placeInserter({at, carries})` builds an inserter so it carries toward a direction, hovers it, reads its pickup and drop tile and what
+stands on each, and picks it up again when the arm points wrong.
