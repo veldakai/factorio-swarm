@@ -31,6 +31,8 @@ export const TRUTHS: Record<string, Spec> = {
   player_items: { required: { item: 'string' }, optional: AMOUNT },
   entity_inventory: { required: { entity: 'handle', role: 'string', item: 'string' }, optional: AMOUNT },
   player_near: { required: { at: 'pos', radius: 'number' } },
+  entity_near: { required: { entity: 'string', at: 'pos', radius: 'number' }, optional: AMOUNT },
+  entity_near_inventory: { required: { entity: 'string', at: 'pos', radius: 'number', role: 'string', item: 'string' }, optional: AMOUNT },
   no_gui_open: { required: {} },
   no_input_held: { required: {} },
   not_walking: { required: {} },
@@ -54,9 +56,16 @@ export type ActionCase = {
   setup: Step[]; act: { call: string; args: Record<string, unknown> }; expect: Check[];
   limits: { wallSeconds: number }; repeats: { change: number; nightly: number; gate: number };
 };
-/** Other levels are checked for the shared fields only until their runners exist. */
-export type OtherCase = { id: string; level: Exclude<Level, 'action'>; version: number; proves: string; tags: string[] };
-export type Case = ActionCase | OtherCase;
+export type ScriptStep = { say: string } | { calls: [string, Record<string, unknown>][] };
+export type Brain = { kind: 'routine'; routine: string; args?: Record<string, unknown> } | { kind: 'scripted'; script: ScriptStep[] };
+export type BehaviourCase = {
+  id: string; level: 'behaviour'; version: number; proves: string; tags: string[]; from?: string;
+  world: { save: string; seeds: 'dev' | number[]; anchor: 'spawn' | { nearest: string } };
+  setup: Step[]; brain: Brain; expect: Check[]; limits: { wallSeconds: number; steps?: number; usd?: number }; repeats: { change: number; nightly: number; gate: number };
+};
+/** Levels 3 and 4 are checked for the shared fields only until their runners exist. */
+export type OtherCase = { id: string; level: 'milestone' | 'run'; version: number; proves: string; tags: string[] };
+export type Case = ActionCase | BehaviourCase | OtherCase;
 export type Loaded = { case: Case; file: string; hash: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -93,11 +102,20 @@ export function validateCase(raw: unknown, fileId: string, dirLevel?: string): s
   if (!Number.isInteger(raw.version) || (raw.version as number) < 1) errs.push('version must be a whole number, 1 or more');
   if (typeof raw.proves !== 'string' || !raw.proves) errs.push('proves must be one sentence');
   if (!Array.isArray(raw.tags) || !raw.tags.length || !raw.tags.every((t) => typeof t === 'string')) errs.push('tags must be a non-empty list of strings');
-  if (level !== 'action') return errs;
+  if (level === 'action') validateAction(raw, errs);
+  else if (level === 'behaviour') validateBehaviour(raw, errs);
+  return errs;
+}
 
+function validateWorldSetup(raw: Record<string, unknown>, errs: string[], level: Level): Set<string> {
   const w = raw.world;
-  if (!isObj(w) || w.save !== 'lab') errs.push('world.save must be "lab" at level action');
+  if (!isObj(w)) errs.push('world must be an object');
+  else if (level === 'action' ? w.save !== 'lab' : !(w.save === 'fresh' || (typeof w.save === 'string' && /^[a-z0-9-]+$/.test(w.save)))) errs.push(level === 'action' ? 'world.save must be "lab" at level action' : 'world.save must be "fresh" or a milestone save name');
   else if (!(w.anchor === 'spawn' || (isObj(w.anchor) && typeof w.anchor.nearest === 'string'))) errs.push('world.anchor must be "spawn" or {"nearest": ENTITY}');
+  if (level === 'behaviour' && isObj(w)) {
+    const s = w.seeds;
+    if (!(s === 'dev' || (Array.isArray(s) && s.length && s.every((n) => Number.isInteger(n))))) errs.push('world.seeds must be "dev" or a list of seed numbers ("heldout" is run only by a gate)');
+  }
   const handles = new Set(['@anchor']);
   if (!Array.isArray(raw.setup)) errs.push('setup must be a list');
   else raw.setup.forEach((s, i) => {
@@ -109,26 +127,69 @@ export function validateCase(raw: unknown, fileId: string, dirLevel?: string): s
       handles.add('@' + s.as);
     }
   });
-  const act = raw.act;
-  if (!isObj(act) || typeof act.call !== 'string' || !CALLS[act.call]) errs.push(`act.call must be one of ${Object.keys(CALLS).join(', ')}`);
-  else if (!isObj(act.args)) errs.push('act.args must be an object');
-  else checkArgs('act ' + act.call, CALLS[act.call], act.args, [], handles, errs);
-  if (!Array.isArray(raw.expect) || !raw.expect.length) errs.push('expect must be a non-empty list');
-  else raw.expect.forEach((c, i) => {
+  return handles;
+}
+
+function validateExpect(raw: Record<string, unknown>, handles: Set<string>, errs: string[]): void {
+  if (!Array.isArray(raw.expect) || !raw.expect.length) { errs.push('expect must be a non-empty list'); return; }
+  raw.expect.forEach((c, i) => {
     const where = `expect[${i}]`;
     if (!isObj(c) || typeof c.truth !== 'string' || !TRUTHS[c.truth]) { errs.push(`${where}: truth must be one of ${Object.keys(TRUTHS).join(', ')}`); return; }
     checkArgs(where + ' ' + c.truth, TRUTHS[c.truth], c, ['truth', 'within'], handles, errs);
     if (c.within !== undefined && !(Number.isInteger(c.within) && (c.within as number) > 0)) errs.push(`${where}: within must be a whole number of ticks`);
     const amounts = ['atLeast', 'atMost', 'equals'].filter((k) => k in c);
-    if (c.truth === 'player_items' || c.truth === 'entity_inventory') if (!amounts.length) errs.push(`${where}: give atLeast, atMost or equals`);
+    if (TRUTHS[c.truth].optional && 'atLeast' in TRUTHS[c.truth].optional!) if (!amounts.length) errs.push(`${where}: give atLeast, atMost or equals`);
   });
+}
+
+function validateLimitsRepeats(raw: Record<string, unknown>, errs: string[], level: Level, allowed: string[]): void {
   const l = raw.limits;
   if (!isObj(l) || !Number.isFinite(l.wallSeconds) || (l.wallSeconds as number) <= 0) errs.push('limits.wallSeconds must be a positive number');
-  else if ((l.wallSeconds as number) > WALL_LIMIT.action) errs.push(`limits.wallSeconds is over the level limit ${WALL_LIMIT.action}`);
-  else for (const k of Object.keys(l)) if (k !== 'wallSeconds') errs.push(`limits.${k} is not allowed at level action (no model, no money)`);
+  else if ((l.wallSeconds as number) > WALL_LIMIT[level]) errs.push(`limits.wallSeconds is over the level limit ${WALL_LIMIT[level]}`);
+  else for (const k of Object.keys(l)) if (!allowed.includes(k)) errs.push(`limits.${k} is not allowed at level ${level}`);
+  if (isObj(l) && l.steps !== undefined && !(Number.isInteger(l.steps) && (l.steps as number) > 0)) errs.push('limits.steps must be a whole number, 1 or more');
+  if (isObj(l) && l.usd !== undefined && l.usd !== 0) errs.push('limits.usd must be 0 for a free brain (the money runner is not built)');
   const r = raw.repeats;
   if (!isObj(r) || !['change', 'nightly', 'gate'].every((k) => Number.isInteger(r[k]) && (r[k] as number) >= 0)) errs.push('repeats needs whole numbers change, nightly, gate');
-  return errs;
+}
+
+function validateAction(raw: Record<string, unknown>, errs: string[]): void {
+  const handles = validateWorldSetup(raw, errs, 'action');
+  const act = raw.act;
+  if (!isObj(act) || typeof act.call !== 'string' || !CALLS[act.call]) errs.push(`act.call must be one of ${Object.keys(CALLS).join(', ')}`);
+  else if (!isObj(act.args)) errs.push('act.args must be an object');
+  else checkArgs('act ' + act.call, CALLS[act.call], act.args, [], handles, errs);
+  validateExpect(raw, handles, errs);
+  validateLimitsRepeats(raw, errs, 'action', ['wallSeconds']);
+}
+
+/** A script step is {calls: [[tool, input], ...]} or {say: text}. In an input, "x+3" and "y-2" are the anchor plus an offset, "@h.x", "@h.y", "@h.name" read a handle. */
+function validateScript(steps: unknown, handles: Set<string>, errs: string[]): void {
+  if (!Array.isArray(steps) || !steps.length) { errs.push('brain.script must be a non-empty list of steps'); return; }
+  steps.forEach((s, i) => {
+    const where = `brain.script[${i}]`;
+    if (isObj(s) && typeof s.say === 'string') return;
+    if (!isObj(s) || !Array.isArray(s.calls) || !s.calls.length) { errs.push(`${where}: needs "calls" or "say"`); return; }
+    for (const c of s.calls) {
+      if (!Array.isArray(c) || typeof c[0] !== 'string' || !isObj(c[1])) { errs.push(`${where}: a call is [tool, {input}]`); continue; }
+      for (const v of Object.values(c[1])) {
+        const h = typeof v === 'string' ? /^@(\w+)\.(x|y|name)([+-][\d.]+)?$/.exec(v) : null;
+        if (h && !handles.has('@' + h[1])) errs.push(`${where}: handle "@${h[1]}" is not defined`);
+      }
+    }
+  });
+}
+
+function validateBehaviour(raw: Record<string, unknown>, errs: string[]): void {
+  const handles = validateWorldSetup(raw, errs, 'behaviour');
+  const b = raw.brain;
+  if (!isObj(b) || (b.kind !== 'routine' && b.kind !== 'scripted')) errs.push('brain.kind must be "routine" or "scripted" (an operator brain needs the money runner, not built)');
+  else if (b.kind === 'routine') {
+    if (typeof b.routine !== 'string' || !/^[a-z]+$/.test(b.routine)) errs.push('brain.routine must be a routine name');
+    if (b.args !== undefined && !isObj(b.args)) errs.push('brain.args must be an object');
+  } else validateScript(b.script, handles, errs);
+  validateExpect(raw, handles, errs);
+  validateLimitsRepeats(raw, errs, 'behaviour', ['wallSeconds', 'steps', 'usd']);
 }
 
 /** Reads eval/cases/LEVEL/ID.json. Throws one error naming every invalid file. */

@@ -1,9 +1,45 @@
-// swarm eval check | run: validate the case files, or run a level on a slot.
+// swarm eval check | run | seeds | gate: validate the case files, run a level on a slot, screen and choose seeds, take a gate.
+import fs from 'node:fs';
 import { flag, parseArgs } from '../proc.ts';
 import { loadCases } from './schema.ts';
-import { runActionSuite, summary } from './run.ts';
+import { runSuite, summary } from './run.ts';
+import { SCREEN_FILE, SEEDS_FILE, chooseSets, readSeedSets, requireNotHeldOut, screen, type ScreenRow } from './seeds.ts';
+import { runGate } from './gate.ts';
 
-const USAGE = 'usage: swarm eval check | swarm eval run --level action [--case ID] [--seed N] [--slot ev1] [--keep]';
+const USAGE = `usage: swarm eval check
+       swarm eval run --level action|behaviour [--case ID] [--seed N] [--slot ev1[,ev2]] [--keep]
+       swarm eval seeds screen --from N --count 20 [--step 104729] | choose [--force] | list
+       swarm eval gate stage-1 [--slot ev1] [--seed N]`;
+
+const int = (v: string | undefined, what: string): number | undefined => {
+  if (v === undefined) return undefined;
+  if (!Number.isInteger(Number(v))) throw new Error(`--${what} must be a whole number`);
+  return Number(v);
+};
+
+async function seedsCommand(sub: string | undefined, rest: string[]): Promise<void> {
+  const a = parseArgs(rest, ['force']);
+  if (sub === 'screen') {
+    const from = int(flag(a, 'from'), 'from'), count = int(flag(a, 'count'), 'count');
+    if (from === undefined || count === undefined || count < 1) throw new Error(USAGE);
+    const rows = await screen(from, count, console.log, int(flag(a, 'step'), 'step'));
+    console.log(`${rows.filter((r) => r.valid).length} of ${rows.length} valid; written to ${SCREEN_FILE}. Next: swarm eval seeds choose`);
+  } else if (sub === 'choose') {
+    if (fs.existsSync(SEEDS_FILE) && a.flags.force !== true) throw new Error('eval/seeds.json exists: held-out numbers are written once (replace the set after three gates with --force, which raises the version)');
+    const screened = JSON.parse(fs.readFileSync(SCREEN_FILE, 'utf8')) as { from: number; count: number; rows: ScreenRow[] };
+    const old = readSeedSets();
+    const sets = chooseSets(screened.rows);
+    const out = { version: (old?.version ?? 0) + 1, screenedFrom: screened.from, screenedCount: screened.count, at: new Date().toISOString(), ...sets };
+    fs.writeFileSync(SEEDS_FILE, JSON.stringify(out, null, 2) + '\n');
+    console.log(`written ${SEEDS_FILE} (version ${out.version})`);
+    await seedsCommand('list', []);
+  } else if (sub === 'list') {
+    const s = readSeedSets();
+    if (!s) { console.log('no seeds chosen yet (swarm eval seeds screen, then choose)'); return; }
+    console.log(`dev:     ${s.dev.map((c) => `${c.seed} (${c.class}, score ${c.score})`).join(', ')}`);
+    console.log(`heldout: ${s.heldout.map((c) => c.class).join(', ')} (numbers are not printed here; they are in eval/seeds.json for the gate)`);
+  } else throw new Error(USAGE);
+}
 
 export async function evalCommand(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub === 'check') {
@@ -13,13 +49,20 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
     console.log(`${all.length} case files valid (${[...by].map(([k, n]) => `${n} ${k}`).join(', ')})`);
     return;
   }
+  if (sub === 'seeds') return seedsCommand(rest[0], rest.slice(1));
+  if (sub === 'gate') {
+    const a = parseArgs(rest.slice(1));
+    const ok = await runGate(rest[0] ?? '', { slot: flag(a, 'slot') ?? 'ev1', seed: int(flag(a, 'seed'), 'seed') });
+    if (!ok) throw new Error('gate failed');
+    return;
+  }
   if (sub !== 'run') throw new Error(USAGE);
   const a = parseArgs(rest, ['keep']);
   const level = flag(a, 'level');
-  if (level !== 'action') throw new Error(level ? `level "${level}" has no runner yet (only action)` : USAGE);
-  const seed = flag(a, 'seed');
-  if (seed !== undefined && !Number.isInteger(Number(seed))) throw new Error('--seed must be a whole number');
-  const { episodes, file } = await runActionSuite({ slot: flag(a, 'slot') ?? 'ev1', seed: seed === undefined ? undefined : Number(seed), caseId: flag(a, 'case'), keep: a.flags.keep === true });
+  if (level !== 'action' && level !== 'behaviour') throw new Error(level ? `level "${level}" has no runner yet (only action and behaviour)` : USAGE);
+  const seed = int(flag(a, 'seed'), 'seed');
+  if (seed !== undefined) requireNotHeldOut(seed, false);
+  const { episodes, file } = await runSuite({ level, slots: (flag(a, 'slot') ?? 'ev1').split(','), seed, caseId: flag(a, 'case'), keep: a.flags.keep === true });
   console.log(summary(episodes) + `\nresults: ${file}`);
   if (episodes.some((e) => !e.pass)) throw new Error('some cases did not pass');
 }

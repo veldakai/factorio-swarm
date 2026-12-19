@@ -35,6 +35,21 @@ export const truthImpls: Record<string, Truth> = {
       return ${roleLua(String(c.role))}.get_item_count('${c.item}')`);
     return n === null || n === undefined ? { ok: false, actual: 'entity gone' } : { ok: amountOk(n, c), actual: n };
   },
+  /** How many entities of a name stand within a radius of a point (the agent built them, so there is no handle). */
+  async entity_near(ctx, c) {
+    const at = resolvePos(c.at, ctx);
+    const n = await ctx.lua(`return P.surface.count_entities_filtered{position = ${luaPos(at)}, radius = ${Number(c.radius)}, name = '${c.entity}'}`);
+    return { ok: amountOk(n, c), actual: n };
+  },
+  /** The same, summed over the item count of one inventory role of those entities. */
+  async entity_near_inventory(ctx, c) {
+    const at = resolvePos(c.at, ctx);
+    const n = await ctx.lua(`local e = P.surface.find_entities_filtered{position = ${luaPos(at)}, radius = ${Number(c.radius)}, name = '${c.entity}'}
+      local n = 0
+      for _, e in ipairs(e) do n = n + ${roleLua(String(c.role))}.get_item_count('${c.item}') end
+      return n`);
+    return { ok: amountOk(n, c), actual: n };
+  },
   async player_near(ctx, c) {
     const at = resolvePos(c.at, ctx);
     const d = await ctx.lua(`return math.sqrt((P.position.x - ${at.x}) ^ 2 + (P.position.y - ${at.y}) ^ 2)`);

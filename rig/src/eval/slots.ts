@@ -11,6 +11,7 @@ import { clientRunning, loadClient, sockPath, startClient, stopClient } from '..
 import { Player } from '../player.ts';
 import { Rcon } from '../rcon.ts';
 import { readJson } from '../paths.ts';
+import { requireNotHeldOut } from './seeds.ts';
 
 export const MAP_GEN = path.join(ROOT, 'eval/maps/eval-gen.json');
 export const MAP_SETTINGS = path.join(ROOT, 'eval/maps/eval-settings.json');
@@ -60,7 +61,8 @@ export type Slot = {
 };
 
 /** Brings the slot up (or reuses it). `keep` leaves what this call started running when it closes. */
-export async function openSlot(opts: { slot: string; seed?: number; keep?: boolean }): Promise<Slot> {
+export async function openSlot(opts: { slot: string; seed?: number; keep?: boolean; viaGate?: boolean }): Promise<Slot> {
+  if (opts.seed !== undefined) requireNotHeldOut(opts.seed, opts.viaGate === true);
   const { server: sname, client } = slotNames(opts.slot);
   const releases: (() => void)[] = [];
   const started = { server: false, client: false };
@@ -79,9 +81,19 @@ export async function openSlot(opts: { slot: string; seed?: number; keep?: boole
     releases.push(await takeLock(path.join(RUNTIME, 'eval/slots', `${sname}.lock`), { what: `slot ${sname}`, timeoutMs: 60_000 }));
     releases.push(await takeLock(lockDir('client', client), { what: `client ${client}`, timeoutMs: 60_000 }));
 
+    const marker = path.join(serverDir(sname), 'eval-slot.json');
+    // A slot server made by this runner (it has the marker) that is stopped and has another seed is rebuilt for the new seed.
+    if (fs.existsSync(marker) && opts.seed !== undefined) {
+      const cur = readJson<ServerInfo>(path.join(serverDir(sname), 'server.json'));
+      if (cur && cur.seed !== opts.seed && !serverRunning(cur)) {
+        try { if (clientRunning(loadClient(client))) throw new Error(`client ${client} is running: stop it before changing the seed of slot ${opts.slot}`); } catch (e) { if (/is running/.test((e as Error).message)) throw e; }
+        fs.rmSync(serverDir(sname), { recursive: true, force: true });
+      }
+    }
     if (!fs.existsSync(path.join(serverDir(sname), 'server.json'))) {
       if (opts.seed === undefined) throw new Error(`server ${sname} does not exist: give --seed N to create it`);
       await createServer(sname, { seed: opts.seed, mapGenSettings: MAP_GEN, mapSettings: MAP_SETTINGS, autoPause: false });
+      fs.writeFileSync(marker, JSON.stringify({ seed: opts.seed, by: 'swarm eval' }) + '\n');
     }
     let info = loadServer(sname);
     const settings = readJson<{ auto_pause?: boolean }>(path.join(serverDir(sname), 'server-settings.json'));

@@ -45,7 +45,8 @@
     },
     "enemy-base": {
       "frequency": 1,
-      "size": 1
+      "size": 0,
+      "richness": 1
     }
   },
   "cliff_settings": {

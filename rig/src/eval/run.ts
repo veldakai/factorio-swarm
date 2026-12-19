@@ -6,7 +6,9 @@ import path from 'node:path';
 import { ROOT, RUNTIME } from '../paths.ts';
 import { sleep, withTimeout } from '../proc.ts';
 import { openSlot, type Slot } from './slots.ts';
-import { CALLS, loadCases, type ActionCase, type Check, type Loaded } from './schema.ts';
+import { readSeedSets, requireNotHeldOut, seedSetOf } from './seeds.ts';
+import { CALLS, loadCases, type ActionCase, type BehaviourCase, type Check, type Loaded } from './schema.ts';
+import { runBrain } from './brains.ts';
 import { resolveHandle, resolvePos, luaPos, type Ctx } from './ctx.ts';
 import { fixtureImpls } from './fixtures.ts';
 import { truthImpls } from './truth.ts';
@@ -16,9 +18,9 @@ export type Attempt = { pass: boolean; infra: boolean; reason: string; ticks: nu
 export type Verdict = 'pass' | 'fail' | 'flaky' | 'infra';
 /** One line of runtime/eval/results/SUITE.jsonl with kind "episode": the result of one case. */
 export type Episode = {
-  kind: 'episode'; id: string; suite: string; level: 'action'; case: string; version: number; hash: string; seed: number; slot: string;
+  kind: 'episode'; id: string; suite: string; level: 'action' | 'behaviour'; case: string; version: number; hash: string; seed: number; slot: string;
   verdict: Verdict; pass: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number;
-  attempts: number; passes: number; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
+  attempts: number; passes: number; seedSet: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
 };
 
 export const resultsDir = (): string => process.env.FSWARM_EVAL_RESULTS ?? path.join(RUNTIME, 'eval/results');
@@ -48,7 +50,7 @@ const describe = (c: Check): string => {
   return [what, amount].filter(Boolean).join(' ');
 };
 
-async function resolveAnchor(c: ActionCase, lua: Slot['lua']): Promise<{ x: number; y: number }> {
+async function resolveAnchor(c: ActionCase | BehaviourCase, lua: Slot['lua']): Promise<{ x: number; y: number }> {
   const near = typeof c.world.anchor === 'object' ? c.world.anchor.nearest : null;
   const a = await lua(`
     local s = P.surface
@@ -80,7 +82,7 @@ async function callPrimitive(slot: Slot, ctx: Ctx, act: ActionCase['act']): Prom
 }
 
 /** One run of one case. Expected game failures are a fail with the failing check; anything thrown is an infra error. */
-export async function attempt(slot: Slot, c: ActionCase): Promise<Attempt> {
+export async function attempt(slot: Slot, c: ActionCase | BehaviourCase): Promise<Attempt> {
   const t0 = Date.now();
   const logOffset = fs.existsSync(slot.serverLog) ? fs.statSync(slot.serverLog).size : 0;
   const ctx: Ctx = { player: slot.client, lua: slot.lua, anchor: { x: 0, y: 0 }, handles: new Map(), p: slot.player };
@@ -91,7 +93,7 @@ export async function attempt(slot: Slot, c: ActionCase): Promise<Attempt> {
     for (const s of c.setup) await fixtureImpls[s.fx](ctx, s);
     await sleep(700); // fixtures reach the client a moment later
     tick0 = await slot.tick();
-    const call = callPrimitive(slot, ctx, c.act);
+    const call = c.level === 'action' ? callPrimitive(slot, ctx, c.act) : runBrain(slot, ctx, c);
     const OVERRAN = Symbol('overran');
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<typeof OVERRAN>((r) => { timer = setTimeout(() => r(OVERRAN), c.limits.wallSeconds * 1000); });
@@ -138,51 +140,77 @@ function git(args: string[]): string {
   return spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', timeout: 10_000 }).stdout?.trim() ?? '';
 }
 
-export type SuiteOptions = { slot: string; seed?: number; caseId?: string; keep?: boolean; log?: (line: string) => void };
+export type SuiteOptions = { level: 'action' | 'behaviour'; slots: string[]; seed?: number; caseId?: string; keep?: boolean; viaGate?: boolean; log?: (line: string) => void };
 
-/** Runs every action case (or one) on the slot. Returns the episodes and the results file. */
-export async function runActionSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; file: string; suite: string }> {
+/** The seeds a case runs on: the --seed given, the chosen dev seeds, or its own list. Level 1 runs on the one seed of the slot. */
+export function seedsFor(c: ActionCase | BehaviourCase, override: number | undefined): (number | undefined)[] {
+  if (override !== undefined) return [override];
+  if (c.level === 'action') return [undefined];
+  if (c.world.seeds === 'dev') {
+    const dev = readSeedSets()?.dev.map((s) => s.seed);
+    if (!dev?.length) throw new Error(`case ${c.id} runs on the dev seeds, but none are chosen (swarm eval seeds screen, then choose)`);
+    return dev;
+  }
+  return c.world.seeds;
+}
+
+/** Runs the cases of one level. Each seed gets a slot server and client (the slots take seeds from a queue, in parallel);
+ *  a case that fails is rerun twice. Returns the episodes and the results file. */
+export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; file: string; suite: string }> {
   const log = o.log ?? console.log;
   const removed = stripRconEnv();
   if (removed.length) log(`note: removed ${removed.join(', ')} from this process's environment`);
-  const cases = loadCases().filter((l): l is Loaded & { case: ActionCase } => l.case.level === 'action' && (!o.caseId || l.case.id === o.caseId));
-  if (!cases.length) throw new Error(o.caseId ? `no action case ${o.caseId}` : 'no action cases');
-  const slot = await openSlot({ slot: o.slot, seed: o.seed, keep: o.keep });
-  const suite = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + `-action-${o.slot}`;
+  const cases = loadCases().map((l) => l).filter((l): l is Loaded & { case: ActionCase | BehaviourCase } => l.case.level === o.level && (!o.caseId || l.case.id === o.caseId));
+  if (!cases.length) throw new Error(o.caseId ? `no ${o.level} case ${o.caseId}` : `no ${o.level} cases`);
+  // seed -> the cases that run on it (undefined: the slot's own seed)
+  const bySeed = new Map<number | undefined, Loaded[]>();
+  for (const l of cases) for (const s of seedsFor(l.case as ActionCase | BehaviourCase, o.seed)) bySeed.set(s, [...(bySeed.get(s) ?? []), l]);
+  for (const s of bySeed.keys()) if (s !== undefined) requireNotHeldOut(s, o.viaGate === true);
+  const suite = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + `-${o.level}-${o.slots.join('+')}`;
   const commit = git(['rev-parse', '--short', 'HEAD']);
   const dirty = git(['status', '--porcelain']).length > 0;
   fs.mkdirSync(resultsDir(), { recursive: true });
   const file = path.join(resultsDir(), suite + '.jsonl');
-  fs.writeFileSync(file, JSON.stringify({ kind: 'suite', id: suite, level: 'action', slot: o.slot, seed: slot.seed, commit, dirty, startedAt: new Date().toISOString(), rconEnvRemoved: removed.length > 0 }) + '\n');
+  fs.writeFileSync(file, JSON.stringify({ kind: 'suite', id: suite, level: o.level, slots: o.slots, commit, dirty, startedAt: new Date().toISOString(), rconEnvRemoved: removed.length > 0 }) + '\n');
   const episodes: Episode[] = [];
-  try {
-    for (const { case: c, hash } of cases) {
-      const startedAt = new Date().toISOString();
-      const attempts: Attempt[] = [];
-      for (;;) { // infra errors retry once; a first failure gets two reruns (docs/evaluation.md, flakiness)
-        let a = await attempt(slot, c);
-        if (a.infra) a = await attempt(slot, c).then((b) => (b.infra ? b : { ...b, reason: b.reason }), () => a);
-        attempts.push(a);
-        const needMore = attempts.length === 1 ? !a.pass && !a.infra : attempts.length < 3 && !attempts[0].pass && !attempts[0].infra;
-        if (!needMore) break;
+  const queue = [...bySeed.entries()];
+  const worker = async (slotName: string) => {
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      const [seed, list] = job;
+      const slot = await openSlot({ slot: slotName, seed, keep: o.keep, viaGate: o.viaGate });
+      try {
+        for (const { case: c, hash } of list as { case: ActionCase | BehaviourCase; hash: string }[]) {
+          const startedAt = new Date().toISOString();
+          const attempts: Attempt[] = [];
+          for (;;) { // infra errors retry once; a first failure gets two reruns (docs/evaluation.md, flakiness)
+            let a = await attempt(slot, c);
+            if (a.infra) a = await attempt(slot, c);
+            attempts.push(a);
+            const needMore = attempts.length === 1 ? !a.pass && !a.infra : attempts.length < 3 && !attempts[0].pass && !attempts[0].infra;
+            if (!needMore) break;
+          }
+          const verdict = verdictOf(attempts);
+          const last = attempts[attempts.length - 1];
+          const shown = attempts.find((a) => !a.pass) ?? last;
+          const ep: Episode = {
+            kind: 'episode', id: `${suite}:${c.id}:${slot.seed}`, suite, level: c.level, case: c.id, version: c.version, hash, seed: slot.seed, slot: slotName,
+            verdict, pass: verdict === 'pass', reason: verdict === 'pass' ? '' : shown.reason, ticks: last.ticks, wallMs: last.wallMs, modelCalls: 0, costUsd: 0,
+            attempts: attempts.length, passes: attempts.filter((a) => a.pass).length, seedSet: seedSetOf(slot.seed), commit, dirty, startedAt, checks: shown.checks,
+          };
+          episodes.push(ep);
+          fs.appendFileSync(file, JSON.stringify(ep) + '\n');
+          log(`${verdict.toUpperCase().padEnd(5)} ${c.id.padEnd(30)} v${c.version} seed ${slot.seed}  ${String(ep.ticks).padStart(4)} ticks ${(ep.wallMs / 1000).toFixed(1).padStart(5)} s${ep.pass ? '' : '  ' + ep.reason}${attempts.length > 1 ? `  (${ep.passes}/${attempts.length} attempts passed)` : ''}`);
+        }
+      } finally {
+        await slot.close();
       }
-      const verdict = verdictOf(attempts);
-      const last = attempts[attempts.length - 1];
-      const shown = attempts.find((a) => !a.pass) ?? last;
-      const ep: Episode = {
-        kind: 'episode', id: `${suite}:${c.id}`, suite, level: 'action', case: c.id, version: c.version, hash, seed: slot.seed, slot: o.slot,
-        verdict, pass: verdict === 'pass', reason: verdict === 'pass' ? '' : shown.reason, ticks: last.ticks, wallMs: last.wallMs, modelCalls: 0, costUsd: 0,
-        attempts: attempts.length, passes: attempts.filter((a) => a.pass).length, commit, dirty, startedAt, checks: shown.checks,
-      };
-      episodes.push(ep);
-      fs.appendFileSync(file, JSON.stringify(ep) + '\n');
-      log(`${verdict.toUpperCase().padEnd(5)} ${c.id.padEnd(28)} v${c.version} seed ${slot.seed}  ${String(ep.ticks).padStart(4)} ticks ${(ep.wallMs / 1000).toFixed(1).padStart(5)} s${ep.pass ? '' : '  ' + ep.reason}${attempts.length > 1 ? `  (${ep.passes}/${attempts.length} attempts passed)` : ''}`);
     }
-  } finally {
-    await slot.close();
-  }
+  };
+  await Promise.all(o.slots.map(worker));
   return { episodes, file, suite };
 }
+
+export const runActionSuite = (o: Omit<SuiteOptions, 'level' | 'slots'> & { slot: string }) => runSuite({ ...o, level: 'action', slots: [o.slot] });
 
 export function summary(episodes: Episode[]): string {
   const n = (v: Verdict) => episodes.filter((e) => e.verdict === v).length;

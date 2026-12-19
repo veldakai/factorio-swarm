@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "screenedFrom": 7001,
+  "screenedCount": 20,
+  "at": "2026-12-19T17:06:59.324Z",
+  "dev": [
+    {
+      "seed": 1577936,
+      "class": "easy",
+      "score": 259
+    },
+    {
+      "seed": 111730,
+      "class": "typical",
+      "score": 294
+    },
+    {
+      "seed": 1787394,
+      "class": "typical",
+      "score": 302
+    },
+    {
+      "seed": 7001,
+      "class": "hard",
+      "score": 404
+    }
+  ],
+  "heldout": [
+    {
+      "seed": 1054291,
+      "class": "easy",
+      "score": 265
+    },
+    {
+      "seed": 1263749,
+      "class": "typical",
+      "score": 289
+    },
+    {
+      "seed": 1996852,
+      "class": "typical",
+      "score": 300
+    },
+    {
+      "seed": 949562,
+      "class": "hard",
+      "score": 328
+    }
+  ]
+}

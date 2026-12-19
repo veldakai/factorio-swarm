@@ -1,0 +1,328 @@
+{
+  "from": 7001,
+  "count": 20,
+  "step": 104729,
+  "game": "2.1.25",
+  "rows": [
+    {
+      "seed": 7001,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 59,
+      "copper": 83,
+      "coal": 37,
+      "stone": 61,
+      "water": 51,
+      "tree": 113,
+      "cliffs": 0,
+      "score": 404,
+      "valid": true
+    },
+    {
+      "seed": 111730,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 33,
+      "copper": 49,
+      "coal": 84,
+      "stone": 35,
+      "water": 51,
+      "tree": 42,
+      "cliffs": 0,
+      "score": 294,
+      "valid": true
+    },
+    {
+      "seed": 216459,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 41,
+      "copper": 31,
+      "coal": 52,
+      "stone": 52,
+      "water": 51,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 283,
+      "valid": true
+    },
+    {
+      "seed": 321188,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 53,
+      "copper": 49,
+      "coal": 68,
+      "stone": 38,
+      "water": 51,
+      "tree": 45,
+      "cliffs": 0,
+      "score": 304,
+      "valid": true
+    },
+    {
+      "seed": 425917,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 48,
+      "copper": 49,
+      "coal": 67,
+      "stone": 37,
+      "water": 51,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 305,
+      "valid": true
+    },
+    {
+      "seed": 530646,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 41,
+      "copper": 33,
+      "coal": 53,
+      "stone": 43,
+      "water": 51,
+      "tree": 46,
+      "cliffs": 0,
+      "score": 267,
+      "valid": true
+    },
+    {
+      "seed": 635375,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 52,
+      "copper": 58,
+      "coal": 41,
+      "stone": 36,
+      "water": 51,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 289,
+      "valid": true
+    },
+    {
+      "seed": 740104,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 33,
+      "copper": 54,
+      "coal": 47,
+      "stone": 69,
+      "water": 51,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 313,
+      "valid": true
+    },
+    {
+      "seed": 844833,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 52,
+      "coal": 65,
+      "stone": 48,
+      "water": 51,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 304,
+      "valid": true
+    },
+    {
+      "seed": 949562,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 64,
+      "copper": 69,
+      "coal": 56,
+      "stone": 36,
+      "water": 51,
+      "tree": 52,
+      "cliffs": 0,
+      "score": 328,
+      "valid": true
+    },
+    {
+      "seed": 1054291,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 24,
+      "copper": 45,
+      "coal": 36,
+      "stone": 63,
+      "water": 51,
+      "tree": 46,
+      "cliffs": 0,
+      "score": 265,
+      "valid": true
+    },
+    {
+      "seed": 1159020,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 39,
+      "copper": 40,
+      "coal": 56,
+      "stone": 41,
+      "water": 51,
+      "tree": 45,
+      "cliffs": 0,
+      "score": 272,
+      "valid": true
+    },
+    {
+      "seed": 1263749,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 28,
+      "copper": 59,
+      "coal": 46,
+      "stone": 51,
+      "water": 51,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 289,
+      "valid": true
+    },
+    {
+      "seed": 1368478,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 68,
+      "copper": 31,
+      "coal": 41,
+      "stone": 45,
+      "water": 51,
+      "tree": 40,
+      "cliffs": 0,
+      "score": 276,
+      "valid": true
+    },
+    {
+      "seed": 1473207,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 79,
+      "copper": 33,
+      "coal": 35,
+      "stone": 76,
+      "water": 51,
+      "tree": 44,
+      "cliffs": 0,
+      "score": 318,
+      "valid": true
+    },
+    {
+      "seed": 1577936,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 30,
+      "copper": 44,
+      "coal": 49,
+      "stone": 32,
+      "water": 51,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 259,
+      "valid": true
+    },
+    {
+      "seed": 1682665,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 59,
+      "copper": 37,
+      "coal": 41,
+      "stone": 71,
+      "water": 51,
+      "tree": 55,
+      "cliffs": 0,
+      "score": 314,
+      "valid": true
+    },
+    {
+      "seed": 1787394,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 66,
+      "coal": 40,
+      "stone": 34,
+      "water": 51,
+      "tree": 73,
+      "cliffs": 0,
+      "score": 302,
+      "valid": true
+    },
+    {
+      "seed": 1892123,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 26,
+      "copper": 68,
+      "coal": 35,
+      "stone": 54,
+      "water": 51,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 285,
+      "valid": true
+    },
+    {
+      "seed": 1996852,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 48,
+      "copper": 55,
+      "coal": 41,
+      "stone": 52,
+      "water": 51,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 300,
+      "valid": true
+    }
+  ]
+}
