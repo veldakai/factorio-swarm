@@ -23,6 +23,8 @@ import type { ConsoleLine } from '../../rig/src/senses.ts';
 import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
 import { Rulebook, withRules } from './rulebook.ts';
 import { Ears } from './ears.ts';
+import { Board } from './board.ts';
+import { BOARD_PROMPT, traceBoard, withBoard } from './board-tools.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -42,7 +44,9 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
   /** Where the owner rulebook and the low-confidence log are kept; with the reflex provider and a connection that can hear, the agent listens to chat. */
   agentDir?: string; reflexProvider?: ReflexProvider;
   /** Names of the other agents (their chat is never a rule or a request). */
-  agentNames?: string[]; warn?: (line: string) => void };
+  agentNames?: string[]; warn?: (line: string) => void;
+  /** The shared board of this game: its tools, the guard and the prompt hook are added for this agent. */
+  board?: Board };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -63,7 +67,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const loaded = [...new Set(a.playbooks ?? [])].map((n) => loadPlaybook(n, dir)); // before anything is touched
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
   const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
-  const system = book ? withRules(base, book) : base; // the rules known at the start; new ones arrive as chat notes
+  const withBook = book ? withRules(base, book) : base; // the rules known at the start; new ones arrive as chat notes
+  const system = d.board ? `${withBook}\n\n${BOARD_PROMPT}` : withBook;
   const charter = a.charter ? loadCharter(a.charter, d.chartersDir) : undefined; // before anything is touched
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
   const tele = d.telemetry;
@@ -75,10 +80,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     ? new Ears({ heard: conn.heard, say: (t) => conn.hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   try {
-    const one = (goal: string, t: Tracer) => runTask({
+    if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
+    const wired = d.board ? withBoard(defaultTools(), d.board, a.agent, conn.tick) : undefined;
+    const one = (goal: string, t: Tracer, hooks?: { afterTool(tool: string): Promise<'stop' | void> }) => runTask({
       agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
-      tools: defaultTools(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
-      ...(ears ? { beforeStep: () => ears.poll() } : {}),
+      tools: wired ? wired.tools : defaultTools(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
+      ...(ears || wired ? { beforeStep: async () => [await wired?.beforeStep(), await ears?.poll()].filter(Boolean).join('\n') || undefined } : {}),
+      ...(hooks ? { afterTool: hooks.afterTool } : {}),
     });
     const firstCallFailed = (detail: string, steps: number) => {
       const auth = /^(auth|client):/.test(detail);
@@ -140,7 +148,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const run = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
   const telemetry = new Telemetry({ agent: a.agent, run, ...(a.charter ? { charter: a.charter } : {}) });
   const lines = await executeRun(a, {
-    model, run, telemetry, agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
       const up = await p.ready(); // a client that has just joined has no character for about 30 s
