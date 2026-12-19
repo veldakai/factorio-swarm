@@ -96,10 +96,10 @@ async function buildOne(name: string, seed: number, log: (s: string) => void): P
 }
 
 /** Builds NAME for the dev seeds (or the given ones) and writes the manifest. A changed builder or game raises the version and drops the old seeds. */
-export async function buildSave(name: string, seeds: number[] | undefined, log: (s: string) => void): Promise<Entry> {
+export async function buildSave(name: string, seeds: number[] | undefined, log: (s: string) => void, viaGate = false): Promise<Entry> {
   if (!BUILDERS[name]) throw new Error(`unknown save "${name}" (known: ${Object.keys(BUILDERS).join(', ')})`);
   const list = seeds ?? readSeedSets()?.dev.map((c) => c.seed);
-  for (const s of seeds ?? []) requireNotHeldOut(s, false);
+  for (const s of seeds ?? []) requireNotHeldOut(s, viaGate);
   if (!list?.length) throw new Error('no dev seeds chosen: swarm eval seeds screen, then choose');
   const manifest = readManifest();
   const old = manifest.find((m) => m.name === name);

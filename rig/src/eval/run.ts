@@ -247,7 +247,10 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
       }
     }
   };
-  await Promise.all(o.slots.map(worker));
+  // A failed worker empties the queue; the others finish their job and close their slot before the error goes up.
+  const done = await Promise.allSettled(o.slots.map((s) => worker(s).catch((e) => { queue.length = 0; throw e; })));
+  const failed = done.find((d) => d.status === 'rejected');
+  if (failed) throw (failed as PromiseRejectedResult).reason;
   return { episodes, file, suite };
 }
 

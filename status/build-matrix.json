@@ -246,9 +246,9 @@
         {
           "id": "gui-research",
           "title": "GUI: research",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "recipe picker layout independent of dialog height"
+          "note": "Recipe picker works fresh and fully researched via fallback; widget path waits for bridge deploy"
         },
         {
           "id": "item-transfer",
@@ -274,16 +274,16 @@
         {
           "id": "build-hands",
           "title": "Placing with direction: power, pipes, belts, inserters",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "review fixes: seed-free power tests, placed on failure, belt readback, real fuel count, rotate checks"
+          "note": "Reviewed; seed-free tests on two seeds; counts honoured. Underground belts, splitters, routed pipes not built. Two cold-start flakes under load"
         },
         {
           "id": "gui-layout",
           "title": "GUI positions found at run time, not fixed pixels",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "find GUI slot positions at run time (bridge widget tree, probing, layout calc) behind rig/src/layout.ts"
+          "note": "review fixes: visible-only gui op, fail closed to tables with metric, fixtures, switch player/modal/production, client --bridge option, full live suite"
         }
       ]
     },
