@@ -3,6 +3,7 @@ name: bridge-engineer
 description: Changes the native bridge (bridge/bridge.m) and reverse engineers the Factorio client binary to find exported functions and offsets. Use for new bridge ops, window or capture behaviour, and porting to a new game version.
 model: opus
 skills:
+  - delivery
   - bridge-native
   - live-game-testing
   - docs-style

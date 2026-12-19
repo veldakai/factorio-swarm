@@ -1,6 +1,6 @@
 ---
 name: rig-typescript
-description: Conventions for TypeScript work in rig/ (bridge client, senses, motor primitives, routines, CLI). Load before writing or changing any file under rig/.
+description: Conventions for TypeScript work in rig/, agent/ and dashboard/ (bridge client, senses, motor primitives, routines, CLI, agent runtime, dashboard). Load before writing or changing any TypeScript file in this repository.
 ---
 
 # Working in rig/

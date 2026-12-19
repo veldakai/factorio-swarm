@@ -3,6 +3,7 @@ name: rig-engineer
 description: Implements and changes TypeScript in rig/ (senses, motor primitives, routines, the swarm CLI) and its unit and live tests. Use for implementation work with a clear brief.
 model: sonnet
 skills:
+  - delivery
   - rig-typescript
   - live-game-testing
   - docs-style

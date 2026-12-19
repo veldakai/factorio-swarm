@@ -4,6 +4,7 @@ description: Independently reviews a finished change against its brief: reads th
 model: sonnet
 tools: Read, Grep, Glob, Bash
 skills:
+  - delivery
   - review-work
   - live-game-testing
 ---
