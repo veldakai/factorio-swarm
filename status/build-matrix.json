@@ -501,7 +501,9 @@
         {
           "id": "multi-agent-map",
           "title": "Two or three agents and a human on one map",
-          "state": "todo"
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "live two-agent experiment on dev-b, docs/team.md"
         },
         {
           "id": "roles-live",
