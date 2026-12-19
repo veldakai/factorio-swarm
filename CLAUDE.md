@@ -1,0 +1,40 @@
+# factorio-swarm: working notes for Claude
+
+AI agents that play Factorio (Space Age) with humans, each through its own real game
+client. Read `README.md`, then `docs/environment.md` and `docs/agents.md`.
+
+## Hard rules
+
+- **Agents act only by keyboard and mouse in their own client** (bridge input ops) and
+  verify by senses. No RCON, no server files, no console commands in agent code.
+- **Senses are read-only Lua.** Any write desyncs the client. A sense returns only what
+  the player could learn from screen, map or GUIs.
+- **RCON is operator-only**: test fixtures and ground truth when scoring.
+- **Never disturb the operator's desktop.** Do not run `swarm client window --front` or
+  `--attach` unless the user asks. Agent windows stay parked. The Steam client is the user's.
+- **Every command and every wait gets a timeout.** A hung call once cost 30 minutes.
+- **Viewers watch the agent's window.** Prefer the action a player would visibly do
+  (open the map and look) even when a query could answer silently.
+
+## How to work here
+
+- You are the lead engineer acting for the owner. Plan and review; delegate reading and
+  typing to cheaper sub-agents with narrow briefs (exact files, exact goal, what not to
+  touch). Check their diffs and re-run their tests: a "done and tested" claim is not proof.
+- Two tracks: (1) the environment (`bridge/`, `rig/`), (2) the agents
+  (`docs/agents.md` is the plan and build order).
+- Stack: TypeScript run directly by Node 26 (type stripping: no enums, no parameter
+  properties, imports end in `.ts`), zero runtime dependencies in the rig. The bridge is
+  one Objective-C file; rebuild with `make -C bridge`, then restart clients.
+- Check: `npx tsc --noEmit -p .`, `npm test`, `node --test rig/test/live/` (live tests
+  need a server and clients `a1`, `a2`).
+- Docs are for a human reader: short, tables over prose, no decision logs. Update the
+  doc in the same change as the behaviour.
+- The previous project is `../agentic-factorio`; `docs/lessons.md` is the digest. It is
+  inspiration, not authority.
+
+## Useful facts
+
+- Game: `runtime/factorio.app`, version 2.1.25, shared by server and all clients.
+- A client needs about 3.3 GB of memory and takes about 20 s to join.
+- After a game update, re-check the offsets listed in `docs/bridge.md`.

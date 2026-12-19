@@ -1,0 +1,249 @@
+// Senses: structured, read-only views of game state, evaluated inside this player's own client
+// through the bridge `lua` op. Every query only reads (never writes, creates, prints or registers
+// events) so the client cannot desync. Fairness: a sense returns only what this player could learn
+// from their own screen, map or GUIs (own surface, charted chunks, own inventory and force).
+import type { Bridge } from './bridge.ts';
+
+export type Pos = { x: number; y: number };
+export type Box = { left_top: Pos; right_bottom: Pos };
+export type Item = { name: string; count: number; quality?: string };
+
+export type SelfState = {
+  name: string;
+  tick: number;
+  surface: string;
+  position: Pos;
+  zoom: number;
+  render_mode: 'game' | 'chart' | 'chart_zoomed_in';
+  resolution: { width: number; height: number }; // pixels
+  scale: number; // GUI scale (options)
+  density: number; // pixels per point (2 on Retina)
+  walking: { walking: boolean; direction: number };
+  mining: { mining: boolean; position?: Pos; progress: number };
+  selected: { name: string; type: string; position: Pos; amount?: number } | null;
+  cursor: Item | null;
+  cursor_ghost: string | null;
+  opened: string; // defines.gui_type name: 'none', 'controller' (character screen, E), 'entity', ...
+  health: number | null; // null while there is no character (dead, remote view)
+  reach: { build: number; reach: number; resource: number } | null; // tiles
+  inventory: Item[];
+  crafting: { recipe: string; count: number }[];
+  research: { name: string; progress: number } | null;
+};
+
+export type Entity = {
+  name: string;
+  type: string;
+  position: Pos;
+  box: Box;
+  direction: number;
+  amount?: number; // resources only
+  minable: boolean;
+  reachable?: boolean; // only with opts.reach: the character can reach it now (the cursor would not turn red)
+  dist: number; // from the query centre to the nearest point of the bounding box (0 when inside)
+};
+
+export type Patch = {
+  resource: string;
+  amount: number;
+  tiles: number;
+  centroid: Pos;
+  box: Box;
+};
+
+/** Runs a read-only query. `args` arrives in Lua as table A. The chunk must return a string. */
+export async function query(b: Bridge, code: string, args: unknown = {}): Promise<any> {
+  const json = JSON.stringify(args);
+  if (json.includes(']==]')) throw new Error('senses: bad argument');
+  const r = await b.raw({ op: 'lua', code: `local A = helpers.json_to_table([==[${json}]==])\n${code}` });
+  if (!r.ok) throw new Error(`senses: ${r.error}`);
+  return JSON.parse(r.result);
+}
+
+// Shared Lua prelude: P = this player, J = json encoder, inverse-lookup helper.
+const PRE = `local P = game.get_player(A.player)
+local J = helpers.table_to_json
+local N = '\\0' -- table_to_json drops nil fields; this marks a JSON null
+local function rev(t, v) for k, x in pairs(t) do if x == v then return k end end return tostring(v) end
+`;
+
+const SELF = PRE + `
+local c, s = P.character, P.cursor_stack
+local sel = P.selected
+local inv = P.get_main_inventory()
+local q = {}
+for _, it in ipairs(P.crafting_queue or {}) do q[#q+1] = {recipe = it.recipe, count = it.count} end
+local r = P.force.current_research
+local m = P.mining_state
+return J{
+  name = P.name, tick = game.tick, surface = P.surface.name, position = P.position,
+  zoom = P.zoom, render_mode = rev(defines.render_mode, P.render_mode),
+  resolution = P.display_resolution, scale = P.display_scale, density = P.display_density_scale,
+  walking = P.walking_state,
+  mining = {mining = m.mining, position = m.mining and m.position or nil, progress = c and P.character_mining_progress or 0},
+  selected = sel and {name = sel.name, type = sel.type, position = sel.position,
+    amount = sel.type == 'resource' and sel.amount or nil} or N,
+  cursor = s.valid_for_read and {name = s.name, count = s.count, quality = s.quality.name} or N,
+  cursor_ghost = P.cursor_ghost and P.cursor_ghost.name.name or N,
+  opened = rev(defines.gui_type, P.opened_gui_type),
+  health = c and c.health or N,
+  reach = c and {build = c.build_distance, reach = c.reach_distance, resource = c.resource_reach_distance} or N,
+  inventory = inv and inv.get_contents() or {},
+  crafting = q,
+  research = r and {name = r.name, progress = P.force.research_progress} or N,
+}`;
+
+/** Everything about this player that their HUD and GUIs show. */
+export async function self(b: Bridge, player: string): Promise<SelfState> {
+  const s = await query(b, SELF, { player });
+  for (const k of Object.keys(s)) if (s[k] === '\0') s[k] = null;
+  if (Array.isArray(s.inventory) === false) s.inventory = [];
+  if (Array.isArray(s.crafting) === false) s.crafting = [];
+  return s;
+}
+
+const NEARBY = PRE + `
+local p, r, f, surf = A.center or P.position, A.radius, P.force, P.surface
+local es = surf.find_entities_filtered{area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, type = A.types, name = A.names}
+local out = {}
+for _, e in ipairs(es) do
+  local ep = e.position
+  if f.is_chunk_charted(surf, {math.floor(ep.x / 32), math.floor(ep.y / 32)})
+     and (A.resources or e.type ~= 'resource') then
+    local b = e.bounding_box
+    local dx = math.max(b.left_top.x - p.x, 0, p.x - b.right_bottom.x)
+    local dy = math.max(b.left_top.y - p.y, 0, p.y - b.right_bottom.y)
+    local d2 = dx*dx + dy*dy
+    if d2 <= r*r then out[#out+1] = {e, d2} end
+  end
+end
+table.sort(out, function(a, b) return a[2] < b[2] end)
+local res = {}
+for i = 1, math.min(#out, A.limit) do
+  local e = out[i][1]
+  local proto = e.prototype
+  res[i] = {name = e.name, type = e.type, position = e.position, box = e.bounding_box,
+    direction = e.direction, amount = e.type == 'resource' and e.amount or nil,
+    minable = e.minable, dist = math.sqrt(out[i][2]),
+    reachable = A.reach and P.character and P.character.can_reach_entity(e) or nil}
+end
+return #res > 0 and J(res) or '[]'`;
+
+/** Entities whose bounding box comes within `radius` tiles of the player (or `center`), nearest first, from charted chunks of this player's surface. */
+export function nearby(
+  b: Bridge,
+  player: string,
+  radius = 32,
+  opts: { limit?: number; types?: string[]; names?: string[]; resources?: boolean; center?: Pos; reach?: boolean } = {},
+): Promise<Entity[]> {
+  return query(b, NEARBY, {
+    player, radius, limit: opts.limit ?? 200, types: opts.types, names: opts.names,
+    resources: opts.resources ?? true, center: opts.center, reach: opts.reach,
+  });
+}
+
+// One row per (charted chunk, resource): amount, tile count, coordinate sums, extent.
+const RESOURCES = PRE + `
+local f, surf, rows = P.force, P.surface, {}
+for ch in surf.get_chunks() do
+  if f.is_chunk_charted(surf, ch) then
+    local agg = {}
+    for _, e in ipairs(surf.find_entities_filtered{area = ch.area, type = 'resource'}) do
+      local a = agg[e.name]
+      local x, y = e.position.x, e.position.y
+      if not a then a = {r = e.name, cx = ch.x, cy = ch.y, n = 0, amt = 0, sx = 0, sy = 0,
+        x0 = x, y0 = y, x1 = x, y1 = y}; agg[e.name] = a end
+      a.n, a.amt, a.sx, a.sy = a.n + 1, a.amt + e.amount, a.sx + x, a.sy + y
+      a.x0, a.y0, a.x1, a.y1 = math.min(a.x0, x), math.min(a.y0, y), math.max(a.x1, x), math.max(a.y1, y)
+    end
+    for _, a in pairs(agg) do rows[#rows+1] = a end
+  end
+end
+return #rows > 0 and J(rows) or '[]'`;
+
+type ChunkRow = { r: string; cx: number; cy: number; n: number; amt: number; sx: number; sy: number;
+  x0: number; y0: number; x1: number; y1: number };
+
+/** Ore patches seen on this player's map: per resource, chunks that touch (8-neighbour) form one patch. */
+export async function resources(b: Bridge, player: string): Promise<Patch[]> {
+  const rows: ChunkRow[] = await query(b, RESOURCES, { player });
+  const byKey = new Map(rows.map((c) => [`${c.r}|${c.cx}|${c.cy}`, c]));
+  const seen = new Set<string>();
+  const patches: Patch[] = [];
+  for (const [key, start] of byKey) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const group: ChunkRow[] = [];
+    const stack = [start];
+    while (stack.length) {
+      const c = stack.pop()!;
+      group.push(c);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const k = `${c.r}|${c.cx + dx}|${c.cy + dy}`;
+        const n = byKey.get(k);
+        if (n && !seen.has(k)) { seen.add(k); stack.push(n); }
+      }
+    }
+    const sum = (f: (c: ChunkRow) => number) => group.reduce((a, c) => a + f(c), 0);
+    const tiles = sum((c) => c.n);
+    patches.push({
+      resource: start.r,
+      amount: sum((c) => c.amt),
+      tiles,
+      centroid: { x: sum((c) => c.sx) / tiles, y: sum((c) => c.sy) / tiles },
+      box: {
+        left_top: { x: Math.min(...group.map((c) => c.x0)) - 0.5, y: Math.min(...group.map((c) => c.y0)) - 0.5 },
+        right_bottom: { x: Math.max(...group.map((c) => c.x1)) + 0.5, y: Math.max(...group.map((c) => c.y1)) + 0.5 },
+      },
+    });
+  }
+  return patches.sort((a, b) => a.resource.localeCompare(b.resource) || b.amount - a.amount);
+}
+
+export type Ping = { x: number; y: number; surface?: string };
+/** One line of the on-screen console. Chat lines carry the speaker and map pings; game notices have no speaker
+ *  and keep their locale key as `text` with its `params`. */
+export type ConsoleLine = { tick: number; kind: 'chat' | 'notice'; from: string; text: string; pings: Ping[]; params?: unknown[] };
+
+const GPS = /\[gps=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,([^\]]+))?\]/g;
+
+/** What this player's console shows (chat and notices), oldest first, only lines after `sinceTick`. */
+export async function chat(b: Bridge, sinceTick = -1, limit = 100): Promise<ConsoleLine[]> {
+  const r = await b.raw({ op: 'console', limit });
+  if (!r.ok) throw new Error(`senses: ${r.error}`);
+  const lines: ConsoleLine[] = [];
+  for (const it of r.items as { tick: number; from?: string; message: { s: string; params?: unknown[] } }[]) {
+    if (it.tick <= sinceTick) continue;
+    const from = it.from ?? '';
+    const isChat = from !== '' && it.message.s.startsWith(':');
+    const text = isChat ? it.message.s.replace(/^: ?/, '') : it.message.s;
+    const pings = [...text.matchAll(GPS)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), ...(m[3] ? { surface: m[3] } : {}) }));
+    lines.push({ tick: it.tick, kind: isChat ? 'chat' : 'notice', from, text, pings, ...(isChat ? {} : { params: it.message.params ?? [] }) });
+  }
+  return lines.reverse();
+}
+
+const OBSTACLES = PRE + `
+local f, surf, c, r = P.force, P.surface, A.center, A.radius
+local area = {{c.x - r, c.y - r}, {c.x + r, c.y + r}}
+local function charted(x, y) return f.is_chunk_charted(surf, {math.floor(x / 32), math.floor(y / 32)}) end
+local boxes, water = {}, {}
+for _, e in ipairs(surf.find_entities_filtered{area = area}) do
+  local cm = e.prototype.collision_mask
+  if e.type ~= 'character' and cm and cm.layers.player and charted(e.position.x, e.position.y) then
+    local b = e.bounding_box
+    boxes[#boxes+1] = {b.left_top.x, b.left_top.y, b.right_bottom.x, b.right_bottom.y}
+  end
+end
+for _, t in ipairs(surf.find_tiles_filtered{area = area, collision_mask = 'player'}) do
+  if charted(t.position.x, t.position.y) then water[#water+1] = {t.position.x, t.position.y} end
+end
+return J{boxes = #boxes > 0 and boxes or nil, water = #water > 0 and water or nil}`;
+
+/** Things a character cannot walk through within a square around centre: entity collision boxes
+ *  [x0, y0, x1, y1] (other characters excluded) and blocking tiles [x, y] (top-left corner; water). */
+export async function obstacles(b: Bridge, player: string, center: Pos, radius: number):
+  Promise<{ boxes: number[][]; water: number[][] }> {
+  const r = await query(b, OBSTACLES, { player, center, radius });
+  return { boxes: r.boxes ?? [], water: r.water ?? [] };
+}

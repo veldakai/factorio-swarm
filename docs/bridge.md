@@ -1,0 +1,106 @@
+# The bridge
+
+The bridge is a small library (`bridge/bridge.m`) loaded into each agent's own Factorio
+client. It is the only way an agent touches the game. It does three things, all inside
+that one game process:
+
+| Capability | How | Why it is fair |
+| --- | --- | --- |
+| **Hands** | Feeds key, text and mouse events into the game's own SDL3 input layer | The game cannot tell them from a real keyboard and mouse; every action goes through the normal UI and is sent to the server like any player's |
+| **Eyes (pixels)** | Copies the frame the game just rendered | Same picture a player sees |
+| **Eyes (state)** | Evaluates read-only Lua in the client's copy of the game | The client already simulates the whole game; nothing is sent to the server |
+
+It also keeps the game window out of the operator's way: the app never activates, the
+window never takes keyboard focus, ignores the real mouse, sits one level below every
+normal window (so it cannot cover your work, even on a full-screen Space) and keeps
+rendering at 60 fps while covered or on another Space.
+
+Nothing here needs access to the server. It works the same on a third-party server.
+
+## Loading
+
+The standalone (factorio.com, non-Steam) macOS build allows library injection out of the
+box (entitlements `allow-dyld-environment-variables` and `disable-library-validation`).
+No re-signing or patching.
+
+```
+DYLD_INSERT_LIBRARIES=runtime/bridge/libfswarm-bridge.dylib \
+FSWARM_SOCK=<client dir>/bridge.sock  FSWARM_LOG=<client dir>/bridge.log \
+runtime/factorio.app/Contents/MacOS/factorio -c <client dir>/config/config.ini --mp-connect HOST:PORT
+```
+
+- Start the binary directly. A launch that passes through a system binary (`/bin/sh`,
+  `/usr/bin/env`, `nohup`) loses `DYLD_INSERT_LIBRARIES` (System Integrity Protection).
+- `FSWARM_ATTACHED=1` starts the window as a normal, focusable one (for a human to drive).
+- Normally you never type this: `swarm client start` does it.
+
+## Protocol
+
+One JSON object per line over the Unix socket; one reply per request. `id` is echoed.
+Every reply has `ok`; failures add `error`.
+
+| `op` | Fields | Effect |
+| --- | --- | --- |
+| `ping` | | Process id, SDL version, window size in points and pixels, focus flags, mouse position, frame counter |
+| `key` | `key` (SDL scancode name: `"W"`, `"Return"`, `"Left Shift"`, `"F1"`) or `scancode`; `down` | Press or release a key |
+| `text` | `text` | Type text into the focused text box |
+| `mouse_move` | `x`, `y` (window points, origin top-left) | Move the game's cursor |
+| `mouse_button` | `button` (1 left, 2 middle, 3 right), `down` | Press or release a mouse button |
+| `mouse_wheel` | `x`, `y` | Scroll (`y` > 0 is up / zoom in) |
+| `seq` | `steps`: list of the ops above plus `{"op":"wait","ms":N}` | Runs the steps back to back inside the game, so gesture timing is exact |
+| `screenshot` | `path` (.png or .jpg), `scale`, `quality` | Writes the last finished frame |
+| `lua` | `code` (a chunk that returns a string) | Read-only query of game state; returns `result` |
+| `console` | `limit` | The player's on-screen console, newest first: chat lines (`from`, `message.s` = `": text"`), map pings as `[gps=x,y]` tags, game notices |
+| `window` | `detached`, `frame` [x,y,w,h], `order` (`front`, `back`, `out`) | `back` parks the window below all others (default); `front` floats it on top for watching; `detached:false` hands it to a human |
+
+Window points versus pixels: on a Retina display a 1280x720 window is 2560x1440 pixels.
+Mouse coordinates are points; screenshots are pixels (before `scale`).
+
+### The one rule for `lua`
+
+**Queries must not change anything.** A client that alters its own copy of the game
+drifts from the server and is dropped ("desync"). Agents never get raw `lua`; they get
+the curated queries in `rig/src/senses`, which also limit answers to what the player's
+force has actually charted or can see.
+
+## How it works
+
+- **Input.** The game links SDL3 statically and exports its symbols. The bridge calls
+  SDL's own internal entry points (`SDL_SendKeyboardKey`, `SDL_SendMouseMotion`, ...),
+  the same ones the macOS backend calls for real devices. SDL's keyboard and mouse state
+  stay consistent, so held keys, modifiers and drags behave normally.
+- **Frames.** `-[CAMetalLayer nextDrawable]` is swizzled. The frame before the current
+  one is blitted to a CPU-readable texture on request (drawables are GPU-compressed and
+  cannot be read directly).
+- **State.** `global` (the game's context object) is an exported symbol. From it:
+  `GlobalContext::getGameSafe()` -> `Game` -> `Scenario` -> `LuaContext` ->
+  `LuaContext::getDefaultScript()` -> `lua_State`. The query runs on the main thread from
+  inside SDL's event pump, a point where the game's update thread is idle between ticks.
+- **Console.** `Game::getLocalPlayer()` and `Player::getOutputConsole()` are exported.
+  The console keeps a list of items (tick, sender, message); the bridge walks it with
+  fault-safe reads.
+- **Window.** `NSWindow`/`NSApplication` methods are swizzled: no activation, no key
+  window, `ignoresMouseEvents`, window level below normal, the game's own attempts to
+  raise the window are ignored, and App Nap is disabled. The window always reports itself
+  "visible": Factorio stops rendering when macOS says its window is occluded (covered, or
+  on another Space), and this keeps it drawing.
+
+## Porting to a new Factorio version
+
+Input, frames and window handling use public names and should survive updates. The state
+query depends on three struct offsets, verified for **2.1.25 arm64**:
+
+| Constant | Value | Where to re-read it (`lldb -b -o "target create <binary>" -o "disassemble -n <fn>"`) |
+| --- | --- | --- |
+| `OFF_GAME_SCENARIO` | `0x78` | `InputActionHandler::getScenario`: second `ldr` |
+| `OFF_SCENARIO_LUACONTEXT` | `0x608` | `Scenario::processLuaCommand`: first `ldr` |
+| `OFF_SCRIPT_LUASTATE` | `0x68` | `LuaGameScript::clearGarbage`: the `ldr x0` before `lua_gc` |
+
+The `console` op adds a few layout facts (also 2.1.25): the item list sits at
+`OutputConsole+0x8` (see `OutputConsole::nthToLastMessage`), a list node holds the tick at
+`+0x10`, the sender at `+0x18` and the message at `+0x30` (see
+`OutputConsole::textIsDuplicate`); a message is a string at `+0`, a kind byte at `+0x18`
+and a parameter vector at `+0x20` with 0x58-byte elements.
+
+Every pointer on the path is read with a fault-safe read, so a wrong offset gives an error
+reply rather than a crash in most cases. `ping` reports any SDL symbol that went missing.

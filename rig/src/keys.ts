@@ -1,0 +1,34 @@
+// Default Factorio 2.x keybindings (control name -> SDL scancode name understood by the bridge `key` op).
+// Mouse controls are listed with the bridge button number. If a player rebinds keys in the
+// game's options, change them here too.
+
+export const KEYS = {
+  'move-up': 'W',
+  'move-down': 'S',
+  'move-left': 'A',
+  'move-right': 'D',
+  'open-character-gui': 'E',
+  'confirm-gui': 'Return',
+  'toggle-menu': 'Escape', // also closes the open GUI
+  'toggle-map': 'M',
+  'open-technology-gui': 'T',
+  'toggle-console': '`', // chat / console line
+  'rotate': 'R',
+  'pipette': 'Q',
+  'clear-cursor': 'Q',
+  'drop-cursor': 'Z',
+  'pick-items': 'F',
+  'show-info': 'Left Alt', // alt mode
+  'production-statistics': 'P',
+  'shoot-enemy': 'C',
+  'focus-search': 'F', // with Left Ctrl
+  'craft-5': 'Left Shift', // modifier with a click on a recipe
+} as const;
+
+export type Control = keyof typeof KEYS;
+
+export const MOUSE = {
+  left: 1, // build, select, open GUI, click slot
+  middle: 2,
+  right: 3, // mine, deconstruct, pick half a stack
+} as const;

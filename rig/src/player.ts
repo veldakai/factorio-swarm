@@ -1,0 +1,573 @@
+// Player: motor primitives for one agent's own game client. Acts only through real input
+// (keys, text, mouse via the bridge) and verifies every effect through senses. Expected game
+// situations (stuck, out of reach, nothing there) come back as {ok: false, reason}; only broken
+// plumbing (bridge gone, Lua error) throws.
+import { Bridge, type Step } from './bridge.ts';
+import * as senses from './senses.ts';
+import type { Pos, SelfState, Entity } from './senses.ts';
+import { KEYS, MOUSE, type Control } from './keys.ts';
+
+export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
+export type View = { position: Pos; zoom: number; render_mode: string; density: number };
+
+const TILE_PX = 32; // pixels per tile at zoom 1 and density 1
+
+const VIEW = `local P = game.get_player(A.player)
+return helpers.table_to_json{position = P.position, zoom = P.zoom,
+  render_mode = P.render_mode == 1 and 'game' or P.render_mode == 2 and 'chart' or 'chart_zoomed_in',
+  density = P.display_density_scale}`;
+
+// Main inventory by slot: [[index, name, count], ...] (what the character screen shows).
+const SLOTS = `local inv = game.get_player(A.player).get_main_inventory()
+local o = {}
+for i = 1, #inv do local s = inv[i] if s.valid_for_read then o[#o+1] = {i, s.name, s.count} end end
+return #o > 0 and helpers.table_to_json(o) or '[]'`;
+
+// Recipe facts the crafting panel shows: known, enabled, how many can be crafted now, search label.
+const CRAFTABLE = `local P = game.get_player(A.player)
+local r = P.force.recipes[A.recipe]
+if not r then return '{"known":false}' end
+return helpers.table_to_json{known = true, enabled = r.enabled, craftable = P.get_craftable_count(A.recipe),
+  label = A.recipe:gsub('-', ' ')}`;
+
+const sum = (items: { name: string; count: number }[]) => {
+  const m = new Map<string, number>();
+  for (const i of items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
+  return m;
+};
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+
+
+/**
+ * Screen layout of the character screen (E), in window points, measured by clicking slots and
+ * checking cursor_stack. Keyed by window size in points and GUI scale. Each slot is 40 GUI units =
+ * 40 * scale / pxPerPt points. Slot centres: origin + slot * (index + 0.5).
+ */
+export const GUI_LAYOUTS: Record<string, { inventory: Pos; recipes: Pos; search: Pos; slot: number; cols: number; recipeCols: number }> = {
+  '1280x720@1.25': {
+    inventory: { x: 378.5, y: 248.5 }, // top-left corner of main inventory slot 1
+    recipes: { x: 650.5, y: 273.5 }, // top-left corner of the first recipe slot
+    search: { x: 880, y: 208 }, // the crafting panel's search button
+    slot: 25,
+    cols: 10,
+    recipeCols: 10,
+  },
+};
+
+export class Player {
+  readonly bridge: Bridge;
+  readonly name: string;
+  /** Window size in points and points->pixels ratio, from the bridge ping. */
+  window = { w: 1280, h: 720, pxPerPt: 2 };
+  timeoutMs = 5000;
+
+  constructor(bridge: Bridge, name: string) {
+    this.bridge = bridge;
+    this.name = name;
+  }
+
+  static async connect(socketPath: string, name: string): Promise<Player> {
+    const p = new Player(await Bridge.connect(socketPath), name);
+    const r = await p.call({ op: 'ping' });
+    p.window = { w: r.window.w, h: r.window.h, pxPerPt: r.window.pixel_w / r.window.w };
+    return p;
+  }
+
+  close(): void {
+    this.bridge.close();
+  }
+
+  /** One bridge request with a timeout; throws on bridge errors. */
+  async call(req: Step): Promise<any> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const t = new Promise<never>((_, rej) => {
+      timer = setTimeout(() => rej(new Error(`bridge ${req.op}: timeout`)), this.timeoutMs);
+    });
+    try {
+      const r = await Promise.race([this.bridge.raw(req), t]);
+      if (!r.ok) throw new Error(`bridge ${req.op}: ${r.error}`);
+      return r;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  seq(steps: Step[]): Promise<any> {
+    return this.call({ op: 'seq', steps });
+  }
+
+  // ---------- senses ----------
+
+  self(): Promise<SelfState> {
+    return senses.self(this.bridge, this.name);
+  }
+  nearby(radius = 32, opts: Parameters<typeof senses.nearby>[3] = {}): Promise<Entity[]> {
+    return senses.nearby(this.bridge, this.name, radius, opts);
+  }
+  resources() {
+    return senses.resources(this.bridge, this.name);
+  }
+  /** Console lines (chat and notices) this player has seen, oldest first, after `sinceTick`. */
+  heard(sinceTick?: number, limit?: number): Promise<senses.ConsoleLine[]> {
+    return senses.chat(this.bridge, sinceTick, limit);
+  }
+  view(): Promise<View> {
+    return senses.query(this.bridge, VIEW, { player: this.name });
+  }
+
+  // ---------- screen <-> world ----------
+  // In game view the camera is centred on the player. One tile is 32 * zoom * density pixels,
+  // and a window point is pxPerPt pixels, so: pt = centre + (world - player) * 32 * zoom * density / pxPerPt.
+
+  ptsPerTile(v: View): number {
+    return (TILE_PX * v.zoom * v.density) / this.window.pxPerPt;
+  }
+  toScreen(world: Pos, v: View): Pos {
+    const k = this.ptsPerTile(v);
+    return { x: this.window.w / 2 + (world.x - v.position.x) * k, y: this.window.h / 2 + (world.y - v.position.y) * k };
+  }
+  toWorld(screen: Pos, v: View): Pos {
+    const k = this.ptsPerTile(v);
+    return { x: v.position.x + (screen.x - this.window.w / 2) / k, y: v.position.y + (screen.y - this.window.h / 2) / k };
+  }
+  onScreen(p: Pos, margin = 8): boolean {
+    return p.x >= margin && p.y >= margin && p.x <= this.window.w - margin && p.y <= this.window.h - margin;
+  }
+
+  // ---------- raw input ----------
+
+  async key(control: Control | string, down: boolean): Promise<void> {
+    await this.call({ op: 'key', key: (KEYS as Record<string, string>)[control] ?? control, down });
+  }
+  /** Press and release a key (or control name) once. */
+  async tap(control: Control | string, holdMs = 40): Promise<void> {
+    const key = (KEYS as Record<string, string>)[control] ?? control;
+    await this.seq([{ op: 'key', key, down: true }, { op: 'wait', ms: holdMs }, { op: 'key', key, down: false }]);
+  }
+  /** Hold a key for ms (blocks the bridge for that long; use key() down/up for long holds). */
+  hold(control: Control | string, ms: number): Promise<void> {
+    return this.tap(control, ms);
+  }
+  async moveMouse(p: Pos): Promise<void> {
+    await this.call({ op: 'mouse_move', x: p.x, y: p.y });
+  }
+  async click(p: Pos, button: number = MOUSE.left, holdMs = 40): Promise<void> {
+    await this.seq([
+      { op: 'mouse_move', x: p.x, y: p.y },
+      { op: 'wait', ms: 30 },
+      { op: 'mouse_button', button, down: true },
+      { op: 'wait', ms: holdMs },
+      { op: 'mouse_button', button, down: false },
+    ]);
+  }
+  async wheel(notches: number): Promise<void> {
+    const steps: Step[] = [];
+    for (let i = 0; i < Math.abs(notches); i++) steps.push({ op: 'mouse_wheel', x: 0, y: Math.sign(notches) }, { op: 'wait', ms: 40 });
+    await this.seq(steps);
+  }
+  /** Type text into whatever text box has focus. */
+  async type(text: string): Promise<void> {
+    await this.call({ op: 'text', text });
+  }
+
+  /** Polls a sense until pred holds or timeout; returns the last value and whether it held. */
+  async until<T>(read: () => Promise<T>, pred: (v: T) => boolean, timeoutMs = 2000, everyMs = 50): Promise<{ held: boolean; value: T }> {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      const value = await read();
+      if (pred(value)) return { held: true, value };
+      if (Date.now() > end) return { held: false, value };
+      await new Promise((r) => setTimeout(r, everyMs));
+    }
+  }
+
+  // ---------- movement ----------
+
+  /**
+   * Walks to pos with W/A/S/D held, re-steering from the sensed position every ~50 ms.
+   * Walks straight first. Stuck = less than 0.3 tiles progress in 1.5 s; then it plans a path
+   * around what it can see (grid A*, see planPath) and follows its waypoints, re-planning up to
+   * `detours` times before reporting stuck. Keys are always released on return.
+   */
+  async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4): Promise<Result<{ position: Pos }>> {
+    const held = new Set<string>();
+    const set = async (want: Set<string>) => {
+      const steps: Step[] = [];
+      for (const k of held) if (!want.has(k)) steps.push({ op: 'key', key: k, down: false });
+      for (const k of want) if (!held.has(k)) steps.push({ op: 'key', key: k, down: true });
+      if (steps.length) await this.seq(steps);
+      held.clear();
+      for (const k of want) held.add(k);
+    };
+    const start = Date.now();
+    let best = Infinity, bestAt = Date.now(), tries = 0;
+    let pos: Pos = (await this.view()).position;
+    try {
+      for (;;) {
+        const v = await this.view();
+        pos = v.position;
+        const dx = target.x - pos.x, dy = target.y - pos.y, d = Math.hypot(dx, dy);
+        if (d <= tolerance) return { ok: true, position: pos };
+        if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view', position: pos };
+        if (d < best - 0.3) { best = d; bestAt = Date.now(); }
+        if (Date.now() - bestAt > 1500) {
+          if (tries >= detours) return { ok: false, reason: 'stuck', position: pos, distance: d };
+          tries++;
+          const path = await this.plan(pos, target, tolerance);
+          if (!path) return { ok: false, reason: 'no path', position: pos, distance: d };
+          await set(new Set());
+          for (const w of path.slice(0, -1)) {
+            const r = await this.walkTo(w, 0.6, 15000, 0);
+            if (!r.ok) break; // re-plan from wherever we are
+          }
+          best = Infinity;
+          bestAt = Date.now();
+          continue;
+        }
+        if (Date.now() - start > timeoutMs) return { ok: false, reason: 'timeout', position: pos, distance: d };
+        // 8-way steering: an axis is used when it carries at least ~40% of the remaining distance
+        // (22.5 degrees off the other axis), or when it is the only one left.
+        const want = new Set<string>();
+        const use = (a: number) => Math.abs(a) > Math.max(tolerance * 0.5, d * 0.38);
+        if (use(dx)) want.add(dx > 0 ? KEYS['move-right'] : KEYS['move-left']);
+        if (use(dy)) want.add(dy > 0 ? KEYS['move-down'] : KEYS['move-up']);
+        await set(want);
+        await new Promise((r) => setTimeout(r, d < 2 ? 15 : 50));
+      }
+    } finally {
+      await set(new Set());
+    }
+  }
+
+  /** Plans a walkable path to target from the obstacles in view (see planPath). */
+  async plan(from: Pos, target: Pos, tolerance: number): Promise<Pos[] | null> {
+    const center = { x: (from.x + target.x) / 2, y: (from.y + target.y) / 2 };
+    const radius = Math.min(96, Math.max(Math.abs(from.x - target.x), Math.abs(from.y - target.y)) / 2 + 12);
+    const obs = await senses.obstacles(this.bridge, this.name, center, radius);
+    return planPath(from, target, tolerance, obs, center, radius);
+  }
+
+  // ---------- pointing ----------
+
+  /** Moves the cursor onto a world position (must be on screen in game view); returns what is selected. */
+  async hover(world: Pos): Promise<Result<{ screen: Pos; selected: SelfState['selected'] }>> {
+    const v = await this.view();
+    if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view' };
+    const screen = this.toScreen(world, v);
+    if (!this.onScreen(screen)) return { ok: false, reason: 'off screen', screen };
+    await this.moveMouse(screen);
+    await new Promise((r) => setTimeout(r, 50)); // selection updates on the next game frame
+    return { ok: true, screen, selected: (await this.self()).selected };
+  }
+
+  /** Hovers an entity and checks the game selected exactly it (by name and position). */
+  async select(e: { name: string; position: Pos }): Promise<Result<{ screen: Pos }>> {
+    const r = await this.until(
+      () => this.hover(e.position),
+      (h) => !h.ok || (h.selected?.name === e.name && dist(h.selected.position, e.position) < 0.01),
+      600,
+    );
+    if (!r.value.ok) return r.value;
+    if (!r.held) return { ok: false, reason: 'not selectable', selected: r.value.selected };
+    return { ok: true, screen: r.value.screen };
+  }
+
+  // ---------- mining ----------
+
+  /**
+   * Mines one entity (tree, rock, ore tile, building) by holding the right mouse button on it.
+   * Walks into reach first (verified with the game's own reach check). Done when the entity is
+   * gone or the inventory grew (ore tiles stay).
+   */
+  async mine(target: { name: string; position: Pos }, timeoutMs = 15000): Promise<Result<{ gained: Record<string, number> }>> {
+    const me = await this.self();
+    if (!me.reach) return { ok: false, reason: 'no character' };
+    const find = () => this.nearby(0.1, { center: target.position, names: [target.name], limit: 1, reach: true });
+    let [e] = await find();
+    if (!e) return { ok: false, reason: 'not found' };
+    // Measured: hand-mining trees, rocks and ore needs the resource reach (2.7 tiles, to the
+    // entity's box); other entities use the normal reach (10).
+    const natural = ['resource', 'tree', 'simple-entity'].includes(e.type);
+    const half = Math.min(e.box.right_bottom.x - e.box.left_top.x, e.box.right_bottom.y - e.box.left_top.y) / 2;
+    for (const slack of [0.5, 1.2]) {
+      if (e.reachable) break;
+      const tol = Math.max(0.3, (natural ? me.reach.resource : me.reach.reach) + half - slack);
+      await this.walkTo(e.position, tol);
+      [e] = await find();
+      if (!e) return { ok: false, reason: 'not found' };
+    }
+    if (!e.reachable) return { ok: false, reason: 'out of reach' };
+    const sel = await this.select(e);
+    if (!sel.ok) return sel;
+    const before = sum((await this.self()).inventory);
+    const gained = (inv: { name: string; count: number }[]) => {
+      const out: Record<string, number> = {};
+      for (const [n, c] of sum(inv)) if (c > (before.get(n) ?? 0)) out[n] = c - (before.get(n) ?? 0);
+      return out;
+    };
+    await this.call({ op: 'mouse_button', button: MOUSE.right, down: true });
+    try {
+      const r = await this.until(
+        async () => ({
+          inv: (await this.self()).inventory,
+          gone: (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length === 0,
+        }),
+        (s) => s.gone || Object.keys(gained(s.inv)).length > 0,
+        timeoutMs,
+        100,
+      );
+      if (!r.held) return { ok: false, reason: 'timeout' };
+      // The entity can vanish a tick before its products land in the inventory.
+      const inv = await this.until(async () => (await this.self()).inventory, (i) => Object.keys(gained(i)).length > 0, 500);
+      return { ok: true, gained: gained(inv.value) };
+    } finally {
+      await this.call({ op: 'mouse_button', button: MOUSE.right, down: false });
+    }
+  }
+
+  // ---------- chat ----------
+
+  /** Opens the console line, types text, sends it with Return. */
+  async chat(text: string): Promise<Result> {
+    await this.tap('toggle-console');
+    await new Promise((r) => setTimeout(r, 150));
+    await this.type(text);
+    await new Promise((r) => setTimeout(r, 50));
+    await this.tap('Return');
+    return { ok: true };
+  }
+
+  // ---------- GUIs ----------
+
+  private async layout() {
+    const s = await this.self();
+    const key = `${this.window.w}x${this.window.h}@${s.scale}`;
+    return GUI_LAYOUTS[key] ?? null;
+  }
+
+  async openInventory(): Promise<Result> {
+    if ((await this.self()).opened === 'controller') return { ok: true };
+    await this.closeGui();
+    await this.tap('open-character-gui');
+    const r = await this.until(() => this.self(), (s) => s.opened === 'controller', 1500);
+    return r.held ? { ok: true } : { ok: false, reason: 'inventory did not open', opened: r.value.opened };
+  }
+
+  /** Closes whatever GUI is open (Escape leaves a focused text box first, then closes the GUI). */
+  async closeGui(): Promise<Result> {
+    for (let i = 0; i < 3; i++) {
+      if ((await this.self()).opened === 'none') return { ok: true };
+      await this.tap('toggle-menu');
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    const s = await this.self();
+    return s.opened === 'none' ? { ok: true } : { ok: false, reason: 'gui still open', opened: s.opened };
+  }
+
+  /** Puts the cursor back into the inventory (Q). */
+  async clearCursor(): Promise<Result> {
+    if (!(await this.self()).cursor) return { ok: true };
+    await this.tap('clear-cursor');
+    const r = await this.until(() => this.self(), (s) => !s.cursor, 1000);
+    return r.held ? { ok: true } : { ok: false, reason: 'cursor not cleared' };
+  }
+
+  /** Takes a whole stack of item into the hand by clicking its slot in the character screen. */
+  async pickItem(item: string): Promise<Result<{ count: number }>> {
+    const s = await this.self();
+    if (s.cursor?.name === item) return { ok: true, count: s.cursor.count };
+    if (s.cursor) { const c = await this.clearCursor(); if (!c.ok) return c; }
+    const L = await this.layout();
+    if (!L) return { ok: false, reason: 'no GUI layout for this window size and scale' };
+    const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
+    const slot = slots.find(([, n]) => n === item);
+    if (!slot) return { ok: false, reason: 'not in inventory' };
+    const o = await this.openInventory();
+    if (!o.ok) return o;
+    const i = slot[0] - 1;
+    const at = { x: L.inventory.x + L.slot * ((i % L.cols) + 0.5), y: L.inventory.y + L.slot * (Math.floor(i / L.cols) + 0.5) };
+    await this.click(at);
+    const r = await this.until(() => this.self(), (x) => !!x.cursor, 800);
+    if (r.value.cursor?.name !== item) {
+      if (r.value.cursor) await this.click(at); // wrong item: put it back where it was
+      return { ok: false, reason: 'layout mismatch', got: r.value.cursor?.name ?? null, at };
+    }
+    return { ok: true, count: r.value.cursor.count };
+  }
+
+  /**
+   * Builds item at a world position: picks it from the inventory, closes the GUI, walks into
+   * build reach, hovers and left-clicks; verified by the entity appearing there.
+   */
+  async place(item: string, pos: Pos, opts: { keepCursor?: boolean } = {}): Promise<Result<{ entity: Entity }>> {
+    const entity: string | null = await senses.query(this.bridge,
+      'local p = prototypes.item[A.item] return helpers.table_to_json{p and p.place_result and p.place_result.name or false}',
+      { item }).then((r: any[]) => r[0] || null);
+    if (!entity) return { ok: false, reason: 'item cannot be placed' };
+    const me = await this.self();
+    if (!me.reach) return { ok: false, reason: 'no character' };
+    if (dist(me.position, pos) > me.reach.build - 1.5) {
+      const w = await this.walkTo(pos, me.reach.build - 2);
+      if (!w.ok) return w;
+    }
+    const pick = await this.pickItem(item);
+    if (!pick.ok) return pick;
+    const c = await this.closeGui();
+    if (!c.ok) return c;
+    const h = await this.hover(pos);
+    if (!h.ok) return h;
+    await this.click(h.screen);
+    const r = await this.until(() => this.nearby(0.5, { center: pos, names: [entity], limit: 1 }), (e) => e.length > 0, 1000);
+    if (!opts.keepCursor) await this.clearCursor();
+    if (!r.held) return { ok: false, reason: 'not placed (blocked or out of reach)' };
+    return { ok: true, entity: r.value[0] };
+  }
+
+  /** Hand-crafts `count` of a recipe: character screen, search by name, click the first result. */
+  async craft(recipe: string, count = 1): Promise<Result<{ queued: number }>> {
+    const info = await senses.query(this.bridge, CRAFTABLE, { player: this.name, recipe });
+    if (!info.known) return { ok: false, reason: 'unknown recipe' };
+    if (!info.enabled) return { ok: false, reason: 'recipe not researched' };
+    if (info.craftable < count) return { ok: false, reason: 'missing ingredients', craftable: info.craftable };
+    const L = await this.layout();
+    if (!L) return { ok: false, reason: 'no GUI layout for this window size and scale' };
+    const o = await this.openInventory();
+    if (!o.ok) return o;
+    await this.click(L.search);
+    await new Promise((r) => setTimeout(r, 150));
+    await this.type(info.label);
+    await new Promise((r) => setTimeout(r, 250));
+    const queued = () => this.self().then((s) => s.crafting.filter((q) => q.recipe === recipe).reduce((a, q) => a + q.count, 0));
+    const first = { x: L.recipes.x + L.slot / 2, y: L.recipes.y + L.slot / 2 };
+    let n = 0; // clicks that visibly queued one (the queue shrinks as items finish, so count per click)
+    for (let i = 0; i < count; i++) {
+      const before = await queued();
+      await this.click(first);
+      const r = await this.until(queued, (q) => q > before, 800);
+      if (r.held) n++;
+      else if (i === 0) { // verify the first click hit the right recipe before clicking more
+        const inv = (await this.self()).inventory;
+        await this.closeGui();
+        return { ok: false, reason: 'click did not queue the recipe', inventory: inv };
+      }
+    }
+    await this.closeGui();
+    return { ok: true, queued: n };
+  }
+
+  // ---------- map ----------
+
+  async openMap(): Promise<Result<{ render_mode: string }>> {
+    let v = await this.view();
+    if (v.render_mode === 'game') await this.tap('toggle-map');
+    const r = await this.until(() => this.view(), (x) => x.render_mode !== 'game', 1500);
+    return r.held ? { ok: true, render_mode: r.value.render_mode } : { ok: false, reason: 'map did not open' };
+  }
+
+  async closeMap(): Promise<Result> {
+    const v = await this.view();
+    if (v.render_mode !== 'game') await this.tap('toggle-map');
+    const r = await this.until(() => this.view(), (x) => x.render_mode === 'game', 1500);
+    return r.held ? { ok: true } : { ok: false, reason: 'map did not close' };
+  }
+
+  /** Scrolls the wheel (one notch per step; positive zooms in) and waits until zoom settles. */
+  async zoom(notches: number): Promise<Result<{ zoom: number; render_mode: string }>> {
+    const before = await this.view();
+    await this.moveMouse({ x: this.window.w / 2, y: this.window.h / 2 });
+    await this.wheel(notches);
+    let last = before.zoom;
+    const r = await this.until(
+      () => this.view(),
+      (v) => { const still = v.zoom === last && v.zoom !== before.zoom; last = v.zoom; return still || v.render_mode !== before.render_mode; },
+      2000, 100,
+    );
+    if (!r.held) return { ok: false, reason: 'zoom did not change' };
+    return { ok: true, zoom: r.value.zoom, render_mode: r.value.render_mode };
+  }
+}
+
+/**
+ * Grid A* on half-tile cells inside the square (center, radius). A cell is blocked when the
+ * character (half width 0.2, plus margin) would overlap an obstacle box or a blocking tile.
+ * Succeeds at the first free cell within tolerance of target. Returns line-of-sight-smoothed
+ * waypoints (last one is the reached goal cell), or null when there is no way.
+ */
+export function planPath(from: Pos, target: Pos, tolerance: number,
+  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number): Pos[] | null {
+  const C = 0.5, M = 0.3; // cell size, clearance around obstacles
+  const x0 = center.x - radius, y0 = center.y - radius, n = Math.ceil((2 * radius) / C);
+  const blocked = new Uint8Array(n * n);
+  const mark = (ax: number, ay: number, bx: number, by: number) => {
+    const i0 = Math.max(0, Math.floor((ax - M - x0) / C)), i1 = Math.min(n - 1, Math.floor((bx + M - x0) / C));
+    const j0 = Math.max(0, Math.floor((ay - M - y0) / C)), j1 = Math.min(n - 1, Math.floor((by + M - y0) / C));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const cx = x0 + (i + 0.5) * C, cy = y0 + (j + 0.5) * C;
+      if (cx > ax - M && cx < bx + M && cy > ay - M && cy < by + M) blocked[j * n + i] = 1;
+    }
+  };
+  for (const [ax, ay, bx, by] of obs.boxes) mark(ax, ay, bx, by);
+  for (const [tx, ty] of obs.water) mark(tx, ty, tx + 1, ty + 1);
+  const cell = (p: Pos) => [Math.floor((p.x - x0) / C), Math.floor((p.y - y0) / C)];
+  const mid = (i: number, j: number) => ({ x: x0 + (i + 0.5) * C, y: y0 + (j + 0.5) * C });
+  const [si, sj] = cell(from);
+  if (si < 0 || sj < 0 || si >= n || sj >= n) return null;
+  blocked[sj * n + si] = 0; // we are standing here
+  const g = new Float64Array(n * n).fill(Infinity), prev = new Int32Array(n * n).fill(-1);
+  const open: [number, number][] = []; // [f, index]; small binary heap
+  const push = (f: number, k: number) => {
+    open.push([f, k]);
+    for (let i = open.length - 1; i > 0;) { const p = (i - 1) >> 1; if (open[p][0] <= open[i][0]) break; [open[p], open[i]] = [open[i], open[p]]; i = p; }
+  };
+  const pop = () => {
+    const top = open[0], last = open.pop()!;
+    if (open.length) {
+      open[0] = last;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1; let s = i;
+        if (l < open.length && open[l][0] < open[s][0]) s = l;
+        if (r < open.length && open[r][0] < open[s][0]) s = r;
+        if (s === i) break; [open[s], open[i]] = [open[i], open[s]]; i = s;
+      }
+    }
+    return top;
+  };
+  const h = (i: number, j: number) => Math.max(0, dist(mid(i, j), target) - tolerance);
+  const s = sj * n + si;
+  g[s] = 0; push(h(si, sj), s);
+  let goal = -1;
+  while (open.length) {
+    const [, k] = pop();
+    const i = k % n, j = (k - i) / n;
+    if (dist(mid(i, j), target) <= tolerance) { goal = k; break; }
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const a = i + di, b = j + dj;
+      if (a < 0 || b < 0 || a >= n || b >= n || blocked[b * n + a]) continue;
+      if (di && dj && (blocked[j * n + a] || blocked[b * n + i])) continue; // no corner cutting
+      const c = g[k] + (di && dj ? Math.SQRT2 : 1) * C;
+      if (c < g[b * n + a]) { g[b * n + a] = c; prev[b * n + a] = k; push(c + h(a, b), b * n + a); }
+    }
+  }
+  if (goal < 0) return null;
+  const cells: Pos[] = [];
+  for (let k = goal; k >= 0; k = prev[k]) cells.unshift(mid(k % n, Math.floor(k / n)));
+  cells[0] = from;
+  // Smooth: from each waypoint jump to the farthest cell still in clear line of sight.
+  const clear = (a: Pos, b: Pos) => {
+    const steps = Math.ceil(dist(a, b) / (C / 2));
+    for (let t = 1; t < steps; t++) {
+      const [i, j] = cell({ x: a.x + ((b.x - a.x) * t) / steps, y: a.y + ((b.y - a.y) * t) / steps });
+      if (blocked[j * n + i]) return false;
+    }
+    return true;
+  };
+  const out: Pos[] = [];
+  for (let at = 0; at < cells.length - 1;) {
+    let next = at + 1;
+    for (let k = cells.length - 1; k > at + 1; k--) if (clear(cells[at], cells[k])) { next = k; break; }
+    out.push(cells[next]);
+    at = next;
+  }
+  return out;
+}

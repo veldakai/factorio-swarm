@@ -1,0 +1,604 @@
+// factorio-swarm bridge: an in-process input/capture agent for the Factorio client.
+//
+// Loaded with DYLD_INSERT_LIBRARIES into the standalone (non-Steam) macOS client.
+// It gives a controller process three things, all scoped to this one game process:
+//   1. input  - keyboard/mouse events fed into the game's own SDL3 input layer
+//               (no CGEvent, no global cursor, no focus: the human's desktop is untouched)
+//   2. frames - screenshots read from the game's own Metal drawables
+//   3. window - the window never activates, never takes key focus, ignores the real
+//               mouse and keeps rendering while occluded or on another Space
+//
+// Protocol: newline-delimited JSON over a Unix socket ($FSWARM_SOCK). See docs/bridge.md.
+
+#import <Cocoa/Cocoa.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+#import <IOSurface/IOSurface.h>
+#import <ImageIO/ImageIO.h>
+#import <objc/runtime.h>
+#include <dlfcn.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/stat.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <mach/mach.h>
+
+// ---------- logging ----------
+static FILE *gLog;
+static void blog(NSString *fmt, ...) {
+  va_list ap; va_start(ap, fmt);
+  NSString *s = [[NSString alloc] initWithFormat:fmt arguments:ap];
+  va_end(ap);
+  FILE *f = gLog ? gLog : stderr;
+  fprintf(f, "[bridge %.3f] %s\n", CFAbsoluteTimeGetCurrent(), s.UTF8String);
+  fflush(f);
+}
+
+// ---------- SDL3 (statically linked into the game; symbols are exported) ----------
+typedef struct SDL_Window SDL_Window;
+static struct {
+  bool (*SendKeyboardKey)(uint64_t ts, uint32_t kbd, int raw, int scancode, bool down);
+  bool (*SendKeyboardText)(const char *text);
+  bool (*SetKeyboardFocus)(SDL_Window *w);
+  bool (*SetMouseFocus)(SDL_Window *w);
+  void (*SendMouseMotion)(uint64_t ts, SDL_Window *w, uint32_t mouse, bool rel, float x, float y);
+  void (*SendMouseButton)(uint64_t ts, SDL_Window *w, uint32_t mouse, uint8_t button, bool down);
+  void (*SendMouseWheel)(uint64_t ts, SDL_Window *w, uint32_t mouse, float x, float y, int dir);
+  SDL_Window **(*GetWindows)(int *count);
+  void (*free_)(void *p);
+  int (*GetVersion)(void);
+  int (*GetScancodeFromName)(const char *name);
+  bool (*GetWindowSize)(SDL_Window *w, int *x, int *y);
+  bool (*GetWindowSizeInPixels)(SDL_Window *w, int *x, int *y);
+  uint64_t (*GetWindowFlags)(SDL_Window *w);
+  uint32_t (*GetMouseState)(float *x, float *y);
+  SDL_Window *(*GetKeyboardFocus)(void);
+  SDL_Window *(*GetMouseFocus)(void);
+  bool (*TextInputActive)(SDL_Window *w);
+} S;
+static NSMutableArray<NSString *> *gMissing;
+
+static void *sym(const char *name) {
+  void *p = dlsym(RTLD_MAIN_ONLY, name);
+  if (!p) [gMissing addObject:@(name)];
+  return p;
+}
+static void resolveSDL(void) {
+  gMissing = [NSMutableArray new];
+  S.SendKeyboardKey = sym("SDL_SendKeyboardKey");
+  S.SendKeyboardText = sym("SDL_SendKeyboardText");
+  S.SetKeyboardFocus = sym("SDL_SetKeyboardFocus");
+  S.SetMouseFocus = sym("SDL_SetMouseFocus");
+  S.SendMouseMotion = sym("SDL_SendMouseMotion");
+  S.SendMouseButton = sym("SDL_SendMouseButton");
+  S.SendMouseWheel = sym("SDL_SendMouseWheel");
+  S.GetWindows = sym("SDL_GetWindows");
+  S.free_ = sym("SDL_free");
+  S.GetVersion = sym("SDL_GetVersion");
+  S.GetScancodeFromName = sym("SDL_GetScancodeFromName");
+  S.GetWindowSize = sym("SDL_GetWindowSize");
+  S.GetWindowSizeInPixels = sym("SDL_GetWindowSizeInPixels");
+  S.GetWindowFlags = sym("SDL_GetWindowFlags");
+  S.GetMouseState = sym("SDL_GetMouseState");
+  S.GetKeyboardFocus = sym("SDL_GetKeyboardFocus");
+  S.GetMouseFocus = sym("SDL_GetMouseFocus");
+  S.TextInputActive = sym("SDL_TextInputActive");
+}
+static SDL_Window *mainWindow(void) {
+  if (!S.GetWindows) return NULL;
+  int n = 0;
+  SDL_Window **ws = S.GetWindows(&n);
+  SDL_Window *w = (ws && n > 0) ? ws[0] : NULL;
+  if (ws && S.free_) S.free_(ws);
+  return w;
+}
+static uint64_t nowNS(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+
+// ---------- settings ----------
+static BOOL gDetached = YES;   // window never activates / takes key / sees the real mouse
+static atomic_ulong gFrames;
+
+// ---------- swizzling ----------
+static IMP swap(Class c, SEL sel, IMP imp) {
+  Method m = class_getInstanceMethod(c, sel);
+  if (!m) { blog(@"swizzle: missing %@ %@", c, NSStringFromSelector(sel)); return NULL; }
+  return method_setImplementation(m, imp);
+}
+
+static NSWindowOcclusionState (*o_occ)(id, SEL);
+static NSWindowOcclusionState h_occ(id s, SEL c) { return o_occ(s, c) | NSWindowOcclusionStateVisible; }
+
+static BOOL (*o_canKey)(id, SEL);
+static BOOL h_canKey(id s, SEL c) { return gDetached ? NO : o_canKey(s, c); }
+static BOOL (*o_canMain)(id, SEL);
+static BOOL h_canMain(id s, SEL c) { return gDetached ? NO : o_canMain(s, c); }
+
+// A detached window is "parked": one level below every normal window, so it can never
+// cover the operator's work (not even on a full-screen Space), and never raised by the game.
+static BOOL gOurOrdering;  // set while the bridge itself reorders the window
+static void park(NSWindow *w) {
+  w.ignoresMouseEvents = YES;
+  w.level = NSNormalWindowLevel - 1;
+  w.collectionBehavior = NSWindowCollectionBehaviorManaged | NSWindowCollectionBehaviorFullScreenNone | NSWindowCollectionBehaviorIgnoresCycle;
+}
+static void (*o_mkof)(id, SEL, id);
+static void h_mkof(NSWindow *s, SEL c, id sender) {
+  if (!gDetached) { o_mkof(s, c, sender); return; }
+  park(s);
+  [s orderBack:nil];
+}
+static void (*o_orderFront)(id, SEL, id);
+static void h_orderFront(NSWindow *s, SEL c, id sender) {
+  if (!gDetached || gOurOrdering) { o_orderFront(s, c, sender); return; }
+  park(s);
+  if (!s.isVisible) [s orderBack:nil];
+}
+static void (*o_orderFrontRegardless)(id, SEL);
+static void h_orderFrontRegardless(NSWindow *s, SEL c) {
+  if (!gDetached || gOurOrdering) { o_orderFrontRegardless(s, c); return; }
+  park(s);
+  if (!s.isVisible) [s orderBack:nil];
+}
+static void (*o_activateIgn)(id, SEL, BOOL);
+static void h_activateIgn(id s, SEL c, BOOL f) { if (!gDetached) o_activateIgn(s, c, f); }
+static void (*o_activate)(id, SEL);
+static void h_activate(id s, SEL c) { if (!gDetached) o_activate(s, c); }
+static BOOL (*o_setPolicy)(id, SEL, NSApplicationActivationPolicy);
+static BOOL h_setPolicy(id s, SEL c, NSApplicationActivationPolicy p) {
+  return o_setPolicy(s, c, gDetached ? NSApplicationActivationPolicyAccessory : p);
+}
+
+// ---------- frame capture ----------
+// The drawable's backing store is GPU-compressed, so pixels are fetched with a Metal blit
+// into a CPU-readable texture. We remember the textures of the two most recent drawables;
+// a screenshot request is served on the next nextDrawable call from the older one, which
+// the game has finished rendering.
+static pthread_mutex_t gFrameLock = PTHREAD_MUTEX_INITIALIZER;
+static id<MTLTexture> gTexCur, gTexPrev;
+typedef void (^ShotBlock)(id<MTLTexture> tex);
+static NSMutableArray<ShotBlock> *gShotWaiters;
+
+static id (*o_nextDrawable)(id, SEL);
+static id h_nextDrawable(CAMetalLayer *layer, SEL c) {
+  if (layer.framebufferOnly) layer.framebufferOnly = NO;  // lets us blit from the drawable
+  id<CAMetalDrawable> d = o_nextDrawable(layer, c);
+  atomic_fetch_add(&gFrames, 1);
+  NSArray<ShotBlock> *waiters = nil;
+  id<MTLTexture> ready = nil;
+  pthread_mutex_lock(&gFrameLock);
+  if (d) { gTexPrev = gTexCur; gTexCur = d.texture; }
+  if (gShotWaiters.count && gTexPrev) {
+    waiters = [gShotWaiters copy];
+    [gShotWaiters removeAllObjects];
+    ready = gTexPrev;
+  }
+  pthread_mutex_unlock(&gFrameLock);
+  if (waiters) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      for (ShotBlock b in waiters) b(ready);
+    });
+  }
+  return d;
+}
+
+static NSData *readTexture(id<MTLTexture> tex, size_t *w, size_t *h, NSString **error) {
+  MTLPixelFormat fmt = tex.pixelFormat;
+  if (fmt != MTLPixelFormatBGRA8Unorm && fmt != MTLPixelFormatBGRA8Unorm_sRGB) {
+    *error = [NSString stringWithFormat:@"unsupported pixel format %lu", (unsigned long)fmt]; return nil;
+  }
+  static id<MTLCommandQueue> queue;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ queue = [tex.device newCommandQueue]; });
+  *w = tex.width; *h = tex.height;
+  MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:fmt width:*w height:*h mipmapped:NO];
+  td.storageMode = MTLStorageModeShared;
+  id<MTLTexture> dst = [tex.device newTextureWithDescriptor:td];
+  id<MTLCommandBuffer> cb = [queue commandBuffer];
+  id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+  [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(*w, *h, 1)
+              toTexture:dst destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+  [blit endEncoding];
+  [cb commit];
+  [cb waitUntilCompleted];
+  if (cb.error) { *error = cb.error.localizedDescription; return nil; }
+  NSMutableData *data = [NSMutableData dataWithLength:*w * *h * 4];
+  [dst getBytes:data.mutableBytes bytesPerRow:*w * 4 fromRegion:MTLRegionMake2D(0, 0, *w, *h) mipmapLevel:0];
+  return data;
+}
+
+static NSDictionary *writeTexture(id<MTLTexture> tex, NSString *path, double scale, double quality) {
+  size_t w = 0, h = 0; NSString *error = nil;
+  NSData *data = readTexture(tex, &w, &h, &error);
+  if (!data) return @{@"ok": @NO, @"error": error ?: @"read failed"};
+  size_t bpr = w * 4;
+  CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGDataProviderRef dp = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+  CGImageRef img = CGImageCreate(w, h, 8, 32, bpr, cs, kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst, dp, NULL, false, kCGRenderingIntentDefault);
+  CGImageRef out = img;
+  size_t ow = w, oh = h;
+  if (scale > 0 && scale != 1.0) {
+    ow = (size_t)llround(w * scale); oh = (size_t)llround(h * scale);
+    CGContextRef ctx = CGBitmapContextCreate(NULL, ow, oh, 8, 0, cs, kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst);
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, ow, oh), img);
+    out = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+  }
+  BOOL jpg = [path.pathExtension.lowercaseString hasPrefix:@"jp"];
+  CGImageDestinationRef dst = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],
+      (__bridge CFStringRef)(jpg ? @"public.jpeg" : @"public.png"), 1, NULL);
+  BOOL ok = NO;
+  if (dst) {
+    CGImageDestinationAddImage(dst, out, jpg ? (__bridge CFDictionaryRef)@{(id)kCGImageDestinationLossyCompressionQuality: @(quality > 0 ? quality : 0.8)} : NULL);
+    ok = CGImageDestinationFinalize(dst);
+    CFRelease(dst);
+  }
+  if (out != img) CGImageRelease(out);
+  CGImageRelease(img); CGDataProviderRelease(dp); CGColorSpaceRelease(cs);
+  if (!ok) return @{@"ok": @NO, @"error": @"could not write image"};
+  return @{@"ok": @YES, @"path": path, @"width": @(ow), @"height": @(oh), @"src_width": @(w), @"src_height": @(h)};
+}
+
+static NSDictionary *screenshot(NSDictionary *req) {
+  NSString *path = req[@"path"];
+  if (![path isKindOfClass:NSString.class]) return @{@"ok": @NO, @"error": @"path required"};
+  double scale = [req[@"scale"] doubleValue], quality = [req[@"quality"] doubleValue];
+  dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+  __block NSDictionary *res = nil;
+  ShotBlock b = ^(id<MTLTexture> tex) {
+    res = writeTexture(tex, path, scale, quality);
+    dispatch_semaphore_signal(sem);
+  };
+  pthread_mutex_lock(&gFrameLock);
+  [gShotWaiters addObject:[b copy]];
+  pthread_mutex_unlock(&gFrameLock);
+  if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)))
+    return @{@"ok": @NO, @"error": @"no frame within 3s (game not rendering?)"};
+  return res;
+}
+
+// ---------- commands that must run on the game's main thread ----------
+static NSDictionary *onMain(NSDictionary *(^block)(void)) {
+  if (pthread_main_np()) return block();
+  dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+  __block NSDictionary *res = nil;
+  dispatch_async(dispatch_get_main_queue(), ^{ res = block(); dispatch_semaphore_signal(sem); });
+  if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)))
+    return @{@"ok": @NO, @"error": @"main thread did not service the request within 5s"};
+  return res;
+}
+
+static NSDictionary *err(NSString *m) { return @{@"ok": @NO, @"error": m}; }
+static NSDictionary *OK(void) { return @{@"ok": @YES}; }
+
+static void assertFocus(SDL_Window *w) {
+  if (!gDetached) return;
+  if (S.GetKeyboardFocus && S.GetKeyboardFocus() != w && S.SetKeyboardFocus) S.SetKeyboardFocus(w);
+}
+
+static NSDictionary *info(void) {
+  SDL_Window *w = mainWindow();
+  NSMutableDictionary *d = [@{@"ok": @YES, @"pid": @(getpid()), @"frames": @(atomic_load(&gFrames)),
+                              @"detached": @(gDetached), @"missing_symbols": gMissing} mutableCopy];
+  if (S.GetVersion) { int v = S.GetVersion(); d[@"sdl"] = [NSString stringWithFormat:@"%d.%d.%d", v / 1000000, (v / 1000) % 1000, v % 1000]; }
+  if (w) {
+    int ww = 0, wh = 0, pw = 0, ph = 0; float mx = 0, my = 0;
+    if (S.GetWindowSize) S.GetWindowSize(w, &ww, &wh);
+    if (S.GetWindowSizeInPixels) S.GetWindowSizeInPixels(w, &pw, &ph);
+    if (S.GetMouseState) S.GetMouseState(&mx, &my);
+    d[@"window"] = @{@"w": @(ww), @"h": @(wh), @"pixel_w": @(pw), @"pixel_h": @(ph),
+                     @"flags": @(S.GetWindowFlags ? S.GetWindowFlags(w) : 0),
+                     @"keyboard_focus": @(S.GetKeyboardFocus && S.GetKeyboardFocus() == w),
+                     @"mouse_focus": @(S.GetMouseFocus && S.GetMouseFocus() == w),
+                     @"text_input": @(S.TextInputActive && S.TextInputActive(w))};
+    d[@"mouse"] = @{@"x": @(mx), @"y": @(my)};
+  }
+  NSMutableArray *nsw = [NSMutableArray new];
+  for (NSWindow *x in NSApp.windows) {
+    NSRect f = x.frame;
+    [nsw addObject:@{@"title": x.title ?: @"", @"visible": @(x.isVisible), @"key": @(x.isKeyWindow),
+                     @"number": @(x.windowNumber), @"ignores_mouse": @(x.ignoresMouseEvents), @"level": @(x.level),
+                     @"frame": @[@(f.origin.x), @(f.origin.y), @(f.size.width), @(f.size.height)]}];
+  }
+  d[@"ns_windows"] = nsw;
+  d[@"app_active"] = @(NSApp.isActive);
+  return d;
+}
+
+static NSDictionary *inputOp(NSString *op, NSDictionary *r) {
+  SDL_Window *w = mainWindow();
+  if (!w) return err(@"no game window yet");
+  assertFocus(w);
+  uint64_t ts = nowNS();
+  if ([op isEqual:@"key"]) {
+    int sc = [r[@"scancode"] intValue];
+    if (!sc && [r[@"key"] isKindOfClass:NSString.class] && S.GetScancodeFromName) sc = S.GetScancodeFromName([r[@"key"] UTF8String]);
+    if (!sc) return err([NSString stringWithFormat:@"unknown key %@", r[@"key"]]);
+    if (!S.SendKeyboardKey) return err(@"SDL_SendKeyboardKey missing");
+    S.SendKeyboardKey(ts, 1, 0, sc, [r[@"down"] boolValue]);
+    return OK();
+  }
+  if ([op isEqual:@"text"]) {
+    if (!S.SendKeyboardText) return err(@"SDL_SendKeyboardText missing");
+    S.SendKeyboardText([r[@"text"] UTF8String]);
+    return OK();
+  }
+  if ([op isEqual:@"mouse_move"]) {
+    if (!S.SendMouseMotion) return err(@"SDL_SendMouseMotion missing");
+    S.SendMouseMotion(ts, w, 1, false, [r[@"x"] floatValue], [r[@"y"] floatValue]);
+    return OK();
+  }
+  if ([op isEqual:@"mouse_button"]) {
+    if (!S.SendMouseButton) return err(@"SDL_SendMouseButton missing");
+    S.SendMouseButton(ts, w, 1, (uint8_t)[r[@"button"] intValue], [r[@"down"] boolValue]);
+    return OK();
+  }
+  if ([op isEqual:@"mouse_wheel"]) {
+    if (!S.SendMouseWheel) return err(@"SDL_SendMouseWheel missing");
+    S.SendMouseWheel(ts, w, 1, [r[@"x"] floatValue], [r[@"y"] floatValue], 0);
+    return OK();
+  }
+  return nil;
+}
+
+static NSDictionary *windowOp(NSDictionary *r) {
+  if (r[@"detached"]) gDetached = [r[@"detached"] boolValue];
+  if (r[@"detached"] && !gDetached) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+  gOurOrdering = YES;
+  for (NSWindow *x in NSApp.windows) {
+    if (!x.isVisible && !r[@"order"]) continue;
+    if (r[@"detached"]) {
+      if (gDetached) park(x);
+      else { x.ignoresMouseEvents = NO; x.level = NSNormalWindowLevel; x.collectionBehavior = NSWindowCollectionBehaviorDefault; }
+    }
+    NSArray *f = r[@"frame"];
+    if ([f isKindOfClass:NSArray.class] && f.count == 4)
+      [x setFrame:NSMakeRect([f[0] doubleValue], [f[1] doubleValue], [f[2] doubleValue], [f[3] doubleValue]) display:YES];
+    NSString *order = r[@"order"];
+    // "front" on a detached window means: visible on top for watching, still untouchable
+    if ([order isEqual:@"front"]) { x.level = gDetached ? NSFloatingWindowLevel : NSNormalWindowLevel; [x orderFrontRegardless]; }
+    else if ([order isEqual:@"back"]) { if (gDetached) park(x); [x orderBack:nil]; }
+    else if ([order isEqual:@"out"]) [x orderOut:nil];
+  }
+  gOurOrdering = NO;
+  if (r[@"detached"] && !gDetached) [NSApp activateIgnoringOtherApps:YES];
+  return info();
+}
+
+// ---------- in-process state queries (read-only Lua) ----------
+// The client simulates the whole game, so everything a player could learn is already in
+// this process. We evaluate read-only Lua in the scenario's own Lua state and return a
+// string. Nothing is sent to the server. Callers must not mutate game state: a client
+// that changes its own simulation desyncs and gets dropped by the server.
+//
+// Offsets are for Factorio 2.1.25 arm64 (see docs/bridge.md, "Porting to a new version").
+#define OFF_GAME_SCENARIO 0x78       // Game -> Scenario*
+#define OFF_SCENARIO_LUACONTEXT 0x608 // Scenario -> LuaContext*
+#define OFF_SCRIPT_LUASTATE 0x68     // LuaGameScript -> lua_State*
+typedef struct lua_State lua_State;
+static struct {
+  void **global;                       // GlobalContext *global
+  void *(*getGameSafe)(void *globalContext);
+  void *(*getDefaultScript)(void *luaContext);
+  void *(*getLocalPlayer)(void *game);
+  void *(*getOutputConsole)(void *player);
+  int (*loadstring)(lua_State *, const char *);
+  int (*pcallk)(lua_State *, int, int, int, int, void *);
+  const char *(*tolstring)(lua_State *, int, size_t *);
+  int (*gettop)(lua_State *);
+  void (*settop)(lua_State *, int);
+} F;
+static void resolveGame(void) {
+  F.global = dlsym(RTLD_MAIN_ONLY, "global");
+  F.getGameSafe = dlsym(RTLD_MAIN_ONLY, "_ZN13GlobalContext11getGameSafeEv");
+  F.getDefaultScript = dlsym(RTLD_MAIN_ONLY, "_ZN10LuaContext16getDefaultScriptEv");
+  F.getLocalPlayer = dlsym(RTLD_MAIN_ONLY, "_ZN4Game14getLocalPlayerEv");
+  F.getOutputConsole = dlsym(RTLD_MAIN_ONLY, "_ZN6Player16getOutputConsoleEv");
+  F.loadstring = dlsym(RTLD_MAIN_ONLY, "luaL_loadstring");
+  F.pcallk = dlsym(RTLD_MAIN_ONLY, "lua_pcallk");
+  F.tolstring = dlsym(RTLD_MAIN_ONLY, "lua_tolstring");
+  F.gettop = dlsym(RTLD_MAIN_ONLY, "lua_gettop");
+  F.settop = dlsym(RTLD_MAIN_ONLY, "lua_settop");
+}
+// reads a pointer without risking a crash on a bad address
+static bool readPtr(uintptr_t addr, uintptr_t *out) {
+  vm_size_t got = 0;
+  return addr > 0x1000 && vm_read_overwrite(mach_task_self(), addr, sizeof *out, (vm_address_t)out, &got) == KERN_SUCCESS && got == sizeof *out && *out > 0x1000;
+}
+// Must run on the main thread. Main-queue blocks are serviced inside SDL's event pump
+// (MainLoop::prePrepare -> processEvents), which the game runs after the update thread
+// has finished a tick and before it starts the next one, so the game state is quiescent.
+static NSDictionary *luaOnMain(NSString *code) {
+  if (!F.global || !F.getGameSafe || !F.getDefaultScript || !F.loadstring || !F.pcallk || !F.tolstring || !F.gettop || !F.settop)
+    return err(@"game symbols missing (unsupported Factorio version)");
+  if (!*F.global) return err(@"game not initialised");
+  uintptr_t game = (uintptr_t)F.getGameSafe(*F.global), scenario = 0, ctx = 0, L = 0;
+  if (!game) return err(@"not in a game");
+  if (!readPtr(game + OFF_GAME_SCENARIO, &scenario) || !readPtr(scenario + OFF_SCENARIO_LUACONTEXT, &ctx)) return err(@"no scenario");
+  uintptr_t script = (uintptr_t)F.getDefaultScript((void *)ctx);
+  if (!script || !readPtr(script + OFF_SCRIPT_LUASTATE, &L)) return err(@"no scenario script");
+  lua_State *l = (lua_State *)L;
+  int top = F.gettop(l);
+  NSDictionary *res;
+  if (F.loadstring(l, code.UTF8String) != 0 || F.pcallk(l, 0, 1, 0, 0, NULL) != 0) {
+    const char *m = F.tolstring(l, -1, NULL);
+    res = err([NSString stringWithFormat:@"lua: %s", m ?: "?"]);
+  } else {
+    size_t len = 0;
+    const char *v = F.tolstring(l, -1, &len);
+    NSString *str = v ? [[NSString alloc] initWithBytes:v length:len encoding:NSUTF8StringEncoding] : nil;
+    res = @{@"ok": @YES, @"result": str ?: (id)NSNull.null};
+  }
+  F.settop(l, top);
+  return res;
+}
+// The player's on-screen console (chat, pings, game messages), newest first.
+// OutputConsole holds a std::list<Item> at +0x8; a list node carries the Item at +0x10:
+// tick, then the rendered text as a std::string at node+0x18.
+static bool readBytes(uintptr_t addr, void *out, size_t n) {
+  vm_size_t got = 0;
+  return addr > 0x1000 && vm_read_overwrite(mach_task_self(), addr, n, (vm_address_t)out, &got) == KERN_SUCCESS && got == n;
+}
+static NSString *readStdString(uintptr_t addr) {
+  uint8_t raw[24];
+  if (!readBytes(addr, raw, sizeof raw)) return nil;
+  if (raw[23] & 0x80) {  // long form: pointer, size
+    uintptr_t ptr; uint64_t size;
+    memcpy(&ptr, raw, 8); memcpy(&size, raw + 8, 8);
+    if (size > 65536) return nil;
+    NSMutableData *d = [NSMutableData dataWithLength:size];
+    if (size && !readBytes(ptr, d.mutableBytes, size)) return nil;
+    return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+  }
+  return [[NSString alloc] initWithBytes:raw length:raw[23] encoding:NSUTF8StringEncoding];
+}
+// LocalisedString: std::string at +0 (a literal or a locale key), kind byte at +0x18,
+// std::vector<LocalisedString> of parameters at +0x20; element size 0x58.
+static id readLocalised(uintptr_t addr, int depth) {
+  NSString *s = readStdString(addr);
+  uint8_t kind = 0; uintptr_t begin = 0, end = 0;
+  if (!s || !readBytes(addr + 0x18, &kind, 1)) return NSNull.null;
+  NSMutableArray *params = [NSMutableArray new];
+  if (depth < 5 && readPtr(addr + 0x20, &begin) && readPtr(addr + 0x28, &end) && end >= begin && (end - begin) % 0x58 == 0 && (end - begin) / 0x58 <= 32)
+    for (uintptr_t p = begin; p < end; p += 0x58) [params addObject:readLocalised(p, depth + 1)];
+  return @{@"s": s, @"kind": @(kind), @"params": params};
+}
+static NSDictionary *consoleOnMain(NSUInteger limit) {
+  if (!F.global || !F.getGameSafe || !F.getLocalPlayer || !F.getOutputConsole) return err(@"game symbols missing (unsupported Factorio version)");
+  if (!*F.global) return err(@"game not initialised");
+  void *game = F.getGameSafe(*F.global);
+  void *player = game ? F.getLocalPlayer(game) : NULL;
+  if (!player) return err(@"not in a game");
+  uintptr_t console = (uintptr_t)F.getOutputConsole(player), sentinel = console + 0x8, node = 0;
+  NSMutableArray *items = [NSMutableArray new];
+  if (!readPtr(console + 0x10, &node)) return err(@"console unreadable");
+  while (node != sentinel && items.count < limit) {
+    uint64_t tick = 0;
+    NSString *text = readStdString(node + 0x18);
+    if (!readBytes(node + 0x10, &tick, sizeof tick) || !text) break;
+    [items addObject:@{@"tick": @(tick), @"from": text, @"message": readLocalised(node + 0x30, 0)}];
+    if (!readPtr(node + 0x8, &node)) break;
+  }
+  return @{@"ok": @YES, @"items": items};
+}
+
+static NSDictionary *luaOp(NSDictionary *r) {
+  NSString *code = r[@"code"];
+  if (![code isKindOfClass:NSString.class]) return err(@"code required");
+  return onMain(^{ return luaOnMain(code); });
+}
+
+static NSDictionary *handle(NSDictionary *r);
+static NSDictionary *handleSeq(NSDictionary *r) {
+  NSArray *steps = r[@"steps"];
+  if (![steps isKindOfClass:NSArray.class]) return err(@"steps required");
+  NSUInteger i = 0;
+  for (NSDictionary *st in steps) {
+    if ([st[@"op"] isEqual:@"wait"]) { usleep((useconds_t)([st[@"ms"] doubleValue] * 1000)); i++; continue; }
+    NSDictionary *res = handle(st);
+    if (![res[@"ok"] boolValue]) return @{@"ok": @NO, @"error": res[@"error"] ?: @"?", @"failed_step": @(i)};
+    i++;
+  }
+  return @{@"ok": @YES, @"steps": @(i)};
+}
+
+static NSDictionary *handle(NSDictionary *r) {
+  NSString *op = r[@"op"];
+  if (![op isKindOfClass:NSString.class]) return err(@"op required");
+  if ([op isEqual:@"ping"] || [op isEqual:@"info"]) return onMain(^{ return info(); });
+  if ([op isEqual:@"screenshot"]) return screenshot(r);
+  if ([op isEqual:@"seq"]) return handleSeq(r);
+  if ([op isEqual:@"lua"]) return luaOp(r);
+  if ([op isEqual:@"console"]) { NSUInteger n = [r[@"limit"] unsignedIntegerValue] ?: 50; return onMain(^{ return consoleOnMain(n); }); }
+  if ([op isEqual:@"window"]) return onMain(^{ return windowOp(r); });
+  if ([op isEqual:@"key"] || [op isEqual:@"text"] || [op hasPrefix:@"mouse_"])
+    return onMain(^{ return inputOp(op, r) ?: err(@"bad input op"); });
+  return err([NSString stringWithFormat:@"unknown op %@", op]);
+}
+
+// ---------- socket server ----------
+static void *connThread(void *arg) {
+  int fd = (int)(intptr_t)arg;
+  @autoreleasepool {
+    NSMutableData *buf = [NSMutableData new];
+    char tmp[65536];
+    for (;;) {
+      ssize_t n = read(fd, tmp, sizeof tmp);
+      if (n <= 0) break;
+      [buf appendBytes:tmp length:n];
+      for (;;) {
+        const char *b = buf.bytes; const char *nl = memchr(b, '\n', buf.length);
+        if (!nl) break;
+        @autoreleasepool {
+          NSData *line = [buf subdataWithRange:NSMakeRange(0, nl - b)];
+          [buf replaceBytesInRange:NSMakeRange(0, nl - b + 1) withBytes:NULL length:0];
+          if (!line.length) continue;
+          NSDictionary *req = [NSJSONSerialization JSONObjectWithData:line options:0 error:NULL];
+          NSDictionary *res;
+          @try { res = [req isKindOfClass:NSDictionary.class] ? handle(req) : err(@"invalid json"); }
+          @catch (NSException *e) { res = err([NSString stringWithFormat:@"exception: %@", e.reason]); }
+          NSMutableDictionary *out = [res mutableCopy];
+          if ([req isKindOfClass:NSDictionary.class] && req[@"id"]) out[@"id"] = req[@"id"];
+          NSMutableData *o = [[NSJSONSerialization dataWithJSONObject:out options:0 error:NULL] mutableCopy];
+          [o appendBytes:"\n" length:1];
+          const char *p = o.bytes; size_t left = o.length;
+          while (left) { ssize_t wn = write(fd, p, left); if (wn <= 0) break; p += wn; left -= wn; }
+        }
+      }
+    }
+  }
+  close(fd);
+  return NULL;
+}
+
+static void *serverThread(void *arg) {
+  const char *path = getenv("FSWARM_SOCK");
+  if (!path) { blog(@"FSWARM_SOCK not set; control socket disabled"); return NULL; }
+  struct sockaddr_un a = {0}; a.sun_family = AF_UNIX;
+  if (strlen(path) >= sizeof a.sun_path) { blog(@"socket path too long: %s", path); return NULL; }
+  strcpy(a.sun_path, path);
+  unlink(path);
+  int s = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 8)) { blog(@"bind/listen failed: %s", strerror(errno)); return NULL; }
+  chmod(path, 0600);
+  blog(@"listening on %s", path);
+  for (;;) {
+    int c = accept(s, NULL, NULL);
+    if (c < 0) continue;
+    int one = 1; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+    pthread_t t; pthread_create(&t, NULL, connThread, (void *)(intptr_t)c); pthread_detach(t);
+  }
+  return NULL;
+}
+
+__attribute__((constructor)) static void bridgeInit(void) {
+  @autoreleasepool {
+    // only the game itself: do not leak into child processes
+    unsetenv("DYLD_INSERT_LIBRARIES");
+    const char *lp = getenv("FSWARM_LOG");
+    if (lp) gLog = fopen(lp, "a");
+    if (getenv("FSWARM_ATTACHED")) gDetached = NO;
+    gShotWaiters = [NSMutableArray new];
+    resolveSDL();
+    resolveGame();
+    blog(@"loaded into pid %d, detached=%d, missing SDL symbols: %@", getpid(), gDetached, [gMissing componentsJoinedByString:@","]);
+
+    o_occ = (void *)swap(NSWindow.class, @selector(occlusionState), (IMP)h_occ);
+    o_canKey = (void *)swap(NSWindow.class, @selector(canBecomeKeyWindow), (IMP)h_canKey);
+    o_canMain = (void *)swap(NSWindow.class, @selector(canBecomeMainWindow), (IMP)h_canMain);
+    o_mkof = (void *)swap(NSWindow.class, @selector(makeKeyAndOrderFront:), (IMP)h_mkof);
+    o_orderFront = (void *)swap(NSWindow.class, @selector(orderFront:), (IMP)h_orderFront);
+    o_orderFrontRegardless = (void *)swap(NSWindow.class, @selector(orderFrontRegardless), (IMP)h_orderFrontRegardless);
+    o_activateIgn = (void *)swap(NSApplication.class, @selector(activateIgnoringOtherApps:), (IMP)h_activateIgn);
+    o_activate = (void *)swap(NSApplication.class, @selector(activate), (IMP)h_activate);
+    o_setPolicy = (void *)swap(NSApplication.class, @selector(setActivationPolicy:), (IMP)h_setPolicy);
+    o_nextDrawable = (void *)swap(CAMetalLayer.class, @selector(nextDrawable), (IMP)h_nextDrawable);
+
+    // keep the game loop at full speed while in the background (no App Nap)
+    static id activity; (void)activity;
+    activity = [[NSProcessInfo processInfo] beginActivityWithOptions:(NSActivityUserInitiated | NSActivityLatencyCritical)
+                                                              reason:@"factorio-swarm agent client"];
+    pthread_t t; pthread_create(&t, NULL, serverThread, NULL); pthread_detach(t);
+  }
+}

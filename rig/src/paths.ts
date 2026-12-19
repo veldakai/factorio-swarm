@@ -1,0 +1,61 @@
+// Repository layout, name validation and the Factorio write-data dir config shared by servers and clients.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const RUNTIME = path.join(ROOT, 'runtime');
+export const APP = path.join(RUNTIME, 'factorio.app');
+export const BIN = path.join(APP, 'Contents/MacOS/factorio');
+export const DYLIB = path.join(RUNTIME, 'bridge/libfswarm-bridge.dylib');
+
+export const serverDir = (name: string) => path.join(RUNTIME, 'servers', name);
+export const clientDir = (agent: string) => path.join(RUNTIME, 'clients', agent);
+
+/** Server names and agent names share one rule: they end up in paths and socket names. */
+export function validName(name: string): boolean {
+  return /^[a-z0-9-]{1,20}$/.test(name);
+}
+
+export function requireName(kind: string, name: string | undefined): string {
+  if (!name || !validName(name)) throw new Error(`${kind} name must match [a-z0-9-]{1,20}`);
+  return name;
+}
+
+/** The unix socket path must fit in sockaddr_un (104 bytes on macOS). */
+export function socketPathOk(p: string): boolean {
+  return Buffer.byteLength(p) < 100;
+}
+
+export function configIni(dir: string): string {
+  return `[path]
+read-data=__PATH__system-read-data__
+write-data=${dir}
+
+[other]
+check-updates=false
+enable-crash-log-uploading=false
+
+[graphics]
+full-screen=false
+`;
+}
+
+/** Creates the write-data dir with its config.ini (an existing config is left alone). */
+export function ensureDataDir(dir: string): void {
+  fs.mkdirSync(path.join(dir, 'config'), { recursive: true });
+  const ini = path.join(dir, 'config/config.ini');
+  if (!fs.existsSync(ini)) fs.writeFileSync(ini, configIni(dir));
+}
+
+export function readJson<T>(file: string): T | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeJson(file: string, value: unknown): void {
+  fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+}

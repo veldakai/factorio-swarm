@@ -1,0 +1,143 @@
+// Server lifecycle: create a save, start/stop a headless Factorio server, run console commands over RCON.
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import dgram from 'node:dgram';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { BIN, RUNTIME, serverDir, ensureDataDir, readJson, writeJson, requireName } from './paths.ts';
+import { isRunning, spawnDetached, stopProcess, waitFor, withTimeout } from './proc.ts';
+import { Rcon } from './rcon.ts';
+
+export type ServerInfo = { name: string; port: number; rconPort: number; rconPassword: string; seed?: number; pid?: number };
+
+export const BASE_GAME_PORT = 34297;
+export const BASE_RCON_PORT = 27115;
+
+/** Lowest pair (game+i, rcon+i) where neither port is in `taken`. */
+export function pickPorts(taken: { game: Set<number>; rcon: Set<number> }): { port: number; rconPort: number } {
+  for (let i = 0; ; i++) {
+    if (!taken.game.has(BASE_GAME_PORT + i) && !taken.rcon.has(BASE_RCON_PORT + i)) {
+      return { port: BASE_GAME_PORT + i, rconPort: BASE_RCON_PORT + i };
+    }
+  }
+}
+
+function udpFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = dgram.createSocket('udp4');
+    s.once('error', () => resolve(false));
+    s.bind(port, '0.0.0.0', () => s.close(() => resolve(true)));
+  });
+}
+
+function tcpFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once('error', () => resolve(false));
+    s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+  });
+}
+
+export function listServers(): ServerInfo[] {
+  const root = path.join(RUNTIME, 'servers');
+  if (!fs.existsSync(root)) return [];
+  return fs.readdirSync(root).flatMap((n) => readJson<ServerInfo>(path.join(root, n, 'server.json')) ?? []);
+}
+
+export function loadServer(name: string): ServerInfo {
+  const info = readJson<ServerInfo>(path.join(serverDir(name), 'server.json'));
+  if (!info) throw new Error(`no server named ${name} (run: swarm server create ${name})`);
+  return info;
+}
+
+export const serverRunning = (info: ServerInfo) => isRunning(info.pid, serverDir(info.name));
+
+/** Ports free both in other servers' server.json files and on this machine right now. */
+async function freePorts(): Promise<{ port: number; rconPort: number }> {
+  const known = listServers();
+  const taken = { game: new Set(known.map((s) => s.port)), rcon: new Set(known.map((s) => s.rconPort)) };
+  for (let i = 0; i < 200; i++) {
+    const p = pickPorts(taken);
+    if ((await udpFree(p.port)) && (await tcpFree(p.rconPort))) return p;
+    taken.game.add(p.port);
+    taken.rcon.add(p.rconPort);
+  }
+  throw new Error('no free port pair found');
+}
+
+export async function createServer(name: string, opts: { seed?: number; port?: number }): Promise<ServerInfo> {
+  requireName('server', name);
+  const dir = serverDir(name);
+  if (fs.existsSync(path.join(dir, 'server.json'))) throw new Error(`server ${name} already exists`);
+  const ports = await freePorts();
+  const info: ServerInfo = {
+    name,
+    port: opts.port ?? ports.port,
+    rconPort: ports.rconPort,
+    rconPassword: randomBytes(12).toString('hex'),
+    seed: opts.seed,
+  };
+  ensureDataDir(dir);
+  writeJson(path.join(dir, 'server-settings.json'), {
+    name: `factorio-swarm ${name}`,
+    description: '',
+    tags: [],
+    visibility: { public: false, lan: false },
+    require_user_verification: false,
+    allow_commands: 'admins-only',
+    autosave_interval: 10,
+    autosave_slots: 3,
+    afk_autokick_interval: 0,
+    auto_pause: true,
+    non_blocking_saving: false,
+    max_players: 0,
+    game_password: '',
+  });
+  fs.mkdirSync(path.join(dir, 'saves'), { recursive: true });
+  const args = ['-c', path.join(dir, 'config/config.ini'), '--create', path.join(dir, `saves/${name}.zip`)];
+  if (opts.seed !== undefined) args.push('--map-gen-seed', String(opts.seed));
+  const r = spawnSync(BIN, args, { cwd: dir, encoding: 'utf8', timeout: 180_000 });
+  if (r.status !== 0) throw new Error(`map creation failed: ${(r.stderr || r.stdout || r.error?.message || '').trim().split('\n').slice(-3).join(' | ')}`);
+  writeJson(path.join(dir, 'server.json'), info);
+  return info;
+}
+
+export async function startServer(name: string, lan: boolean): Promise<ServerInfo> {
+  const info = loadServer(name);
+  if (serverRunning(info)) throw new Error(`server ${name} is already running (pid ${info.pid})`);
+  const dir = serverDir(name);
+  const out = path.join(dir, 'server.out');
+  const offset = fs.existsSync(out) ? fs.statSync(out).size : 0;
+  const pid = spawnDetached(BIN, [
+    '-c', path.join(dir, 'config/config.ini'),
+    '--start-server-load-latest',
+    '--server-settings', path.join(dir, 'server-settings.json'),
+    '--port', String(info.port),
+    '--bind', lan ? '0.0.0.0' : '127.0.0.1',
+    '--rcon-bind', `127.0.0.1:${info.rconPort}`,
+    '--rcon-password', info.rconPassword,
+  ], { cwd: dir, outFile: out });
+  info.pid = pid;
+  writeJson(path.join(dir, 'server.json'), info);
+  await waitFor('server to reach InGame', () => fs.readFileSync(out, 'utf8').slice(offset).includes('to(InGame)'), 60_000, () => isRunning(pid, dir));
+  return info;
+}
+
+export async function stopServer(name: string): Promise<string> {
+  const info = loadServer(name);
+  if (!serverRunning(info)) return 'not running';
+  const killed = await stopProcess(info.pid!, serverDir(name), 'SIGINT', 30_000);
+  return killed ? 'killed after 30 s' : 'stopped';
+}
+
+export async function rconCommand(name: string, command: string): Promise<string> {
+  const info = loadServer(name);
+  if (!serverRunning(info)) throw new Error(`server ${name} is not running`);
+  const rcon = await withTimeout(Rcon.connect('127.0.0.1', info.rconPort, info.rconPassword), 10_000, 'rcon connect');
+  try {
+    return await withTimeout(rcon.command(command), 15_000, 'rcon command');
+  } finally {
+    rcon.close();
+  }
+}
