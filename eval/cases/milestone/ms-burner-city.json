@@ -1,0 +1,38 @@
+{
+  "id": "ms-burner-city",
+  "level": "milestone",
+  "version": 1,
+  "proves": "one agent completes the burner-city v1 charter from a fresh map on each dev seed",
+  "tags": [
+    "burner",
+    "charter"
+  ],
+  "charter": "burner-city",
+  "world": {
+    "save": "fresh",
+    "seeds": "dev"
+  },
+  "agents": [
+    {
+      "model": "claude-haiku-5-5",
+      "playbooks": [
+        "burner-city"
+      ],
+      "capPerHour": 3,
+      "stepsPerTask": 50
+    }
+  ],
+  "limits": {
+    "wallSeconds": 900,
+    "usd": 0.25,
+    "expectUsd": 0.03
+  },
+  "score": {
+    "goals": "truth"
+  },
+  "repeats": {
+    "change": 0,
+    "nightly": 1,
+    "gate": 1
+  }
+}

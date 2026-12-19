@@ -544,17 +544,17 @@ milestone numbers are from [roadmap.md](roadmap.md).
 
 ## Running it
 
-Status: **levels 1 and 2 work** for free brains: 7 action cases, 7 behaviour cases (scripted and routine
-brains), seeds screened, one milestone save, results in Postgres. Not built: operator brains, levels 3 and 4,
-the spend ledger, most of the gates. Checked on game 2.1.25, slots `ev1` and `ev2`.
+Status: **levels 1, 2 and 3 work**: 7 action cases, 7 behaviour cases (scripted and routine brains), one milestone
+case (`ms-burner-city`, Haiku 5.5 as the operator), seeds screened, one milestone save, results in Postgres. Not built: level 4,
+teams, operator level 2, most of the gates. Checked on game 2.1.25, slots `ev1` and `ev2`.
 
 | Command | Does |
 | --- | --- |
 | `swarm eval check` | validates every file under `eval/cases/` |
-| `swarm eval run --level action\|behaviour [--case ID] [--seed N] [--slot ev1[,ev2]] [--keep]` | runs the cases of a level; behaviour cases run on every dev seed, the slots take seeds from a queue; one line per case, exit 1 unless all pass |
+| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N] [--slot ev1[,ev2]] [--keep] [--budget USD]` | runs the cases of a level (`--budget` is required at level 3); behaviour cases run on every dev seed, the slots take seeds from a queue; one line per case, exit 1 unless all pass |
 | `swarm eval seeds screen --from N --count 20 [--step 104729]` | creates each map headless, measures distances to iron, copper, coal, stone, water, trees and cliffs around spawn, writes `eval/seeds-screen.json` |
 | `swarm eval seeds choose` / `list` | writes `eval/seeds.json` once (4 dev, 4 held-out: easy, typical, typical, hard); `list` hides the held-out numbers |
-| `swarm eval gate stage-1 [--slot ev1]` | the only command that may run held-out seeds; runs level 1 and the free level 2 cases (dev seeds) and lists the rest of the stage's rows as NOT BUILT |
+| `swarm eval gate stage-1 [--slot ev1[,ev2]]` | the only command that may run held-out seeds; runs level 1 and the free level 2 cases on the 4 dev and the 4 held-out seeds, prints each row per seed set, and lists the rest of the stage's rows as NOT BUILT (it spends no money) |
 | `swarm eval saves build NAME [--seeds N,N]` / `check` | builds a milestone save for the dev seeds, or reports stale ones |
 | `swarm server create NAME --seed N --map-gen-settings FILE --map-settings FILE --no-auto-pause` | what a slot's server is made with (`eval/maps/`: peaceful, no enemy bases, expansion off) |
 
@@ -579,6 +579,12 @@ within 150 tiles (the starting area guarantees it) and the starting lake is alwa
 distance to the ores and trees only. A held-out seed is refused by `run`, `saves build` and every slot call unless the caller is the gate;
 each episode records its `seed_set`.
 
+**Level 3 (milestone).** A case names a charter, a world (`fresh` or a save, `dev` seeds), one agent (model, playbooks, `stepsPerTask`) and limits (`wallSeconds`, `usd`, `expectUsd`). The runner starts the real `swarm agent run` in a child process whose environment has no `FSWARM_RCON*`, with `ANTHROPIC_PROFILE=swarm` set on that child only (never exported, never read from the config). While it runs the runner polls, over RCON, the ground-truth twin of every charter check (`rig/src/eval/charter-truth.ts`, about every 600 ticks) and reads the agent's trace afterwards. Per goal it records the tick the game first held it and the tick the agent first believed it; per episode the belief agreement (the agent's verdict equals the truth at that time; unknown counts as disagreement), model calls, cost, tool failure rate and wall seconds. It passes when every goal with a twin held by truth, the run stayed within its limits and there was no desync. The agent's own `done` is never the score. A killed or timed-out agent gets its keys released.
+
+**Money.** `--budget` is required; the runner refuses to start when the summed `expectUsd` of the jobs exceeds it or the month's ledger (`runtime/eval/spend.json`) would pass 30 USD, and skips a job whose estimate no longer fits the remaining budget. `limits.usd` is the agent's hard cap (`--cap`), at most 0.60.
+
+**Signals.** Ctrl-C or a kill (SIGINT, SIGTERM) in a suite or a throwaway server closes every open slot (input released, client and server stopped, locks released) and exits 130 or 143; `rig/test/live/eval-signal.test.ts` checks it.
+
 **Saves.** `burner-start`: the fresh map with the ground within 160 tiles of spawn generated (nothing charted: a server
 without a player never processes chart requests). Builders are `rig/src/eval/saves/NAME.ts`; the manifest holds game version, mods, builder hash and one zip hash per seed. A
 save is refused when the game or builder changed, a seed is missing or a zip differs, with the command that fixes it. A case on a save
@@ -596,5 +602,5 @@ Where this differs from the plan above:
 | `act-walk-around-rocks` | version 2 uses a closed wall of five rocks; with gaps (version 1) `walk_to` got stuck in 1 of 3 attempts on one seed. The same "stuck" showed once more in a cold parallel start; it did not repeat in about 40 later runs, with the machine loaded or the game slowed to 0.3 speed (`act-walk-slow-game` keeps watch) |
 
 **Results.** `runtime/eval/results/SUITE.jsonl`. `swarm obs load` writes one `swarm.eval_episode` row per case result (level, case
-id and version, seed, seed set, verdict, pass, reason, ticks, wall ms, model calls, cost, attempts, git commit) and the view
-`swarm.eval_case_latest`.
+id and version, seed, seed set, via gate, verdict, pass, reason, ticks, wall ms, model calls, cost, tool calls and failures, belief agreement, attempts, git commit), one `swarm.eval_goal` row per charter goal of a level 3 episode, and the views
+`swarm.eval_case_latest` and `swarm.eval_gate_use` (gate episodes per seed set: held-out seeds wear out with use).

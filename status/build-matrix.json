@@ -531,7 +531,7 @@
           "title": "Production statistics window",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "production look, rate check, tools, live tests"
+          "note": "done: commits 991b36c and the next; live tests pass cold and warm"
         }
       ]
     },

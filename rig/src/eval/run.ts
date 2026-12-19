@@ -7,7 +7,8 @@ import { ROOT, RUNTIME } from '../paths.ts';
 import { sleep, withTimeout } from '../proc.ts';
 import { openSlot, type Slot } from './slots.ts';
 import { readSeedSets, requireNotHeldOut, seedSetOf } from './seeds.ts';
-import { CALLS, loadCases, type ActionCase, type BehaviourCase, type Check, type Loaded } from './schema.ts';
+import { CALLS, loadCases, type ActionCase, type BehaviourCase, type Check, type Loaded, type MilestoneCase } from './schema.ts';
+import { addSpend, attemptMilestone, checkBudget, type GoalRow } from './milestone.ts';
 import { runBrain } from './brains.ts';
 import { resolveHandle, resolvePos, luaPos, type Ctx } from './ctx.ts';
 import { fixtureImpls } from './fixtures.ts';
@@ -18,9 +19,11 @@ export type Attempt = { pass: boolean; infra: boolean; reason: string; ticks: nu
 export type Verdict = 'pass' | 'fail' | 'flaky' | 'infra';
 /** One line of runtime/eval/results/SUITE.jsonl with kind "episode": the result of one case. */
 export type Episode = {
-  kind: 'episode'; id: string; suite: string; level: 'action' | 'behaviour'; case: string; version: number; hash: string; seed: number; slot: string;
+  kind: 'episode'; id: string; suite: string; level: 'action' | 'behaviour' | 'milestone'; case: string; version: number; hash: string; seed: number; slot: string;
   verdict: Verdict; pass: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number;
-  attempts: number; passes: number; seedSet: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
+  attempts: number; passes: number; seedSet: string; viaGate: boolean;
+  /** Level 3 only. */
+  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; goals?: GoalRow[]; traceId?: string | null; outcome?: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
 };
 
 export const resultsDir = (): string => process.env.FSWARM_EVAL_RESULTS ?? path.join(RUNTIME, 'eval/results');
@@ -143,11 +146,11 @@ function git(args: string[]): string {
   return spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', timeout: 10_000 }).stdout?.trim() ?? '';
 }
 
-export type SuiteOptions = { level: 'action' | 'behaviour'; slots: string[]; seed?: number; caseId?: string; keep?: boolean; viaGate?: boolean; log?: (line: string) => void };
+export type SuiteOptions = { level: 'action' | 'behaviour' | 'milestone'; slots: string[]; seed?: number; seeds?: number[]; budget?: number; caseId?: string; keep?: boolean; viaGate?: boolean; log?: (line: string) => void };
 
 /** The seeds a case runs on: the --seed given, the chosen dev seeds, or its own list. Level 1 runs on the one seed of the slot. */
-export function seedsFor(c: ActionCase | BehaviourCase, override: number | undefined): (number | undefined)[] {
-  if (override !== undefined) return [override];
+export function seedsFor(c: ActionCase | BehaviourCase | MilestoneCase, override: number[] | undefined): (number | undefined)[] {
+  if (override !== undefined) return override;
   if (c.level === 'action') return [undefined];
   if (c.world.seeds === 'dev') {
     const dev = readSeedSets()?.dev.map((s) => s.seed);
@@ -163,11 +166,11 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   const log = o.log ?? console.log;
   const removed = stripRconEnv();
   if (removed.length) log(`note: removed ${removed.join(', ')} from this process's environment`);
-  const cases = loadCases().map((l) => l).filter((l): l is Loaded & { case: ActionCase | BehaviourCase } => l.case.level === o.level && (!o.caseId || l.case.id === o.caseId));
+  const cases = loadCases().map((l) => l).filter((l): l is Loaded & { case: ActionCase | BehaviourCase | MilestoneCase } => l.case.level === o.level && (!o.caseId || l.case.id === o.caseId));
   if (!cases.length) throw new Error(o.caseId ? `no ${o.level} case ${o.caseId}` : `no ${o.level} cases`);
   // seed -> the cases that run on it (undefined: the slot's own seed)
   const bySeed = new Map<string, { seed: number | undefined; save: string; list: Loaded[] }>();
-  for (const l of cases) for (const s of seedsFor(l.case as ActionCase | BehaviourCase, o.seed)) {
+  for (const l of cases) for (const s of seedsFor(l.case as ActionCase | BehaviourCase | MilestoneCase, o.seeds ?? (o.seed !== undefined ? [o.seed] : undefined))) {
     const save = l.case.world.save, key = `${s}|${save}`;
     bySeed.set(key, { seed: s, save, list: [...(bySeed.get(key)?.list ?? []), l] });
   }
@@ -177,12 +180,44 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   const dirty = git(['status', '--porcelain']).length > 0;
   fs.mkdirSync(resultsDir(), { recursive: true });
   const file = path.join(resultsDir(), suite + '.jsonl');
-  fs.writeFileSync(file, JSON.stringify({ kind: 'suite', id: suite, level: o.level, slots: o.slots, commit, dirty, startedAt: new Date().toISOString(), rconEnvRemoved: removed.length > 0 }) + '\n');
+  fs.writeFileSync(file, JSON.stringify({ kind: 'suite', id: suite, level: o.level, slots: o.slots, commit, dirty, startedAt: new Date().toISOString(), rconEnvRemoved: removed.length > 0, viaGate: o.viaGate === true }) + '\n');
   const episodes: Episode[] = [];
   const queue = [...bySeed.values()];
+  let spent = 0;
+  if (o.level === 'milestone') { // money: refuse before anything starts
+    const jobs = [...bySeed.values()].flatMap((j) => j.list.map((l) => { const c = l.case as MilestoneCase; return { expectUsd: c.limits.expectUsd ?? c.limits.usd }; }));
+    const est = checkBudget(jobs, o.budget);
+    log(`estimated cost ${est.toFixed(2)} USD for ${jobs.length} episode(s), budget ${o.budget} USD`);
+  }
   const worker = async (slotName: string) => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       const { seed, save, list } = job;
+      if (o.level === 'milestone') {
+        for (const { case: mc, hash } of list as { case: MilestoneCase; hash: string }[]) {
+          const expect = mc.limits.expectUsd ?? mc.limits.usd;
+          if (spent + expect > o.budget!) { log(`SKIP  ${mc.id} seed ${seed}: spent ${spent.toFixed(4)} USD plus the estimate ${expect} is over --budget ${o.budget}`); continue; }
+          const slot = await openSlot({ slot: slotName, seed, save, keep: o.keep, viaGate: o.viaGate, pristine: true });
+          try {
+            const startedAt = new Date().toISOString();
+            const r = await attemptMilestone(slot, mc, log);
+            spent += r.costUsd;
+            addSpend(r.costUsd);
+            const verdict: Verdict = r.infra ? 'infra' : r.pass ? 'pass' : 'fail';
+            const checks = r.checks;
+            const ep: Episode = {
+              kind: 'episode', id: `${suite}:${mc.id}:${slot.seed}`, suite, level: 'milestone', case: mc.id, version: mc.version, hash, seed: slot.seed, slot: slotName, verdict, pass: r.pass,
+              reason: r.reason, ticks: r.ticks, wallMs: r.wallMs, modelCalls: r.modelCalls, costUsd: r.costUsd, attempts: 1, passes: r.pass ? 1 : 0, seedSet: seedSetOf(slot.seed), viaGate: o.viaGate === true,
+              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, goals: r.goals, traceId: r.traceId, outcome: r.outcome,
+            };
+            episodes.push(ep);
+            fs.appendFileSync(file, JSON.stringify(ep) + '\n');
+            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  belief ${ep.beliefAgreement === null ? '-' : (ep.beliefAgreement! * 100).toFixed(0) + '%'}${r.pass ? '' : '  ' + r.reason}`);
+          } finally {
+            await slot.close();
+          }
+        }
+        continue;
+      }
       const slot = await openSlot({ slot: slotName, seed, save, keep: o.keep, viaGate: o.viaGate });
       try {
         for (const { case: c, hash } of list as { case: ActionCase | BehaviourCase; hash: string }[]) {
@@ -201,7 +236,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
           const ep: Episode = {
             kind: 'episode', id: `${suite}:${c.id}:${slot.seed}`, suite, level: c.level, case: c.id, version: c.version, hash, seed: slot.seed, slot: slotName,
             verdict, pass: verdict === 'pass', reason: verdict === 'pass' ? '' : shown.reason, ticks: last.ticks, wallMs: last.wallMs, modelCalls: 0, costUsd: 0,
-            attempts: attempts.length, passes: attempts.filter((a) => a.pass).length, seedSet: seedSetOf(slot.seed), commit, dirty, startedAt, checks: shown.checks,
+            attempts: attempts.length, passes: attempts.filter((a) => a.pass).length, seedSet: seedSetOf(slot.seed), viaGate: o.viaGate === true, commit, dirty, startedAt, checks: shown.checks,
           };
           episodes.push(ep);
           fs.appendFileSync(file, JSON.stringify(ep) + '\n');

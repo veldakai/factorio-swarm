@@ -12,6 +12,7 @@ import { Player } from '../player.ts';
 import { Rcon } from '../rcon.ts';
 import { readJson } from '../paths.ts';
 import { requireNotHeldOut } from './seeds.ts';
+import { onShutdown } from './shutdown.ts';
 import { requireFreshSave, zipPath } from './saves.ts';
 
 export const MAP_GEN = path.join(ROOT, 'eval/maps/eval-gen.json');
@@ -62,14 +63,17 @@ export type Slot = {
 };
 
 /** Brings the slot up (or reuses it). `keep` leaves what this call started running when it closes. */
-export async function openSlot(opts: { slot: string; seed?: number; save?: string; keep?: boolean; viaGate?: boolean }): Promise<Slot> {
+export async function openSlot(opts: { slot: string; seed?: number; save?: string; keep?: boolean; viaGate?: boolean; pristine?: boolean }): Promise<Slot> {
   if (opts.seed !== undefined) requireNotHeldOut(opts.seed, opts.viaGate === true);
   const { server: sname, client } = slotNames(opts.slot);
   const releases: (() => void)[] = [];
   const started = { server: false, client: false };
   let player: Player | undefined;
   let rcon: Rcon | undefined;
+  let unregister = () => {};
   const close = async () => {
+    unregister();
+    try { await player?.releaseAll(); } catch {}
     try { player?.close(); } catch {}
     try { rcon?.close(); } catch {}
     if (!opts.keep) {
@@ -78,6 +82,7 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     }
     for (const r of releases.reverse()) r();
   };
+  unregister = onShutdown(close);
   try {
     releases.push(await takeLock(path.join(RUNTIME, 'eval/slots', `${sname}.lock`), { what: `slot ${sname}`, timeoutMs: 60_000 }));
     releases.push(await takeLock(lockDir('client', client), { what: `client ${client}`, timeoutMs: 60_000 }));
@@ -91,9 +96,9 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     const made = readJson<{ seed?: number; save?: string }>(marker);
     if (made && opts.seed !== undefined) {
       const cur = readJson<ServerInfo>(path.join(serverDir(sname), 'server.json'));
-      const differs = cur?.seed !== opts.seed || (made.save ?? undefined) !== wantSave || wantSave !== undefined;
+      const differs = cur?.seed !== opts.seed || (made.save ?? undefined) !== wantSave || wantSave !== undefined || opts.pristine === true;
       if (cur && differs) {
-        if (serverRunning(cur)) { if (wantSave) throw new Error(`slot ${opts.slot} is running: stop it, a milestone-save episode starts from the pristine save`); }
+        if (serverRunning(cur)) { if (wantSave || opts.pristine) throw new Error(`slot ${opts.slot} is running: stop it, a milestone-save episode starts from the pristine save`); }
         else {
           try { if (clientRunning(loadClient(client))) throw new Error(`client ${client} is running: stop it before changing the seed or save of slot ${opts.slot}`); } catch (e) { if (/is running/.test((e as Error).message)) throw e; }
           fs.rmSync(serverDir(sname), { recursive: true, force: true });
@@ -111,6 +116,7 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
       fs.writeFileSync(marker, JSON.stringify({ seed: opts.seed, save: wantSave ?? null, by: 'swarm eval' }) + '\n');
     }
     let info = loadServer(sname);
+    if (info.seed !== undefined) requireNotHeldOut(info.seed, opts.viaGate === true); // a run without --seed reuses the slot's server
     const settings = readJson<{ auto_pause?: boolean }>(path.join(serverDir(sname), 'server-settings.json'));
     if (settings?.auto_pause !== false) throw new Error(`server ${sname} has auto_pause on: it is not an evaluation server`);
     if (opts.seed !== undefined && info.seed !== opts.seed) throw new Error(`server ${sname} has seed ${info.seed}, not ${opts.seed}: use another slot, or stop it and remove runtime/servers/${sname}`);

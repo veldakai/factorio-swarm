@@ -9,6 +9,7 @@ import { Rcon } from '../rcon.ts';
 import { createServer, startServer, stopServer } from '../server.ts';
 import { MAP_GEN, MAP_SETTINGS } from './slots.ts';
 import { readSeedSets, requireNotHeldOut } from './seeds.ts';
+import { onShutdown } from './shutdown.ts';
 import * as burnerStart from './saves/burner-start.ts';
 
 export const MANIFEST = path.join(ROOT, 'eval/saves/manifest.json');
@@ -62,6 +63,7 @@ async function buildOne(name: string, seed: number, log: (s: string) => void): P
   fs.rmSync(serverDir(sname), { recursive: true, force: true });
   await createServer(sname, { seed, mapGenSettings: MAP_GEN, mapSettings: MAP_SETTINGS, autoPause: false });
   const mods = modsOf(serverDir(sname));
+  const unregister = onShutdown(async () => { await stopServer(sname).catch(() => {}); fs.rmSync(serverDir(sname), { recursive: true, force: true }); });
   try {
     const info = await startServer(sname, false);
     const rcon = await withTimeout(Rcon.connect('127.0.0.1', info.rconPort, info.rconPassword), 10_000, 'rcon connect');
@@ -87,6 +89,7 @@ async function buildOne(name: string, seed: number, log: (s: string) => void): P
       return { zip, mods };
     } finally { rcon.close(); }
   } finally {
+    unregister();
     await stopServer(sname).catch(() => {});
     fs.rmSync(serverDir(sname), { recursive: true, force: true });
   }

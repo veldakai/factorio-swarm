@@ -8,7 +8,7 @@ import { matrixPath, readMatrix } from '../rig/src/matrix.ts';
 import { isPhaseLine, readLog, workLogPath } from '../rig/src/work.ts';
 import { loadSession, transcriptsDir } from '../rig/src/usage.ts';
 import { psqlScript } from '../rig/src/obs.ts';
-import { GIT_LOG_ARGS, TABLES, commitRows, evalRows, logRows, matrixRows, parseGitLog, parseSpans, sessionRows, traceRows } from './rows.ts';
+import { GIT_LOG_ARGS, TABLES, commitRows, evalGoalRows, evalRows, logRows, matrixRows, parseGitLog, parseSpans, sessionRows, traceRows } from './rows.ts';
 import { pruneAllSql, pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
 import { SERVICE, deliver, devMetrics, feedEvents, finishedPhaseSeconds, unsent } from './events.ts';
 import { sendLog, sendMetrics } from './otlp.ts';
@@ -69,7 +69,9 @@ export async function loadOnce(): Promise<LoadResult> {
     for (const k of Object.keys(traces)) traces[k].push(...(r as Record<string, Row[]>)[k]);
   }
 
-  const evals: Row[] = fs.existsSync(evalDir()) ? fs.readdirSync(evalDir()).filter((f) => f.endsWith('.jsonl')).sort().flatMap((f) => evalRows(fs.readFileSync(path.join(evalDir(), f), 'utf8'))) : [];
+  const evalTexts: string[] = fs.existsSync(evalDir()) ? fs.readdirSync(evalDir()).filter((f) => f.endsWith('.jsonl')).sort().map((f) => fs.readFileSync(path.join(evalDir(), f), 'utf8')) : [];
+  const evals: Row[] = evalTexts.flatMap(evalRows);
+  const evalGoals: Row[] = evalTexts.flatMap(evalGoalRows);
 
   // The environment is read-only and bounded in time; when it cannot be read this pass keeps the rows of the last one.
   let env: Row[] | null = null;
@@ -79,7 +81,7 @@ export async function loadOnce(): Promise<LoadResult> {
     ['stage', m.stage], ['track', m.track], ['item', m.item], ['phase_event', l.phase_event], ['spend_line', l.spend_line], ['commit', commits],
     ['session', sessions.session], ['run', sessions.run], ['run_usage', sessions.run_usage],
     ['env_status', env ?? []], ['agent_run', traces.agent_run], ['agent_step', traces.agent_step], ['model_call', traces.model_call], ['tool_call', traces.tool_call], ['goal_result', traces.goal_result],
-    ['eval_episode', evals],
+    ['eval_episode', evals], ['eval_goal', evalGoals],
   ];
   const stmts = all.map(([t, rows]) => upsertSql(TABLES[t], rows)).filter(Boolean);
   stmts.push(pruneSql(TABLES.run_usage, 'run_id', sessions.run_usage));

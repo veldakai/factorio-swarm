@@ -209,3 +209,5 @@
 {"at":"2026-12-19T18:03:51.433Z","item":"task-board","phase":"review","agent":"reviewer"}
 {"at":"2026-12-19T18:03:51.833Z","item":"hands-reliability","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"place verifies new entity; walkTo reliability past machines"}
 {"at":"2026-12-19T18:05:09.756Z","item":"task-board","phase":"fix","agent":"engineer","model":"claude-sonnet-5-5","note":"review fixes: deny-by-default guard, footprints, limits, human owner kind, shared lock, board rows"}
+{"at":"2026-12-19T18:09:32.911Z","item":"production-window","phase":"build","agent":"delivery-builder","model":"claude-sonnet-5-5","note":"done: commits 991b36c and the next; live tests pass cold and warm"}
+{"at":"2026-12-19T19:02:37.330Z","item":"production-window","phase":"review","agent":"reviewer"}

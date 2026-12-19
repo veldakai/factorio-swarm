@@ -7,6 +7,7 @@ import { Rcon } from '../rcon.ts';
 import { createServer, loadServer, startServer, stopServer } from '../server.ts';
 import { withTimeout } from '../proc.ts';
 import { MAP_GEN, MAP_SETTINGS } from './slots.ts';
+import { onShutdown } from './shutdown.ts';
 
 export const SCREEN_FILE = path.join(ROOT, 'eval/seeds-screen.json');
 export const SEEDS_FILE = path.join(ROOT, 'eval/seeds.json');
@@ -98,6 +99,7 @@ export async function screenSeed(seed: number): Promise<ScreenRow> {
   const name = 'evscr';
   fs.rmSync(serverDir(name), { recursive: true, force: true });
   await createServer(name, { seed, mapGenSettings: MAP_GEN, mapSettings: MAP_SETTINGS, autoPause: false });
+  const unregister = onShutdown(async () => { await stopServer(name).catch(() => {}); fs.rmSync(serverDir(name), { recursive: true, force: true }); });
   try {
     const info = await startServer(name, false);
     const rcon = await withTimeout(Rcon.connect('127.0.0.1', info.rconPort, info.rconPassword), 10_000, 'rcon connect');
@@ -113,6 +115,7 @@ export async function screenSeed(seed: number): Promise<ScreenRow> {
       return { ...row, score: scoreOf(row), valid: isValid(row) };
     } finally { rcon.close(); }
   } finally {
+    unregister();
     try { loadServer(name); await stopServer(name); } catch {}
     fs.rmSync(serverDir(name), { recursive: true, force: true });
   }

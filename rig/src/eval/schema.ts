@@ -64,9 +64,17 @@ export type BehaviourCase = {
   world: { save: string; seeds: 'dev' | number[]; anchor: 'spawn' | { nearest: string } };
   setup: Step[]; brain: Brain; expect: Check[]; limits: { wallSeconds: number; steps?: number; usd?: number }; repeats: { change: number; nightly: number; gate: number };
 };
-/** Levels 3 and 4 are checked for the shared fields only until their runners exist. */
-export type OtherCase = { id: string; level: 'milestone' | 'run'; version: number; proves: string; tags: string[] };
-export type Case = ActionCase | BehaviourCase | OtherCase;
+/** A milestone case: one agent runs a charter from a fresh map or a save, on each seed. expectUsd is what the cost guard
+ *  counts before the run (default limits.usd); limits.usd is the hard cap handed to the agent. */
+export type MilestoneCase = {
+  id: string; level: 'milestone'; version: number; proves: string; tags: string[]; from?: string; charter: string;
+  world: { save: string; seeds: 'dev' | number[] };
+  agents: { model: string; playbooks: string[]; capPerHour?: number; stepsPerTask: number }[];
+  limits: { wallSeconds: number; usd: number; expectUsd?: number }; score?: Record<string, unknown>; repeats: { change: number; nightly: number; gate: number };
+};
+/** Level 4 is checked for the shared fields only until its runner exists. */
+export type OtherCase = { id: string; level: 'run'; version: number; proves: string; tags: string[] };
+export type Case = ActionCase | BehaviourCase | MilestoneCase | OtherCase;
 export type Loaded = { case: Case; file: string; hash: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -105,6 +113,7 @@ export function validateCase(raw: unknown, fileId: string, dirLevel?: string): s
   if (!Array.isArray(raw.tags) || !raw.tags.length || !raw.tags.every((t) => typeof t === 'string')) errs.push('tags must be a non-empty list of strings');
   if (level === 'action') validateAction(raw, errs);
   else if (level === 'behaviour') validateBehaviour(raw, errs);
+  else if (level === 'milestone') validateMilestone(raw, errs);
   return errs;
 }
 
@@ -179,6 +188,30 @@ function validateScript(steps: unknown, handles: Set<string>, errs: string[]): v
       }
     }
   });
+}
+
+function validateMilestone(raw: Record<string, unknown>, errs: string[]): void {
+  if (typeof raw.charter !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(raw.charter)) errs.push('charter must be a charter name (charters/NAME.json)');
+  else if (!fs.existsSync(path.join(ROOT, 'charters', raw.charter + '.json'))) errs.push(`charter ${raw.charter} has no file charters/${raw.charter}.json`);
+  const w = raw.world;
+  if (!isObj(w) || typeof w.save !== 'string' || !/^[a-z0-9-]+$/.test(w.save)) errs.push('world.save must be "fresh" or a milestone save name');
+  else if (!(w.seeds === 'dev' || (Array.isArray(w.seeds) && w.seeds.length && w.seeds.every((n) => Number.isInteger(n))))) errs.push('world.seeds must be "dev" or a list of seed numbers ("heldout" is run only by a gate)');
+  const a = raw.agents;
+  if (!Array.isArray(a) || a.length !== 1) errs.push('agents must hold exactly one agent (team cases are not built)');
+  else {
+    const x = a[0];
+    if (!isObj(x) || typeof x.model !== 'string' || !x.model) errs.push('agents[0].model must be a model id');
+    else {
+      if (!Array.isArray(x.playbooks) || !x.playbooks.every((p) => typeof p === 'string')) errs.push('agents[0].playbooks must be a list of playbook names');
+      if (!(Number.isInteger(x.stepsPerTask) && (x.stepsPerTask as number) > 0)) errs.push('agents[0].stepsPerTask must be a whole number, 1 or more');
+    }
+  }
+  const l = raw.limits;
+  if (!isObj(l) || !(Number.isFinite(l.wallSeconds) && (l.wallSeconds as number) > 0 && (l.wallSeconds as number) <= WALL_LIMIT.milestone)) errs.push(`limits.wallSeconds must be 1 to ${WALL_LIMIT.milestone}`);
+  else if (!(Number.isFinite(l.usd) && (l.usd as number) > 0 && (l.usd as number) <= 0.6)) errs.push('limits.usd must be above 0 and at most 0.60 (the level limit; --allow-over is not built)');
+  else if (l.expectUsd !== undefined && !(Number.isFinite(l.expectUsd) && (l.expectUsd as number) > 0 && (l.expectUsd as number) <= (l.usd as number))) errs.push('limits.expectUsd must be above 0 and at most limits.usd');
+  const r = raw.repeats;
+  if (!isObj(r) || !['change', 'nightly', 'gate'].every((k) => Number.isInteger(r[k]) && (r[k] as number) >= 0)) errs.push('repeats needs whole numbers change, nightly, gate');
 }
 
 function validateBehaviour(raw: Record<string, unknown>, errs: string[]): void {

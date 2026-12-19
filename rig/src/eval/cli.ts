@@ -8,7 +8,7 @@ import { runGate } from './gate.ts';
 import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './saves.ts';
 
 const USAGE = `usage: swarm eval check
-       swarm eval run --level action|behaviour [--case ID] [--seed N] [--slot ev1[,ev2]] [--keep]
+       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N] [--slot ev1[,ev2]] [--keep]
        swarm eval seeds screen --from N --count 20 [--step 104729] | choose [--force] | list
        swarm eval saves build NAME [--seeds N,N] | check
        swarm eval gate stage-1 [--slot ev1] [--seed N]`;
@@ -84,10 +84,12 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
   if (sub !== 'run') throw new Error(USAGE);
   const a = parseArgs(rest, ['keep']);
   const level = flag(a, 'level');
-  if (level !== 'action' && level !== 'behaviour') throw new Error(level ? `level "${level}" has no runner yet (only action and behaviour)` : USAGE);
+  if (level !== 'action' && level !== 'behaviour' && level !== 'milestone') throw new Error(level ? `level "${level}" has no runner yet (action, behaviour, milestone)` : USAGE);
+  const budget = flag(a, 'budget') === undefined ? undefined : Number(flag(a, 'budget'));
+  if (budget !== undefined && !Number.isFinite(budget)) throw new Error('--budget must be a number of USD');
   const seed = int(flag(a, 'seed'), 'seed');
   if (seed !== undefined) requireNotHeldOut(seed, false);
-  const { episodes, file } = await runSuite({ level, slots: (flag(a, 'slot') ?? 'ev1').split(','), seed, caseId: flag(a, 'case'), keep: a.flags.keep === true });
+  const { episodes, file } = await runSuite({ level, slots: (flag(a, 'slot') ?? 'ev1').split(','), seed, caseId: flag(a, 'case'), budget, keep: a.flags.keep === true });
   console.log(summary(episodes) + `\nresults: ${file}`);
   if (episodes.some((e) => !e.pass)) throw new Error('some cases did not pass');
 }
