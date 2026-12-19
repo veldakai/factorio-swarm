@@ -129,6 +129,8 @@ The layer agents are built on lives in `rig/src`:
 | `looks.ts` | `Looks`: each look makes the gesture, then the gaze-limited query, and remembers it. `inventory` (E), `around` (viewport only), `at` (hover), `map(area)` (zoom, drag-pan, ore in the visible part, no amounts), `richness` (hover a patch in map view), `crafting` and `research` (HUD glances). A fresh fact is returned with no input unless `refresh` |
 | `player.ts` | `walkTo` (closed loop, walks around obstacles), `hover`, `mine`, `chat`, `openMap` / `closeMap` / zoom, `pickItem` (click an inventory slot), `place`, `craft`, `openEntity` / `closeGui`, `opened` (read the open entity), `insertInto` / `takeFrom` (Ctrl+click fast transfer), `pickFromSlot` / `putInSlot` (exact slot and count), `releaseAll` |
 | `machines.ts` | `readOpened`: inventories by role (contents, fuel, input, output, modules, burnt), recipe, status and progress of the entity whose GUI is open; `ENTITY_GUI_LAYOUTS` (slot positions: wooden and iron chest, stone furnace) |
+| `research.ts` | The research screen (T): `lookResearchScreen`, `startResearch` (search, click, Start research), `feedLab`; `RESEARCH_LAYOUTS` |
+| `recipes.ts` | `setRecipe`: assembling machine window, recipe picker, search, click; `PICKER_LAYOUTS` |
 | `keys.ts` | Default Factorio key bindings as SDL key names |
 
 Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.25):
@@ -183,6 +185,35 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   (876, 371), fuel (651, 409); the furnace dialog sits 5 points higher than the chest one.
   Other entities have no layout yet and return an error.
 - **Desync soak.** 2,361 state reads at 20 Hz over two minutes of walking: no desync.
+
+### Research, labs and recipe picker
+
+Working, live tested on 2.1.25 (1280x720, scale 1.25; `research.test.ts`, `machines.test.ts`).
+Positions are window points. Neither window has a `gui_type` (`self().opened` stays `none`),
+so they cannot be read back: each primitive opens its window, works, verifies by the force's
+research queue or the machine's recipe, and closes it again, also when it fails. Escape with
+nothing open opens the game menu, which `opened` does not show either, so never press it blind.
+
+| Window | Facts |
+| --- | --- |
+| Research screen (T) | Queue top left, selected technology with its button below it, list of technologies (7 per row), tree on the right. Remembers the last selection |
+| Research list | Cells 45 x 62.5 from the first cell at (32, 327). Order: startable (yellow) first, then locked (red), researched (green) last |
+| Search | The magnifier at (327, 288) opens a focused box; typing filters by the name as the screen writes it. A second click on the magnifier closes the box and clears the filter. Escape with the box focused only leaves the box |
+| Start research | Button at (298, 264); reads "Enqueue research" when something is queued. Clicking it queues the selected technology at the end |
+| Queue | One row of cells 45 apart; hovering a cell shows a cross at (44, 86) for the first, which removes it |
+| Technologies by action | Early ones (electronics, steam-power, automation-science-pack in this build) are researched by crafting or building, not in labs: the screen lists them as available, but Start research does nothing |
+| Recipe picker | Opens by itself on an assembling machine without a recipe; with a recipe, the button at (887, 358) in the machine window opens it (assembling machine 1 and 2). Magnifier (705, 246), first result cell (527, 322), cells 25 apart, 10 per row |
+| Lab window | Inventory role `input` (12 slots, packs); status `working`, `no_power`, `no_research_in_progress` and so on |
+
+- **Where technologies are found.** `startResearch` types the name and clicks result 0. Several
+  startable technologies can contain the name, so the click is verified by the queue and a wrong
+  one is removed with its cross before the next result is tried (at most four).
+- **Recipes.** `setRecipe` searches the full name and tries the result its recipe order predicts
+  first; success is the machine's recipe as the opened window reports it.
+- **Hover after a window.** A click-to-open that starts with the cursor over another entity can
+  land on the old selection. Both primitives park the mouse on empty ground when they finish.
+- **Not done yet.** Starting a technology that is not startable yet (queueing its prerequisites),
+  reordering the queue, recipes of furnaces and chemical plants, other window sizes.
 
 Tests: `npm test` (pure logic) and `node --test rig/test/live/` (needs a running server
 and clients; uses operator RCON only to set up fixtures and to compare with ground truth).

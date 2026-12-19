@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { connect, arena, env } from './fixture.ts';
 import { totals } from '../../src/machines.ts';
+import { setRecipe } from '../../src/recipes.ts';
 
 const ctx = await connect();
 const { p, truth } = ctx;
-const NAMES = ['wooden-chest', 'iron-chest', 'stone-furnace', 'burner-mining-drill', 'assembling-machine-1', 'lab'];
+const NAMES = ['wooden-chest', 'iron-chest', 'stone-furnace', 'burner-mining-drill', 'assembling-machine-1', 'assembling-machine-2', 'lab', 'small-electric-pole', 'electric-energy-interface'];
 after(async () => { await p.key('Left Ctrl', false).catch(() => {}); await p.closeGui().catch(() => {}); await p.clearCursor().catch(() => {}); p.close(); ctx.rcon.close(); });
 const home = await arena(truth);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -397,6 +398,66 @@ test('releaseAll stops a held walk key; nothing is left held', async () => {
   assert.equal(x3, x2); // stopped
   await p.releaseAll(); // nothing held: a no-op
   assert.equal(await truth('return P.walking_state.walking'), false);
+});
+
+test('setRecipe: the picker search sets the recipe; ingredients go in and the product comes out', async () => {
+  await clean();
+  await truth("P.force.recipes['electronic-circuit'].enabled = false return true");
+  const a = await build('assembling-machine-1', 0, 4);
+  await build('small-electric-pole', 2, 4);
+  await build('electric-energy-interface', 3, 6, 'e.electric_buffer_size = 1e9 e.power_production = 10000 e.power_usage = 0 e.energy = 1e9');
+  const recipeOf = (e: Ent) => truth(`${find(e)} local r = e.get_recipe() return r and r.name or ''`);
+
+  assert.equal(await recipeOf(a), '');
+  let r = await setRecipe(p, a, 'iron-gear-wheel'); // no recipe yet: the picker is open by itself
+  assert.ok(r.ok && r.changed, JSON.stringify(r));
+  assert.equal(await recipeOf(a), 'iron-gear-wheel');
+  assert.equal((await p.self()).opened, 'none');
+  await plainClickStillOpens(a);
+
+  r = await setRecipe(p, a, 'iron-gear-wheel'); // already set: nothing to click
+  assert.ok(r.ok && !r.changed, JSON.stringify(r));
+
+  r = await setRecipe(p, a, 'copper-cable'); // a recipe is set: the recipe button opens the picker
+  assert.ok(r.ok && r.changed, JSON.stringify(r));
+  assert.equal(await recipeOf(a), 'copper-cable');
+  r = await setRecipe(p, a, 'iron-gear-wheel');
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(await recipeOf(a), 'iron-gear-wheel');
+  assert.equal((await p.self()).opened, 'none');
+
+  await give('iron-plate', 20);
+  const put = await p.insertInto(a, 'iron-plate');
+  assert.ok(put.ok, JSON.stringify(put));
+  const made = async () => (await entInv(a, 3))['iron-gear-wheel'] ?? 0; // crafter_output
+  for (let i = 0; i < 40 && (await made()) < 2; i++) await sleep(500);
+  assert.ok((await made()) >= 2, 'no gears made');
+  const got = await p.takeFrom(a);
+  assert.ok(got.ok && (got.taken['iron-gear-wheel'] ?? 0) >= 2, JSON.stringify(got));
+  assert.equal(await mine('iron-gear-wheel'), got.ok ? got.taken['iron-gear-wheel'] : -1);
+
+  const cases: [string, RegExp][] = [
+    ['no-such-recipe', /^unknown recipe/],
+    ['electronic-circuit', /^recipe not researched/],
+    ['iron-plate', /cannot make this recipe/],
+  ];
+  for (const [name, re] of cases) {
+    const bad = await setRecipe(p, a, name);
+    assert.equal(bad.ok, false, name);
+    assert.match(!bad.ok ? bad.reason : '', re, name);
+  }
+  assert.equal(await recipeOf(a), 'iron-gear-wheel'); // failures changed nothing
+  const chest = await build('wooden-chest', 3, -2);
+  const notMachine = await setRecipe(p, chest, 'iron-gear-wheel');
+  assert.equal(notMachine.ok, false);
+  assert.equal((await p.self()).opened, 'none');
+
+  const b = await build('assembling-machine-2', -4, 4); // the other machine: its picker opens in the same place
+  r = await setRecipe(p, b, 'iron-chest');
+  assert.ok(r.ok && r.changed, JSON.stringify(r));
+  assert.equal(await recipeOf(b), 'iron-chest');
+  await truth("P.force.recipes['electronic-circuit'].enabled = true return true");
+  await clean();
 });
 
 test('server log has no desync', () => {

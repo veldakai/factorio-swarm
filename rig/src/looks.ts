@@ -8,6 +8,8 @@ import type { Player, Result, View } from './player.ts';
 import * as senses from './senses.ts';
 import type { Box, Entity, Hovered, Item, Patch, Pos, SelfState } from './senses.ts';
 import { MOUSE } from './keys.ts';
+import * as research from './research.ts';
+import * as recipes from './recipes.ts';
 
 /** What a look returns: the value, when it was seen, and whether it came from memory (no gesture made). */
 export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembered: boolean }>;
@@ -213,6 +215,35 @@ export class Looks {
     if (!g.ok) return g;
     const s = await this.p.self();
     return this.fresh('research', 'me', s.research, { tick: s.tick, wall: now.wall });
+  }
+
+  /**
+   * The research screen: opens it (T), reads the queue, progress and the technologies that can be started with their
+   * cost in packs, closes it. Remembered like any look; starting research or feeding a lab makes it stale.
+   */
+  async technologies(opts: { refresh?: boolean } = {}): Promise<Seen<research.ResearchView>> {
+    const { now, hit } = await this.recalled<research.ResearchView>('technologies', 'me', opts.refresh);
+    if (hit) return hit;
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const r = await research.lookResearchScreen(this.p);
+    if (!r.ok) return r;
+    return this.fresh('technologies', 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
+  }
+
+  /** Motor, kept here so tools reach it through the looks: starts or queues a technology through the research screen. */
+  startResearch(name: string) {
+    return research.startResearch(this.p, name);
+  }
+
+  /** Motor: sets an assembling machine's recipe through its window and the recipe picker. */
+  setRecipe(machine: { name: string; position: Pos }, recipe: string) {
+    return recipes.setRecipe(this.p, machine, recipe);
+  }
+
+  /** Motor: puts science packs into a lab in reach and reads the lab. */
+  feedLab(lab: { name: string; position: Pos }, pack: string, count?: number) {
+    return research.feedLab(this.p, lab, pack, count);
   }
 
   // ---------- map view motor primitives ----------

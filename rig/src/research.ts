@@ -1,0 +1,247 @@
+// Research like a player: open the research screen (T), read what it shows, queue a technology
+// by searching for it and clicking Start research, and feed science packs to a lab. Acts only
+// through bridge input; every effect is verified by a read-only query of the force's research
+// queue or the lab's inventory.
+//
+// The research screen has no entry in opened_gui_type, so it cannot be read back. Its open state
+// is therefore never assumed beyond one call: every function here opens it, works, and closes it
+// again before returning, also on failure.
+import { query, type Pos } from './senses.ts';
+import { totals } from './machines.ts';
+import type { Player, Result } from './player.ts';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A technology the labs can research now (what the research screen shows in yellow). */
+export type Tech = { name: string; units: number; seconds: number; packs: Record<string, number>; progress: number };
+/** What the research screen shows: the queue (first is current), what can be started, what completes by a game action. */
+export type ResearchView = {
+  current: { name: string; progress: number } | null;
+  queue: string[];
+  available: Tech[];
+  by_action: { name: string; trigger: string }[]; // researched by doing something (craft an item, build ...), not by labs
+};
+
+/**
+ * Where the research screen's controls sit, in window points, measured on screenshots at half
+ * scale (Factorio 2.1.25). Keyed by window size and GUI scale. The list of technologies is a grid
+ * of cells; with a search the first result is the first cell. Queue cells are in one row.
+ */
+export type ResearchLayout = {
+  search: Pos; // the magnifier above the list: opens the search box, and closes it again (which clears the filter)
+  firstResult: Pos; // centre of the first cell of the list
+  cell: { w: number; h: number; cols: number };
+  start: Pos; // "Start research" (reads "Enqueue research" when the queue is not empty)
+  queueRemove: Pos; // the red cross on the first queue cell, shown on hover
+  queuePitch: number;
+};
+export const RESEARCH_LAYOUTS: Record<string, ResearchLayout> = {
+  '1280x720@1.25': {
+    search: { x: 327, y: 288 }, firstResult: { x: 32, y: 327 }, cell: { w: 45, h: 62.5, cols: 7 },
+    start: { x: 298, y: 264 }, queueRemove: { x: 44, y: 86 }, queuePitch: 45,
+  },
+};
+
+/** Centre of result cell k (0-based) of the technology list. */
+export function resultPoint(l: ResearchLayout, k: number): Pos {
+  return { x: l.firstResult.x + l.cell.w * (k % l.cell.cols), y: l.firstResult.y + l.cell.h * Math.floor(k / l.cell.cols) };
+}
+
+/** What a player types to find a technology or recipe: its name as the screen writes it (dashes become spaces). */
+export const searchText = (name: string) => name.replace(/-/g, ' ');
+
+const PRE = `local P = game.get_player(A.player)
+local f = P.force
+local J = helpers.table_to_json
+local function nm(v) if type(v) == 'table' then return v.name end return v end
+local function ready(t)
+  if not t.enabled or t.researched then return false end
+  for _, pr in pairs(t.prerequisites) do if not pr.researched then return false end end
+  return true
+end
+local function trigger(t)
+  local tr = t.prototype.research_trigger
+  if not tr then return nil end
+  local function g(k) local ok, v = pcall(function() return tr[k] end) if ok then return nm(v) end end
+  local c = g('count')
+  return tr.type .. (g('item') and (' ' .. g('item')) or '') .. (g('entity') and (' ' .. g('entity')) or '') .. (c and (' x' .. c) or '')
+end
+local function queue() local q = {} for _, t in ipairs(f.research_queue) do q[#q+1] = t.name end return q end
+local function current() local c = f.current_research return c and {name = c.name, progress = f.research_progress} or nil end
+`;
+
+const VIEW = PRE + `
+local av, act = {}, {}
+for n, t in pairs(f.technologies) do
+  if ready(t) then
+    local tg = trigger(t)
+    if tg then act[#act+1] = {name = n, trigger = tg}
+    else
+      local packs = {}
+      for _, i in ipairs(t.research_unit_ingredients) do packs[i.name] = i.amount end
+      local ok, pr = pcall(function() return f.get_saved_technology_progress(n) end)
+      av[#av+1] = {name = n, units = t.research_unit_count, seconds = t.research_unit_energy / 60, packs = packs, progress = ok and pr or 0}
+    end
+  end
+end
+table.sort(av, function(a, b) return a.name < b.name end)
+table.sort(act, function(a, b) return a.name < b.name end)
+return J{current = current(), queue = queue(), available = av, by_action = act}`;
+
+// One technology as the research screen would show it, plus the queue.
+const TECH = PRE + `
+local t = f.technologies[A.name]
+local q, cur = queue(), current()
+if not t then return J{known = false, queue = q, current = cur} end
+local missing = {}
+for n, pr in pairs(t.prerequisites) do if not pr.researched then missing[#missing+1] = n end end
+table.sort(missing)
+local cands = 0
+for n, o in pairs(f.technologies) do
+  if ready(o) and not trigger(o) and n:gsub('-', ' '):find(A.text, 1, true) then cands = cands + 1 end
+end
+return J{known = true, researched = t.researched, enabled = t.enabled, missing = missing, trigger = trigger(t) or '\\0',
+  queue = q, current = cur, candidates = cands}`;
+
+const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const nul = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
+
+/** The force's research as the screen shows it (read-only). */
+export async function readView(p: Player): Promise<ResearchView> {
+  const r = await query(p.bridge, VIEW, { player: p.name });
+  const available = arr<Tech>(r.available).map((t) => ({ ...t, packs: t.packs ?? {} }));
+  return { current: nul(r.current), queue: arr<string>(r.queue), available, by_action: arr(r.by_action) };
+}
+
+type TechState = { known: boolean; researched?: boolean; enabled?: boolean; missing?: string[]; trigger?: string; queue: string[]; current: ResearchView['current']; candidates?: number };
+async function techState(p: Player, name: string, text = searchText(name)): Promise<TechState> {
+  const r = await query(p.bridge, TECH, { player: p.name, name, text });
+  return { ...r, queue: arr<string>(r.queue), missing: arr<string>(r.missing), current: nul(r.current), trigger: r.trigger === '\0' ? undefined : r.trigger };
+}
+
+async function layoutOf(p: Player): Promise<{ key: string; layout: ResearchLayout | null }> {
+  const key = `${p.window.w}x${p.window.h}@${(await p.self()).scale}`;
+  return { key, layout: RESEARCH_LAYOUTS[key] ?? null };
+}
+
+/** Opens the research screen with T from a clean state (game view, empty hand, no window). */
+async function openScreen(p: Player): Promise<Result> {
+  if ((await p.self()).render_mode !== 'game') return { ok: false, reason: 'map view is open: close it first' };
+  const c = await p.clearCursor();
+  if (!c.ok) return c;
+  const g = await p.closeGui();
+  if (!g.ok) return g;
+  await p.tap('open-technology-gui');
+  await sleep(900); // the screen has no readable state; a cold client needs this long to draw it
+  return { ok: true };
+}
+
+/**
+ * Moves the mouse to a point where nothing is selected. A later click-to-open that starts with the
+ * cursor over another entity can land on the old selection (a stale hover for one frame).
+ */
+export async function parkMouse(p: Player): Promise<void> {
+  const { w, h } = p.window;
+  for (const [fx, fy] of [[0.5, 0.08], [0.2, 0.15], [0.8, 0.2], [0.1, 0.5], [0.9, 0.7], [0.3, 0.95]]) {
+    await p.moveMouse({ x: w * fx, y: h * fy });
+    await sleep(80);
+    if ((await p.self()).selected === null) return;
+  }
+}
+
+/** Closes the research screen: collapse the search box if one is open (that clears the filter), then Escape. */
+async function closeScreen(p: Player, l: ResearchLayout | null, searchOpen: boolean): Promise<void> {
+  try {
+    if (searchOpen && l) { await p.click(l.search); await sleep(250); }
+    await p.tap('toggle-menu');
+    await sleep(350);
+    await parkMouse(p);
+  } finally {
+    await p.releaseAll().catch(() => {});
+  }
+}
+
+/** Look at the research screen: open it with T, read what it shows, close it. */
+export async function lookResearchScreen(p: Player): Promise<Result<{ view: ResearchView }>> {
+  const o = await openScreen(p);
+  if (!o.ok) return o;
+  try {
+    return { ok: true, view: await readView(p) };
+  } finally {
+    await closeScreen(p, null, false);
+  }
+}
+
+/**
+ * Starts a technology, or adds it to the end of the queue when something is being researched:
+ * T, search for the name, click the first result, click Start research. Verified by the force's
+ * research queue containing it. Fails with a reason for an unknown technology, one already
+ * researched, one researched by an action (craft, build) instead of labs, and one whose
+ * prerequisites are not researched. opts.search is what to type when the name is not what the
+ * screen shows (default: the name with spaces for dashes).
+ */
+export async function startResearch(p: Player, name: string, opts: { search?: string } = {}): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number }>> {
+  const text = opts.search ?? searchText(name);
+  const s = await techState(p, name, text);
+  if (!s.known) return { ok: false, reason: 'unknown technology', queue: s.queue };
+  if (s.researched) return { ok: false, reason: 'already researched' };
+  if (s.trigger) return { ok: false, reason: `researched by an action, not by labs: ${s.trigger}` };
+  if (!s.enabled) return { ok: false, reason: 'technology is not available in this game' };
+  if (s.missing!.length) return { ok: false, reason: `prerequisites not researched: ${s.missing!.join(', ')}` };
+  if (s.queue.includes(name)) return { ok: true, current: s.current, queue: s.queue, already: true };
+  const { key, layout: l } = await layoutOf(p);
+  if (!l) return { ok: false, reason: `no research screen layout for ${key}` };
+
+  const o = await openScreen(p);
+  if (!o.ok) return o;
+  let searchOpen = false;
+  try {
+    await p.click(l.search); searchOpen = true; await sleep(250);
+    await p.type(text); await sleep(450);
+    const tries = Math.min(Math.max(s.candidates ?? 1, 1), 4); // available technologies whose name contains this one: the first may be another
+    for (let k = 0; k < tries; k++) {
+      await p.click(resultPoint(l, k)); await sleep(300);
+      await p.click(l.start);
+      const r = await p.until(() => techState(p, name), (x) => x.queue.includes(name), 1500, 100);
+      if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1 };
+      // Nothing changed, or another technology was queued by mistake: take that one out again with its cross.
+      const added = r.value.queue.length > s.queue.length ? r.value.queue.length - 1 : -1;
+      if (added >= 0 && added < 7) {
+        const cross = { x: l.queueRemove.x + l.queuePitch * added, y: l.queueRemove.y };
+        await p.moveMouse({ x: cross.x - 20, y: cross.y - 10 }); await sleep(200); // the cross shows on hover
+        await p.click(cross); await sleep(300);
+      }
+    }
+    return { ok: false, reason: 'technology was not queued (the search found no startable match)', queue: (await techState(p, name)).queue };
+  } finally {
+    await closeScreen(p, l, searchOpen);
+  }
+}
+
+/** What a lab reports: its status and the packs inside. */
+export type LabState = { status: string; packs: Record<string, number> };
+
+/**
+ * Puts science packs from the inventory into a lab in reach (Ctrl+click fast transfer, as
+ * insertInto does) and reads the lab's window: status and packs inside. Verified by the lab's
+ * contents having grown.
+ */
+export async function feedLab(p: Player, lab: { name: string; position: Pos }, pack: string, count?: number): Promise<Result<{ moved: number; lab: LabState }>> {
+  const before = await p.openEntity(lab);
+  if (!before.ok) return before;
+  if (before.opened.type !== 'lab') { await p.closeGui(); return { ok: false, reason: `${lab.name} is not a lab` }; }
+  const had = totals(before.opened.inventories.input)[pack] ?? 0;
+  await p.closeGui();
+  const r = await p.insertInto(lab, pack, count);
+  if (!r.ok) return r;
+  const after = await p.openEntity(lab);
+  if (!after.ok) return after;
+  try {
+    const packs = totals(after.opened.inventories.input);
+    if ((packs[pack] ?? 0) <= had) return { ok: false, reason: 'the lab did not take the packs', moved: r.moved };
+    return { ok: true, moved: r.moved, lab: { status: after.opened.status, packs } };
+  } finally {
+    await p.closeGui().catch(() => {});
+    await parkMouse(p).catch(() => {});
+  }
+}

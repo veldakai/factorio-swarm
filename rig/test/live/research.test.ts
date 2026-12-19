@@ -1,0 +1,178 @@
+// Live: the research screen, starting and queueing technologies, and feeding a lab. Every result
+// is compared with RCON ground truth (the force's research queue, the lab's inventory).
+// Fixtures set up the research state and give the lab power with an energy interface.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { connect, arena } from './fixture.ts';
+import { lookResearchScreen, startResearch, feedLab } from '../../src/research.ts';
+
+const ctx = await connect();
+const { p, truth } = ctx;
+after(async () => { await p.closeGui().catch(() => {}); await p.clearCursor().catch(() => {}); p.close(); ctx.rcon.close(); });
+const home = await arena(truth);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const cx = Math.floor(home.x), cy = Math.floor(home.y);
+
+const DONE = ['electronics', 'steam-power', 'automation-science-pack'];
+/** The force knows only the three starting technologies, nothing is queued. */
+const resetResearch = () => truth(`
+  local f = P.force
+  f.research_queue = {}
+  for n, t in pairs(f.technologies) do t.researched = false end
+  for _, n in ipairs({'${DONE.join("', '")}'}) do f.technologies[n].researched = true end
+  return true`);
+const truthResearch = (): Promise<{ current: string | null; queue: string[]; progress: number }> => truth(`
+  local f = P.force local q = {} for _, t in ipairs(f.research_queue) do q[#q+1] = t.name end
+  return {current = f.current_research and f.current_research.name or nil, queue = q, progress = f.research_progress}`).then((r) => ({ current: r.current ?? null, queue: Array.isArray(r.queue) ? r.queue : [], progress: r.progress }));
+
+type Ent = { name: string; position: { x: number; y: number } };
+const clean = () => truth(`
+  for _, e in ipairs(P.surface.find_entities_filtered{position = {${home.x}, ${home.y}}, radius = 30, name = {'lab', 'small-electric-pole', 'electric-energy-interface', 'wooden-chest'}}) do e.destroy() end return true`);
+async function build(name: string, x: number, y: number): Promise<Ent> {
+  await truth(`local e = P.surface.create_entity{name = '${name}', position = {${x}, ${y}}, force = P.force} if not e then error('cannot create ${name}') end return true`);
+  return { name, position: { x, y } };
+}
+/** A lab with a pole and an energy interface: power without generators. */
+async function poweredLab(): Promise<Ent> {
+  const lab = await build('lab', cx + 4.5, cy + 4.5);
+  await build('small-electric-pole', cx + 2.5, cy + 4.5);
+  await truth(`local e = P.surface.create_entity{name = 'electric-energy-interface', position = {${cx + 2}, ${cy + 7}}, force = P.force}
+    e.electric_buffer_size = 1e9 e.power_production = 10000 e.power_usage = 0 e.energy = 1e9 return true`);
+  await sleep(500);
+  return lab;
+}
+/** A plain click in the world opens a chest only when no screen covers the world: proof the research screen is closed. */
+async function screenIsClosed(): Promise<void> {
+  const chest = await build('wooden-chest', cx + 1.5, cy + 1.5);
+  await sleep(300);
+  const r = await p.openEntity(chest);
+  assert.ok(r.ok, 'a window is still covering the game: ' + JSON.stringify(r));
+  await p.closeGui();
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{name = 'wooden-chest', position = {${chest.position.x}, ${chest.position.y}}, radius = 0.5}) do e.destroy() end return true`);
+}
+
+await clean();
+await resetResearch();
+await sleep(500);
+
+test('look at the research screen: queue, available technologies with cost, matches the server', async () => {
+  const r = await lookResearchScreen(p);
+  assert.ok(r.ok, JSON.stringify(r));
+  const v = r.view;
+  assert.equal(v.current, null);
+  assert.deepEqual(v.queue, []);
+  const automation = v.available.find((t) => t.name === 'automation')!;
+  assert.deepEqual({ units: automation.units, seconds: automation.seconds, packs: automation.packs }, { units: 10, seconds: 10, packs: { 'automation-science-pack': 1 } });
+  const truthNames: string[] = await truth(`local o = {} for n, t in pairs(P.force.technologies) do
+    local ok = t.enabled and not t.researched for _, pr in pairs(t.prerequisites) do if not pr.researched then ok = false end end
+    if ok and not t.prototype.research_trigger then o[#o+1] = n end end table.sort(o) return o`);
+  assert.deepEqual(v.available.map((t) => t.name), truthNames);
+  assert.ok(v.available.length >= 5);
+  assert.deepEqual(Object.keys(v).sort(), ['available', 'by_action', 'current', 'queue']); // only what the screen shows
+  assert.deepEqual(Object.keys(automation).sort(), ['name', 'packs', 'progress', 'seconds', 'units']);
+  assert.deepEqual(v.by_action, []); // the three trigger technologies are done in this fixture
+  assert.equal((await p.self()).opened, 'none');
+  await screenIsClosed();
+});
+
+test('startResearch: automation becomes the force current research; a second one is queued behind it', async () => {
+  const r = await startResearch(p, 'automation');
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.current?.name, 'automation');
+  const t = await truthResearch();
+  assert.equal(t.current, 'automation');
+  assert.deepEqual(t.queue, ['automation']);
+  await screenIsClosed();
+
+  const q = await startResearch(p, 'lamp');
+  assert.ok(q.ok, JSON.stringify(q));
+  assert.deepEqual((await truthResearch()).queue, ['automation', 'lamp']);
+  assert.equal((await truthResearch()).current, 'automation');
+  const again = await startResearch(p, 'lamp'); // already queued: nothing to click
+  assert.ok(again.ok && again.already === true, JSON.stringify(again));
+  assert.deepEqual((await truthResearch()).queue, ['automation', 'lamp']);
+  await screenIsClosed();
+
+  const look = await lookResearchScreen(p);
+  assert.ok(look.ok);
+  assert.equal(look.view.current?.name, 'automation');
+  assert.deepEqual(look.view.queue, ['automation', 'lamp']);
+  await resetResearch();
+});
+
+test('startResearch fails with a reason and changes nothing', async () => {
+  await resetResearch();
+  await sleep(300);
+  const cases: [string, RegExp][] = [
+    ['no-such-tech', /^unknown technology/],
+    ['electronics', /^already researched/],
+    ['automation-2', /^prerequisites not researched: automation/],
+  ];
+  for (const [name, re] of cases) {
+    const r = await startResearch(p, name);
+    assert.equal(r.ok, false, name);
+    assert.match(!r.ok ? r.reason : '', re, name);
+  }
+  await truth("P.force.technologies['electronics'].researched = false return true");
+  await sleep(500); // the client sees the fixture a moment later
+  const t = await startResearch(p, 'electronics');
+  assert.equal(t.ok, false);
+  assert.match(!t.ok ? t.reason : '', /^researched by an action, not by labs: craft-item/);
+  assert.deepEqual(await truthResearch(), { current: null, queue: [], progress: 0 });
+  await resetResearch();
+});
+
+test('feed a lab with packs: it works, and research progress rises', async () => {
+  await resetResearch();
+  await clean();
+  const lab = await poweredLab();
+  await truth("P.get_main_inventory().clear() P.insert{name = 'automation-science-pack', count = 30} return true");
+  await sleep(300);
+  const s = await startResearch(p, 'automation');
+  assert.ok(s.ok, JSON.stringify(s));
+  const r = await feedLab(p, lab, 'automation-science-pack', 12);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(r.moved >= 12);
+  const seen = r.lab.packs['automation-science-pack'];
+  assert.ok(seen <= r.moved && seen >= r.moved - 2, `the window shows ${seen}, moved ${r.moved}`); // a working lab has already used one
+  const inLab: number = await truth(`local l = P.surface.find_entities_filtered{name = 'lab', position = {${lab.position.x}, ${lab.position.y}}, radius = 0.5}[1]
+    return l.get_inventory(defines.inventory.lab_input).get_item_count('automation-science-pack')`);
+  assert.ok(inLab <= r.moved && inLab >= r.moved - 3, `lab holds ${inLab}, moved ${r.moved}`);
+  assert.equal(await truth('return P.get_main_inventory().get_item_count("automation-science-pack") + 0'), 30 - r.moved); // what left the inventory is what moved
+  const up = await p.until(async () => (await truthResearch()).progress, (x) => x > 0, 20000, 500);
+  assert.ok(up.held, 'research progress stayed at zero');
+  assert.equal(r.lab.status === 'working' || r.lab.status === 'normal', true, r.lab.status);
+  await screenIsClosed();
+  await resetResearch();
+  await clean();
+});
+
+test('startResearch picks the right technology when another startable one has the name inside its own', async () => {
+  await resetResearch();
+  // "engine" is a part of "electric engine": both startable, one of them is the first search result.
+  await truth(`
+    local f = P.force
+    local function done(t) for _, pr in pairs(t.prerequisites) do done(pr) end t.researched = true end
+    for _, n in ipairs({'engine', 'electric-engine'}) do for _, pr in pairs(f.technologies[n].prerequisites) do done(pr) end end
+    for n, t in pairs(f.technologies) do if n == 'engine' or n == 'electric-engine' then t.researched = false end end
+    return true`);
+  await sleep(600);
+  const view = await lookResearchScreen(p);
+  assert.ok(view.ok && ['engine', 'electric-engine'].every((n) => view.view.available.some((t) => t.name === n)), 'both are startable');
+  for (const name of ['engine', 'electric-engine', 'engine']) {
+    await truth('P.force.research_queue = {} return true');
+    await sleep(500);
+    const r = await startResearch(p, name);
+    assert.ok(r.ok, name + ' ' + JSON.stringify(r));
+    assert.deepEqual((await truthResearch()).queue, [name], name); // the other one was not left in the queue
+    await screenIsClosed();
+  }
+  // Typing only "engine" lists the engine first; asking for the electric engine must take the wrong one out again.
+  await truth('P.force.research_queue = {} return true');
+  await sleep(500);
+  const wrongFirst = await startResearch(p, 'electric-engine', { search: 'engine' });
+  assert.ok(wrongFirst.ok && wrongFirst.attempts === 2, JSON.stringify(wrongFirst));
+  assert.deepEqual((await truthResearch()).queue, ['electric-engine']);
+  await screenIsClosed();
+  await resetResearch();
+});
