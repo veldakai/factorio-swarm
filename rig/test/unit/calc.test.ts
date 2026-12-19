@@ -1,10 +1,12 @@
 // Unit: the production calculator against the dumped game data (data/gamedata.json).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plan, gap, techCost, CalcError } from '../../src/calc.ts';
+import { plan, gap, techCost, formatPlan, CalcError } from '../../src/calc.ts';
+import { rateRequires } from '../../../agent/src/goals.ts';
 import { loadGameData, energy, reduce } from '../../src/gamedata.ts';
 
 const d = loadGameData();
+const tiny = { fluid: { steam: { heat_capacity: '0.2kJ' } }, generator: { 'steam-engine': { fluid_usage_per_tick: 0.5 } }, boiler: { boiler: { energy_consumption: '1.8MW', target_temperature: 165 } }, 'offshore-pump': { 'offshore-pump': { pumping_speed: 20 } } };
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(b)), `${a} != ${b}`);
 const step = (p: ReturnType<typeof plan>, r: string) => p.steps.find((s) => s.recipe === r)!;
 
@@ -101,20 +103,62 @@ test('detects a recipe loop', () => {
   assert.throws(() => plan(loop, { a: 1 }), /loop not solved: a -> b -> a/);
 });
 
-test('gap: first short item whose own inputs are fine', () => {
+test('gap: all short items whose own inputs are fine, worst first; unmeasured inputs are not fine', () => {
   const p = plan(d, { 'automation-science-pack': 60 }, { machines: 'burner' });
   // Packs short because gears are short, gears short because iron plates are short: plates are the bottleneck.
-  let g = gap(p, { 'automation-science-pack': 10, 'iron-gear-wheel': 20, 'iron-plate': 30, 'copper-plate': 60 });
-  assert.equal(g.bottleneck, 'iron-plate');
+  let g = gap(p, { 'automation-science-pack': 10, 'iron-gear-wheel': 20, 'iron-plate': 30, 'copper-plate': 60, 'iron-ore': 120, 'copper-ore': 60 });
+  assert.deepEqual(g.bottlenecks.map((b) => b.item), ['iron-plate']);
+  close(g.bottlenecks[0]!.shortfall, 90);
   // Plates fine, gears short: gears.
-  g = gap(p, { 'automation-science-pack': 10, 'iron-gear-wheel': 20, 'iron-plate': 120, 'copper-plate': 60 });
-  assert.equal(g.bottleneck, 'iron-gear-wheel');
+  g = gap(p, { 'automation-science-pack': 10, 'iron-gear-wheel': 20, 'iron-plate': 120, 'copper-plate': 60, 'iron-ore': 120, 'copper-ore': 60 });
+  assert.deepEqual(g.bottlenecks.map((b) => b.item), ['iron-gear-wheel']);
+  // Two independent shortages, the larger share missing first.
+  g = gap(p, { 'automation-science-pack': 10, 'iron-gear-wheel': 60, 'iron-plate': 120, 'copper-plate': 30, 'copper-ore': 60, 'iron-ore': 120 });
+  assert.deepEqual(g.bottlenecks.map((b) => b.item), ['copper-plate']);
+  g = gap(p, { 'automation-science-pack': 10, 'iron-gear-wheel': 15, 'iron-plate': 120, 'copper-plate': 30, 'iron-ore': 120, 'copper-ore': 60 });
+  assert.deepEqual(g.bottlenecks.map((b) => b.item), ['iron-gear-wheel', 'copper-plate']);
+  // Gears never measured: the pack shortage is not blamed on the pack; the unmeasured input is named.
+  g = gap(p, { 'automation-science-pack': 10, 'copper-plate': 60 });
+  assert.deepEqual(g.bottlenecks, []);
+  assert.deepEqual(g.unmeasured, ['iron-gear-wheel']);
   // Boundary: exactly at the tolerance is not short.
-  g = gap(p, { 'automation-science-pack': 57 });
-  assert.equal(g.bottleneck, null);
-  g = gap(p, { 'automation-science-pack': 56.9 });
-  assert.equal(g.bottleneck, 'automation-science-pack');
-  assert.ok(g.unmeasured.includes('iron-plate'));
+  g = gap(p, { 'automation-science-pack': 57, 'iron-gear-wheel': 60, 'copper-plate': 60 });
+  assert.deepEqual(g.bottlenecks, []);
+  g = gap(p, { 'automation-science-pack': 56.9, 'iron-gear-wheel': 60, 'copper-plate': 60 });
+  assert.deepEqual(g.bottlenecks.map((b) => b.item), ['automation-science-pack']);
+});
+
+test('probabilistic outputs are expected amounts', () => {
+  const u = d.recipes['uranium-processing']!;
+  close(u.results.find((r) => r.name === 'uranium-235')!.amount, 0.007);
+  close(u.results.find((r) => r.name === 'uranium-238')!.amount, 0.993);
+  close(d.recipes['scrap-recycling']!.results.find((r) => r.name === 'iron-gear-wheel')!.amount, 0.2);
+  close(d.recipes['copper-bacteria']!.results.find((r) => r.name === 'copper-bacteria')!.amount, 0.1);
+  const r = reduce({ ...tiny, recipe: { x: { name: 'x', ingredients: [], results: [{ type: 'item', name: 'y', amount_min: 2, amount_max: 4, probability: 0.5 }, { type: 'item', name: 'z', amount: 3, shared_probability: { min: 0.25, max: 0.75 } }] } } }, 't');
+  assert.deepEqual(r.recipes.x!.results, [{ name: 'y', amount: 1.5 }, { name: 'z', amount: 1.5 }]);
+});
+
+test('uranium: electric drill with a fluid input, acid made by recipe, fluids by pipe; kovarex solved, reactor loop refused', () => {
+  const p = plan(d, { 'uranium-235': 10 }, { machines: 'burner', prefer: { 'uranium-235': 'kovarex-enrichment-process' } });
+  const m = p.miners.find((x) => x.item === 'uranium-ore')!;
+  assert.ok(d.drills[m.machine]!.fluidInput && d.drills[m.machine]!.source === 'electric', m.machine);
+  assert.ok(!p.miners.some((x) => x.item === 'sulfuric-acid'));
+  assert.ok(step(p, 'sulfuric-acid'));
+  const acid = step(p, 'uranium-processing') && p.fluids;
+  assert.ok(p.steps.some((s) => s.inputs.some((i) => i.pipeFlowPerSecond !== undefined && i.lanes === undefined)), String(acid));
+  assert.throws(() => plan(d, { 'uranium-235': 10 }, { prefer: { 'uranium-235': 'kovarex-enrichment-process', 'uranium-238': 'nuclear-fuel-reprocessing', 'petroleum-gas': 'basic-oil-processing' } }), /loop not solved.*reactor/);
+  assert.throws(() => plan(d, { 'uranium-ore': 1 }, { machines: { 'basic-solid': 'burner-mining-drill' }, prefer: { 'petroleum-gas': 'basic-oil-processing' } }), /burner-mining-drill cannot do/);
+});
+
+test('crude oil is a pipe input', () => {
+  const p = plan(d, { 'plastic-bar': 60 }, { machines: 'basic', prefer: { 'petroleum-gas': 'basic-oil-processing' } });
+  assert.ok(p.fluids.includes('crude-oil'));
+  assert.match(formatPlan(p), /crude-oil: .*pipe/);
+});
+
+test('rate goal asks the calculator', () => {
+  const need = rateRequires({ kind: 'rate', item: 'iron-plate', perMinute: 60, windowMinutes: 10 }, { machines: 'burner' });
+  close(need.raw['iron-ore']!, 60);
 });
 
 test('technology cost', () => {

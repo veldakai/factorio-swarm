@@ -8,7 +8,7 @@ import { BIN, ROOT, RUNTIME, ensureDataDir } from './paths.ts';
 export interface Product { name: string; amount: number; fluid?: boolean }
 export interface Recipe { name: string; categories: string[]; time: number; ingredients: Product[]; results: Product[]; mainProduct?: string }
 export interface Machine { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[]; moduleSlots: number }
-export interface Drill { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[] }
+export interface Drill { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[]; fluidInput: boolean }
 export interface Resource { name: string; category: string; time: number; results: Product[]; fluid?: Product; infinite: boolean }
 export interface Tech { name: string; count: number | null; time: number; packs: [string, number][]; prerequisites: string[]; trigger: boolean }
 export interface Power {
@@ -23,6 +23,7 @@ export interface GameData {
   drills: Record<string, Drill>;
   resources: Record<string, Resource>;
   fuels: Record<string, { joules: number; category: string }>;
+  burnt: Record<string, string>; // burnt result item -> the fuel item that leaves it (reactor cycle)
   belts: Record<string, number>; // items per second per lane
   labs: Record<string, { speed: number; watts: number; inputs: string[] }>;
   techs: Record<string, Tech>;
@@ -45,7 +46,9 @@ const sortKeys = <T>(o: Record<string, T>): Record<string, T> =>
 
 function products(list: unknown, defaultType = 'item'): Product[] {
   return arr(list).map((p: Raw) => {
-    const chance = p.probability ?? 1;
+    // Expected amount per craft: plain, independent or shared (a slice min..max of one roll) probability.
+    const sp = p.shared_probability;
+    const chance = p.probability ?? p.independent_probability ?? (sp ? sp.max - sp.min : 1);
     const amount = (p.amount ?? ((p.amount_min ?? 0) + (p.amount_max ?? 0)) / 2) * chance;
     const out: Product = { name: p.name, amount };
     if ((p.type ?? defaultType) === 'fluid') out.fluid = true;
@@ -78,7 +81,7 @@ export function reduce(raw: Raw, version: string): GameData {
   }
   const drills: Record<string, Drill> = {};
   for (const d of Object.values<Raw>(raw['mining-drill'] ?? {})) {
-    drills[d.name] = { name: d.name, speed: d.mining_speed, categories: [...d.resource_categories], watts: energy(d.energy_usage), ...source(d.energy_source) };
+    drills[d.name] = { name: d.name, speed: d.mining_speed, categories: [...d.resource_categories], watts: energy(d.energy_usage), fluidInput: !!d.input_fluid_box, ...source(d.energy_source) };
   }
   const resources: Record<string, Resource> = {};
   for (const r of Object.values<Raw>(raw.resource ?? {})) {
@@ -95,6 +98,11 @@ export function reduce(raw: Raw, version: string): GameData {
     for (const p of Object.values<Raw>(group)) {
       if (p && typeof p === 'object' && p.fuel_value) fuels[p.name] = { joules: energy(p.fuel_value), category: p.fuel_category ?? 'chemical' };
     }
+  }
+  const burnt: Record<string, string> = {};
+  for (const group of Object.values<Raw>(raw)) {
+    if (!group || typeof group !== 'object') continue;
+    for (const p of Object.values<Raw>(group)) if (p && typeof p === 'object' && typeof p.burnt_result === 'string') burnt[p.burnt_result] = p.name;
   }
   const belts: Record<string, number> = {};
   // A belt carries 8 items per tile, 4 per lane; speed is tiles per tick.
@@ -124,7 +132,7 @@ export function reduce(raw: Raw, version: string): GameData {
     boiler: { name: 'boiler', watts: boilerW, steamPerSecond: boilerW / joulesPerSteam, ...source(boiler.energy_source), effectivity: boiler.energy_source?.effectivity ?? 1 },
     pump: { name: 'offshore-pump', perSecond: pump.pumping_speed * 60 },
   };
-  return { version, recipes: sortKeys(recipes), machines: sortKeys(machines), drills: sortKeys(drills), resources: sortKeys(resources), fuels: sortKeys(fuels), belts: sortKeys(belts), labs: sortKeys(labs), techs: sortKeys(techs), power };
+  return { version, recipes: sortKeys(recipes), machines: sortKeys(machines), drills: sortKeys(drills), resources: sortKeys(resources), fuels: sortKeys(fuels), burnt: sortKeys(burnt), belts: sortKeys(belts), labs: sortKeys(labs), techs: sortKeys(techs), power };
 }
 
 export const DATA_FILE = path.join(ROOT, 'data/gamedata.json');

@@ -20,7 +20,7 @@ export interface Step {
   machinesExact: number;
   machines: number;
   watts: number; // at the exact load
-  inputs: { item: string; perMin: number; lanes?: number }[];
+  inputs: { item: string; perMin: number; lanes?: number; pipeFlowPerSecond?: number }[]; // lanes for items, pipe flow for fluids
   outputs: { item: string; perMin: number; surplus: number }[];
 }
 export interface Miner { resource: string; item: string; machine: string; perMin: number; exact: number; count: number; fluid?: boolean }
@@ -30,6 +30,7 @@ export interface Plan {
   items: Record<string, { perMin: number; recipe: string | null }>;
   steps: Step[]; // consumers first
   raw: Record<string, number>;
+  fluids: string[]; // raw inputs that travel by pipe, not belt
   miners: Miner[];
   waterPumps: number;
   belt: { name: string; lanePerSecond: number };
@@ -68,8 +69,21 @@ function recipeMachine(data: GameData, r: Recipe, opts: Options): Machine {
   throw err ?? new CalcError(`recipe ${r.name} has no category`);
 }
 
-function drillFor(data: GameData, category: string, opts: Options): Drill {
-  return preferred(data.drills, (d) => d.categories.includes(category), category, opts);
+/** A drill for the resource category; a resource that needs a fluid (acid) needs a drill with a fluid input. */
+function drillFor(data: GameData, category: string, needsFluid: boolean, opts: Options): Drill {
+  return preferred(data.drills, (d) => d.categories.includes(category) && (!needsFluid || d.fluidInput), category, opts);
+}
+
+/** Recipes that are not production routes: recycling and barrelling fluids. */
+const sideRoute = (r: Recipe) => r.categories.some((c) => c === 'recycling' || c === 'recycling-or-hand-crafting') || [...r.ingredients, ...r.results].some((p) => p.name === 'barrel');
+
+const makesOf = (r: Recipe, item: string) =>
+  r.results.filter((p) => p.name === item).reduce((x, p) => x + p.amount, 0) - r.ingredients.filter((p) => p.name === item).reduce((x, p) => x + p.amount, 0);
+
+/** Can anything supply the item: a resource, water, a listed raw item or some recipe? */
+function obtainable(data: GameData, item: string, opts: Options): boolean {
+  return item === 'water' || !!opts.raw?.includes(item) || Object.values(data.resources).some((x) => x.results.some((p) => p.name === item)) ||
+    Object.values(data.recipes).some((r) => !sideRoute(r) && makesOf(r, item) > 0);
 }
 
 function chooseRecipe(data: GameData, item: string, opts: Options): Recipe {
@@ -79,13 +93,22 @@ function chooseRecipe(data: GameData, item: string, opts: Options): Recipe {
     if (!r || !r.results.some((p) => p.name === item)) throw new CalcError(`recipe ${forced} does not make ${item}`);
     return r;
   }
-  const all = Object.values(data.recipes).filter((r) => r.results.some((p) => p.name === item) && !r.categories.some((c) => c === 'recycling' || c === 'recycling-or-hand-crafting'));
+  let all = Object.values(data.recipes).filter((r) => makesOf(r, item) > 0 && !sideRoute(r));
+  if (all.length > 1) {
+    // Recipes with an ingredient nothing can supply are dead ends (fuel cell reprocessing needs reactor output).
+    const live = all.filter((r) => r.ingredients.every((i) => obtainable(data, i.name, opts)));
+    if (live.length) all = live;
+  }
   if (all.length === 1) return all[0]!;
   const same = all.find((r) => r.name === item);
   if (same) return same;
   const main = all.filter((r) => (r.mainProduct ?? r.results[0]?.name) === item);
   if (main.length === 1) return main[0]!;
-  if (all.length === 0) throw new CalcError(`nothing makes ${item}; list it under raw`);
+  if (all.length === 0) {
+    const from = data.burnt[item];
+    if (from) throw new CalcError(`recipe loop not solved: ${item} only comes from burning ${from} in a reactor: a loop through the game, not solved`);
+    throw new CalcError(`nothing makes ${item}; list it under raw`);
+  }
   throw new CalcError(`several recipes make ${item}: ${all.map((r) => r.name).sort().join(', ')}; choose with prefer`);
 }
 
@@ -143,7 +166,7 @@ function solve(data: GameData, demand: Record<string, number>, opts: Options, ra
       const perMin = i.amount * runs;
       need[i.name] = (need[i.name] ?? 0) + perMin;
       const fluid = r.ingredients.find((p) => p.name === i.name)?.fluid;
-      return fluid ? { item: i.name, perMin } : { item: i.name, perMin, lanes: perMin / 60 / laneCap };
+      return fluid ? { item: i.name, perMin, pipeFlowPerSecond: perMin / 60 } : { item: i.name, perMin, lanes: perMin / 60 / laneCap };
     });
     const watts = exact * mach.watts;
     const rated = Math.ceil(exact - EPS) * mach.watts;
@@ -163,7 +186,7 @@ function solve(data: GameData, demand: Record<string, number>, opts: Options, ra
     const res = Object.values(data.resources).find((x) => x.results.some((p) => p.name === item));
     if (!res) continue; // water is handled by pumps; anything else comes from outside the plan
     const out = res.results.find((p) => p.name === item)!;
-    const d = drillFor(data, res.category, opts);
+    const d = drillFor(data, res.category, !!res.fluid, opts);
     const per = (60 * d.speed / res.time) * out.amount;
     const exact = need[item]! / per;
     miners.push({ resource: res.name, item, machine: d.name, perMin: need[item]!, exact, count: Math.ceil(exact - EPS), fluid: out.fluid });
@@ -185,7 +208,10 @@ export function plan(data: GameData, targets: Record<string, number>, opts: Opti
   const fuel = data.fuels[fuelItem];
   if (!fuel) throw new CalcError(`${fuelItem} is not a fuel`);
   const rawSet = new Set<string>(opts.raw ?? []);
-  for (const r of Object.values(data.resources)) for (const p of r.results) rawSet.add(p.name);
+  // Resource outputs are raw, except a fluid some recipe makes (sulfuric acid is made, not pumped from a geyser).
+  for (const r of Object.values(data.resources)) {
+    for (const p of r.results) if (!p.fluid || !Object.values(data.recipes).some((x) => !sideRoute(x) && makesOf(x, p.name) > 0)) rawSet.add(p.name);
+  }
   rawSet.add('water');
   const pw = data.power;
   let extras: Record<string, number> = {};
@@ -221,9 +247,16 @@ export function plan(data: GameData, targets: Record<string, number>, opts: Opti
   const items: Plan['items'] = {};
   for (const [item, perMin] of Object.entries(core.need)) items[item] = { perMin, recipe: core.recipeOf[item] ?? null };
   return {
-    targets, items, steps: core.steps, raw: core.raw, miners: core.miners, waterPumps, belt: { name: belt, lanePerSecond: lane },
+    targets, items, steps: core.steps, raw: core.raw, fluids: [...fluidNames(data)].filter((n) => n in core.raw).sort(), miners: core.miners, waterPumps, belt: { name: belt, lanePerSecond: lane },
     power, fuel: { item: fuelItem, perMin: (fuelWatts * 60) / fuel.joules, watts: fuelWatts }, build,
   };
+}
+
+function fluidNames(data: GameData): Set<string> {
+  const s = new Set<string>(['water']);
+  for (const r of Object.values(data.recipes)) for (const p of [...r.ingredients, ...r.results]) if (p.fluid) s.add(p.name);
+  for (const r of Object.values(data.resources)) for (const p of r.results) if (p.fluid) s.add(p.name);
+  return s;
 }
 
 function sum(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
@@ -233,9 +266,16 @@ function sum(a: Record<string, number>, b: Record<string, number>): Record<strin
 }
 
 export interface GapRow { item: string; required: number; measured: number | null; short: boolean }
-export interface Gap { rows: GapRow[]; bottleneck: string | null; unmeasured: string[] }
+export interface Bottleneck { item: string; shortfall: number; fraction: number } // per minute; share of the requirement missing
+export interface Gap {
+  rows: GapRow[];
+  /** Short items whose own inputs are all measured and fine, worst (largest share missing) first. */
+  bottlenecks: Bottleneck[];
+  /** Inputs of short items that were never measured: measure these before blaming the item. */
+  unmeasured: string[];
+}
 
-/** Required versus measured per item (items per minute) and the first short item whose own inputs are fine. */
+/** Required versus measured per item (items per minute) and the short items whose own inputs are fine. */
 export function gap(p: Plan, measured: Record<string, number>, tolerance = 0.05): Gap {
   const stepOf = new Map<string, Step>();
   for (const s of p.steps) for (const o of s.outputs) if (p.items[o.item]?.recipe === s.recipe) stepOf.set(o.item, s);
@@ -244,21 +284,25 @@ export function gap(p: Plan, measured: Record<string, number>, tolerance = 0.05)
     return m !== undefined && m < p.items[item]!.perMin * (1 - tolerance);
   };
   const rows: GapRow[] = Object.entries(p.items).map(([item, v]) => ({ item, required: v.perMin, measured: measured[item] ?? null, short: short(item) }));
-  const unmeasured = rows.filter((r) => r.measured === null).map((r) => r.item).sort();
   const seen = new Set<string>();
-  let bottleneck: string | null = null;
-  const walk = (item: string): boolean => {
-    if (seen.has(item) || bottleneck) return !!bottleneck;
+  const found: Bottleneck[] = [];
+  const unmeasured = new Set<string>();
+  const walk = (item: string) => {
+    if (seen.has(item) || !short(item)) return;
     seen.add(item);
-    if (!short(item)) return false;
-    const s = stepOf.get(item);
-    const inputs = s ? s.inputs.map((i) => i.item) : [];
-    for (const i of inputs) if (walk(i)) return true; // a short input explains it
-    bottleneck = item;
-    return true;
+    const inputs = (stepOf.get(item)?.inputs ?? []).map((i) => i.item);
+    const shortIn = inputs.filter(short);
+    for (const i of shortIn) walk(i);
+    const blind = inputs.filter((i) => measured[i] === undefined);
+    for (const i of blind) unmeasured.add(i);
+    if (!shortIn.length && !blind.length) {
+      const required = p.items[item]!.perMin;
+      found.push({ item, shortfall: required - measured[item]!, fraction: 1 - measured[item]! / required });
+    }
   };
-  for (const t of Object.keys(p.targets)) if (walk(t)) break;
-  return { rows, bottleneck, unmeasured };
+  for (const t of Object.keys(p.targets)) walk(t);
+  found.sort((x, y) => y.fraction - x.fraction || x.item.localeCompare(y.item));
+  return { rows, bottlenecks: found, unmeasured: [...unmeasured].sort() };
 }
 
 export interface TechCost { techs: string[]; packs: Record<string, number>; labSeconds: number }
@@ -299,12 +343,12 @@ export function formatPlan(p: Plan): string {
   L.push('', 'Recipes (consumers first)', 'recipe | machine | machines (exact) | runs/min | power');
   for (const s of p.steps) L.push(`${s.recipe} | ${s.machine} | ${s.machines} (${f(s.machinesExact)}) | ${f(s.runsPerMin)} | ${kw(s.watts)}`);
   L.push('', 'Raw inputs per minute');
-  for (const [i, r] of Object.entries(p.raw)) L.push(`${i}: ${f(r)} (${f(r / 60 / p.belt.lanePerSecond)} lanes of ${p.belt.name})`);
+  for (const [i, r] of Object.entries(p.raw)) L.push(p.fluids.includes(i) ? `${i}: ${f(r)} (pipe, ${f(r / 60)}/s)` : `${i}: ${f(r)} (${f(r / 60 / p.belt.lanePerSecond)} lanes of ${p.belt.name})`);
   L.push('', 'Extraction');
   for (const m of p.miners) L.push(`${m.machine} on ${m.resource}: ${m.count} (exact ${f(m.exact)})`);
   if (p.waterPumps) L.push(`offshore-pump on water: ${p.waterPumps}`);
   L.push('', 'Belts: lanes per ingredient link');
-  for (const s of p.steps) for (const i of s.inputs) if (i.lanes !== undefined) L.push(`${i.item} -> ${s.recipe}: ${f(i.perMin)}/min, ${f(i.lanes)} lanes`);
+  for (const s of p.steps) for (const i of s.inputs) L.push(i.lanes !== undefined ? `${i.item} -> ${s.recipe}: ${f(i.perMin)}/min, ${f(i.lanes)} lanes` : `${i.item} -> ${s.recipe}: pipe, ${f(i.pipeFlowPerSecond!)}/s`);
   L.push('', `Power: electric ${kw(p.power.electricWatts)} load (${kw(p.power.electricRatedWatts)} rated), burner machines and boilers ${kw(p.fuel.watts)} = ${f(p.fuel.perMin)} ${p.fuel.item}/min`);
   if (p.power.engines) L.push(`Plant: ${p.power.pumps} offshore pump, ${p.power.boilers} boilers, ${p.power.engines} steam engines`);
   L.push('', 'Build order');

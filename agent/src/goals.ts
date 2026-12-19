@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Memory } from '../../rig/src/memory.ts';
+import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
 
 export const CHARTERS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'charters');
 export const TICKS_PER_HOUR = 60 * 60 * 60;
@@ -17,6 +19,11 @@ export type GameEvent = { tick: number; name: string; data?: Record<string, unkn
 export type EventCheck = { kind: 'event'; name: string; where?: Record<string, unknown> };
 export type RateCheck = { kind: 'rate'; item: string; perMinute: number; windowMinutes: number };
 export type Check = StateCheck | EventCheck | RateCheck;
+
+/** What a rate goal requires (machines, raw inputs, power, build order), from the game data dump. */
+export function rateRequires(c: RateCheck, opts: CalcOptions = {}): Plan {
+  return plan(loadGameData(), { [c.item]: c.perMinute }, opts);
+}
 
 export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; check?: Check; deadlineHours?: number; children?: Goal[] };
 export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[] };
