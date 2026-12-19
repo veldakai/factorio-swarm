@@ -197,3 +197,8 @@
 {"at":"2026-12-19T17:47:10.788Z","item":"gui-research","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"recipe picker layout independent of dialog height"}
 {"at":"2026-12-19T17:50:54.595Z","item":"hands-reliability","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: lab y, putInSlot half-stack, ready() hover probe, mine stale facts"}
 {"at":"2026-12-19T17:54:59.896Z","item":"live-agents","phase":"build","agent":"observability","model":"claude-sonnet-5-5","note":"built, verifying and committing"}
+{"at":"2026-12-19T17:55:33.305Z","item":"live-agents","phase":"accepted","note":"Lead looked at the Live page and the stream side panel screenshots; not reviewed; OBS itself not tried"}
+{"at":"2026-12-19T17:55:33.413Z","item":"live-agents","phase":"committed","commit":"fee1f96"}
+{"at":"2026-12-19T17:58:21.348Z","item":"hands-reliability","phase":"accepted","note":"Reviewed; leftovers fixed; cold run green apart from setRecipe. Three defects not reproduced, only hardened. Fixed slot coordinates break once research changes dialog heights: item gui-layout"}
+{"at":"2026-12-19T17:58:21.437Z","item":"hands-reliability","phase":"committed","commit":"41524c5"}
+{"at":"2026-12-19T17:58:38.425Z","item":"gui-layout","phase":"build","agent":"bridge-engineer","model":"claude-opus-5-5","note":"find GUI slot positions at run time (bridge widget tree, probing, layout calc) behind rig/src/layout.ts"}

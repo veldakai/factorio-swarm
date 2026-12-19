@@ -18,6 +18,7 @@ import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
 import { loadCharter } from './goals.ts';
 import { describeCharter, runCharter } from './driver.ts';
+import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type PlanModel } from './planner.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { ConsoleLine } from '../../rig/src/senses.ts';
 import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
@@ -59,7 +60,9 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
   /** Names of the other agents (their chat is never a rule or a request). */
   agentNames?: string[]; warn?: (line: string) => void;
   /** The shared board of this game: its tools, the guard and the prompt hook are added for this agent. */
-  board?: Board };
+  board?: Board;
+  /** The planner's model (--planner); the real one when absent. */
+  planModel?: PlanModel };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -83,7 +86,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
   const withBook = book ? withRules(base, book) : base; // the rules known at the start; new ones arrive as chat notes
   const system = d.board ? `${withBook}\n\n${BOARD_PROMPT}` : withBook;
-  const charter = a.charter ? loadCharter(a.charter, d.chartersDir) : undefined; // before anything is touched
+  const charter = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined; // before anything is touched
+  const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
   const tele = d.telemetry;
   const { tracer, file } = fileTracer(d.tracesDir, d.run, a.agent, tele?.onSpan);
@@ -115,7 +119,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     };
     if (charter) {
       if (!conn.memory || !conn.tick) throw new Error('this connection cannot run a charter: it has no memory or tick');
-      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer });
+      // The planner has its own hourly cap and spend file: the operator's cap does not pay for plans.
+      const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer,
+        rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
+      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer, ...(planner ? { planner } : {}) });
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
       return [...describeCharter(r, charter, file), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];
     }

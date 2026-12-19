@@ -5,6 +5,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Budget } from '../../src/budget.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import type { Goal, Results, Charter } from '../../src/goals.ts';
+import { parseRunArgs } from '../../src/args.ts';
 import { Planner, planDue, validatePlan, worldSummary, loadIntent, buildPrompt, calcSummary, PLANNER_SYSTEM, PLAN_SCHEMA, type PlanModel, type PlanReply, type RawPlan } from '../../src/planner.ts';
 
 const charter: Charter = { name: 'c', version: 1, text: 'reach red science', profile: { targets: { 'automation-science-pack': 30 } }, goals: [] };
@@ -28,7 +29,18 @@ test('validation rejects an uncheckable goal: unknown state word, leaf without c
   assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'feels_good', entity: 'x', count: 1 } })]), ctx([]))), /unknown state word/);
   assert.match(errs(validatePlan(raw([rg('a', null, { check: undefined })]), ctx([]))), /neither a check nor children/);
   assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'event', name: 'x' } })]), ctx([]))), /event checks/);
-  assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'x', count: 0 } })]), ctx([]))), /above 0/);
+  assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'x', count: -1 } })]), ctx([]))), /above 0/);
+});
+
+test('validation cuts fields a check does not read (the model fills unused numbers with zeros) but reads a zero count as one', () => {
+  const noisy = { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 3, min: 0, perMinute: 0, windowMinutes: 0, item: '', on: '' };
+  const v = validatePlan(raw([rg('a', null, { check: noisy })]), ctx([]));
+  assert.ok(v.ok);
+  if (v.ok) assert.deepEqual(v.goals[0].check, { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 3 });
+  const z = validatePlan(raw([rg('a', null, { check: { ...noisy, count: 0 } })]), ctx([]));
+  assert.ok(z.ok);
+  if (z.ok) assert.equal((z.goals[0].check as { count: number }).count, 1);
+  assert.match(errs(validatePlan(raw([rg('a', null, { check: { ...noisy, count: -2 } })]), ctx([]))), /above 0/);
 });
 
 test('validation rejects a cycle and a missing parent', () => {
@@ -57,7 +69,9 @@ test('validation: finished goals stay, with their check; a dropped goal needs a 
   const old = [goal('a'), goal('b'), goal('c')];
   const res = done('a');
   assert.match(errs(validatePlan(raw([rg('b'), rg('c')]), ctx(old, res))), /"a" is done and must stay/);
-  assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 9 } }), rg('b'), rg('c')]), ctx(old, res))), /check may not change/);
+  const loosened = validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 9 } }), rg('b'), rg('c')]), ctx(old, res));
+  assert.ok(loosened.ok); // a finished goal gets its own check back
+  if (loosened.ok) assert.deepEqual(loosened.goals[0].check, old[0].check);
   assert.match(errs(validatePlan(raw([rg('a'), rg('b')]), ctx(old, res))), /"c" is gone from the tree without a reason/);
   const ok = validatePlan(raw([rg('a'), rg('b')], { drops: [{ id: 'c', reason: 'not needed' }] }), ctx(old, res));
   assert.ok(ok.ok);
@@ -258,4 +272,68 @@ test('charters/starter-intent.json loads as intent only', () => {
   assert.match(c.text, /red science at 30 per minute/);
   assert.equal((c.profile.targets as Record<string, number>)['automation-science-pack'], 30);
   assert.throws(() => loadIntent('no-such-charter'), /cannot read/);
+});
+
+// ---------- the driver with a planner ----------
+
+import { runCharter, MAX_REPLANS } from '../../src/driver.ts';
+import type { Outcome } from '../../src/loop.ts';
+
+const okOut = (o: Partial<Extract<Outcome, { kind: 'done' }>> = {}): Outcome => ({ kind: 'done', text: 'ok', problem: false, steps: 1, costUsd: 0.01, messages: [], ...o });
+const evGoal = (id: string): Goal => ({ id, title: id, kind: 'task', check: { kind: 'event', name: 'ev-' + id } });
+type Fake = { calls: string[]; due: (ev: string) => boolean; plan: (ev: string) => any };
+function fakePlanner(f: Partial<Fake> & { plan: Fake['plan'] }) {
+  const calls: string[] = [];
+  return { calls, due: (ev: string) => (f.due ? f.due(ev) : ev !== 'tick'), ownerChanged: () => false, hint: () => undefined,
+    plan: async (ev: string) => { calls.push(ev); return f.plan(ev); } };
+}
+const base = (goals: Goal[]) => ({ agent: 'a1', charter: { ...charter, goals }, memory: new Memory(), events: [] as { tick: number; name: string }[], clock: { tick: async () => 100 }, tracer: createTracer({ sink: () => {} }) });
+
+test('driver with --planner: the planner builds the tree at the start and the run works it', async () => {
+  const p = fakePlanner({ plan: () => ({ kind: 'plan', goals: [evGoal('a')], changed: true, tasks: [], looks: [], drops: [], note: '', costUsd: 0.05 }) });
+  const o = base([]);
+  const r = await runCharter({ ...o, planner: p as never, runOne: async () => { o.events.push({ tick: 100, name: 'ev-a' }); return okOut(); } });
+  assert.equal(r.outcome, 'complete');
+  assert.deepEqual(p.calls, ['start']);
+  assert.ok(Math.abs(r.costUsd - 0.06) < 1e-9); // the plan and one task
+  assert.deepEqual(r.goals.map((g) => g.id), ['a']);
+});
+
+test('driver with --planner: a blocked task asks for a replan and the new tree goes on; finished goals stay', async () => {
+  const p = fakePlanner({ plan: (ev) => ev === 'task_blocked'
+    ? { kind: 'plan', goals: [evGoal('a'), evGoal('b2')], changed: true, tasks: [], looks: [], drops: [{ id: 'b', reason: 'split' }], note: '', costUsd: 0.04 }
+    : { kind: 'plan', goals: [evGoal('a'), evGoal('b')], changed: true, tasks: [], looks: [], drops: [], note: '', costUsd: 0.05 } });
+  const o = base([]);
+  let n = 0;
+  const r = await runCharter({ ...o, planner: p as never, runOne: async (text) => {
+    n++;
+    if (/Your goal now: a\b/.test(text)) { o.events.push({ tick: 100, name: 'ev-a' }); return okOut(); }
+    if (/Your goal now: b\b/.test(text)) return okOut({ claim: { status: 'blocked', reason: 'no coal' } as never, problem: true });
+    o.events.push({ tick: 100, name: 'ev-b2' }); return okOut();
+  } });
+  assert.equal(r.outcome, 'complete');
+  assert.deepEqual(p.calls, ['start', 'task_blocked']);
+  assert.deepEqual(r.goals.map((g) => g.id), ['a', 'b2']);
+  assert.equal(n, 3);
+});
+
+test('driver without a planner: nothing changes, a blocked goal ends the run as before', async () => {
+  const o = base([evGoal('b')]);
+  const r = await runCharter({ ...o, runOne: async () => okOut({ claim: { status: 'blocked', reason: 'no coal' } as never, problem: true }) });
+  assert.equal(r.outcome, 'blocked');
+});
+
+test('driver: a planner that keeps changing the tree is stopped after MAX_REPLANS plans', async () => {
+  let k = 0;
+  const p = fakePlanner({ due: () => true, plan: () => ({ kind: 'plan', goals: [evGoal('g' + k++)], changed: true, tasks: [], looks: [], drops: [], note: '', costUsd: 0 }) });
+  const o = base([]);
+  const r = await runCharter({ ...o, planner: p as never, runOne: async () => okOut() });
+  assert.ok(p.calls.length <= MAX_REPLANS);
+  assert.notEqual(r.outcome, 'complete');
+});
+
+test('args: --planner is a flag that needs --charter; absent means off', () => {
+  assert.equal(parseRunArgs(['a1', '--charter', 'starter-intent', '--planner']).planner, true);
+  assert.equal(parseRunArgs(['a1', '--charter', 'starter-intent']).planner, undefined);
+  assert.throws(() => parseRunArgs(['a1', '--goal', 'x', '--planner']), /--planner needs --charter/);
 });

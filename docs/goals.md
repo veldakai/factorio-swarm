@@ -134,3 +134,61 @@ const goal = next(charter, results);                           // first leaf not
 
 Loader errors are one line: missing file, bad JSON, duplicate id, unknown check kind or
 state word, name not matching the file.
+
+## Planner
+
+Rung 5 of the decision ladder (`agent/src/planner.ts`). It owns the goal tree of a run: from the
+charter's intent it builds the tree, picks the next tasks, and replans when something big happens.
+Working, tested without network and with three real calls; off by default. Switch it on with
+`swarm agent run AGENT --charter NAME --planner`; without the flag nothing changes. A charter for
+it can be intent only (no tree): `charters/starter-intent.json`.
+
+| | |
+| --- | --- |
+| Model | `claude-opus-5-5`, adaptive thinking, effort medium, JSON-schema output, system prompt cached |
+| Cap | its own `Budget`: 0.50 USD per hour (guess), file `runtime/agents/AGENT/planner-spend.json` |
+| Span | `plan` with `swarm.rung=planner`, trigger, cost, tokens, outcome; under the charter span |
+
+**Inputs** (one user message, all built by code): the charter text and profile; the active owner
+rules; what the hands cannot do; the goal tree with each goal's state; a world summary from the look
+Memory only (each kind with its age, stale or never looked); calculator output for every rate goal
+and for `profile.targets`; the last eight task outcomes (done, blocked with reason, capped); the
+playbook catalogue; the budget left.
+
+**Outputs:** the whole updated tree (flat list with parent ids, in priority order), `drops` with a
+reason each, one to three next tasks with a reason and the playbooks to use, the looks that would help,
+and a one-line note. Task reasons and playbooks reach the operator in its goal text; playbooks are
+named, not yet loaded for the task.
+
+| Event | When it runs |
+| --- | --- |
+| start | once, before the first task |
+| milestone_done | a milestone turned done after a task |
+| task_blocked, attempts_exhausted | the operator declared a goal blocked, or a goal used its attempts |
+| owner_instruction | the owner's active rules changed |
+| tick | at most every 10 game minutes (guess) since the last plan |
+
+A changed tree gives the goal fresh attempts. An unchanged plan costs the operator nothing. A run
+asks for at most 30 plans.
+
+**Guard rails (code, not prompt).** An answer is rejected, and sent back once with the reasons, when:
+the tree has a cycle, an unknown parent, a duplicate or badly formed id, more than 60 goals or 4
+levels; a leaf has no check, or a check the loader does not accept (the same loader a charter file
+goes through); a rate goal is not `later` while rates cannot be read; a task is not a leaf, is done or
+later, has no reason, or names an unknown playbook; more than three tasks; an unknown look; a goal
+vanished without a reason in `drops`. A finished goal cannot be dropped and gets its own check
+back. Fields a check does not read are cut, and a count of 0 is read as 1 (the model leaves it at 0
+when `min` carries the meaning). No call is made when the hour's spend plus the worst case of one
+plan (all output tokens) would pass the cap. A refusal, `max_tokens` or a model error leaves the
+tree as it was.
+
+**Cost measured** (Opus 5.5, 1.00 USD test budget, runtime/traces burner-city-2 run c1):
+
+| Plan | Input / output tokens | Cost |
+| --- | --- | --- |
+| First plan, empty world | 1.4k / 1.7k (2.4k cached) | 0.04 to 0.05 USD |
+| Replan, 28-goal tree and a real world summary | 5.8k / 3.3k | 0.14 to 0.20 USD |
+| Replan after a blocked task | 2.4k / 1.7k | 0.04 to 0.05 USD |
+
+At one plan per 10 game minutes and about 0.05 USD a plan, a run spends well under the cap. Not
+measured: plans inside a live run, and how plans change play.

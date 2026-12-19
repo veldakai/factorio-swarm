@@ -267,9 +267,9 @@
         {
           "id": "hands-reliability",
           "title": "Hand defects found by the seed study",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "review fixes: lab y, putInSlot half-stack, ready() hover probe, mine stale facts"
+          "note": "Reviewed; leftovers fixed; cold run green apart from setRecipe. Three defects not reproduced, only hardened. Fixed slot coordinates break once research changes dialog heights: item gui-layout"
         },
         {
           "id": "build-hands",
@@ -277,6 +277,13 @@
           "state": "doing",
           "changed": "2026-12-19",
           "note": "direction, power, belts, inserters hands"
+        },
+        {
+          "id": "gui-layout",
+          "title": "GUI positions found at run time, not fixed pixels",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "find GUI slot positions at run time (bridge widget tree, probing, layout calc) behind rig/src/layout.ts"
         }
       ]
     },
@@ -574,9 +581,9 @@
         {
           "id": "live-agents",
           "title": "Live view: each agent, task and reason",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "built, verifying and committing"
+          "note": "Lead looked at the Live page and the stream side panel screenshots; not reviewed; OBS itself not tried"
         },
         {
           "id": "agent-messages",
@@ -586,7 +593,9 @@
         {
           "id": "stream-views",
           "title": "Stream views for OBS",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19",
+          "note": "Side panel and bottom strip URLs in docs/observability.md; not tried in OBS"
         }
       ]
     },
