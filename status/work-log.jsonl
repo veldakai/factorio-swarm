@@ -229,3 +229,4 @@
 {"at":"2026-12-19T19:34:14.891Z","item":"case-runner","phase":"accepted","note":"Reviewed; signals, held-out protection, lock takeover fixed. Levels 1-3 run; level 4 and team cases not built; belief metric being redefined"}
 {"at":"2026-12-19T19:34:14.974Z","item":"case-runner","phase":"committed","commit":"bc7e1d1"}
 {"at":"2026-12-19T19:34:17.631Z","item":"case-runner","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"belief metrics, ms-burner-city-2, variance baseline, playbook A/B"}
+{"at":"2026-12-19T19:44:02.912Z","item":"gui-layout","phase":"committed","note":"ff5c134 review fixes; lead deploys with make -C bridge and client restarts"}

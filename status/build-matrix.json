@@ -281,9 +281,9 @@
         {
           "id": "gui-layout",
           "title": "GUI positions found at run time, not fixed pixels",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "review fixes: visible-only gui op, fail closed to tables with metric, fixtures, switch player/modal/production, client --bridge option, full live suite"
+          "note": "ff5c134 review fixes; lead deploys with make -C bridge and client restarts"
         }
       ]
     },
