@@ -88,7 +88,7 @@ export class AnthropicModel implements Model {
           output_config: { effort: this.effort },
           cache_control: { type: 'ephemeral' },
           system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
-          tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema as Anthropic.Beta.BetaTool['input_schema'], strict: true })),
+          tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema as Anthropic.Beta.BetaTool['input_schema'] })),
           messages: req.messages as unknown as Anthropic.Beta.BetaMessageParam[],
           ...(priceFor(this.id).fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
         },

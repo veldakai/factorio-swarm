@@ -18,12 +18,11 @@ export type Hands = Motor & { looks: LooksHands };
 /** The primitives' result shape: {ok: true, ...} or {ok: false, reason, ...}. */
 export type ToolResult = { ok: true; [k: string]: unknown } | { ok: false; reason: string; [k: string]: unknown };
 
+// Only keywords strict tools accept (docs: structured-outputs/schema-rules): no minimum/maximum, no length limits.
 type Prop = {
   type: 'string' | 'number' | 'integer' | 'boolean' | 'array';
   description: string;
   enum?: string[];
-  minimum?: number;
-  maximum?: number;
   items?: { type: 'string' };
 };
 export type Schema = { type: 'object'; properties: Record<string, Prop>; required: string[]; additionalProperties: false };
@@ -35,6 +34,14 @@ export type Tool = {
   input_schema: Schema;
   run(hands: Hands, input: Record<string, unknown>): Promise<ToolResult>;
 };
+
+/** Numeric bounds are not allowed in a strict schema: they are kept here, stated in the description, and checked by validateInput. */
+const bounds = new WeakMap<Prop, { min: number; max: number }>();
+function bounded<T extends Prop>(p: T, min: number, max: number): T {
+  const out = { ...p, description: `${p.description} Between ${min} and ${max}.` };
+  bounds.set(out, { min, max });
+  return out;
+}
 
 /** Checks input against the schema subset we use. Returns a one-line problem, or null. */
 export function validateInput(schema: Schema, input: unknown): string | null {
@@ -51,7 +58,8 @@ export function validateInput(schema: Schema, input: unknown): string | null {
     if (p.type === 'integer' ? !Number.isInteger(v) : typeof v !== p.type) return `"${k}" must be ${p.type === 'integer' ? 'an integer' : 'a ' + p.type}`;
     if (p.type === 'number' && !Number.isFinite(v)) return `"${k}" must be finite`;
     if (p.enum && !p.enum.includes(v as string)) return `"${k}" must be one of ${p.enum.join(', ')}`;
-    if (typeof v === 'number' && ((p.minimum !== undefined && v < p.minimum) || (p.maximum !== undefined && v > p.maximum))) return `"${k}" is out of range`;
+    const b = bounds.get(p);
+    if (typeof v === 'number' && b && (v < b.min || v > b.max)) return `"${k}" is out of range (${b.min} to ${b.max})`;
   }
   return null;
 }
@@ -155,7 +163,7 @@ export const lookAround: Tool = {
     'Look at the game screen: the entities (trees, rocks, buildings, ore tiles) and ore patches inside the visible area around you, nearest first. ' +
     'Prefer it to find what to mine, walk to or build next to. Returns counts of everything seen by name, the nearest `limit` entities with positions, ' +
     'and the age of the answer; things move, so refresh after a while.',
-  input_schema: schema({ limit: { type: 'integer', description: 'Most entities to list, nearest first. Default 20.', minimum: 1, maximum: 50 }, refresh }, []),
+  input_schema: schema({ limit: bounded({ type: 'integer', description: 'Most entities to list, nearest first. Default 20.' }, 1, 50), refresh }, []),
   async run(h, i) {
     const limit = (i.limit as number | undefined) ?? 20;
     return seen(await h.looks.around({ refresh: i.refresh as boolean | undefined }), (v: Around) => {
@@ -255,7 +263,7 @@ export const walkTo: Tool = {
   description:
     'Walk to a world position by holding the movement keys, going around obstacles it can see. Takes a few seconds to a minute. ' +
     'Returns your final position. It fails with a reason such as "stuck", "no path" or "timeout"; then look around and pick another route or target.',
-  input_schema: schema({ x, y, tolerance: { type: 'number', description: 'Stop when this close, in tiles. Default 0.5.', minimum: 0.3, maximum: 20 } }, ['x', 'y']),
+  input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20) }, ['x', 'y']),
   run: (h, i) => h.walkTo({ x: i.x as number, y: i.y as number }, i.tolerance as number | undefined),
 };
 
@@ -291,7 +299,7 @@ export const craft: Tool = changing({
   description:
     'Hand-craft an item from your inventory (opens the character screen, searches the recipe and clicks it). Crafting continues in the background; ' +
     'use look_crafting and look_inventory to see when it is finished. Fails with "unknown recipe", "recipe not researched" or "missing ingredients".',
-  input_schema: schema({ recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' }, count: { type: 'integer', description: 'How many. Default 1.', minimum: 1, maximum: 100 } }, ['recipe']),
+  input_schema: schema({ recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' }, count: bounded({ type: 'integer', description: 'How many. Default 1.' }, 1, 100) }, ['recipe']),
   run: (h, i) => h.craft(i.recipe as string, i.count as number | undefined),
 }, ['inventory', 'crafting']); // around and at left: crafting by hand changes only inventory and queue
 
@@ -363,7 +371,7 @@ export const insertInto: Tool = changing({
   description:
     'Put items from your inventory into a chest or machine in reach with Ctrl+click (fuel goes to fuel, ingredients to input). Moves whole stacks, so more than count can move. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved.',
-  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: { type: 'integer', description: 'At least this many; omit for one stack.', minimum: 1, maximum: 10000 } }, ['name', 'x', 'y', 'item']),
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'At least this many; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
   run: (h, i) => h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined),
 }, ['inventory', 'at']);
 
@@ -376,14 +384,14 @@ export const takeFrom: Tool = changing({
   run: (h, i) => h.takeFrom({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string | undefined),
 }, ['inventory', 'at']);
 
-const slotProps = { ...target, role: { type: 'string', description: 'Inventory role in the window: "contents", "fuel", "input", "output" or "modules".' }, slot: { type: 'integer', description: 'Slot number in that role, counting from 1.', minimum: 1, maximum: 200 } } as const;
+const slotProps = { ...target, role: { type: 'string', description: 'Inventory role in the window: "contents", "fuel", "input", "output" or "modules".' }, slot: bounded({ type: 'integer', description: 'Slot number in that role, counting from 1.' }, 1, 200) } as const;
 
 export const pickFromSlot: Tool = changing({
   name: 'pick_from_slot',
   description:
     'Open a chest or machine and click one slot to take its stack (or exactly n of it) into your hand. Use it when you need a particular slot or amount; ' +
     'otherwise take_from is simpler. The items stay in your hand until you put them somewhere.',
-  input_schema: schema({ ...slotProps, n: { type: 'integer', description: 'Take exactly this many; omit for the whole stack.', minimum: 1, maximum: 10000 } }, ['name', 'x', 'y', 'role', 'slot']),
+  input_schema: schema({ ...slotProps, n: bounded({ type: 'integer', description: 'Take exactly this many; omit for the whole stack.' }, 1, 10000) }, ['name', 'x', 'y', 'role', 'slot']),
   run: (h, i) => h.pickFromSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, i.n as number | undefined),
 }, ['inventory', 'at']);
 
@@ -392,7 +400,7 @@ export const putInSlot: Tool = changing({
   description:
     'Put items into one slot of a chest or machine. With item: opens it and takes that item from your inventory first. Without: your hand must already hold a stack and its window be open. ' +
     'With n, puts exactly n. What is left stays in your hand. Use it for a particular slot or amount; otherwise insert_into is simpler.',
-  input_schema: schema({ ...slotProps, item: { type: 'string', description: 'Item to take from your inventory; omit to use what is in your hand.' }, n: { type: 'integer', description: 'Put exactly this many; omit for the whole stack.', minimum: 1, maximum: 10000 } }, ['name', 'x', 'y', 'role', 'slot']),
+  input_schema: schema({ ...slotProps, item: { type: 'string', description: 'Item to take from your inventory; omit to use what is in your hand.' }, n: bounded({ type: 'integer', description: 'Put exactly this many; omit for the whole stack.' }, 1, 10000) }, ['name', 'x', 'y', 'role', 'slot']),
   run: (h, i) => h.putInSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, { item: i.item as string | undefined, n: i.n as number | undefined }),
 }, ['inventory', 'at']);
 

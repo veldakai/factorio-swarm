@@ -19,6 +19,42 @@ test('the default registry lists the tool set in a fixed order, with strict-read
   assert.ok(!specs.some((s) => s.name === 'self_state' || s.name === 'nearby_entities'));
 });
 
+// The keywords a strict tool schema may use (docs: build-with-claude/structured-outputs/schema-rules). Numeric bounds,
+// string lengths, oneOf and the like are a 400 from the API, so a new tool cannot use them: bounds go through bounded().
+const PROP_KEYS = new Set(['type', 'description', 'enum', 'items']);
+const OBJECT_KEYS = new Set(['type', 'properties', 'required', 'additionalProperties']);
+const MAX_OPTIONAL = 24; // optional parameters across all schemas of a request
+
+test('every registered schema uses only the keywords strict tools accept, and stays within the API complexity limits', () => {
+  let optional = 0;
+  for (const s of defaultTools().specs()) {
+    const sch = s.input_schema as any;
+    assert.deepEqual(Object.keys(sch).filter((k) => !OBJECT_KEYS.has(k)), [], `${s.name}: schema keywords`);
+    assert.equal(sch.type, 'object', s.name);
+    assert.equal(sch.additionalProperties, false, s.name);
+    for (const r of sch.required) assert.ok(r in sch.properties, `${s.name}: required "${r}" is not a property`);
+    optional += Object.keys(sch.properties).length - sch.required.length;
+    for (const [k, p] of Object.entries<any>(sch.properties)) {
+      assert.deepEqual(Object.keys(p).filter((x) => !PROP_KEYS.has(x)), [], `${s.name}.${k}: keywords`);
+      assert.ok(['string', 'number', 'integer', 'boolean', 'array'].includes(p.type), `${s.name}.${k}: type`); // no unions
+      assert.ok(typeof p.description === 'string' && p.description.length > 5, `${s.name}.${k}: description`);
+    }
+  }
+  assert.ok(optional <= MAX_OPTIONAL, `${optional} optional parameters`);
+});
+
+test('bounds are stated in the description and enforced at exactly the boundary values', () => {
+  const s = walkTo.input_schema;
+  assert.match((s.properties.tolerance as any).description, /Between 0\.3 and 20\./);
+  assert.equal(validateInput(s, { x: 1, y: 2, tolerance: 0.3 }), null);
+  assert.equal(validateInput(s, { x: 1, y: 2, tolerance: 20 }), null);
+  assert.match(validateInput(s, { x: 1, y: 2, tolerance: 0.29 })!, /out of range \(0\.3 to 20\)/);
+  assert.match(validateInput(s, { x: 1, y: 2, tolerance: 20.01 })!, /out of range/);
+  const c = defaultTools().get('craft')!.input_schema;
+  assert.equal(validateInput(c, { recipe: 'r', count: 100 }), null);
+  assert.match(validateInput(c, { recipe: 'r', count: 101 })!, /out of range/);
+});
+
 test('a tool can be added to a registry; a duplicate name is refused', () => {
   const extra: Tool = { name: 'extra', description: 'x', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, run: async () => ({ ok: true }) };
   const r = defaultTools().add(extra);

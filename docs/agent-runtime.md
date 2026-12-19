@@ -2,7 +2,8 @@
 
 The loop that lets a Claude model play one task through the rig's motor primitives and
 senses, with a spend cap and a trace of everything. Status: unit-tested with a fake model
-and a fake player. **Not yet run against the real API or a live game.**
+and a fake player; the request is accepted by the real API (see Real API check); a real
+model has not yet driven the game.
 
 ## Run it
 
@@ -19,7 +20,7 @@ swarm agent run a1 --goal "mine 10 iron ore" [--model ID] [--cap DOLLARS_PER_HOU
 
 It needs the agent's client running (`swarm status`) and Anthropic credentials
 (`ANTHROPIC_API_KEY`, or `ant auth login`). Without usable credentials it prints one line
-and exits 1 (the model is built first; if the SDK can only tell on its first request, the bridge is closed and the trace file removed). One run per agent: `runtime/agents/AGENT/run.lock` holds the pid; a second run is refused at once, and a lock whose process is dead is taken over. The task also stops after 30 minutes of wall clock. It prints the outcome, cost
+and exits 1 (the model is built first; if the SDK can only tell on its first request, the bridge is closed and the trace file removed). A first request the API rejects (`bad_request`) stops the same way with one line quoting the API message; nothing is run and no cost is booked. One run per agent: `runtime/agents/AGENT/run.lock` holds the pid; a second run is refused at once, and a lock whose process is dead is taken over. The task also stops after 30 minutes of wall clock. It prints the outcome, cost
 and the trace file path.
 
 ## Charter runs
@@ -71,7 +72,10 @@ runTask: budget check -> model call -> tool calls, one after another -> one user
 | `agent/src/prompt.ts` | The operator system prompt |
 
 To add a tool, write a `Tool` (name, description for the model, strict schema, handler) and
-add it in `defaultTools()`. A handler returns the primitive's `{ok, ...}`; `{ok: false}` goes
+add it in `defaultTools()`. Schemas use only `type`, `description`, `enum`, `items`, `required` and
+`additionalProperties: false` (the strict-tool subset; a unit test walks every schema). Numeric bounds go through
+`bounded()`: stated in the description, enforced by `validateInput`. Tools are sent without `strict: true`, because the
+API allows 20 strict tools per request and there are 23; our own validation covers it. A handler returns the primitive's `{ok, ...}`; `{ok: false}` goes
 to the model as an error result with the reason. Tools bound their own output (`look_around`: nearest `limit`, counts by name for everything seen, how many were left out; inventory summed by item). A result over 12000 characters is replaced by a valid JSON error telling the model to narrow the query.
 
 Tools (look, then know: facts come from look tools, each paired with the gesture a human
@@ -162,10 +166,21 @@ node --test agent/test/live/
 Observed: `insert_into` leaves no window open (it must click in the world), so
 `read_opened` right after it fails with "no entity window open"; open the entity again first.
 
+## Real API check
+
+`agent/test/api/request.test.ts` sends the runtime's exact system prompt, tool list and options to the real
+API: a one-line message, then a `glance` tool round trip with the assistant content passed back unchanged.
+Not part of `npm test`; costs about half a cent per run. Measured 2026-12-19 on `claude-sonnet-5-5`: both
+requests accepted; the prefix (tools and system) is about 5.9k tokens, written to the cache on the first call
+and read on every later one.
+
+```
+ANTHROPIC_PROFILE=swarm node --test agent/test/api/
+```
+
 ## Not verified
 
-- No real API call has been made: the request shape is checked against the SDK types and a
-  fake client, not the live API.
+- A thinking block coming back from the model and being passed on: none appeared at `medium` effort in the check.
 - Cost after a server-side refusal fallback is priced at the model that answered; the
   declined part is not separated.
 - Only one scripted episode has run against a live game (see Live smoke); a real model has never driven the tools.

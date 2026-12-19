@@ -118,3 +118,7 @@
 {"at":"2026-12-19T16:17:15.682Z","item":"agent-otlp","phase":"accepted","note":"Lead will verify on the first real run; not sent to the reviewer"}
 {"at":"2026-12-19T16:17:15.757Z","item":"agent-otlp","phase":"committed","commit":"ca4e499"}
 {"at":"2026-12-19T16:18:09.888Z","item":"api-live","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"make tool schemas strict-valid, real-API request check, first-call error handling"}
+{"at":"2026-12-19T16:19:33.069Z","item":"dashboard-retire","phase":"accepted","note":"Lead checked the gap table and obs check; not sent to the reviewer. Blocked-item styling untested"}
+{"at":"2026-12-19T16:19:33.149Z","item":"dashboard-retire","phase":"committed","commit":"4ac0a37"}
+{"at":"2026-12-19T16:20:04.050Z","item":"api-live","phase":"review","note":"x"}
+{"at":"2026-12-19T16:20:10.919Z","item":"api-live","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"still building; the review entry at 16:20 was logged by mistake, not a review"}

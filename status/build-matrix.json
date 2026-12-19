@@ -205,7 +205,7 @@
           "title": "Agent runtime accepted by the real API",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "make tool schemas strict-valid, real-API request check, first-call error handling"
+          "note": "still building; the review entry at 16:20 was logged by mistake, not a review"
         }
       ]
     },
@@ -354,9 +354,9 @@
         {
           "id": "dashboard-retire",
           "title": "Retire the old status page; Grafana is the dashboard",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "gap check, then remove old dashboard"
+          "note": "Lead checked the gap table and obs check; not sent to the reviewer. Blocked-item styling untested"
         },
         {
           "id": "agent-otlp",

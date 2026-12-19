@@ -36,7 +36,7 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
- * A credentials failure on the very first model call removes the trace (nothing useful in it) and reports one line;
+ * A credentials failure or a rejected request (bad_request) on the very first model call removes the trace (nothing useful in it) and reports one line;
  * later ones keep the trace and report the normal stopped outcome. One run per agent: a second one is refused.
  */
 export async function executeRun(a: RunArgs, d: RunDeps): Promise<string[]> {
@@ -64,21 +64,25 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
       tools: defaultTools(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
     });
-    const noCredentials = (detail: string, steps: number) => {
-      if (!/^(auth|client):/.test(detail) || steps > 1) return;
+    const firstCallFailed = (detail: string, steps: number) => {
+      const auth = /^(auth|client):/.test(detail);
+      if ((!auth && !/^bad_request:/.test(detail)) || steps > 1) return;
       discard = true;
       fs.rmSync(file, { force: true });
       try { fs.rmdirSync(path.dirname(file)); } catch { /* not empty or gone */ }
-      throw new Error(`no usable credentials (${detail.replace(/\s+/g, ' ').slice(0, 160)}): set ANTHROPIC_API_KEY or run \`ant auth login\``);
+      const one = detail.replace(/\s+/g, ' ').slice(0, 300);
+      throw new Error(auth
+        ? `no usable credentials (${one.slice(0, 160)}): set ANTHROPIC_API_KEY or run \`ant auth login\``
+        : `the API rejected the first request, so nothing was run (${one}): this is a bug in the request, not in the task`);
     };
     if (charter) {
       if (!conn.memory || !conn.tick) throw new Error('this connection cannot run a charter: it has no memory or tick');
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer });
-      if (r.stopReason === 'model_error') noCredentials(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
+      if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
       return [...describeCharter(r, charter, file), ...await telemetryLine(tele)];
     }
     const out = await one(a.goal!, tracer);
-    if (out.kind === 'stopped' && out.reason === 'model_error') noCredentials(out.detail, out.steps);
+    if (out.kind === 'stopped' && out.reason === 'model_error') firstCallFailed(out.detail, out.steps);
     return [...describeOutcome(out, file), ...await telemetryLine(tele)];
   } finally {
     conn.close();

@@ -25,7 +25,7 @@ test('the request caches tools and system, uses adaptive thinking and the refusa
   assert.deepEqual(p.thinking, { type: 'adaptive' });
   assert.deepEqual(p.system, [{ type: 'text', text: 'SYS', cache_control: { type: 'ephemeral' } }]);
   assert.deepEqual(p.cache_control, { type: 'ephemeral' });
-  assert.equal(p.tools[0].strict, true);
+  assert.equal('strict' in p.tools[0], false); // 23 tools: the API allows 20 strict ones; inputs are validated in validateInput
   assert.equal(p.fallbacks, 'default');
   assert.deepEqual(p.betas, ['server-side-fallback-2026-07-01']);
   assert.equal('tool_choice' in p, false); // forced tool choice is a 400 on this model

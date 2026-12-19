@@ -36,6 +36,21 @@ test('a credentials error from the SDK prints one line, closes the bridge and le
   }
 });
 
+test('a rejected first request stops with one line naming the problem, no trace and no spend', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    const err = Anthropic.APIError.generate(400, { error: { type: 'invalid_request_error', message: "tools.2.custom: bad\nschema" } }, "tools.2.custom: bad\nschema", new Headers());
+    const model = new AnthropicModel({ client: { beta: { messages: { create: async () => { throw err; } } } } as any });
+    const t = deps(dir, model);
+    await assert.rejects(executeRun(args, t.d), (e: Error) => /^the API rejected the first request/.test(e.message) && e.message.includes('tools.2.custom: bad schema') && !e.message.includes('\n'));
+    assert.equal(t.closed(), 1);
+    assert.equal(fs.existsSync(path.join(dir, 'traces', 'r1')), false);
+    assert.equal(fs.existsSync(t.d.spendFile), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a normal run returns the outcome lines, writes the trace and keeps the spend for the next run', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
   try {
