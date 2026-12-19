@@ -461,6 +461,29 @@ test('setRecipe: the picker search sets the recipe; ingredients go in and the pr
   await clean();
 });
 
+test('setRecipe finds the picker whatever its height: nothing researched, a few technologies, everything', async () => {
+  await clean();
+  const recipeOf = (e: Ent) => truth(`${find(e)} local r = e.get_recipe() return r and r.name or ''`);
+  const setTechs = (mode: 'none' | 'few' | 'all') => truth(`
+    local f = P.force
+    for n, t in pairs(f.technologies) do t.researched = ${mode === 'all'} end
+    if ${mode === 'few'} then for _, n in ipairs({'electronics', 'steam-power', 'automation-science-pack'}) do f.technologies[n].researched = true end end
+    return true`);
+  for (const [mode, recipes] of [['none', ['iron-gear-wheel', 'iron-chest']], ['few', ['iron-gear-wheel', 'copper-cable']], ['all', ['iron-gear-wheel', 'electronic-circuit', 'copper-cable']]] as ['none' | 'few' | 'all', string[]][]) {
+    await setTechs(mode);
+    await sleep(600);
+    const a = await build('assembling-machine-1', 0, 4);
+    for (const rcp of recipes) {
+      const r = await setRecipe(p, a, rcp);
+      assert.ok(r.ok, mode + ' ' + rcp + ' ' + JSON.stringify(r));
+      assert.equal(await recipeOf(a), rcp, mode);
+    }
+    assert.equal((await p.self()).opened, 'none');
+    await clean();
+  }
+  await setTechs('few');
+});
+
 test('server log has no desync', () => {
   const log = fs.readFileSync(env.serverLog, 'utf8');
   assert.ok(!/desync/i.test(log), 'desync line in the server log');

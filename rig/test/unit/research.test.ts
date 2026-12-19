@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RESEARCH_LAYOUTS, resultPoint, searchText, queueCross, QUEUE_MAX } from '../../src/research.ts';
-import { PICKER_LAYOUTS, cellPoint, cellOrder } from '../../src/recipes.ts';
+import { PICKER_LAYOUTS, cellPoint, cellOrder, pickerShift, shiftOrder, searchPoint, gridExtra } from '../../src/recipes.ts';
 
 test('search text is the name as the screen writes it', () => {
   assert.equal(searchText('automation'), 'automation');
@@ -39,4 +39,17 @@ test('queue crosses: the current research is drawn apart, the others step 45 poi
   assert.deepEqual(queueCross(l, 0), { x: 44, y: 86 });
   assert.deepEqual(queueCross(l, 1), { x: 96, y: 86 });
   assert.deepEqual(queueCross(l, 6), { x: 321, y: 86 });
+});
+
+test('recipe picker height: the dialog moves half a cell per grid row fewer and half a tab row per extra tab row', () => {
+  const l = PICKER_LAYOUTS['1280x720@1.25'];
+  assert.equal(pickerShift(l, 4, 4), 0); // the measured one
+  assert.equal(pickerShift(l, 3, 4), 12.5); // measured: search box at 258 instead of 246
+  assert.equal(pickerShift(l, 7, 5), -37.5); // measured: search box at 208 with 7 grid rows and five tabs (one row)
+  assert.equal(pickerShift(l, 9, 5, true), -85.5); // measured: search box at 160 with 9 rows, five tabs and the quality bar
+  assert.equal(pickerShift(l, 4, 6), -23); // a sixth tab would wrap (a guess, no machine has that many groups)
+  assert.deepEqual([gridExtra(l, 4), gridExtra(l, 5), gridExtra(l, 6), gridExtra(l, 11)], [0, 0, 46, 92]);
+  assert.deepEqual(searchPoint(l, 12.5), { x: 705, y: 258.5 });
+  assert.deepEqual(cellPoint(l, 0, 12.5), { x: 527, y: 334.5 });
+  assert.deepEqual(shiftOrder(10, 12.5, 5), [10, 22.5, -2.5, 35, -15]);
 });

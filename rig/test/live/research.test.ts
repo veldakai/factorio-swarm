@@ -68,7 +68,7 @@ test('look at the research screen: queue, available technologies with cost, matc
     if ok and not t.prototype.research_trigger then o[#o+1] = n end end table.sort(o) return o`);
   assert.deepEqual(v.available.map((t) => t.name), truthNames);
   assert.ok(v.available.length >= 5);
-  assert.deepEqual(Object.keys(v).sort(), ['available', 'by_action', 'current', 'queue']); // only what the screen shows
+  assert.deepEqual(Object.keys(v).sort(), ['available', 'by_action', 'current', 'queue', 'researched']); // only what the screen shows
   assert.deepEqual(Object.keys(automation).sort(), ['name', 'packs', 'progress', 'seconds', 'units']);
   assert.deepEqual(v.by_action, []); // the three trigger technologies are done in this fixture
   assert.equal((await p.self()).opened, 'none');

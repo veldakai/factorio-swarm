@@ -334,7 +334,7 @@ is drawn apart from the other six.
 | Start research | Button at (298, 264); reads "Enqueue research" when something is queued. Clicking it queues the selected technology at the end |
 | Queue | One row of cells 45 apart; hovering a cell shows a cross at (44, 86) for the first, which removes it |
 | Technologies by action | Early ones (electronics, steam-power, automation-science-pack in this build) are researched by crafting or building, not in labs: the screen lists them as available, but Start research does nothing |
-| Recipe picker | Opens by itself on an assembling machine without a recipe; with a recipe, the button at (887, 358) in the machine window opens it (assembling machine 1 and 2). Magnifier (705, 246), first result cell (527, 322), cells 25 apart, 10 per row |
+| Recipe picker | Opens by itself on an assembling machine without a recipe; with a recipe, the button at (887, 358) in the machine window opens it (assembling machine 1 and 2). Fallback table (used when the bridge has no `gui` op): magnifier (705, 246), first result cell (527, 322), cells 25 apart, 10 per row, measured with 4 grid rows. The dialog is centred and moves with its height: half a cell down per grid row fewer (grid rows = most subgroups in one tab among enabled recipes), 23 up with the quality bar; `setRecipe` predicts the shift from that, scans half-cell steps around it and remembers the one that worked. Measured: 3 rows 258, 4 rows 246, 7 rows 208, 9 rows + quality bar 160 (confirm check 333 below the magnifier) |
 | Lab window | Inventory role `input` (12 slots, packs); status `working`, `no_power`, `no_research_in_progress` and so on |
 
 - **Where technologies are found.** `startResearch` types the name and clicks result 0. Several

@@ -17,18 +17,51 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * screenshots at half scale. Keyed by window size and GUI scale. The picker is a centred dialog;
  * with a search, results fill the grid from the first cell, 25 points per cell.
  */
-export type PickerLayout = { search: Pos; firstCell: Pos; cell: number; cols: number; change: Pos };
+export type PickerLayout = {
+  search: Pos; firstCell: Pos; cell: number; cols: number; change: Pos;
+  // The dialog is as tall as its tab rows and its grid rows need and is centred, so all of it moves with them. Measured at
+  // the reference of 4 grid rows and 1 tab row; each grid row fewer moves it down half a cell, each further tab row up half a tab row and puts the grid a tab row further below the magnifier.
+  ref: { rows: number; tabRows: number }; footer: number; confirm: Pos; tabsPerRow: number; tabRow: number;
+};
 export const PICKER_LAYOUTS: Record<string, PickerLayout> = {
   '1280x720@1.25': {
     search: { x: 705, y: 246 }, firstCell: { x: 527, y: 322 }, cell: 25, cols: 10,
     change: { x: 887, y: 358 }, // the recipe button in the machine window; opens the picker (assembling machine 1 and 2)
+    ref: { rows: 4, tabRows: 1 }, confirm: { x: 761, y: 333 }, // with the quality bar a click only selects the recipe; this green check (y relative to the magnifier) applies it
+    footer: 46, // the 'Ingredient quality' bar once quality is unlocked adds this height (measured: 9 rows and the bar at 160)
+    tabsPerRow: 5, tabRow: 46, // 258 measured with 3 grid rows; tab row height from the icons (44) and the gap: a first guess the scan corrects
   },
 };
 
-/** Centre of result cell k (0-based). */
-export function cellPoint(l: PickerLayout, k: number): Pos {
-  return { x: l.firstCell.x + l.cell * (k % l.cols), y: l.firstCell.y + l.cell * Math.floor(k / l.cols) };
+/** Centre of result cell k (0-based), for a dialog moved down by dy points from the measured one. */
+export function cellPoint(l: PickerLayout, k: number, dy = 0): Pos {
+  return { x: l.firstCell.x + l.cell * (k % l.cols), y: l.firstCell.y + l.cell * Math.floor(k / l.cols) + dy };
 }
+
+/** The search magnifier of a dialog moved down by dy. */
+export const searchPoint = (l: PickerLayout, dy: number): Pos => ({ x: l.search.x, y: l.search.y + dy });
+
+/** How far the dialog sits below the measured one, from what decides its height: grid rows (most subgroups in any tab) and tabs. */
+export function pickerShift(l: PickerLayout, rows: number, groups: number, quality = false): number {
+  return (l.cell / 2) * (l.ref.rows - rows) - (quality ? l.footer / 2 : 0) - (l.tabRow / 2) * (tabRows(l, groups) - l.ref.tabRows);
+}
+const tabRows = (l: PickerLayout, groups: number) => Math.max(1, Math.ceil(groups / l.tabsPerRow));
+
+/** How much further below the magnifier the grid starts than in the measured dialog: one tab row per extra row of tabs. */
+export const gridExtra = (l: PickerLayout, groups: number): number => l.tabRow * (tabRows(l, groups) - l.ref.tabRows);
+
+/** Dialog shifts to try: the predicted one, then steps of half a cell either way, nearest first. */
+export function shiftOrder(predicted: number, step: number, count = 7): number[] {
+  const out = [predicted];
+  for (let i = 1; out.length < count; i++) out.push(predicted + step * i, predicted - step * i);
+  return out.slice(0, count);
+}
+
+// What the first dialog shift that worked was, per layout and (rows, groups): the next call goes straight there.
+const learned = new Map<string, number>();
+const SHIFT_STEP = 12.5; // half a cell: the dialog moves in these steps, so no shift is jumped over
+const SHIFTS = 21;
+const MAX_ATTEMPTS = 24;
 
 /** Which cells to try, in order: the predicted one first (rank among the matches of its own group), then the others. */
 export function cellOrder(rank: number, matches: number, max = 4): number[] {
@@ -47,6 +80,19 @@ local proto = prototypes.entity[A.entity]
 local cats = proto and proto.crafting_categories or {}
 local function can(rc) for _, c in ipairs(rc.prototype.categories) do if cats[c] then return true end end return false end
 local list = {}
+local shown = {}
+for _, rc in pairs(P.force.recipes) do
+  if rc.enabled and not rc.hidden and not rc.prototype.parameter and can(rc) then
+    shown[rc.group.name] = shown[rc.group.name] or {}
+    shown[rc.group.name][rc.subgroup.name] = true
+  end
+end
+local groups, rows = 0, 0
+for _, sg in pairs(shown) do
+  groups = groups + 1
+  local c = 0 for _ in pairs(sg) do c = c + 1 end
+  if c > rows then rows = c end
+end
 for n, rc in pairs(P.force.recipes) do
   if rc.enabled and not rc.hidden and can(rc) and n:gsub('-', ' '):find(A.text, 1, true) then
     list[#list+1] = {n = n, g = rc.group.name, go = rc.group.order, so = rc.subgroup.order, o = rc.order}
@@ -61,7 +107,7 @@ end)
 local mine, rank, same = nil, 0, 0
 for _, x in ipairs(list) do if x.n == A.recipe then mine = x end end
 if mine then for _, x in ipairs(list) do if x.g == mine.g then if x.n == A.recipe then rank = same end same = same + 1 end end end
-return J{known = true, enabled = r.enabled, can = can(r), matches = #list, rank = rank}`;
+return J{known = true, enabled = r.enabled, can = can(r), matches = #list, rank = rank, groups = groups, rows = rows, quality = P.force.technologies['quality-module'] ~= nil and P.force.technologies['quality-module'].researched}`;
 
 /** Polls the widgets on screen until the recipe picker shows (with field: and its search box is open), or null after ms. */
 async function pickerNow(p: Player, ms: number, field = false): Promise<Picker | null> {
@@ -133,7 +179,7 @@ async function setRecipeOnScreen(p: Player, machine: { name: string; position: P
  * unresearched recipe, one this machine cannot make, and a machine that is not an assembling
  * machine. Leaves no window open.
  */
-export async function setRecipe(p: Player, machine: { name: string; position: Pos }, recipe: string): Promise<Result<{ recipe: string; changed: boolean }>> {
+export async function setRecipe(p: Player, machine: { name: string; position: Pos }, recipe: string): Promise<Result<{ recipe: string; changed: boolean; shift?: number }>> {
   const key = `${p.window.w}x${p.window.h}@${(await p.self()).scale}`;
   const l = PICKER_LAYOUTS[key];
   const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: searchText(recipe) });
@@ -145,30 +191,45 @@ export async function setRecipe(p: Player, machine: { name: string; position: Po
   if (!l) return { ok: false, reason: `no recipe picker layout for ${key}` };
 
   if ((await closeModals(p)) === 'open') return { ok: false, reason: 'a window covering the game would not close' }; // the game menu, for one
-  const o = await p.openEntity(machine);
-  if (!o.ok) return o;
+  const sig = `${key}|${info.rows}|${info.groups}`;
+  const shifts = learned.has(sig) ? [learned.get(sig)!] : shiftOrder(pickerShift(l, info.rows, info.groups, !!info.quality), SHIFT_STEP, SHIFTS);
+  const extra = gridExtra(l, info.groups);
+  let attempts = 0;
+  let last: string | null = null;
   try {
-    if (o.opened.type !== 'assembling-machine') return { ok: false, reason: `${machine.name} has no recipe to set` };
-    if (o.opened.recipe === recipe) return { ok: true, recipe, changed: false };
-    let recipeNow = o.opened.recipe;
-    let pickerOpen = recipeNow === null; // a machine without a recipe shows the picker by itself
-    for (const k of cellOrder(info.rank, info.matches)) {
-      if (!pickerOpen) {
-        await p.click(l.change); await sleep(450);
-        await p.click(l.search); await sleep(250);
-        await p.type(searchText(recipe)); await sleep(450);
-      } else if (k === cellOrder(info.rank, info.matches)[0]) {
-        await p.click(l.search); await sleep(250);
-        await p.type(searchText(recipe)); await sleep(450);
+    for (const dy of shifts) {
+      // Each shift starts from a clean machine window: the picker opens by itself on a machine without a recipe,
+      // or from the recipe button; a miss of the magnifier must not leave a box half open for the next try.
+      await p.closeGui();
+      const o = await p.openEntity(machine);
+      if (!o.ok) return o;
+      if (o.opened.type !== 'assembling-machine') return { ok: false, reason: `${machine.name} has no recipe to set` };
+      if (o.opened.recipe === recipe) return { ok: true, recipe, changed: false };
+      let recipeNow = o.opened.recipe;
+      let searched = false;
+      for (const k of cellOrder(info.rank, info.matches)) {
+        if (attempts++ >= MAX_ATTEMPTS) break;
+        if (recipeNow !== null && !searched) { await p.click(l.change); await sleep(450); } // the picker is open by itself only without a recipe
+        if (!searched) {
+          await p.click(searchPoint(l, dy)); await sleep(250);
+          await p.type(searchText(recipe)); await sleep(450);
+          searched = true;
+        }
+        await p.click(cellPoint(l, k, dy + extra));
+        if (info.quality) { await sleep(250); await p.click({ x: l.confirm.x, y: l.search.y + dy + l.confirm.y }); }
+        const r = await p.until(async () => (await p.opened())?.recipe ?? null, (x) => x === recipe, 1200, 100);
+        if (r.held) { learned.set(sig, dy); return { ok: true, recipe, changed: true, shift: dy }; }
+        last = r.value;
+        // Nothing changed: the magnifier or the cell was missed at this shift, try the next shift. Another recipe came
+        // out: the search worked and this was the wrong result, so the picker is closed: open it again for the next cell.
+        if (r.value === recipeNow) break;
+        recipeNow = r.value;
+        searched = false;
       }
-      await p.click(cellPoint(l, k));
-      const r = await p.until(async () => (await p.opened())?.recipe ?? null, (x) => x === recipe, 1500, 100);
-      if (r.held) return { ok: true, recipe, changed: true };
-      // The picker closed on another recipe (reopen it next time), or nothing happened (it is still open).
-      pickerOpen = r.value === recipeNow;
-      recipeNow = r.value;
+      if (attempts >= MAX_ATTEMPTS) break;
     }
-    return { ok: false, reason: 'recipe was not set (the picker search found no match)', recipe: recipeNow };
+    learned.delete(sig);
+    return { ok: false, reason: 'recipe was not set (the picker search found no match)', recipe: last };
   } finally {
     await p.closeGui().catch(() => {});
     await closeModals(p).catch(() => {}); // a picker or menu left behind would show here
