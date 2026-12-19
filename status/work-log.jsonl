@@ -141,3 +141,13 @@
 {"at":"2026-12-19T16:42:08.139Z","item":"case-runner","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"eval case schema, locks, action runner, postgres rows"}
 {"at":"2026-12-19T16:42:27.310Z","item":"calculator","phase":"review","agent":"reviewer"}
 {"at":"2026-12-19T16:42:30.131Z","item":"obs-nav","phase":"review","agent":"observability","model":"claude-sonnet-5-5","note":"verified by screenshots and swarm obs check"}
+{"at":"2026-12-19T16:42:55.131Z","item":"obs-nav","phase":"accepted","note":"Lead compared Flow and Cost screenshots: tabs identical and in the same place. Clicking not verified"}
+{"at":"2026-12-19T16:42:55.220Z","item":"obs-nav","phase":"committed","commit":"5202e67"}
+{"at":"2026-12-19T16:43:21.476Z","item":"roadmap","phase":"fix","agent":"planner","model":"claude-opus-5-5"}
+{"at":"2026-12-19T16:43:21.650Z","item":"eval-plan","phase":"fix","agent":"test-architect","model":"claude-opus-5-5"}
+{"at":"2026-12-19T16:44:27.365Z","item":"calculator","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: probabilities, loops, gap, machine choice, rate check"}
+{"at":"2026-12-19T16:44:28.359Z","item":"client-profiles","phase":"build","agent":"bridge-engineer","model":"claude-opus-5-5","note":"Measure client cost, find levers, add background/watch/stream profiles"}
+{"at":"2026-12-19T16:44:35.704Z","item":"roadmap","phase":"committed","commit":"f80402d"}
+{"at":"2026-12-19T16:45:19.611Z","item":"eval-plan","phase":"committed","commit":"5d4f3c4"}
+{"at":"2026-12-19T16:45:30.268Z","item":"roadmap","phase":"accepted","note":"Council of three reviewed; lead decisions applied. Numbers beyond burner city are guesses until the baseline"}
+{"at":"2026-12-19T16:45:31.370Z","item":"eval-plan","phase":"accepted","note":"Council of three reviewed; one gate table; baseline cells pending seed study"}

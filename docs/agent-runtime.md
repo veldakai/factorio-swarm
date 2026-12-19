@@ -124,6 +124,31 @@ The know-how, written for the model.
 
 A file that fails to parse is skipped in the catalogue with one `warning:` line on stderr; naming it with `--playbook` still fails with the one-line error. The model cannot load a playbook itself yet: the operator picks them with `--playbook`.
 
+## Rulebook
+
+Humans give the agent instructions and standing rules in chat. `agent/src/ears.ts` reads the
+new console lines the client shows (`Player.heard`, a read-only look), classifies each with the
+`chat-line` reflex ([reflexes.md](reflexes.md)) and acts on lines meant for this agent:
+
+| Line | What happens |
+| --- | --- |
+| instruction or pattern, for me or everyone | `interpret-rule` writes a short rule and its scope; the rule is stored; the agent says "Understood, NAME: rule" through chat |
+| question for me, design idea | A note for the operator, no rule |
+| for someone else, chatter | Ignored |
+| reflex unsure, failed or over budget | A note with the original line: the operator reads it itself |
+
+The rulebook is `runtime/agents/AGENT/rulebook.json` (`agent/src/rulebook.ts`): per rule the
+original words, speaker, tick, the interpreted rule, scope (permanent, phase, area, role) and
+state (active, done, revoked). It also keeps the newest chat tick handled, so a restart does not
+hear old lines again; a fresh rulebook hears what the console still shows. `withRules(system, book, scope)`
+appends the active rules that fit the current scope, oldest first, in fixed wording: the same rules
+give the same bytes. Phase and role rules without a value apply everywhere; area rules always come
+along and name their place for the model to judge. New rules reach a running task through the loop
+hook `beforeStep`, whose text is added as a user message before the model call.
+
+Status: parts unit-tested; reading chat and the reflex calls checked live on one client (a line
+from the server console was heard and classified). Not wired into `swarm agent run` yet.
+
 ## Trace
 
 `runtime/traces/RUN/AGENT.jsonl`, one finished span per line (children before parents),

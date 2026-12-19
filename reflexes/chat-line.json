@@ -1,0 +1,152 @@
+{
+  "name": "chat-line",
+  "version": 2,
+  "threshold": 0.7,
+  "question": "You are the ears of an AI player in a multiplayer Factorio game, where humans and AI players share one chat. A line has just appeared in the chat. Classify what kind of line it is and who it is for. The chat is English and Czech, with typos, pings (@name, [gps=x,y] map tags) and sarcasm.",
+  "inputs": [
+    {
+      "name": "line",
+      "description": "The chat line, as written."
+    },
+    {
+      "name": "speaker",
+      "description": "Who wrote the line."
+    },
+    {
+      "name": "me",
+      "description": "The name of the AI player you are the ears of."
+    },
+    {
+      "name": "recent",
+      "description": "The few lines before it, oldest first, as \"speaker: text\". May be empty."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "kind",
+      "description": "What kind of line it is.",
+      "answers": [
+        {
+          "value": "question",
+          "meaning": "asks for information or an answer (what, where, how many, is it, can you hear me)"
+        },
+        {
+          "value": "instruction",
+          "meaning": "asks or orders someone to do something once, now or for a while: build, mine, go, stop, wait, research; a polite \"can you make me X\" is an instruction; a short answer like \"yes please\" or \"next to the lab\" that tells someone what to do in reply to a question is an instruction"
+        },
+        {
+          "value": "design",
+          "meaning": "proposes or discusses how something should be laid out or built: layout, ratios, a plan, an idea, a blueprint; an opinion on a design, not an order"
+        },
+        {
+          "value": "pattern",
+          "meaning": "states a standing rule, preference or convention for how things are always done (\"from now on\", \"always\", \"never\", \"whenever\", \"every time\", \"every chest you place\", \"the convention is\"), also when aimed at one player"
+        },
+        {
+          "value": "chatter",
+          "meaning": "social talk, reactions, jokes, greetings, thanks, praise, status, sarcasm, anything that asks for nothing; a bare \"ok\" or \"thanks\" is chatter"
+        }
+      ]
+    },
+    {
+      "name": "addressed_to",
+      "description": "Who the line is for.",
+      "answers": [
+        {
+          "value": "me",
+          "meaning": "the line is for the agent named in `me`: it names it, or it clearly answers or follows something the agent just said"
+        },
+        {
+          "value": "another_agent",
+          "meaning": "the line is for one specific other player or agent, by name or because it answers that player's last line, or it is a remark about that named player to them"
+        },
+        {
+          "value": "everyone",
+          "meaning": "the line is for the whole group: \"anyone\", \"all of you\", two or more players named together, announcements (\"afk\", \"dinner time\"), remarks to the room (praise of the factory, a milestone, a standing rule for all)"
+        },
+        {
+          "value": "nobody",
+          "meaning": "the line is for no one: a muttered reaction (\"ugh\", \"oh no\", \"lol\"), sarcasm about a situation, talk to oneself"
+        }
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "line": "Ada can you send me the iron plates from the chest",
+        "speaker": "noah",
+        "me": "Ada",
+        "recent": []
+      },
+      "output": {
+        "kind": "instruction",
+        "addressed_to": "me"
+      }
+    },
+    {
+      "input": {
+        "line": "anyone know where the stone is",
+        "speaker": "ivy",
+        "me": "Ada",
+        "recent": []
+      },
+      "output": {
+        "kind": "question",
+        "addressed_to": "everyone"
+      }
+    },
+    {
+      "input": {
+        "line": "always keep the coal chest above 200",
+        "speaker": "noah",
+        "me": "Ada",
+        "recent": [
+          "ivy: coal ran out again"
+        ]
+      },
+      "output": {
+        "kind": "pattern",
+        "addressed_to": "everyone"
+      }
+    },
+    {
+      "input": {
+        "line": "what about putting the labs in two rows",
+        "speaker": "ivy",
+        "me": "Ada",
+        "recent": []
+      },
+      "output": {
+        "kind": "design",
+        "addressed_to": "everyone"
+      }
+    },
+    {
+      "input": {
+        "line": "haha nice",
+        "speaker": "noah",
+        "me": "Ada",
+        "recent": [
+          "ivy: i fell in the lake"
+        ]
+      },
+      "output": {
+        "kind": "chatter",
+        "addressed_to": "nobody"
+      }
+    },
+    {
+      "input": {
+        "line": "Zed go and grab some wood",
+        "speaker": "ivy",
+        "me": "Ada",
+        "recent": []
+      },
+      "output": {
+        "kind": "instruction",
+        "addressed_to": "another_agent"
+      }
+    }
+  ]
+}

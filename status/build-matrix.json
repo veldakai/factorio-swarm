@@ -213,7 +213,8 @@
           "id": "roadmap",
           "title": "Roadmap: stage exits, critical path, hard problems",
           "state": "done",
-          "changed": "2026-12-19"
+          "changed": "2026-12-19",
+          "note": "Council of three reviewed; lead decisions applied. Numbers beyond burner city are guesses until the baseline"
         }
       ]
     },
@@ -255,6 +256,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "With gui-containers; counted inserts move whole stacks, exact counts via slot clicks"
+        },
+        {
+          "id": "client-profiles",
+          "title": "Client resource profiles: background, watch, stream",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "Measure client cost, find levers, add background/watch/stream profiles"
         }
       ]
     },
@@ -385,9 +393,9 @@
         {
           "id": "obs-nav",
           "title": "One navigation across all dashboards",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "verified by screenshots and swarm obs check"
+          "note": "Lead compared Flow and Cost screenshots: tabs identical and in the same place. Clicking not verified"
         }
       ]
     },
@@ -411,7 +419,8 @@
           "id": "eval-plan",
           "title": "Test plan: levels 1-4, seeds, scoring, gates",
           "state": "done",
-          "changed": "2026-12-19"
+          "changed": "2026-12-19",
+          "note": "Council of three reviewed; one gate table; baseline cells pending seed study"
         },
         {
           "id": "seed-study",
@@ -428,12 +437,14 @@
         {
           "id": "chat-reflex",
           "title": "Reflex: classify chat lines and pings",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19"
         },
         {
           "id": "rulebook",
           "title": "Owner rulebook with scopes",
-          "state": "todo"
+          "state": "done",
+          "changed": "2026-12-19"
         },
         {
           "id": "reflex-layer",
@@ -506,7 +517,7 @@
           "title": "Calculator from the game data dump",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "production calculator from game data dump"
+          "note": "review fixes: probabilities, loops, gap, machine choice, rate check"
         },
         {
           "id": "gap-report",

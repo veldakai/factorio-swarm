@@ -23,6 +23,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm client window <agent> (--front | --back | --attach | --detach) [--frame x,y,w,h]
                                          front: show above other windows (watching); back: park below
                                          (default); attach: a human takes over; detach: hand back
+  swarm reflex eval NAME [--split held|tune|all] [--provider haiku|jev] [--cap USD] [--misses]
+                                         run a reflex over its labelled cases (real API calls; prints accuracy, escalation, cost)
   swarm client call <agent> '<json>'       raw bridge request
   swarm calc ITEM --rate N [--machines burner|basic|electric]   machines, raw inputs, power for a rate per minute
   swarm calc --tech NAME [--upto]        science packs a technology costs; swarm data dump refreshes data/gamedata.json
@@ -269,6 +271,22 @@ async function agentCmd(sub: string | undefined, rest: string[]): Promise<void> 
   await runAgentCommand(rest);
 }
 
+/** swarm reflex eval NAME [--split held|tune|all] [--provider haiku|jev] [--cap USD] [--misses] */
+async function reflexCmd(sub: string | undefined, rest: string[]): Promise<void> {
+  const usage = 'usage: swarm reflex eval NAME [--split held|tune|all] [--provider haiku|jev] [--cap USD] [--misses]';
+  if (sub !== 'eval') throw new Error(usage);
+  const a = parseArgs(rest, ['misses']);
+  const name = a.pos[0];
+  if (!name || a.pos.length > 1) throw new Error(usage);
+  const split = flag(a, 'split') ?? 'held';
+  const provider = flag(a, 'provider') ?? 'haiku';
+  if (!['held', 'tune', 'all'].includes(split) || !['haiku', 'jev'].includes(provider)) throw new Error(usage);
+  const cap = Number(flag(a, 'cap') ?? 0.5);
+  if (!Number.isFinite(cap) || cap < 0) throw new Error('--cap must be dollars, 0 or more');
+  const { runReflexEval } = await import('../../agent/src/reflex-cli.ts');
+  for (const line of await runReflexEval({ name, split: split as 'held', provider: provider as 'haiku', capUsd: cap, misses: a.flags.misses === true })) console.log(line);
+}
+
 async function main(argv: string[]): Promise<void> {
   const [cmd, sub, ...rest] = argv;
   if (cmd === 'setup') setup(flag(parseArgs(argv.slice(1)), 'from'));
@@ -278,6 +296,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'matrix') matrix(sub, rest);
   else if (cmd === 'work') work(sub, rest);
   else if (cmd === 'agent') await agentCmd(sub, rest);
+  else if (cmd === 'reflex') await reflexCmd(sub, rest);
   else if (cmd === 'calc') (await import('./calccmd.ts')).calcCommand(argv.slice(1));
   else if (cmd === 'data') (await import('./calccmd.ts')).dataCommand(sub);
   else if (cmd === 'obs') await (await import('./obs.ts')).obsCommand(sub, rest);

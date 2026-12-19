@@ -1,0 +1,97 @@
+{
+  "name": "interpret-rule",
+  "version": 1,
+  "threshold": 0.6,
+  "question": "You are the ears of an AI player in a multiplayer Factorio game. A human wrote an instruction or a standing rule in the chat, for you. Write down what the owner wants as one short imperative rule, and say how long and where it applies.",
+  "inputs": [
+    {
+      "name": "line",
+      "description": "The chat line, as written."
+    },
+    {
+      "name": "speaker",
+      "description": "Who wrote the line."
+    },
+    {
+      "name": "me",
+      "description": "Your name."
+    },
+    {
+      "name": "kind",
+      "description": "instruction (an order for now) or pattern (a standing rule)."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "rule",
+      "description": "The rule as one short imperative sentence in English, with the numbers and names of the original. No names of speakers."
+    },
+    {
+      "name": "scope",
+      "description": "How far the rule reaches.",
+      "answers": [
+        {
+          "value": "permanent",
+          "meaning": "for the rest of the game (\"from now on\", \"always\", \"never\")"
+        },
+        {
+          "value": "phase",
+          "meaning": "for the current stage of the game or the current job; a one-off order is a phase rule"
+        },
+        {
+          "value": "area",
+          "meaning": "only in one place on the map"
+        },
+        {
+          "value": "role",
+          "meaning": "only for one role (miner, builder, scout, hauler, researcher)"
+        }
+      ]
+    },
+    {
+      "name": "scope_value",
+      "description": "For area: the place as the speaker named it. For role: the role. For phase: the phase if named. Otherwise an empty string."
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "line": "from now on use yellow belts only",
+        "speaker": "noah",
+        "me": "Ada",
+        "kind": "pattern"
+      },
+      "output": {
+        "rule": "Use yellow belts only.",
+        "scope": "permanent",
+        "scope_value": ""
+      }
+    },
+    {
+      "input": {
+        "line": "Ada build 10 more furnaces",
+        "speaker": "noah",
+        "me": "Ada",
+        "kind": "instruction"
+      },
+      "output": {
+        "rule": "Build 10 more furnaces.",
+        "scope": "phase",
+        "scope_value": ""
+      }
+    },
+    {
+      "input": {
+        "line": "Ada stay away from the lake area",
+        "speaker": "ivy",
+        "me": "Ada",
+        "kind": "instruction"
+      },
+      "output": {
+        "rule": "Stay away from the lake area.",
+        "scope": "area",
+        "scope_value": "the lake area"
+      }
+    }
+  ]
+}

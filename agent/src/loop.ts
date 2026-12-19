@@ -32,11 +32,14 @@ export type RunTaskOptions = {
   resume?: Message[];
   /** Playbooks in the system prompt, as name@version#hash; recorded on the task span. */
   playbooks?: string[];
+  /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
+  beforeStep?: () => Promise<string | undefined>;
 };
 
 // Last resort: tools bound their own output, so a result this long means a tool needs a narrower query.
 const MAX_RESULT_CHARS = 12_000;
 const RELEASE_TIMEOUT_MS = 3000;
+const HOOK_TIMEOUT_MS = 90_000;
 
 type Timed<T> = { timedOut: false; value: T } | { timedOut: true };
 
@@ -102,6 +105,13 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
     if (steps >= o.maxSteps) return stop('max_steps', `reached ${o.maxSteps} steps`);
     const b = o.budget.check();
     if (!b.ok) return stop('budget', b.reason, b.resumeAtMs);
+
+    if (o.beforeStep) {
+      try {
+        const t = await within(o.beforeStep(), HOOK_TIMEOUT_MS);
+        if (!t.timedOut && t.value) messages.push({ role: 'user', content: t.value });
+      } catch { /* a failing hook must not stop the task */ }
+    }
 
     steps++;
     const step = o.tracer.startSpan(`step ${steps}`, { parent: task, attributes: { 'swarm.step': steps } });
