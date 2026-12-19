@@ -9,7 +9,7 @@ import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src/routines/gather.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
-type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
+type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'call' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'releaseAll'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'

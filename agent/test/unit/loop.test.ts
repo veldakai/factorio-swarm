@@ -68,7 +68,7 @@ test('a routine tool records the routine name and version on its span', async ()
   await t.run();
   const g = t.spans.find((s) => s.name === 'tool gather')!;
   assert.equal(g.attributes['swarm.routine.name'], 'gather');
-  assert.equal(g.attributes['swarm.routine.version'], 1);
+  assert.equal(g.attributes['swarm.routine.version'], 2);
   assert.equal(t.spans.find((s) => s.name === 'tool mine')!.attributes['swarm.routine.name'], undefined);
 });
 

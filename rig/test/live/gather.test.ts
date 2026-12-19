@@ -1,6 +1,6 @@
 // Live: the gather routine on a real client. Fixtures and ground truth through RCON; the routine itself uses input and senses only.
 // Needs a server and one client: FSWARM_SOCK, FSWARM_PLAYER, FSWARM_RCON, FSWARM_RCON_PASS, FSWARM_SERVER_LOG.
-import { test, before, after } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { connect, env } from './fixture.ts';
@@ -8,6 +8,7 @@ import { Looks } from '../../src/looks.ts';
 import { gather, type GatherResource } from '../../src/routines/gather.ts';
 import type { Pos } from '../../src/senses.ts';
 
+// Needs a peaceful map: create the server with eval/maps/eval-gen.json and eval-settings.json (swarm server create --map-gen-settings ...).
 let c: Awaited<ReturnType<typeof connect>>;
 let looks: Looks;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -16,9 +17,19 @@ const speeds: string[] = [];
 before(async () => {
   c = await connect();
   looks = new Looks(c.p);
-  // Fixture: the routine does not fight, and the test world has biters. Remove them so a run is not a coin flip.
-  await c.truth(`for _, e in ipairs(P.surface.find_entities_filtered{force = 'enemy', position = {0, 0}, radius = 700}) do e.destroy() end
-    P.opened = nil P.clear_cursor() return true`);
+  // The first RCON command on a fresh server can fail once (achievements warning): absorb it.
+  const first = c.truth;
+  c.truth = async (lua: string) => {
+    for (let i = 0; ; i++) {
+      try { return await first(lua); } catch (e) { if (i >= 2) throw e; await sleep(500); }
+    }
+  };
+  await c.truth('return true');
+});
+beforeEach(async () => {
+  // The character must be alive and on the ground before every test (a respawn takes a few seconds).
+  const alive = await c.p.until(async () => c.truth('return P.character ~= nil and P.character.valid'), (a) => a === true, 20000, 500);
+  assert.ok(alive.held, 'the test character is alive');
 });
 after(() => {
   console.log('measured:', speeds.join('; '));
@@ -42,7 +53,7 @@ async function standNear(x: number, y: number): Promise<Pos> {
   return pos;
 }
 const have = (item: string) => c.truth(`return P.get_main_inventory().get_item_count('${item}')`) as Promise<number>;
-const hands = () => ({ self: c.p.self.bind(c.p), walkTo: c.p.walkTo.bind(c.p), mine: c.p.mine.bind(c.p), nearby: c.p.nearby.bind(c.p), releaseAll: c.p.releaseAll.bind(c.p), looks });
+const hands = () => ({ self: c.p.self.bind(c.p), walkTo: c.p.walkTo.bind(c.p), mine: c.p.mine.bind(c.p), nearby: c.p.nearby.bind(c.p), releaseAll: c.p.releaseAll.bind(c.p), call: c.p.call.bind(c.p), looks });
 
 async function run(resource: GatherResource, count: number, maxSeconds: number, item: string = resource) {
   const t = Date.now();
@@ -71,7 +82,7 @@ test('coal 10', async () => {
   speeds.push(`coal ${((r.gathered / secs) * 60).toFixed(1)}/min`);
 });
 
-test('wood 5 from a forest', async () => {
+test('wood 20 from a natural forest', async () => {
   const at: Pos = await c.truth(`
     local best, bp = 0
     for _, t in ipairs(P.surface.find_entities_filtered{type = 'tree', position = {0, 0}, radius = 300, limit = 400}) do
@@ -79,19 +90,10 @@ test('wood 5 from a forest', async () => {
       if n > best then best, bp = n, t.position end
     end
     return bp`);
-  const here = await standNear(at.x - 6, at.y - 6);
-  // Fixture: earlier runs thin out the forest, so plant a few trees around the player.
-  await c.truth(`local n = 0
-    for i = 1, 40 do
-      local a, d = i * 2.4, 3 + (i % 7)
-      local pos = {${here.x} + d * math.cos(a), ${here.y} + d * math.sin(a)}
-      if n < 10 and P.surface.can_place_entity{name = 'tree-01', position = pos} then P.surface.create_entity{name = 'tree-01', position = pos} n = n + 1 end
-    end
-    return n`);
-  await sleep(500);
-  const { r, secs } = await run('wood', 5, 60);
+  await standNear(at.x - 6, at.y - 6); // natural trees only: nothing is planted
+  const { r, secs } = await run('wood', 20, 90);
   assert.ok(r.ok, JSON.stringify(r));
-  assert.ok(r.gathered >= 5);
+  assert.ok(r.gathered >= 20);
   speeds.push(`wood ${((r.gathered / secs) * 60).toFixed(1)}/min`);
 });
 
@@ -119,6 +121,66 @@ test('starting away from the patch: finds it on the map and walks there', async 
   const { r, secs } = await run('copper-ore', 10, 120);
   assert.ok(r.ok, JSON.stringify(r));
   speeds.push(`copper-ore from afar ${r.gathered} in ${secs.toFixed(0)} s`);
+});
+
+test('wood 8 where trees are sparse (3 or fewer within 40 tiles, 8 or more within 90): slow, ends cleanly', async () => {
+  const spot: Pos = await c.truth(`
+    for i = 1, 60 do
+      local x, y = (i * 53) % 400 - 200, (i * 97) % 400 - 200
+      local p = P.surface.find_non_colliding_position('character', {x, y}, 20, 1)
+      if p and P.surface.is_chunk_generated({math.floor(p.x / 32), math.floor(p.y / 32)}) and P.surface.count_entities_filtered{type = 'tree', position = p, radius = 40} <= 3
+        and P.surface.count_entities_filtered{type = 'tree', position = p, radius = 90} >= 8
+        and P.force.is_chunk_charted(P.surface, {math.floor(p.x / 32), math.floor(p.y / 32)}) then return p end
+    end`);
+  assert.ok(spot, 'a sparse spot exists');
+  await standNear(spot.x, spot.y);
+  const { r, secs } = await run('wood', 8, 120);
+  speeds.push(`wood sparse: ${r.gathered} in ${secs.toFixed(0)} s (${r.ok ? 'ok' : r.reason})`);
+  // Searching on foot is slow: the test asks for a clean end (found some, or a timeout near the limit), not for speed.
+  assert.ok(r.ok || r.reason === 'timeout', JSON.stringify(r));
+  assert.ok(secs < 120 + 15, `stopped ${secs.toFixed(0)} s after start`);
+});
+
+test('a full inventory is named, nothing is mined', async () => {
+  const at = await nearestOf('iron-ore');
+  await standNear(at.x + 4, at.y + 4);
+  await c.truth(`local inv = P.get_main_inventory()
+    while inv.can_insert{name = 'copper-plate', count = 100} do inv.insert{name = 'copper-plate', count = 100} end return true`);
+  const { r } = await run('iron-ore', 5, 30);
+  assert.ok(!r.ok);
+  assert.equal(r.reason, 'inventory full');
+  assert.equal(r.gathered, 0);
+});
+
+test('a chest standing on every ore tile in view: reason names the chest, nothing is mined', async () => {
+  const iron = await nearestOf('iron-ore');
+  // Fixture: a private 3x2 ore patch, well away from other iron, each tile under a chest.
+  const spot: Pos = await c.truth(`
+    for _, d in ipairs{{150, 0}, {-150, 0}, {0, 150}, {0, -150}, {110, 110}, {-110, -110}} do
+      local p = P.surface.find_non_colliding_position('character', {${iron.x} + d[1], ${iron.y} + d[2]}, 30, 1)
+      if p and P.surface.count_entities_filtered{name = 'iron-ore', position = p, radius = 60, limit = 1} == 0 then return p end
+    end`);
+  assert.ok(spot, 'a free spot away from iron exists');
+  await standNear(spot.x, spot.y);
+  const tiles: Pos[] = await c.truth(`
+    local out = {}
+    for i = 0, 2 do for j = 0, 1 do
+      local pos = {math.floor(P.position.x) + 3.5 + i, math.floor(P.position.y) + 3.5 + j}
+      P.surface.create_entity{name = 'iron-ore', position = pos, amount = 200}
+      local ch = P.surface.create_entity{name = 'wooden-chest', position = pos, force = 'player'}
+      if ch then out[#out + 1] = pos end
+    end end
+    return out`);
+  assert.equal(tiles.length, 6, 'the chests stand on the ore');
+  await sleep(1000);
+  try {
+    const { r } = await run('iron-ore', 5, 60);
+    assert.ok(!r.ok);
+    assert.equal(r.reason, 'tile blocked by wooden-chest');
+    assert.equal(r.gathered, 0);
+  } finally {
+    await c.truth(`for _, e in ipairs(P.surface.find_entities_filtered{position = P.position, radius = 12, name = {'wooden-chest', 'iron-ore'}}) do e.destroy() end return true`);
+  }
 });
 
 test('the server log has no desync line', () => {
