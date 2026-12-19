@@ -175,3 +175,6 @@
 {"at":"2026-12-19T17:16:38.554Z","item":"client-profiles","phase":"accepted","note":"Not reviewed; lead read the measurements. OBS capture of a stream client and the Grafana gauges not verified"}
 {"at":"2026-12-19T17:16:38.640Z","item":"client-profiles","phase":"committed","commit":"05ab971"}
 {"at":"2026-12-19T17:17:47.578Z","item":"charter-v2","phase":"build","note":"step 1 done: checks, v2 charter, done detection, trace text, unit tests; next live smoke"}
+{"at":"2026-12-19T17:27:09.643Z","item":"gui-research","phase":"accepted","note":"Reviewed; blind key presses fixed with a read-only open-window probe. Other window sizes not covered"}
+{"at":"2026-12-19T17:27:09.725Z","item":"gui-research","phase":"committed","commit":"01cebe6"}
+{"at":"2026-12-19T17:31:57.949Z","item":"case-runner","phase":"review","agent":"rig-engineer","note":"ports lock, timeout isolation, seeds and gate, level 2 runner, burner-start save"}

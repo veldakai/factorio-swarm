@@ -12,6 +12,7 @@ import { Player } from '../player.ts';
 import { Rcon } from '../rcon.ts';
 import { readJson } from '../paths.ts';
 import { requireNotHeldOut } from './seeds.ts';
+import { requireFreshSave, zipPath } from './saves.ts';
 
 export const MAP_GEN = path.join(ROOT, 'eval/maps/eval-gen.json');
 export const MAP_SETTINGS = path.join(ROOT, 'eval/maps/eval-settings.json');
@@ -61,7 +62,7 @@ export type Slot = {
 };
 
 /** Brings the slot up (or reuses it). `keep` leaves what this call started running when it closes. */
-export async function openSlot(opts: { slot: string; seed?: number; keep?: boolean; viaGate?: boolean }): Promise<Slot> {
+export async function openSlot(opts: { slot: string; seed?: number; save?: string; keep?: boolean; viaGate?: boolean }): Promise<Slot> {
   if (opts.seed !== undefined) requireNotHeldOut(opts.seed, opts.viaGate === true);
   const { server: sname, client } = slotNames(opts.slot);
   const releases: (() => void)[] = [];
@@ -82,18 +83,32 @@ export async function openSlot(opts: { slot: string; seed?: number; keep?: boole
     releases.push(await takeLock(lockDir('client', client), { what: `client ${client}`, timeoutMs: 60_000 }));
 
     const marker = path.join(serverDir(sname), 'eval-slot.json');
-    // A slot server made by this runner (it has the marker) that is stopped and has another seed is rebuilt for the new seed.
-    if (fs.existsSync(marker) && opts.seed !== undefined) {
+    const wantSave = opts.save && !['fresh', 'lab'].includes(opts.save) ? opts.save : undefined;
+    if (wantSave && opts.seed === undefined) throw new Error(`save ${wantSave} needs a seed`);
+    if (wantSave) requireFreshSave(wantSave, opts.seed!); // before anything is touched
+    // A slot server made by this runner (it has the marker) is rebuilt when it is stopped and has another seed or save, and
+    // for every milestone-save episode, which starts from the pristine save.
+    const made = readJson<{ seed?: number; save?: string }>(marker);
+    if (made && opts.seed !== undefined) {
       const cur = readJson<ServerInfo>(path.join(serverDir(sname), 'server.json'));
-      if (cur && cur.seed !== opts.seed && !serverRunning(cur)) {
-        try { if (clientRunning(loadClient(client))) throw new Error(`client ${client} is running: stop it before changing the seed of slot ${opts.slot}`); } catch (e) { if (/is running/.test((e as Error).message)) throw e; }
-        fs.rmSync(serverDir(sname), { recursive: true, force: true });
+      const differs = cur?.seed !== opts.seed || (made.save ?? undefined) !== wantSave || wantSave !== undefined;
+      if (cur && differs) {
+        if (serverRunning(cur)) { if (wantSave) throw new Error(`slot ${opts.slot} is running: stop it, a milestone-save episode starts from the pristine save`); }
+        else {
+          try { if (clientRunning(loadClient(client))) throw new Error(`client ${client} is running: stop it before changing the seed or save of slot ${opts.slot}`); } catch (e) { if (/is running/.test((e as Error).message)) throw e; }
+          fs.rmSync(serverDir(sname), { recursive: true, force: true });
+        }
       }
     }
     if (!fs.existsSync(path.join(serverDir(sname), 'server.json'))) {
       if (opts.seed === undefined) throw new Error(`server ${sname} does not exist: give --seed N to create it`);
       await createServer(sname, { seed: opts.seed, mapGenSettings: MAP_GEN, mapSettings: MAP_SETTINGS, autoPause: false });
-      fs.writeFileSync(marker, JSON.stringify({ seed: opts.seed, by: 'swarm eval' }) + '\n');
+      if (wantSave) { // the save replaces the fresh map: the newest zip in saves/ is what the server loads
+        const saves = path.join(serverDir(sname), 'saves');
+        for (const f of fs.readdirSync(saves)) fs.rmSync(path.join(saves, f), { force: true });
+        fs.copyFileSync(zipPath(wantSave, opts.seed), path.join(saves, `${sname}.zip`));
+      }
+      fs.writeFileSync(marker, JSON.stringify({ seed: opts.seed, save: wantSave ?? null, by: 'swarm eval' }) + '\n');
     }
     let info = loadServer(sname);
     const settings = readJson<{ auto_pause?: boolean }>(path.join(serverDir(sname), 'server-settings.json'));

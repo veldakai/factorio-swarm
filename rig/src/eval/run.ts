@@ -166,9 +166,12 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   const cases = loadCases().map((l) => l).filter((l): l is Loaded & { case: ActionCase | BehaviourCase } => l.case.level === o.level && (!o.caseId || l.case.id === o.caseId));
   if (!cases.length) throw new Error(o.caseId ? `no ${o.level} case ${o.caseId}` : `no ${o.level} cases`);
   // seed -> the cases that run on it (undefined: the slot's own seed)
-  const bySeed = new Map<number | undefined, Loaded[]>();
-  for (const l of cases) for (const s of seedsFor(l.case as ActionCase | BehaviourCase, o.seed)) bySeed.set(s, [...(bySeed.get(s) ?? []), l]);
-  for (const s of bySeed.keys()) if (s !== undefined) requireNotHeldOut(s, o.viaGate === true);
+  const bySeed = new Map<string, { seed: number | undefined; save: string; list: Loaded[] }>();
+  for (const l of cases) for (const s of seedsFor(l.case as ActionCase | BehaviourCase, o.seed)) {
+    const save = l.case.world.save, key = `${s}|${save}`;
+    bySeed.set(key, { seed: s, save, list: [...(bySeed.get(key)?.list ?? []), l] });
+  }
+  for (const { seed: s } of bySeed.values()) if (s !== undefined) requireNotHeldOut(s, o.viaGate === true);
   const suite = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + `-${o.level}-${o.slots.join('+')}`;
   const commit = git(['rev-parse', '--short', 'HEAD']);
   const dirty = git(['status', '--porcelain']).length > 0;
@@ -176,11 +179,11 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   const file = path.join(resultsDir(), suite + '.jsonl');
   fs.writeFileSync(file, JSON.stringify({ kind: 'suite', id: suite, level: o.level, slots: o.slots, commit, dirty, startedAt: new Date().toISOString(), rconEnvRemoved: removed.length > 0 }) + '\n');
   const episodes: Episode[] = [];
-  const queue = [...bySeed.entries()];
+  const queue = [...bySeed.values()];
   const worker = async (slotName: string) => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      const [seed, list] = job;
-      const slot = await openSlot({ slot: slotName, seed, keep: o.keep, viaGate: o.viaGate });
+      const { seed, save, list } = job;
+      const slot = await openSlot({ slot: slotName, seed, save, keep: o.keep, viaGate: o.viaGate });
       try {
         for (const { case: c, hash } of list as { case: ActionCase | BehaviourCase; hash: string }[]) {
           const startedAt = new Date().toISOString();

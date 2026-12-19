@@ -1,0 +1,22 @@
+[
+  {
+    "name": "burner-start",
+    "version": 1,
+    "parent": "fresh",
+    "game": "2.1.25",
+    "mods": "base,elevated-rails,quality,recycler,space-age",
+    "script": "sha256:6fc377a9fe829247",
+    "seeds": {
+      "7001": "sha256:313274653f50236a",
+      "111730": "sha256:d158a80147a0d26a",
+      "1577936": "sha256:54df300dd36d8139",
+      "1787394": "sha256:629169dabdc3df28"
+    },
+    "kit": {
+      "burner-mining-drill": 1,
+      "stone-furnace": 1,
+      "iron-plate": 8,
+      "wood": 1
+    }
+  }
+]

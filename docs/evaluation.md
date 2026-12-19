@@ -1,7 +1,7 @@
 # Evaluation
 
 How we test and score the game agents: four levels of cases, seeds, milestone saves,
-gates, and where results land. Status: **designed; level 1 runner built** (see Running it). What exists today: unit
+gates, and where results land. Status: **designed; levels 1 and 2 built for free brains** (see Running it). What exists today: unit
 tests with a scripted model, live tests in `rig/test/live/` and `agent/test/live/`, and one
 real charter run (burner-city on one map: done in 54 model calls, about 3.5 minutes,
 0.22 USD; Factorio 2.1.25, claude-sonnet-5-5).
@@ -544,37 +544,57 @@ milestone numbers are from [roadmap.md](roadmap.md).
 
 ## Running it
 
-Status: **level 1 works** (five cases, one slot, results in Postgres). Levels 2 to 4, seeds
-screening, saves, spend ledger and gates are not built. Checked on game 2.1.25, seeds 4101 and
-4102, slots `ev1` and `ev2`.
+Status: **levels 1 and 2 work** for free brains: 7 action cases, 7 behaviour cases (scripted and routine
+brains), seeds screened, one milestone save, results in Postgres. Not built: operator brains, levels 3 and 4,
+the spend ledger, most of the gates. Checked on game 2.1.25, slots `ev1` and `ev2`.
 
 | Command | Does |
 | --- | --- |
 | `swarm eval check` | validates every file under `eval/cases/` |
-| `swarm eval run --level action [--case ID] [--seed N] [--slot ev1] [--keep]` | runs the action cases on a slot; one line per case, a summary, exit 1 unless all pass |
-| `swarm server create NAME --seed N --map-gen-settings FILE --map-settings FILE --no-auto-pause` | what the slot's server is made with (`eval/maps/`: peaceful, expansion off) |
+| `swarm eval run --level action\|behaviour [--case ID] [--seed N] [--slot ev1[,ev2]] [--keep]` | runs the cases of a level; behaviour cases run on every dev seed, the slots take seeds from a queue; one line per case, exit 1 unless all pass |
+| `swarm eval seeds screen --from N --count 20 [--step 104729]` | creates each map headless, measures distances to iron, copper, coal, stone, water, trees and cliffs around spawn, writes `eval/seeds-screen.json` |
+| `swarm eval seeds choose` / `list` | writes `eval/seeds.json` once (4 dev, 4 held-out: easy, typical, typical, hard); `list` hides the held-out numbers |
+| `swarm eval gate stage-1 [--slot ev1]` | the only command that may run held-out seeds; runs level 1 and the free level 2 cases (dev seeds) and lists the rest of the stage's rows as NOT BUILT |
+| `swarm eval saves build NAME [--seeds N,N]` / `check` | builds a milestone save for the dev seeds, or reports stale ones |
+| `swarm server create NAME --seed N --map-gen-settings FILE --map-settings FILE --no-auto-pause` | what a slot's server is made with (`eval/maps/`: peaceful, no enemy bases, expansion off) |
 
-The slot's server is `evK` and its client `eK1`. `--seed` creates the server the first time; an existing
-slot must have the same seed. The runner stops only what it started, unless `--keep` leaves it
-running for the next run. It waits for 6 GB of free memory before it starts a client, strips
-`FSWARM_RCON*` from its own environment, and takes the slot lock and the client lock
-(`runtime/locks/`, `rig/src/lock.ts`, the same lock the live tests use).
+**Slots.** The slot's server is `evK` and its client `eK1`. A slot server the runner made carries
+`eval-slot.json`; when it is stopped and the next job has another seed or a milestone save, the runner rebuilds it. The runner stops
+only what it started (`--keep` leaves it running), waits for 6 GB of free memory before a client start, strips `FSWARM_RCON*`
+from its own environment, and takes the slot lock and the client lock (`runtime/locks/`, `rig/src/lock.ts`, also used by the
+live tests). Server creation reserves its port pair under a lock, so parallel creates never share ports.
 
-Each case: resolve the anchor, run the fixtures, call the primitive, poll the truth checks (up to
-`within` ticks), then the standing checks (client in game, no desync line). A failed case is run twice
-more: all failed is `fail`, a mix is `flaky`. An exception (RCON, bridge, setup) is an infra error,
-retried once, never counted as a pass or fail.
+**A case.** Resolve the anchor, run the fixtures, call the primitive or run the brain, poll the truth checks (up to `within`
+ticks), then the standing checks (client in game, no desync line). A call that passes its wall limit is cut off: its
+connection is closed, held keys are released on a new one, and the case checks that the call can send nothing more. A failed
+case is run twice more: all failed is `fail`, a mix is `flaky`. An exception (RCON, bridge, setup) is an infra error,
+retried once, never a pass or fail.
+
+**Brains (level 2).** `routine`: `rig/src/routines/NAME.ts` exports `NAME(hands, args)`. `scripted`: the real run loop
+(`executeRun`) with a scripted model; a step is `{calls: [[tool, input]]}` or `{say}`, and an input value `"x+3"`, `"y"` or
+`"@handle.x"` is resolved from the anchor or a fixture handle, so no case holds a coordinate.
+
+**Seeds.** Neighbouring seeds can give near copies of one map, so screening steps by 104729. All four resources are always
+within 150 tiles (the starting area guarantees it) and the starting lake is always about 51 tiles away: scores differ by
+distance to the ores and trees only. A held-out seed is refused by `run`, `saves build` and every slot call unless the caller is the gate;
+each episode records its `seed_set`.
+
+**Saves.** `burner-start`: the fresh map with the ground within 160 tiles of spawn generated (nothing charted: a server
+without a player never processes chart requests). Builders are `rig/src/eval/saves/NAME.ts`; the manifest holds game version, mods, builder hash and one zip hash per seed. A
+save is refused when the game or builder changed, a seed is missing or a zip differs, with the command that fixes it. A case on a save
+starts from the pristine zip every time.
 
 Where this differs from the plan above:
 
 | Plan | Built |
 | --- | --- |
 | One map file `eval/maps/eval.json` | Two, because Factorio keeps peaceful mode in map-gen settings and expansion in map settings; both must be complete files, made from the game's examples |
-| `eval/fixtures.ts`, `eval/truth.ts` | `rig/src/eval/fixtures.ts` and `truth.ts` (the rig type-checks and tests that folder) |
+| `eval/fixtures.ts`, `truth.ts`, `saves/NAME.ts` | under `rig/src/eval/` (the rig type-checks and tests that folder); cases, maps, seeds and the manifest are in `eval/` |
 | `lab` save with a flat start | any seed; `arena` finds a dry spot near the anchor, clears it, and the anchor moves there |
 | Mining "fails cleanly beyond 2.7 tiles" | `mine` walks into reach itself, so the case checks the mined ore only |
-| `act-walk-around-rocks` | version 2 uses a closed wall of five rocks; with gaps (version 1) `walk_to` got stuck in 1 of 3 attempts on seed 4102 |
+| Scripts in `eval/scripts/ID.json` | inline in the case (`brain.script`) |
+| `act-walk-around-rocks` | version 2 uses a closed wall of five rocks; with gaps (version 1) `walk_to` got stuck in 1 of 3 attempts on one seed. The same "stuck" showed once more in a cold parallel start; it did not repeat in about 40 later runs, with the machine loaded or the game slowed to 0.3 speed (`act-walk-slow-game` keeps watch) |
 
-Results: `runtime/eval/results/SUITE.jsonl`. `swarm obs load` writes one `swarm.eval_episode` row per case
-result (level, case id and version, seed, verdict, pass, reason, ticks, wall ms, model calls, cost, attempts,
-git commit) and the view `swarm.eval_case_latest`.
+**Results.** `runtime/eval/results/SUITE.jsonl`. `swarm obs load` writes one `swarm.eval_episode` row per case result (level, case
+id and version, seed, seed set, verdict, pass, reason, ticks, wall ms, model calls, cost, attempts, git commit) and the view
+`swarm.eval_case_latest`.

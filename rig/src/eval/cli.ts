@@ -5,10 +5,12 @@ import { loadCases } from './schema.ts';
 import { runSuite, summary } from './run.ts';
 import { SCREEN_FILE, SEEDS_FILE, chooseSets, readSeedSets, requireNotHeldOut, screen, type ScreenRow } from './seeds.ts';
 import { runGate } from './gate.ts';
+import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './saves.ts';
 
 const USAGE = `usage: swarm eval check
        swarm eval run --level action|behaviour [--case ID] [--seed N] [--slot ev1[,ev2]] [--keep]
        swarm eval seeds screen --from N --count 20 [--step 104729] | choose [--force] | list
+       swarm eval saves build NAME [--seeds N,N] | check
        swarm eval gate stage-1 [--slot ev1] [--seed N]`;
 
 const int = (v: string | undefined, what: string): number | undefined => {
@@ -41,6 +43,27 @@ async function seedsCommand(sub: string | undefined, rest: string[]): Promise<vo
   } else throw new Error(USAGE);
 }
 
+async function savesCommand(sub: string | undefined, rest: string[]): Promise<void> {
+  const a = parseArgs(rest);
+  if (sub === 'build') {
+    const name = a.pos[0];
+    if (!name) throw new Error(USAGE);
+    const seeds = flag(a, 'seeds')?.split(',').map(Number);
+    if (seeds?.some((n) => !Number.isInteger(n))) throw new Error('--seeds must be whole numbers');
+    const e = await buildSave(name, seeds, console.log);
+    console.log(`${e.name} version ${e.version} (game ${e.game}, mods ${e.mods}) for seeds ${Object.keys(e.seeds).join(' ')}`);
+  } else if (sub === 'check') {
+    let bad = 0;
+    for (const e of readManifest()) for (const seed of Object.keys(e.seeds)) {
+      const why = staleReason(e.name, Number(seed));
+      console.log(`${e.name} v${e.version} seed ${seed}: ${why ? 'STALE: ' + why : 'fresh'}`);
+      if (why) bad++;
+    }
+    for (const name of Object.keys(BUILDERS)) if (!readManifest().some((m) => m.name === name)) { console.log(`${name}: never built (game ${gameVersion()})`); bad++; }
+    if (bad) throw new Error(`${bad} stale or missing save(s): swarm eval saves build NAME`);
+  } else throw new Error(USAGE);
+}
+
 export async function evalCommand(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub === 'check') {
     const all = loadCases();
@@ -50,9 +73,11 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
     return;
   }
   if (sub === 'seeds') return seedsCommand(rest[0], rest.slice(1));
+  if (sub === 'saves') return savesCommand(rest[0], rest.slice(1));
   if (sub === 'gate') {
     const a = parseArgs(rest.slice(1));
-    const ok = await runGate(rest[0] ?? '', { slot: flag(a, 'slot') ?? 'ev1', seed: int(flag(a, 'seed'), 'seed') });
+    const slots = (flag(a, 'slot') ?? 'ev1').split(',');
+    const ok = await runGate(rest[0] ?? '', { slot: slots[0], slots, seed: int(flag(a, 'seed'), 'seed') });
     if (!ok) throw new Error('gate failed');
     return;
   }

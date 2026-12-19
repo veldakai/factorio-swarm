@@ -246,9 +246,9 @@
         {
           "id": "gui-research",
           "title": "GUI: research",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "screen-open probe, self-verifying sequence, failure-path tests"
+          "note": "Reviewed; blind key presses fixed with a read-only open-window probe. Other window sizes not covered"
         },
         {
           "id": "item-transfer",
@@ -425,7 +425,7 @@
           "title": "Runner for action and behaviour cases (levels 1-2)",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "ports race, timeout cancel, seeds, level 2 runner, saves"
+          "note": "ports lock, timeout isolation, seeds and gate, level 2 runner, burner-start save"
         },
         {
           "id": "milestone-saves",

@@ -1,0 +1,53 @@
+{
+  "id": "beh-routine-gather-iron-from-start",
+  "level": "behaviour",
+  "version": 1,
+  "proves": "the gather routine mines five iron ore from the burner-start save on each dev seed",
+  "tags": [
+    "routine",
+    "gather",
+    "saves"
+  ],
+  "world": {
+    "save": "burner-start",
+    "seeds": "dev",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    }
+  ],
+  "brain": {
+    "kind": "routine",
+    "routine": "gather",
+    "args": {
+      "resource": "iron-ore",
+      "count": 5,
+      "maxSeconds": 90
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_items",
+      "item": "iron-ore",
+      "atLeast": 5,
+      "within": 120
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 120,
+    "usd": 0
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}
