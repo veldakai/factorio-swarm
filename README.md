@@ -45,6 +45,7 @@ To play alongside: connect your own Factorio to `127.0.0.1:<port>` (see `swarm s
 | [docs/dashboard.md](docs/dashboard.md) | The live status page: build matrix, environment, how to show it in OBS |
 | [docs/agents.md](docs/agents.md) | The agent harness design: decision ladder, goals, phases, roles, improvement loop |
 | [docs/agent-runtime.md](docs/agent-runtime.md) | The model loop: `swarm agent run`, tools, spend cap, trace |
+| [docs/goals.md](docs/goals.md) | Charters: goal trees with checks evaluated from what was looked at |
 | [docs/lessons.md](docs/lessons.md) | What the previous project taught us |
 
 ## Layout

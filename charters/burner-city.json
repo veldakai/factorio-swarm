@@ -1,0 +1,118 @@
+{
+  "name": "burner-city",
+  "version": 1,
+  "text": "Get a burner-age start on a fresh Nauvis map: raw materials by hand, then iron smelting that feeds itself. Ends where electric power begins; that is another charter.",
+  "profile": {
+    "speed": "relaxed",
+    "scale": "small",
+    "preferences": [
+      "hand-feeding is fine",
+      "keep it near the starting ore"
+    ],
+    "acceptableDebt": "anything hand-fed, in this phase only"
+  },
+  "goals": [
+    {
+      "id": "burner-city",
+      "title": "Burner city",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "gather-by-hand",
+          "title": "Gather starting materials by hand",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "have-wood",
+              "title": "Carry at least 10 wood",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "inventory_at_least",
+                "item": "wood",
+                "count": 10
+              }
+            },
+            {
+              "id": "have-stone",
+              "title": "Carry at least 10 stone",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "inventory_at_least",
+                "item": "stone",
+                "count": 10
+              }
+            },
+            {
+              "id": "have-coal",
+              "title": "Carry at least 10 coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "inventory_at_least",
+                "item": "coal",
+                "count": 10
+              }
+            }
+          ]
+        },
+        {
+          "id": "furnace-placed",
+          "title": "Place a stone furnace",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "stone-furnace",
+            "count": 1
+          }
+        },
+        {
+          "id": "drill-placed",
+          "title": "Place a burner mining drill on iron ore",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "burner-mining-drill",
+            "count": 1
+          }
+        },
+        {
+          "id": "drill-working",
+          "title": "The burner drill is mining",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "machine_status",
+            "entity": "burner-mining-drill",
+            "status": "working"
+          }
+        },
+        {
+          "id": "furnace-smelting",
+          "title": "The stone furnace is smelting iron",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "machine_status",
+            "entity": "stone-furnace",
+            "status": "working"
+          }
+        },
+        {
+          "id": "iron-plates",
+          "title": "Carry at least 20 iron plates",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "inventory_at_least",
+            "item": "iron-plate",
+            "count": 20
+          }
+        }
+      ]
+    }
+  ]
+}
