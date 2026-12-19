@@ -178,3 +178,9 @@
 {"at":"2026-12-19T17:27:09.643Z","item":"gui-research","phase":"accepted","note":"Reviewed; blind key presses fixed with a read-only open-window probe. Other window sizes not covered"}
 {"at":"2026-12-19T17:27:09.725Z","item":"gui-research","phase":"committed","commit":"01cebe6"}
 {"at":"2026-12-19T17:31:57.949Z","item":"case-runner","phase":"review","agent":"rig-engineer","note":"ports lock, timeout isolation, seeds and gate, level 2 runner, burner-start save"}
+{"at":"2026-12-19T17:32:38.640Z","item":"case-runner","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing eval runner"}
+{"at":"2026-12-19T17:32:40.909Z","item":"eval-dashboard","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"Eval page, Machine rows, Flow fixes, Agents check"}
+{"at":"2026-12-19T17:36:20.488Z","item":"gather-routine","phase":"accepted","note":"Reviewed; clean failure results and distinct reasons added. Biters and water-locked patches not verified"}
+{"at":"2026-12-19T17:36:20.568Z","item":"gather-routine","phase":"committed","commit":"6dfeae1"}
+{"at":"2026-12-19T17:36:21.672Z","item":"case-runner","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: signals, held-out holes, lock takeover, gate seeds, level 3 milestone"}
+{"at":"2026-12-19T17:41:46.024Z","item":"charter-v2","phase":"build","note":"done: tests pass, live smoke passes, Haiku run complete; report written"}

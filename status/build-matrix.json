@@ -300,9 +300,9 @@
         {
           "id": "gather-routine",
           "title": "First routine: gather a resource by hand",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "review fixes: clean errors, distinct reasons, wood figure, peaceful server"
+          "note": "Reviewed; clean failure results and distinct reasons added. Biters and water-locked patches not verified"
         }
       ]
     },
@@ -320,9 +320,9 @@
         {
           "id": "checks",
           "title": "Goal checks: rate, event, state, deadline",
-          "state": "todo",
+          "state": "done",
           "changed": "2026-12-19",
-          "note": "State, event and deadline evaluate; rate waits for the production statistics look"
+          "note": "entity, fuel, working-count and research checks built (charter-v2); rate waits for the production look"
         },
         {
           "id": "goal-driver",
@@ -336,7 +336,7 @@
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "step 1 done: checks, v2 charter, done detection, trace text, unit tests; next live smoke"
+          "note": "done: tests pass, live smoke passes, Haiku run complete; report written"
         }
       ]
     },
@@ -413,6 +413,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Lead compared Flow and Cost screenshots: tabs identical and in the same place. Clicking not verified"
+        },
+        {
+          "id": "eval-dashboard",
+          "title": "Evaluation and machine resources in Grafana",
+          "state": "doing",
+          "changed": "2026-12-19",
+          "note": "Eval page, Machine rows, Flow fixes, Agents check"
         }
       ]
     },
@@ -425,7 +432,7 @@
           "title": "Runner for action and behaviour cases (levels 1-2)",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "ports lock, timeout isolation, seeds and gate, level 2 runner, burner-start save"
+          "note": "review fixes: signals, held-out holes, lock takeover, gate seeds, level 3 milestone"
         },
         {
           "id": "milestone-saves",
