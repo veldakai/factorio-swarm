@@ -1,0 +1,118 @@
+---
+name: burner-city
+version: 1
+description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
+applies: burner-city, builder
+---
+# Burner city
+
+Goal of this phase: drills and stone furnaces that turn ore into plates while you do
+something else, fed with coal you planned for, and the first technologies started.
+
+## Numbers to plan with (Factorio 2.1)
+
+| Thing | Value |
+| --- | --- |
+| Burner mining drill | 15 ore a minute; burns 1 coal every 27 s (2.2 a minute); 2x2, output 1.3 tiles north |
+| Stone furnace | up to 19 plates a minute; burns 1 coal every 44 s (1.4 a minute); output slot holds 100 |
+| Fuel slot | one stack: 50 coal lasts a drill 22 min, a furnace 37 min. Wood burns half as long |
+| Hand mining (gather) | about 28 ore or coal a minute; wood about 160 a minute |
+| Recipes | furnace 5 stone; drill 3 gears + furnace + 3 plates (9 iron, 5 stone); gear 2 iron; wooden chest 2 wood |
+| Coal budget | one coal drill (net 12 a minute) feeds about three drill-and-furnace pairs |
+
+## First minute: look once, remember
+
+1. `glance`, then `look_inventory` once. Trust remembered looks until you change things.
+2. `look_map` about 200 tiles around you; note each iron, coal, stone, copper patch centre.
+3. Choose the site (below), walk there once, and work from there.
+
+## Choosing the site
+
+- Pick the iron patch with coal closest to it; then prefer stone, then copper, nearby.
+  Add up the distances and take the smallest sum. Under 30 tiles from iron to coal is good.
+- Build furnaces on the edge of the iron patch that faces the coal. Every walk between
+  sites costs 10 to 20 s and a model call; a base spread over 100 tiles eats the phase.
+- Coal far away is a reason to choose another site, not to walk 100 tiles every few minutes.
+
+## Bootstrap order and why
+
+1. Wood (`gather` wood, 20 to 40): early fuel and wooden chests. Trees are fast.
+2. Stone (`gather` stone, 25 to 50): furnaces for smelting and for drills.
+3. Coal by hand (`gather` coal, 30): enough for the first machines.
+4. Iron ore by hand only until the first drill exists (about 10 to 20 ore, smelted in a furnace).
+5. First drill on coal into a wooden chest, so fuel starts piling up while you work.
+6. Then drills on iron, each into its own furnace. Add a second coal drill at about three pairs.
+7. Copper and stone drills into furnaces once iron flows (copper for circuits, stone for bricks).
+
+Stop hand-mining iron once a drill runs on it (half your speed, but it never stops).
+
+## Patterns (machines always face north; place cannot rotate)
+
+| Pattern | Where to put it |
+| --- | --- |
+| Drill into furnace | Furnace centre = drill centre moved 2 tiles north (same x, y - 2) |
+| Drill into chest | Chest on the tile just north of the drill's west column (x - 0.5, y - 1.5 from the drill centre) |
+| Drill feeds drill (coal) | Second coal drill 2 tiles north of the first: the first fuels it; only the first needs hand fuel |
+
+- The drill's whole 2x2 must sit on ore. Use the position `place` returns, not the one you asked for.
+- After placing, `look_at` the drill a moment later: status working, and the furnace or
+  chest gains ore. "Output full" or nothing arriving means the target is misplaced.
+- Give each pair its own column; pairs side by side, 1 tile apart (see build-standards).
+
+## Fuel economics
+
+- Before fuelling, `look_at` the machine: the hover shows its fuel. Skip any with 10 or more.
+- One fuel round serves every machine in one walk: carry enough for all, then go machine
+  to machine. `insert_into` moves whole stacks; 10 to 20 coal per machine per round is plenty.
+- "nothing moved (full, ...)" means it is full: never repeat that call, go to the next machine.
+- Keep a reserve of at least 30 coal in your inventory and a coal chest that is filling.
+  When the reserve drops under 30, the next job is coal, before anything else.
+- Wood is fine for the first machines; switch to coal as soon as the coal drill runs.
+- Before you say you are done, every machine should hold fuel for at least 10 minutes.
+
+## While machines work: never idle
+
+Waiting is never mining at random. Pick the first that applies:
+
+1. A machine is out of fuel, or its output is full (collect plates every 5 minutes).
+2. Queue crafts for the next machines (`craft` runs in the background while you walk).
+3. Place the next drill or furnace you already have.
+4. `gather` what the next recipe lacks, sized to the wait: 30 s is about 15 items.
+5. Fill the coal reserve; fetch the coal chest.
+6. Prepare the next goal: stone for more furnaces, copper for circuits.
+
+## First research
+
+- `look_technologies` once. Its `by_action` list says what unlocks early technologies by
+  doing (for example smelting 50 iron plates, 10 copper plates, crafting a lab).
+- A lab only runs on electricity: it needs steam power (offshore pump, boiler, steam
+  engine, poles) before `feed_lab` helps. Plan iron for it: lab 36 iron and 15 copper,
+  steam engine 31 iron, boiler a furnace and 4 pipes.
+- `start_research` as soon as a lab has power and packs; then `feed_lab` and go on working.
+
+## Done
+
+- Compare what you see with every target in the task after each major step.
+- When all targets hold, stop at once: check fuel (above) and reply with what you did and
+  what proves it. Do not keep gathering after the goal is met.
+
+## When a tool fails
+
+| Reason | Next move |
+| --- | --- |
+| nothing moved (full, ...) | It is full or does not take that item. Move on |
+| not in inventory, missing ingredients | `look_inventory` with refresh; gather or craft what is missing |
+| not selectable | A window is open or something covers it: `close_gui`, then try once more, else another tile |
+| out of reach | `walk_to` within 2 tiles, then retry once |
+| not placed (blocked or out of reach) | `look_around`; shift 1 or 2 tiles, or clear the tree or rock |
+| opened a different entity | You clicked a neighbour; use the exact position from `look_around` |
+| mining keeps failing, stuck, no path | Go somewhere else on the patch, or another route |
+| timeout from gather | Count what it got; call again or change resource |
+
+The same failure twice in a row means change the plan, not the arguments.
+
+## Cost
+
+- One `gather` of 50 beats 50 `mine` calls. Use `mine` only for one tree or rock in the way.
+- Queue crafts in one call with a count. Batch every visit: collect, fuel, place, then leave.
+- Do not look again at what you looked at a minute ago and have not changed.

@@ -316,12 +316,34 @@ Sonnet, three times on one dev seed and once on each of the four dev seeds, by h
 `swarm agent run` (the four seed games run today). The lead fills in the table; the gate
 numbers marked guess are then re-set from it.
 
-| Measure | Same seed, 3 runs (min / median / max) | 4 seeds (min / median / max) |
+Measured 2026-12-19, Factorio 2.1.25, no playbook, ground truth checked over RCON: every
+claim matched the server, no desync. All figures below are **measured**. Still missing:
+repeats on one seed, and v2 itself (the runs used the small charter v1 and a stretch goal).
+
+Small charter (burner-city v1: burner drill, stone furnace, 20 iron plates), Sonnet,
+seeds default, 101, 202, 303, 404:
+
+| Measure | Same seed, 3 runs (min / median / max) | 5 seeds (min / median / max) |
 | --- | --- | --- |
-| Wall minutes | pending | pending |
-| Cost USD | pending | pending |
-| Model calls | pending | pending |
-| Goals done | pending | pending |
+| Wall minutes | missing | 3.3 / 3.8 / 4.9 |
+| Cost USD | missing | 0.173 / 0.211 / 0.217 |
+| Model calls | missing | 48 / 56 / 61 |
+| Goals done | missing | 5 of 5 on every seed |
+
+Seed 404 needed one retry: the first attempt died after 8 steps on a character that was
+not ready (counted as an infra error). Haiku on seed 404: 67 calls, 5.4 min, 0.021 USD, passed.
+
+Stretch goal (two drills on iron each into a furnace, a coal drill, all fuelled, 60 iron
+plates, 20 copper, 10 bricks, then craft a lab and a steam engine), 150 step cap:
+
+| Run | Targets met | Declared done | Wall min | Cost USD | Note |
+| --- | --- | --- | --- | --- | --- |
+| Sonnet, seed 101 | yes (228 iron, 68 copper, 13 brick) | no | 17.4 | 1.36 | went on after the goal |
+| Sonnet, seed 202 | no (97 iron, 15 copper, 7 brick) | no | not recorded | 1.07 | stopped at the step cap |
+| Sonnet, seed 404 | yes | no | 16.1 | 1.06 | 4 coal left; no lab, engine or boiler placed |
+| Haiku, seed 303 | yes | yes, 138 steps | 16.7 | 0.104 | one furnace left without fuel |
+
+Across these runs, single-item `mine` calls were 37 to 50% of tool calls.
 
 ### Gates
 
