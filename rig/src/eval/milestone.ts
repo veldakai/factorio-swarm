@@ -11,7 +11,7 @@ import type { MilestoneCase } from './schema.ts';
 import type { Slot } from './slots.ts';
 import { Player } from '../player.ts';
 import { sockPath } from '../client.ts';
-import { beliefAgreement, falseDone, finalAgreement, firstTrue, timeToKnow, loadCharter, nodesOf, poll, type Evaluation, type Sample } from './charter-truth.ts';
+import { beliefAgreement, falseDone, finalAgreement, firstTrue, timeToKnow, loadCharter, nodesOf, poll, record, type Evaluation, type Sample } from './charter-truth.ts';
 
 export type GoalRow = { goal: string; leaf: boolean; truthFirstTick: number | null; agentFirstDoneTick: number | null; agentFinal: string | null; truthFinal: boolean | null };
 export type MilestoneResult = {
@@ -68,7 +68,7 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     fs.rmSync(path.join(RUNTIME, 'agents', slot.client, 'spend.json'), { force: true }); // the money cap of this episode starts at zero
     const startedAt = Date.now();
     const first = await poll(slot, nodes);
-    samples.push(first);
+    record(nodes, samples, first);
     // The agent's own environment: no RCON settings; the model profile only here, never exported.
     const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && !/^FSWARM_RCON/.test(k)) as [string, string][]);
     env.ANTHROPIC_PROFILE = 'swarm';
@@ -89,7 +89,7 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
       await Promise.race([done, sleep(3000)]);
       if (exited) break;
       const s = await poll(slot, nodes).catch(() => undefined);
-      if (s && s.tick - lastTick >= 600) { samples.push(s); lastTick = s.tick; }
+      if (s && s.tick - lastTick >= 600) { record(nodes, samples, s); lastTick = s.tick; }
       if (Date.now() > deadline) {
         overran = true;
         child.kill('SIGTERM');
@@ -104,7 +104,7 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     slot.player = await Player.connect(sockPath(slot.client), slot.client);
     if (overran) await slot.player.seq(RELEASE).catch(() => {}); // the killed agent may have held keys
     await sleep(1500);
-    samples.push(await poll(slot, nodes));
+    record(nodes, samples, await poll(slot, nodes));
     const tick1 = samples[samples.length - 1].tick;
     const traceFile = findTrace(slot.client, startedAt);
     const tr = traceFile ? readTrace(fs.readFileSync(traceFile, 'utf8')) : { modelCalls: 0, costUsd: 0, toolCalls: 0, toolFailures: 0, evals: [] as Evaluation[], traceId: null as string | null };

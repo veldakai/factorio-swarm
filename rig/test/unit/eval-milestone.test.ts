@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addSpend, checkBudget, monthSpent, readTrace } from '../../src/eval/milestone.ts';
 import type { Evaluation } from '../../src/eval/charter-truth.ts';
-import { beliefAgreement, falseDone, finalAgreement, firstTrue, timeToKnow, loadCharter, luaFor, nodesOf, pollLua } from '../../src/eval/charter-truth.ts';
+import { beliefAgreement, falseDone, finalAgreement, firstTrue, record, timeToKnow, loadCharter, luaFor, nodesOf, pollLua, windowHolds, type Node, type Sample } from '../../src/eval/charter-truth.ts';
 import { evalGoalRows, evalRows } from '../../../obs/rows.ts';
 
 const jobs = (n: number, usd: number) => Array.from({ length: n }, () => ({ expectUsd: usd }));
@@ -98,15 +98,76 @@ test('run-wide belief agreement stays as an informational number', () => {
 
 test('a sustained twin first holds after its whole sustain time of true samples; a break restarts it; later goals are not scored', () => {
   const nodes = nodesOf(loadCharter('burner-city-2'));
-  const w = nodes.find((n) => n.id === 'drills-working')!;
-  assert.equal(w.sustainTicks, 7200);
-  const s = (tick: number, v: boolean) => ({ tick, truth: { 'drills-working': v } });
-  const f = (samples: ReturnType<typeof s>[]) => firstTrue(nodes, samples)['drills-working'];
+  const id = 'drills-working';
+  const plain: Node[] = [{ id, leaf: true, lua: 'return true', later: false, sustainTicks: 7200 }]; // a sustained check that is not a window
+  const s = (tick: number, v: boolean) => ({ tick, truth: { [id]: v } });
+  const f = (samples: ReturnType<typeof s>[]) => firstTrue(plain, samples)[id];
   assert.equal(f([s(0, true), s(3600, true), s(7200, true), s(7800, true)]), 7200);
   assert.equal(f([s(0, true), s(3600, false), s(4200, true), s(8000, true), s(11400, true)]), 11400);
   assert.equal(f([s(0, true), s(3600, true)]), null);
   assert.equal(nodes.find((n) => n.id === 'offshore-pump-placed')!.later, true);
   assert.equal(nodes.find((n) => n.id === 'iron-plates')!.later, false);
+});
+
+// The window twin at the boundaries of the agent-side tests (agent/test/unit/charter-v2.test.ts, "window:"): samples of each machine's status.
+function windowRig(count = 1) {
+  const w = { entity: 'stone-furnace', count, ticks: 7200 };
+  const node: Node = { id: 'w', leaf: true, lua: 'return true', later: false, window: w };
+  const samples: Sample[] = [];
+  // one sample: the status of each machine (unit number to status) at a tick; true when the window holds there
+  const look = (tick: number, ...statuses: string[]): boolean => {
+    record([node], samples, { tick, truth: {}, status: { w: Object.fromEntries(statuses.map((s, i) => [String(i + 1), s])) } });
+    return samples[samples.length - 1].truth.w;
+  };
+  return { look, samples, node };
+}
+
+test('window twin: one idle sample between two deliveries does not reset a working furnace; the exact two thirds pass', () => {
+  const { look } = windowRig();
+  assert.equal(look(0, 'working'), false);
+  assert.equal(look(3600, 'no_ingredients'), false);
+  assert.equal(look(7200, 'working'), true); // 2 of 3 working over exactly two minutes
+});
+
+test('window twin: below two thirds, or two idle samples in a row, does not pass; no_fuel and full_output start the window again', () => {
+  const half = windowRig();
+  half.look(0, 'no_ingredients'); half.look(2400, 'working'); half.look(4800, 'no_ingredients');
+  assert.equal(half.look(7200, 'working'), false); // 2 of 4 working
+  const two = windowRig();
+  two.look(0, 'working'); two.look(3600, 'no_ingredients'); two.look(5400, 'no_ingredients');
+  assert.equal(two.look(7200, 'working'), false);
+  assert.equal(two.look(14400, 'working'), true); // a fresh run of two minutes after the failure
+  const fuel = windowRig();
+  fuel.look(0, 'working'); fuel.look(3600, 'working'); fuel.look(5000, 'no_fuel');
+  assert.equal(fuel.look(7200, 'working'), false);
+  assert.equal(fuel.look(9000, 'working'), false); // 4000 ticks since the failure: not yet two minutes
+  assert.equal(fuel.look(12200, 'working'), false);
+  assert.equal(fuel.look(14400, 'working'), true);
+  const full = windowRig();
+  full.look(0, 'working'); full.look(3600, 'working');
+  assert.equal(full.look(7200, 'full_output'), false);
+});
+
+test('window twin: count machines must each hold, a machine that vanished does not count, and the goal truth feeds firstTrue', () => {
+  const two = windowRig(2);
+  two.look(0, 'working', 'working'); two.look(3600, 'working', 'no_ingredients');
+  assert.equal(two.look(7200, 'working', 'working'), true); // the second had one idle sample: still holds
+  const bad = windowRig(2);
+  bad.look(0, 'working', 'working'); bad.look(3600, 'working', 'working');
+  assert.equal(bad.look(7200, 'working', 'no_fuel'), false);
+  const gone = windowRig(2);
+  gone.look(0, 'working', 'working'); gone.look(3600, 'working', 'working');
+  assert.equal(gone.look(7200, 'working'), false); // one machine left
+  assert.equal(windowHolds('w', gone.node.window!, gone.samples, 2), false); // read again: the same answer
+  const ok = windowRig();
+  for (const t of [0, 3600, 7200, 7800]) ok.look(t, 'working');
+  assert.equal(firstTrue([ok.node], ok.samples).w, 7200);
+});
+
+test('window twin: the poll asks for the status of every machine and the charter goals are window goals', () => {
+  const nodes = nodesOf(loadCharter('burner-city-2'));
+  assert.deepEqual(nodes.filter((n) => n.window).map((n) => [n.id, n.window!.entity, n.window!.count, n.window!.ticks]), [['drills-working', 'burner-mining-drill', 4, 7200], ['furnaces-working', 'stone-furnace', 3, 7200]]);
+  assert.match(pollLua(nodes), /st\["furnaces-working"\] = [^]*find_entities_filtered\{name = "stone-furnace"/);
 });
 
 test('every check kind of burner-city-2 has a twin that names its own thresholds', () => {

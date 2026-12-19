@@ -1,6 +1,8 @@
 // The ground-truth twin of each charter check (agent/src/goals.ts): the same question answered by the server, over RCON,
 // from the player's own force and inventory. One Lua call answers every goal of a charter. Event and rate checks have no
-// twin yet: their goals report null and are left out of the score.
+// twin yet: their goals report null and are left out of the score. The sustained working_count twin judges the same window
+// as the agent's check (agent/src/goals.ts, not imported: the twin is independent code), from the status of each machine
+// at every sample.
 import { loadCharter, type Charter, type Check, type Goal } from '../../../agent/src/goals.ts';
 import type { Ctx } from './ctx.ts';
 
@@ -36,7 +38,8 @@ export function luaFor(c: Check): string | null {
   }
 }
 
-export type Node = { id: string; parent?: string; leaf: boolean; lua: string | null; /** Marked later in the charter (or under such a goal): checked, never scored. */ later: boolean; /** Game ticks the twin must have held without a break (sustainMinutes). */ sustainTicks?: number };
+export type Node = { id: string; parent?: string; leaf: boolean; lua: string | null; /** Marked later in the charter (or under such a goal): checked, never scored. */ later: boolean; /** Game ticks the twin must have held without a break (sustainMinutes). */ sustainTicks?: number; /** A sustained working_count goal: judged over the machine statuses of the window, see windowHolds. */ window?: Window };
+export type Window = { entity: string; count: number; ticks: number };
 
 /** Every goal of the charter, parents after children in the list. A leaf has its own check. */
 export function nodesOf(charter: Charter): Node[] {
@@ -44,27 +47,63 @@ export function nodesOf(charter: Charter): Node[] {
   const visit = (g: Goal, parent: string | undefined, later: boolean): void => {
     const l = later || g.later !== undefined;
     for (const k of g.children ?? []) visit(k, g.id, l);
-    out.push({ id: g.id, parent, leaf: !!g.check, lua: g.check ? luaFor(g.check) : null, later: l, ...(g.sustainMinutes ? { sustainTicks: Math.round(g.sustainMinutes * 3600) } : {}) });
+    const ticks = g.sustainMinutes ? Math.round(g.sustainMinutes * 3600) : 0;
+    const window = ticks && g.check?.kind === 'state' && g.check.is === 'working_count' ? { window: { entity: g.check.entity, count: g.check.count, ticks } } : {};
+    out.push({ id: g.id, parent, leaf: !!g.check, lua: g.check ? luaFor(g.check) : null, later: l, ...(ticks && !window.window ? { sustainTicks: ticks } : {}), ...window });
   };
   for (const g of charter.goals) visit(g, undefined, false);
   return out;
 }
 
-/** One Lua call that answers all twins: {tick, truth = {goalId = bool}} for the leaves that have one. */
+/** One Lua call that answers all twins: {tick, truth = {goalId = bool}} for the leaves that have one, and for a window goal
+ *  also status = {goalId = {unit number = status name}} of every machine of its entity. */
 export function pollLua(nodes: Node[]): string {
   const parts = nodes.filter((n) => n.lua).map((n) => `t[${q(n.id)}] = (function() ${n.lua} end)()`);
-  return `local t = {} ${parts.join(' ')} return {tick = game.tick, truth = t}`;
+  const wins = nodes.filter((n) => n.window).map((n) => `st[${q(n.id)}] = (function() local r = {} for _, e in ipairs(${`P.surface.find_entities_filtered{name = ${q(n.window!.entity)}, force = P.force}`}) do if e.unit_number then r[tostring(e.unit_number)] = names[e.status] or 'unknown' end end return r end)()`);
+  return `local t, st, names = {}, {}, {} for k, v in pairs(defines.entity_status) do names[v] = k end ${parts.join(' ')} ${wins.join(' ')} return {tick = game.tick, truth = t, status = st}`;
 }
 
-export type Sample = { tick: number; truth: Record<string, boolean> };
+export type Sample = { tick: number; truth: Record<string, boolean>; /** Window goals: goal id, then machine unit number, to its status name at this tick. */ status?: Record<string, Record<string, string>> };
 
 export async function poll(ctx: Pick<Ctx, 'lua'>, nodes: Node[]): Promise<Sample> {
   const r = await ctx.lua(pollLua(nodes));
-  return { tick: Number(r.tick), truth: r.truth ?? {} };
+  const status: Record<string, Record<string, string>> = {};
+  for (const [id, m] of Object.entries(r.status ?? {})) status[id] = Array.isArray(m) ? {} : (m as Record<string, string>); // an empty Lua table comes back as []
+  return { tick: Number(r.tick), truth: r.truth ?? {}, status };
+}
+
+/** Seen in these states, a machine has stopped for a reason of its own, not between two deliveries. */
+const FAILED = new Set(['no_fuel', 'full_output', 'waiting_for_space_in_destination', 'no_power']);
+
+/** The window rule, at sample `upto`. A machine's run is its samples since its last failure: no_fuel, full_output, blocked output,
+ *  no_power, or two idle samples (not working) in a row end the run and drop it. A machine holds when its run spans the window
+ *  and at least two thirds of the run is working. True when `count` machines of the entity hold. */
+export function windowHolds(id: string, w: Window, samples: Sample[], upto: number): boolean {
+  let holds = 0;
+  for (const unit of Object.keys(samples[upto]?.status?.[id] ?? {})) {
+    let run: { tick: number; status: string }[] = [];
+    for (const s of samples.slice(0, upto + 1)) {
+      const status = s.status?.[id]?.[unit];
+      if (status === undefined) continue;
+      if (FAILED.has(status) || (status !== 'working' && run.length && run[run.length - 1].status !== 'working')) run = [];
+      else run.push({ tick: s.tick, status });
+    }
+    if (!run.length) continue;
+    const working = run.filter((s) => s.status === 'working').length;
+    if (run[run.length - 1].tick - run[0].tick >= w.ticks && working * 3 >= run.length * 2) holds++;
+  }
+  return holds >= w.count;
+}
+
+/** Adds a sample to the run's list; a window goal's truth at that sample is the window rule over the samples so far. */
+export function record(nodes: Node[], samples: Sample[], s: Sample): void {
+  samples.push(s);
+  for (const n of nodes) if (n.window) s.truth[n.id] = windowHolds(n.id, n.window, samples, samples.length - 1);
 }
 
 /** The first tick a goal held by truth. A sustained goal first held when its twin had been true at every sample for its
- *  sustain time (the first sample of that run counts as the start). A parent first held when its last child first held.
+ *  sustain time (the first sample of that run counts as the start); a window goal first held at the first sample whose
+ *  truth (record) is true. A parent first held when its last child first held.
  *  Null for a goal that never held or has no twin. */
 export function firstTrue(nodes: Node[], samples: Sample[]): Record<string, number | null> {
   const first: Record<string, number | null> = {};
