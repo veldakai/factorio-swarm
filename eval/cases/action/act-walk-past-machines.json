@@ -1,0 +1,137 @@
+{
+  "id": "act-walk-past-machines",
+  "level": "action",
+  "version": 1,
+  "proves": "walk_to arrives 25 tiles away past a field of freshly placed machines (furnaces and chests 1 to 3 tiles apart) without reporting stuck or no path",
+  "tags": [
+    "motor",
+    "walk"
+  ],
+  "from": "walk_to reported stuck near freshly placed machines when two agents shared a map; not reproduced in 64 measured walks on two seeds, kept as a guard",
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "place",
+      "entity": "iron-chest",
+      "at": [
+        6.5,
+        -3.5
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        9,
+        -4
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        12,
+        -3
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "iron-chest",
+      "at": [
+        8.5,
+        0.5
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        11,
+        1
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        14,
+        0
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "iron-chest",
+      "at": [
+        7.5,
+        4.5
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        10,
+        5
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        13,
+        4
+      ]
+    },
+    {
+      "fx": "teleport",
+      "at": [
+        -4,
+        -2
+      ]
+    }
+  ],
+  "act": {
+    "call": "walkTo",
+    "args": {
+      "to": [
+        14,
+        6
+      ],
+      "tolerance": 1,
+      "timeoutMs": 25000
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_near",
+      "at": [
+        14,
+        6
+      ],
+      "radius": 1.5
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 30
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

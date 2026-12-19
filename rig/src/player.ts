@@ -568,9 +568,14 @@ export class Player {
     this.hand = known ? { item, dir: known } : null;
     const h = await this.hover(pos);
     if (!h.ok) return h;
+    const standing = await this.nearby(0.5, { center: pos, names: [entity], limit: 1 }); // one there already (maybe another player's)?
+    const n0 = await this.held(item);
     await this.click(h.screen);
-    const r = await this.until(() => this.nearby(0.5, { center: pos, names: [entity], limit: 1 }), (e) => e.length > 0, 1000);
+    // Placed means the item count dropped, not that a machine of that name is there: it may have stood there before.
+    const used = await this.until(() => this.held(item), (n) => n < n0, 1000);
+    const r = used.held ? await this.until(() => this.nearby(0.5, { center: pos, names: [entity], limit: 1 }), (e) => e.length > 0, 1000) : { held: false, value: [] as Entity[] };
     if (!opts.keepCursor) { await this.clearCursor(); this.hand = null; }
+    if (!used.held && standing.length) return { ok: false, reason: `occupied by an existing ${entity}`, entity: standing[0] };
     if (!r.held) {
       const why = await canPlace(this.bridge, this.name, [{ name: entity, position: pos, direction: want ?? 'north' }]).catch(() => []);
       const blocked = why[0] && !why[0].ok ? `${why[0].blockedBy ? ': ' + why[0].blockedBy + ' in the way' : ''}` : '';
@@ -581,6 +586,8 @@ export class Player {
       const got = dirOf(placed.direction);
       if (got) this.hand = { item, dir: got }; // what the cursor really held
       if (got !== want) {
+        // Turning a placed entity needs an empty hand (R would turn the held item): a kept hand is not touched.
+        if (opts.keepCursor) return { ok: false, reason: `placed facing ${got ?? placed.direction}, not ${want}; not turned because the hand is kept (use rotateEntity)`, entity: placed };
         const fix = await this.rotateEntity(placed, want);
         if (!fix.ok) return { ok: false, reason: `placed facing ${got ?? placed.direction}, turning it to ${want} failed: ${fix.reason}`, entity: placed };
         placed = fix.entity;
@@ -598,8 +605,13 @@ export class Player {
     const found = await this.inReach(e);
     if (!found.ok) return found;
     if (found.entity.direction === DIR_NUM[direction]) return { ok: true, entity: found.entity };
-    const sup: boolean = await senses.query(this.bridge, 'local p = prototypes.entity[A.name] return helpers.table_to_json{p and p.supports_direction and true or false}', { name: e.name }).then((r: boolean[]) => r[0]);
-    if (!sup) return { ok: false, reason: `${e.name} cannot be rotated` };
+    // How many directions it has (read before pressing anything): 1 = cannot turn, 2 = only the opposite side, 4 = all.
+    const n: number = await senses.query(this.bridge, `local p = prototypes.entity[A.name]
+      local n = 0
+      if p and p.supports_direction then n = 4; local ok, c = pcall(function() return p.direction_count end) if ok and type(c) == 'number' and c > 0 and c < 4 then n = c end end
+      return helpers.table_to_json{n}`, { name: e.name }).then((r: number[]) => r[0]);
+    if (n <= 1) return { ok: false, reason: `${e.name} cannot be rotated` };
+    if (n === 2 && turnsFor(dirOf(found.entity.direction) ?? 'north', direction) % 2 === 1) return { ok: false, reason: `${e.name} only faces two ways; ${direction} is not one of them` };
     const c = await this.clearCursor();
     if (!c.ok) return c;
     const g = await this.closeGui();
@@ -739,6 +751,22 @@ export class Player {
     if (!r.ok) return r;
     const start = await this.held(item);
     if (start === 0) return { ok: false, reason: 'not in inventory', moved: 0 };
+    if (count !== undefined && count < start) {
+      // Ctrl+click moves a whole stack. For fuel the exact count goes into the fuel slot by right clicks, as a player splits it.
+      const fuel: boolean = await senses.query(this.bridge, 'local p = prototypes.item[A.item] return helpers.table_to_json{p and p.fuel_value and p.fuel_value > 0 and true or false}', { item }).then((x: boolean[]) => x[0]);
+      if (fuel) {
+        try {
+          const put = await this.putInSlot(e, 'fuel', 1, { item, n: count });
+          await this.clearCursor();
+          await this.closeGui();
+          return put.ok ? { ok: true, moved: put.count, requested: count } : { ok: false, reason: put.reason, moved: 0 };
+        } catch (err) {
+          await this.clearCursor().catch(() => {});
+          throw err;
+        }
+      }
+      // Not a fuel: the whole stack goes (no slot is known for it), so "count" is a lower bound.
+    }
     let last = start;
     try {
       for (;;) {

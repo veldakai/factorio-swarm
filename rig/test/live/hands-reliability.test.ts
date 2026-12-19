@@ -97,7 +97,7 @@ test('burner machines: fuel can be put in and taken back by slot (drill, boiler,
   const home = await arena(truth);
   const bx = Math.floor(home.x) + 6, by = Math.floor(home.y) - 8;
   await truth(`local s = P.surface
-    for _, e in ipairs(s.find_entities_filtered{area = {{${bx - 12}, ${by - 4}}, {${bx + 12}, ${by + 12}}}, name = {'burner-mining-drill', 'boiler', 'burner-inserter', 'lab', 'stone'}}) do e.destroy() end
+    for _, e in ipairs(s.find_entities_filtered{position = P.position, radius = 70, name = {'burner-mining-drill', 'boiler', 'burner-inserter', 'lab'}}) do e.destroy() end
     for dx = -3, 3 do for dy = -2, 3 do s.create_entity{name = 'stone', position = {${bx} + dx + 0.5, ${by} + dy - 0.5}, amount = 500} end end
     s.create_entity{name = 'burner-mining-drill', position = {${bx}, ${by}}, force = P.force}
     s.create_entity{name = 'boiler', position = {${bx + 8}, ${by}}, force = P.force}
@@ -160,4 +160,20 @@ test('walkTo goes through a narrow gap in a long wall, and names the obstacle wh
   assert.ok(!blocked.ok, JSON.stringify(blocked));
   assert.match((blocked as { reason: string }).reason, /^(no path|stuck) \(.*iron-chest/);
   await truth(`for _, e in ipairs(P.surface.find_entities_filtered{area = ${area}, name = 'iron-chest'}) do e.destroy() end return true`);
+});
+
+test('place: a machine of that name already standing at the spot is "occupied", not a success', async () => {
+  const home = await arena(truth);
+  const at = { x: Math.floor(home.x) + 4, y: Math.floor(home.y) - 4 };
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{area = {{${at.x - 4}, ${at.y - 4}}, {${at.x + 4}, ${at.y + 4}}}, name = {'stone-furnace'}}) do e.destroy() end
+    P.surface.create_entity{name = 'stone-furnace', position = {${at.x}, ${at.y}}, force = 'enemy'} -- not ours, like another player's
+    P.get_main_inventory().insert{name = 'stone-furnace', count = 2} return true`);
+  await new Promise((r) => setTimeout(r, 400));
+  const r = await p.place('stone-furnace', at);
+  assert.ok(!r.ok && /^occupied by an existing stone-furnace/.test(r.reason), JSON.stringify(r)); // used to say ok with the old furnace
+  assert.equal(await truth("return P.get_main_inventory().get_item_count('stone-furnace') + (P.cursor_stack.valid_for_read and P.cursor_stack.count or 0)"), 2);
+  const free = { x: at.x + 4, y: at.y };
+  const ok = await p.place('stone-furnace', free);
+  assert.ok(ok.ok, JSON.stringify(ok));
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{area = {{${at.x - 6}, ${at.y - 6}}, {${at.x + 8}, ${at.y + 6}}}, name = 'stone-furnace'}) do e.destroy() end return true`);
 });
