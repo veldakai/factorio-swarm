@@ -220,7 +220,9 @@ it can be intent only (no tree): `charters/starter-intent.json`.
 | --- | --- |
 | Model | `claude-opus-5-5`, adaptive thinking, effort medium, JSON-schema output, system prompt cached |
 | Cap | its own `Budget`: 0.50 USD per hour (guess), file `runtime/agents/AGENT/planner-spend.json` |
-| Span | `plan` with `swarm.rung=planner`, trigger, cost, tokens, outcome; under the charter span |
+| Span | `chat MODEL` (a model span, so the Cost page counts it) with `swarm.rung=planner`, trigger, tokens by kind (both calls of a plan added), cost, goals after, `swarm.plan_outcome` accepted or rejected with `swarm.reason`; under the charter span |
+| Spend | added to its own file and to the agent's `spend.json`, so the operator's cap covers plans too |
+| Rates | `look_production` is registered, so rate goals need not be `later` |
 
 **Inputs** (one user message, all built by code): the charter text and profile; the active owner
 rules; what the hands cannot do; the goal tree with each goal's state; a world summary from the look
@@ -241,7 +243,7 @@ named, not yet loaded for the task.
 | owner_instruction | the owner's active rules changed |
 | tick | at most every 10 game minutes (guess) since the last plan |
 
-A changed tree gives the goal fresh attempts. An unchanged plan costs the operator nothing. A run
+If the start plan is skipped, refused, rejected or errors, the tree stays empty and the run ends `stopped (planner)` with the plan's reason and a non-zero exit code; it is never called complete with no goals. A changed tree gives the goal fresh attempts. An unchanged plan costs the operator nothing. A run
 asks for at most 30 plans.
 
 **Guard rails (code, not prompt).** An answer is rejected, and sent back once with the reasons, when:

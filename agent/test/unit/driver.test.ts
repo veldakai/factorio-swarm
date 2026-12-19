@@ -183,3 +183,20 @@ test('executeRun with a charter prints one line per goal, and a missing charter 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('with a planner and an empty tree after the start plan, the run stops with the plan\'s reason instead of calling it complete', async () => {
+  const spans: SpanRecord[] = [];
+  let asked = 0;
+  const planner = { due: () => true, ownerChanged: () => false, hint: () => undefined, plan: async () => { asked++; return { kind: 'rejected' as const, reason: 'the plan was rejected twice: the tree is empty', costUsd: 0.07 }; } };
+  let ran = 0;
+  const out = await runCharter({ agent: 'a1', charter: { name: 'intent', version: 1, text: 't', profile: {}, goals: [] }, memory: new Memory(), events: [], tracer: createTracer({ sink: (r) => spans.push(r) }), clock: { tick: async () => 100 },
+    runOne: async () => { ran++; throw new Error('no task may run'); }, planner });
+  assert.equal(out.outcome, 'stopped');
+  assert.equal(out.stopReason, 'planner');
+  assert.match(out.detail, /planner: .*rejected: the plan was rejected twice/);
+  assert.equal(out.goals.length, 0);
+  assert.equal(out.costUsd, 0.07);
+  assert.equal(asked, 1);
+  assert.equal(ran, 0);
+  assert.equal(spans.find((s) => s.name === 'charter')!.status.code, 'ERROR');
+});

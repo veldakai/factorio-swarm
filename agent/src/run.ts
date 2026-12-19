@@ -12,7 +12,7 @@ import { runTask, type Outcome } from './loop.ts';
 import { AnthropicModel, type Model } from './model.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
-import { defaultTools, type Hands } from './tools.ts';
+import { defaultTools, type Hands, type ToolRegistry } from './tools.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
@@ -30,6 +30,9 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
+
+/** The planner may count on rate goals only when the operator has the production look. */
+export const rateReadable = (tools: ToolRegistry): boolean => tools.get('look_production') !== undefined;
 
 /** One line a script can parse: key=value pairs separated by spaces. */
 export function summaryLine(outcome: string, done: number, total: number, steps: number, costUsd: number, startedMs: number): string {
@@ -125,7 +128,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (charter) {
       if (!conn.memory || !conn.tick) throw new Error('this connection cannot run a charter: it has no memory or tick');
       // The planner has its own hourly cap and spend file: the operator's cap does not pay for plans.
-      const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer,
+      const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer,
         lookProduction: async (frames) => { for (const f of frames) await conn.hands.looks.production(f, { refresh: true }); },

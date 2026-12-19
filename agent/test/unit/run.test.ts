@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { executeRun } from '../../src/run.ts';
+import { executeRun, failedRun, rateReadable } from '../../src/run.ts';
+import { Memory } from '../../../rig/src/memory.ts';
+import { defaultTools, ToolRegistry } from '../../src/tools.ts';
+import type { PlanModel } from '../../src/planner.ts';
 import { AnthropicModel, ScriptedModel, say } from '../../src/model.ts';
 import { fakeHands } from './helpers.ts';
 import { takeLock } from '../../src/lock.ts';
@@ -103,6 +106,35 @@ test('a second run for the same agent is refused at once, a stale lock is taken 
     const bad = deps(dir, new ScriptedModel([]));
     await executeRun(args, bad.d).catch(() => {});
     assert.equal(fs.existsSync(lock), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('rateReadable follows the tool registry: true with look_production, false without', () => {
+  assert.equal(rateReadable(defaultTools()), true);
+  assert.equal(rateReadable(new ToolRegistry()), false);
+});
+
+test('--planner: the planner is told the production look exists, its calls are in the spend record, and a failed start plan ends the run as stopped with a failing first line', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'charters'));
+    fs.writeFileSync(path.join(dir, 'charters', 'intent.json'), JSON.stringify({ name: 'intent', version: 1, text: 'build something', profile: {}, goals: [] }));
+    const prompts: string[] = [];
+    const planModel: PlanModel = { id: 'claude-opus-5-5', async call(_s, user) { prompts.push(user); return { text: '{"goals":[],"drops":[],"tasks":[],"looks":[],"note":""}', stopReason: 'end_turn', usage: { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0 }, model: 'claude-opus-5-5' }; } };
+    const t = deps(dir, new ScriptedModel([]));
+    const lines = await executeRun({ ...args, goal: undefined, charter: 'intent', planner: true } as any, { ...t.d, chartersDir: path.join(dir, 'charters'), planModel,
+      connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => 100 }) });
+    assert.match(lines[0], /^stopped \(planner\): .*rejected/);
+    assert.ok(failedRun(lines[0]));
+    assert.equal(prompts.length, 2); // asked, sent back once
+    assert.match(prompts[0], /look_production/);
+    assert.ok(!/no production statistics look/.test(prompts[0]));
+    const spend = JSON.parse(fs.readFileSync(t.d.spendFile, 'utf8')) as { usd: number }[];
+    assert.equal(spend.length, 2); // both plan calls are in the agent's own record
+    assert.ok(spend.every((e) => e.usd > 0));
+    assert.ok(fs.existsSync(path.join(dir, 'agents', 'a1', 'planner-spend.json')));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

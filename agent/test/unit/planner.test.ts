@@ -151,7 +151,7 @@ test('a plan is a span at rung planner with cost, spent through the budget', asy
   const cost = (3000 * 4 + 2000 * 20) / 1e6;
   assert.ok(Math.abs(r.costUsd - cost) < 1e-9);
   assert.ok(Math.abs(s.budget.spent() - cost) < 1e-9);
-  const span = s.spans.find((x) => x.name === 'plan')!;
+  const span = s.spans.find((x) => x.name.startsWith('chat ') && x.attributes['swarm.rung'] === 'planner')!;
   assert.equal(span.attributes['swarm.rung'], 'planner');
   assert.equal(span.attributes['swarm.cost_usd'], cost);
   assert.equal(span.attributes['swarm.trigger'], 'start');
@@ -169,7 +169,7 @@ test('the cap holds: no call when the cap is spent, nor when one plan could end 
   assert.equal(r2.kind, 'skipped');
   assert.match((r2 as { reason: string }).reason, /planner cap/);
   assert.equal(near.model.calls.length, 0);
-  const span = near.spans.find((x) => x.name === 'plan')!;
+  const span = near.spans.find((x) => x.name.startsWith('chat ') && x.attributes['swarm.rung'] === 'planner')!;
   assert.equal(span.attributes['swarm.outcome'], 'skipped');
 });
 
@@ -208,7 +208,7 @@ test('rejected twice: the old tree stays and the plan says why; both calls are p
   const r = await s.planner.plan('tick', { goals: [], results: new Map(), outcomes: [], tick: 0 });
   assert.equal(r.kind, 'rejected');
   assert.ok(r.costUsd > 0);
-  assert.equal(s.spans.find((x) => x.name === 'plan')!.status.code, 'ERROR');
+  assert.equal(s.spans.find((x) => x.name.startsWith('chat ') && x.attributes['swarm.rung'] === 'planner')!.status.code, 'ERROR');
 });
 
 test('an unchanged plan is reported as unchanged and returns the old tree', async () => {
@@ -371,4 +371,46 @@ test('calculator counts reach the prompt', async () => {
   const p = new Planner({ model: s.model, budget: s.budget, memory: new Memory(), charter, tracer: createTracer({ sink: () => {} }), planFn: real, calc: () => 'x' });
   await p.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
   assert.match(s.model.calls[0].user, /burner-mining-drill@iron-ore 4/);
+});
+
+test('a plan call is a model span the Cost page counts: model, tokens by kind, cost, size, outcome; both calls of a rejected plan add up and reach the agent spend record', async () => {
+  const bad = raw([rg('x', null, { check: { kind: 'state', is: 'nonsense', entity: 'x', count: 1 } })]);
+  const s = setup([reply(bad, { usage: { input: 1000, output: 500, cacheRead: 200, cacheWrite: 100 } }), reply(first, { usage: { input: 3000, output: 2000, cacheRead: 400, cacheWrite: 0 } })]);
+  const agentBudget = new Budget({ capUsdPerHour: 5 });
+  const p = new Planner({ model: s.model, budget: s.budget, agentBudget, memory: new Memory(), charter, tracer: createTracer({ sink: (r) => s.spans.push(r) }), playbooks: [{ name: 'burner-city', description: 'd' }], calc: () => 'c', planFn: () => { throw new Error('no plan'); } });
+  const r = await p.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(r.kind, 'plan');
+  const sp = s.spans.filter((x) => x.name.startsWith('chat '));
+  assert.equal(sp.length, 1);
+  const a = sp[0].attributes;
+  assert.equal(sp[0].name, 'chat claude-opus-5-5');
+  assert.equal(a['gen_ai.request.model'], 'claude-opus-5-5');
+  assert.equal(a['gen_ai.usage.input_tokens'], 4000);
+  assert.equal(a['gen_ai.usage.output_tokens'], 2500);
+  assert.equal(a['gen_ai.usage.cache_read.input_tokens'], 600);
+  assert.equal(a['gen_ai.usage.cache_creation.input_tokens'], 100);
+  assert.equal(a['swarm.calls'], 2);
+  assert.equal(a['swarm.plan_outcome'], 'accepted');
+  assert.equal(a['swarm.goals_after'], 3);
+  assert.equal(a['swarm.cost_usd'], r.costUsd);
+  assert.ok(r.costUsd > 0);
+  assert.ok(Math.abs(agentBudget.spent() - r.costUsd) < 1e-9); // the agent's record holds the plan too
+  assert.ok(Math.abs(s.budget.spent() - r.costUsd) < 1e-9);
+});
+
+test('a rejected plan span says rejected and why', async () => {
+  const bad = raw([rg('x', null, { check: { kind: 'state', is: 'nonsense', entity: 'x', count: 1 } })]);
+  const s = setup([reply(bad), reply(bad)]);
+  const r = await s.planner.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(r.kind, 'rejected');
+  const a = s.spans.find((x) => x.name.startsWith('chat '))!.attributes;
+  assert.equal(a['swarm.plan_outcome'], 'rejected');
+  assert.match(String(a['swarm.reason']), /unknown state word/);
+});
+
+test('a model error message is cut to one line (whitespace squeezed, not the letter s removed)', async () => {
+  const s = setup([new Error('boom\n  has   spaces and s')]);
+  const r = await s.planner.plan('start', { goals: [], results: new Map(), outcomes: [], tick: 0 });
+  assert.equal(r.kind, 'error');
+  assert.match((r as { reason: string }).reason, /boom has spaces and s$/);
 });

@@ -59,7 +59,7 @@ export type CharterResult = {
   outcome: 'complete' | 'stuck' | 'blocked' | 'stopped';
   /** Why it ended: the last report for stuck, the claim for blocked, the stop reason and detail for stopped. */
   detail: string;
-  stopReason?: StopCause;
+  stopReason?: StopCause | 'planner';
   goals: GoalLine[];
   tasks: number;
   steps: number;
@@ -188,7 +188,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused
   const claims: Claim[] = [];
   let results: Results = new Map();
-  const end = (outcome: CharterResult['outcome'], detail: string, stopReason?: StopCause): CharterResult => {
+  const end = (outcome: CharterResult['outcome'], detail: string, stopReason?: StopCause | 'planner'): CharterResult => {
     span.setAttributes({ 'swarm.outcome': outcome, 'swarm.tasks': tasks, 'swarm.steps': steps, 'swarm.cost_usd': costUsd, 'swarm.goals_done': doneCount(results), 'swarm.capped_tasks': capped });
     for (const n of nodes) { const v = results.get(n.g.id); if (v) span.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}` }); }
     for (const c of claims) span.setAttributes({ [`swarm.claim.${c.goal}`]: `${c.status}: ${c.reason} | check ${c.check}: ${c.checkReason}` });
@@ -241,6 +241,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const outcomes: TaskOutcome[] = [];
   const seenMilestones = new Set<string>();
   let replans = 0;
+  let planFail: string | undefined; // why the last plan was not taken
   /** True when the planner was asked and changed the tree; the goal's attempts then start again. */
   const replan = async (ev: PlanEvent, goalId?: string): Promise<boolean> => {
     const p = o.planner;
@@ -250,6 +251,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     replans++;
     const r = await p.plan(ev, { goals: charter.goals, results, outcomes, tick, parent: span });
     costUsd += r.costUsd;
+    planFail = r.kind === 'plan' ? undefined : `${r.kind}: ${r.reason}`;
     if (r.kind !== 'plan' || !r.changed) return false;
     charter = { ...charter, goals: r.goals };
     nodes = flatten(charter.goals);
@@ -283,6 +285,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const body = async (): Promise<CharterResult> => { try {
     results = await check();
     await replan('start');
+    if (o.planner && !nodes.length) return end('stopped', `planner: the start plan gave no goals (${planFail ?? 'not asked'})`, 'planner'); // an intent charter has no tree of its own
     newMilestones();
     for (;;) {
       if (killed) return await killedResult;

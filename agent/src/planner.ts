@@ -474,6 +474,8 @@ export type PlannerOptions = {
   model: PlanModel;
   /** The planner's own hourly cap: a Budget of its own, not the operator's. */
   budget: Budget;
+  /** The agent's spend record (the operator's Budget): every plan call is added there too, so one cap and the Cost page cover both. */
+  agentBudget?: Budget;
   memory: Memory;
   charter: Charter;
   tracer: Tracer;
@@ -515,10 +517,11 @@ export class Planner {
 
   async plan(ev: PlanEvent, ctx: PlanContext): Promise<PlanResult> {
     const o = this.o;
-    const span = o.tracer.startSpan('plan', { ...(ctx.parent ? { parent: ctx.parent } : {}), kind: 'CLIENT', attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.system': 'anthropic', 'gen_ai.request.model': o.model.id, 'swarm.rung': 'planner', 'swarm.trigger': ev, 'swarm.tick': ctx.tick, 'swarm.goals_before': flat(ctx.goals).length } });
+    const span = o.tracer.startSpan(`chat ${o.model.id}`, { ...(ctx.parent ? { parent: ctx.parent } : {}), kind: 'CLIENT', attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.system': 'anthropic', 'gen_ai.request.model': o.model.id, 'swarm.rung': 'planner', 'swarm.plan': true, 'swarm.trigger': ev, 'swarm.tick': ctx.tick, 'swarm.goals_before': flat(ctx.goals).length } });
     let cost = 0;
+    const tok = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }; // over both attempts: the span is the whole plan
     const finish = (r: PlanResult): PlanResult => {
-      span.setAttributes({ 'swarm.cost_usd': cost, 'swarm.outcome': r.kind, ...(r.kind === 'plan' ? { 'swarm.changed': r.changed, 'swarm.goals_after': flat(r.goals).length, 'swarm.tasks': r.tasks.length, 'swarm.note': r.note } : { 'swarm.reason': r.reason.slice(0, 300) }) });
+      span.setAttributes({ 'swarm.cost_usd': cost, 'swarm.outcome': r.kind, 'swarm.plan_outcome': r.kind === 'plan' ? 'accepted' : 'rejected', ...(r.kind === 'plan' ? { 'swarm.changed': r.changed, 'swarm.goals_after': flat(r.goals).length, 'swarm.tasks': r.tasks.length, 'swarm.note': r.note } : { 'swarm.reason': r.reason.slice(0, 300) }) });
       span.setStatus(r.kind === 'plan' ? 'OK' : 'ERROR', r.kind === 'plan' ? undefined : r.reason.slice(0, 200));
       span.end();
       return r;
@@ -546,11 +549,12 @@ export class Planner {
         rep = await o.model.call(PLANNER_SYSTEM, prompt, AbortSignal.timeout(CALL_TIMEOUT_MS));
       } catch (e) {
         const m = e instanceof ModelError ? e : toModelError(e);
-        return finish({ kind: 'error', reason: `${m.kind}: ${m.message.replace(/s+/g, ' ').slice(0, 200)}`, costUsd: cost });
+        return finish({ kind: 'error', reason: `${m.kind}: ${m.message.replace(/\s+/g, ' ').slice(0, 200)}`, costUsd: cost });
       }
       const usd = costUsd(rep.model, rep.usage);
-      cost += usd; o.budget.spend(usd);
-      span.setAttributes({ 'gen_ai.response.model': rep.model, 'gen_ai.usage.input_tokens': rep.usage.input, 'gen_ai.usage.output_tokens': rep.usage.output, 'gen_ai.usage.cache_read_tokens': rep.usage.cacheRead, 'gen_ai.usage.cache_write_tokens': rep.usage.cacheWrite, 'swarm.stop_reason': rep.stopReason });
+      cost += usd; o.budget.spend(usd); o.agentBudget?.spend(usd);
+      tok.input += rep.usage.input; tok.output += rep.usage.output; tok.cacheRead += rep.usage.cacheRead; tok.cacheWrite += rep.usage.cacheWrite;
+      span.setAttributes({ 'gen_ai.response.model': rep.model, 'gen_ai.usage.input_tokens': tok.input, 'gen_ai.usage.output_tokens': tok.output, 'gen_ai.usage.cache_read.input_tokens': tok.cacheRead, 'gen_ai.usage.cache_creation.input_tokens': tok.cacheWrite, 'swarm.stop_reason': rep.stopReason, 'swarm.calls': attempt + 1 });
       if (rep.stopReason === 'refusal') return finish({ kind: 'refused', reason: `refused${rep.stopDetails?.category ? ` (${rep.stopDetails.category})` : ''}`, costUsd: cost });
       if (rep.stopReason === 'max_tokens') return finish({ kind: 'truncated', reason: 'the answer hit max_tokens before the plan was complete', costUsd: cost });
       let raw: unknown;
