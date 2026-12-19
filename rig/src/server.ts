@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { BIN, RUNTIME, serverDir, ensureDataDir, readJson, writeJson, requireName } from './paths.ts';
 import { isRunning, spawnDetached, stopProcess, waitFor, withTimeout } from './proc.ts';
 import { Rcon } from './rcon.ts';
+import { lockDir, takeLock } from './lock.ts';
 
 export type ServerInfo = { name: string; port: number; rconPort: number; rconPassword: string; seed?: number; pid?: number };
 
@@ -75,18 +76,43 @@ export type CreateOpts = { seed?: number; port?: number; mapGenSettings?: string
 
 /** Creates the save. Map files are Factorio's own: map-gen settings (peaceful mode lives there) and map settings (enemy expansion). autoPause false keeps the game running with nobody online (evaluation servers). */
 export async function createServer(name: string, opts: CreateOpts): Promise<ServerInfo> {
-  requireName('server', name);
+  const info = await reserveServer(name, opts);
   const dir = serverDir(name);
-  if (fs.existsSync(path.join(dir, 'server.json'))) throw new Error(`server ${name} already exists`);
-  const ports = await freePorts();
-  const info: ServerInfo = {
-    name,
-    port: opts.port ?? ports.port,
-    rconPort: ports.rconPort,
-    rconPassword: randomBytes(12).toString('hex'),
-    seed: opts.seed,
-  };
-  ensureDataDir(dir);
+  try {
+    return makeMap(info, opts, dir);
+  } catch (e) {
+    fs.rmSync(path.join(dir, 'server.json'), { force: true }); // gives the ports back
+    throw e;
+  }
+}
+
+let reserving: Promise<unknown> = Promise.resolve();
+
+/** Picks a port pair and writes server.json in one step under a lock, so processes creating servers at the same
+ *  time (and tasks in one process) never get the same pair. The file is the reservation; createServer removes it if the map fails. */
+export async function reserveServer(name: string, opts: { port?: number }): Promise<ServerInfo> {
+  requireName('server', name);
+  const turn = reserving.then(async () => {
+    const release = await takeLock(lockDir('server', 'ports'), { what: 'port allocation', timeoutMs: 60_000 });
+    try {
+      const dir = serverDir(name);
+      if (fs.existsSync(path.join(dir, 'server.json'))) throw new Error(`server ${name} already exists`);
+      const ports = await freePorts();
+      const info: ServerInfo = { name, port: opts.port ?? ports.port, rconPort: ports.rconPort, rconPassword: randomBytes(12).toString('hex') };
+      ensureDataDir(dir);
+      writeJson(path.join(dir, 'server.json'), info);
+      return info;
+    } finally {
+      release();
+    }
+  });
+  reserving = turn.catch(() => {});
+  return turn;
+}
+
+function makeMap(info: ServerInfo, opts: CreateOpts, dir: string): ServerInfo {
+  const name = info.name;
+  info.seed = opts.seed;
   writeJson(path.join(dir, 'server-settings.json'), {
     name: `factorio-swarm ${name}`,
     description: '',
