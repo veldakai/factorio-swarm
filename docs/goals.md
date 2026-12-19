@@ -57,7 +57,7 @@ children are done. A node with a deadline that is not done after that many game 
 | state `working_count` | entity, count | Hover looks: status working | final |
 | state `research` | tech, state `started` or `done` | `look_technologies` (queue and finished list), `look_research` (HUD) | started: final; done: latched |
 | event | name, where (optional field match) | A list of recorded events | latched |
-| rate | item, perMinute, windowMinutes | Always unknown: the production statistics look does not exist, so there is nothing to hold `rateRequires` against | |
+| rate | item, perMinute, windowMinutes | `look_production` for the frame that covers the window (see Rate goals) | final |
 
 A state check reads only what the agent remembers having looked at. A fact that is stale,
 or was never looked at, gives **unknown**, and the result names the look that would settle
@@ -87,11 +87,48 @@ A node that is still unknown past its deadline is reported late, not unknown.
 A goal with `later` (the reason, as text) is checked and shown but never handed out, and it does not keep a run
 from completing. Use it for a part the hands cannot do yet instead of pretending.
 
+## Rate goals
+
+A rate goal (`item`, `perMinute`, `windowMinutes`) is checked the way a player would: open the production
+statistics window (P), pick a time frame, read the Items tab. Status: live-tested on a running assembler line
+(one peaceful server, 1280x720, GUI scale 1.25, Factorio 2.1.25); the numbers match the server's flow statistics.
+
+| Window of the goal | Frame the look uses |
+| --- | --- |
+| up to 1 minute | 1m |
+| up to 10 minutes | 10m |
+| up to 60 minutes | 1h |
+| over 60 minutes | none: always unknown (the look reads 1m, 10m and 1h only) |
+
+The frame is the shortest one that covers the window. The window averages over the whole frame, so a line that
+started 5 minutes ago shows half its rate in the 10m frame: give goals a window of 1, 10 or 60 minutes.
+
+| State | Answer |
+| --- | --- |
+| No look of that frame in Memory, or an older one | unknown; the reason says the frame and the age, `look` names `look_production FRAME` |
+| Look is fresh, item made at `perMinute` or more | done (exactly the rate counts) |
+| Look is fresh, item missing from the rows or below | not done, with the measured number (0 when the window lists no row) |
+
+- The rate is items **made** per minute, not net of use. The window also lists items used (`consumed`).
+- A look stays fresh half its frame: 30 s (1m), 5 minutes (10m), 30 minutes (1h) of game time. A rate can stop, so
+  the check is **final**: the driver looks again (`rateFrames(charter)` lists the frames) before it calls a run complete.
+- For a rate that must hold, give the goal `sustainMinutes`: every evaluation is counted and a not-done look restarts
+  the count (same rule as other sustained goals).
+- `gap_report` (tool) runs the calculator's `gap` on the charter's rate goals, or on one named `item` and
+  `per_minute`, against the remembered look. It returns `bottlenecks` (the first short item whose own inputs are fine:
+  go and look at its machines) and `unmeasured` (inputs the window listed no flow for). It makes no gesture; with no
+  fresh look it says which `look_production` to make.
+
+What the window cannot tell: which machine is slow or why (it shows totals, not places), rates of an item that has
+not flowed in the frame (no row), anything older than the frame, and net stock. Fluids, electricity and kill
+tabs are not read. The frame button that was clicked cannot be read back; it is trusted, and the layout is
+measured for 1280x720 at scale 1.25 only (other sizes fail with "no production window layout").
+
 ## Calculator
 
 `rig/src/calc.ts` derives what a rate goal requires from the game's own data dump
 (`data/gamedata.json`, game 2.1.25, refreshed by `swarm data dump`). Working and unit
-tested; not yet wired to the `rate` check.
+tested. `gap` takes the rates a production look measured (see Rate goals).
 
 ```
 swarm calc logistic-science-pack --rate 60 --machines burner

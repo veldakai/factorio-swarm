@@ -206,3 +206,6 @@
 {"at":"2026-12-19T17:59:22.585Z","item":"planner","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"the review line just before was recorded by mistake; build is finished and committed, waiting for review"}
 {"at":"2026-12-19T17:59:49.710Z","item":"planner","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"fixing: commit check, replan 2 read-only done goals, calculator-checked counts, parseCharter export"}
 {"at":"2026-12-19T18:03:15.573Z","item":"multi-agent-map","phase":"build","agent":"engineer","model":"claude-sonnet-5-5","note":"live two-agent experiment on dev-b, docs/team.md"}
+{"at":"2026-12-19T18:03:51.433Z","item":"task-board","phase":"review","agent":"reviewer"}
+{"at":"2026-12-19T18:03:51.833Z","item":"hands-reliability","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"place verifies new entity; walkTo reliability past machines"}
+{"at":"2026-12-19T18:05:09.756Z","item":"task-board","phase":"fix","agent":"engineer","model":"claude-sonnet-5-5","note":"review fixes: deny-by-default guard, footprints, limits, human owner kind, shared lock, board rows"}

@@ -56,7 +56,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     seq: async () => ({}),
     until: async (read: Fn, pred: Fn) => { const v = await read(); return { held: pred(v), value: v }; },
   };
-  const values: Record<Exclude<LookKey, 'changed' | typeof MOTOR_LOOKS[number]>, [string, () => unknown]> = {
+  const values: Record<Exclude<LookKey, 'changed' | 'memory' | typeof MOTOR_LOOKS[number]>, [string, () => unknown]> = {
     inventory: ['inventory', () => [{ name: 'wood', count: 4 }, { name: 'stone', count: 9 }, { name: 'wood', count: 1 }]],
     around: ['around', () => ({ rect: { left_top: { x: -10, y: -6 }, right_bottom: { x: 10, y: 6 } }, entities: [
       { name: 'iron-ore', type: 'resource', position: { x: 10.04, y: 5.06 }, box: {}, direction: 0, amount: 300, minable: true, dist: 9.9 },
@@ -66,9 +66,11 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     richness: ['richness', () => ({ resource: 'iron-ore', position: { x: 10, y: 5 }, amount: 1234 })],
     crafting: ['crafting', () => [{ recipe: 'iron-gear-wheel', count: 2 }]],
     research: ['research', () => ({ name: 'automation', progress: 0.25 })],
+    production: ['production_10m', () => ({ frame: '10m', rows: [{ item: 'iron-plate', produced: 30, consumed: 12 }, { item: 'iron-ore', produced: 32, consumed: 30 }] })],
     technologies: ['technologies', () => ({ current: { name: 'automation', progress: 0.25 }, queue: ['automation'], available: [{ name: 'lamp', units: 10, seconds: 15, packs: { 'automation-science-pack': 1 }, progress: 0 }], by_action: [] })],
   };
   const looks: any = {
+    memory,
     changed: (kind: string) => { calls.push(['looks.changed', kind]); memory.invalidate(kind); },
   };
   const motorOut: Record<typeof MOTOR_LOOKS[number], unknown> = {

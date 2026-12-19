@@ -9,6 +9,7 @@ import type { Memory, Clock } from '../../rig/src/memory.ts';
 import type { Hovered } from '../../rig/src/senses.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
+import { frameFor, FRAMES, type Frame, type ProductionView } from '../../rig/src/production.ts';
 
 export const CHARTERS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'charters');
 export const TICKS_PER_HOUR = 60 * 60 * 60;
@@ -129,6 +130,7 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
  * (fuel, working, where the output goes, what a chest holds, research queued: a queue entry can be removed). Sustained goals are final too.
  */
 export function latchOf(c: Check): 'latched' | 'final' {
+  if (c.kind === 'rate') return 'final'; // a line can stop: a rate that was met once is not met later
   if (c.kind !== 'state') return 'latched';
   if (['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status'].includes(c.is)) return 'final';
   if (c.is === 'research' && c.state === 'started') return 'final';
@@ -197,8 +199,7 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
   const now = { tick, wall: 0 };
   switch (c.kind) {
     case 'rate':
-      // No production statistics look exists yet, so there is nothing to compare with rateRequires(c).
-      return { status: 'unknown', reason: 'needs the production statistics look' };
+      return rateCheck(memory, now, c);
     case 'event': {
       const hit = events.find((e) => e.name === c.name && Object.entries(c.where ?? {}).every(([k, v]) => e.data?.[k] === v));
       return hit ? { status: 'done', reason: `${c.name} happened at tick ${hit.tick}` } : { status: 'not_done', reason: `no ${c.name} recorded yet` };
@@ -246,6 +247,31 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
   }
   if (!fresh) return unknown(named ? `the last look at a ${c.entity} is stale` : `no ${c.entity} looked at`, 'look_at');
   return { status: 'not_done', reason: `${c.entity} seen ${last ?? 'with no status'}, not ${c.status}` };
+}
+
+/** The time frames the rate goals of a charter need: what a final evaluation looks at before it answers. */
+export function rateFrames(charter: Charter): Frame[] {
+  const out = new Set<Frame>();
+  const visit = (g: Goal) => { if (g.check?.kind === 'rate') { const f = frameFor(g.check.windowMinutes); if (f) out.add(f); } (g.children ?? []).forEach(visit); };
+  charter.goals.forEach(visit);
+  return [...out];
+}
+
+/**
+ * A rate goal reads the production window look of the frame that covers its window (1, 10 or 60 minutes, rounded up), made
+ * items per minute, not net of use. Never looked or stale gives unknown naming look_production and the frame. For a rate that
+ * must hold for a while, give the goal sustainMinutes: the same check is then evaluated at every evaluation and counted.
+ */
+function rateCheck(memory: Memory, now: Clock, c: RateCheck): Verdict {
+  const frame = frameFor(c.windowMinutes);
+  if (!frame) return { status: 'unknown', reason: `the production window shows at most 60 minutes, not ${c.windowMinutes}` };
+  const look = `look_production ${frame}`;
+  const f = memory.recall<ProductionView>(`production_${frame}`, 'me', now);
+  if (!f) return { status: 'unknown', reason: `production never looked at (frame ${frame})`, look };
+  if (f.stale) return { status: 'unknown', reason: `the production look (frame ${frame}) is ${f.ageTicks} ticks old`, look };
+  const have = f.value.rows.find((r) => r.item === c.item)?.produced ?? 0;
+  const text = `${have} of ${c.perMinute} ${c.item} per minute over ${FRAMES[frame].minutes} minutes`;
+  return have >= c.perMinute ? { status: 'done', reason: text } : { status: 'not_done', reason: text };
 }
 
 /**

@@ -2,6 +2,7 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
+import { frameFor } from '../../rig/src/production.ts';
 import { evaluate, latchOf, next, type Charter, type Goal, type GameEvent, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
@@ -64,7 +65,7 @@ function howCheck(g: Goal): string {
     const where = Object.entries(c.where ?? {}).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(', ');
     return `when the game records the event "${c.name}"${where ? ` (${where})` : ''}`;
   }
-  if (c.kind === 'rate') return `when production statistics show ${c.item} at ${c.perMinute} per minute over ${c.windowMinutes} minutes (not checkable yet)`;
+  if (c.kind === 'rate') return `when the production window (look_production, time frame ${frameFor(c.windowMinutes) ?? 'none: at most 60 minutes'}) shows ${c.item} made at ${c.perMinute} per minute or more`;
   if (c.is === 'output_into') return `when you have looked at ${c.count} ${c.entity} (hover each)${c.on ? ` that mines ${c.on} and` : ''} whose output arrow points into a ${c.into.join(' or ')}`;
   if (c.is === 'on_resource') return `when you have looked at ${c.count} ${c.entity} (hover each) and it is mining ${c.resource}`;
   if (c.is === 'has_fuel') return `when you have looked at ${c.count} ${c.entity} (hover each) and each holds ${(c.min ?? 1) > 1 ? `at least ${c.min}` : 'some'} fuel`;

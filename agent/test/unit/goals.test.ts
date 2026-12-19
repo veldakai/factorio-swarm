@@ -91,7 +91,7 @@ test('state: seen entities and machine status', () => {
   assert.deepEqual([s2.status, s2.look], ['unknown', 'look_at']);
 });
 
-test('event: by name and optional field match; rate is unknown for now', () => {
+test('event: by name and optional field match; rate is unknown until the production window was looked at', () => {
   const c = charterOf([
     task('e1', { kind: 'event', name: 'built' }),
     task('e2', { kind: 'event', name: 'built', where: { entity: 'locomotive' } }),
@@ -106,7 +106,7 @@ test('event: by name and optional field match; rate is unknown for now', () => {
   assert.equal(r.get('e2')!.status, 'not_done');
   events.push({ tick: 4, name: 'built', data: { entity: 'locomotive' } });
   assert.equal(evaluate(c, ev(m, 5, events)).get('e2')!.status, 'done');
-  assert.deepEqual([r.get('r')!.status, r.get('r')!.reason], ['unknown', 'needs the production statistics look']);
+  assert.deepEqual([r.get('r')!.status, r.get('r')!.reason], ['unknown', 'production never looked at (frame 10m)']);
 });
 
 test('roll-up, own check on a milestone, late and next()', () => {

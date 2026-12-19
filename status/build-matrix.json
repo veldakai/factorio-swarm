@@ -267,9 +267,9 @@
         {
           "id": "hands-reliability",
           "title": "Hand defects found by the seed study",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-19",
-          "note": "Reviewed; leftovers fixed; cold run green apart from setRecipe. Three defects not reproduced, only hardened. Fixed slot coordinates break once research changes dialog heights: item gui-layout"
+          "note": "place verifies new entity; walkTo reliability past machines"
         },
         {
           "id": "build-hands",
@@ -626,7 +626,7 @@
           "title": "Shared task board",
           "state": "doing",
           "changed": "2026-12-19",
-          "note": "board.ts, protection, tools, live experiment"
+          "note": "review fixes: deny-by-default guard, footprints, limits, human owner kind, shared lock, board rows"
         },
         {
           "id": "coordination-a",

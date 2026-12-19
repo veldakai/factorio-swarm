@@ -102,6 +102,8 @@ would make, remembered with an age; changing tools mark the affected memory stal
 | | `start_research` | search the name, click it, Start research | current research and queue |
 | | `set_recipe` | machine window, recipe picker, search, click | the recipe set |
 | | `feed_lab` | Ctrl+click packs into the lab | packs moved, lab status and contents |
+| Production | `look_production` | open the production window (P), click the frame (1m, 10m, 1h), read, close | items made and used per minute over the frame |
+| | `gap_report` | none (reads the remembered look) | per rate goal: bottlenecks, unmeasured inputs |
 
 Every look takes `refresh` and returns `age_ticks` (60 per second), `remembered` and
 `seen_at_tick`. Mining, crafting, placing and every transfer call `looks.changed` for

@@ -10,6 +10,10 @@ import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src
 import { power as powerRoutine, POWER } from '../../rig/src/routines/power.ts';
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
+import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
+import { plan, gap, CalcError } from '../../rig/src/calc.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
+import type { RateCheck } from './goals.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'call' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
@@ -17,7 +21,7 @@ type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'call' | 'pick
   | 'rotateEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'hover' | 'select' | 'tap' | 'seq' | 'until' | 'bridge' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
-  | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab'>;
+  | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
 
@@ -265,6 +269,83 @@ export const lookResearch: Tool = {
 };
 
 // ---------- motor ----------
+
+export const lookProduction: Tool = {
+  name: 'look_production',
+  description:
+    'Open the production statistics window (the P key), pick a time frame and read what it shows: for every item made or used in that frame, how many per minute ' +
+    '(averaged over the frame, so a line that started a minute ago looks slower in the 10m frame), then close it. Use it to learn whether a line makes what a rate goal asks ' +
+    'and to see which items are used up faster than they are made. Frames: 1m, 10m, 1h. Items with no flow in the frame are not listed. Returns the age of the answer; ' +
+    'the answer stays fresh about half a frame. It shows items only, not fluids or electricity.',
+  input_schema: schema({ frame: { type: 'string', enum: FRAME_NAMES, description: 'Time frame of the window: 1m, 10m or 1h.' }, refresh }, ['frame']),
+  async run(h, i) {
+    return seen(await h.looks.production(i.frame as Frame, { refresh: i.refresh as boolean | undefined }), (v: ProductionView) => {
+      const rows = [...v.rows].sort((a, b) => b.produced + b.consumed - (a.produced + a.consumed));
+      const f = first(rows, 40);
+      return {
+        frame: v.frame,
+        produced_per_minute: Object.fromEntries(f.list.filter((r) => r.produced > 0).map((r) => [r.item, r.produced])),
+        consumed_per_minute: Object.fromEntries(f.list.filter((r) => r.consumed > 0).map((r) => [r.item, r.consumed])),
+        ...(f.omitted ? { items_omitted: f.omitted } : {}),
+      };
+    });
+  },
+};
+
+/**
+ * The gap report: required rates of rate goals (from the calculator) against what the production look measured, and the bottlenecks.
+ * rateGoals gives the charter run's rate goals; without it the model names one goal itself.
+ */
+export function gapReportTool(rateGoals: () => RateCheck[] = () => []): Tool {
+  return {
+    name: 'gap_report',
+    description:
+      'Compare what the rate goals need with what the production window showed (look_production first, same frame): returns, per goal, the shortest chain of what ' +
+      'is missing as "bottlenecks" (the first item that is short while everything it is made from is fine: go and look at the machines that make it) and "unmeasured" ' +
+      '(inputs that showed no flow in the window: look at those too). It makes no gesture itself and uses only the remembered production look; ' +
+      'with none fresh it says which look_production to make. Without arguments it covers the rate goals of the charter; or name one with item and per_minute.',
+    input_schema: schema({
+      item: { type: 'string', description: 'Item of a rate to check, for example "iron-gear-wheel". Omit to use the charter rate goals.' },
+      per_minute: { type: 'number', description: 'Wanted items per minute (with item).' },
+      window_minutes: { type: 'number', description: 'Window of the goal in minutes: 1, 10 or 60 (with item). Default 10.' },
+    }, []),
+    async run(h, i) {
+      const named = i.item !== undefined;
+      if (named && !(typeof i.per_minute === 'number' && i.per_minute > 0)) return { ok: false, reason: 'give per_minute above 0 with item' };
+      const goals: RateCheck[] = named
+        ? [{ kind: 'rate', item: i.item as string, perMinute: i.per_minute as number, windowMinutes: (i.window_minutes as number | undefined) ?? 10 }]
+        : rateGoals();
+      if (!goals.length) return { ok: false, reason: 'no rate goals in the charter: give item and per_minute' };
+      const now = { tick: (await h.self()).tick, wall: Date.now() };
+      const reports: Record<string, unknown>[] = [];
+      for (const c of goals) {
+        const frame = frameFor(c.windowMinutes);
+        if (!frame) { reports.push({ item: c.item, status: 'unknown', reason: `the production window shows at most 60 minutes, not ${c.windowMinutes}` }); continue; }
+        const f = h.looks.memory.recall<ProductionView>(`production_${frame}`, 'me', now);
+        if (!f || f.stale) {
+          reports.push({ item: c.item, status: 'unknown', frame, reason: f ? `the production look is ${f.ageTicks} ticks old` : 'production never looked at', look: `look_production ${frame}` });
+          continue;
+        }
+        const measured: Record<string, number> = Object.fromEntries(f.value.rows.map((r) => [r.item, r.produced]));
+        measured[c.item] ??= 0; // the window shows nothing for an item with no flow: that is a measured zero for the goal itself
+        try {
+          const g = gap(plan(loadGameData(), { [c.item]: c.perMinute }, {}), measured);
+          const row = g.rows.find((r) => r.item === c.item);
+          reports.push({
+            item: c.item, frame, required_per_minute: c.perMinute, measured_per_minute: measured[c.item], on_target: !row?.short && measured[c.item] >= c.perMinute * 0.95,
+            bottlenecks: g.bottlenecks.slice(0, 5).map((b) => ({ item: b.item, short_per_minute: Math.round(b.shortfall * 10) / 10, missing_share: Math.round(b.fraction * 100) / 100 })),
+            unmeasured: g.unmeasured, age_ticks: f.ageTicks,
+          });
+        } catch (e) {
+          if (!(e instanceof CalcError)) throw e;
+          reports.push({ item: c.item, status: 'unknown', frame, reason: `the calculator cannot plan this: ${e.message}` });
+        }
+      }
+      return { ok: true, goals: reports };
+    },
+  };
+}
+export const gapReport = gapReportTool();
 
 export const walkTo: Tool = {
   name: 'walk_to',
@@ -588,11 +669,11 @@ export const finishTask: Tool = {
 };
 
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
-export function defaultTools(): ToolRegistry {
+export function defaultTools(opts: { rateGoals?: () => RateCheck[] } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, mine, gather, pickItem, place, rotate, pickUpEntity, placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
     openEntity, readOpened, insertInto, takeFrom, pickFromSlot, putInSlot,
-    lookTechnologies, startResearch, setRecipe, feedLab, waitSeconds, finishTask,
+    lookTechnologies, startResearch, setRecipe, feedLab, lookProduction, gapReportTool(opts.rateGoals), waitSeconds, finishTask,
   );
 }

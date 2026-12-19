@@ -126,10 +126,11 @@ test('research started and done: the screen look, the HUD glance, stale and neve
   assert.equal(run1(done, m, 910).status, 'unknown');
 });
 
-test('rate stays unknown and says why: no production statistics look exists', () => {
+test('rate stays unknown until the production window was looked at, and says which look', () => {
   const v = run1({ kind: 'rate', item: 'iron-plate', perMinute: 30, windowMinutes: 5 }, new Memory(), 100);
   assert.equal(v.status, 'unknown');
-  assert.match(v.reason, /production statistics look/);
+  assert.match(v.reason, /production never looked at/);
+  assert.equal(v.look, 'look_production 10m');
 });
 
 test('the loader checks the new fields and the later reason', () => {
