@@ -25,8 +25,17 @@ Every command and every wait gets a timeout. A hung call once cost 30 minutes.
 - Live test files share one player; rig/test/live/fixture.ts holds a cross-process lock so files run one at a time. Use it.
 - More than one player may be online. Compare by player name; do not assume player index 1.
 
+## Tests must pass from a cold start
+- A live test passes on a server and client that were started a moment ago as well as on a world used by earlier runs. Before reporting, run it once straight after starting the client, then again on the warm client.
+- fixture.connect() takes the lock until the process exits: call it once per test file.
+- A fixture set through RCON reaches the client a moment later: poll for it with a timeout before reading through the client.
+- The first RCON command on a fresh server may need repeating (achievements warning).
+- arena() clears chests and rocks only: a test that places other entities removes them itself.
+
 ## Screenshots
 ./swarm client shot NAME --scale 0.3 and view it only when numbers cannot answer the question. They are expensive to read.
+
+At --scale 0.5 a screenshot's pixel coordinates equal window points, which makes measuring a GUI layout quick.
 
 ## Desync check
 After anything that adds or changes Lua queries: confirm the client is still in game (bridge ping, senses work) and that the server log has no desync line. For a new heavy query run the soak test: FSWARM_SOAK=1 node --test rig/test/live/soak.test.ts

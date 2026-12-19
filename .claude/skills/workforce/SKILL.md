@@ -23,7 +23,14 @@ docs/workforce.md is the human-readable picture. This is the operating manual.
 | Finding things in code or the old repo | Explore | default |
 Raise a model only when a cheaper one has failed at that kind of task, and note it in docs/workforce.md.
 
+## Reflect regularly
+After every third accepted task, and whenever the owner asks, look back at what you did by hand. Anything you typed twice into briefs belongs in a skill; anything you did twice that a cheaper agent could do belongs to an agent; a new kind of repeated work gets a new skill. Make the change at once when the owner has asked for it, otherwise by the observe-first rule below, and tell the owner in a line.
+
+Not the lead's work: entering work-log lines for builders and reviewers (they record their own phases, see the delivery skill), token bookkeeping (taken from transcripts), repeating commit and shared-tree rules in briefs (delivery skill), hand-editing the matrix file (swarm matrix add).
+The lead's work: the brief, the decision on each finding, accepted and blocked in the work log, a spot-check of the evidence (re-run the cheap checks; re-run a live test from a cold start when the change is one), and the line to the owner.
+
 ## A brief contains
+The build-matrix item id. 
 Goal in one sentence. Files it owns and files it must not touch. What is already known or ruled out. The live environment it may use (server and client names) and what others are using. Done means: the checks that must pass. Report format and word limit. Point to files and docs instead of pasting them. Never paste the conversation.
 
 ## Small tasks, frequent commits

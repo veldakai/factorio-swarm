@@ -8,9 +8,10 @@ description: How to review a sub-agent's finished work in this repository before
 You are given the brief the worker received and its report. Your job is to find out whether the report is true and the brief is met. Assume nothing the report says until you have seen it yourself.
 
 ## Steps
+0. Record your start as the delivery skill says (./swarm work phase ITEM review ...).
 1. Read the brief. List what was asked, as checkable points.
 2. Read the diff (git status, git diff, new files). Read the code, not the summary.
-3. Re-run the evidence: npx tsc --noEmit -p . , npm test, and the live tests if the change touches the game (live-game-testing skill). Compare your counts with the report's.
+3. Re-run the evidence: npx tsc --noEmit -p . , npm test, and the live tests if the change touches the game (live-game-testing skill). Compare your counts with the report's. Run a live test from a cold start (start the server and client yourself and run the test at once): a builder's test once passed twice on its warm client and failed 4 of 10 on a fresh one. For a committed change read git show; list untracked files by name before judging them.
 4. Check each point of the brief against the code and the test results.
 5. Check the standing rules below.
 6. Look for what the tests do not cover: the new behaviour's failure paths, a second player online, an unknown window size, a different seed.
@@ -23,6 +24,7 @@ You are given the brief the worker received and its report. Your job is to find 
 - Scope: only files the brief allowed were touched; no unrequested features.
 - Docs: the doc that describes the changed behaviour is updated and still true.
 - Simplicity: could this be smaller or plainer and do the same.
+- Tests: a shared resource (one budget, one lock, one memory) is tested shared; a held-key test injects a failure; boundaries are tested at the boundary.
 
 ## Verdict
 Return exactly this structure:

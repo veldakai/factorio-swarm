@@ -37,6 +37,7 @@ of work, so briefs stay short and the same mistakes are not repeated.
 
 | Skill | For | Says |
 | --- | --- | --- |
+| `delivery` | builders, reviewers | Recording your own phases for the dashboard, working in a shared tree, committing your own work, reporting |
 | `rig-typescript` | builders | Stack rules, fair-play rules, the shape of a primitive, done-checks, report format |
 | `live-game-testing` | builders, reviewers | Starting and stopping clients, never disturbing the operator, timeouts, fixtures, desync check |
 | `bridge-native` | bridge-engineer | What injection allows, how to find functions and offsets, safety rules, window checks |

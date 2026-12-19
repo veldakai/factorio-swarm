@@ -8,6 +8,7 @@ description: Conventions for TypeScript work in rig/ (bridge client, senses, mot
 ## Stack rules
 - Node 26 runs the .ts files directly (type stripping). So: no enums, no parameter properties, no namespaces, no decorators. Relative imports end in .ts.
 - ES modules. Zero runtime dependencies. Dev dependencies only for type checking.
+- The zero-dependency rule is for rig/ and dashboard/. agent/ may use the Anthropic SDK; nothing under rig/ imports it. agent/ reaches the game only through Player primitives and Looks.
 - Small, plain, readable. A short comment at the top of each file saying what it is for. No speculative options or abstractions.
 
 ## Fair-play rules (never break these)
@@ -30,8 +31,17 @@ description: Conventions for TypeScript work in rig/ (bridge client, senses, mot
 - npm test
 - For anything that touches the game: the live tests (see the live-game-testing skill).
 - Update the doc that describes the behaviour you changed, in the same change.
-- Remove scratch files you made (experiments, probes) or keep them outside the repository.
-- Commit your work once the checks pass: stage only the paths your brief gives you, by explicit path (never git add -A or git commit -a: others work in the same tree), one short subject line saying what the change does, ending with the attribution line from your brief. Do not push. Commit review fixes as a further commit.
+- Then record, commit and report as the delivery skill says.
+
+## Rules that came out of reviews
+- Use the narrowest existing sense for a fact (senses.tick for the tick, not self()).
+- A cap, limit or remembered state: say and test whether it survives a process restart.
+- Fail on missing external credentials or configuration before touching a live client.
+- A test that no key stays held must make the sequence fail in the middle and assert the release; clicking again afterwards proves nothing.
+- A comparison such as >= gets a test at exactly the boundary value.
+- A look returns exactly the fields the game UI shows for that gesture, and its test asserts the absence of anything else.
+- A tool that changes game state marks every kind of remembered fact it can make untrue as stale, also when it fails.
+- Development-only files (examples, fixtures) live under a test directory, never where a real run would load them.
 
 ## Report format
 What changed (files), evidence it works (commands run and their results), what you could not verify, anything you noticed outside your brief. No claims without evidence.
