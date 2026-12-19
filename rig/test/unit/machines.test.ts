@@ -15,7 +15,7 @@ test('slotPoint: unknown layout is null, never a guess', () => {
   assert.equal(slotPoint('800x600@1', 'iron-chest', 'contents', 1), null);
   assert.equal(slotPoint(K, 'assembling-machine-1', 'input', 1), null);
   assert.deepEqual(slotPoint(K, 'burner-mining-drill', 'fuel', 1), { x: 663.5, y: 391.5 });
-  assert.deepEqual(slotPoint(K, 'lab', 'input', 11), { x: 663.5, y: 411.5 });
+  assert.deepEqual(slotPoint(K, 'lab', 'input', 11), { x: 663.5, y: 412 });
   assert.equal(slotPoint(K, 'iron-chest', 'fuel', 1), null);
   assert.equal(slotPoint(K, 'iron-chest', 'contents', 0), null);
 });

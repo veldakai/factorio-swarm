@@ -92,6 +92,8 @@ test('mine with a GUI open closes it first; mining out of reach or a missing til
 });
 
 test('burner machines: fuel can be put in and taken back by slot (drill, boiler, burner inserter); lab science slot', async () => {
+  // The dialogs are centred and grow with what is unlocked (blueprint buttons, bonus rows): the layouts were measured on a new game.
+  await truth('P.force.reset() return true');
   const home = await arena(truth);
   const bx = Math.floor(home.x) + 6, by = Math.floor(home.y) - 8;
   await truth(`local s = P.surface

@@ -132,8 +132,48 @@ export class Player {
     return senses.self(this.bridge, this.name);
   }
   /** Waits until the character exists and the game view shows (a fresh client needs about 30 s). Call before the first step. */
-  ready(timeoutMs = 90_000): Promise<senses.Ready> {
-    return senses.ready(this.bridge, this.name, timeoutMs);
+  async ready(timeoutMs = 90_000): Promise<senses.Ready> {
+    const t0 = Date.now();
+    const r = await senses.ready(this.bridge, this.name, timeoutMs);
+    if (!r.ok) return r;
+    const h = await this.hoverWarm(Math.max(5000, timeoutMs - (Date.now() - t0)));
+    return h.ok ? { ok: true, waitedMs: Date.now() - t0 } : { ok: false, reason: h.reason, waitedMs: Date.now() - t0 };
+  }
+
+  /**
+   * For about 10 s after joining, the game answers a mouse move only after ~0.5 s (33 ticks) and ignores the first one;
+   * afterwards it takes 3 to 5 ticks. Probes with an entity in view (hover it, hover empty screen, repeat) until three
+   * answers in a row come within 10 ticks, so the first look or click of a run is true. Nothing in view: nothing to probe.
+   */
+  private async hoverWarm(timeoutMs: number): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const end = Date.now() + timeoutMs;
+    const me = await this.self();
+    const cands = (await this.nearby(7, { limit: 30 })).filter((e) => e.type !== 'character');
+    if (!cands.length) return { ok: true };
+    const answers = async (at: Pos, want: string | null): Promise<boolean> => {
+      const v = await this.view();
+      const s = this.toScreen(at, v);
+      if (!this.onScreen(s)) return false;
+      const tick0 = (await this.self()).tick;
+      await this.moveMouse(s);
+      for (;;) {
+        const x = await this.self();
+        if ((x.selected?.name ?? null) === want) return x.tick - tick0 <= 10;
+        if (x.tick - tick0 > 10 || Date.now() > end) return false;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+    let fast = 0;
+    for (let i = 0; Date.now() < end; i++) {
+      const e = cands[i % cands.length];
+      const hit = await answers(e.position, e.name) ; // the neighbour may cover the point: that is a slow answer too, try the next
+      await this.moveMouse({ x: this.window.w - 30, y: this.window.h - 30 });
+      await new Promise((r) => setTimeout(r, 150));
+      fast = hit ? fast + 1 : 0;
+      if (fast >= 3) return { ok: true };
+    }
+    void me;
+    return { ok: false, reason: `player ${this.name}: the game does not answer mouse moves at normal speed after ${Math.round(timeoutMs / 1000)} s` };
   }
   nearby(radius = 32, opts: Parameters<typeof senses.nearby>[3] = {}): Promise<Entity[]> {
     return senses.nearby(this.bridge, this.name, radius, opts);
@@ -807,14 +847,8 @@ export class Player {
     const total = s.item.count;
     if (n !== undefined && (n < 1 || n > total)) return { ok: false, reason: `slot holds ${total}, asked for ${n}` };
     const hand = async () => (await this.until(() => this.self(), (x) => !!x.cursor, 800)).value.cursor;
-    const back = async (count: number) => { // put single items back into the slot, one right click each
-      const steps: Step[] = [];
-      for (let i = 0; i < count; i++) steps.push(
-        { op: 'mouse_move', x: s.at.x, y: s.at.y }, { op: 'wait', ms: 20 },
-        { op: 'mouse_button', button: MOUSE.right, down: true }, { op: 'wait', ms: 30 },
-        { op: 'mouse_button', button: MOUSE.right, down: false }, { op: 'wait', ms: 30 });
-      if (steps.length) await this.seq(steps);
-    };
+    const back = (count: number) => // put single items back into the slot, one right click each
+      this.rightClicks(s.at, count, async () => (await this.self()).cursor?.count ?? 0);
     try {
       let want = n ?? total;
       await this.click(s.at, n !== undefined && n <= Math.floor(total / 2) ? MOUSE.right : MOUSE.left);
@@ -837,6 +871,25 @@ export class Player {
     } catch (err) {
       await this.clearCursor().catch(() => {});
       throw err;
+    }
+  }
+
+  /**
+   * n right clicks on one point, one at a time: each must change the count read by `read` before the next. A click sent in a burst is lost while a fresh client lags (measured: 3 of 6 came through), so a click
+   * that changed nothing is sent again. Stops early when a click cannot be made to count.
+   */
+  private async rightClicks(at: Pos, n: number, read: () => Promise<number>): Promise<void> {
+    let now = await read();
+    for (let i = 0; i < n; i++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await this.seq([
+          { op: 'mouse_move', x: at.x, y: at.y }, { op: 'wait', ms: 40 },
+          { op: 'mouse_button', button: MOUSE.right, down: true }, { op: 'wait', ms: 40 },
+          { op: 'mouse_button', button: MOUSE.right, down: false }]);
+        const r = await this.until(read, (c) => c !== now, 700, 40);
+        if (r.held) { now = r.value; break; }
+        if (attempt === 2) return;
+      }
     }
   }
 
@@ -880,12 +933,8 @@ export class Player {
     const had = s.item?.count ?? 0;
     if (n === undefined) await this.click(s.at);
     else {
-      const steps: Step[] = [];
-      for (let i = 0; i < n; i++) steps.push(
-        { op: 'mouse_move', x: s.at.x, y: s.at.y }, { op: 'wait', ms: 20 },
-        { op: 'mouse_button', button: MOUSE.right, down: true }, { op: 'wait', ms: 30 },
-        { op: 'mouse_button', button: MOUSE.right, down: false }, { op: 'wait', ms: 30 });
-      await this.seq(steps);
+      const read = async () => (await this.opened())?.inventories[role].items.find((i) => i.slot === slot)?.count ?? 0;
+      await this.rightClicks(s.at, n, read);
     }
     const slotCount = (o: machines.Opened | null) => o?.inventories[role].items.find((i) => i.slot === slot)?.count ?? 0;
     const r = await this.until(() => this.opened(), (o) => slotCount(o) >= had + (n ?? 1), 1500);
