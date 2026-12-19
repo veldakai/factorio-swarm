@@ -1,0 +1,153 @@
+// Game data for the calculator: the game's own data.raw dump (--dump-data), reduced to what
+// production maths needs, stored sorted and versioned in data/gamedata.json.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { BIN, ROOT, RUNTIME, ensureDataDir } from './paths.ts';
+
+export interface Product { name: string; amount: number; fluid?: boolean }
+export interface Recipe { name: string; categories: string[]; time: number; ingredients: Product[]; results: Product[]; mainProduct?: string }
+export interface Machine { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[]; moduleSlots: number }
+export interface Drill { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[] }
+export interface Resource { name: string; category: string; time: number; results: Product[]; fluid?: Product; infinite: boolean }
+export interface Tech { name: string; count: number | null; time: number; packs: [string, number][]; prerequisites: string[]; trigger: boolean }
+export interface Power {
+  engine: { name: string; steamPerSecond: number; watts: number };
+  boiler: { name: string; watts: number; steamPerSecond: number; fuelCategories: string[]; effectivity: number };
+  pump: { name: string; perSecond: number };
+}
+export interface GameData {
+  version: string;
+  recipes: Record<string, Recipe>;
+  machines: Record<string, Machine>;
+  drills: Record<string, Drill>;
+  resources: Record<string, Resource>;
+  fuels: Record<string, { joules: number; category: string }>;
+  belts: Record<string, number>; // items per second per lane
+  labs: Record<string, { speed: number; watts: number; inputs: string[] }>;
+  techs: Record<string, Tech>;
+  power: Power;
+}
+
+type Raw = Record<string, any>;
+const arr = (x: unknown): any[] => (Array.isArray(x) ? x : []);
+const UNITS: Record<string, number> = { '': 1, k: 1e3, K: 1e3, M: 1e6, G: 1e9, T: 1e12 };
+
+/** "1.8MW" or "4MJ" to watts or joules. */
+export function energy(s: unknown): number {
+  if (typeof s === 'number') return s;
+  const m = /^\s*([0-9.]+)\s*([kKMGT]?)[WJ]?\s*$/.exec(String(s ?? ''));
+  return m ? Number(m[1]) * UNITS[m[2]!]! : 0;
+}
+
+const sortKeys = <T>(o: Record<string, T>): Record<string, T> =>
+  Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]!]));
+
+function products(list: unknown, defaultType = 'item'): Product[] {
+  return arr(list).map((p: Raw) => {
+    const chance = p.probability ?? 1;
+    const amount = (p.amount ?? ((p.amount_min ?? 0) + (p.amount_max ?? 0)) / 2) * chance;
+    const out: Product = { name: p.name, amount };
+    if ((p.type ?? defaultType) === 'fluid') out.fluid = true;
+    return out;
+  });
+}
+
+function source(es: Raw | undefined): { source: string; fuelCategories: string[] } {
+  const type = es?.type ?? 'electric';
+  const fuelCategories = type === 'burner' ? (es?.fuel_categories ?? (es?.fuel_category ? [es.fuel_category] : ['chemical'])) : [];
+  return { source: type, fuelCategories };
+}
+
+/** Reduces a parsed data.raw dump. */
+export function reduce(raw: Raw, version: string): GameData {
+  const recipes: Record<string, Recipe> = {};
+  for (const r of Object.values<Raw>(raw.recipe ?? {})) {
+    if (r.parameter) continue;
+    const categories = [...new Set<string>([...(r.category ? [r.category] : arr(r.categories).length ? [] : ['crafting']), ...arr(r.categories)])];
+    const rec: Recipe = { name: r.name, categories, time: r.energy_required ?? 0.5, ingredients: products(r.ingredients), results: products(r.results) };
+    if (r.main_product) rec.mainProduct = r.main_product;
+    recipes[r.name] = rec;
+  }
+  const machines: Record<string, Machine> = {};
+  for (const type of ['assembling-machine', 'furnace', 'rocket-silo']) {
+    for (const m of Object.values<Raw>(raw[type] ?? {})) {
+      if (!arr(m.crafting_categories).length) continue;
+      machines[m.name] = { name: m.name, speed: m.crafting_speed ?? 1, categories: [...m.crafting_categories], watts: energy(m.energy_usage), moduleSlots: m.module_slots ?? 0, ...source(m.energy_source) };
+    }
+  }
+  const drills: Record<string, Drill> = {};
+  for (const d of Object.values<Raw>(raw['mining-drill'] ?? {})) {
+    drills[d.name] = { name: d.name, speed: d.mining_speed, categories: [...d.resource_categories], watts: energy(d.energy_usage), ...source(d.energy_source) };
+  }
+  const resources: Record<string, Resource> = {};
+  for (const r of Object.values<Raw>(raw.resource ?? {})) {
+    const mt = r.minable;
+    if (!mt) continue;
+    const results = mt.results ? products(mt.results) : [{ name: mt.result, amount: mt.count ?? 1 }];
+    const res: Resource = { name: r.name, category: r.category ?? 'basic-solid', time: mt.mining_time ?? 1, results, infinite: !!r.infinite };
+    if (mt.required_fluid) res.fluid = { name: mt.required_fluid, amount: mt.fluid_amount ?? 0, fluid: true };
+    resources[r.name] = res;
+  }
+  const fuels: GameData['fuels'] = {};
+  for (const group of Object.values<Raw>(raw)) {
+    if (!group || typeof group !== 'object') continue;
+    for (const p of Object.values<Raw>(group)) {
+      if (p && typeof p === 'object' && p.fuel_value) fuels[p.name] = { joules: energy(p.fuel_value), category: p.fuel_category ?? 'chemical' };
+    }
+  }
+  const belts: Record<string, number> = {};
+  // A belt carries 8 items per tile, 4 per lane; speed is tiles per tick.
+  for (const b of Object.values<Raw>(raw['transport-belt'] ?? {})) belts[b.name] = b.speed * 60 * 4;
+  const labs: GameData['labs'] = {};
+  for (const l of Object.values<Raw>(raw.lab ?? {})) labs[l.name] = { speed: l.researching_speed ?? 1, watts: energy(l.energy_usage), inputs: [...l.inputs] };
+  const techs: Record<string, Tech> = {};
+  for (const t of Object.values<Raw>(raw.technology ?? {})) {
+    const u = t.unit;
+    techs[t.name] = {
+      name: t.name, count: u && typeof u.count === 'number' ? u.count : null, time: u?.time ?? 0,
+      packs: arr(u?.ingredients).map((i: any) => (Array.isArray(i) ? [i[0], i[1]] : [i.name, i.amount])),
+      prerequisites: arr(t.prerequisites).sort(), trigger: !u,
+    };
+  }
+  const fluid = raw.fluid?.steam;
+  const steamHeat = energy(fluid?.heat_capacity) * 1; // joules per unit per degree
+  const eng = raw.generator?.['steam-engine'];
+  const boiler = raw.boiler?.boiler;
+  const pump = raw['offshore-pump']?.['offshore-pump'];
+  if (!fluid || !eng || !boiler || !pump) throw new Error('data dump has no steam, steam-engine, boiler or offshore-pump');
+  const engineSteam = eng.fluid_usage_per_tick * 60;
+  const boilerW = energy(boiler.energy_consumption);
+  const joulesPerSteam = steamHeat * (boiler.target_temperature - 15);
+  const power: Power = {
+    engine: { name: 'steam-engine', steamPerSecond: engineSteam, watts: engineSteam * steamHeat * ((eng.maximum_temperature ?? 165) - 15) * (eng.effectivity ?? 1) },
+    boiler: { name: 'boiler', watts: boilerW, steamPerSecond: boilerW / joulesPerSteam, ...source(boiler.energy_source), effectivity: boiler.energy_source?.effectivity ?? 1 },
+    pump: { name: 'offshore-pump', perSecond: pump.pumping_speed * 60 },
+  };
+  return { version, recipes: sortKeys(recipes), machines: sortKeys(machines), drills: sortKeys(drills), resources: sortKeys(resources), fuels: sortKeys(fuels), belts: sortKeys(belts), labs: sortKeys(labs), techs: sortKeys(techs), power };
+}
+
+export const DATA_FILE = path.join(ROOT, 'data/gamedata.json');
+
+/** Runs the game's --dump-data with its own write directory, returns the reduced data. */
+export function dumpGameData(timeoutMs = 120000): GameData {
+  const dir = path.join(RUNTIME, 'dumpdata');
+  ensureDataDir(dir);
+  const version = /Version: (\S+)/.exec(execFileSync(BIN, ['--version'], { encoding: 'utf8', timeout: timeoutMs }))?.[1] ?? 'unknown';
+  execFileSync(BIN, ['-c', path.join(dir, 'config/config.ini'), '--dump-data', '--disable-audio'], { timeout: timeoutMs, stdio: 'ignore' });
+  const raw = JSON.parse(fs.readFileSync(path.join(dir, 'script-output/data-raw-dump.json'), 'utf8'));
+  return reduce(raw, version);
+}
+
+export function writeGameData(data: GameData, file = DATA_FILE): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data) + '\n');
+}
+
+/** Reads data/gamedata.json; when it is missing, dumps it from the game. */
+export function loadGameData(file = DATA_FILE): GameData {
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8')) as GameData;
+  const data = dumpGameData();
+  writeGameData(data, file);
+  return data;
+}

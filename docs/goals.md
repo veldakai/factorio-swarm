@@ -36,6 +36,28 @@ something its own milestone consumes; check the outcome (placed, working) instea
 
 A node that is still unknown past its deadline is reported late, not unknown.
 
+## Calculator
+
+`rig/src/calc.ts` derives what a rate goal requires from the game's own data dump
+(`data/gamedata.json`, game 2.1.25, refreshed by `swarm data dump`). Working and unit
+tested; not yet wired to the `rate` check.
+
+```
+swarm calc logistic-science-pack --rate 60 --machines burner
+swarm calc --tech logistics --upto        # packs and lab time
+```
+
+| Call | Returns |
+| --- | --- |
+| `plan(data, {item: perMin}, options)` | recipes with machine counts (exact and rounded), raw inputs, miners, belt lanes per link, electric and fuel power, boilers and engines, build order |
+| `gap(plan, measured)` | required vs measured per item and the first short item whose own inputs are fine |
+| `techCost(data, name, upTo)` | packs and lab seconds for a technology and optionally its prerequisites |
+
+Options: `machines` (burner, basic, electric, or per category), `fuel`, `prefer` (item to
+recipe), `raw`, `belt`. It refuses with one line when several recipes make an item and none is
+preferred, on recipe loops (kovarex, cracking back into itself) and on infinite research.
+Modules, beacons and productivity are ignored.
+
 ## Driven runs
 
 `agent/src/driver.ts` (`runCharter`) evaluates the charter from the look Memory, hands the operator the next goal not done, and repeats. A done goal stays done. After three tasks on one goal without it becoming done the run ends as stuck. Details and trace spans: [agent-runtime.md](agent-runtime.md#charter-runs).
