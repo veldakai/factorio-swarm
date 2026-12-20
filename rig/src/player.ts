@@ -8,6 +8,7 @@ import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
+import { readTree, type Rect } from './layout.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
 
 /** Set inside neutralState and releaseAll: the only input a halted Player still sends (an abandoned tool runs outside it). */
@@ -65,48 +66,51 @@ export const GUI_LAYOUTS: Record<string, { inventory: Pos; recipes: Pos; search:
 
 // ---------- where to stand for a click ----------
 // The camera is centred on the character, so a target's screen spot depends only on its offset from the character.
-// The world is clickable inside the window minus one tile at every edge, the hotbar band at the bottom and the
-// panel column at the right (minimap, shortcut bar, hover panel). Measured on 2.1.25, window 1280 x 720 points,
-// GUI scale 1.25 (zoom 1.5: 7.5 tiles above and below the character, 13.3 to each side); both bands scale with the GUI scale.
+// The world is clickable inside the window minus one tile at every edge and outside the GUI the game draws over it: the
+// hotbar and shortcut bar, the tool slots at the bottom left, the minimap column at the top right. Their rectangles are read
+// from the game's own widget tree (layout.ts) and cached; a client without that op gets the measured bands below (2.1.25,
+// window 1280 x 720 points, GUI scale 1.25, zoom 1.5: 7.5 tiles above and below the character, 13.3 to each side).
 const GUI_BOTTOM_PT = 62, GUI_RIGHT_PT = 160, GUI_SCALE_MEASURED = 1.25;
+/** Widget classes whose rectangles a click on the world must stay clear of. */
+const GUI_CLASSES = ['RightContainer', 'QuickBarGui', 'ShortcutBarGui', 'ToolEquipGui'];
 /** Spare distance kept when choosing a stand-off spot, so a walk that ends a little short still lands inside the box. */
 const STAND_SLACK = 0.3;
 /** Reach distance kept in hand: stand-off spots are chosen within reach minus this, like the walk before a build. */
 const REACH_MARGIN = 1.5;
 
-/** The offsets from the character (tiles) at which a target can be clicked. */
-export interface ClickBox { minX: number; maxX: number; minY: number; maxY: number }
-
-/** True when a window point lies under the hotbar band or the right panel column (a click there hits the GUI). */
-export function inGuiBand(p: Pos, win: { w: number; h: number }, guiScale: number): boolean {
+/** The measured bands as rectangles (window points), for a client whose layout cannot be read. */
+export function fallbackGui(win: { w: number; h: number }, guiScale: number): Rect[] {
   const s = guiScale / GUI_SCALE_MEASURED;
-  return p.y > win.h - GUI_BOTTOM_PT * s || p.x > win.w - GUI_RIGHT_PT * s;
+  return [{ x: 0, y: win.h - GUI_BOTTOM_PT * s, w: win.w, h: GUI_BOTTOM_PT * s }, { x: win.w - GUI_RIGHT_PT * s, y: 0, w: GUI_RIGHT_PT * s, h: win.h }];
 }
 
-export function clickBox(win: { w: number; h: number }, ptsPerTile: number, guiScale: number): ClickBox {
-  const k = ptsPerTile, s = guiScale / GUI_SCALE_MEASURED;
-  return {
-    minX: -(win.w / 2 - k) / k, maxX: (win.w / 2 - GUI_RIGHT_PT * s - k / 2) / k,
-    minY: -(win.h / 2 - k) / k, maxY: (win.h / 2 - GUI_BOTTOM_PT * s - k / 2) / k,
-  };
+/** The offsets from the character (tiles) at which a target can be clicked: inside the edges and clear of the GUI rectangles. */
+export interface ClickBox { minX: number; maxX: number; minY: number; maxY: number; k: number; cx: number; cy: number; gui: Rect[] }
+
+/** True when a window point lies on a GUI rectangle grown by `margin` points (a click there hits the GUI). */
+export function inGuiBand(p: Pos, gui: Rect[], margin = 0): boolean {
+  return gui.some((r) => p.x >= r.x - margin && p.x <= r.x + r.w + margin && p.y >= r.y - margin && p.y <= r.y + r.h + margin);
 }
 
-/** Whether a target at this offset from the character is within reach and inside the box. */
+export function clickBox(win: { w: number; h: number }, ptsPerTile: number, gui: Rect[]): ClickBox {
+  const k = ptsPerTile;
+  const e = (win.w / 2 - k) / k, f = (win.h / 2 - k) / k;
+  return { minX: -e, maxX: e, minY: -f, maxY: f, k, cx: win.w / 2, cy: win.h / 2, gui };
+}
+
+/** Within reach minus the margin kept in hand (exactly that distance counts). */
+export function inClickReach(offset: Pos, reach: number): boolean {
+  return Math.hypot(offset.x, offset.y) <= reach - REACH_MARGIN;
+}
+
+/** Whether a target at this offset from the character is within reach, inside the edges and half a tile clear of the GUI. */
 export function clickable(offset: Pos, box: ClickBox, reach: number): boolean {
-  return Math.hypot(offset.x, offset.y) <= reach - REACH_MARGIN && offset.x >= box.minX && offset.x <= box.maxX && offset.y >= box.minY && offset.y <= box.maxY;
+  if (!inClickReach(offset, reach) || offset.x < box.minX || offset.x > box.maxX || offset.y < box.minY || offset.y > box.maxY) return false;
+  return !inGuiBand({ x: box.cx + offset.x * box.k, y: box.cy + offset.y * box.k }, box.gui, box.k / 2);
 }
 
-/**
- * Null when standing at `from` already allows the click; else the nearest spot that does (a few steps, not a re-plan):
- * inside the target's click box and within reach, both a little tighter than needed so the walk can end short.
- */
-export function standPoint(from: Pos, target: Pos, box: ClickBox, reach: number): Pos | null {
-  if (clickable({ x: target.x - from.x, y: target.y - from.y }, box, reach)) return null;
-  const R = reach - REACH_MARGIN - STAND_SLACK;
-  // The spots the target is clickable from: the box mirrored about the target, cut by the reach circle. Alternating
-  // projections onto the two convex sets (the target itself is in both) end on the nearest point of the cut.
-  const lo = { x: target.x - box.maxX + STAND_SLACK, y: target.y - box.maxY + STAND_SLACK };
-  const hi = { x: target.x - box.minX - STAND_SLACK, y: target.y - box.minY - STAND_SLACK };
+/** The spot nearest to `from` inside [lo, hi] and within R of the target (alternating projections on two convex sets). */
+function project(from: Pos, target: Pos, lo: Pos, hi: Pos, R: number): Pos {
   let s = { x: from.x, y: from.y };
   for (let i = 0; i < 30; i++) {
     s = { x: Math.min(hi.x, Math.max(lo.x, s.x)), y: Math.min(hi.y, Math.max(lo.y, s.y)) };
@@ -115,6 +119,103 @@ export function standPoint(from: Pos, target: Pos, box: ClickBox, reach: number)
     s = { x: target.x + ((s.x - target.x) * R) / d, y: target.y + ((s.y - target.y) * R) / d };
   }
   return s;
+}
+
+/**
+ * Every spot worth a try, nearest to `from` first, none when standing at `from` already allows the click. The convex part
+ * (edges and reach) is projected onto; a GUI rectangle over the target's screen spot is cleared by moving the target out of
+ * it on one of its four sides (each side narrows the box, up to 3 rectangles deep). A few steps, not a re-plan.
+ */
+function standSpots(from: Pos, target: Pos, box: ClickBox, reach: number): Pos[] {
+  if (clickable({ x: target.x - from.x, y: target.y - from.y }, box, reach)) return [];
+  const R = reach - REACH_MARGIN - STAND_SLACK, k = box.k, m = k / 2 + STAND_SLACK * k;
+  const lo0 = { x: target.x - box.maxX + STAND_SLACK, y: target.y - box.maxY + STAND_SLACK };
+  const hi0 = { x: target.x - box.minX - STAND_SLACK, y: target.y - box.minY - STAND_SLACK };
+  const found: Pos[] = [];
+  const grow = (lo: Pos, hi: Pos, depth: number) => {
+    const s = project(from, target, lo, hi, R);
+    if (lo.x > hi.x || lo.y > hi.y) return;
+    const off = { x: target.x - s.x, y: target.y - s.y };
+    if (clickable(off, box, reach)) { found.push(s); return; }
+    if (depth >= 3) return;
+    const sc = { x: box.cx + off.x * k, y: box.cy + off.y * k };
+    const r = box.gui.find((g) => inGuiBand(sc, [g], k / 2));
+    if (!r) return;
+    // The target's screen spot (cx + (t - spot) * k) must end left of, right of, above or below the rectangle.
+    const sx = (e: number, cc: number) => target.x - (e - cc) / k, sy = (e: number, cc: number) => target.y - (e - cc) / k;
+    grow({ x: Math.max(lo.x, sx(r.x - m, box.cx)), y: lo.y }, hi, depth + 1); // target left of r
+    grow(lo, { x: Math.min(hi.x, sx(r.x + r.w + m, box.cx)), y: hi.y }, depth + 1); // right of r
+    grow({ x: lo.x, y: Math.max(lo.y, sy(r.y - m, box.cy)) }, hi, depth + 1); // above r
+    grow(lo, { x: hi.x, y: Math.min(hi.y, sy(r.y + r.h + m, box.cy)) }, depth + 1); // below r
+  };
+  grow(lo0, hi0, 0);
+  return found.sort((a, c) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(c.x - from.x, c.y - from.y));
+}
+
+/** Null when standing at `from` already allows the click; else the nearest spot that does (null if there is none). */
+export function standPoint(from: Pos, target: Pos, box: ClickBox, reach: number): Pos | null {
+  return standSpots(from, target, box, reach)[0] ?? null;
+}
+
+/**
+ * Spots to try for a click, best first, none when standing at `from` already allows it: the nearest spot (standPoint), the
+ * same spot mirrored about the target (across x, across y, both), then a ring of spots 2 tiles around the target nearest
+ * first (the sideways ones). Every spot has the target clickable (on screen clear of the bands, in reach).
+ */
+export function standCandidates(from: Pos, target: Pos, box: ClickBox, reach: number): Pos[] {
+  const spots = standSpots(from, target, box, reach);
+  if (!spots.length) return [];
+  const first = spots[0];
+  const o = { x: first.x - target.x, y: first.y - target.y };
+  const raw: Pos[] = [...spots, { x: target.x - o.x, y: first.y }, { x: first.x, y: target.y - o.y }, { x: target.x - o.x, y: target.y - o.y }];
+  const ring: Pos[] = [];
+  for (let i = 0; i < 8; i++) ring.push({ x: target.x + 2 * Math.cos((i * Math.PI) / 4), y: target.y + 2 * Math.sin((i * Math.PI) / 4) });
+  ring.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y));
+  const out: Pos[] = [];
+  for (const c of [...raw, ...ring]) {
+    if (!clickable({ x: target.x - c.x, y: target.y - c.y }, box, reach)) continue;
+    if (out.some((q) => Math.hypot(q.x - c.x, q.y - c.y) < 0.5)) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+/** Most walks and most time (ms) one standOff may spend in all. */
+export const STAND_MAX_WALKS = 3, STAND_MAX_MS = 15000;
+
+/** What standOff needs: where the character is, a walk, and a cheap test whether a spot can be stood on. */
+export interface StandHands {
+  position(): Promise<Pos>;
+  walk(to: Pos, timeoutMs: number): Promise<Result<unknown>>;
+  standable(p: Pos): boolean;
+  box: ClickBox;
+}
+
+/**
+ * Takes the candidate spots in order (see standCandidates), skipping at once those that cannot be stood on, at most
+ * STAND_MAX_WALKS walks and STAND_MAX_MS in all. After each walk, ended short or not, it re-checks from where the character
+ * is: a click that is possible from there is ok. Fails only when no spot made the target clickable, naming that problem.
+ */
+export async function standOff(h: StandHands, target: Pos, reach: number, now: () => number = Date.now): Promise<Result<{ moved: boolean }>> {
+  const t0 = now();
+  let pos = await h.position();
+  if (clickable({ x: target.x - pos.x, y: target.y - pos.y }, h.box, reach)) return { ok: true, moved: false };
+  const cands = standCandidates(pos, target, h.box, reach);
+  const usable = cands.filter((c) => h.standable(c));
+  let walks = 0, last = '';
+  for (const c of usable) {
+    const left = STAND_MAX_MS - (now() - t0);
+    if (walks >= STAND_MAX_WALKS || left <= 0) break;
+    walks++;
+    const w = await h.walk(c, left);
+    if (!w.ok) last = w.reason;
+    pos = await h.position();
+    if (clickable({ x: target.x - pos.x, y: target.y - pos.y }, h.box, reach)) return { ok: true, moved: true };
+  }
+  const skipped = cands.length - usable.length;
+  const where = `${target.x.toFixed(1)}, ${target.y.toFixed(1)}`;
+  const why = skipped ? `water or obstacles on ${skipped} of ${cands.length} sides` : 'no side was reachable';
+  return { ok: false, reason: `cannot stand anywhere to click ${where}: ${why}${walks ? `; ${walks} walk${walks > 1 ? 's' : ''} tried${last ? ' (' + last + ')' : ''}` : ''}`, position: pos };
 }
 
 export class Player {
@@ -445,17 +546,36 @@ export class Player {
 
   // ---------- pointing ----------
 
+  private guiCache: { at: number; key: string; rects: Rect[] } | null = null;
+  /** The rectangles the game's GUI covers over the world (window points), read from the widget tree and kept for 10 s. */
+  async guiRects(guiScale: number): Promise<Rect[]> {
+    const key = `${this.window.w}x${this.window.h}@${guiScale}`;
+    if (this.guiCache && this.guiCache.key === key && Date.now() - this.guiCache.at < 10000) return this.guiCache.rects;
+    const tree = await readTree(this.bridge, this.window.pxPerPt).catch(() => null);
+    const rects = tree ? tree.widgets.filter((w) => GUI_CLASSES.includes(w.cls) && w.clip).map((w) => w.clip as Rect) : [];
+    const out = rects.length ? rects : fallbackGui(this.window, guiScale);
+    this.guiCache = { at: Date.now(), key, rects: out };
+    return out;
+  }
+
   /**
    * Walks the few steps (if any) after which a click on `target` is within `reach` and inside the clickable part of
-   * the screen (see clickBox). Reasons: the walk's own.
+   * the screen (see clickBox), trying other sides when the nearest spot is water or blocked (see standOff). Fails with
+   * 'cannot stand anywhere to click X, Y: ...'.
    */
   async standForClick(target: Pos, reach: number): Promise<Result<{ moved: boolean }>> {
     const [v, me] = await Promise.all([this.view(), this.self()]);
     if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view' };
-    const to = standPoint(v.position, target, clickBox(this.window, this.ptsPerTile(v), me.scale), reach);
-    if (!to) return { ok: true, moved: false };
-    const w = await this.walkTo(to, STAND_SLACK, 15000);
-    return w.ok ? { ok: true, moved: true } : w;
+    const box = clickBox(this.window, this.ptsPerTile(v), await this.guiRects(me.scale));
+    if (clickable({ x: target.x - v.position.x, y: target.y - v.position.y }, box, reach)) return { ok: true, moved: false };
+    // One read of what is around the target tells which spots are water or inside something.
+    const obs = await senses.obstacles(this.bridge, this.name, target, 12).catch(() => null);
+    return standOff({
+      position: async () => (await this.view()).position,
+      walk: (to, ms) => this.walkTo(to, STAND_SLACK, ms),
+      standable: (c) => !obs || standsFree(c, obs),
+      box,
+    }, target, reach);
   }
 
   /** Moves the cursor onto a world position (must be on screen in game view); returns what is selected. */
@@ -464,7 +584,7 @@ export class Player {
     if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view' };
     const screen = this.toScreen(world, v);
     if (!this.onScreen(screen)) return { ok: false, reason: 'off screen', screen };
-    if (inGuiBand(screen, this.window, (await this.self()).scale)) return { ok: false, reason: 'off screen (under the hotbar or the side panel)', screen };
+    if (inGuiBand(screen, await this.guiRects((await this.self()).scale), 0)) return { ok: false, reason: 'off screen (under the hotbar or the side panel)', screen };
     await this.moveMouse(screen);
     // The game picks the entity under the cursor about 4 to 5 ticks after the mouse moved (measured on 2.1.25), so
     // wait for 6 ticks by the game's own clock, not by the wall clock: a slow client needs longer.
@@ -683,12 +803,12 @@ export class Player {
     const want = info.rot ? opts.direction : undefined;
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: 'no character' };
-    if (dist(me.position, pos) > me.reach.build - REACH_MARGIN) {
-      const w = await this.walkTo(pos, me.reach.build - 2);
-      if (!w.ok) return w;
-    }
+    // A far target is walked toward first; a walk that fails there is not final: standForClick decides from where we stand.
+    if (!inClickReach({ x: pos.x - me.position.x, y: pos.y - me.position.y }, me.reach.build)) await this.walkTo(pos, me.reach.build - 2);
     const st = await this.standForClick(pos, me.reach.build);
     if (!st.ok) return st;
+    const at = (await this.self()).position; // reach is checked again after the move
+    if (!inClickReach({ x: pos.x - at.x, y: pos.y - at.y }, me.reach.build)) return { ok: false, reason: 'out of reach', distance: dist(at, pos) };
     // A stack picked fresh starts facing north (measured); one already in the hand keeps what this Player turned it to.
     let known: Dir | null = !me.cursor || me.cursor.name !== item ? 'north' : this.hand?.item === item ? this.hand.dir : null;
     const pick = await this.pickItem(item);

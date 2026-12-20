@@ -135,21 +135,28 @@ facing from the shore and cannot be turned after it is built (the result says th
 ## Where the hands stand for a click
 
 `place` and every click on an entity in reach (open, insert, take, rotate) first take the few steps that put the target
-inside the part of the screen a click can use (`Player.standForClick`, `standPoint` in `rig/src/player.ts`). Measured on
-2.1.25 at window 1280 x 720, zoom 1.5, GUI scale 1.25: the view shows 7.5 tiles above and below the character and
-13.3 to each side, so a target 8 tiles up or down is in reach but off screen.
+where a click can use it (`Player.standForClick`, `standOff` and `standCandidates` in `rig/src/player.ts`). Working;
+live-tested at window 1280 x 720, zoom 1.5, GUI scale 1.25 (the view shows 7.5 tiles above and below the character and 13.3
+to each side, so a target 8 tiles up or down is in reach but off screen).
 
 | Rule | Value |
 |---|---|
 | Distance | within build or normal reach minus 1.5 tiles |
-| Edges | one tile in from the top and left edge |
-| Bottom band (hotbar) | 62 points (a click there hits the GUI), plus half a tile |
-| Right band (minimap, shortcut bar, hover panel) | 160 points, plus half a tile |
+| Edges | one tile in from every window edge |
+| GUI over the world | the rectangles of the hotbar, shortcut bar, tool slots and the minimap column, read from the game's widget tree (`Player.guiRects`, kept 10 s), plus half a tile |
+| No widget tree | the measured bands: 62 points at the bottom and 160 at the right, scaled with the GUI scale |
 
-The bands scale with the GUI scale; the tile size comes from the view sense each time. The result of a step is a
-nearest-spot move, not a new plan. `hover` fails with `off screen (under the hotbar or the side panel)` for a point in a band,
-`off screen` outside the window, `out of reach` and `not placed (blocked ...)` as before. Not checked: obstacles on the spot
-chosen (the walk plans around them, but a spot in water ends the walk short).
+Measured: a click straight below at 6.5 tiles lands on the hotbar (the bar is 479 to 812 points wide, from 660 down), the same
+height 5 tiles to the side lands on the world. The right column only covers the top 245 points.
+
+When the character is not at a clickable spot, `standCandidates` lists spots best first: the nearest, the same mirrored
+about the target, then a ring 2 tiles round it; every one has the target clickable. `standOff` skips spots that are water or
+inside something (one obstacle read around the target), and walks to the others in turn: at most 3 walks and 15 s in all.
+After every walk, ended short or not, it checks from where the character really stands: a clickable target is ok. If no spot
+works it fails with `cannot stand anywhere to click X, Y: water or obstacles on n of m sides` (and the walks tried, with the
+last walk's reason). `place` checks reach again after the move. `hover` fails with `off screen (under the hotbar or the
+side panel)` for a point on a GUI rectangle, `off screen` outside the window, `out of reach` and `not placed (blocked ...)`
+as before.
 
 ## look_shore
 
