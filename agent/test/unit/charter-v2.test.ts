@@ -47,6 +47,39 @@ test('output_into: a drill whose output arrow points into a furnace or chest', (
   assert.equal(run1(c, m, 160 + 7201).status, 'unknown'); // every look is stale now
 });
 
+test('an entity may be a list of names: holds_item and seen_at_least accept any of them', () => {
+  const m = new Memory();
+  const chest = (name: string, coal: number) => ({ name, type: 'container', position: { x: 4, y: 4 }, contents: [{ name: 'coal', count: coal }] });
+  const hold: Check = { kind: 'state', is: 'holds_item', entity: ['wooden-chest', 'iron-chest'], item: 'coal', min: 10, count: 1 };
+  let v = run1(hold, m, 100);
+  assert.deepEqual([v.status, v.look], ['unknown', 'look_at']);
+  assert.match(v.reason, /no wooden-chest or iron-chest looked at/);
+  hover(m, 'c', chest('iron-chest', 9), 100);
+  assert.equal(run1(hold, m, 110).status, 'not_done'); // 9 is under 10
+  hover(m, 'c', chest('iron-chest', 10), 120);
+  v = run1(hold, m, 130);
+  assert.equal(v.status, 'done'); // exactly the minimum
+  assert.match(v.reason, /1 of 1 wooden-chest or iron-chest holding 10 or more coal/);
+  assert.equal(run1({ ...hold, entity: 'wooden-chest' }, m, 130).status, 'unknown'); // the single name still means that name only
+  const seen: Check = { kind: 'state', is: 'seen_at_least', entity: ['wooden-chest', 'iron-chest'], count: 2 };
+  m.remember('around', 'k', { entities: [{ name: 'iron-chest' }, { name: 'wooden-chest' }, { name: 'stone-furnace' }] }, clock(100));
+  assert.equal(run1(seen, m, 110).status, 'done');
+  assert.equal(run1({ ...seen, count: 3 }, m, 110).status, 'not_done');
+});
+
+test('a charter file accepts a list of entity names for those two kinds and rejects an empty or mixed one', () => {
+  const doc = (entity: unknown) => JSON.stringify({ name: 'x', version: 1, text: 't', profile: {}, goals: [{ id: 'a', title: 'a', kind: 'task', check: { kind: 'state', is: 'seen_at_least', entity, count: 1 } }] });
+  const load = (entity: unknown) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ent-')); fs.writeFileSync(path.join(d, 'x.json'), doc(entity)); try { return loadCharter('x', d); } finally { fs.rmSync(d, { recursive: true }); } };
+  assert.equal(load(['wooden-chest', 'iron-chest']).goals.length, 1);
+  assert.throws(() => load([]), /entity must be a name or a list of names/);
+  assert.throws(() => load(['a', 3]), /entity must be a name or a list of names/);
+  const c = loadCharter('burner-city-2');
+  assert.equal(c.version, 2);
+  const flat = JSON.stringify(c);
+  assert.doesNotMatch(flat, /Place a wooden chest/);
+  assert.match(flat, /"entity":\["wooden-chest","iron-chest"\]/);
+});
+
 test('output_into: a stale look that could make the count gives unknown, a fresh failure does not', () => {
   const c: Extract<Check, { is: 'output_into' }> = { kind: 'state', is: 'output_into', entity: 'burner-mining-drill', into: ['stone-furnace'], count: 1 };
   const m = new Memory();

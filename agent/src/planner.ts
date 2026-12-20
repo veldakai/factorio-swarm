@@ -10,7 +10,7 @@ import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { plan as calcPlan, formatPlan, techCost, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { costUsd, priceFor, type Budget, type Usage } from './budget.ts';
-import { loadCharter, TICKS_PER_HOUR, type Charter, type Goal, type Results } from './goals.ts';
+import { entityNames, loadCharter, TICKS_PER_HOUR, type Charter, type Goal, type Results } from './goals.ts';
 import { toModelError, ModelError } from './model.ts';
 import { defaultTools } from './tools.ts';
 import type { Span, Tracer } from './trace.ts';
@@ -325,7 +325,7 @@ export function requiredFor(c: NonNullable<Goal['check']>, req: Map<string, numb
   if (c.kind !== 'state') return undefined;
   if (c.is === 'on_resource') return req.get(c.entity + '@' + c.resource);
   if (c.is === 'output_into') return c.on ? req.get(c.entity + '@' + c.on) : undefined;
-  if (c.is === 'has_fuel' || c.is === 'working_count' || c.is === 'seen_at_least') return req.get(c.entity);
+  if (c.is === 'has_fuel' || c.is === 'working_count' || c.is === 'seen_at_least') return req.get(entityNames(c)[0]);
   return undefined;
 }
 

@@ -5,21 +5,21 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, estimateFuel, type Burn, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, GAP_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, FLOOR_SECONDS, GAP_TICKS, UPKEEP_TARGET, VISIT_SECONDS, type UpkeepHands } from '../../src/upkeep.ts';
 import { runCharter } from '../../src/driver.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import type { Charter } from '../../src/goals.ts';
 import type { Outcome } from '../../src/loop.ts';
 
-// A drill burns 100 kW and an item of fuel is 3.6 MJ: one item lasts 36 s, five last exactly 180 s.
-const burn: Burn = { watts: (n) => (n === 'burner-mining-drill' || n === 'stone-furnace' ? 100000 : undefined), joules: () => 3.6e6 };
+// A drill burns 100 kW and an item of fuel is 2.4 MJ: one item lasts 24 s, five last exactly 120 s (the floor).
+const burn: Burn = { watts: (n) => (n === 'burner-mining-drill' || n === 'stone-furnace' ? 100000 : undefined), joules: () => 2.4e6 };
 const DRILL: Pos = { x: 10, y: 10 };
 const hover = (over: Partial<Hovered>): Hovered => ({ name: 'burner-mining-drill', type: 'mining-drill', position: DRILL, status: 'working', fuel: [{ name: 'coal', count: 5 }], ...over });
 const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
 
 function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number } = {}) {
   const memory = new Memory();
-  const st = { tick: 1000, carried: o.carried ?? 20, gui: o.gui ?? false, calls: [] as string[], rounds: 0, pos: { x: 0, y: 0 } };
+  const st = { tick: 1000, carried: o.carried ?? 20, gui: o.gui ?? false, calls: [] as string[], rounds: 0, targets: [] as number[], pos: { x: 0, y: 0 } };
   const hands: UpkeepHands = {
     guiOpen: async () => st.gui,
     position: async () => st.pos,
@@ -32,7 +32,7 @@ function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => Refuel
       return r;
     },
     round: async (r) => {
-      st.calls.push(`round ${r.machines.map((m) => `${m.name}@${m.position.x}`).join(',')}`);
+      st.targets.push(r.target); st.calls.push(`round ${r.machines.map((m) => `${m.name}@${m.position.x}`).join(',')}`);
       const res = o.round?.(++st.rounds) ?? { ok: true as const, item: 'coal', target: r.target, reserve: 0, carried: st.carried, left: st.carried - 15, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, had: 2, added: 15, now: 17 })), unreachable: [], seconds: 3, routine: 'refuel_round', version: 1 };
       if (res instanceof Error) throw res;
       return res;
@@ -49,9 +49,9 @@ test('estimate: the look minus the burning since, nothing burnt while seen idle,
   see(m, hover({ position: { x: 20, y: 20 }, status: 'waiting_for_source_items' }), 0);
   see(m, hover({ name: 'wooden-chest', type: 'container', position: { x: 1, y: 1 }, fuel: undefined }), 0);
   const at = (tick: number) => Object.fromEntries(estimateFuel(m, { tick, wall: 0 }, burn).map((e) => [e.position.x, Math.round(e.seconds)]));
-  assert.deepEqual(at(0), { 10: 180, 20: 180 });
-  assert.deepEqual(at(60 * 100), { 10: 80, 20: 180 }); // 100 s later: the working one burnt 100 s, the idle one nothing
-  assert.deepEqual(at(60 * 100000), { 10: 0, 20: 180 }); // far past the freshness window: floored at 0, not negative
+  assert.deepEqual(at(0), { 10: 120, 20: 120 });
+  assert.deepEqual(at(60 * 100), { 10: 20, 20: 120 }); // 100 s later: the working one burnt 100 s, the idle one nothing
+  assert.deepEqual(at(60 * 100000), { 10: 0, 20: 120 }); // far past the freshness window: floored at 0, not negative
 });
 
 test('estimate: a machine without fuel is 0 s, the data of the game gives real burn rates', () => {
@@ -70,7 +70,7 @@ test('estimate: a machine without fuel is 0 s, the data of the game gives real b
 test('trigger boundary: exactly the floor does not fire, one tick under does', async () => {
   const r = rig();
   see(r.memory, hover({}), 1000);
-  assert.equal(await r.up.step(), undefined); // 180 s left, floor 180
+  assert.equal(await r.up.step(), undefined); // 120 s left, floor 120
   r.st.tick = 1001;
   const rep = await r.up.step();
   assert.ok(rep?.ran && rep.ok, JSON.stringify(rep));
@@ -79,17 +79,49 @@ test('trigger boundary: exactly the floor does not fire, one tick under does', a
 
 test('a round tells the model in one line what it did and where it stands; machines that are about to be low go along', async () => {
   const r = rig();
-  see(r.memory, hover({ fuel: [{ name: 'coal', count: 1 }] }), 1000); // 36 s
-  see(r.memory, hover({ name: 'stone-furnace', type: 'furnace', position: { x: 30, y: 0 }, fuel: [{ name: 'coal', count: 8 }] }), 1000); // 288 s: under twice the floor
-  see(r.memory, hover({ position: { x: 50, y: 0 }, fuel: [{ name: 'coal', count: 20 }] }), 1000); // 720 s: left alone
+  see(r.memory, hover({ fuel: [{ name: 'coal', count: 1 }] }), 1000); // 24 s
+  see(r.memory, hover({ name: 'stone-furnace', type: 'furnace', position: { x: 30, y: 0 }, fuel: [{ name: 'coal', count: 12 }] }), 1000); // 288 s: under the visit limit of 300
+  see(r.memory, hover({ position: { x: 50, y: 0 }, fuel: [{ name: 'coal', count: 13 }] }), 1000); // 312 s: left alone
   const rep = (await r.up.step())!;
   assert.ok(rep.ran && rep.ok);
   assert.ok(!rep.line.includes('\n'));
-  assert.match(rep.line, /^Fuel upkeep \(done for you, it walked\): burner-mining-drill at 10, 10 \(about 36 s left\) was low; added 30 coal to 2 machines;/);
+  assert.match(rep.line, /^Fuel upkeep \(done for you, it walked\): burner-mining-drill at 10, 10 \(about 24 s left\) was low; added 30 coal to 2 machines;/);
   assert.deepEqual(r.st.calls.filter((c) => c.startsWith('round')), ['round burner-mining-drill@10,stone-furnace@30']);
 });
 
-test('caps: one round per 120 game seconds, boundary exact, and a run-wide cap', async () => {
+test('thresholds: floor 120 s, visit under 300 s, 300 s between rounds, fill to 25, boundary values', async () => {
+  assert.deepEqual([FLOOR_SECONDS, VISIT_SECONDS, GAP_TICKS / 60, UPKEEP_TARGET], [120, 300, 300, 25]);
+  const r = rig();
+  see(r.memory, hover({ fuel: [{ name: 'coal', count: 1 }] }), 1000);
+  see(r.memory, hover({ position: { x: 20, y: 0 }, fuel: [{ name: 'coal', count: 12 }] }), 1000); // 288 s: goes along
+  see(r.memory, hover({ position: { x: 30, y: 0 }, fuel: [{ name: 'coal', count: 13 }] }), 1000); // 312 s: stays
+  await r.up.step();
+  assert.deepEqual(r.st.targets, [25]);
+  assert.deepEqual(r.st.calls.filter((c) => c.startsWith('round')), ['round burner-mining-drill@10,burner-mining-drill@20']);
+  r.st.tick += GAP_TICKS - 1; // 299.98 s later everything is low again, but the gap is not over
+  assert.equal(await r.up.step(), undefined);
+  r.st.tick += 1;
+  assert.ok((await r.up.step())?.ran);
+  // exactly 300 s of fuel is not visited (under 300 is)
+  const e = rig();
+  see(e.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  see(e.memory, hover({ position: { x: 20, y: 0 }, fuel: [{ name: 'coal', count: 12.5 as number }] }), 1000);
+  await e.up.step();
+  assert.deepEqual(e.st.calls.filter((c) => c.startsWith('round')), ['round burner-mining-drill@10']);
+});
+
+test('mid-task a round waits for the task boundary unless a machine is estimated empty', async () => {
+  const r = rig();
+  see(r.memory, hover({ fuel: [{ name: 'coal', count: 2 }] }), 1000); // 48 s: low, not empty
+  assert.equal(await r.up.step({ boundary: false }), undefined);
+  assert.equal(r.st.calls.length, 0);
+  assert.ok((await r.up.step({ boundary: true }))?.ran); // the attempt was not used up by the wait
+  const e = rig();
+  see(e.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000); // empty
+  assert.ok((await e.up.step({ boundary: false }))?.ran);
+});
+
+test('caps: one round per 300 game seconds, boundary exact, and a run-wide cap', async () => {
   const r = rig({ maxRounds: 2 });
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 0);
   assert.ok((await r.up.step())?.ran);
@@ -196,7 +228,7 @@ function driver(runOne: (goal: string, t: any, hooks: any) => Promise<Outcome>, 
 
 test('driver: the model sees the upkeep line before its step, a span records it and the result counts the rounds', async () => {
   const lines = ['Fuel upkeep (done for you): ok'];
-  const upkeep = { step: async () => { const l = lines.shift(); return l ? { line: l, ran: true, ok: true } : undefined; }, rounds: () => 1, notes: () => 0 };
+  const upkeep = { step: async (_o?: unknown) => { const l = lines.shift(); return l ? { line: l, ran: true, ok: true } : undefined; }, rounds: () => 1, notes: () => 0 };
   let seen: (string | undefined)[] = [];
   const d = driver(async (_g, _t, hooks) => { seen = [await hooks.beforeStep(), await hooks.beforeStep()]; return done({ costUsd: 0.01 }); }, { upkeep });
   const r = await d.run();
@@ -205,6 +237,14 @@ test('driver: the model sees the upkeep line before its step, a span records it 
   const s = d.spans.find((x) => x.name === 'upkeep')!;
   assert.equal(s.attributes['swarm.upkeep_line'], 'Fuel upkeep (done for you): ok');
   assert.equal(d.spans.find((x) => x.name === 'charter')!.attributes['swarm.upkeep_rounds'], 1);
+});
+
+test('driver: only the first step of a task is a boundary', async () => {
+  const seen: (boolean | undefined)[] = [];
+  const upkeep = { step: async (o?: { boundary?: boolean }) => { seen.push(o?.boundary); return undefined; }, rounds: () => 0, notes: () => 0 };
+  const d = driver(async (_g, _t, hooks) => { await hooks.beforeStep(); await hooks.beforeStep(); await hooks.beforeStep(); return done({ costUsd: 0 }); }, { upkeep });
+  await d.run();
+  assert.deepEqual(seen, [true, false, false]);
 });
 
 test('driver: an upkeep that throws becomes a line to the model, not an error', async () => {

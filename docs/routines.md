@@ -148,6 +148,17 @@ look showed (items times their energy from `data/gamedata.json`) divided by the 
 A machine seen idle (waiting for items, no ore, output full) burns nothing, so its estimate does not fall. A stale look
 still counts; the next look replaces the estimate. A machine that was only placed has no estimate.
 
+**Upkeep thresholds** (`agent/src/upkeep.ts`, game time):
+
+| Rule | Value |
+|---|---|
+| A round starts when a machine has under | 120 s of estimated fuel |
+| It visits the machines under | 300 s (a short tour: nearest neighbour and 2-opt) |
+| It fills each to | 25 fuel items (a drill burns about 2.2 coal a minute, so 10 minutes or more) |
+| Between rounds at least | 300 s; at most 20 rounds and 10 no-coal notes per run |
+| Mid-task (after the first step of a task) | waits, unless a machine is estimated empty |
+| While a window is open | never |
+
 ## gather: no trees
 
 Wood is asked for in rings around the start (trees are not on the map). After one full ring with no tree seen, or a timeout

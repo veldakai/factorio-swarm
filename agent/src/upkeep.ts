@@ -5,11 +5,16 @@
 // A failure is reported to the model, never thrown. State lives in this object: a new process starts with fresh caps.
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
-import { DEFAULT_TARGET, estimateFuel, type Burn, type FuelEstimate, type Machine, type RefuelResult } from '../../rig/src/routines/refuel.ts';
+import { estimateFuel, type Burn, type FuelEstimate, type Machine, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
-export const FLOOR_SECONDS = 180;
-/** At most one upkeep round per this many game ticks (120 s). */
-export const GAP_TICKS = 7200;
+/** A round starts when a machine is estimated to have under this many seconds of fuel. */
+export const FLOOR_SECONDS = 120;
+/** A round visits the machines under this many seconds, so the walk is spent on a fuller fill. */
+export const VISIT_SECONDS = 300;
+/** Fuel items each machine should hold afterwards: at least 10 minutes of burning (a burner drill burns about 2.2 coal a minute). */
+export const UPKEEP_TARGET = 25;
+/** At most one upkeep round per this many game ticks (300 s). */
+export const GAP_TICKS = 18000;
 export const MAX_ROUNDS = 20;
 /** Notes that coal is missing, per run. */
 export const MAX_NOTES = 10;
@@ -36,6 +41,7 @@ export type UpkeepOptions = {
   hands: UpkeepHands;
   burn: Burn;
   floorSeconds?: number;
+  visitSeconds?: number;
   gapTicks?: number;
   maxRounds?: number;
   maxNotes?: number;
@@ -43,7 +49,10 @@ export type UpkeepOptions = {
 };
 /** What one step did, for the span and the one line to the model. */
 export type UpkeepReport = { line: string; ran: boolean; ok: boolean; detail?: unknown };
-export type Upkeep = { step(): Promise<UpkeepReport | undefined>; rounds(): number; notes(): number };
+export type Upkeep = {
+  /** boundary: the model is between tasks or at the first step of one. Mid-task a round waits unless a machine is estimated empty. Default true. */
+  step(o?: { boundary?: boolean }): Promise<UpkeepReport | undefined>; rounds(): number; notes(): number;
+};
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -55,7 +64,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const gap = o.gapTicks ?? GAP_TICKS;
   const maxRounds = o.maxRounds ?? MAX_ROUNDS;
   const maxNotes = o.maxNotes ?? MAX_NOTES;
-  const target = o.target ?? DEFAULT_TARGET;
+  const target = o.target ?? UPKEEP_TARGET;
+  const visit = o.visitSeconds ?? VISIT_SECONDS;
   let rounds = 0, notes = 0;
   let last: number | undefined; // tick of the last attempt (round or note)
 
@@ -86,7 +96,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return list.sort((a, b) => dist(a, from) - dist(b, from))[0];
   };
 
-  const step = async (): Promise<UpkeepReport | undefined> => {
+  const step = async (s: { boundary?: boolean } = {}): Promise<UpkeepReport | undefined> => {
     if (rounds >= maxRounds && notes >= maxNotes) return undefined;
     const tick = await o.tick();
     if (last !== undefined && tick - last < gap) return undefined;
@@ -94,9 +104,10 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const all = estimateFuel(o.memory, now, o.burn);
     const low = all.filter((e) => e.seconds < floor);
     if (!low.length) return undefined;
+    if (s.boundary === false && !all.some((e) => e.seconds <= 0)) return undefined; // mid-way through a build: not now, not an attempt
     if (await o.hands.guiOpen()) return undefined; // the model is using a window: not now, not an attempt
-    // The ones that will be low soon go with them: the walk is the cost.
-    const todo = all.filter((e) => e.seconds < floor * 2);
+    // The ones that will be low soon go with them: the walk is the cost. The routine orders them as a short tour.
+    const todo = all.filter((e) => e.seconds < visit);
     const names = (l: FuelEstimate[]) => l.map((e) => `${e.name} at ${at(e.position)} (${e.seconds < 1 ? 'no fuel' : `about ${mins(e.seconds)} left`})`).join('; ');
     const coalSeconds = (e: FuelEstimate) => o.burn.joules('coal') / e.watts;
     const need = Math.ceil(todo.reduce((s, e) => s + Math.max(0, target - e.seconds / coalSeconds(e)), 0));

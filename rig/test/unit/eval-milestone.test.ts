@@ -209,6 +209,9 @@ test('every check kind of burner-city-2 has a twin that names its own thresholds
   const lua = (id: string) => nodes.find((n) => n.id === id)!.lua!;
   assert.match(lua('drills-feed-furnaces'), /mining_target.name == "iron-ore"/);
   assert.match(lua('coal-drill-feeds-chest'), /"wooden-chest", "iron-chest"/);
+  assert.match(lua('coal-chest-placed'), /find_entities_filtered\{name = \{"wooden-chest", "iron-chest"\}, force = P.force\} >= 1/);
+  assert.match(lua('chest-reserve'), /name = \{"wooden-chest", "iron-chest"\}/);
+  assert.match(luaFor({ kind: 'state', is: 'seen_at_least', entity: 'wooden-chest', count: 1 })!, /name = "wooden-chest"/);
   assert.match(lua('drills-reserve'), /get_item_count\(\) >= \d+/);
   assert.match(lua('chest-reserve'), /get_item_count\("coal"\)[^]*>= \d+/);
   assert.match(lua('drills-working'), /entity_status.working/);

@@ -23,10 +23,10 @@ final sequence ran live only in `rig/test/live/final-sequence.test.ts`, no run r
 | Milestone | Goals (check) |
 | --- | --- |
 | iron-line | 2 burner drills on iron ore; 2 stone furnaces seen; 2 drills on iron whose output lands in a stone furnace |
-| coal-supply | a drill on coal; a wooden chest seen; a drill on coal whose output lands in the chest |
+| coal-supply | a drill on coal; a chest seen (wooden or iron); a drill on coal whose output lands in the chest |
 | copper-line | a drill on copper ore; a drill on copper whose output lands in a stone furnace |
 | running | 4 drills and 3 furnaces fuelled; 4 drills and 3 furnaces working for 2 game minutes (sustained) |
-| coal-reserve | 8 coal in every drill, 5 in every furnace, 10 in the chest |
+| coal-reserve | 8 coal in every drill, 5 in every furnace, 10 in the chest (wooden or iron) |
 | materials | 60 iron plates, 20 copper plates, 10 stone bricks carried (before the lab consumes them) |
 | first-research | a lab seen; automation started (queued or current) |
 | power-later (**later**) | offshore pump, boiler, steam engine, pole seen; lab working; automation researched |
@@ -54,12 +54,12 @@ children are done. A node with a deadline that is not done after that many game 
 | Kind | Fields | Answers from | Kept |
 | --- | --- | --- | --- |
 | state `inventory_at_least` | item, count | The inventory look | latched |
-| state `seen_at_least` | entity, count | Looks around | latched |
+| state `seen_at_least` | entity (a name or a list: any counts), count | Looks around | latched |
 | state `machine_status` | entity, status | Looks at a machine | final |
 | state `output_into` | entity, into (names), count, on (resource, optional) | Hover looks: the entity the output arrow points at; with `on` the same entity must mine that ore | final |
 | state `on_resource` | entity, resource, count | Hover looks: the ore the drill mines | latched |
 | state `has_fuel` | entity, count, min (items, default 1) | Hover looks: items in the fuel slot | final |
-| state `holds_item` | entity, item, min, count | Hover looks: contents or fuel of a chest or machine | final |
+| state `holds_item` | entity (a name or a list: any counts), item, min, count | Hover looks: contents or fuel of a chest or machine | final |
 | state `working_count` | entity, count | Hover looks: status working | final |
 | state `research` | tech, state `started` or `done` | `look_technologies` (queue and finished list), `look_research` (HUD) | started: final; done: latched |
 | event | name, where (optional field match) | A list of recorded events | latched |
@@ -185,10 +185,10 @@ A look inside any task (`look_*`) is evaluated at once: a goal that turns done i
 
 **Fuel upkeep.** Before each model step the driver reads a fuel estimate per burner machine the agent has looked at
 (the look's fuel less the burning since; a machine seen idle burns nothing; see [routines.md](routines.md#refuel_round)).
-When one has under 3 minutes left and the bag or a remembered coal chest can supply it, the driver runs the refuel round
+When one has under 2 minutes left and the bag or a remembered coal chest can supply it, the driver runs the refuel round
 itself (`agent/src/upkeep.ts`): walking to the chest and `take_from` it first when the bag is short, then walking, inserting
 and hovering as the tool does, and tells the model in one line what it did and where the body now stands. Limits: one round
-per 120 game seconds, 20 per run (a note that coal is missing, with the nearest charted coal patch, at most 10), never while
+per 300 game seconds, 20 per run (a note that coal is missing, with the nearest charted coal patch, at most 10), never while
 a window is open, a failure is a line to the model, never an exception. The caps live in the process: a restarted run
 starts them again. Spans: `upkeep` under the charter span, `swarm.upkeep_rounds` on it and `upkeepRounds` in the result.
 Not yet measured against the real game apart from the run in [evaluation.md](evaluation.md#variance-baseline).

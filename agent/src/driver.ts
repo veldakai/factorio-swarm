@@ -6,7 +6,7 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
-import { evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
+import { entityNames, evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
@@ -96,11 +96,11 @@ function howCheck(g: Goal): string {
   if (c.is === 'output_into') return `when you have looked at ${c.count} ${c.entity} (hover each)${c.on ? ` that mines ${c.on} and` : ''} whose output arrow points into a ${c.into.join(' or ')}`;
   if (c.is === 'on_resource') return `when you have looked at ${c.count} ${c.entity} (hover each) and it is mining ${c.resource}`;
   if (c.is === 'has_fuel') return `when you have looked at ${c.count} ${c.entity} (hover each) and each holds ${(c.min ?? 1) > 1 ? `at least ${c.min}` : 'some'} fuel`;
-  if (c.is === 'holds_item') return `when you have looked at ${c.count} ${c.entity} (hover each) and each holds at least ${c.min} ${c.item}`;
+  if (c.is === 'holds_item') return `when you have looked at ${c.count} ${entityNames(c).join(' or ')} (hover each) and each holds at least ${c.min} ${c.item}`;
   if (c.is === 'working_count') return `when you have looked at ${c.count} ${c.entity} (hover each) and its status is working`;
   if (c.is === 'research') return c.state === 'done' ? `when the research screen (look_technologies) shows ${c.tech} researched` : `when ${c.tech} is being researched or queued (look_technologies or look_research)`;
   if (c.is === 'inventory_at_least') return `when you have looked at your inventory and it holds at least ${c.count} ${c.item}`;
-  if (c.is === 'seen_at_least') return `when you have looked around and seen at least ${c.count} ${c.entity}`;
+  if (c.is === 'seen_at_least') return `when you have looked around and seen at least ${c.count} ${entityNames(c).join(' or ')}`;
   return `when you have looked at a ${c.entity} and its status is ${c.status}`;
 }
 
@@ -220,10 +220,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const hoverFor = async (g: Goal, v: Verdict | undefined): Promise<string[]> => {
     const c = g.check;
     if (v?.status !== 'unknown' || c?.kind !== 'state' || !('entity' in c)) return [];
-    return staleOf(memory, { tick: await o.clock.tick(), wall: 0 }, c.entity, await bodyAt());
+    const now = { tick: await o.clock.tick(), wall: 0 }, from = await bodyAt();
+    return entityNames(c).flatMap((n) => staleOf(memory, now, n, from));
   };
-  const burnerGoal = (g: Goal): boolean => { const c = g.check; return c?.kind === 'state' && 'entity' in c && BURNERS.includes(c.entity) && ['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status', 'on_resource'].includes(c.is); };
-  const doneEntities = (): string[] => nodes.filter((n) => latched.has(n.g.id) && n.g.check?.kind === 'state' && 'entity' in n.g.check).map((n) => (n.g.check as { entity: string }).entity);
+  const burnerGoal = (g: Goal): boolean => { const c = g.check; return c?.kind === 'state' && 'entity' in c && entityNames(c).some((n) => BURNERS.includes(n)) && ['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status', 'on_resource'].includes(c.is); };
+  const doneEntities = (): string[] => nodes.filter((n) => latched.has(n.g.id) && n.g.check?.kind === 'state' && 'entity' in n.g.check).flatMap((n) => entityNames(n.g.check as { entity: string | string[] }));
   const contradiction = async (reason: string): Promise<{ entity: string; list: string[] } | undefined> => {
     const now = { tick: await o.clock.tick(), wall: 0 };
     const entity = contradicted(reason, knownNames(memory, now, doneEntities()));
@@ -324,10 +325,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const hint = final ? undefined : o.planner?.hint(goal.id);
       const text = final ? finalText(await known()) : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results), { known: await known(), hover: await hoverFor(goal, results.get(goal.id)), refuel: burnerGoal(goal) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '');
+      let stepNo = 0;
       const hooks: TaskHooks = { beforeStep: async () => {
         if (!o.upkeep || killed) return;
         try {
-          const r = await o.upkeep.step();
+          const r = await o.upkeep.step({ boundary: stepNo++ === 0 });
           if (!r) return;
           if (r.ran) upkeepRounds++;
           o.tracer.startSpan('upkeep', { parent: span, attributes: { 'swarm.upkeep_ran': r.ran, 'swarm.upkeep_ok': r.ok, 'swarm.upkeep_line': r.line.slice(0, 600), 'swarm.upkeep_round': upkeepRounds } }).end();

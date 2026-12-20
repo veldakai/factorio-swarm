@@ -1,7 +1,7 @@
 {
   "name": "burner-city-2",
-  "version": 1,
-  "text": "From an empty start to a small burner base and the first research. Expected build: 2 burner drills on iron ore, each dropping into its own stone furnace; 1 drill on coal dropping into a wooden chest; 1 drill on copper ore dropping into a third furnace; all fuelled and running for two game minutes with a coal reserve; then 60 iron plates, 20 copper plates and 10 stone bricks in the bag, a hand-crafted lab and automation queued. Drills face north when placed, so the furnace or chest goes just north of the drill. Hand-feeding fuel is fine: a drill cannot fuel another without inserters or belts, so the base is not self-fuelling, and the reserve goals stand in for that. Power for the lab is a later goal: the hands cannot place a steam engine, boiler or pump yet.",
+  "version": 2,
+  "text": "From an empty start to a small burner base and the first research. Expected build: 2 burner drills on iron ore, each dropping into its own stone furnace; 1 drill on coal dropping into a chest (wooden, or iron when there are no trees); 1 drill on copper ore dropping into a third furnace; all fuelled and running for two game minutes with a coal reserve; then 60 iron plates, 20 copper plates and 10 stone bricks in the bag, a hand-crafted lab and automation queued. Drills face north when placed, so the furnace or chest goes just north of the drill. Hand-feeding fuel is fine: a drill cannot fuel another without inserters or belts, so the base is not self-fuelling, and the reserve goals stand in for that. Power for the lab is a later goal: the hands cannot place a steam engine, boiler or pump yet.",
   "profile": {
     "speed": "relaxed",
     "scale": "small",
@@ -82,12 +82,12 @@
             },
             {
               "id": "coal-chest-placed",
-              "title": "Place a wooden chest where the coal drill drops its coal",
+              "title": "Place a chest (wooden or iron) where the coal drill drops its coal",
               "kind": "task",
               "check": {
                 "kind": "state",
                 "is": "seen_at_least",
-                "entity": "wooden-chest",
+                "entity": ["wooden-chest", "iron-chest"],
                 "count": 1
               }
             },
@@ -232,7 +232,7 @@
               "check": {
                 "kind": "state",
                 "is": "holds_item",
-                "entity": "wooden-chest",
+                "entity": ["wooden-chest", "iron-chest"],
                 "item": "coal",
                 "min": 10,
                 "count": 1

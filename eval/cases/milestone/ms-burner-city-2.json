@@ -1,7 +1,7 @@
 {
   "id": "ms-burner-city-2",
   "level": "milestone",
-  "version": 1,
+  "version": 2,
   "proves": "one agent completes the burner-city-2 charter (drills into furnaces, coal chest, copper line, fuelled and working for two game minutes, materials, lab, automation queued) from a fresh map",
   "tags": [
     "burner",

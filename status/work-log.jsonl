@@ -255,3 +255,6 @@
 {"at":"2026-12-19T23:23:03.973Z","item":"case-runner","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"false-done split, ready probe, hermetic ports test"}
 {"at":"2026-12-19T23:34:55.812Z","item":"case-runner","phase":"accepted","note":"Lead-checked, not reviewed: false done split (end gated, early reported), ready() survives the opening cutscene, hermetic port test, verify phase"}
 {"at":"2026-12-19T23:34:55.892Z","item":"case-runner","phase":"committed","commit":"858aba9"}
+{"at":"2026-12-20T00:12:17.349Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"charter chest any container, upkeep thresholds, blocked-episode read"}
+{"at":"2026-12-20T00:12:29.791Z","item":"case-runner","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review ab7d869 85e65f4 858aba9"}
+{"at":"2026-12-20T00:14:06.081Z","item":"case-runner","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: false-done gate on no evaluation, null old rows, env guard, verify in dashboards"}

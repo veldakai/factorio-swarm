@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 3
+version: 4
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -34,7 +34,7 @@ something else, fed with coal you planned for, and the first technologies starte
 1. Wood (`gather` wood, 20 to 40): early fuel and wooden chests. Trees are fast.
    If `gather` wood fails twice (it says "no trees in view"), stop looking for trees: the start has none.
    Mine coal by hand for fuel, and craft an **iron chest** (8 iron plates) instead of a wooden chest;
-   a drill drops into either. Say in `finish_task` which chest you used, because a goal may name a wooden one.
+   a drill drops into either. The chest goals accept either kind.
 2. Stone (`gather` stone, 25 to 50): furnaces for smelting and for drills.
 3. Coal by hand (`gather` coal, 30): enough for the first machines.
 4. Iron ore by hand only until the first drill exists (about 10 to 20 ore, smelted in a furnace).
@@ -66,7 +66,7 @@ Stop hand-mining iron once a drill runs on it (half your speed, but it never sto
 - Carry a coal reserve: at least 30 in the bag. `refuel_round` never spends the last 10.
   Under 30, the next job is coal, before anything else.
 - Fuel upkeep is done for you: between your steps the game code estimates each machine's fuel
-  from your last look and, when one has under 3 minutes left, runs a refuel round itself (taking
+  from your last look and, when one has under 2 minutes left, runs a refuel round itself (at most one per 5 minutes, filling to 25) (taking
   coal from your coal chest first if your bag is short) and tells you in one line. It walks, so
   read that line for where you stand now. When it says there is no coal anywhere, get coal first.
   It does not replace the refuel round before you finish.

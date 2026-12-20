@@ -11,7 +11,7 @@ const q = (s: string): string => JSON.stringify(s); // a Lua string literal for 
 /** A Lua expression (a function body returning true, false) for one check, or null when there is no twin. */
 export function luaFor(c: Check): string | null {
   if (c.kind !== 'state') return null;
-  const ents = (name: string) => `P.surface.find_entities_filtered{name = ${q(name)}, force = P.force}`;
+  const ents = (name: string | string[]) => `P.surface.find_entities_filtered{name = ${Array.isArray(name) ? `{${name.map(q).join(', ')}}` : q(name)}, force = P.force}`;
   switch (c.is) {
     case 'inventory_at_least':
       return `local n = P.get_main_inventory().get_item_count(${q(c.item)}) if P.cursor_stack.valid_for_read and P.cursor_stack.name == ${q(c.item)} then n = n + P.cursor_stack.count end return n >= ${c.count}`;

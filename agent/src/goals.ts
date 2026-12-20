@@ -14,9 +14,13 @@ import { frameFor, FRAMES, onTargetRun, type Frame, type ProductionView, type Pr
 export const CHARTERS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'charters');
 export const TICKS_PER_HOUR = 60 * 60 * 60;
 
+/** The names of a check's entity: one, or any of a list. */
+export const entityNames = (c: { entity: string | string[] }): string[] => (Array.isArray(c.entity) ? c.entity : [c.entity]);
+
 export type StateCheck =
   | { kind: 'state'; is: 'inventory_at_least'; item: string; count: number }
-  | { kind: 'state'; is: 'seen_at_least'; entity: string; count: number }
+  /** entity may be one name or a list: any of them counts (a chest that is wooden or iron). */
+  | { kind: 'state'; is: 'seen_at_least'; entity: string | string[]; count: number }
   | { kind: 'state'; is: 'machine_status'; entity: string; status: string }
   /** At least count looked-at entities whose output lands in one of the named entities (a drill into a furnace or chest); with on, the same entity must also mine that resource. */
   | { kind: 'state'; is: 'output_into'; entity: string; into: string[]; count: number; on?: string }
@@ -25,7 +29,7 @@ export type StateCheck =
   /** At least count looked-at entities that hold fuel, min items or more each (default 1). */
   | { kind: 'state'; is: 'has_fuel'; entity: string; count: number; min?: number }
   /** At least count looked-at entities (chests, machines) that hold min or more of an item in their contents or fuel. */
-  | { kind: 'state'; is: 'holds_item'; entity: string; item: string; min: number; count: number }
+  | { kind: 'state'; is: 'holds_item'; entity: string | string[]; item: string; min: number; count: number }
   /** At least count looked-at entities with status working. */
   | { kind: 'state'; is: 'working_count'; entity: string; count: number }
   /** A technology is started (current, queued or finished) or finished. */
@@ -101,6 +105,7 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
 function checkOk(c: any, id: string, bad: (why: string) => Error): void {
   const pos = (v: unknown, what: string) => { if (typeof v !== 'number' || !(v > 0)) throw bad(`goal "${id}": ${what} must be a number above 0`); };
   const str = (v: unknown, what: string) => { if (typeof v !== 'string' || !v) throw bad(`goal "${id}": ${what} is missing`); };
+  const names = (v: unknown) => { if (!(typeof v === 'string' && v) && !(Array.isArray(v) && v.length && v.every((n) => typeof n === 'string' && n))) throw bad(`goal "${id}": entity must be a name or a list of names`); };
   if (!c || typeof c !== 'object') throw bad(`goal "${id}": check must be an object`);
   if (c.kind === 'state') {
     if (!STATES.includes(c.is)) throw bad(`goal "${id}": unknown state word "${c.is}" (known: ${STATES.join(', ')})`);
@@ -111,12 +116,13 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
       if (!Array.isArray(c.into) || !c.into.length || c.into.some((n: unknown) => typeof n !== 'string' || !n)) throw bad(`goal "${id}": into must be a list of entity names`);
     } else if (c.is === 'on_resource') { str(c.entity, 'entity'); str(c.resource, 'resource'); pos(c.count, 'count'); }
     else if (c.is === 'has_fuel') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.min !== undefined) pos(c.min, 'min'); }
-    else if (c.is === 'holds_item') { str(c.entity, 'entity'); str(c.item, 'item'); pos(c.min, 'min'); pos(c.count, 'count'); }
+    else if (c.is === 'holds_item') { names(c.entity); str(c.item, 'item'); pos(c.min, 'min'); pos(c.count, 'count'); }
     else if (c.is === 'working_count') { str(c.entity, 'entity'); pos(c.count, 'count'); }
     else if (c.is === 'research') {
       str(c.tech, 'tech');
       if (c.state !== 'started' && c.state !== 'done') throw bad(`goal "${id}": research state must be started or done`);
-    } else { str(c.is === 'inventory_at_least' ? c.item : c.entity, c.is === 'inventory_at_least' ? 'item' : 'entity'); pos(c.count, 'count'); }
+    } else if (c.is === 'seen_at_least') { names(c.entity); pos(c.count, 'count'); }
+    else { str(c.is === 'inventory_at_least' ? c.item : c.entity, c.is === 'inventory_at_least' ? 'item' : 'entity'); pos(c.count, 'count'); }
   } else if (c.kind === 'event') {
     str(c.name, 'event name');
     if (c.where !== undefined && (typeof c.where !== 'object' || c.where === null || Array.isArray(c.where))) throw bad(`goal "${id}": where must be an object`);
@@ -287,10 +293,11 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
       if (!f) continue;
       any = true;
       if (f.stale) continue;
-      best = Math.max(best, f.value.entities.filter((e) => e.name === c.entity).length);
+      best = Math.max(best, f.value.entities.filter((e) => entityNames(c).includes(e.name)).length);
     }
     if (best < 0) return unknown(any ? 'the last look around is stale' : 'never looked around', 'look_around');
-    return best >= c.count ? { status: 'done', reason: `${best} ${c.entity} seen` } : { status: 'not_done', reason: `${best} of ${c.count} ${c.entity} seen` };
+    const what = entityNames(c).join(' or ');
+    return best >= c.count ? { status: 'done', reason: `${best} ${what} seen` } : { status: 'not_done', reason: `${best} of ${c.count} ${what} seen` };
   }
   let named = 0, fresh = 0;
   let last: string | undefined;
@@ -375,19 +382,20 @@ function rateSustained(g: Goal, c: RateCheck, memory: Memory, now: Clock): Verdi
  * At least c.count entities named c.entity, among those hovered, for which holds is true. Only fresh looks count: a stale
  * look that might have made the count gives unknown; with no fresh look at all it is unknown too, else not done.
  */
-function entityCount(memory: Memory, now: Clock, c: { entity: string; count: number }, holds: (h: Hovered) => boolean, what: string): Verdict {
+function entityCount(memory: Memory, now: Clock, c: { entity: string | string[]; count: number }, holds: (h: Hovered) => boolean, what: string): Verdict {
   const facts: { h: Hovered; stale: boolean }[] = [];
   for (const key of memory.keys('at')) {
     const f = memory.recall<Hovered>('at', key, now);
-    if (f && f.value.name === c.entity) facts.push({ h: f.value, stale: f.stale });
+    if (f && entityNames(c).includes(f.value.name)) facts.push({ h: f.value, stale: f.stale });
   }
+  const what_ = entityNames(c).join(' or ');
   const fresh = facts.filter((f) => !f.stale);
   const ok = fresh.filter((f) => holds(f.h)).length;
   const stale = facts.length - fresh.length;
-  const text = `${ok} of ${c.count} ${c.entity} ${what}`;
+  const text = `${ok} of ${c.count} ${what_} ${what}`;
   if (ok >= c.count) return { status: 'done', reason: text };
-  if (!facts.length) return { status: 'unknown', reason: `no ${c.entity} looked at`, look: 'look_at' };
-  if (!fresh.length || ok + stale >= c.count) return { status: 'unknown', reason: `${text}; ${stale} look${stale === 1 ? '' : 's'} at a ${c.entity} ${stale === 1 ? 'is' : 'are'} stale`, look: 'look_at' };
+  if (!facts.length) return { status: 'unknown', reason: `no ${what_} looked at`, look: 'look_at' };
+  if (!fresh.length || ok + stale >= c.count) return { status: 'unknown', reason: `${text}; ${stale} look${stale === 1 ? '' : 's'} at a ${what_} ${stale === 1 ? 'is' : 'are'} stale`, look: 'look_at' };
   return { status: 'not_done', reason: `${text} (${fresh.length} looked at; look_at each one)` };
 }
 
