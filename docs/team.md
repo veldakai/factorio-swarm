@@ -1,8 +1,8 @@
 # Team: the shared board
 
 Several agents on one map without stepping on each other. Working and measured with two
-scripted agents (no model calls) on a peaceful server. Not yet tried with model-driven
-agents or with a real human building.
+scripted agents (no model calls) on a peaceful server, and played once with two model-driven
+agents (below). Not yet tried with a real human building.
 
 ## What it is
 
@@ -34,7 +34,48 @@ left by a dead process (no lost post, one winner per task and per area).
 - The prompt gets one line "Board. Claims: ... Tasks: ..." when it changed since the last step, and new messages, quoted.
 - Every board event is a short span on the trace (`board claim_area`, `board violation_refused`, ...) and a line in `events.jsonl`. The loader reads `runtime/games/*/events.jsonl` into the Postgres table `swarm.board_event` (migration 0012; not yet run against the database).
 - Game chat gets one line only when an agent claims an area within 30 tiles of a human's claim: `[b1] working in (x1,y1)-(x2,y2): purpose`.
-- Turn it on for a real run with `FSWARM_BOARD=SERVER swarm agent run ...`. `swarm play` ([play.md](play.md)) turns it on and wires the human protection to the join: it protects a square around each human who joins and widens it to what they build (by the game's `last_user`, every 20 s). Not tried with a real human.
+- Turn it on for a real run with `FSWARM_BOARD=SERVER swarm agent run ...`. Add `--team` (with `--charter`, no `--planner`) to split the charter between the agents.
+
+## Team play with model agents (`--team`)
+
+Code: `agent/src/team.ts`, the `team` option of the charter driver. Each agent runs the same charter and takes one
+unit at a time from the board. A unit is a milestone whose children are all tasks (burner-city-2 has seven). Unit tests
+cover it; one live game each way is measured below.
+
+| Rule | Detail |
+| --- | --- |
+| Claim a unit | The unit is a board task "ID: title". The first agent to claim it works it; the others take the next one. Posting is idempotent |
+| Order | Units that only place things (iron-line, coal-supply, copper-line) open to all at once. The others (fuel, working, bag, research) open when every earlier unit is done |
+| Done is the team's | An agent marks its unit done when its own checks hold; its area claims are then given back. A unit done by a partner is not repeated |
+| Failure | A unit whose attempts run out is marked failed, not released: the partner does not repeat it. The run ends stuck when nothing can open any more |
+| Waiting | An agent with nothing to take polls every 5 s, at most 10 minutes per run, then ends stuck. Fuel upkeep keeps running while it waits |
+| Machines | The coded fuel upkeep works only on machines this agent placed. The known list in the prompt marks the others as the partner's. The model's own tools may fuel them when its unit asks, unless they stand in the partner's claim |
+| Counting goals | Judged from what this agent has looked at, so it must look at the partner's machines too |
+
+### Measured: seed 1577936, default map settings, Haiku 5.5, playbook burner-city, 1500 s per game
+
+Server truth over RCON every 4 s (test side). Solo reference: one agent, 1405 s.
+
+| | Solo | (a) two agents, board, `--team` | (b) two agents, no board |
+| --- | --- | --- | --- |
+| Required goals held by truth (of 20) | 20 | 17 (16 at the end) | 20 (19 at the end) |
+| Wall time | 1405 s | stopped at the 1500 s limit; t1 stuck at 811 s | team had all 20 at 910 s; agents finished at 1030 s and 1283 s |
+| Entities built for the same purpose by both | - | stone furnaces only: 7 for 3 needed | all six purposes built by both (drill, chest, coal drill, copper drill, lab, furnaces 6 for 3) |
+| Touches of the partner's entities (tool calls) | - | 9 by t2 (fuel into t1's machines), 0 by t1 | 10 (4 by t1, 6 by t2) |
+| Refused claims or calls | - | 0 | n/a |
+| Idle share (waiting plus failed or wait calls) | - | t1 83%, t2 47% | t1 47%, t2 46% |
+| Model calls and cost | - | 24 and 131 calls, 0.0121 and 0.0654 USD | 121 and 103 calls, 0.0474 and 0.0387 USD |
+| Desync lines in the server log | - | 0 | 0 |
+
+What went wrong in (a), with trace steps (`runtime/traces/20261220-074010/`):
+
+1. **The partner sat idle.** t1 finished iron-line at 211 s, then every other unit was held or gated behind `running`, which t2 claimed at 407 s.
+   t1 waited 600 s (121 `team_wait` spans, then step 24 of t1.jsonl) and ended stuck at 811 s while its own drills ran dry. `running` took t2 975 s alone.
+2. **The tail ran as a solo game.** t2 did running, reserve, materials and research alone from 407 s: 13 failed calls (gather failed at t2 steps 14, 15, 20, 29, 37, each 60 to 80 s long),
+   fuelled t1's machines 9 times (step 7 and later), and claimed the research unit at 1479 s with 21 s left.
+3. **Shared raw material.** Only one iron patch lay in t1's claim. t2 needed plates for its copper drill, asked by `board_message` (t2 steps 7, 11) and was allowed to hand-mine inside t1's claim; it then built its own iron furnaces (stone furnaces 7 for 3). The board settled it by talking, not by the guard.
+
+Not verified: touches through `refuel_round` (no position in the span), a human building, a second seed, a repeat of either game (one game each: a repeat on one seed spreads as much as seeds do, see evaluation.md).
 
 ## Human builds: what is and is not possible
 
