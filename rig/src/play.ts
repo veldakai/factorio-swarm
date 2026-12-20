@@ -36,7 +36,7 @@ export type PlayOpts = {
 };
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N] [--bind local|lan|IPV4]\n'
-  + '       [--no-auto-pause] [--planner] [--charter NAME] [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
+  + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
   + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play]  (new agent and supervisor code, same server, clients and map)';
 
 export function parseBind(s: string | undefined): Bind {
@@ -69,7 +69,16 @@ const dollars = (what: string, v: string | undefined, dflt: number): number => {
 
 /** Options of swarm play start. The owner is required and never guessed. */
 export function parsePlayStart(rest: string[]): PlayOpts {
-  const a = parseArgs(rest, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'protect-humans', 'dry-run', 'stream']);
+  // --playbook may repeat, so take those out before the one-value-per-flag parse.
+  const named: string[] = [];
+  const others: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] !== '--playbook') { others.push(rest[i]); continue; }
+    const n = rest[++i];
+    if (n === undefined || n.startsWith('-') || !validName(n)) throw new Error('--playbook needs a playbook name such as burner-power');
+    if (!named.includes(n)) named.push(n);
+  }
+  const a = parseArgs(others, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'protect-humans', 'dry-run', 'stream']);
   if (a.pos.length) throw new Error(USAGE);
   const passwordEnv = flag(a, 'password-env');
   if (passwordEnv !== undefined && !/^[A-Z_][A-Z0-9_]*$/i.test(passwordEnv)) throw new Error('--password-env names an environment variable, such as PLAY_PASSWORD');
@@ -96,7 +105,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   return {
     name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
     charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP),
-    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, protectHumans: a.flags['protect-humans'] === true, playbooks: PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}),
+    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, protectHumans: a.flags['protect-humans'] === true, playbooks: named.length ? named : PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}),
   };
 }
 

@@ -37,6 +37,16 @@ test('the owner is required and never guessed; the defaults are two agents, Haik
   assert.equal(o.seed, undefined);
 });
 
+test('--playbook repeats and replaces the default list; the default session is unchanged; a bad or missing name is refused', () => {
+  assert.deepEqual(opts().playbooks, ['burner-city']);
+  const o = opts(['--charter', 'burner-city-3', '--playbook', 'burner-city', '--playbook', 'burner-power', '--playbook', 'burner-city']);
+  assert.deepEqual(o.playbooks, ['burner-city', 'burner-power']);
+  assert.ok(agentArgs(o, 'mira', false).join(' ').includes('--playbook burner-city --playbook burner-power'));
+  assert.throws(() => opts(['--playbook']), /--playbook needs a playbook name/);
+  assert.throws(() => opts(['--playbook', '../x']), /--playbook needs a playbook name/);
+  assert.throws(() => opts(['--playbook', '--seed', '3']), /--playbook needs a playbook name/);
+});
+
 test('options: names, counts, seed, bind, planner, caps, switches', () => {
   assert.deepEqual(parseAgents('ps1,ps2'), ['ps1', 'ps2']);
   assert.deepEqual(parseAgents('3'), HANDLES.slice(0, 3));
