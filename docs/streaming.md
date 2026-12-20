@@ -14,12 +14,12 @@ in a full-screen app. Not verified: your own game feed, importing the Stream Dec
 | Step | Do |
 | --- | --- |
 | 1. OBS | Start OBS. Its websocket server must be on (it is: port 4455, password set). The tool reads the password from `OBS_WEBSOCKET_PASSWORD`, else from OBS's own config file, at run time; it never prints or stores it |
-| 2. Profile, collection, audio | `./swarm stream setup`. Makes the OBS profile **Factorio Swarm** as a copy of your profile `Veldak` (`--from NAME` picks another), the scene collection **Factorio Swarm**, and copies your microphone and desktop audio. Refuses while anything is live. Your own profiles and collections are not changed |
+| 2. Profile, collection, audio | `./swarm stream setup`. Makes the OBS profile **Factorio Swarm** as a copy of your profile your usual profile (`--from NAME` picks another), the scene collection **Factorio Swarm**, and copies your microphone and desktop audio. Refuses while anything is live. Your own profiles and collections are not changed |
 | 3. Stream Deck | `./swarm stream plugin`, then double-click `runtime/stream/com.factorio-swarm.stream.streamDeckPlugin` (installs the plugin) and `runtime/stream/Factorio-Swarm.streamDeckProfile` (imports a profile for the Stream Deck XL with the keys laid out). Or drag the keys into your own profile: the action is called *Stream key*, its setting chooses the role |
 | 4. Screen recording | OBS needs macOS Screen Recording permission (System Settings, Privacy and Security). It has it if OBS ever captured a window |
 
 Why a profile: video size and output encoder live in the OBS profile and cannot change while live, so the resolution switch below needs one
-of its own. OBS has no request to duplicate a profile, so OBS makes an empty one and the tool then copies the files of `Veldak` into its
+of its own. OBS has no request to duplicate a profile, so OBS makes an empty one and the tool then copies the files of your usual profile into its
 folder with the operating system's `cp`; the tool never reads the stream key file. Service and encoder settings carry over.
 
 ## Start a streamed session
@@ -96,7 +96,7 @@ an empty slot, a red mark when that feed is black, "OBS off" when OBS is not con
 
 ## Audio
 
-Your microphone (`swarm-mic`) and desktop audio (`swarm-desktop`) are copied from the Veldak collection with the same device, volume, balance, monitoring,
+Your microphone (`swarm-mic`) and desktop audio (`swarm-desktop`) are copied from your usual collection with the same device, volume, balance, monitoring,
 sync offset and every filter with its settings, and are part of every scene. The tool never starts recording. Agent game clients start with `--disable-audio`:
 they are silent. Your own game's sound goes where it does today (the Loopback desktop device). Making only the focused agent audible would need audio
 in that client and a restart or a bridge switch: not built.
