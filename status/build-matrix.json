@@ -535,6 +535,13 @@
           "state": "doing",
           "changed": "2026-12-20",
           "note": "landed; verifying"
+        },
+        {
+          "id": "chat-gps",
+          "title": "Chat GPS tags: agents say and understand places the way players do",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "gps tags in chat: formatter, ears, prompts, docs"
         }
       ]
     },
@@ -545,9 +552,9 @@
         {
           "id": "multi-agent-map",
           "title": "Two or three agents and a human on one map",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-20",
-          "note": "urgent: hide() proxy breaks the real Player (this = proxy)"
+          "note": "agent exits in play session: supervisor restart and team reconcile"
         },
         {
           "id": "roles-live",
@@ -648,7 +655,14 @@
           "title": "Stream control: OBS scenes, live commands and Stream Deck plugin for play sessions",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "layer order in stream plan, alt mode on agent clients"
+          "note": "agent feed black after session restart: rebind and heal"
+        },
+        {
+          "id": "stream-team-tile",
+          "title": "Stream team tile: per-agent role, goal and activity",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "purpose-made HTML tile (obs/tile.ts, tile-server.ts) fed by Loki and Prometheus; paced goal, activity, footer"
         }
       ]
     },

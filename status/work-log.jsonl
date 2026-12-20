@@ -328,3 +328,7 @@
 {"at":"2026-12-20T13:35:09.459Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"per-app audio, no global capture"}
 {"at":"2026-12-20T13:52:38.876Z","item":"stream-control","phase":"committed","commit":"e732fb2"}
 {"at":"2026-12-20T14:08:31.864Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"layer order in stream plan, alt mode on agent clients"}
+{"at":"2026-12-20T14:17:28.500Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"agent feed black after session restart: rebind and heal"}
+{"at":"2026-12-20T14:17:28.598Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"agent exits in play session: supervisor restart and team reconcile"}
+{"at":"2026-12-20T14:36:44.369Z","item":"chat-gps","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"gps tags in chat: formatter, ears, prompts, docs"}
+{"at":"2026-12-20T14:38:36.981Z","item":"stream-team-tile","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"purpose-made HTML tile (obs/tile.ts, tile-server.ts) fed by Loki and Prometheus; paced goal, activity, footer"}
