@@ -492,7 +492,7 @@
           "title": "Reflex layer: typed small-model decisions, Haiku now, Jev slot",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "rename handles, live key test, eval, shadow flag"
+          "note": "review fixes: https only, redirect error, shadow log cap, docs, deny list scope"
         },
         {
           "id": "work-isolation",

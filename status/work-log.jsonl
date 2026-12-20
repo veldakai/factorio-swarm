@@ -270,3 +270,5 @@
 {"at":"2026-12-20T07:28:48.031Z","item":"reflex-layer","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"rename handles, live key test, eval, shadow flag"}
 {"at":"2026-12-20T07:28:51.417Z","item":"work-isolation","phase":"accepted","note":"Reviewed: nothing loses work; land is the only way onto main once the guard is set (after the last main-checkout builder finishes)"}
 {"at":"2026-12-20T07:28:51.516Z","item":"work-isolation","phase":"committed","commit":"80cce49"}
+{"at":"2026-12-20T07:30:53.874Z","item":"reflex-layer","phase":"review","agent":"reviewer"}
+{"at":"2026-12-20T07:32:10.280Z","item":"reflex-layer","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: https only, redirect error, shadow log cap, docs, deny list scope"}
