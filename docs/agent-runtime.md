@@ -92,14 +92,14 @@ would make, remembered with an age; changing tools mark the affected memory stal
 | Glance | `glance` | none (the HUD) | position, health, hand, window or map open, walking, mining. Nothing else |
 | Look | `look_inventory` | open the character screen | item totals by name |
 | | `look_around` | look at the screen | nearest entities, counts by name, ore patches |
-| | `look_at` | hover | the hover panel of one entity or ore tile |
+| | `look_at` | hover (walks within reach first when the target is off screen) | the hover panel of one entity or ore tile |
 | | `look_map` | open the map, zoom, pan | ore patches charted in a rectangle |
 | | `look_patch_richness` | map, hover an ore tile | ore amount of that tile |
 | | `look_crafting`, `look_research` | HUD, game view | queue; current research |
 | Motor | `walk_to`, `mine`, `gather` (a [routine](routines.md)), `pick_item`, `place`, `craft`, `chat`, `open_map`, `close_map`, `close_gui` | as named | the primitive's result |
 | Machines | `open_entity`, `read_opened` | click the entity; read its window | contents by role, recipe, status |
-| | `insert_into`, `take_from` | Ctrl+click fast transfer | items moved or taken |
-| | `pick_from_slot`, `put_in_slot` | click one slot | item and count in hand |
+| | `insert_into`, `take_from` | Ctrl+click fast transfer (walks within reach first) | items moved or taken |
+| | `pick_from_slot`, `put_in_slot` | click one slot (walks within reach first) | item and count in hand |
 | Research | `look_technologies` | open the research screen (T), read, close | queue, progress, startable technologies with cost |
 | | `start_research` | search the name, click it, Start research | current research and queue |
 | | `set_recipe` | machine window, recipe picker, search, click | the recipe set |

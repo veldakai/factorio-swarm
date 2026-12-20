@@ -344,3 +344,68 @@ test('chat: the places shapes seen in the lab1 kit traces pass validation and pr
   assert.match(bad.reason, /for example "places"/);
   assert.equal(sent.length, 3);
 });
+
+// ---------- reach first: look_at, insert_into, take_from, put_in_slot walk before the job ----------
+
+const far = { name: 'stone-furnace', x: 41, y: 2 };
+
+test('look_at on something off screen walks within reach, then looks, and says how far it walked', async () => {
+  let walked = false;
+  const { hands, calls } = fakeHands({ walkTo: async (p: any) => { walked = true; return { ok: true, position: p }; } },
+    { at: async () => (walked ? { ok: true, value: { name: 'stone-furnace', type: 'furnace', position: { x: 41, y: 2 }, status: 'working' }, tick: 1, ageTicks: 0, remembered: false } : { ok: false, reason: 'off screen' }) });
+  const r = await run('look_at', hands, far);
+  assert.equal(r.ok, true);
+  assert.equal(r.status, 'working');
+  assert.deepEqual(r.walked, { from: { x: 1, y: 2 }, to: { x: 41, y: 2 }, tiles: 40 });
+  assert.deepEqual(calls.find((c) => c[0] === 'walkTo')!.slice(1), [{ x: 41, y: 2 }, 4]);
+  assert.deepEqual(calls.map((c) => c[0]).filter((n) => n === 'walkTo' || n === 'looks.at'), ['looks.at', 'walkTo', 'looks.at']);
+});
+
+test('insert_into, take_from and put_in_slot out of reach walk first and then act', async () => {
+  for (const [tool, method, input] of [
+    ['insert_into', 'insertInto', { ...far, item: 'coal' }], ['take_from', 'takeFrom', far],
+    ['put_in_slot', 'putInSlot', { ...far, role: 'fuel', slot: 1, item: 'coal' }],
+  ] as [string, string, Record<string, unknown>][]) {
+    let walked = false;
+    const { hands, calls } = fakeHands({
+      walkTo: async (p: any) => { walked = true; return { ok: true, position: p }; },
+      [method]: async () => (walked ? { ok: true, moved: 5 } : { ok: false, reason: 'out of reach', distance: 40 }),
+    });
+    const r = await run(tool, hands, input);
+    assert.equal(r.ok, true, tool);
+    assert.equal(r.walked.tiles, 40, tool);
+    assert.deepEqual(calls.map((c) => c[0]).filter((n) => n === 'walkTo' || n === method), [method, 'walkTo', method], tool);
+  }
+});
+
+test('nothing walks when the target is on screen and in reach', async () => {
+  const { hands, calls } = fakeHands();
+  assert.equal((await run('look_at', hands, { x: 3, y: 3 })).walked, undefined);
+  const r = await run('insert_into', hands, { name: 'wooden-chest', x: 3, y: 3, item: 'wood' });
+  assert.deepEqual([r.ok, r.walked], [true, undefined]);
+  assert.ok(!calls.some((c) => c[0] === 'walkTo'));
+  const { hands: h2, calls: c2 } = fakeHands({ insertInto: async () => ({ ok: false, reason: 'not found' }) }); // another failure is not a reason to walk
+  assert.deepEqual(await run('insert_into', h2, { ...far, item: 'coal' }), { ok: false, reason: 'not found' });
+  assert.ok(!c2.some((c) => c[0] === 'walkTo'));
+});
+
+test('a failed walk fails the tool with the walk reason and the place it got to', async () => {
+  const { hands } = fakeHands({
+    insertInto: async () => ({ ok: false, reason: 'out of reach' }),
+    walkTo: async () => ({ ok: false, reason: 'no path' }),
+    self: async () => ({ position: { x: 20, y: 2 } }),
+  });
+  assert.deepEqual(await run('insert_into', hands, { ...far, item: 'coal' }), { ok: false, reason: 'could not walk there first: no path', stopped_at: { x: 20, y: 2 }, tiles_from_target: 21 });
+});
+
+test('the walk is limited to 150 tiles, exactly at the boundary', async () => {
+  const mk = () => fakeHands({ takeFrom: async () => ({ ok: false, reason: 'out of reach' }) });
+  const a = mk();
+  const tooFar = await run('take_from', a.hands, { name: 'stone-furnace', x: 152, y: 2 }); // 151 tiles from x = 1.04... rounded below
+  assert.equal(tooFar.ok, false);
+  assert.match(tooFar.reason, /too far to walk first: \d+ tiles \(at most 150\)/);
+  assert.ok(!a.calls.some((c) => c[0] === 'walkTo'));
+  const b = mk();
+  await run('take_from', b.hands, { name: 'stone-furnace', x: 151, y: 2 }); // 149.96 tiles: still walked
+  assert.ok(b.calls.some((c) => c[0] === 'walkTo'));
+});
