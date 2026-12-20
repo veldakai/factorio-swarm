@@ -253,6 +253,18 @@ export async function traceUrl(traceId: string, grafana = 'http://127.0.0.1:3030
   return `${grafana}/explore?left=${encodeURIComponent(JSON.stringify(left))}`;
 }
 
+/** The connection of a run: this agent's own client, ready to act (a map, window or item left open by a human or an earlier process is closed first). */
+export async function connectPlayer(agent: string, sock = sockPath(agent)): Promise<Connection> {
+  const p = await Player.connect(sock, agent);
+  await p.closeGui().catch(() => undefined); // a run that was killed or crashed can leave a GUI open, which covers the view and fails the hover probe of ready()
+  const up = await p.ready(); // a client that has just joined has no character for about 30 s; a map or window left open is closed first
+  if (!up.ok) { p.close(); throw new Error(up.reason); }
+  const looks = new Looks(p);
+  return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+    neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }),
+    identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `${loadClient(agent).connect}|seed ${s}`; } }; // the address and port this client was started with: always present
+}
+
 export async function runAgentCommand(argv: string[]): Promise<void> {
   const a = parseRunArgs(argv);
   requireName('agent', a.agent);
@@ -280,16 +292,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   if (a.charter) { process.on('SIGTERM', onTerm); process.on('SIGINT', onInt); }
   const lines = await executeRun(a, {
     signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), shadowEnv: process.env, agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
-    connect: async () => {
-      const p = await Player.connect(sockPath(a.agent), a.agent);
-      await p.closeGui().catch(() => undefined); // a run that was killed or crashed can leave a GUI open, which covers the view and fails the hover probe of ready()
-      const up = await p.ready(); // a client that has just joined has no character for about 30 s; a map or window left open is closed first
-      if (!up.ok) { p.close(); throw new Error(up.reason); }
-      const looks = new Looks(p);
-      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
-        neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }),
-        identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `${loadClient(a.agent).connect}|seed ${s}`; } }; // the address and port this client was started with: always present
-    },
+    connect: () => connectPlayer(a.agent),
   });
   process.off('SIGTERM', onTerm); process.off('SIGINT', onInt);
   for (const line of lines) console.log(line);
