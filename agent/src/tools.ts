@@ -496,6 +496,7 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
   if (!/^not placed/.test(r.reason)) return r;
   let list: Near[] = [];
   let me: { x: number; y: number } | undefined;
+  let tried = 0;
   try { list = (await h.nearby(2.5, { center: pos, resources: false, limit: 40 })) as unknown as Near[]; me = (await h.self()).position; } catch { return r; }
   const near = (a: { x: number; y: number }, b: { x: number; y: number }, d: number) => Math.hypot(a.x - b.x, a.y - b.y) <= d;
   const covers = (e: Near, p: { x: number; y: number }, m: number) => !!e.box && p.x > e.box.left_top.x - m && p.x < e.box.right_bottom.x + m && p.y > e.box.left_top.y - m && p.y < e.box.right_bottom.y + m;
@@ -505,13 +506,15 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
   const onGround = list.filter((e) => e.type === 'item-entity' && covers(e, pos, 0.5));
   if (blockers.some(myself)) {
     // step aside: a standable ring tile 2 to 3 tiles away, free of buildings, not another drill's drop tile, nearest to where I stand
+    tried = 0;
     const drops = new Set(list.filter((e) => /mining-drill$/.test(e.name)).map((e) => dropTile(e.name, e.position, DIR_NAMES[e.direction / 2] ?? 'north')).filter(Boolean).map((p) => tileOf(p!)));
     const ring: { x: number; y: number }[] = [];
     for (const rad of [2, 3]) for (let k = 0; k < 8; k++) ring.push({ x: pos.x + rad * Math.cos((k * Math.PI) / 4), y: pos.y + rad * Math.sin((k * Math.PI) / 4) });
     const free = ring.filter((c) => !drops.has(tileOf(c)) && !list.some((e) => e.type !== 'character' && e.type !== 'item-entity' && covers(e, c, 0.5)));
     free.sort((a, b) => Math.hypot(a.x - me!.x, a.y - me!.y) - Math.hypot(b.x - me!.x, b.y - me!.y));
     let moved = false;
-    for (const c of free.slice(0, 3)) {
+    for (const c of free.slice(0, 3)) { // a tile the walk cannot reach (water, a cliff, closed in) fails the walk: the next candidate
+      tried++;
       const w = await h.walkTo(c, 0.5, 15000);
       if (w.ok) { moved = true; break; }
     }
@@ -521,8 +524,8 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
     }
   }
   const named = list.filter((e) => here(e) && !myself(e) && e.type !== 'item-entity' && e.type !== 'resource')
-    .map((e) => (e.type === 'character' ? `another player's character at ${pos1(e.position)}` : `${e.name} at ${pos1(e.position)}`));
-  if (blockers.some(myself) && !named.length) named.push('your own character (it could not step aside)');
+    .map((e) => (e.type === 'character' ? `another player's character at ${pos1(e.position)} is standing on that tile: ask them on the board to step off, or build one tile over` : `${e.name} at ${pos1(e.position)}`));
+  if (blockers.some(myself) && !named.length) named.push(tried ? `your own character (it could not step aside: walking to ${tried} free tile${tried > 1 ? 's' : ''} next to it failed)` : 'your own character (no free tile next to it to step to)');
   const lying = onGround.length ? `; items on the ground there (${onGround.length}) do not block a build` : '';
   if (!named.length) return r.reason.includes('in the way') ? r : { ...r, reason: r.reason + ' (nothing is on the spot: a reach or a spot problem, move closer or look again)' + lying };
   return { ...r, reason: `not placed: blocked by ${named.join(', ')}${lying}`, blocked_by: named };

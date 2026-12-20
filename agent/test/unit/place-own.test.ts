@@ -8,6 +8,7 @@ import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { guardHands } from '../../src/hands-guard.ts';
 import { Ownership } from '../../src/ownership.ts';
+import { guardTools } from '../../src/board-tools.ts';
 import { defaultTools, dropTile } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 
@@ -65,8 +66,26 @@ test('blocked by another entity: the failure names it and where', async () => {
 test("another player's character on the spot is named as such and not walked around", async () => {
   const r0 = rig([me(SPOT.x + 0.1, SPOT.y)], () => false, { x: 20, y: 20 });
   const r = await placeTool().run(r0.h, { item: 'wooden-chest', x: SPOT.x, y: SPOT.y }) as any;
-  assert.match(r.reason, /another player's character at 10\.6, 10\.5/);
+  assert.match(r.reason, /another player's character at 10\.6, 10\.5 is standing on that tile: ask them on the board to step off, or build one tile over/);
   assert.equal(r0.walks.length, 0);
+});
+
+test('stepping aside: a failed walk to the first candidate tries the next; three failures end with a clear reason', async () => {
+  let walked = false, fails = 1;
+  const r0 = rig([me(SPOT.x, SPOT.y)], () => walked);
+  const w = r0.h.walkTo;
+  r0.h.walkTo = async (...a: any[]) => { if (fails-- > 0) return { ok: false, reason: 'no path' }; walked = true; return w(...a); };
+  const ok = await placeTool().run(r0.h, { item: 'wooden-chest', x: SPOT.x, y: SPOT.y }) as any;
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.equal(ok.stepped_aside, true);
+  assert.equal(r0.walks.length, 1, 'the second candidate was walked to');
+  let calls = 0;
+  const r1 = rig([me(SPOT.x, SPOT.y)], () => false);
+  r1.h.walkTo = async () => { calls++; return { ok: false, reason: 'no path' }; };
+  const bad = await placeTool().run(r1.h, { item: 'wooden-chest', x: SPOT.x, y: SPOT.y }) as any;
+  assert.equal(bad.ok, false);
+  assert.equal(calls, 3, 'at most three candidates');
+  assert.match(bad.reason, /your own character \(it could not step aside: walking to 3 free tiles next to it failed\)/);
 });
 
 test('an item lying on the spot does not block and is said so when something else fails', async () => {
@@ -132,5 +151,31 @@ test('a human\'s protected area still stops the holder at its own chest', async 
   const out = await r.h.takeFrom(chest(110.5, 110.5), 'coal');
   assert.equal(out.refused, true);
   assert.match(out.reason, /Alex/);
+  r.done();
+});
+
+test('through the tool guard: the placer takes from its own chest in a teammate\'s claim; a non-owner is refused; a human\'s area refuses both', async () => {
+  const r = await claimRig();
+  await r.board.protect('Alex', { x1: 100, y1: 100, x2: 120, y2: 120 }, 'base');
+  const tools = guardTools(defaultTools(), r.board, 'a1');
+  const take = (x: number, y: number) => tools.get('take_from')!.run(r.h, { name: 'wooden-chest', x, y, item: 'coal', reason: 'fetch coal for my furnaces' }) as Promise<any>;
+  r.own.record('wooden-chest', { x: 10.5, y: 10.5 });
+  const mine = await take(10.5, 10.5);
+  assert.equal(mine.ok, true, JSON.stringify(mine));
+  r.a2.record('wooden-chest', { x: 20.5, y: 20.5 });
+  const theirs = await take(20.5, 20.5);
+  assert.equal(theirs.ok, false);
+  assert.match(theirs.reason, /claimed by a2/);
+  assert.match(theirs.reason, /placed by a2/);
+  r.own.record('wooden-chest', { x: 110.5, y: 110.5 });
+  const human = await take(110.5, 110.5);
+  assert.equal(human.refused, true);
+  assert.match(human.reason, /Alex/);
+  const slot = await tools.get('pick_from_slot')!.run(r.h, { name: 'wooden-chest', x: 10.5, y: 10.5, role: 'contents', slot: 1 }) as any;
+  assert.equal(slot.ok, true, JSON.stringify(slot));
+  const up = await tools.get('pick_up_entity')!.run(r.h, { name: 'wooden-chest', x: 10.5, y: 10.5 }) as any;
+  assert.equal(up.ok, true, JSON.stringify(up));
+  const upHuman = await tools.get('pick_up_entity')!.run(r.h, { name: 'wooden-chest', x: 110.5, y: 110.5 }) as any;
+  assert.equal(upHuman.refused, true);
   r.done();
 });
