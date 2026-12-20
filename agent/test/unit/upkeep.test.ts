@@ -216,7 +216,7 @@ test('failures are reported, never thrown: a round that throws, one that fails, 
   assert.match((await f.up.step())!.line, /^Fuel upkeep failed: out of coal/);
   const c = rig({ carried: 0, take: () => ({ ok: false, reason: 'item not in the entity' }) });
   see(c.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
-  see(c.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, contents: [{ name: 'coal', count: 3 }] }), 1000);
+  see(c.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, contents: [{ name: 'coal', count: 13 }] }), 1000);
   const n = (await c.up.step())!;
   assert.ok(!n.ran);
   assert.match(n.line, /could not take coal from the wooden-chest at 40, 0 \(item not in the entity\)/);

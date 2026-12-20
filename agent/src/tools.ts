@@ -18,6 +18,8 @@ import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { RateCheck } from './goals.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waiter } from './filler.ts';
+import { upkeepHandsOf } from './upkeep.ts';
+import type { GuardedHands } from './hands-guard.ts';
 import { actWith, buildHands, gatherHands, powerHands, readOnlyHands } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
@@ -989,7 +991,8 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
     `Fuel round over your burner machines: visits every drill, furnace and boiler you have placed or looked at (or the ones you name), walks the short way round, ` +
     `tops each up to target fuel (use ${DEFAULT_TARGET}; it never spends the last reserve you carry, use ${DEFAULT_RESERVE}) and hovers each one in the same visit, so the answer and your facts are fresh. ` +
     'Returns per machine what it held, what was added and its status, and the ones it could not reach. Prefer it to fuelling one by one: use it when goals ask for fuel or working, and before leaving the base. ' +
-    'It stops after about four minutes. Fails with "no burner machine remembered" or "inventory: ...".',
+    'When you carry too little coal it first fetches what it needs: from a coal chest you may take from (it keeps 10 in the chest), else by hand-mining a charted patch within 60 tiles. ' +
+    'It stops after about four minutes. Fails with "no burner machine remembered", "inventory: ..." or, when no coal source was found, a message that says what was looked for.',
   // Every parameter is required: the API allows 24 optional ones across all tools and the set is at that limit.
   input_schema: schema({
     target: bounded({ type: 'integer', description: `Fuel items each machine should hold afterwards. Use ${DEFAULT_TARGET}.` }, 1, 50),
@@ -1003,8 +1006,12 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
     const named = (i.machines as string[] | undefined)?.map((s) => ({ s, m: parseMachine(s) }));
     const bad = named?.find((n) => !n.m);
     if (bad) return { ok: false, reason: `machines: cannot read "${bad.s}", write name@x,y` };
+    // A short bag is not the end: the round fetches coal from a chest this agent may take from (the guarded take_from), else hand-mines it (gather).
+    const hands = upkeepHandsOf(h as unknown as GuardedHands);
+    const gatherCoal = (count: number, maxSeconds: number) => gatherRoutine(gatherHands(h), { resource: 'coal', count, maxSeconds, ...(interrupted ? { interrupted } : {}) });
     const r = await refuelRound(h as unknown as RefuelHands, {
       target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(interrupted ? { interrupted } : {}),
+      maxSeconds: REFUEL_MAX_SECONDS, fetch: { hands, gather: async (count, maxSeconds) => { const g = await gatherCoal(count, maxSeconds); return { ok: g.ok, gathered: g.gathered, ...(g.ok ? {} : { reason: g.reason }) }; } },
     });
     return r as ToolResult;
   },

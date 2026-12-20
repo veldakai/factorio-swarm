@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../src/memory.ts';
-import { refuelRound, rememberedBurners, shortWay, type RefuelHands } from '../../src/routines/refuel.ts';
+import { refuelRound, rememberedBurners, shortWay, COAL_CHEST_KEEP, type CoalHands, type FetchOptions, type RefuelHands } from '../../src/routines/refuel.ts';
 import type { Pos } from '../../src/senses.ts';
 
 type M = { name: string; type: string; position: Pos; fuel: number; status: string; plates?: number };
@@ -51,7 +51,7 @@ function world(machines: M[], o: { coal?: number; me?: Pos; walkFails?: number[]
     },
   };
   for (const m of machines) memory.remember('at', `${m.name}@${m.position.x},${m.position.y}`, { name: m.name, type: m.type, position: m.position }, { tick: 1, wall: 0 });
-  return { hands: hands as unknown as RefuelHands, log, memory, machines, coal: () => coal };
+  return { hands: hands as unknown as RefuelHands, log, memory, machines, coal: () => coal, addCoal: (n: number) => { coal += n; }, setMe: (p: Pos) => { me = p; } };
 }
 
 test('tops every remembered burner machine up to the target, hovers each one, and reports what it held and added', async () => {
@@ -218,4 +218,98 @@ test('priority: a sense that throws mid-round still ends it as ok false with the
   assert.equal(r.ok, false);
   assert.equal(r.machines[0].x, 80);
   assert.ok(w.log.includes('release'));
+});
+
+// ---- fetch: a short bag goes to a coal source ----
+const chestAt = (w: ReturnType<typeof world>, x: number, coal: number | undefined, name = 'wooden-chest') =>
+  w.memory.remember('at', `${name}@${x},0`, { name, type: 'container', position: { x, y: 0 }, ...(coal ? { contents: [{ name: 'coal', count: coal }] } : {}) }, { tick: 1, wall: 0 });
+/** Hands of the fetch over a fake chest: take_from takes all of its coal (refused when it is not ours), put-back returns some. */
+function fetchHands(w: ReturnType<typeof world>, chest: { held: number; refuse?: string }, calls: string[] = []): CoalHands {
+  let me: Pos = { x: 0, y: 0 };
+  return {
+    position: async () => me,
+    carried: async () => w.coal(),
+    walkTo: async (p) => { calls.push(`walk ${p.x}`); me = p; w.setMe(p); return { ok: true }; },
+    takeFrom: async (e, item) => {
+      calls.push(`take ${e.position.x} ${item}`);
+      if (chest.refuse) return { ok: false, refused: true, reason: chest.refuse };
+      const n = chest.held; chest.held = 0; w.addCoal(n);
+      return { ok: true, taken: { coal: n } };
+    },
+    putBack: async (e, item, n) => { calls.push(`putback ${e.position.x} ${n}`); chest.held += n; w.addCoal(-n); return { ok: true }; },
+    changed: () => {},
+  };
+}
+
+test('fetch: bag with no coal and an own coal chest: one call takes coal, fuels all three, the chest keeps its goal', async () => {
+  const w = world([drill(10, 0), drill(12, 0), furnace(14, 0)], { coal: 0 });
+  chestAt(w, 15, 40);
+  const calls: string[] = [];
+  const chest = { held: 40 };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest, calls) } });
+  assert.equal(r.ok, true);
+  assert.ok(r.machines.every((m) => m.added > 0), 'every machine got fuel');
+  assert.equal(chest.held, COAL_CHEST_KEEP, 'the chest was not drained below its goal');
+  assert.equal(w.coal(), 0); // 40 taken, 10 put back, 30 burned in
+  assert.ok(calls.some((c) => c === 'putback 15 10'));
+  assert.ok(r.fetch?.some((l) => /took 30 coal/.test(l)));
+});
+
+test('fetch: a teammate exclusive chest is not taken from; the message says whose it is', async () => {
+  const w = world([drill(10, 0)], { coal: 0 });
+  chestAt(w, 15, 40);
+  const chest = { held: 40, refuse: 'refused: take_from the wooden-chest at 15, 0: it is not yours (placed by nova)' };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest) } });
+  assert.equal(r.ok, false);
+  assert.ok(!r.ok && /placed by nova/.test(r.reason), r.ok ? '' : r.reason);
+  assert.equal(chest.held, 40);
+  assert.equal(w.log.filter((l) => l.startsWith('insert')).length, 0);
+});
+
+test('fetch: a chest holding no more than the goal keeps is not taken from', async () => {
+  const w = world([drill(10, 0)], { coal: 0 });
+  chestAt(w, 15, COAL_CHEST_KEEP); // exactly the boundary
+  const calls: string[] = [];
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, { held: COAL_CHEST_KEEP }, calls) } });
+  assert.equal(r.ok, false);
+  assert.ok(!calls.some((c) => c.startsWith('take')));
+  assert.ok(!r.ok && /holds 10 coal, the chest goal keeps 10/.test(r.reason));
+});
+
+test('fetch: no source: the failure names what was looked for and the nearest known coal', async () => {
+  const w = world([drill(10, 0)], { coal: 0 });
+  w.memory.remember('map', 'a', { patches: [{ resource: 'coal', centroid: { x: 300, y: 0 } }] }, { tick: 1, wall: 0 });
+  const r = await refuelRound(w.hands, { reserve: 10, fetch: { hands: fetchHands(w, { held: 0 }), gather: async () => ({ ok: true, gathered: 0 }) } });
+  assert.equal(r.ok, false);
+  assert.ok(!r.ok && /looked for coal/.test(r.reason) && /300, 0/.test(r.reason) && /60/.test(r.reason), r.ok ? '' : r.reason);
+  const bare = await refuelRound(world([drill(10, 0)], { coal: 0 }).hands, { reserve: 10, fetch: { hands: fetchHands(world([]), { held: 0 }) } });
+  assert.ok(!bare.ok && /no remembered chest holds coal; no coal patch charted/.test(bare.reason));
+});
+
+test('fetch: no chest and a patch within 60 tiles: hand-mines the amount, then fuels', async () => {
+  const w = world([drill(10, 0)], { coal: 0 });
+  w.memory.remember('map', 'a', { patches: [{ resource: 'coal', centroid: { x: 40, y: 0 } }] }, { tick: 1, wall: 0 });
+  let asked = 0;
+  const fetch: FetchOptions = { hands: fetchHands(w, { held: 0 }), gather: async (n) => { asked = n; w.addCoal(n); return { ok: true, gathered: n }; } };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch });
+  assert.equal(r.ok, true);
+  assert.equal(asked, 20);
+  assert.equal(r.machines[0].added, 20);
+});
+
+test('fetch: a chat line during the fetch ends the call ok with interrupted chat and nothing fuelled', async () => {
+  const w = world([drill(10, 0)], { coal: 0 });
+  chestAt(w, 15, 40);
+  const calls: string[] = [];
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, { held: 40 }, calls) }, interrupted: async () => true });
+  assert.equal(r.ok, true);
+  assert.equal(r.ok && r.interrupted, 'chat');
+  assert.deepEqual(calls, []);
+  assert.equal(r.machines.length, 0);
+  assert.ok(r.unreachable[0].reason.includes('chat line'));
+});
+
+test('fetch: without fetch options a short bag still fails at once, as before', async () => {
+  const r = await refuelRound(world([drill(10, 0)], { coal: 10 }).hands, { reserve: 10 });
+  assert.ok(!r.ok && /you carry 10 coal and 10 of it stay in the bag/.test(r.reason));
 });
