@@ -56,6 +56,7 @@ static struct {
   SDL_Window *(*GetKeyboardFocus)(void);
   SDL_Window *(*GetMouseFocus)(void);
   bool (*TextInputActive)(SDL_Window *w);
+  bool (*AddEventWatch)(bool (*fn)(void *, void *), void *userdata);
 } S;
 static NSMutableArray<NSString *> *gMissing;
 
@@ -84,6 +85,7 @@ static void resolveSDL(void) {
   S.GetKeyboardFocus = sym("SDL_GetKeyboardFocus");
   S.GetMouseFocus = sym("SDL_GetMouseFocus");
   S.TextInputActive = sym("SDL_TextInputActive");
+  S.AddEventWatch = sym("SDL_AddEventWatch");
 }
 static SDL_Window *mainWindow(void) {
   if (!S.GetWindows) return NULL;
@@ -108,6 +110,18 @@ static IMP swap(Class c, SEL sel, IMP imp) {
 
 static NSWindowOcclusionState (*o_occ)(id, SEL);
 static NSWindowOcclusionState h_occ(id s, SEL c) { return o_occ(s, c) | NSWindowOcclusionStateVisible; }
+// What macOS itself says (before the swizzle above): logged on change and shown by ping as os_visible.
+static BOOL osVisible(NSWindow *w) { return (o_occ(w, @selector(occlusionState)) & NSWindowOcclusionStateVisible) != 0; }
+// SDL window events (shown, hidden, minimized, occluded, ...) as the game receives them, to the bridge log.
+// Only the ones that can stop rendering: shown 0x202, hidden 0x203, minimized 0x209, restored 0x20b,
+// occluded 0x216 (SDL 3 numbering). The others are frequent (0x21a arrives every frame) and say nothing.
+static bool sdlWindowEventWatch(void *ud, void *ev) {
+  (void)ud;
+  uint32_t type = *(uint32_t *)ev;
+  if (type == 0x202 || type == 0x203 || type == 0x209 || type == 0x20b || type == 0x216)
+    blog(@"sdl window event 0x%x", type);
+  return true;
+}
 
 static BOOL (*o_canKey)(id, SEL);
 static BOOL h_canKey(id s, SEL c) { return gDetached ? NO : o_canKey(s, c); }
@@ -314,6 +328,7 @@ static NSDictionary *info(void) {
     NSRect f = x.frame;
     [nsw addObject:@{@"title": x.title ?: @"", @"visible": @(x.isVisible), @"key": @(x.isKeyWindow),
                      @"number": @(x.windowNumber), @"ignores_mouse": @(x.ignoresMouseEvents), @"level": @(x.level),
+                     @"os_visible": @(osVisible(x)), @"on_active_space": @(x.isOnActiveSpace),
                      @"frame": @[@(f.origin.x), @(f.origin.y), @(f.size.width), @(f.size.height)]}];
   }
   d[@"ns_windows"] = nsw;
@@ -693,6 +708,11 @@ __attribute__((constructor)) static void bridgeInit(void) {
     o_runModal = (void *)swap(NSAlert.class, @selector(runModal), (IMP)h_runModal);
     o_beginSheet = (void *)swap(NSAlert.class, @selector(beginSheetModalForWindow:completionHandler:), (IMP)h_beginSheet);
     o_nextDrawable = (void *)swap(CAMetalLayer.class, @selector(nextDrawable), (IMP)h_nextDrawable);
+    [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidChangeOcclusionStateNotification object:nil queue:nil
+      usingBlock:^(NSNotification *n) { NSWindow *w = n.object; blog(@"occlusion: window %ld os_visible=%d", (long)w.windowNumber, osVisible(w)); }];
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeOcclusionStateNotification object:nil queue:nil
+      usingBlock:^(NSNotification *n) { (void)n; blog(@"occlusion: app visible=%d", (NSApp.occlusionState & NSApplicationOcclusionStateVisible) != 0); }];
+    if (S.AddEventWatch) S.AddEventWatch(sdlWindowEventWatch, NULL);
 
     // keep the game loop at full speed while in the background (no App Nap)
     static id activity; (void)activity;

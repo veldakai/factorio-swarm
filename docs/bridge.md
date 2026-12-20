@@ -46,7 +46,7 @@ Every reply has `ok`; failures add `error`.
 
 | `op` | Fields | Effect |
 | --- | --- | --- |
-| `ping` | | Process id, SDL version, window size in points and pixels, focus flags, mouse position, frame counter |
+| `ping` | | Process id, SDL version, window size in points and pixels, focus flags, mouse position, frame counter (`frames`: presents since start); `ns_windows` with `level`, `key`, `os_visible` (what macOS says, before the bridge's override) and `on_active_space`; `app_active` |
 | `key` | `key` (SDL scancode name: `"W"`, `"Return"`, `"Left Shift"`, `"F1"`) or `scancode`; `down` | Press or release a key |
 | `text` | `text` | Type text into the focused text box |
 | `mouse_move` | `x`, `y` (window points, origin top-left) | Move the game's cursor |
@@ -98,6 +98,11 @@ force has actually charted or can see.
   raise the window are ignored, and App Nap is disabled. The window always reports itself
   "visible": Factorio stops rendering when macOS says its window is occluded (covered, or
   on another Space), and this keeps it drawing.
+- **Rendering while not seen.** Measured on 2.1.25, `watch` profile: a parked window that is fully
+  covered, or not on the active Space (owner on a full-screen Space), presents 63 to 64 frames a
+  second. macOS sent no occlusion change and the game got no SDL hidden, minimized or occluded
+  event. The bridge logs both kinds to `bridge.log` (`occlusion: ...`, `sdl window event 0x...`)
+  so a change here shows up.
 - **Message boxes.** `NSAlert runModal` and `beginSheetModalForWindow:completionHandler:` are
   swizzled: a detached client logs the text to `bridge.log` (`alert suppressed: ...`) and takes
   the first button without showing anything. This covers the crash box, which the game shows

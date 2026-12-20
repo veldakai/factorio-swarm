@@ -6,8 +6,8 @@ replay buffer: those stay yours (the Elgato OBS plugin keys). The tool has no co
 
 Status: layout, scenes, commands, labels, placeholders, mic copy, profile copy, resolution switch and Stream Deck plugin are built and
 tested (unit tests with a fake OBS; live against OBS 32.1.2). **A parked agent window is captured only while its macOS Space is the
-active one** (see Known limits): until the bridge puts parked windows on every Space, agent tiles show a placeholder whenever you are
-in a full-screen app. Not verified: your own game feed, importing the Stream Deck profile, and a full session with a live stream.
+active one** (see Known limits), although the game keeps rendering: agent tiles go blank whenever you are in a full-screen app. Not
+verified: your own game feed, importing the Stream Deck profile, and a full session with a live stream.
 
 ## One-time setup
 
@@ -125,9 +125,10 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 
 ## Known limits
 
-- **Spaces.** macOS only lists a window for capture while its Space is active. Agent windows are made on the Space where the session started; when you switch to
-  a full-screen app (your own Factorio, a browser), they are not on screen and capture is black. The tool shows the placeholder card and `check` says
-  "no picture yet". Fix needed in the bridge: add `NSWindowCollectionBehaviorCanJoinAllSpaces` when parking a window (`park()` in `bridge.m`).
+- **Spaces.** Measured (OBS 32.1.2, two `watch` clients, 2.1.25): with the agent windows fully covered by other windows on the active Space, the feeds
+  are live (two screenshots a second apart differ). With your display on a full-screen Space (a full-screen browser), the windows are not on the
+  active Space and the feeds are blank (identical empty screenshots for 3 minutes), while the game presents 64 frames a second and gets no
+  occlusion event: the game renders, macOS window capture gives no picture. `check` says black. Not fixed; another desktop Space was not tried.
 - Your own game feed is a Factorio window that is none of our clients', and only if a Factorio process outside `runtime/` runs. Not tried (your game was not running).
 - OBS Studio Mode is not handled: scene switches go to the program output directly.
 - The Stream Deck profile import and the plugin install are by double-click and were not run here (the Stream Deck app is yours). The plugin runs in the
