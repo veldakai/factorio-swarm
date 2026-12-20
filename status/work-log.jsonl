@@ -262,3 +262,5 @@
 {"at":"2026-12-20T00:17:02.708Z","item":"case-runner","phase":"committed","commit":"20baf30"}
 {"at":"2026-12-20T01:15:47.332Z","item":"charter-v2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing 6d1cd79 and 7916bb1"}
 {"at":"2026-12-20T01:16:51.244Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: upkeep budget, hand, cap line, idle age, shared fixture"}
+{"at":"2026-12-20T01:19:34.193Z","item":"charter-v2","phase":"accepted","note":"Reviewed; Haiku reaches 20/20 by truth on all 4 dev seeds, 2 inside 1800 s (1405, 1780), others 1803 and 1805 s; about 0.055 USD a run. Upkeep fixes after review not re-run live"}
+{"at":"2026-12-20T01:19:34.268Z","item":"charter-v2","phase":"committed","commit":"3e43186"}
