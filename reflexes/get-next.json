@@ -1,0 +1,126 @@
+{
+  "name": "get-next",
+  "version": 1,
+  "threshold": 0.7,
+  "question": "You are the planner of resources for an AI player in Factorio, early in the game (burner age: hand-mining, hand-crafting, burner mining drills, stone furnaces). The player works through one goal at a time and has to decide what to go and get, make or put down next: a raw resource it mines by hand, a thing it hand-crafts, or a machine or chest it places. Say which one. Prefer what the goal needs soonest and what the bag is missing.",
+  "inputs": [
+    {
+      "name": "goal",
+      "description": "The goal the player is working on now, with how it is checked."
+    },
+    {
+      "name": "last",
+      "description": "What the player did in its last step and what came of each call, one per line. FAILED means the call did not work and gives the reason."
+    },
+    {
+      "name": "bag",
+      "description": "What the player carries, as of its last look at its bag."
+    },
+    {
+      "name": "known",
+      "description": "The ore patches the player has seen on the map, with positions, or none yet."
+    },
+    {
+      "name": "note",
+      "description": "A note from the base upkeep, or none."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "item",
+      "description": "The thing it mines, crafts or places next.",
+      "answers": [
+        {
+          "value": "iron-ore",
+          "meaning": "hand-mine iron ore"
+        },
+        {
+          "value": "copper-ore",
+          "meaning": "hand-mine copper ore"
+        },
+        {
+          "value": "coal",
+          "meaning": "hand-mine coal, for fuel"
+        },
+        {
+          "value": "stone",
+          "meaning": "hand-mine stone, for furnaces"
+        },
+        {
+          "value": "burner-mining-drill",
+          "meaning": "craft or place a burner mining drill"
+        },
+        {
+          "value": "stone-furnace",
+          "meaning": "craft or place a stone furnace"
+        },
+        {
+          "value": "iron-chest",
+          "meaning": "craft or place an iron chest"
+        },
+        {
+          "value": "iron-gear-wheel",
+          "meaning": "craft iron gear wheels"
+        },
+        {
+          "value": "lab",
+          "meaning": "craft or place the lab"
+        },
+        {
+          "value": "other",
+          "meaning": "anything else"
+        }
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "goal": "Your goal now: Fuel all 2 burner mining drills.",
+        "last": "refuel_round({}) -> FAILED: you carry 0 coal",
+        "bag": "iron-plate 4",
+        "known": "coal at 40,10; iron-ore at -5,3",
+        "note": "none"
+      },
+      "output": {
+        "item": "coal"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: Place 2 stone furnaces.",
+        "last": "look_inventory({}) -> bag: stone 12, coal 3",
+        "bag": "stone 12, coal 3",
+        "known": "iron-ore at -5,3",
+        "note": "none"
+      },
+      "output": {
+        "item": "stone-furnace"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: Place a burner mining drill on copper ore.",
+        "last": "take_from({\"name\":\"stone-furnace\"}) -> {\"taken\":{\"iron-plate\":30}}",
+        "bag": "iron-plate 30, stone-furnace 1",
+        "known": "copper-ore at 30,-12",
+        "note": "none"
+      },
+      "output": {
+        "item": "iron-gear-wheel"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: Carry at least 10 stone bricks.",
+        "last": "look_inventory({}) -> bag: coal 8",
+        "bag": "coal 8",
+        "known": "stone at 12,30",
+        "note": "none"
+      },
+      "output": {
+        "item": "stone"
+      }
+    }
+  ]
+}

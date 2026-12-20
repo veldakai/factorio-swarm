@@ -1,0 +1,98 @@
+{
+  "name": "after-failure",
+  "version": 1,
+  "threshold": 0.7,
+  "question": "You are the hands of an AI player in Factorio, early in the game (burner age: hand-mining, hand-crafting, burner mining drills, stone furnaces). A tool call in the player's last step failed, and the failure reason is in the last step's lines marked FAILED. Say what a sensible player does first now: try the same tool again, walk somewhere, fetch or make what is missing, or look at something first.",
+  "inputs": [
+    {
+      "name": "goal",
+      "description": "The goal the player is working on now, with how it is checked."
+    },
+    {
+      "name": "last",
+      "description": "What the player did in its last step and what came of each call, one per line. FAILED means the call did not work and gives the reason."
+    },
+    {
+      "name": "bag",
+      "description": "What the player carries, as of its last look at its bag."
+    },
+    {
+      "name": "note",
+      "description": "A note from the base upkeep, or none."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "next",
+      "description": "What the player does first after the failure.",
+      "answers": [
+        {
+          "value": "retry",
+          "meaning": "call the same tool again, usually with changed arguments: the reason says what to change and nothing is missing"
+        },
+        {
+          "value": "move",
+          "meaning": "walk to another place first: the target was out of reach, too far or blocked"
+        },
+        {
+          "value": "fetch",
+          "meaning": "get or make what the reason says is missing: mine, take items out of a chest or furnace, or craft"
+        },
+        {
+          "value": "look",
+          "meaning": "look at the bag, a machine or the surroundings first to find out what is wrong"
+        },
+        {
+          "value": "other",
+          "meaning": "anything else, for example start a different goal or give up on this one"
+        }
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "goal": "Your goal now: Fuel all 2 burner mining drills.",
+        "last": "refuel_round({}) -> FAILED: you carry 0 coal and 0 of it stay in the bag: take some from your coal chest or gather first (nothing was visited)",
+        "bag": "iron-plate 4",
+        "note": "none"
+      },
+      "output": {
+        "next": "fetch"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: Place a stone furnace where the drill drops its ore.",
+        "last": "place({\"item\":\"stone-furnace\",\"x\":10,\"y\":4}) -> FAILED: target is 14 tiles away, out of reach",
+        "bag": "stone-furnace 1",
+        "note": "none"
+      },
+      "output": {
+        "next": "move"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: Carry at least 20 iron plates.",
+        "last": "take_from({\"name\":\"stone-furnace\",\"x\":3,\"y\":9,\"item\":\"iron-plate\"}) -> FAILED: nothing to take",
+        "bag": "coal 2",
+        "note": "none"
+      },
+      "output": {
+        "next": "look"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: Place 2 burner mining drills on iron ore.",
+        "last": "place({\"item\":\"burner-mining-drill\",\"x\":5,\"y\":5}) -> FAILED: something is in the way at 5,5",
+        "bag": "burner-mining-drill 2",
+        "note": "none"
+      },
+      "output": {
+        "next": "retry"
+      }
+    }
+  ]
+}

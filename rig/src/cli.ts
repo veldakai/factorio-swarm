@@ -32,6 +32,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          (default); attach: a human takes over; detach: hand back
   swarm reflex eval NAME [--split held|tune|all] [--provider haiku|jev] [--cap USD] [--misses]
                                          run a reflex over its labelled cases (real API calls; prints accuracy, escalation, cost)
+  swarm flow TRACE [--json]              idle share by cause, model latency, stalls and decision kinds of a recorded run
+                                         (TRACE: run id, run directory or agent trace file; no game, no credentials)
   swarm client call <agent> '<json>'       raw bridge request
   swarm calc ITEM --rate N [--machines burner|basic|electric]   machines, raw inputs, power for a rate per minute
   swarm calc --tech NAME [--upto]        science packs a technology costs; swarm data dump refreshes data/gamedata.json
@@ -340,6 +342,16 @@ async function reflexCmd(sub: string | undefined, rest: string[]): Promise<void>
   for (const line of await runReflexEval({ name, split: split as 'held', provider: provider as 'haiku', capUsd: cap, misses: a.flags.misses === true })) console.log(line);
 }
 
+/** swarm flow TRACE [--json] */
+async function flowCmd(target: string | undefined, rest: string[]): Promise<void> {
+  const a = parseArgs(rest, ['json']);
+  if (!target || a.pos.length) throw new Error('usage: swarm flow TRACE [--json]');
+  const { flowCommand } = await import('../../agent/src/flow.ts');
+  const { loadGameData } = await import('./gamedata.ts');
+  const times = Object.fromEntries(Object.values(loadGameData().recipes).map((r) => [r.name, r.time]));
+  for (const line of flowCommand(target, { json: a.flags.json === true, times, tracesDir: path.join(MAIN_ROOT, 'runtime', 'traces') })) console.log(line);
+}
+
 async function main(argv: string[]): Promise<void> {
   const warn = testRootWarning();
   if (warn) console.error(warn);
@@ -355,6 +367,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'guard') guardCmd(sub);
   else if (cmd === 'agent') await agentCmd(sub, rest);
   else if (cmd === 'reflex') await reflexCmd(sub, rest);
+  else if (cmd === 'flow') await flowCmd(sub, rest);
   else if (cmd === 'calc') (await import('./calccmd.ts')).calcCommand(argv.slice(1));
   else if (cmd === 'data') (await import('./calccmd.ts')).dataCommand(sub);
   else if (cmd === 'eval') await (await import('./eval/cli.ts')).evalCommand(sub, rest);

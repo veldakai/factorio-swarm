@@ -1,0 +1,110 @@
+{
+  "name": "next-tool",
+  "version": 1,
+  "threshold": 0.7,
+  "question": "You are the hands of an AI player in Factorio, early in the game (burner age: burner mining drills, stone furnaces, hand-mining, hand-crafting). The player works through one goal at a time. It has just done something and looked at the result. Say which tool it calls next. Choose the action a sensible player would take straight after the last result, when the next step follows from what it just did.",
+  "inputs": [
+    {
+      "name": "goal",
+      "description": "The goal the player is working on now, with how it is checked."
+    },
+    {
+      "name": "last",
+      "description": "What the player did in its last step and what came of each call, one per line. FAILED means the call did not work and gives the reason."
+    },
+    {
+      "name": "bag",
+      "description": "What the player carries, as of its last look at its bag."
+    },
+    {
+      "name": "note",
+      "description": "A note from the base upkeep, or none."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "tool",
+      "description": "The tool called next.",
+      "answers": [
+        {
+          "value": "walk_to",
+          "meaning": "walk to a machine, chest or spot first: the thing to act on is not yet within reach"
+        },
+        {
+          "value": "take_from",
+          "meaning": "take items out of a furnace or chest that has just been reached or opened"
+        },
+        {
+          "value": "insert_into",
+          "meaning": "put fuel or ore into a drill, furnace or chest that is within reach"
+        },
+        {
+          "value": "place",
+          "meaning": "put a machine or chest from the bag on the ground"
+        },
+        {
+          "value": "craft",
+          "meaning": "hand-craft something with what is in the bag"
+        },
+        {
+          "value": "gather",
+          "meaning": "hand-mine ore, coal or stone"
+        },
+        {
+          "value": "refuel_round",
+          "meaning": "fuel all remembered burner machines in one round"
+        },
+        {
+          "value": "other",
+          "meaning": "anything else"
+        }
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "goal": "Your goal now: Fuel all 2 burner mining drills. It counts as done when you have looked at each and it holds coal.",
+        "last": "gather({\"resource\":\"coal\",\"count\":10}) -> {\"gathered\":10}",
+        "bag": "coal 10, stone 4",
+        "note": "none"
+      },
+      "output": {
+        "tool": "walk_to"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: Carry at least 20 iron plates.",
+        "last": "walk_to({\"x\":3,\"y\":8}) -> {\"position\":{\"x\":3,\"y\":8}}\nopen_entity({\"name\":\"stone-furnace\",\"x\":3,\"y\":9}) -> opened stone-furnace output iron-plate 24",
+        "bag": "coal 2",
+        "note": "none"
+      },
+      "output": {
+        "tool": "take_from"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: Place 1 stone furnace where the drill drops its ore.",
+        "last": "craft({\"recipe\":\"stone-furnace\",\"count\":1}) -> {\"queued\":1}",
+        "bag": "stone-furnace 1, wood 2",
+        "note": "none"
+      },
+      "output": {
+        "tool": "place"
+      }
+    },
+    {
+      "input": {
+        "goal": "Your goal now: All furnaces keep working for 2 game minutes.",
+        "last": "place({\"item\":\"stone-furnace\",\"x\":10,\"y\":4}) -> placed stone-furnace",
+        "bag": "coal 6, iron-ore 12",
+        "note": "none"
+      },
+      "output": {
+        "tool": "insert_into"
+      }
+    }
+  ]
+}
