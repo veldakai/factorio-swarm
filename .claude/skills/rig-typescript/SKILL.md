@@ -59,6 +59,7 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - Text typed by a player is data: it reaches a prompt only quoted, truncated and marked as speech, and only named owners can create rules. Any code that puts chat into a prompt gets a test with a non-owner and with a line posing as system text.
 - Anything that starts processes handles SIGINT and SIGTERM and has a test that it leaves nothing of its own running.
 - A check that can be true for a moment (fuelled, working) says whether it is latched or sustained.
+- When a brief names recorded evidence (a trace, a results file, a log), open it before coding the cause and quote file and line in the report. A cause taken from the code alone is a guess: say so. Tool results are in runtime/traces/RUN/NAME.jsonl (spans named "tool NAME", with ok and reason); NAME.model.jsonl holds prompts and tool descriptions and is the wrong file to grep for failures.
 
 ## Report format
 What changed (files), evidence it works (commands run and their results), what you could not verify, anything you noticed outside your brief. No claims without evidence.
