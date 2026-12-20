@@ -393,3 +393,13 @@
 {"at":"2026-12-20T19:06:12.046Z","item":"clean-handover","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"halt latch on Player for in-flight tools"}
 {"at":"2026-12-20T19:06:53.727Z","item":"refuel-fetch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing refuel fetch"}
 {"at":"2026-12-20T19:08:20.671Z","item":"refuel-fetch","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: machines before chest keep, put-back in finally"}
+{"at":"2026-12-20T19:33:09.391Z","item":"stay-not-stuck","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"resume look turns and stay-mode retry"}
+{"at":"2026-12-20T19:43:40.815Z","item":"shore-reach","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"look_shore without coordinates, reachable spots, setup_power shore choice"}
+{"at":"2026-12-20T19:43:41.123Z","item":"electric-trial","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"trial: electric-start charter, playbook, 45 min episode"}
+{"at":"2026-12-20T19:44:38.240Z","item":"stay-not-stuck","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing e75c519"}
+{"at":"2026-12-20T19:45:15.940Z","item":"fresh-after-act","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"look-after-act for fuel tools"}
+{"at":"2026-12-20T19:46:24.041Z","item":"stay-not-stuck","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: stay unit fail/reopen, say wiring, early retry, model-error backoff"}
+{"at":"2026-12-20T19:52:31.571Z","item":"stay-not-stuck","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review 563f5d7"}
+{"at":"2026-12-20T19:53:42.206Z","item":"fresh-after-act","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
+{"at":"2026-12-20T19:54:03.940Z","item":"stay-not-stuck","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"second review fix: chat turns, retire count, modelWait"}
+{"at":"2026-12-20T19:55:06.183Z","item":"fresh-after-act","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: scoped invalidation of at looks"}

@@ -588,6 +588,13 @@
           "state": "doing",
           "changed": "2026-12-20",
           "note": "halt latch on Player for in-flight tools"
+        },
+        {
+          "id": "stay-not-stuck",
+          "title": "In a play session a stuck agent stays, says so and retries; a restart gives look turns back",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "second review fix: chat turns, retire count, modelWait"
         }
       ]
     },
@@ -646,6 +653,20 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "landed; reviewed with one fix round; live: three machines fuelled in 10 s from an empty bag, chest keeps 10 unless machines are dry"
+        },
+        {
+          "id": "shore-reach",
+          "title": "look_shore without coordinates: nearest reachable shore from the charted map",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "look_shore without coordinates, reachable spots, setup_power shore choice"
+        },
+        {
+          "id": "fresh-after-act",
+          "title": "A tool that changes a machine leaves a fresh look of it (what the player just saw), not a stale one",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "review fixes: scoped invalidation of at looks"
         }
       ]
     },
@@ -879,6 +900,13 @@
           "id": "filler-work",
           "title": "Bottleneck-driven filler work: never idle",
           "state": "todo"
+        },
+        {
+          "id": "electric-trial",
+          "title": "Trial: charter past power (electric drills, assembler, automated red science) with today's tools; list what blocks",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "trial: electric-start charter, playbook, 45 min episode"
         }
       ]
     },
