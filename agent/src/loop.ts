@@ -31,7 +31,7 @@ export type RunTaskOptions = {
   /** Test seams: how long a beforeStep hook may run before its abort signal fires, and how long it then has to wind down. */
   hookTimeoutMs?: number;
   hookGraceMs?: number;
-  /** One tool call. A tool still running at this limit stops the task: there is only one body. Default 120 s. */
+  /** One tool call. A tool still running at this limit stops the task: the abandoned routine may still be driving the one body, so the task cannot go on. Default 120 s; a tool that declares a longer duration (Tool.deadlineSeconds) gets that instead. */
   toolTimeoutMs?: number;
   /** Decision rung recorded on model spans. Default "operator". */
   rung?: string;
@@ -226,7 +226,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
     let claim: FinishClaim | undefined;
     let checked = false;
     for (const call of calls) {
-      const r = await runTool(o, call, step, Math.min(toolTimeout, deadline - Date.now()));
+      const r = await runTool(o, call, step, Math.min(toolLimitMs(o, call, toolTimeout), deadline - Date.now()));
       if (r === 'timeout') return ended(stop('timeout', `tool ${call.name} did not finish in time`))!;
       results.push(r);
       if (o.afterTool && call.name !== FINISH_TOOL) {
@@ -250,6 +250,13 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
     if (claim) return ended(finish({ kind: 'done', text: claim.reason, problem: claim.status === 'blocked', claim, steps, costUsd: cost, messages }))!;
     ended(null);
   }
+}
+
+/** The loop's deadline for one tool call: the default, or what the tool declares for these arguments when that is longer. Never shorter than the routine's own cap. */
+export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUseBlock, 'name' | 'input'>, defaultMs: number): number {
+  let declared = 0;
+  try { declared = (o.tools.get(call.name)?.deadlineSeconds?.(call.input) ?? 0) * 1000; } catch { /* bad arguments: runTool reports them */ }
+  return Math.max(defaultMs, Number.isFinite(declared) ? declared : 0);
 }
 
 async function runTool(o: RunTaskOptions, call: ToolUseBlock, parent: Span, limitMs: number): Promise<Block | 'timeout'> {

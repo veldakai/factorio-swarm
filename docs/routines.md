@@ -206,11 +206,34 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 
 The signal is `Ears.waiting()` (`agent/src/ears.ts`), passed down as an `interrupted` callback. It is only a pre-filter: any chat
 line by someone who is neither this agent nor another agent counts; the model step that follows decides what it means.
+A line that begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor says
+all, both, everyone, team or agents does not interrupt; the next normal poll still hears it. The cached answer is cleared
+when a poll takes the line (and by handled and failed), so a routine started right after is not cut at once.
 It reads the console at most once a second and never throws; a failing read is no signal. Fuel alarms are unchanged.
+
+Cost of the 10 s slices, measured (Factorio 2.1.25, background client, same 60 iron ore gather from the same spot, no chat,
+two runs each): without the callback 122.3 s and 122.3 s, with it 123.5 s and 123.6 s, 60 ore every time. That is
+1 % slower, so the hold is kept in slices (the limit was 5 %).
 
 A heard line is handled only after a model call that had it in its prompt completed. After a failed or stopped call it is
 offered again; after 3 failed calls it is dropped, logged, and answered in chat ("could not process your last message").
 The pending list lives in the process: a restart forgets lines whose model call had not completed.
+
+## Tool deadlines
+
+The agent loop ends a task whose tool call runs past its deadline (default 120 s), because the abandoned routine may still
+be driving the one body. So a tool whose routine can run longer declares its longest duration for the given arguments
+(`Tool.deadlineSeconds`), and the deadline is the larger of the default and that value (`toolLimitMs`, never past the
+task's own time limit).
+
+| Tool | Declared |
+|---|---|
+| `gather` | its `max_seconds` (at most 180, default 180) + 30 s |
+| `refuel_round` | 240 s + 30 s |
+| `setup_power` | 100 s + 30 s |
+| `wait_until` | its `max_seconds` (at most 60) + 60 s |
+
+Not safe to abandon: nothing can cancel a running routine, so a deadline that still fires stops the task (keys released).
 
 ## wait_until: the filler
 

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { Ears, MAX_TRIES } from '../../src/ears.ts';
 import { Rulebook } from '../../src/rulebook.ts';
 import { Budget } from '../../src/budget.ts';
-import { runTask } from '../../src/loop.ts';
-import { ModelError, ScriptedModel, say } from '../../src/model.ts';
-import { defaultTools } from '../../src/tools.ts';
+import { runTask, toolLimitMs } from '../../src/loop.ts';
+import { ModelError, ScriptedModel, calls, say } from '../../src/model.ts';
+import { defaultTools, ToolRegistry, DEADLINE_MARGIN_SECONDS, type Tool } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
 import type { ReflexProvider, ReflexReply, ReflexRequest } from '../../src/reflex.ts';
 import type { ConsoleLine } from '../../../rig/src/senses.ts';
@@ -75,6 +75,42 @@ test('waiting: any chat line by someone else counts; own lines, other agents, no
   assert.equal(await ears.waiting(), false);
 });
 
+test('waiting: a cached true is cleared when poll takes the line, and by handled() and failed()', async () => {
+  const lines: ConsoleLine[] = [];
+  const { ears } = mk(lines, { minGapMs: 60_000 });
+  lines.push(line(1, 'kate', 'Ada how much iron?'));
+  assert.equal(await ears.waiting(), true);
+  await ears.poll(); // takes the line within the gap: the cached true must not survive
+  assert.equal(await ears.waiting(), false);
+  for (const reset of [(e: Ears) => e.handled(), (e: Ears) => e.failed()]) {
+    const { ears } = mk(lines, { minGapMs: 60_000 });
+    lines.push(line(lines.length + 10, 'kate', 'Ada and coal?'));
+    assert.equal(await ears.waiting(), true);
+    lines.length = 0; // the line is gone from the console (taken elsewhere)
+    await reset(ears);
+    assert.equal(await ears.waiting(), false, 'the cached true does not outlive handled() or failed()');
+  }
+});
+
+test('waiting: a line to another agent does not count; one naming this agent or everyone does; poll still hears it', async () => {
+  const cases: [string, boolean][] = [
+    ['Bob, bring coal', false],
+    ['hey bob: bring coal', false],
+    ['@Bob bring coal', false],
+    ['Bob and Ada, bring coal', true],
+    ['Bob, all of you stop', true],
+    ['bob both stop', true],
+    ['bring coal to Bob', true], // names Bob but does not address him
+    ['Bobby bring coal', true], // another name
+    ['stop everything', true],
+  ];
+  for (const [text, want] of cases) {
+    const { ears } = mk([line(1, 'kate', text)], { agentNames: ['Bob'] });
+    assert.equal(await ears.waiting(), want, text);
+    if (!want) assert.match((await ears.poll()) ?? '', /./, 'still heard at the next poll: ' + text); // a line to Bob is still classified and shown at the poll
+  }
+});
+
 test('waiting: a console that throws is no signal and no error; reads are spaced by minGapMs', async () => {
   const { ears } = mk([], { heard: async () => { throw new Error('no console'); } });
   assert.equal(await ears.waiting(), false);
@@ -115,3 +151,50 @@ test('loop: a failing afterModel hook does not stop the task', async () => {
   const out = await runTask({ agent: 'a', goal: 'g', system: 'S', model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: createTracer({ sink: () => {} }), maxSteps: 5, timeoutMs: 5000, afterModel: async () => { throw new Error('boom'); } });
   assert.equal(out.kind, 'done');
 });
+
+// ---- the loop's deadline for a tool is never shorter than the tool's own cap
+
+const slowTool = (ms: number, declared?: number): Tool => ({
+  name: 'slow', description: 'test', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false } as any,
+  ...(declared !== undefined ? { deadlineSeconds: () => declared } : {}),
+  run: async () => { await new Promise((r) => setTimeout(r, ms)); return { ok: true }; },
+});
+const runSlow = (tool: Tool, toolTimeoutMs: number) => runTask({
+  agent: 'a', goal: 'g', system: 'S', model: new ScriptedModel([calls([['slow', {}]]), say('done')]), tools: new ToolRegistry().add(tool), hands: fakeHands().hands,
+  budget: new Budget({ capUsdPerHour: 100 }), tracer: createTracer({ sink: () => {} }), maxSteps: 5, timeoutMs: 5000, toolTimeoutMs,
+});
+
+test('loop: a tool that declares a longer duration than the default is not cut at the default; one that does not is', async () => {
+  assert.equal((await runSlow(slowTool(120), 40)).kind, 'stopped'); // no declaration: cut at the default
+  assert.equal((await runSlow(slowTool(120, 0.4), 40)).kind, 'done'); // declared 400 ms
+  assert.equal((await runSlow(slowTool(30, 0.01), 60)).kind, 'done'); // a declaration never shortens the default
+});
+
+test('declared durations: gather, refuel_round, setup_power and wait_until are never shorter than their routines', () => {
+  const t = defaultTools();
+  const d = (name: string, input: Record<string, unknown>) => t.get(name)!.deadlineSeconds!(input);
+  assert.equal(d('gather', { resource: 'coal', count: 60, max_seconds: 150 }), 150 + DEADLINE_MARGIN_SECONDS);
+  assert.equal(d('gather', { resource: 'coal', count: 60 }), 180 + DEADLINE_MARGIN_SECONDS);
+  assert.ok(d('refuel_round', {}) >= 240 + DEADLINE_MARGIN_SECONDS);
+  assert.ok(d('setup_power', {}) > 120);
+  assert.ok(d('wait_until', { max_seconds: 60 }) >= 60 + DEADLINE_MARGIN_SECONDS);
+  assert.equal(toolLimitMs({ tools: t }, { name: 'gather', input: { max_seconds: 150 } }, 120_000), 180_000);
+  assert.equal(toolLimitMs({ tools: t }, { name: 'gather', input: { max_seconds: 10 } }, 120_000), 120_000, 'never below the default');
+  assert.equal(toolLimitMs({ tools: t }, { name: 'glance', input: {} }, 120_000), 120_000);
+});
+
+for (const [declared, want] of [[true, 'done'], [false, 'stopped']] as const) {
+  test(`loop (fake clock): a gather call with a 150 s cap that runs 150 s ends ${want} when its deadline is ${declared ? 'declared' : 'the default 120 s'}`, async (c) => {
+    c.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const g: Tool = { ...defaultTools().get('gather')!, run: async () => { await new Promise((r) => setTimeout(r, 150_000)); return { ok: true as const, gathered: 60 }; } };
+    if (!declared) delete g.deadlineSeconds;
+    const run = runTask({
+      agent: 'a', goal: 'g', system: 'S', model: new ScriptedModel([calls([['gather', { resource: 'coal', count: 60, max_seconds: 150 }]]), say('done')]), tools: new ToolRegistry().add(g), hands: fakeHands().hands,
+      budget: new Budget({ capUsdPerHour: 100 }), tracer: createTracer({ sink: () => {} }), maxSteps: 5, timeoutMs: 1_000_000,
+    });
+    let out: Awaited<typeof run> | undefined;
+    run.then((o) => { out = o; });
+    for (let k = 0; k < 60 && !out; k++) { await new Promise((r) => setImmediate(r)); c.mock.timers.tick(5_000); }
+    assert.equal(out?.kind, want);
+  });
+}

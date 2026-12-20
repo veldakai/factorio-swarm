@@ -6,7 +6,8 @@
 // Chat text is data: it only ever reaches the operator inside quotes, cut short, on one line.
 // poll() is meant to run between steps (the loop's beforeStep hook); it returns what the operator should know, or nothing.
 // A line counts as handled only after a model call that had it in its prompt completed (handled()); after a failed call (failed())
-// it is offered again, and dropped after MAX_TRIES failed calls. waiting() is the cheap signal long routines check between slices.
+// it is offered again, and dropped after MAX_TRIES failed calls. waiting() is the cheap signal long routines check between slices;
+// a line that starts with, or directly addresses, another agent's name and neither names this agent nor calls everyone does not trigger it.
 // The pending list lives in the process: a restart forgets lines whose model call had not completed.
 import type { ConsoleLine, Ping } from '../../rig/src/senses.ts';
 import { ask, loadReflex, type AskDeps, type ReflexDef } from './reflex.ts';
@@ -25,6 +26,8 @@ export type EarsDeps = {
   owners?: string[];
   /** True for the name of another AI agent. */
   isAgent?: (name: string) => boolean;
+  /** Names of the other AI agents, so waiting() can tell a line to one of them from a line to this agent. Empty: every human line counts. */
+  agentNames?: string[];
   ask: AskDeps;
   /** Where a dropped line is reported. Default: stderr. */
   log?: (line: string) => void;
@@ -74,6 +77,7 @@ export class Ears {
       return undefined; // no console this moment; the next poll tries again
     }
     this.lastError = undefined;
+    this.lastWait = { at: -Infinity, value: false }; // the lines are taken: a cached "waiting" is stale
     for (const p of this.pending) p.offered = false; // offered but never answered (the hook ran out of time): offered again, not counted as a failure
     for (const l of lines) {
       if (l.kind !== 'chat') continue;
@@ -94,11 +98,13 @@ export class Ears {
 
   /** A model call that had the offered lines in its prompt completed: they are handled and never offered again. */
   handled(): void {
+    this.lastWait = { at: -Infinity, value: false };
     this.pending = this.pending.filter((p) => !p.offered);
   }
 
   /** The model call failed or was stopped: the offered lines are offered again; after MAX_TRIES failures a line is dropped, logged and, if possible, answered in chat. */
   async failed(): Promise<void> {
+    this.lastWait = { at: -Infinity, value: false };
     const dropped: Pending[] = [];
     for (const p of this.pending.filter((q) => q.offered)) {
       p.offered = false;
@@ -113,7 +119,7 @@ export class Ears {
 
   /**
    * Cheap signal for long routines: is a chat line for this agent waiting that no poll has taken yet? Only the pre-filter: any chat line
-   * by someone who is not this agent and not another agent counts; the model step that follows sorts it out. Never throws; at most one
+   * by someone who is not this agent and not another agent counts, unless it is plainly meant for another agent (toOtherAgent); the model step that follows sorts it out. Never throws; at most one
    * console read per minGapMs.
    */
   async waiting(): Promise<boolean> {
@@ -122,7 +128,7 @@ export class Ears {
     if (t - this.lastWait.at < gap) return this.lastWait.value;
     this.lastWait.at = t;
     try {
-      const v = (await this.d.heard(this.d.book.heardUntil)).some((l) => l.kind === 'chat' && oneLine(l.from) !== this.d.me && !this.d.isAgent?.(oneLine(l.from)));
+      const v = (await this.d.heard(this.d.book.heardUntil)).some((l) => l.kind === 'chat' && oneLine(l.from) !== this.d.me && !this.d.isAgent?.(oneLine(l.from)) && !this.toOtherAgent(oneLine(l.text)));
       this.lastWait.value = v;
     } catch { this.lastWait.value = false; }
     return this.lastWait.value;
@@ -161,6 +167,13 @@ export class Ears {
     const made = `new rule [${rule.id}] from owner ${from}: ${rule.rule}${where}${named}`;
     // An instruction is a task now, ahead of the goal in hand; a pattern is only a standing rule.
     return kind === 'instruction' ? `${made}. TOP PRIORITY: do this now, ahead of your current goal, then go back to the goal; say in chat when it is done or why you cannot` : made;
+  }
+
+  /** Whether a line begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor calls everyone. */
+  private toOtherAgent(text: string): boolean {
+    if (this.speaksToMe(text) || /\bboth\b/i.test(text)) return false;
+    const re = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return (this.d.agentNames ?? []).some((n) => n !== this.d.me && n !== '' && new RegExp(`^\\s*@?${re(n)}\\b|(?:^|\\s)@?${re(n)}\\s*[,:]`, 'i').test(text));
   }
 
   /** Whether a line is aimed at this agent or at everyone: by name or by a word that calls the team. */

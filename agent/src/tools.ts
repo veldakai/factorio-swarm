@@ -6,7 +6,7 @@ import type { Player } from '../../rig/src/player.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
-import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src/routines/gather.ts';
+import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER } from '../../rig/src/routines/power.ts';
 import { refuelRound, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import { forgetEntity } from './known.ts';
@@ -64,6 +64,11 @@ export type Tool = {
   routine?: { name: string; version: number };
   /** What the tool does to the shared world, for the team board's guard (agent/src/board-tools.ts keeps the table for older tools). A new tool that changes the world declares where; none declared means the guard refuses it. */
   effect?: Effect;
+  /**
+   * The longest this call may take for these arguments, margin included. The loop's deadline for the call is never shorter than this
+   * (agent/src/loop.ts toolLimitMs). A tool whose routine can run past the loop's default (120 s) must declare it.
+   */
+  deadlineSeconds?: (input: Record<string, unknown>) => number;
   run(hands: Hands, input: Record<string, unknown>): Promise<ToolResult>;
 };
 
@@ -437,6 +442,13 @@ export const mine: Tool = changing({
   run: (h, i) => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
 
+/** Slack on top of a routine's own cap in deadlineSeconds: a routine may end a little after its limit (a walk or a look in progress). */
+export const DEADLINE_MARGIN_SECONDS = 30;
+/** The refuel round's own cap (rig/src/routines/refuel.ts: maxSeconds default 240). */
+const REFUEL_MAX_SECONDS = 240;
+/** The setup_power routine's own cap, passed below. */
+const POWER_MAX_SECONDS = 100;
+
 /** The gather tool; interrupted tells it when a chat line is waiting (agent/src/ears.ts waiting()). */
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
@@ -452,6 +464,7 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
     max_seconds: bounded({ type: 'integer', description: 'Upper limit in seconds; the call may end sooner, as the amount needs. Default 180.' }, 5, 180),
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },
+  deadlineSeconds: (i) => Math.min((i.max_seconds as number | undefined) ?? MAX_CALL_SECONDS, MAX_CALL_SECONDS) + DEADLINE_MARGIN_SECONDS,
   run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...(interrupted ? { interrupted } : {}) }),
 }, ['inventory', 'around', 'at', 'richness', 'map']);
 export const gather: Tool = gatherTool(); // mining can exhaust ore tiles and trees, and the routine walks
@@ -609,8 +622,9 @@ export const setupPower: Tool = changing({
     name: { type: 'string', description: 'Entity to power, for example "lab".' }, x, y,
   }),
   routine: { name: POWER.name, version: POWER.version },
+  deadlineSeconds: () => POWER_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
   async run(h, i) {
-    const r = await powerRoutine(powerHands(h), { consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: 100 });
+    const r = await powerRoutine(powerHands(h), { consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: POWER_MAX_SECONDS });
     return { ...r, placed: r.placed.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction })) };
   },
 }, ['inventory', 'around', 'at']); // walks and builds; the lab's status is an "at" fact
@@ -816,6 +830,7 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       max_seconds: bounded({ type: 'integer', description: 'The longest this wait may take.' }, 1, MAX_WAIT_SECONDS),
     }),
     effect: 'global', // it walks, mines and crafts as the filler does
+    deadlineSeconds: (i) => ((i.max_seconds as number | undefined) ?? MAX_WAIT_SECONDS) + 2 * DEADLINE_MARGIN_SECONDS, // a filler step in progress ends after the wait's own limit
     async run(h, i) {
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
       if (!p.ok) return { ok: false, reason: p.reason };
@@ -978,6 +993,7 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
     machines: { type: 'array', items: { type: 'string' }, description: 'Only these machines, each written name@x,y, for example burner-mining-drill@12.5,-3. An empty list means every remembered one.' },
   }),
   routine: { name: REFUEL.name, version: REFUEL.version },
+  deadlineSeconds: () => REFUEL_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
   effect: 'global', // it works on every machine you know of, wherever they stand
   async run(h, i) {
     const named = (i.machines as string[] | undefined)?.map((s) => ({ s, m: parseMachine(s) }));
