@@ -152,17 +152,26 @@ const quoted = (m: Msg) => `message ${m.id} from ${m.from} (another player's wor
 /** The board tools for one agent. gameTick supplies the tick stamped on messages; with own, the agent can mark a chest it placed as shared. */
 export function boardTools(board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): Tool[] {
   let posted = 0;
-  const sent: { key: string; at: number }[] = []; // this agent's last three messages and requests
-  /** Whether the same words (numbers ignored) went out in the last three sends within REPEAT_TICKS; otherwise notes this one. */
-  const repeated = async (text: string): Promise<string | undefined> => {
+  const sent: { key: string; at: number; text: string; request?: string }[] = []; // this agent's last three messages and requests
+  /**
+   * Whether the same words went out in the last three sends within REPEAT_TICKS (a plain message: numbers ignored; a request: numbers count,
+   * and a request whose earlier copy is met or closed may be asked again). Says what was already said and when; otherwise notes this send.
+   * note(id) after a successful request stores its id.
+   */
+  const repeated = async (text: string, request = false): Promise<string | undefined> => {
     let at = Date.now() * 0.06; // wall milliseconds as ticks, when the game tick cannot be read
     try { if (gameTick) at = await gameTick(); } catch { /* wall clock */ }
-    const key = text.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+    const key = (request ? 'request: ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ') : text.toLowerCase().replace(/[^a-z]+/g, ' ')).trim();
     const hit = sent.find((s) => s.key === key && at - s.at <= REPEAT_TICKS);
-    if (hit) return `You already said this ${Math.max(0, Math.round((at - hit.at) / 60))} game seconds ago and nothing has changed since, so it was not sent again. Do something that changes it instead: deliver what you hold into a chest, work on another part, or wait for a board event or chat line.`;
-    sent.push({ key, at }); if (sent.length > 3) sent.shift();
+    if (hit && request && hit.request) { // a request is asked again once the earlier copy is met or closed
+      const open = (await board.list(agent)).requests.some((r) => r.id === hit.request);
+      if (!open) { sent.splice(sent.indexOf(hit), 1); }
+      else return `You already asked "${hit.text.slice(0, 120)}" ${Math.max(0, Math.round((at - hit.at) / 60))} game seconds ago (${hit.request}) and it is still open, so it was not sent again. Wait for it to be met, or change what you ask.`;
+    } else if (hit) return `You already said "${hit.text.slice(0, 120)}" ${Math.max(0, Math.round((at - hit.at) / 60))} game seconds ago and nothing has changed since, so it was not sent again. Do something that changes it instead: deliver what you hold into a chest, work on another part, or wait for a board event or chat line.`;
+    sent.push({ key, at, text }); if (sent.length > 3) sent.shift();
     return undefined;
   };
+  const noteRequest = (id: string) => { const s = sent[sent.length - 1]; if (s) s.request = id; };
   return [
     {
       name: 'board_list',
@@ -215,10 +224,10 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       input_schema: obj({ text: str('What you need and where to put it.') }),
       async run(_h, i) {
         if (posted >= MAX_REQUESTS_PER_RUN) return { ok: false, reason: `you posted ${MAX_REQUESTS_PER_RUN} requests in this run: no more; work with what you have` };
-        const again = await repeated(String(i.text));
+        const again = await repeated(String(i.text), true);
         if (again) return { ok: false, reason: again };
         const r = await board.request(agent, tagPlaces(String(i.text)));
-        if (r.ok) posted++;
+        if (r.ok) { posted++; noteRequest(r.request.id); } else sent.pop();
         return r.ok ? { ok: true, request: r.request } : r;
       },
     },

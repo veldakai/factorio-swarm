@@ -441,9 +441,28 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const ss = o.tracer.startSpan('stand_by', { parent: span });
     inflight = 0;
     o.filler?.setFocus(undefined);
-    const out = await o.runOne('Every goal of the charter holds. Stay in the game: answer anything the owner said in chat (it is in this prompt), keep your machines fuelled and working, and do one useful thing for the base or your partner. Then call finish_task with status done and a short reason.', tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
+    const out = await o.runOne((o.team ? `${await o.team.identityLine()}\n` : '') + 'Every goal of the charter holds. Stay in the game: answer anything the owner said in chat (it is in this prompt), keep your machines fuelled and working, and do one useful thing for the base or your partner. Then call finish_task with status done and a short reason.', tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
     ss.end();
-    costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps;
+    costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps; lastModelAt = Date.now();
+  };
+
+  let lastModelAt = Date.now();
+  /**
+   * An agent that sits without a model call (nothing to help with, nothing to take) still wakes at once for a chat line from a human, and in
+   * stay mode every helpEveryMs: the same wake-ups as the stand-by. Returns whether it ran a model turn (the chat is in the prompt, as in any
+   * other turn).
+   */
+  const wakeTurn = async (where: string): Promise<boolean> => {
+    if (killed || !o.stay) return false;
+    const chat = await o.stay.chatWaiting?.().catch(() => false);
+    if (!chat && Date.now() - lastModelAt < (o.stay.helpEveryMs ?? STAND_BY_MS)) return false;
+    const ws = o.tracer.startSpan('team_wake', { parent: span, attributes: { 'swarm.team_wake_where': where, 'swarm.team_wake_reason': chat ? 'chat' : 'timer' } });
+    inflight = 0;
+    o.filler?.setFocus(undefined);
+    const out = await o.runOne(`${await o.team!.identityLine()}\n${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, keep your machines fuelled and do one useful thing for your partner. Then call finish_task with status done and a short reason.`, tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
+    ws.end();
+    costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps; lastModelAt = Date.now(); teamWaitMs = 0;
+    return true;
   };
 
   const body = async (): Promise<CharterResult> => { try {
@@ -461,6 +480,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { turn = await o.team.assign(results, reported(results)); } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'wait') {
+          if (await wakeTurn('wait')) { results = await check(); continue; }
           const t0 = Date.now();
           const w = o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': turn.reason } });
           teamWaitMs += TEAM_POLL_MS;
@@ -473,14 +493,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         }
         if (turn.kind === 'end' && turn.failed.length) return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
         if (turn.kind === 'help') {
-          const ht = await o.team.helpTurn(turn.unit, turn.partner, reported(results), MAX_HELP_TURNS);
-          if (ht.kind === 'idle') { // nothing is asked and nothing to do: no model call; the stuck clock runs only now
+          const ht = await o.team.helpTurn(turn.unit, turn.partner, reported(results), MAX_HELP_TURNS, await o.clock.tick());
+          for (const n of o.team.takeNotices()) o.tracer.startSpan('team_note', { parent: span, attributes: { 'swarm.team_note': n.slice(0, 500) } }).end();
+          if (ht.kind === 'idle') { // nothing is asked and nothing to do: no model call, unless a chat line or the stay timer wakes it; the stuck clock runs only now
+            try { if (o.upkeep && !killed) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
+            if (await wakeTurn('help')) { results = await check(); continue; }
             teamWaitMs += TEAM_POLL_MS;
             if (teamWaitMs > MAX_TEAM_WAIT_MS) return end('stuck', `team: nothing to take for ${Math.round(MAX_TEAM_WAIT_MS / 60000)} minutes (helping ${turn.unit.id})`);
             await (o.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(TEAM_POLL_MS);
             continue;
           }
-          helpTurns++;
+          helpTurns++; teamWaitMs = 0; lastModelAt = Date.now();
           const hs = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_unit': turn.unit.id, 'swarm.team_help_job': ht.job, 'swarm.team_help_turn': helpTurns } });
           let stepH = 0;
           inflight = 0;
@@ -498,7 +521,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           continue;
         }
         if (turn.kind === 'work') {
-          unit = turn.unit;
+          unit = turn.unit; teamWaitMs = 0;
           goal = next({ ...charter, goals: [o.team.goalOf(unit)] }, results);
           if (!goal) {
             // No open goal but the unit is not done: a goal of it is unknown (its look is stale or missing). Look, as the unknown goal names.
@@ -591,7 +614,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const out = await o.runOne(text, tracer, hooks);
       costUsd += out.costUsd; inflight = 0; // also when killed meanwhile: the task did return its total
       if (killed) return await killedResult;
-      tasks++; steps += out.steps;
+      tasks++; steps += out.steps; teamWaitMs = 0; lastModelAt = Date.now();
       if (!lookVerdict) attempts.set(goal.id, n + 1); // a look turn is bounded by MAX_LOOK_TURNS alone
       blockedBy.delete(goal.id);
       results = await check(); // after every task, so a claim is recorded next to what the checks say

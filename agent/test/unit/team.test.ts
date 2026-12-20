@@ -506,10 +506,11 @@ test('helper: carrying plates, it delivers them (before the filler)', async () =
   memory.remember('inventory', 'me', [{ name: 'iron-plate', count: 20 }, { name: 'wood', count: 3 }], { tick: 1, wall: 0 });
   const a = new Team({ board, agent: 'mira', charter: helperCharter, memory }), b = new Team({ board, agent: 'kit', charter: helperCharter });
   await a.assign(new Map()); await b.assign(new Map());
-  const h = await a.helpTurn(unitRun(), 'kit', new Map([['run', { status: 'done', reason: 'x' }]]));
+  const h = await a.helpTurn(unitRun(), 'kit', new Map([['run', { status: 'done', reason: 'x' }]]), 8, 100);
   assert.equal(h.kind === 'model' && h.job, 'deliver');
   assert.match((h as { text: string }).text, /carry 20 iron-plate/);
   assert.doesNotMatch((h as { text: string }).text, /wood/);
+  assert.doesNotMatch((h as { text: string }).text, /First open your inventory/); // the look is fresh
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -549,13 +550,126 @@ test('board_message: refused to oneself; the same words (numbers ignored) are no
   assert.equal((await send('I hold 69 iron, 86 copper, tell me where to put them')).ok, true);
   tick += 600;
   const again = await send('I hold 70 iron, 87 copper, tell me where to put them');
-  assert.equal(again.ok, false); assert.match(again.reason!, /already said this.*nothing has changed/);
-  assert.equal(((await req.run(fakeHands().hands, { text: 'i hold 5 iron 6 copper tell me where to put them' })) as { ok: boolean }).ok, false); // requests share the memory
+  assert.equal(again.ok, false); assert.match(again.reason!, /already said ".*nothing has changed/);
+  assert.equal(((await req.run(fakeHands().hands, { text: 'i hold 5 iron 6 copper tell me where to put them' })) as { ok: boolean }).ok, true); // a request has its own key: numbers count
   tick = 1000 + REPEAT_TICKS; // exactly 5 minutes: still a repeat
   assert.equal((await send('I hold 1 iron, 2 copper, tell me where to put them')).ok, false);
   tick = 1000 + REPEAT_TICKS + 1;
   assert.equal((await send('I hold 1 iron, 2 copper, tell me where to put them')).ok, true);
   for (const w of ['alpha', 'bravo', 'charlie']) assert.equal((await send(w)).ok, true); // three others push it out of the last three
   assert.equal((await send('I hold 3 iron, 4 copper, tell me where to put them')).ok, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- review fixes: chat wakes an idle helper, the idle clock, the re-check cap, repeat keys, own entries, fresh looks ----
+type HelperCtl = { setChat: (v: boolean) => void; ctl: AbortController };
+const helperRun = async (sleepHook: (n: number, c: HelperCtl) => void) => {
+  const dir = tmp(); const board = new Board(dir); const memory = new Memory();
+  const tracer = createTracer({ sink: () => {} });
+  const team = new Team({ board, agent: 'a1', charter });
+  await board.ensureTask('wood-part: Wood part', 'team');
+  const stone = await board.ensureTask('stone-part: Stone part', 'team');
+  await board.claimTask(stone.id, 'a2');
+  let tick = 100, sleeps = 0, chat = false; const prompts: string[] = []; const ctl = new AbortController();
+  const model = new ScriptedModel(Array.from({ length: 12 }, () => say('ok')));
+  const hands = fakeHands().hands;
+  const c: HelperCtl = { setChat: (v) => { chat = v; }, ctl };
+  const out = await runCharter({
+    agent: 'a1', charter, memory, events: [], tracer, clock: { tick: async () => (tick += 10) }, team, signal: ctl.signal,
+    stay: { chatWaiting: async () => chat, helpEveryMs: 1e12, waitMs: 0 },
+    sleep: async () => { sleepHook(++sleeps, c); },
+    runOne: async (goal, t) => { prompts.push(goal); if (/said something in chat/.test(goal)) chat = false; memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick, wall: 0 }); return runTask({ agent: 'a1', goal, system: 'S', model, tools: defaultTools(), hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 }); },
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { out, prompts, sleeps };
+};
+
+test('helper: a chat line arriving while the helper is idle makes a model call on the next turn, with the chat handling', async () => {
+  const r = await helperRun((n, c) => { if (n === 3) c.setChat(true); if (n === 4) c.ctl.abort(); });
+  const help = r.prompts.filter((p) => /You have no part of your own/.test(p));
+  assert.equal(help.length, 4); // three filler tasks, then idle (3 sleeps), then the chat wake
+  assert.match(help[3]!, /said something in chat/);
+  assert.ok(help[3]!.startsWith('You are a1, one of the players on this team; your teammate is a2.'));
+  assert.equal(r.sleeps, 4); // three idle sleeps, the chat wake without a sleep, then one idle sleep that aborts the run
+});
+
+test('helper: the idle clock resets after an action, so idle time never adds up to stuck', async () => {
+  const idle = 100; // 100 polls of 5 s are under the 10 minutes; two stretches of it are over
+  const r = await helperRun((n, c) => { if (n === 3 + idle) c.setChat(true); if (n === 3 + 2 * idle + 1) c.ctl.abort(); });
+  assert.notEqual(r.out.outcome, 'stuck');
+});
+
+test('helper: without an action the idle clock still ends the run as stuck', async () => {
+  const r = await helperRun(() => {});
+  assert.equal(r.out.outcome, 'stuck');
+});
+
+test('helper: the third re-check of a unit is not started; its unknown goals go to the partner once', async () => {
+  const dir = tmp(); const board = new Board(dir);
+  const a = new Team({ board, agent: 'mira', charter: helperCharter }), b = new Team({ board, agent: 'kit', charter: helperCharter });
+  await a.assign(new Map()); await b.assign(new Map());
+  const unknown: Results = new Map([['run', { status: 'done', reason: 'x' }], ['fuel', { status: 'unknown', reason: 'no drill looked at', look: 'look_at' }]]);
+  const realNow = Date.now, base = realNow();
+  try {
+    const jobs: string[] = [];
+    for (let k = 0; k < 4; k++) {
+      Date.now = () => base + k * 6 * 60_000; // each re-check in its own 5-minute window
+      const h = await a.helpTurn(unitRun(), 'kit', unknown);
+      jobs.push(h.kind === 'model' ? h.job : 'idle');
+      if (h.kind === 'model') await h.done?.();
+    }
+    assert.deepEqual(jobs.slice(0, 2), ['recheck', 'recheck']);
+    assert.ok(jobs.slice(2).every((j) => j !== 'recheck'));
+    assert.equal((await board.list('kit')).messages.filter((m) => /stays unknown after 2 re-checks/.test(m.text)).length, 1);
+    assert.equal(a.takeNotices().length, 1);
+  } finally { Date.now = realNow; }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('helper: the board signature leaves out the agent\'s own entries (messages, requests, re-check marks)', async () => {
+  const dir = tmp(); const board = new Board(dir);
+  const a = new Team({ board, agent: 'mira', charter: helperCharter }), b = new Team({ board, agent: 'kit', charter: helperCharter });
+  await a.assign(new Map()); await b.assign(new Map());
+  const all = done('run', 'fuel');
+  assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'model');
+  assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'idle');
+  await board.message('mira', 'kit', 'hello', null);
+  await board.request('mira', 'need 5 plates');
+  const mark = await board.ensureTask('recheck run #1', 'team'); await board.claimTask(mark.id, 'mira');
+  assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'idle');
+  await board.message('kit', 'mira', 'hi', null); // the partner's message does wake it
+  assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'model');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('helper: a stale inventory look is looked at again first; a fresh one is not; the boundary is the memory window', async () => {
+  const dir = tmp(); const board = new Board(dir); const memory = new Memory();
+  memory.remember('inventory', 'me', [{ name: 'iron-plate', count: 20 }], { tick: 0, wall: 0 });
+  const mk = async (tick: number) => {
+    const a = new Team({ board, agent: 'mira', charter: helperCharter, memory }); await a.assign(new Map());
+    return (await a.helpTurn(unitRun(), 'kit', done('run', 'fuel'), 8, tick)) as { job: string; text: string };
+  };
+  const fresh = await mk(1800), stale = await mk(1801);
+  assert.equal(fresh.job, 'deliver'); assert.doesNotMatch(fresh.text, /First open your inventory/);
+  assert.equal(stale.job, 'deliver'); assert.match(stale.text, /First open your inventory \(look_inventory\)/);
+  assert.match(stale.text, /You carried 20 iron-plate at your last look/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('board_request: numbers count in the key; a met request may be asked again; the refusal says what and when', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rep-')); const board = new Board(dir);
+  let tick = 1000;
+  const tools = boardTools(board, 'mira', async () => tick);
+  const req = tools.find((t) => t.name === 'board_request')!;
+  const ask = async (text: string) => (await req.run(fakeHands().hands, { text })) as { ok: boolean; reason?: string; request?: { id: string } };
+  const r50 = await ask('need 50 plates');
+  assert.equal(r50.ok, true);
+  assert.equal((await ask('need 100 plates')).ok, true); // another number, another request
+  tick += 120;
+  const again = await ask('need 50 plates');
+  assert.equal(again.ok, false);
+  assert.match(again.reason!, /already asked "need 50 plates" 2 game seconds ago/);
+  await board.meetRequest(r50.request!.id, 'kit');
+  assert.equal((await ask('need 50 plates')).ok, true); // its earlier copy is met
   fs.rmSync(dir, { recursive: true, force: true });
 });

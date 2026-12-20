@@ -228,11 +228,17 @@ export class Team {
 
   private lastHelpSig?: string;
   private readonly jobTurns = { ask: 0, deliver: 0, filler: 0, later: 0 };
+  private readonly rechecks = new Map<string, number>(); // re-check jobs started per unit, this run
+  private readonly noticed = new Set<string>();
+  private pending: string[] = [];
 
-  /** The plates, ore, coal or bricks this agent carries by its last inventory look. */
-  private carried(): { name: string; count: number }[] {
-    const inv = this.memory?.recall<{ name: string; count: number }[]>('inventory', 'me', { tick: 0, wall: 0 })?.value ?? [];
-    return inv.filter((s) => s.count > 0 && /plate|coal|ore|brick/.test(s.name));
+  /** Lines the driver should log (a capped job reported to the partner): returned once, then cleared. */
+  takeNotices(): string[] { const p = this.pending; this.pending = []; return p; }
+
+  /** The plates, ore, coal or bricks this agent carries by its last inventory look, and whether that look is fresh (within the memory window) at tick. */
+  private carried(tick?: number): { items: { name: string; count: number }[]; fresh: boolean } {
+    const r = this.memory?.recall<{ name: string; count: number }[]>('inventory', 'me', { tick: tick ?? 0, wall: 0 });
+    return { items: (r?.value ?? []).filter((s) => s.count > 0 && /plate|coal|ore|brick/.test(s.name)), fresh: !!r && tick !== undefined && !r.stale };
   }
 
   /**
@@ -240,13 +246,16 @@ export class Team {
    * team unit whose goals are unknown (one agent: the first to claim a board mark "recheck UNIT #window" takes it); delivering what is carried;
    * the coded filler (a fuel round, gathering what the open goals need most); the goals the charter marked later. With none of these, a first
    * or changed board gets one general help task; an unchanged one makes no model call and the agent stands by (idle).
-   * maxAsk caps the request and general turns per run; the other jobs have caps here.
+   * maxAsk caps the request and general turns per run; the other jobs have caps here. The re-check is capped at RECHECKS_PER_UNIT per unit
+   * and run (then reported once to the partner and the log). tick is the game tick now: a carried-items look older than its memory window
+   * is looked at again (a visible inventory open, first step of the job) before anything is delivered.
+   * The board signature leaves out this agent's own entries (re-check marks, its own messages and requests).
    */
-  async helpTurn(unit: Unit, partner: string, fresh: Results, maxAsk = 8): Promise<HelpTurn> {
+  async helpTurn(unit: Unit, partner: string, fresh: Results, maxAsk = 8, tick?: number): Promise<HelpTurn> {
     const tasks = await this.board.allTasks(this.agent);
     const v = await this.board.list(this.agent);
     const reqs = v.requests.filter((r) => r.from !== this.agent);
-    const sig = JSON.stringify([reqs.map((r) => r.id), v.messages.map((m) => m.id), tasks.map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+    const sig = JSON.stringify([reqs.map((r) => r.id), v.messages.filter((m) => m.from !== this.agent).map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
     const changed = sig !== this.lastHelpSig;
     this.lastHelpSig = sig;
     const head = [await this.identityLine(), `You have no part of your own to take now. Your partner ${partner} works "${unit.id}: ${unit.title}"${this.sharedDone.has(unit.id) ? ' (you finished your own share of it)' : ''}.`];
@@ -261,16 +270,28 @@ export class Team {
     for (const u of this.units) {
       const unk = unknownIn(u.goal, fresh);
       if (!unk.length) continue;
-      const mark = await this.board.ensureTask(`recheck ${u.id} #${Math.floor(Date.now() / RECHECK_MS)}`, 'team');
+      const n = this.rechecks.get(u.id) ?? 0;
+      if (n >= RECHECKS_PER_UNIT) {
+        if (!this.noticed.has(u.id)) {
+          this.noticed.add(u.id);
+          const text = `Unit "${u.id}" stays unknown after ${n} re-checks: ${unk.map((g) => `${g.id}: ${fresh.get(g.id)?.reason}`).join('; ').slice(0, 300)}. I am not looking again; the goals need a look by whoever works it.`;
+          try { await this.board.message(this.agent, partner, text, null); } catch { /* the log line stays */ }
+          this.pending.push(text);
+        }
+        continue;
+      }
+      const mark = await this.board.ensureTask(`${RECHECK_PREFIX}${u.id} #${Math.floor(Date.now() / RECHECK_MS)}`, 'team');
       if (!(await this.board.claimTask(mark.id, this.agent)).ok) continue; // the teammate took it
+      this.rechecks.set(u.id, n + 1);
       return { kind: 'model', job: 'recheck', done: async () => { await this.board.complete(mark.id, this.agent, 'done', 'looked again'); },
         text: [await this.identityLine(), `You have no part of your own to take now. Re-check unit "${u.id}": the verdicts on these goals are unknown now. ${unk.map((g) => `${g.id}: ${fresh.get(g.id)?.reason}`).join('; ')}. Look as a player would (open the map and pan there, hover the machine, open the chest or your inventory), change nothing, then call finish_task with status done and what you saw. ${partner} knows you took this.`].join('\n') };
     }
     // 2. deliver what is carried to where the charter needs it
-    const carry = this.carried();
+    const { items: carry, fresh: lookFresh } = this.carried(tick);
     if (carry.length && this.jobTurns.deliver < 3) {
       this.jobTurns.deliver++;
-      return { kind: 'model', job: 'deliver', text: [...head, `You carry ${carry.map((s) => `${s.count} ${s.name}`).join(', ')}. Bring it to where the charter needs it: the chest or furnace of "${unit.id}" that lacks it (additive help only: put things in, never take out), and tell ${partner} with board_message once. Then close any request it meets with board_request_met.`, ending].join('\n') };
+      const first = lookFresh ? '' : 'First open your inventory (look_inventory) to see what you carry now; deliver only what it shows. ';
+      return { kind: 'model', job: 'deliver', text: [...head, `${first}${lookFresh ? 'You carry' : 'You carried'} ${carry.map((s) => `${s.count} ${s.name}`).join(', ')}${lookFresh ? '' : ' at your last look'}. Bring it to where the charter needs it: the chest or furnace of "${unit.id}" that lacks it (additive help only: put things in, never take out), and tell ${partner} with board_message once. Then close any request it meets with board_request_met.`, ending].join('\n') };
     }
     // 3. the coded filler: a fuel round and gathering what the open goals need most
     const open = this.units.flatMap((u) => tasksOf(u.goal)).filter((g) => !g.later && fresh.get(g.id)?.status !== 'done').map((g) => g.title);
@@ -293,6 +314,8 @@ export class Team {
 }
 
 const RECHECK_MS = 5 * 60_000;
+const RECHECK_PREFIX = 'recheck ';
+export const RECHECKS_PER_UNIT = 2;
 export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; done?: () => Promise<void> } | { kind: 'idle' };
 const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
