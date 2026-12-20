@@ -444,6 +444,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const out = await o.runOne((o.team ? `${await o.team.identityLine()}\n` : '') + 'Every goal of the charter holds. Stay in the game: answer anything the owner said in chat (it is in this prompt), keep your machines fuelled and working, and do one useful thing for the base or your partner. Then call finish_task with status done and a short reason.', tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
     ss.end();
     costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps; lastModelAt = Date.now();
+    if (out.kind === 'stopped' && out.reason !== 'max_steps') await pause(o.stay?.waitMs ?? TEAM_POLL_MS); // the budget stopped the call at once: the chat stays unheard, so do not spin
   };
 
   let lastModelAt = Date.now();
@@ -462,6 +463,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const out = await o.runOne(`${await o.team!.identityLine()}\n${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, keep your machines fuelled and do one useful thing for your partner. Then call finish_task with status done and a short reason.`, tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
     ws.end();
     costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps; lastModelAt = Date.now(); teamWaitMs = 0;
+    if (out.kind === 'stopped' && out.reason !== 'max_steps') await pause(TEAM_POLL_MS); // the budget stopped the call at once: the chat stays unheard, so do not spin
     return true;
   };
 

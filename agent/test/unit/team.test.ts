@@ -593,6 +593,32 @@ test('helper: a chat line arriving while the helper is idle makes a model call o
   assert.equal(r.sleeps, 4); // three idle sleeps, the chat wake without a sleep, then one idle sleep that aborts the run
 });
 
+test('helper: a budget-stopped wake turn sleeps each pass and makes no model call, with chat always waiting', async () => {
+  const dir = tmp(); const board = new Board(dir); const memory = new Memory();
+  const team = new Team({ board, agent: 'a1', charter });
+  await board.ensureTask('wood-part: Wood part', 'team');
+  const stone = await board.ensureTask('stone-part: Stone part', 'team');
+  await board.claimTask(stone.id, 'a2');
+  let tick = 100, sleeps = 0, wakes = 0, models = 0; const ctl = new AbortController();
+  const model = new ScriptedModel(Array.from({ length: 12 }, () => say('ok')));
+  const hands = fakeHands().hands;
+  await runCharter({
+    agent: 'a1', charter, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, team, signal: ctl.signal,
+    stay: { chatWaiting: async () => true, helpEveryMs: 1e12, waitMs: 0 },
+    sleep: async () => { if (++sleeps === 8) ctl.abort(); },
+    runOne: async (goal, t) => {
+      if (/said something in chat/.test(goal)) { wakes++; return { kind: 'stopped', reason: 'budget', detail: 'spend cap', steps: 0, costUsd: 0, messages: [] } as const; }
+      models++; memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick, wall: 0 });
+      return runTask({ agent: 'a1', goal, system: 'S', model, tools: defaultTools(), hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 });
+    },
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.ok(wakes >= 3, 'the wake turn is tried again each pass');
+  assert.ok(sleeps >= wakes, 'a sleep follows every stopped wake turn');
+  assert.ok(sleeps <= 8, 'it ends only by the abort');
+  assert.equal(models, 4); // only the own unit and three filler tasks reach the model; the stopped wake turns never do
+});
+
 test('helper: the idle clock resets after an action, so idle time never adds up to stuck', async () => {
   const idle = 100; // 100 polls of 5 s are under the 10 minutes; two stretches of it are over
   const r = await helperRun((n, c) => { if (n === 3 + idle) c.setChat(true); if (n === 3 + 2 * idle + 1) c.ctl.abort(); });
