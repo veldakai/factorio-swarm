@@ -54,11 +54,11 @@ of work, so briefs stay short and the same mistakes are not repeated.
 
 ## How a change flows
 
-1. The lead writes a brief: goal, files owned, files off-limits, done-checks.
+1. The lead writes a brief: goal, files owned, files off-limits, done-checks, and a short summary of the surroundings (who else works on what, who checks this) so the worker can escalate what does not fit while staying in its own role.
 2. A builder implements and reports with evidence.
 3. `work-reviewer` gets the brief and the report, re-runs the checks, returns
    ACCEPT, ACCEPT WITH FIXES or REJECT with findings.
-4. Fixes go back to the same builder; only the changed part is re-reviewed.
+4. Fixes go to a fresh builder with the reviewer's fix brief (a finished builder is never resumed); only the changed part is re-reviewed.
 5. The lead spot-checks, accepts and marks the build-matrix item, which Grafana shows at once.
 
 Tasks are kept small: one build-matrix item or less per brief. A builder commits its own

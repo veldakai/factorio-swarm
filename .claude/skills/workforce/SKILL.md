@@ -32,6 +32,7 @@ The lead's work: the brief, the decision on each finding, accepted and blocked i
 ## A brief contains
 The build-matrix item id. 
 Goal in one sentence. Files it owns and files it must not touch. What is already known or ruled out. The live environment it may use (server and client names) and what others are using. Done means: the checks that must pass. Report format and word limit. Point to files and docs instead of pasting them. Never paste the conversation.
+Surroundings, in two or three lines: who else is working on what right now, what this task feeds, and who checks it. It is there so the worker can escalate when something does not fit (say so in the report; do not fix it): the worker stays in its own role and task.
 
 ## Small tasks, frequent commits
 - One brief is one build-matrix item or a part of one. A task that would take a builder more than about ten minutes is split.
