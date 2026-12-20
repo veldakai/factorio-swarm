@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { APP, DYLIB, ROOT, RUNTIME, readJson, requireName, serverDir, validName } from './paths.ts';
+import { randomBytes } from 'node:crypto';
 import { isRunning, parseArgs, flag } from './proc.ts';
 import { AGENT_ENV_BLOCKED } from './eval/milestone.ts';
 
@@ -30,11 +31,12 @@ export type PlayOpts = {
   name: string; owners: string[]; agents: string[]; seed?: number; bind: Bind; autoPause: boolean;
   charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number;
   jev: boolean; team: boolean; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
+  /** Name of the environment variable that holds the game password for a non-local bind (else one is generated). */ passwordEnv?: string;
 };
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--dry-run]\n       swarm play status [--name play]\n       swarm play stop [--name play]';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--dry-run]\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -68,6 +70,8 @@ const dollars = (what: string, v: string | undefined, dflt: number): number => {
 export function parsePlayStart(rest: string[]): PlayOpts {
   const a = parseArgs(rest, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'dry-run']);
   if (a.pos.length) throw new Error(USAGE);
+  const passwordEnv = flag(a, 'password-env');
+  if (passwordEnv !== undefined && !/^[A-Z_][A-Z0-9_]*$/i.test(passwordEnv)) throw new Error('--password-env names an environment variable, such as PLAY_PASSWORD');
   const ownerArg = flag(a, 'owner');
   if (!ownerArg) throw new Error('--owner is required: your in-game name (Factorio, top right of the main menu). It is not guessed.\n' + USAGE);
   const owners = ownerArg.split(',').map((x) => x.trim()).filter(Boolean);
@@ -86,7 +90,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   return {
     name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
     charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP),
-    jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, playbooks: PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true,
+    jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, playbooks: PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}),
   };
 }
 
@@ -136,21 +140,34 @@ export function secretValues(env: Record<string, string | undefined>): string[] 
 }
 export const scrub = (text: string, secrets: string[]): string => secrets.reduce((t, s) => t.split(s).join('<hidden>'), text);
 
+/** The game password: none on the local bind; always one on any other bind (from the named variable, else generated). */
+export function resolvePassword(o: PlayOpts, env: Record<string, string | undefined>, generate: () => string = () => randomBytes(6).toString('hex')): string {
+  if (o.bind.mode === 'local') return '';
+  if (o.passwordEnv) {
+    const v = (env[o.passwordEnv] ?? '').trim();
+    if (!v) throw new Error(`--password-env ${o.passwordEnv}: that variable is not set in this shell`);
+    return v;
+  }
+  const g = generate();
+  if (!g) throw new Error('no game password could be generated');
+  return g;
+}
+
 // ----- addresses -----
 export function lanAddresses(nets: ReturnType<typeof os.networkInterfaces> = os.networkInterfaces()): string[] {
   return Object.values(nets).flatMap((l) => l ?? []).filter((n) => n.family === 'IPv4' && !n.internal).map((n) => n.address);
 }
 
 /** What to type in Multiplayer, Connect to address. */
-export function joinLines(bind: Bind, port: number, lan: string[] = lanAddresses()): string[] {
+export function joinLines(bind: Bind, port: number, lan: string[] = lanAddresses(), password = false): string[] {
   const l = ['Factorio: Multiplayer > Connect to address, type:'];
   if (bind.mode === 'local') l.push(`  127.0.0.1:${port}     (this Mac only; --bind lan opens it to your network)`);
   else if (bind.mode === 'lan') {
     l.push(`  127.0.0.1:${port}     (this Mac)`);
     for (const a of lan) l.push(`  ${a}:${port}     (another machine on your network)`);
   } else l.push(`  ${bind.address}:${port}`);
-  l.push('No password. Your game must be version ' + GAME_VERSION + ' with Space Age on (another version or a missing expansion is refused when you connect).');
-  if (bind.mode !== 'local') l.push('Anyone who can reach that address can join: there is no password and no account check.');
+  l.push((password ? 'A game password is needed (printed once when the session started; ask for it with --password-env to choose your own). ' : 'No password. ') + 'Your game must be version ' + GAME_VERSION + ' with Space Age on (another version or a missing expansion is refused when you connect).');
+  if (bind.mode !== 'local') l.push('The server does no account check: the password is the only gate, so anyone who has it can join under any name.');
   return l;
 }
 
@@ -283,6 +300,15 @@ export function watchStep(st: WatchState, humans: Human[], now: number, autoPaus
   return { st: next, wants };
 }
 
+/** The server's player list: a JSON array of {name, x, y}. Anything else is an error, never an empty list (an empty list would pause the game on a connected player). */
+export function parsePlayers(text: string): Human[] {
+  let j: unknown;
+  try { j = JSON.parse(text); } catch { throw new Error('the player list was not JSON'); }
+  if (!Array.isArray(j)) throw new Error('the player list was not an array');
+  for (const p of j) if (typeof p?.name !== 'string' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error('the player list has a malformed entry');
+  return j as Human[];
+}
+
 /** The rectangle of radius r tiles around a position. */
 export const around = (x: number, y: number, r: number): Rect => ({ x1: Math.floor(x - r), y1: Math.floor(y - r), x2: Math.ceil(x + r), y2: Math.ceil(y + r) });
 export const inside = (inner: Rect, outer: Rect): boolean => inner.x1 >= outer.x1 && inner.y1 >= outer.y1 && inner.x2 <= outer.x2 && inner.y2 <= outer.y2;
@@ -330,7 +356,7 @@ export function statusLines(s: Session, live: Live): string[] {
   const l: string[] = [];
   l.push(`play session ${s.name}: ${up ? `running, supervisor pid ${s.supervisor}, up ${age((live.now ?? Date.now()) - Date.parse(s.startedAt))}` : 'NOT running (the supervisor is gone: run swarm play stop ' + s.name + ' to clean up)'}`);
   l.push(`server    ${s.server.name}  seed ${s.server.seed ?? '?'}  default map settings  port ${s.server.port}/udp  bound to ${s.server.bind.address}  autosave every 10 min`);
-  joinLines(s.server.bind, s.server.port).forEach((j, i) => l.push((i === 0 ? 'join      ' : '          ') + j));
+  joinLines(s.server.bind, s.server.port, undefined, s.server.bind.mode !== 'local').forEach((j, i) => l.push((i === 0 ? 'join      ' : '          ') + j));
   l.push(`game      auto-pause ${s.server.autoPause ? 'on' : 'off'}; ${s.paused ? 'PAUSED now (no human online; the agents wait)' : 'running'}`);
   const names = new Set(s.agents.map((a) => a.name));
   l.push(`online    ${live.online ? (live.online.length ? live.online.map((n) => `${n} (${names.has(n) ? 'agent' : 'human'})`).join(', ') : 'nobody') : 'unknown (the server did not answer)'}`);

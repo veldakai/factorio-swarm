@@ -133,7 +133,7 @@ export async function clientUsage(clients: { agent: string; pid?: number }[], sa
   });
 }
 
-export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile; bridge?: BridgeBuild }): Promise<ClientInfo> {
+export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile; bridge?: BridgeBuild; password?: string }): Promise<ClientInfo> {
   const profile = opts.profile ?? 'background';
   const build = opts.bridge ?? 'shared';
   const dylib = build === 'exp' ? DYLIB_EXP : DYLIB;
@@ -157,6 +157,7 @@ export async function startClient(agent: string, connect: string, opts: { size: 
     '--mp-connect', connect,
     '--disable-audio',
     '--window-size', opts.size,
+    ...(opts.password ? ['--password', opts.password] : []),
   ], { cwd: dir, env, outFile: path.join(dir, 'client.out') });
   const info: ClientInfo = { agent, connect, pid, started: new Date().toISOString(), profile, size: opts.size, ...(build === 'exp' ? { bridge: build } : {}) };
   writeJson(path.join(dir, 'client.json'), info);

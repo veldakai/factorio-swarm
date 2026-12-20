@@ -14,7 +14,7 @@ the protection of your area are unit tested and the pause was tried by hand).
 | The rig is set up | `./swarm setup` has run (game copy and bridge) |
 | Claude sign-in for the agents | `ant auth login --profile swarm` (lasts some weeks; a 401 means repeat it) |
 | Your game is the same version | The server runs Factorio **2.1.25** with Space Age (your version is shown in the main menu). Another version, or no Space Age, is refused when you press Connect |
-| Your in-game name | The name in your Factorio profile. The command asks for it and never guesses it |
+| Your in-game name | The name in your Factorio profile. The command asks for it and never guesses it. It may hold letters, digits, `-` and `_` only; if yours has other characters (a space or a dot), change it in your Factorio profile before you play, or the command refuses it |
 | Grafana (optional) | `./swarm obs up`, to watch the agents |
 | Jev key (optional) | See below |
 
@@ -36,7 +36,8 @@ About a minute later the agents are at work.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--owner NAME[,NAME]` | required | Your in-game name; only you can give the agents rules |
+| `--owner NAME[,NAME]` | required | Your in-game name; only you can give the agents rules. Letters, digits, `-` and `_` only, up to 40 |
+| `--password-env VAR` | generated | With `--bind lan`: the variable that holds the game password |
 | `--agents 2` or `ada,bo` | 2 (mira, kit) | How many (1 to 4) or their in-game names |
 | `--seed N` | random, printed | Map seed; the map has the game's default settings (biters on) |
 | `--bind local\|lan\|IPV4` | local | Who can reach the server (below) |
@@ -67,10 +68,14 @@ Factorio, Multiplayer, Connect to address, type what the command printed (also i
 | `--bind` | Address | Who can join |
 | --- | --- | --- |
 | `local` (default) | `127.0.0.1:PORT` | This Mac only |
-| `lan` | `127.0.0.1:PORT` here, `LAN-IP:PORT` from another machine (printed) | Anyone on your network |
+| `lan` | `127.0.0.1:PORT` here, `LAN-IP:PORT` from another machine (printed) | Anyone on your network who has the game password |
 
-No password and no account check: use `lan` only on a network you trust. macOS may ask
-once to allow incoming connections. While no human is online the game pauses (10 s after
+`local` has no password. Any other bind always has one, because the server does no
+account check: without a password anyone on the network could join under your name and
+give the agents rules. The password comes from the variable named by `--password-env VAR`,
+else it is generated and printed once in the terminal (it is saved only in the server's
+settings under `runtime/`, never in the repository). Type it when Factorio asks. macOS
+may ask once to allow incoming connections. While no human is online the game pauses (10 s after
 the last one left, and not in the first 30 s) and the agents are put to sleep with it.
 When you join, both run again. With `--no-auto-pause` it never pauses. Autosave stays on
 (every 10 minutes).

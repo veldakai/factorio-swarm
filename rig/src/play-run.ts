@@ -10,13 +10,13 @@ import { ROOT, RUNTIME, serverDir, readJson, writeJson } from './paths.ts';
 import { flag, isRunning, parseArgs, sleep, withTimeout } from './proc.ts';
 import { lockDir, takeLock } from './lock.ts';
 import { Rcon } from './rcon.ts';
-import { createServer, freePorts, loadServer, serverRunning, setAutoPause, startServer, stopServer } from './server.ts';
+import { createServer, freePorts, loadServer, serverRunning, setAutoPause, setGamePassword, startServer, stopServer } from './server.ts';
 import { clientRunning, loadClient, startClient, stopClient } from './client.ts';
 import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/slots.ts';
 import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import {
-  USAGE, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, runChecks, scrub,
+  USAGE, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
   type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
 } from './play.ts';
@@ -54,8 +54,7 @@ const withRcon = async <T>(name: string, fn: (r: Rcon) => Promise<T>): Promise<T
 const players = async (name: string): Promise<Human[]> => withRcon(name, async (r) => {
   for (let i = 0; ; i++) {
     try {
-      const j = JSON.parse(await withTimeout(r.lua(PLAYERS_LUA), 8000, 'rcon players'));
-      return Array.isArray(j) ? j : [];
+      return parsePlayers(await withTimeout(r.lua(PLAYERS_LUA), 8000, 'rcon players'));
     } catch (e) {
       if (i >= 2) throw e;
       await sleep(500);
@@ -85,7 +84,9 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   plan.forEach((p) => say('  ' + describeAgent(p)));
   say(`  caps: $${o.agentCap.toFixed(2)} per agent per hour, $${o.sessionCap.toFixed(2)} for the session`);
   if (checks.some((c) => !c.ok)) throw new Error('not starting: fix the FAIL lines above (nothing was started)');
-  if (o.dryRun) { say('dry run: nothing was started'); return; }
+  const password = resolvePassword(o, env); // a non-local bind never goes without one; before anything is touched
+  if (o.dryRun) { say(o.bind.mode === 'local' ? 'dry run: nothing was started' : 'dry run: nothing was started (a game password would be ' + (o.passwordEnv ? 'read from ' + o.passwordEnv : 'generated') + ')'); return; }
+  if (password) secrets.push(password);
 
   const release = await takeLock(lockDir('play', o.name), { what: `play session ${o.name}`, timeoutMs: 2000 });
   const stale = readSession(o.name);
@@ -121,12 +122,13 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       if (!fs.existsSync(marker)) throw new Error(`server ${o.name} exists and was not made by swarm play: pick another --name`);
       const info = loadServer(o.name);
       if (o.seed !== undefined && info.seed !== o.seed) throw new Error(`server ${o.name} has seed ${info.seed}, not ${o.seed}: stop the session, remove runtime/servers/${o.name} or pick another --name`);
-      if (!serverRunning(info)) setAutoPause(o.name, o.autoPause);
+      if (!serverRunning(info)) { setAutoPause(o.name, o.autoPause); setGamePassword(o.name, password); }
+      else if (password) throw new Error('the running server has no game password: stop it first (a non-local bind needs one)');
       else if (readJson<{ auto_pause?: boolean }>(path.join(dir, 'server-settings.json'))?.auto_pause !== o.autoPause) throw new Error('the running server has the other auto-pause setting: stop it first');
       s.server.seed = info.seed;
     } else {
       const seed = o.seed ?? randomInt(1, 2 ** 31 - 1);
-      await createServer(o.name, { seed, autoPause: o.autoPause });
+      await createServer(o.name, { seed, autoPause: o.autoPause, gamePassword: password });
       writeJson(marker, { by: 'swarm play', seed, created: s.startedAt });
       s.server.seed = seed; s.server.created = true;
     }
@@ -135,7 +137,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     s.server.port = info.port;
     writeSession(s);
     say(`server ${o.name} is up, seed ${s.server.seed}, default map`);
-    joinLines(o.bind, info.port).forEach((l) => say('JOIN  ' + l));
+    joinLines(o.bind, info.port, undefined, !!password).forEach((l) => say('JOIN  ' + l));
+    if (password && !o.passwordEnv) console.log('GAME PASSWORD (shown once, not saved by this command): ' + password);
 
     // 2. the clients (one at a time, 5 s apart; each needs 2.5 GB free)
     requireRoom(o.agents.length);
@@ -143,7 +146,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       await staggerClientStart();
       s.clients.push({ name: n, startedByUs: true });
       writeSession(s);
-      await startClient(n, `127.0.0.1:${info.port}`, { size: o.size, attached: false, profile: 'background' });
+      await startClient(n, `127.0.0.1:${info.port}`, { size: o.size, attached: false, profile: 'background', ...(password ? { password } : {}) });
       say(`client ${n}: in game (background, parked)`);
     }
 
@@ -165,7 +168,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     say(`watch: ${GRAFANA}/d/swarm-live   status: ./swarm play status --name ${o.name}   stop: Ctrl-C here or ./swarm play stop --name ${o.name}`);
     if (o.autoPause) say(`the game pauses (and the agents wait) while no human is online, after a ${GRACE_MS / 1000} s start-up grace`);
 
-    // 4. watch
+    // 4. watch (the start-up grace counts from here, not from the start of the server and clients)
+    watch = newWatch(Date.now(), GRACE_MS);
     const board = o.team ? new Board(path.join(RUNTIME, 'games', o.name), { knownAgents: () => o.agents }) : undefined;
     const since = Date.parse(s.startedAt);
     let busy = false;

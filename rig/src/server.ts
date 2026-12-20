@@ -72,7 +72,7 @@ export async function freePorts(): Promise<{ port: number; rconPort: number }> {
   throw new Error('no free port pair found');
 }
 
-export type CreateOpts = { seed?: number; port?: number; mapGenSettings?: string; mapSettings?: string; autoPause?: boolean };
+export type CreateOpts = { seed?: number; port?: number; mapGenSettings?: string; mapSettings?: string; autoPause?: boolean; gamePassword?: string };
 
 /** Creates the save. Map files are Factorio's own: map-gen settings (peaceful mode lives there) and map settings (enemy expansion). autoPause false keeps the game running with nobody online (evaluation servers). */
 export async function createServer(name: string, opts: CreateOpts): Promise<ServerInfo> {
@@ -126,7 +126,7 @@ function makeMap(info: ServerInfo, opts: CreateOpts, dir: string): ServerInfo {
     auto_pause: opts.autoPause ?? true,
     non_blocking_saving: false,
     max_players: 0,
-    game_password: '',
+    game_password: opts.gamePassword ?? '',
   });
   fs.mkdirSync(path.join(dir, 'saves'), { recursive: true });
   const args = ['-c', path.join(dir, 'config/config.ini'), '--create', path.join(dir, `saves/${name}.zip`)];
@@ -162,6 +162,14 @@ export async function startServer(name: string, lan: boolean | string): Promise<
   writeJson(path.join(dir, 'server.json'), info);
   await waitFor('server to reach InGame', () => fs.readFileSync(out, 'utf8').slice(offset).includes('to(InGame)'), 60_000, () => isRunning(pid, dir));
   return info;
+}
+
+/** Sets the game password in a stopped server's settings file ('' for none). The file lives under runtime/, outside git. */
+export function setGamePassword(name: string, password: string): void {
+  const file = path.join(serverDir(name), 'server-settings.json');
+  const s = readJson<Record<string, unknown>>(file);
+  if (!s) throw new Error(`server ${name} has no settings file`);
+  if (s.game_password !== password) writeJson(file, { ...s, game_password: password });
 }
 
 /** Sets auto_pause in a stopped server's settings file (a running server reads it at start only). */

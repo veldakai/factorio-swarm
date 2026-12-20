@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, GROW_EVERY_MS, agentArgs, agentEnv, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines,
-  jevVarIn, newWatch, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, union, watchStep,
+  jevVarIn, newWatch, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, union, watchStep,
   type CheckDeps, type Human, type PlayOpts, type Session, type StopDeps,
 } from '../../src/play.ts';
 import { JEV_KEY_VARS as AGENT_JEV_VARS } from '../../../agent/src/jev.ts';
@@ -139,7 +139,8 @@ test('the address to type: local only by default, the LAN addresses with --bind 
   assert.ok(!local.includes('Anyone who can reach'));
   const lan = joinLines(parseBind('lan'), 34300, ['192.168.1.20']).join('\n');
   assert.match(lan, /192\.168\.1\.20:34300/);
-  assert.match(lan, /Anyone who can reach that address can join/);
+  assert.match(lan, /the password is the only gate/);
+  assert.match(joinLines(parseBind('lan'), 34300, [], true).join('\n'), /A game password is needed/);
   assert.match(joinLines(parseBind('10.0.0.5'), 34300).join('\n'), /10\.0\.0\.5:34300/);
 });
 
@@ -265,4 +266,34 @@ test('status: server, address, who is online, each agent with its goal, spend ag
   assert.match(text, /Alexa 0,0 to 32,32/);
   assert.match(statusLines(s, { grafana: true, goals: {}, spent: 0, alive: () => true }).join('\n'), /online    unknown/);
   assert.match(statusLines(session({ capReached: true }), { grafana: true, goals: {}, spent: 3.1, alive: () => true }).join('\n'), /REACHED/);
+});
+
+test('a non-local bind never goes without a game password; the local bind has none', () => {
+  const gen = () => 'abc123def456';
+  assert.equal(resolvePassword(opts(), {}, gen), '');
+  for (const bind of ['lan', '192.168.1.20']) {
+    const o = opts(['--bind', bind]);
+    assert.equal(resolvePassword(o, {}, gen), 'abc123def456');
+    assert.throws(() => resolvePassword(o, {}, () => ''), /no game password/);
+    assert.ok(resolvePassword(o, {}).length >= 8, 'the real generator gives a usable password');
+  }
+  const named = opts(['--bind', 'lan', '--password-env', 'PLAY_PW']);
+  assert.equal(resolvePassword(named, { PLAY_PW: ' hunter22 ' }, gen), 'hunter22');
+  assert.throws(() => resolvePassword(named, {}, gen), /not set/);
+  assert.throws(() => resolvePassword(named, { PLAY_PW: '  ' }, gen), /not set/);
+  assert.throws(() => opts(['--password-env', 'bad name']), /environment variable/);
+});
+
+test('the player list must be a JSON array of players: anything else is an error, never an empty list', () => {
+  assert.deepEqual(parsePlayers('[{"name":"Alexa","x":1,"y":2}]'), [{ name: 'Alexa', x: 1, y: 2 }]);
+  assert.deepEqual(parsePlayers('[]'), []);
+  for (const bad of ['', '{}', 'null', 'ok', '{"name":"a"}', '[{"name":"a"}]', '[1]']) assert.throws(() => parsePlayers(bad), /player list/, JSON.stringify(bad));
+});
+
+test('the start-up grace starts when the watch phase starts, after the server and clients', () => {
+  const src = fs.readFileSync(new URL('../../src/play-run.ts', import.meta.url), 'utf8');
+  const watchPhase = src.indexOf('// 4. watch');
+  assert.ok(watchPhase > 0);
+  assert.ok(src.lastIndexOf('watch = newWatch(Date.now(), GRACE_MS)') > watchPhase, 'the grace timer is set in the watch phase');
+  assert.ok(src.indexOf('await startClient(') < watchPhase);
 });
