@@ -17,6 +17,8 @@ export type Layout = {
   agents: { follow: string | null; names: string[]; hidden: string[] };
   /** Page of the Board scene (the Grafana live dashboard). */
   board: { url: string };
+  /** Pages shown as tiles beside the games (kind browser), for example the live dashboard in a narrow view. Empty by default. */
+  pages: { name: string; label: string; url: string }[];
   /** Feed in the Focus scene (and the inset in Board): "owner" or an agent name. */
   focus: string;
   /** Focus scene: the other feeds as a small strip. */
@@ -33,6 +35,7 @@ export const DEFAULT_LAYOUT: Layout = {
   owner: { enabled: true, label: 'You' },
   agents: { follow: 'play', names: [], hidden: [] },
   board: { url: 'http://127.0.0.1:3030/d/swarm-live?kiosk' },
+  pages: [],
   focus: 'owner',
   strip: true,
   labels: true,
@@ -69,19 +72,29 @@ export function parseLayout(text: string): Layout {
     version: 1, collection,
     owner: { enabled: bool(j.owner?.enabled, d.owner.enabled, 'owner.enabled'), label },
     agents: { follow, names: names(j.agents?.names, 'agents.names'), hidden: names(j.agents?.hidden, 'agents.hidden') },
-    board: { url }, focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), scenes: [...new Set(scenes as string[])],
+    board: { url }, pages: pageList(j.pages), focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), scenes: [...new Set(scenes as string[])],
   };
+}
+
+const LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/;
+function pageList(v: unknown): Layout['pages'] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > 2) throw new Error('layout: pages must be a list of at most two {name, label, url}');
+  return v.map((p: any) => {
+    if (!isStr(p?.name) || !NAME_RE.test(p.name) || p.name === 'owner' || !isStr(p.label) || p.label.length > 40 || !isStr(p.url) || !LOCAL.test(p.url)) throw new Error('layout: each page needs a name (a-z, 0-9, -), a label and an http address on this machine');
+    return { name: p.name, label: p.label, url: p.url };
+  });
 }
 
 export const layoutText = (l: Layout): string => JSON.stringify(l, null, 2) + '\n';
 
-export type Feed = { name: string; kind: 'owner' | 'agent'; label: string };
+export type Feed = { name: string; kind: 'owner' | 'agent' | 'browser'; label: string; url?: string };
 
 /** The feeds in screen order: the owner first, then the agents (session, then added by name), at most MAX_AGENTS of them. */
 export function feedsOf(l: Layout, sessionAgents: string[]): Feed[] {
   const agents: string[] = [];
   for (const n of [...(l.agents.follow ? sessionAgents : []), ...l.agents.names]) if (!l.agents.hidden.includes(n) && !agents.includes(n)) agents.push(n);
-  return [...(l.owner.enabled ? [{ name: 'owner', kind: 'owner' as const, label: l.owner.label }] : []), ...agents.slice(0, MAX_AGENTS).map((n) => ({ name: n, kind: 'agent' as const, label: n }))];
+  return [...(l.owner.enabled ? [{ name: 'owner', kind: 'owner' as const, label: l.owner.label }] : []), ...agents.slice(0, MAX_AGENTS).map((n) => ({ name: n, kind: 'agent' as const, label: n })), ...l.pages.map((p) => ({ name: p.name, kind: 'browser' as const, label: p.label, url: p.url }))];
 }
 
 /** The feed to focus: the wanted one, else the first. undefined with no feeds. */
@@ -126,7 +139,7 @@ export function evenTiles(k: number, c: Canvas): Rect[] {
 /** Owner large on the left, the agents as a column on the right. With no owner the agents share the canvas evenly. */
 function overviewTiles(feeds: Feed[], c: Canvas): Tile[] {
   const owner = feeds.find((f) => f.kind === 'owner');
-  const agents = feeds.filter((f) => f.kind === 'agent');
+  const agents = feeds.filter((f) => f.kind !== 'owner'); // agents, then pages
   if (!owner) return evenTiles(agents.length, c).map((rect, i) => ({ feed: agents[i].name, rect }));
   if (!agents.length) return [{ feed: owner.name, rect: fit({ x: 0, y: 0, w: c.w, h: c.h }) }];
   const m = margin(c), n = agents.length;

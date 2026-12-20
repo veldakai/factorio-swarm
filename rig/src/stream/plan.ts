@@ -1,0 +1,144 @@
+// What OBS should hold (desired), what it holds (observed), and the smallest list of requests that turns one into the other.
+// Pure, except observe() and reconcile() which talk to OBS. Nothing is recreated when it is unchanged; a feed whose window
+// changed gets one SetInputSettings. Things that are made are made hidden first (prepare); every visible change then goes out
+// in one batch (commit), so a viewer never sees a half-built layout.
+import type { ObsWs, BatchRequest } from './obsws.ts';
+import { tilesFor, type Canvas, type Feed, type Layout, type Rect } from './layout.ts';
+
+export const OVERLAY = 'swarm-overlay';
+export const BOARD = 'swarm-board';
+export const CARD_START = 'swarm-card-start';
+export const CARD_BRB = 'swarm-card-brb';
+export const feedInput = (name: string): string => 'feed:' + name;
+/** Only sources with these prefixes are ever removed: anything else in the collection is the owner's. */
+export const isOwned = (name: string): boolean => name.startsWith('feed:') || name.startsWith('swarm-');
+const FEED_SCENES = ['Overview', 'Focus', 'Grid', 'Board'];
+const OUR_SCENES = ['Overview', 'Focus', 'Grid', 'Board', 'Starting soon', 'Be right back'];
+
+export type DesiredItem = { source: string; rect: Rect | null; /** share of the source's height to cut from the top (the macOS title bar) */ crop?: number };
+export type DesiredInput = { name: string; kind: string; settings: Record<string, unknown> };
+export type Desired = { scenes: { name: string; items: DesiredItem[] }[]; inputs: DesiredInput[] };
+
+export type ObsItem = { id: number; source: string; enabled: boolean; index: number; x: number; y: number; w: number; h: number; boundsType: string; alignment: number; cropTop: number; srcH: number };
+export type Observed = { scenes: Record<string, ObsItem[]>; inputs: Record<string, { kind: string; settings: Record<string, unknown> }> };
+export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefresh: boolean };
+
+export type Env = {
+  layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window */ windows: Record<string, number>;
+  /** the control server's address, for the pages OBS shows */ control: string; /** title bar share of a window capture */ titleCrop: number;
+};
+
+export function desiredState(e: Env): Desired {
+  const { layout, feeds, canvas: c } = e;
+  const full: Rect = { x: 0, y: 0, w: c.w, h: c.h };
+  const page = (name: string, url: string, w = c.w, h = c.h): DesiredInput => ({ name, kind: 'browser_source', settings: { url, width: w, height: h } });
+  const dash = feeds.filter((f) => f.kind === 'browser');
+  const inputs: DesiredInput[] = [
+    ...feeds.map((f) => (f.kind === 'browser' ? page(feedInput(f.name), f.url ?? '', 1280, 720) : { name: feedInput(f.name), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name] ?? 0, show_cursor: false } })),
+    page(OVERLAY, e.control + '/overlay'), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'),
+  ];
+  void dash;
+  const scenes = layout.scenes.map((name) => {
+    if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }] };
+    if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }] };
+    const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip });
+    return { name, items: [...(name === 'Board' ? [{ source: BOARD, rect: full }] : []), ...tiles.map((t) => ({ source: feedInput(t.feed), rect: t.rect, crop: feeds.find((f) => f.name === t.feed)?.kind === 'browser' ? 0 : e.titleCrop })), { source: OVERLAY, rect: full }] };
+  });
+  const has = (n: string) => layout.scenes.includes(n);
+  return { scenes, inputs: inputs.filter((i) => (i.name !== BOARD || has('Board')) && (i.name !== CARD_START || has('Starting soon')) && (i.name !== CARD_BRB || has('Be right back')) && (i.name !== OVERLAY || scenes.some((s) => FEED_SCENES.includes(s.name)))) };
+}
+
+const transformFor = (r: Rect, cropTop: number) => ({ positionX: r.x, positionY: r.y, rotation: 0, scaleX: 1, scaleY: 1, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: r.w, boundsHeight: r.h, cropTop, cropBottom: 0, cropLeft: 0, cropRight: 0 });
+const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The requests that make OBS hold `want`. current: the scene on air (never removed). */
+export function planFor(have: Observed, want: Desired, current = ''): Plan {
+  const prepare: BatchRequest[] = [];
+  const commit: BatchRequest[] = [];
+  const req = (requestType: string, requestData: Record<string, unknown>): BatchRequest => ({ requestType, requestData });
+  const madeIn = new Set<string>(); // scene|source made by CreateInput
+  for (const s of want.scenes) if (!have.scenes[s.name]) prepare.push(req('CreateScene', { sceneName: s.name }));
+  for (const i of want.inputs) {
+    if (have.inputs[i.name]) continue;
+    const home = want.scenes.find((s) => s.items.some((x) => x.source === i.name));
+    if (!home) continue;
+    prepare.push(req('CreateInput', { sceneName: home.name, inputName: i.name, inputKind: i.kind, inputSettings: i.settings, sceneItemEnabled: false }));
+    madeIn.add(home.name + '|' + i.name);
+  }
+  for (const s of want.scenes) for (const it of s.items) {
+    if (have.scenes[s.name]?.some((x) => x.source === it.source) || madeIn.has(s.name + '|' + it.source)) continue;
+    prepare.push(req('CreateSceneItem', { sceneName: s.name, sourceName: it.source, sceneItemEnabled: false }));
+  }
+  if (prepare.length) return { prepare, commit: [], needsRefresh: true };
+
+  for (const i of want.inputs) {
+    const h = have.inputs[i.name];
+    if (!h) continue;
+    if (h.kind !== i.kind) { commit.push(req('RemoveInput', { inputName: i.name })); continue; }
+    const diff = Object.fromEntries(Object.entries(i.settings).filter(([k, v]) => !same(h.settings[k], v)));
+    if (Object.keys(diff).length) commit.push(req('SetInputSettings', { inputName: i.name, inputSettings: diff, overlay: true }));
+  }
+  for (const s of want.scenes) {
+    const items = have.scenes[s.name] ?? [];
+    for (const it of s.items) {
+      const h = items.find((x) => x.source === it.source);
+      if (!h) continue;
+      const on = it.rect !== null;
+      if (h.enabled !== on) commit.push(req('SetSceneItemEnabled', { sceneName: s.name, sceneItemId: h.id, sceneItemEnabled: on }));
+      if (!it.rect) continue;
+      const crop = it.crop && h.srcH > 0 ? Math.round(h.srcH * it.crop) : 0;
+      if (!(near(h.x, it.rect.x) && near(h.y, it.rect.y) && near(h.w, it.rect.w) && near(h.h, it.rect.h) && h.boundsType === 'OBS_BOUNDS_SCALE_INNER' && h.alignment === 5 && h.cropTop === crop))
+        commit.push(req('SetSceneItemTransform', { sceneName: s.name, sceneItemId: h.id, sceneItemTransform: transformFor(it.rect, crop) }));
+    }
+    for (const h of items) if (isOwned(h.source) && !s.items.some((x) => x.source === h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
+    // order: our items bottom to top as wanted
+    const ours = s.items.map((it) => items.find((x) => x.source === it.source)).filter((x): x is ObsItem => !!x);
+    const slots = ours.map((x) => x.index).sort((a, b) => a - b);
+    if (ours.some((x, i) => x.index !== slots[i])) ours.forEach((x, i) => commit.push(req('SetSceneItemIndex', { sceneName: s.name, sceneItemId: x.id, sceneItemIndex: slots[i] })));
+  }
+  const wantInputs = new Set(want.inputs.map((i) => i.name));
+  for (const name of Object.keys(have.inputs)) if (isOwned(name) && !wantInputs.has(name)) commit.push(req('RemoveInput', { inputName: name }));
+  const wantScenes = new Set(want.scenes.map((s) => s.name));
+  for (const name of Object.keys(have.scenes)) if (!wantScenes.has(name) && OUR_SCENES.includes(name) && name !== current) commit.push(req('RemoveScene', { sceneName: name }));
+  return { prepare, commit, needsRefresh: false };
+}
+
+/** Reads scenes, their items and the settings of our inputs: two round trips. */
+export async function observe(c: ObsWs): Promise<Observed> {
+  const [sl, il] = await Promise.all([c.request('GetSceneList'), c.request('GetInputList')]);
+  const sceneNames: string[] = (sl.scenes as { sceneName: string }[]).map((s) => s.sceneName);
+  const ours = (il.inputs as { inputName: string; inputKind: string }[]).filter((i) => isOwned(i.inputName));
+  const results = await c.batch([...sceneNames.map((sceneName) => ({ requestType: 'GetSceneItemList', requestData: { sceneName } })), ...ours.map((i) => ({ requestType: 'GetInputSettings', requestData: { inputName: i.inputName } }))]);
+  const bad = results.find((r) => !r.ok);
+  if (bad) throw new Error(`OBS: ${bad.requestType} failed: ${bad.comment ?? bad.code}`);
+  const scenes: Observed['scenes'] = {};
+  sceneNames.forEach((n, i) => {
+    scenes[n] = ((results[i].data?.sceneItems ?? []) as any[]).map((x) => {
+      const t = x.sceneItemTransform ?? {};
+      return { id: x.sceneItemId, source: x.sourceName, enabled: !!x.sceneItemEnabled, index: x.sceneItemIndex, x: t.positionX ?? 0, y: t.positionY ?? 0, w: t.boundsWidth ?? 0, h: t.boundsHeight ?? 0, boundsType: t.boundsType ?? '', alignment: t.alignment ?? 0, cropTop: t.cropTop ?? 0, srcH: t.sourceHeight ?? 0 };
+    });
+  });
+  const inputs: Observed['inputs'] = {};
+  ours.forEach((i, k) => { inputs[i.inputName] = { kind: i.inputKind, settings: results[sceneNames.length + k].data?.inputSettings ?? {} }; });
+  return { scenes, inputs };
+}
+
+export type ReconcileResult = { passes: number; requests: number };
+
+/** Brings OBS to `want`: observe, make what is missing (hidden), observe again, then one batch of every visible change. Up to three rounds. */
+export async function reconcile(c: ObsWs, want: Desired, current = ''): Promise<ReconcileResult> {
+  let requests = 0;
+  for (let pass = 1; pass <= 3; pass++) {
+    const p = planFor(await observe(c), want, current);
+    if (!p.prepare.length && !p.commit.length) return { passes: pass - 1, requests };
+    for (const part of [p.prepare, p.commit]) {
+      if (!part.length) continue;
+      const res = await c.batch(part, { executionType: 'realtime' });
+      requests += part.length;
+      const bad = res.find((r) => !r.ok);
+      if (bad) throw new Error(`OBS refused ${bad.requestType}: ${bad.comment ?? bad.code}`);
+    }
+  }
+  throw new Error('OBS did not settle on the layout after three rounds');
+}
