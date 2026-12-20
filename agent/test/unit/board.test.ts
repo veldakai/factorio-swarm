@@ -243,7 +243,7 @@ test('board tools: claim, conflict reason, chat line only near a human, messages
   const near = await t1.board_claim_area.run(hands, { x1: 20, y1: 0, x2: 30, y2: 10, purpose: 'a drill' }) as any;
   assert.equal(near.ok, true);
   assert.equal(calls.filter((c) => c[0] === 'chat').length, 1);
-  assert.match(String(calls.find((c) => c[0] === 'chat')![1]), /^\[b1\] working in \(20,0\)-\(30,10\)/);
+  assert.match(String(calls.find((c) => c[0] === 'chat')![1]), /^\[b1\] working at \[gps=25,5\] \(10x10 tiles\)/);
   const clash = await t1.board_claim_area.run(hands, { x1: 5, y1: 5, x2: 6, y2: 6, purpose: 'x' }) as any;
   assert.match(clash.reason, /claimed by ana/);
   assert.equal(calls.filter((c) => c[0] === 'chat').length, 1);

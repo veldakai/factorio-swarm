@@ -528,7 +528,7 @@ test('norm: changing or taking without a reason gets the think-first prompt and 
   const second = await r.h.act.run('it blocks the belt line', () => r.h.pickUpEntity(at('stone-furnace', 10, 10)));
   assert.equal(second.ok, true);
   assert.ok(r.ran('pickUpEntity'));
-  assert.deepEqual(said, ['a1: pick up entity the stone-furnace at 10, 10, it blocks the belt line']);
+  assert.deepEqual(said, ['a1: pick up entity the [entity=stone-furnace] at [gps=10,10], it blocks the belt line']);
   const ev = r.board.events('touch');
   assert.deepEqual([ev[0].act, ev[0].group, ev[0].reason, ev[0].owner], ['pick_up_entity', 'changing', 'it blocks the belt line', 'a2']);
   assert.deepEqual([r.h.touches().changing, r.h.touches().thinkFirst], [1, 1]);

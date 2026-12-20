@@ -20,6 +20,7 @@
 // stop line and nothing else; after MAX_REFUSALS in a run every further attempt gets one summary line. Upkeep, filler and gather ask
 // hands.spots and skip a spot that was refused.
 import type { Board, Rect } from './board.ts';
+import { clipChat, gpsTag, richLine, tagPlaces } from '../../rig/src/chat-text.ts';
 import { isNatural, type Ownership, type OwnershipMode } from './ownership.ts';
 import type { FullHands, Hands } from './tools.ts';
 import type { GatherHands } from '../../rig/src/routines/gather.ts';
@@ -188,7 +189,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     }
     const why = reason;
     return {
-      before: async () => { try { await o.say?.((o.agent + ': ' + verb.replace(/_/g, ' ') + ' the ' + e.name + ' at ' + at(p) + ', ' + why).slice(0, 200)); } catch { /* chat is a courtesy */ } },
+      before: async () => { try { await o.say?.(clipChat(`${o.agent}: ${verb.replace(/_/g, ' ')} the ${richLine('{entity:' + e.name + '}', { known: new Set([e.name]) })} at ${gpsTag(p)}, ${tagPlaces(why)}`, 200)); } catch { /* chat is a courtesy */ } },
       after: () => touch(verb, group, e, owner, why, coded),
     };
   };

@@ -10,6 +10,7 @@ import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src
 import { power as powerRoutine, POWER } from '../../rig/src/routines/power.ts';
 import { refuelRound, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import { forgetEntity } from './known.ts';
+import { richLine, type Place } from '../../rig/src/chat-text.ts';
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
@@ -41,7 +42,7 @@ type Prop = {
   type: 'string' | 'number' | 'integer' | 'boolean' | 'array';
   description: string;
   enum?: string[];
-  items?: { type: 'string' };
+  items?: { type: 'string' } | { type: 'object'; properties: Record<string, Prop>; required: string[]; additionalProperties: false };
 };
 export type Schema = { type: 'object'; properties: Record<string, Prop>; required: string[]; additionalProperties: false };
 
@@ -516,9 +517,24 @@ export const craft: Tool = changing({
 
 export const chat: Tool = {
   name: 'chat',
-  description: 'Say something in the game chat, which every player on the server reads. Use it to answer a player or report progress, briefly.',
-  input_schema: schema({ text: { type: 'string', description: 'The message.' } }),
-  run: (h, i) => h.chat(i.text as string),
+  description: 'Say something in the game chat, which every player on the server reads. Use it to answer a player or report progress, briefly. ' +
+    'Name a place with a map tag (players click it to see the spot): give it in "places" and write {1} (then {2}) where it goes, for example text "need coal at {1}". ' +
+    'Name an item or entity you hold or looked at as {item:iron-plate} or {entity:stone-furnace} to show its icon.',
+  input_schema: schema({
+    text: { type: 'string', description: 'The message, short. {1} is the first place.' },
+    places: { type: 'array', description: 'Places the text mentions, world tiles, from what you looked at; an empty list when none.', items: { type: 'object', properties: { x, y }, required: ['x', 'y'], additionalProperties: false } },
+  }),
+  async run(h, i) {
+    const places = Array.isArray(i.places) ? (i.places as Place[]).filter((p) => p && typeof p === 'object') : [];
+    const text = String(i.text ?? '');
+    let here: string | undefined;
+    let known: Set<string> | undefined;
+    // The player's own surface and what it holds are read only when the line needs them.
+    if (/\{(item|entity):/.test(text)) {
+      try { const s = await h.self(); here = s.surface; known = new Set(s.inventory.map((x: { name: string }) => x.name)); } catch { /* the line goes without icons */ }
+    }
+    return h.chat(richLine(text, { places, ...(here ? { here } : {}), ...(known ? { known } : {}) }));
+  },
 };
 
 export const openMap: Tool = {

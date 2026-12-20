@@ -45,8 +45,9 @@ it. Each rule has its reason after the dash.
   - Anyone knows where to look.
 - When display panels or signs are available, label each row and each chest with its item.
   - A label saves every reader a hover.
-- In chat, say briefly what you built and where when you finish a row.
-  - Humans learn the layout without searching.
+- In chat, say briefly what you built and where when you finish a row, with the place as a map tag (chat tool places, or `[gps=x,y]`).
+  - Humans learn the layout and can click the tag to see it.
+  - Give a place when it helps: a request, a warning, a reason for touching a build, an answer to "where". Not in every line.
 
 ## Before you leave a build
 

@@ -3,6 +3,7 @@
 // events) so the client cannot desync. Fairness: a sense returns only what this player could learn
 // from their own screen, map or GUIs (own surface, charted chunks, own inventory and force).
 import type { Bridge } from './bridge.ts';
+import { parseGps } from './chat-text.ts';
 
 export type Pos = { x: number; y: number };
 export type Box = { left_top: Pos; right_bottom: Pos };
@@ -359,7 +360,6 @@ export type Ping = { x: number; y: number; surface?: string };
  *  and keep their locale key as `text` with its `params`. */
 export type ConsoleLine = { tick: number; kind: 'chat' | 'notice'; from: string; text: string; pings: Ping[]; params?: unknown[] };
 
-const GPS = /\[gps=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,([^\]]+))?\]/g;
 
 /** What this player's console shows (chat and notices), oldest first, only lines after `sinceTick`. */
 export async function chat(b: Bridge, sinceTick = -1, limit = 100): Promise<ConsoleLine[]> {
@@ -371,7 +371,7 @@ export async function chat(b: Bridge, sinceTick = -1, limit = 100): Promise<Cons
     const from = it.from ?? '';
     const isChat = from !== '' && it.message.s.startsWith(':');
     const text = isChat ? it.message.s.replace(/^: ?/, '') : it.message.s;
-    const pings = [...text.matchAll(GPS)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), ...(m[3] ? { surface: m[3] } : {}) }));
+    const pings = parseGps(text);
     lines.push({ tick: it.tick, kind: isChat ? 'chat' : 'notice', from, text, pings, ...(isChat ? {} : { params: it.message.params ?? [] }) });
   }
   return lines.reverse();

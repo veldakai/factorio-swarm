@@ -112,8 +112,11 @@ by name ("mira, ...") or everyone ("everyone, ...").
 | `mira, put a wooden chest next to the furnace` | Stored as a rule, shown in every later prompt; mira replies "Understood"; her operator is told it is top priority, ahead of the current goal | Rule, reply and priority note: unit tested. Whether the build succeeds depends on her hands |
 | `everyone, always keep coal in the furnaces` | A standing rule for each agent, each replies | Unit tested |
 | A question to an agent | The operator is told it was asked and may answer in chat | Not reliable |
+| A place: `mira, build furnaces here [gps=10,20]` (Ctrl+Alt-click the map or ground inserts the tag) | Stored as a rule with your raw words; the agent's operator also gets the position (10, 20) as data to walk to or look at. Several tags and a surface (`[gps=3,4,vulcanus]`) work; a broken tag stays plain text | Parsing unit tested; typing the tag verified live |
 | A line from someone who is not an owner | No rule; the agent replies "I take orders only from NAME" | Verified live |
 | A line the agent cannot place | It asks you to say it again, shorter | Unit tested |
+
+Agents write places the same way: the chat tool takes places as data and prints `[gps=x,y]` with rounded integers, and a plain "at 12,-4" is converted. In the game you click the tag to open the map there. Item and entity names the agent holds or hovered show as `[item=...]` and `[entity=...]` icons. The tag rules are in `rig/src/chat-text.ts`.
 
 Not working yet: orders that need what the hands cannot do (belt routes, trains,
 combat), taking back a rule by chat (edit `runtime/agents/NAME/rulebook.json`), voice.

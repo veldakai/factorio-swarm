@@ -74,7 +74,7 @@ test('a routine tool records the routine name and version on its span', async ()
 
 test('unknown tools, bad arguments and crashing tools become error results', async () => {
   const model = new ScriptedModel([
-    calls([['teleport', {}], ['walk_to', { x: 'a', y: 1 }], ['chat', { text: 'hi' }]]),
+    calls([['teleport', {}], ['walk_to', { x: 'a', y: 1 }], ['chat', { text: 'hi', places: [] }]]),
     say('ok'),
   ]);
   const t = setup(model, {}, fakeHands({ chat: async () => { throw new Error('bridge gone'); } }));
@@ -96,7 +96,7 @@ test('several tool calls in one turn run in order, never together, and come back
     order.push(name + ':end'); active--;
     return { ok: true };
   };
-  const model = new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }], ['mine', { name: 'tree-01', x: 1, y: 1, reason: '' }], ['chat', { text: 'x' }]]), say('done')]);
+  const model = new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }], ['mine', { name: 'tree-01', x: 1, y: 1, reason: '' }], ['chat', { text: 'x', places: [] }]]), say('done')]);
   const t = setup(model, {}, fakeHands({ walkTo: slow('walk'), mine: slow('mine'), chat: slow('chat') }));
   await t.run();
   assert.equal(maxActive, 1);
@@ -169,7 +169,7 @@ test('model errors stop the task; max_tokens never runs a half-written tool call
   assert.equal(e.kind === 'stopped' && e.reason, 'model_error');
   if (e.kind === 'stopped') assert.match(e.detail, /rate_limit/);
 
-  const t = setup(new ScriptedModel([calls([['chat', { text: 'cut' }]], { stopReason: 'max_tokens' })]));
+  const t = setup(new ScriptedModel([calls([['chat', { text: 'cut', places: [] }]], { stopReason: 'max_tokens' })]));
   const m = await t.run();
   assert.equal(m.kind === 'stopped' && m.reason, 'model_error');
   if (m.kind === 'stopped') assert.match(m.detail, /max_tokens/);
@@ -185,7 +185,7 @@ test('pause_turn is continued; a PROBLEM report is flagged', async () => {
 
 test('the trace is a tree: task, steps, then the model call and each tool call under their step', async () => {
   const model = new ScriptedModel([
-    calls([['glance', {}], ['chat', { text: 'x' }]], { usage: { input: 100, output: 20, cacheRead: 5000, cacheWrite: 700 } }),
+    calls([['glance', {}], ['chat', { text: 'x', places: [] }]], { usage: { input: 100, output: 20, cacheRead: 5000, cacheWrite: 700 } }),
     say('done'),
   ]);
   const t = setup(model);
@@ -216,7 +216,7 @@ test('the trace is a tree: task, steps, then the model call and each tool call u
   const tools = t.spans.filter((s) => s.name.startsWith('tool '));
   assert.deepEqual(tools.map((s) => s.name), ['tool glance', 'tool chat']);
   assert.ok(tools.every((s) => s.parentSpanId === steps[0].spanId));
-  assert.equal(tools[1].attributes['swarm.tool.arguments'], '{"text":"x"}');
+  assert.equal(tools[1].attributes['swarm.tool.arguments'], '{"text":"x","places":[]}');
   assert.equal(tools[0].attributes['swarm.tool.ok'], true);
   assert.equal(new Set(t.spans.map((s) => s.traceId)).size, 1);
   assert.equal(new Set(t.spans.map((s) => s.spanId)).size, t.spans.length);
@@ -285,7 +285,7 @@ test('hands are released on a tool timeout and on every other early exit, not on
 });
 
 test('a result that is still too long comes back as a valid JSON error, never cut mid-JSON', async () => {
-  const model = new ScriptedModel([calls([['chat', { text: 'x' }]]), say('ok')]);
+  const model = new ScriptedModel([calls([['chat', { text: 'x', places: [] }]]), say('ok')]);
   const t = setup(model, {}, fakeHands({ chat: async () => ({ ok: true, blob: 'z'.repeat(20_000) }) }));
   await t.run();
   const r = results(model.requests[1].messages[2])[0];

@@ -3,6 +3,7 @@
 import { ToolRegistry, type Effect, type Hands, type Tool, type ToolResult, type Schema } from './tools.ts';
 import { Board, rectOf, who, type BoardEvent, type Claim, type Msg, type Rect } from './board.ts';
 import type { Tracer } from './trace.ts';
+import { clipChat, gpsTag, tagPlaces } from '../../rig/src/chat-text.ts';
 import type { Ownership, OwnershipMode } from './ownership.ts';
 
 /**
@@ -161,7 +162,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         if (!r.ok) return r;
         // A human nearby is told in game chat, in one short line; nothing else goes to chat.
         if ((await board.humansNear(rect, NEAR_HUMAN_TILES)).length) {
-          const line = `[${agent}] working in (${rect.x1},${rect.y1})-(${rect.x2},${rect.y2}): ${String(i.purpose).slice(0, 60)}`;
+          const line = clipChat(`[${agent}] working at ${gpsTag({ x: (rect.x1 + rect.x2) / 2, y: (rect.y1 + rect.y2) / 2 })} (${Math.abs(rect.x2 - rect.x1)}x${Math.abs(rect.y2 - rect.y1)} tiles): ${tagPlaces(String(i.purpose).slice(0, 60))}`, 200);
           try { await h.chat(line); } catch { /* chat is a courtesy */ }
         }
         return { ok: true, claim: claimText(r.claim) };
@@ -181,11 +182,11 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
     },
     {
       name: 'board_request',
-      description: 'Ask your partner for something short and concrete, for example "need: 20 iron plates in your shared chest at (12, 4)". It shows in their prompt until it is met. A request never lets anyone touch another\'s machines: it is met by putting things into a chest marked shared. Humans do not read the board.',
+      description: 'Ask your partner for something short and concrete, for example "need: 20 iron plates in your shared chest at [gps=12,4]". It shows in their prompt until it is met. A request never lets anyone touch another\'s machines: it is met by putting things into a chest marked shared. Humans do not read the board.',
       input_schema: obj({ text: str('What you need and where to put it.') }),
       async run(_h, i) {
         if (posted >= MAX_REQUESTS_PER_RUN) return { ok: false, reason: `you posted ${MAX_REQUESTS_PER_RUN} requests in this run: no more; work with what you have` };
-        const r = await board.request(agent, String(i.text));
+        const r = await board.request(agent, tagPlaces(String(i.text)));
         if (r.ok) posted++;
         return r.ok ? { ok: true, request: r.request } : r;
       },
@@ -236,7 +237,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       async run(_h, i) {
         let tick: number | null = null;
         try { tick = gameTick ? await gameTick() : null; } catch { /* the tick is a nicety */ }
-        const m = await board.message(agent, String(i.to), String(i.text), tick);
+        const m = await board.message(agent, String(i.to), tagPlaces(String(i.text)), tick);
         return { ok: true, id: m.id };
       },
     },
