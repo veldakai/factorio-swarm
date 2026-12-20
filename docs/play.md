@@ -3,7 +3,7 @@
 One command starts a local server on the game's default map, a few AI agents (each in
 its own hidden game client) and keeps watch while you play with them.
 
-Status: the start, the agents' play, status and stop work (smoke run: two agents, five
+Status: the start, the agents' play, status, stop and reload work (smoke run: two agents, five
 minutes, no human). **Not verified:** a human actually joining (the pause, the resume and
 the protection of your area are unit tested and the pause was tried by hand).
 
@@ -141,6 +141,38 @@ not hold. When every goal holds, the agent stands by: fuel upkeep, and one model
 a chat line arrives. If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
 40, 80 s), at most 5 times per agent per hour, logging the exit summary line; `play status` shows
 "restarted N times". It does not restart on session stop or at the spend cap.
+
+## Reload (new code, same game)
+
+```sh
+./swarm play reload [--name play]
+```
+
+Puts changed agent and supervisor code into a running session. The server and the game
+clients are not touched, so you stay connected (and streamed) and the map and the agents'
+files are kept. Status: working, verified live twice in a row (two agents, no stream, no human).
+
+| Step | What happens |
+| --- | --- |
+| 1 | Refuses with one line when no session of that name runs, when it still starts, or when it was started by code from before reload existed (stop and start that one once) |
+| 2 | Checks that the code on disk loads and that the server and every client run. Nothing is touched if not |
+| 3 | The old supervisor stops the agents (the usual stop: grace 30 s, not counted as a crash, no restart) |
+| 4 | It saves the game (operator RCON, never the agents) and waits until the save file is written (60 s limit) |
+| 5 | It stops the stream control server if it runs it, and starts a new supervisor from the code on disk. The new one adopts the same server and clients (same pids), the same session file (owners, caps, spend, options, restart counters, a "reloaded" note) |
+| 6 | The new supervisor starts the agents with the same arguments, 3 s apart, and the stream control server again |
+
+Each step prints with its seconds. Measured with two agents: both agents were away 1.1 s and
+4.2 s (the second waits for the stagger); the whole command took 7.8 s.
+
+If a step fails, the old supervisor puts back what it did (agents started again, stream
+control server restarted, watch resumed) and keeps the session; the command says so.
+Not covered: a new supervisor that adopts and then crashes leaves the game running with no
+supervisor (`./swarm play status` says so; `stop` cleans up).
+
+Not done: a line in game chat before the reload, restarting clients for a bridge change,
+what the agents remember across the restart. A paused game stays paused. With `--stream`
+only the control server restarts; no OBS call is made. Not verified: `--stream`, a paused
+game, a human connected during the reload.
 
 ## Stop
 
