@@ -304,7 +304,7 @@
           "title": "Client start and stop never take keyboard focus from the operator",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "measure focus changes over a client's life, then stop launches activating"
+          "note": "Launch fix landed (open -g): no focus change in 3 starts. Crash-box suppression on branch focus-alert-suppress: needs player and gui live tests, review, deploy"
         }
       ]
     },
@@ -488,7 +488,7 @@
           "title": "Seed study: burner city on four seeds, findings",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "load in episode rows, load-aware scheduler, ceiling search, clean rerun"
+          "note": "8-slot baseline invalid (load 3x cores). Load-aware runner landed, default 3 slots. Clean 8-seed baseline still to run; burner-start save to rebuild on default map"
         }
       ]
     },
