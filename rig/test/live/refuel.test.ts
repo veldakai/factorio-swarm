@@ -60,7 +60,7 @@ test('refuel_round keeps the reserve: 25 coal, reserve 10, two empty drills shar
   assert.equal(await bag(), 10);
 });
 
-test('insert_into leaves the fact fresh with the fuel it now holds; place remembers the machine before it is hovered', async () => {
+test('insert_into leaves the fact fresh with the fuel it now holds; place remembers the machine', async () => {
   await clean();
   looks.memory.forget();
   const e = await build('burner-mining-drill', -3, -2);
@@ -79,7 +79,7 @@ test('insert_into leaves the fact fresh with the fuel it now holds; place rememb
   const placed: any = await tools.get('place')!.run(hands as Hands, { item: 'stone-furnace', x: home.x + 6, y: home.y - 5 });
   assert.equal(placed.ok, true, JSON.stringify(placed));
   const known = knownLines(looks.memory, now).join('\n');
-  assert.match(known, /stone-furnace at .*you placed it/);
+  assert.match(known, /stone-furnace at .*(you placed it|looked \d+ s ago)/); // place looks at what it built, so the line is fresh (or, if not yet looked at, 'you placed it')
 });
 
 test('refuel_round with an empty bag fetches coal from a chest 15 tiles away and fuels two drills and a furnace in one call', async () => {

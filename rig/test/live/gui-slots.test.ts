@@ -4,7 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';
-import { readTree, windows, characterSlot } from '../../src/layout.ts';
+import { readTree, windows, characterSlot, entitySlots } from '../../src/layout.ts';
 
 const ctx = await connect();
 const { p, truth } = ctx;
@@ -115,4 +115,58 @@ test('a furnace window dragged elsewhere: fuel goes into the slot where the wind
   assert.ok(f.ok, JSON.stringify(f));
   assert.ok(await count(`return ${at(ents.furnace, 'stone-furnace')}.get_fuel_inventory().get_item_count('coal') >= ${n0 + 2}`));
   await p.closeGui(); await p.clearCursor();
+});
+
+test('a 90 slot bag after research: the furnace and chest windows resolve every slot and the clicks land', async () => {
+  await truth('P.force.research_all_technologies() P.character_inventory_slots_bonus = P.character_inventory_slots_bonus + (90 - #P.get_main_inventory()) return 1');
+  try {
+    assert.equal(await count('return #P.get_main_inventory()'), 90);
+    await sleep(600);
+    assert.ok((await p.closeGui()).ok);
+    const show = (t: NonNullable<Awaited<ReturnType<typeof readTree>>>, what: string, slots: Record<string, { rect: unknown }[]> | null) => {
+      const r = (x: any) => `${Math.round(x.x)},${Math.round(x.y)} ${Math.round(x.w)}x${Math.round(x.h)}`;
+      console.log(what, 'windows', windows(t).map((w) => `${w.cls} ${r(w.rect)}`).join(' | '));
+      for (const [role, ws] of Object.entries(slots ?? {})) console.log(what, role, ws.length, 'first', r(ws[0].rect), 'last', r(ws[ws.length - 1].rect));
+    };
+    // furnace: fuel, source, result and a bag slot are found on screen
+    const o = await p.openEntity(ents.furnace);
+    assert.ok(o.ok, JSON.stringify(o));
+    if (!o.ok) return;
+    const sizes: Record<string, number> = Object.fromEntries(Object.entries(o.opened.inventories).map(([r, sl]) => [r, sl.size]));
+    sizes.character = 90;
+    await sleep(300);
+    const t = (await readTree(p.bridge, p.window.pxPerPt))!;
+    const slots = entitySlots(t, sizes);
+    show(t, 'stone-furnace', slots);
+    assert.ok(slots, 'no entity slots in the furnace window');
+    for (const role of ['fuel', 'input', 'output', 'character']) assert.ok(slots![role]?.length, `${role} slot found`);
+    assert.equal(slots!.character.length, 90, 'the bag shows 90 slots');
+    assert.ok(characterSlot(t, 90, 90), 'bag slot 90 resolves');
+    const n0 = await count(`return ${at(ents.furnace, 'stone-furnace')}.get_fuel_inventory().get_item_count('coal')`);
+    await p.closeGui(); await p.clearCursor();
+    const f = await p.putInSlot(ents.furnace, 'fuel', 1, { item: 'coal', n: 3 });
+    assert.ok(f.ok, JSON.stringify(f));
+    assert.ok(await count(`return ${at(ents.furnace, 'stone-furnace')}.get_fuel_inventory().get_item_count('coal') >= ${n0 + 2}`), 'fuel arrived');
+    await p.closeGui(); await p.clearCursor();
+    // wooden chest: contents and bag, then a take
+    await truth(`${at(ents.chest, 'wooden-chest')}.insert{name = 'copper-cable', count = 20} return 1`);
+    await sleep(300);
+    const c = await p.openEntity(ents.chest);
+    assert.ok(c.ok, JSON.stringify(c));
+    if (!c.ok) return;
+    const csizes: Record<string, number> = Object.fromEntries(Object.entries(c.opened.inventories).map(([r, sl]) => [r, sl.size]));
+    csizes.character = 90;
+    await sleep(300);
+    const t2 = (await readTree(p.bridge, p.window.pxPerPt))!;
+    const cs = entitySlots(t2, csizes);
+    show(t2, 'wooden-chest', cs);
+    assert.ok(cs?.contents?.length, 'chest contents found');
+    assert.equal(cs!.character.length, 90);
+    await p.closeGui(); await p.clearCursor();
+    const have = await count("return P.get_main_inventory().get_item_count('copper-cable')");
+    const r = await p.takeFrom(ents.chest, 'copper-cable');
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(await count("return P.get_main_inventory().get_item_count('copper-cable')"), have + 20);
+    await p.closeGui(); await p.clearCursor();
+  } finally { await truth('P.force.reset() P.character_inventory_slots_bonus = 0 return 1'); }
 });
