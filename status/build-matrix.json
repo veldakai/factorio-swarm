@@ -531,9 +531,9 @@
         {
           "id": "multi-agent-map",
           "title": "Two or three agents and a human on one map",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-20",
-          "note": "norm review fixes: reason length, chat throttle, playbook wording, mode prompts, coded skip, plans cap"
+          "note": "urgent: hide() proxy breaks the real Player (this = proxy)"
         },
         {
           "id": "roles-live",
