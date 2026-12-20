@@ -9,7 +9,13 @@ export const OVERLAY = 'swarm-overlay';
 export const BOARD = 'swarm-board';
 export const CARD_START = 'swarm-card-start';
 export const CARD_BRB = 'swarm-card-brb';
-export const feedInput = (name: string): string => 'feed:' + name;
+/** The input of a feed. A game capture is bound to one window for life and its name carries that window (and a generation when it had
+ *  to be replaced): a new window gets a new input and the old one is removed. Measured 2026-12-20 against OBS 32.1.2: a fresh input on
+ *  a window shows moving frames within a second, while pointing an existing input at another window left it black or frozen, and
+ *  recreating an input under the same name left a dead source that could not be removed. */
+export const feedInput = (name: string, win = 0, gen = 0): string => 'feed:' + name + (win ? '@' + win + (gen ? '.' + gen : '') : '');
+/** A screen capture that shows nothing and is never drawn: the engine asks it which windows OBS can capture. */
+export const WINDOWS = 'swarm-windows';
 /** Only sources with these prefixes are ever removed: anything else in the collection is the owner's. */
 export const isOwned = (name: string): boolean => name.startsWith('feed:') || name.startsWith('swarm-');
 const FEED_SCENES = ['Overview', 'Focus', 'Grid', 'Board'];
@@ -25,15 +31,20 @@ export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefre
 
 export type Env = {
   layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window */ windows: Record<string, number>;
-  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay address */ rev?: string; /** title bar share of a window capture */ titleCrop: number;
+  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay address */ rev?: string; /** title bar share of a window capture */ titleCrop: number; /** how many times a feed's capture of its current window was replaced */ gens?: Record<string, number>;
 };
 
 export function desiredState(e: Env): Desired {
   const { layout, feeds, canvas: c } = e;
   const full: Rect = { x: 0, y: 0, w: c.w, h: c.h };
   const page = (name: string, url: string, w = c.w, h = c.h): DesiredInput => ({ name, kind: 'browser_source', settings: { url, width: w, height: h } });
+  // A game feed without a window has no input and no scene item: the overlay draws its placeholder card.
+  const bound = (f: Feed): boolean => f.kind === 'browser' || !!e.windows[f.name];
+  const src = (f: Feed): string => (f.kind === 'browser' ? feedInput(f.name) : feedInput(f.name, e.windows[f.name], e.gens?.[f.name] ?? 0));
+  const byName = (n: string): Feed => feeds.find((f) => f.name === n)!;
   const inputs: DesiredInput[] = [
-    ...feeds.map((f) => (f.kind === 'browser' ? page(feedInput(f.name), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: feedInput(f.name), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name] ?? 0, show_cursor: false, show_hidden_windows: true } })), // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
+    ...feeds.filter(bound).map((f) => (f.kind === 'browser' ? page(src(f), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: src(f), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name], show_cursor: false, show_hidden_windows: true } })),
+    { name: WINDOWS, kind: 'screen_capture', settings: { type: 1, window: 0, show_cursor: false, show_hidden_windows: true } }, // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
     page(OVERLAY, e.control + '/overlay' + (e.rev ? '?v=' + e.rev : '')), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'),
   ];
   const audio = (e.audio ?? []).map((source) => ({ source, rect: full, audio: true as const }));
@@ -50,7 +61,7 @@ export function desiredState(e: Env): Desired {
     // the strip tiles; hidden feeds lowest), then the overlay, then audio. OBS draws item index 0 at the bottom. A stable sort keeps feed order among equals.
     const area = (r: Rect | null) => (r ? r.w * r.h : 0);
     const layered = tiles.map((t) => ({ ...t, rect: heard(t.rect, feeds.find((f) => f.name === t.feed)?.kind) })).sort((a, b) => area(b.rect) - area(a.rect));
-    return { name, items: [...(name === 'Board' ? [{ source: BOARD, rect: full }] : []), ...layered.map((t) => ({ source: feedInput(t.feed), rect: t.rect, crop: feeds.find((f) => f.name === t.feed)?.kind === 'browser' ? 0 : e.titleCrop })), { source: OVERLAY, rect: full }, ...audio] };
+    return { name, items: [...(name === 'Board' ? [{ source: BOARD, rect: full }] : []), ...layered.filter((t) => bound(byName(t.feed))).map((t) => ({ source: src(byName(t.feed)), rect: t.rect, crop: byName(t.feed).kind === 'browser' ? 0 : e.titleCrop })), { source: WINDOWS, rect: null }, { source: OVERLAY, rect: full }, ...audio] };
   });
   const has = (n: string) => layout.scenes.includes(n);
   const kept = (e.audio ?? []).map((name) => ({ name, kind: '', settings: {}, keep: true }));

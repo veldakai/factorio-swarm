@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { ObsWs } from './obsws.ts';
 import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, type Canvas, type Feed, type Layout } from './layout.ts';
-import { desiredState, feedInput, reconcile, type Desired } from './plan.ts';
+import { desiredState, feedInput, reconcile, WINDOWS, type Desired } from './plan.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
 import { decodePng, dataUriBytes, isBlack } from './png.ts';
 import { anyOutput, outputsActive, PROFILE, MIC, type AudioReport } from './setup.ts';
@@ -175,8 +175,7 @@ export class StreamEngine implements Engine {
     if (!this.onAir) this.onAir = (await c.request('GetCurrentProgramScene')).currentProgramSceneName;
     if (this.collection !== this.layout.collection) return; // never edit a collection that is not ours
     if (this.due('windows', 1500)) {
-      const any = this.feeds().find((f) => f.kind !== 'browser');
-      if (any) try { this.winItems = ((await c.request('GetInputPropertiesListPropertyItems', { inputName: feedInput(any.name), propertyName: 'window' })).propertyItems as { itemName: string; itemValue: number }[]).map((i) => ({ name: i.itemName, value: i.itemValue })); } catch { /* the input is not made yet */ }
+      try { this.winItems = ((await c.request('GetInputPropertiesListPropertyItems', { inputName: WINDOWS, propertyName: 'window' })).propertyItems as { itemName: string; itemValue: number }[]).map((i) => ({ name: i.itemName, value: i.itemValue })); } catch { /* the input is not made yet */ }
     }
     const key = JSON.stringify(this.want());
     if (this.force || key !== this.lastKey || this.now() - this.lastFull > 10_000) {
@@ -192,7 +191,7 @@ export class StreamEngine implements Engine {
     if (!w) return 0;
     const first = this.winSeen.get(w) ?? this.now();
     this.winSeen.set(w, first);
-    return this.now() - first >= (this.deps.settleMs ?? 12_000) ? w : 0;
+    return this.now() - first >= (this.deps.settleMs ?? 3000) ? w : 0;
   }
 
   private windows(): Record<string, number> {
@@ -208,7 +207,7 @@ export class StreamEngine implements Engine {
 
   private audioNames: string[] = [];
   private want(): Desired {
-    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, rev: this.rev, titleCrop: 28 / 748, audio: this.audioNames });
+    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, rev: this.rev, titleCrop: 28 / 748, audio: this.audioNames, gens: Object.fromEntries([...this.gens].filter(([n, g]) => g.win === this.windows()[n]).map(([n, g]) => [n, g.gen])) });
   }
 
   /** Reconciles OBS to the layout now. Rebuilds until the picture sizes of newly bound windows are known (the title bar crop). */
@@ -240,14 +239,14 @@ export class StreamEngine implements Engine {
       if (!shown.has(f.name) || !wins[f.name]) { forget(); this.bound.delete(f.name); continue; }
       if (this.bound.get(f.name) !== wins[f.name]) { forget(); this.bound.set(f.name, wins[f.name]); } // a new window: what was seen of the old one says nothing
       try {
-        const r = await c.request('GetSourceScreenshot', { sourceName: feedInput(f.name), imageFormat: 'png', imageWidth: 64, imageHeight: 36 }, 2000);
+        const r = await c.request('GetSourceScreenshot', { sourceName: this.inputOf(f.name), imageFormat: 'png', imageWidth: 64, imageHeight: 36 }, 2000);
         const dark = isBlack(decodePng(dataUriBytes(r.imageData)));
         const n = dark ? (this.black.get(f.name) ?? 0) + 1 : 0;
         this.black.set(f.name, n);
         if (n >= 2) this.blackNow.add(f.name); else this.blackNow.delete(f.name);
         if (!dark) this.blackSince.delete(f.name);
         else if (!this.blackSince.has(f.name)) this.blackSince.set(f.name, this.now());
-        else if (this.deps.autoHeal !== false && this.now() - this.blackSince.get(f.name)! >= (this.deps.healAfterMs ?? 8000)) await this.heal(f.name, wins[f.name]);
+        else if (this.deps.autoHeal !== false && (this.heals.get(f.name)?.win !== wins[f.name] || this.heals.get(f.name)!.count < 5) && this.now() - this.blackSince.get(f.name)! >= (this.deps.healAfterMs ?? 8000)) await this.heal(f.name, wins[f.name]);
       } catch { /* not readable now */ }
     }
   }
@@ -260,9 +259,16 @@ export class StreamEngine implements Engine {
     if (h.count > 0 && t - h.last < (this.deps.healBackoffMs ?? 10_000)) return;
     h.count++; h.last = t;
     this.blackSince.delete(name); // the black mark stays until a lit frame is seen: the placeholder card covers the tile during the restart
-    (this.deps.log ?? ((l) => console.error(l)))(`stream: feed ${name} black for over ${Math.round((this.deps.healAfterMs ?? 8000) / 1000)} s with window ${win}: restarting its capture (${h.count})`);
-    await this.kick(name, win);
+    (this.deps.log ?? ((l) => console.error(l)))(`stream: feed ${name} black for over ${Math.round((this.deps.healAfterMs ?? 8000) / 1000)} s with window ${win}: replacing its capture with a fresh one (${h.count})`);
+    this.gens.set(name, { win, gen: (this.gens.get(name)?.win === win ? this.gens.get(name)!.gen : 0) + 1 });
+    await this.reconcileNow();
   }
+
+  /** Per feed: how many times the capture of its current window was replaced by a fresh input. */
+  private gens = new Map<string, { win: number; gen: number }>();
+  private gen(name: string, win: number): number { const g = this.gens.get(name); return g && g.win === win ? g.gen : 0; }
+  /** The OBS input that shows this feed now. */
+  private inputOf(name: string): string { const w = this.windows()[name] ?? 0; return feedInput(name, w, this.gen(name, w)); }
 
   /** Restarts one capture without removing it. OBS's screen capture restarts when its window setting changes, so the setting goes to
    *  another known window and back. Measured 2026-12-20: this brings a black capture back within a second, while removing and
@@ -273,9 +279,9 @@ export class StreamEngine implements Engine {
       if (!o) return false;
       const other = Object.values(this.windows()).find((w) => w && w !== win); // another game feed only: never some other window of the desktop
       if (!other) return false;
-      await o.request('SetInputSettings', { inputName: feedInput(name), inputSettings: { window: other }, overlay: true });
+      await o.request('SetInputSettings', { inputName: this.inputOf(name), inputSettings: { window: other }, overlay: true });
       await new Promise((r) => setTimeout(r, this.deps.kickDwellMs ?? 1500));
-      await o.request('SetInputSettings', { inputName: feedInput(name), inputSettings: { window: win }, overlay: true });
+      await o.request('SetInputSettings', { inputName: this.inputOf(name), inputSettings: { window: win }, overlay: true });
       return true;
     };
     const run = this.chain.then(go, go);
@@ -381,8 +387,10 @@ export class StreamEngine implements Engine {
       if (!this.windows()[a]) return { ok: false, message: `${a} has no game window yet (the placeholder shows; try again when it is there)` };
       this.need();
       this.black.delete(a); this.blackNow.delete(a); this.blackSince.delete(a);
-      const did = await this.kick(a, this.windows()[a]);
-      return did ? { ok: true, message: `restarted the capture of ${a}` } : { ok: false, message: `no other game window to switch through: ${a} was left as it is` };
+      const w = this.windows()[a];
+      this.gens.set(a, { win: w, gen: this.gen(a, w) + 1 });
+      await this.reconcileNow();
+      return { ok: true, message: `replaced the capture of ${a} with a fresh one` };
     }
     if (cmd === 'remove') {
       const a = arg!;
@@ -436,7 +444,7 @@ export class StreamEngine implements Engine {
     const special = (await c.request('GetSpecialInputs').catch(() => ({}))) as Record<string, string | null>;
     for (const a of audioSources(withSettings)) lines.push(`audio    ${a.name.padEnd(18)} ${a.kind.padEnd(24)} ${a.global ? 'GLOBAL: remove it (swarm stream setup does)' : a.scope}`);
     for (const [k, v] of Object.entries(special)) if (v) lines.push(`audio    ${v.padEnd(18)} special input ${k} GLOBAL: set Desktop Audio to disabled in the Factorio Swarm profile (swarm stream setup does)`);
-    lines.push(`audio    ${MIC} ${inputs.includes(MIC) ? 'present' : 'missing (swarm stream audio)'}; owner game sound: with the window capture of ${feedInput('owner')} (window ${this.windows().owner || 'none'})`);
+    lines.push(`audio    ${MIC} ${inputs.includes(MIC) ? 'present' : 'missing (swarm stream audio)'}; owner game sound: with the window capture of ${this.inputOf('owner')} (window ${this.windows().owner || 'none'})`);
     const crashes = crashReportsSince(this.started);
     lines.push(crashes.length ? `crash    OBS crashed since this server started: ${crashes.join(', ')}` : 'crash    no OBS crash report since this server started');
     const incomplete = this.deps.profileComplete?.() === false;
