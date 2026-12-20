@@ -30,7 +30,7 @@ type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | '
   | 'rotateEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
-  | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore'>;
+  | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
 /** What the player itself has: Hands and the raw operations. Only guardHands and the named capabilities see this. */
@@ -618,7 +618,7 @@ export const layBeltTool: Tool = changing({
 export const setupPower: Tool = changing({
   name: 'setup_power',
   description:
-    'Give a building (your lab, at x, y) electric power from steam, as a player would: finds a shore (walks to the nearest charted one when none is on screen), builds an offshore pump, a boiler and one steam engine ' +
+    'Give a building (your lab, at x, y) electric power from steam, as a player would: finds a shore you can walk to (when none is on screen it looks over the charted map, nearest the building first, and walks there), builds an offshore pump, a boiler and one steam engine ' +
     '(about 900 kW, power for about 15 labs) joined end to end, runs small electric poles to the building, fuels the boiler and checks that the building shows power. ' +
     'Needs in the inventory, crafted first: offshore-pump, boiler, steam-engine, small-electric-pole (4 or more), 10 coal. ' +
     'Returns what it placed (name, position, facing) and the status of boiler, engine and building. When something is missing it lists every item still to craft in one line: craft them, then call it again. ' +
@@ -631,7 +631,13 @@ export const setupPower: Tool = changing({
   async run(h, i) {
     const r = await powerRoutine(powerHands(h), {
       consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: POWER_MAX_SECONDS,
-      lookShore: async (near) => { const s = await h.looks.shore(near, { radius: 40 }); return s.ok ? { ok: true, spots: s.value.spots } : s; },
+      // the nearest shore the agent can walk to, nearest the lab first; a spot with no way on foot is never offered
+      lookShore: async (near) => {
+        const s = await h.looks.shoreNearest({ near });
+        if (!s.ok) return s;
+        return { ok: true, spots: s.value.spots.filter((p) => p.walk !== null), advice: s.value.advice };
+      },
+      reach: (stand) => h.looks.reach(stand),
     });
     return { ...r, placed: r.placed.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction })) };
   },
@@ -1119,17 +1125,20 @@ export const refuelRoundTool: Tool = refuelRoundWith();
 export const lookShore: Tool = {
   name: 'look_shore',
   description:
-    'Look at the water near a point (the screen when the point is on it, else the map, panned there) and read where an offshore pump fits: up to 5 spots, nearest first, ' +
-    'each with the facing the pump will take from the shore (it cannot be turned), a tile to stand on while building and the distance. Only charted land. ' +
-    'Prefer it before placing a pump by hand; setup_power uses it itself. Give your own position to look around you. Fails with "no water charted there".',
-  input_schema: schema({ x, y }),
+    'Where is the nearest shore I can build an offshore pump on and walk to? Opens the map and looks over what is charted, nearest first, outward from you, in up to 3 zoom steps. Takes no coordinates. ' +
+    'Returns up to 3 spots you can walk to, each with the facing the pump will take (it cannot be turned), a tile to stand on, the distance from the point and the tiles to walk; ' +
+    'a spot with no way on foot (island, behind water or cliffs) comes last, marked reachable false. Only charted land. ' +
+    'Use it only to choose where the power plant goes; setup_power builds it. When no water is charted it says which way to walk.',
+  input_schema: NONE, // the API allows 24 optional parameters in all and the registry is at that: a near point is for setup_power, which passes the lab
   effect: 'read',
-  async run(h, i) {
-    const r = await h.looks.shore({ x: i.x as number, y: i.y as number });
+  async run(h) {
+    const r = await h.looks.shoreNearest();
     if (!r.ok) return r;
-    const v = r.value;
-    if (!v.spots.length) return { ok: false, reason: v.water === 0 ? 'no water charted there: look_map elsewhere or walk toward water' : 'water charted there but no free shore for a pump', age_ticks: r.ageTicks };
-    return { ok: true, spots: v.spots.map((s) => ({ x: s.position.x, y: s.position.y, facing: s.direction, stand_x: s.stand.x, stand_y: s.stand.y, distance: s.distance })), age_ticks: r.ageTicks, remembered: r.remembered, seen_at_tick: r.tick };
+    const v = r.value, good = v.spots.filter((s) => s.walk !== null);
+    const spots = v.spots.map((s) => ({ x: s.position.x, y: s.position.y, facing: s.direction, stand_x: s.stand.x, stand_y: s.stand.y, distance: s.distance, walk_tiles: s.walk, reachable: s.walk !== null }));
+    const meta = { steps: v.steps, seconds: v.seconds, age_ticks: r.ageTicks, remembered: r.remembered, seen_at_tick: r.tick };
+    if (!good.length) return { ok: false, reason: v.advice ?? 'no shore found', ...(spots.length ? { spots } : {}), ...meta };
+    return { ok: true, spots, ...meta };
   },
 };
 

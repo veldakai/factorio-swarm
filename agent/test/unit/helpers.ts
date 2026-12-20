@@ -6,7 +6,7 @@ export type Calls = [string, ...unknown[]][];
 type Fn = (...a: any[]) => any;
 type MotorKey = Exclude<keyof FullHands, 'looks' | 'bridge' | 'name' | 'window'>; // the rest are functions; those three are data (set below)
 type LookKey = keyof Hands['looks'];
-const MOTOR_LOOKS = ['startResearch', 'setRecipe', 'feedLab'] as const; // motor primitives reached through the looks: no memory
+const MOTOR_LOOKS = ['startResearch', 'setRecipe', 'feedLab', 'reach'] as const; // motor primitives reached through the looks: no memory
 
 const SELF = {
   name: 'a1', tick: 1, surface: 'nauvis', position: { x: 1.04, y: 2 }, zoom: 1, render_mode: 'game', resolution: { width: 1, height: 1 }, scale: 1.25, density: 2,
@@ -65,6 +65,9 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     map: ['map', () => ({ rect: { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 60 } }, position: { x: 50, y: 30 }, zoom: 0.3, render_mode: 'chart', patches: [{ resource: 'coal', tiles: 20, centroid: { x: 40.25, y: 20 }, box: {} }] })],
     richness: ['richness', () => ({ resource: 'iron-ore', position: { x: 10, y: 5 }, amount: 1234 })],
     shore: ['shore', () => ({ area: { left_top: { x: 0, y: 0 }, right_bottom: { x: 40, y: 40 } }, water: 30, spots: [{ position: { x: 12.5, y: 20.5 }, direction: 'south', stand: { x: 12.5, y: 18.5 }, distance: 3.2 }] })],
+    shoreNearest: ['shore', () => ({ from: { x: 1, y: 2 }, centre: { x: 1, y: 2 }, steps: 1, radius: 48, seconds: 3.2, water: 30, spots: [
+      { position: { x: 12.5, y: 20.5 }, direction: 'south', stand: { x: 12.5, y: 18.5 }, distance: 3.2, walk: 21 },
+      { position: { x: 30.5, y: 20.5 }, direction: 'north', stand: { x: 30.5, y: 22.5 }, distance: 25, walk: null }] })],
     crafting: ['crafting', () => [{ recipe: 'iron-gear-wheel', count: 2 }]],
     research: ['research', () => ({ name: 'automation', progress: 0.25 })],
     production: ['production_10m', () => ({ frame: '10m', rows: [{ item: 'iron-plate', produced: 30, consumed: 12 }, { item: 'iron-ore', produced: 32, consumed: 30 }] })],
@@ -78,6 +81,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     startResearch: { ok: true, current: { name: 'automation', progress: 0 }, queue: ['automation'] },
     setRecipe: { ok: true, recipe: 'iron-gear-wheel', changed: true },
     feedLab: { ok: true, moved: 10, lab: { status: 'working', packs: { 'automation-science-pack': 10 } } },
+    reach: 12,
   };
   for (const m of MOTOR_LOOKS) {
     looks[m] = async (...a: any[]) => { calls.push(['looks.' + m, ...a]); return looksOver[m] ? looksOver[m]!(...a) : motorOut[m]; };

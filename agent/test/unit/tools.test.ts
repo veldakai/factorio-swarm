@@ -132,17 +132,20 @@ test('look_around lists nearest first with counts by name; look_at and look_map 
   assert.deepEqual(at.contents, [{ name: 'wood', count: 10 }]);
 });
 
-test('look_shore returns the spots with facing and stand tile and nothing else; it is a read; no shore says why', async () => {
-  const { hands } = fakeHands();
-  const r = await run('look_shore', hands, { x: 12, y: 18 });
-  assert.deepEqual(r.spots, [{ x: 12.5, y: 20.5, facing: 'south', stand_x: 12.5, stand_y: 18.5, distance: 3.2 }]);
-  assert.deepEqual(Object.keys(r).sort(), ['age_ticks', 'ok', 'remembered', 'seen_at_tick', 'spots']);
+test('look_shore needs no coordinates: spots with facing, stand tile and walk, the one without a way on foot marked; it is a read; no shore says what to do', async () => {
+  const { hands, calls } = fakeHands();
+  const r = await run('look_shore', hands, {});
+  assert.ok(calls.some((c) => c[0] === 'looks.shoreNearest'));
+  assert.deepEqual(r.spots, [
+    { x: 12.5, y: 20.5, facing: 'south', stand_x: 12.5, stand_y: 18.5, distance: 3.2, walk_tiles: 21, reachable: true },
+    { x: 30.5, y: 20.5, facing: 'north', stand_x: 30.5, stand_y: 22.5, distance: 25, walk_tiles: null, reachable: false }]);
+  assert.deepEqual(Object.keys(r).sort(), ['age_ticks', 'ok', 'remembered', 'seconds', 'seen_at_tick', 'spots', 'steps']);
   assert.equal(defaultTools().get('look_shore')!.effect, 'read');
-  const dry = fakeHands({}, { shore: async () => ({ ok: true, value: { area: {}, water: 0, spots: [] }, tick: 1, ageTicks: 0, remembered: false }) }).hands;
-  const d = await run('look_shore', dry, { x: 0, y: 0 });
-  assert.ok(!d.ok && /no water charted/.test(d.reason), JSON.stringify(d));
-  const blocked = fakeHands({}, { shore: async () => ({ ok: true, value: { area: {}, water: 9, spots: [] }, tick: 1, ageTicks: 0, remembered: false }) }).hands;
-  assert.ok(/no free shore/.test((await run('look_shore', blocked, { x: 0, y: 0 })).reason));
+  const none = (advice: string, spots: unknown[] = []) => fakeHands({}, { shoreNearest: async () => ({ ok: true, value: { steps: 3, seconds: 20, radius: 150, water: 0, spots, advice }, tick: 1, ageTicks: 0, remembered: false }) }).hands;
+  const d = await run('look_shore', none('no water charted within 150 tiles of 0,0: walk east, then look_shore again'), {});
+  assert.ok(!d.ok && /no water charted within 150/.test(d.reason) && !d.spots, JSON.stringify(d));
+  const island = await run('look_shore', none('water is charted but no shore there can be walked to', [{ position: { x: 1.5, y: 1.5 }, direction: 'south', stand: { x: 1.5, y: -0.5 }, distance: 4, walk: null }]), {});
+  assert.ok(!island.ok && island.spots[0].reachable === false, JSON.stringify(island));
 });
 
 test('long look outputs are bounded and say what was left out', async () => {

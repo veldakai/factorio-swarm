@@ -8,6 +8,7 @@
 import { facingAccepted, type Player, type Result } from '../player.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
 import * as senses from '../senses.ts';
+import { standCandidates } from '../shore.ts';
 import { dirOf, boxAt, canPlace, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
 
 export const POWER = { name: 'power', version: 2 } as const;
@@ -21,7 +22,9 @@ export type PowerOptions = {
   maxSeconds: number;
   now?: () => number;
   /** The shore look (what a player sees of the water near a point); used when no shore is on screen, to walk to the nearest. */
-  lookShore?: (near: Pos) => Promise<Result<{ spots: { position: Pos; direction: Dir; stand: Pos }[] }>>;
+  lookShore?: (near: Pos) => Promise<Result<{ spots: { position: Pos; direction: Dir; stand: Pos }[]; advice?: string }>>;
+  /** Tiles to walk from here to a tile, or null when there is no way on foot (the path planner). A shore with no way to its stand tile is never chosen. */
+  reach?: (stand: Pos) => Promise<number | null>;
 };
 export type Piece = { name: string; position: Pos; direction: Dir };
 /** What stands in the world: where and facing which way it really is, and `state` when it is not as planned. */
@@ -223,17 +226,33 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
       return shoreSpots(h.bridge, h.name, { left_top: a, right_bottom: c }, cons.position, 24);
     };
-    let found = await inView();
+    /** Of the spots in view, the nearest few that have a standing tile the character can path to (all of them when no planner is given). */
+    const reachable = async (spots: ShoreSpot[]): Promise<ShoreSpot[]> => {
+      if (!o.reach) return spots;
+      const out: ShoreSpot[] = [];
+      for (const s of spots.slice(0, SPOTS_TRIED)) {
+        if (left() <= 0) break;
+        for (const stand of standCandidates(s)) if ((await o.reach(stand)) !== null) { out.push(s); break; }
+      }
+      return out;
+    };
+    const seen = async () => {
+      const f = await inView();
+      return { ...f, spots: await reachable(f.spots) };
+    };
+    let found = await seen();
+    let noWay = '';
     for (let walks = 0; !found.spots.length && o.lookShore && walks < SHORE_WALKS && left() > 0; walks++) {
-      const look = await o.lookShore((await h.self()).position);
-      if (!look.ok || !look.spots.length) break;
+      const look = await o.lookShore(cons.position);
+      if (!look.ok) { noWay = look.reason; break; }
+      if (!look.spots.length) { noWay = look.advice ?? ''; break; }
       const w = await walk(look.spots[0].stand, 1.5);
       if (!w.ok && left() <= 0) return outOfTime('walking to the shore');
       if (!w.ok) return fail(`walking to the shore at ${look.spots[0].stand.x},${look.spots[0].stand.y}: ${w.reason}`);
-      found = await inView();
+      found = await seen();
     }
     if (left() <= 0) return outOfTime('looking for a shore');
-    if (!found.spots.length) return fail(found.water === 0 ? 'no water in view or charted near: walk toward water (look_map) and call setup_power again' : 'water in view but no free shore for a pump');
+    if (!found.spots.length) return fail(noWay ? `no water in view or charted near: ${noWay}` : found.water === 0 ? 'no water in view or charted near: walk toward water (look_map) and call setup_power again' : 'water in view but no free shore for a pump you can walk to');
 
     // 2. a layout that fits: pick the first spot (nearest the consumer) whose pump, boiler, engines are all green
     let chosen: { spot: ShoreSpot; pieces: Piece[] } | null = null;

@@ -11,7 +11,7 @@ import { MOUSE } from './keys.ts';
 import * as research from './research.ts';
 import * as recipes from './recipes.ts';
 import * as production from './production.ts';
-import { clipBox, readShore, SHORE_RADIUS, type ShoreView } from './shore.ts';
+import { clipBox, nearestUncharted, readShore, readShoreAvoiding, searchShore, SHORE_RADIUS, type ShoreSearch, type ShoreView } from './shore.ts';
 
 /** What a look returns: the value, when it was seen, and whether it came from memory (no gesture made). */
 export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembered: boolean }>;
@@ -192,6 +192,53 @@ export class Looks {
       box = part;
     }
     return this.fresh('shore', key, await readShore(this.p, box, near), now);
+  }
+
+  /** Tiles to walk from where the agent stands to `stand`, by the path planner the walk uses; null when there is no way on foot. */
+  async reach(stand: Pos): Promise<number | null> {
+    const from = (await this.p.self()).position;
+    const path = await this.p.plan(from, stand, 1.5);
+    if (!path) return null;
+    let len = 0, at = from;
+    for (const w of path) { len += Math.hypot(w.x - at.x, w.y - at.y); at = w; }
+    return Math.round(len);
+  }
+
+  /**
+   * The nearest shore where a pump fits and the agent can walk to, as a player looks for it: opens the map and looks over what is
+   * charted round `near` (the agent when not given) in up to three steps, each a zoom out (and a pan to the centre), reading only the
+   * rectangle the map showed. Spots found are tested with the path planner from where the agent stands; one with no way on foot is
+   * listed last, as such. Remembered like any look: building near the water makes it stale.
+   */
+  async shoreNearest(opts: { near?: Pos; refresh?: boolean; maxMs?: number } = {}): Promise<Seen<ShoreSearch>> {
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const from = (await this.p.self()).position;
+    const centre = opts.near ?? from;
+    const key = `nearest|${Math.round(from.x / 8)},${Math.round(from.y / 8)}|${Math.round(centre.x)},${Math.round(centre.y)}`;
+    const { now, hit } = await this.recalled<ShoreSearch>('shore', key, opts.refresh);
+    if (hit) return hit;
+    const o = await this.p.openMap();
+    if (!o.ok) return o;
+    try {
+      const r = await searchShore({
+        from, centre, maxMs: opts.maxMs,
+        look: async (radius, avoid) => {
+          const box: Box = { left_top: { x: centre.x - radius, y: centre.y - radius }, right_bottom: { x: centre.x + radius, y: centre.y + radius } };
+          const z = await this.zoomToFit(box);
+          if (!z.ok) return z;
+          const pan = await this.panTo(centre);
+          if (!pan.ok) return pan;
+          const part = clipBox(box, viewRect(this.p, await this.p.view())); // only what the map shows
+          return { ok: true, view: part ? await readShoreAvoiding(this.p, part, centre, avoid) : { area: box, water: 0, spots: [] } };
+        },
+        reach: (stand) => this.reach(stand),
+        edge: (max) => nearestUncharted(this.p, centre, max),
+      });
+      return r.ok ? this.fresh('shore', key, r.search, now) : r;
+    } finally {
+      await this.p.closeMap().catch(() => {});
+    }
   }
 
   /**

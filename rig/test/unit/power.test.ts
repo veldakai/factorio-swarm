@@ -285,3 +285,26 @@ test('power: a slow walk ends before the cap in a partial result that says what 
   // once a piece is placed no result tells the model to call setup_power again; before any piece it does (r1 above)
   assert.ok(!/(?<!not )call setup_power again/i.test(r3.reason + r4.reason));
 });
+
+test('power: a shore in view with no way on foot to any stand tile is not chosen; the search is asked near the lab and its advice is the reason', async () => {
+  const w = world({ water: true });
+  const asked: any[] = [], tried: any[] = [];
+  const r = await power(w.hands, {
+    consumer: lab, maxSeconds: 5,
+    reach: async (s) => { tried.push(s); return null; },
+    lookShore: async (near) => { asked.push(near); return { ok: true, spots: [], advice: 'no water charted within 150 tiles of 41,12: walk east, then look_shore again' }; },
+  });
+  assert.ok(tried.length >= 1, 'every stand tile is tested');
+  assert.deepEqual(asked, [lab.position]);
+  assert.ok(!r.ok && /^no water in view or charted near: no water charted within 150 tiles/.test(r.reason) && w.st.placeCalls === 0, JSON.stringify(r));
+  const failed = await power(world({ water: true }).hands, { consumer: lab, maxSeconds: 5, reach: async () => null, lookShore: async () => ({ ok: false, reason: 'map would not open' }) });
+  assert.ok(!failed.ok && /map would not open/.test(failed.reason));
+});
+
+test('power: with a way to the stand tile the shore in view is used and the search is not asked', async () => {
+  const w = world({ water: true });
+  let asked = 0;
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 5, reach: async () => 7, lookShore: async () => { asked++; return { ok: true, spots: [] }; } });
+  assert.equal(asked, 0);
+  assert.ok(w.st.placeCalls > 0, JSON.stringify(r));
+});
