@@ -45,6 +45,36 @@ export function tagPlaces(text: string, here?: string): string {
     .replace(PARENS, (all: string, a: string, sep: string, b: string) => (thousands(a, sep, b) ? all : tag(a, b)))).join('');
 }
 
+const num = (v: unknown): number | undefined => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+};
+
+/** One place from what a model may send: {x,y}, {position:{x,y}}, [x,y], "x,y" or "[gps=x,y]"; extra keys such as label are ignored. */
+function readPlace(v: unknown): Place | undefined {
+  if (typeof v === 'string') { const g = parseGps(v)[0]; if (g) return g; const m = v.match(new RegExp(`^\\s*\\(?(${NUM})\\s*[, ]\\s*(${NUM})\\)?\\s*$`)); return m ? { x: Number(m[1]), y: Number(m[2]) } : undefined; }
+  if (Array.isArray(v)) { const x = num(v[0]); const y = num(v[1]); return v.length === 2 && x !== undefined && y !== undefined ? { x, y } : undefined; }
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const x = num(o.x); const y = num(o.y);
+  if (x === undefined || y === undefined) return o.position && typeof o.position === 'object' ? readPlace(o.position) : undefined;
+  return { x, y, ...(typeof o.surface === 'string' && SURFACE.test(o.surface) ? { surface: o.surface } : {}) };
+}
+
+export const PLACES_EXAMPLE = '"places": [{"x": -14, "y": 60}]';
+
+/**
+ * The places of a chat call, whatever shape the model used: a list of {x,y} (label and surface allowed), a list of [x,y], "x,y"
+ * or "[gps=x,y]" strings, or one place instead of a list. A shape that cannot be read gives an error with one example.
+ */
+export function readPlaces(v: unknown): { places: Place[] } | { error: string } {
+  if (v === undefined || v === null || (Array.isArray(v) && v.length === 0)) return { places: [] };
+  const single = readPlace(v); // also a flat [x, y]
+  const items = single ? [single] : Array.isArray(v) ? v.map(readPlace) : [undefined];
+  if (items.some((p) => !p)) return { error: `places not understood. Give a list of objects with x and y in world tiles, for example ${PLACES_EXAMPLE}` };
+  return { places: items as Place[] };
+}
+
 /** What a chat line may carry besides its words. */
 export type Rich = {
   /** Places by number: "{1}" in the text is the first. Places the text does not mention follow it. */

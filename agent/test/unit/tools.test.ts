@@ -329,3 +329,18 @@ test('gather: arguments are checked (resource list, bounds at the edges) and the
   assert.equal(r.routine, 'gather');
   assert.match(r.reason, /no coal charted/);
 });
+test('chat: the places shapes seen in the lab1 kit traces pass validation and print tags; unreadable ones answer with an example', async () => {
+  const spec = defaultTools().get('chat')!;
+  const sent: string[] = [];
+  const h: any = { chat: async (s: string) => { sent.push(s); return { ok: true }; } };
+  const shapes: unknown[] = [[{ x: -14, y: 60 }], [{ x: -10, y: 66 }, { x: -14, y: 60 }, { x: 59, y: 29 }], { x: -14, y: 60 }, [-14, 60], [{ x: -14, y: 60, label: 'furnace' }], []];
+  for (const places of shapes) assert.equal(validateInput(spec.input_schema, { text: 'at {1}', places }), null, JSON.stringify(places));
+  assert.equal((await spec.run(h, { text: 'furnace at {1}', places: [{ x: -14, y: 60 }] })).ok, true);
+  await spec.run(h, { text: 'furnace at {1}', places: { x: -14, y: 60 } });
+  await spec.run(h, { text: 'furnace at {1}', places: [-14, 60] });
+  assert.deepEqual(sent, ['furnace at [gps=-14,60]', 'furnace at [gps=-14,60]', 'furnace at [gps=-14,60]']);
+  const bad = await spec.run(h, { text: 'at {1}', places: [{ x: 'north' }] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.reason, /for example "places"/);
+  assert.equal(sent.length, 3);
+});

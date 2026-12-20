@@ -10,7 +10,7 @@ import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src
 import { power as powerRoutine, POWER } from '../../rig/src/routines/power.ts';
 import { refuelRound, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import { forgetEntity } from './known.ts';
-import { richLine, type Place } from '../../rig/src/chat-text.ts';
+import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
@@ -75,6 +75,10 @@ function bounded<T extends Prop>(p: T, min: number, max: number): T {
   return out;
 }
 
+/** Properties the tool reads itself (the chat tool's places): any shape passes validation. Kept here so the schema stays strict-ready. */
+const looseProps = new WeakSet<Prop>();
+const loose = <T extends Prop>(p: T): T => { looseProps.add(p); return p; };
+
 /** Checks input against the schema subset we use. Returns a one-line problem, or null. */
 export function validateInput(schema: Schema, input: unknown): string | null {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return 'arguments must be an object';
@@ -83,6 +87,7 @@ export function validateInput(schema: Schema, input: unknown): string | null {
   for (const [k, v] of Object.entries(o)) {
     const p = schema.properties[k];
     if (!p) return `unknown argument "${k}"`;
+    if (looseProps.has(p)) continue;
     if (p.type === 'array') {
       if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) return `"${k}" must be a list of strings`;
       continue;
@@ -518,14 +523,16 @@ export const craft: Tool = changing({
 export const chat: Tool = {
   name: 'chat',
   description: 'Say something in the game chat, which every player on the server reads. Use it to answer a player or report progress, briefly. ' +
-    'Name a place with a map tag (players click it to see the spot): give it in "places" and write {1} (then {2}) where it goes, for example text "need coal at {1}". ' +
+    'Name a place with a map tag (players click it to see the spot): give it in "places" and write {1} (then {2}) where it goes, for example text "need coal at {1}" with places [{"x": -14, "y": 60}]. ' +
     'Name an item or entity you hold or looked at as {item:iron-plate} or {entity:stone-furnace} to show its icon.',
   input_schema: schema({
     text: { type: 'string', description: 'The message, short. {1} is the first place.' },
-    places: { type: 'array', description: 'Places the text mentions, world tiles, from what you looked at; an empty list when none.', items: { type: 'object', properties: { x, y }, required: ['x', 'y'], additionalProperties: false } },
+    places: loose({ type: 'array', description: `Places the text mentions, a list of objects with x and y in world tiles, from what you looked at, for example ${PLACES_EXAMPLE}. An empty list when none.`, items: { type: 'object', properties: { x, y }, required: ['x', 'y'], additionalProperties: false } }),
   }),
   async run(h, i) {
-    const places = Array.isArray(i.places) ? (i.places as Place[]).filter((p) => p && typeof p === 'object') : [];
+    const read = readPlaces(i.places);
+    if ('error' in read) return { ok: false, reason: read.error };
+    const places = read.places;
     const text = String(i.text ?? '');
     let here: string | undefined;
     let known: Set<string> | undefined;

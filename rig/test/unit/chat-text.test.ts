@@ -1,7 +1,7 @@
 // Unit: places in chat as Factorio rich text (speaking, hearing), and that Player.chat types the bytes untouched.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipChat, gpsTag, parseGps, richLine, tagPlaces } from '../../src/chat-text.ts';
+import { clipChat, gpsTag, parseGps, readPlaces, richLine, tagPlaces } from '../../src/chat-text.ts';
 import { Player } from '../../src/player.ts';
 import { chat as heardChat } from '../../src/senses.ts';
 
@@ -65,4 +65,31 @@ test('hearing: the console reads a typed tag into a position and keeps the raw t
   const lines = await heardChat({ raw: async () => ({ ok: true, items }) } as any);
   assert.equal(lines[1]!.text, 'build furnaces here [gps=10,-20] and [gps=1.5,2,vulcanus]');
   assert.deepEqual(lines[1]!.pings, [{ x: 10, y: -20 }, { x: 1.5, y: 2, surface: 'vulcanus' }]);
+});
+
+test('readPlaces accepts the shapes models sent in the lab1 kit traces and other reasonable ones', () => {
+  const at = (v: unknown) => (readPlaces(v) as any).places;
+  assert.deepEqual(at([{ x: -14, y: 60 }]), [{ x: -14, y: 60 }]);
+  assert.deepEqual(at([{ x: -10, y: 66 }, { x: -14, y: 60 }, { x: 59, y: 29 }]).length, 3);
+  assert.deepEqual(at([{ x: -23, y: 34 }, { x: -26, y: 34 }]), [{ x: -23, y: 34 }, { x: -26, y: 34 }]);
+  assert.deepEqual(at({ x: 1, y: 2, label: 'furnace' }), [{ x: 1, y: 2 }]);
+  assert.deepEqual(at([{ x: 1, y: 2, surface: 'vulcanus', label: 'f' }]), [{ x: 1, y: 2, surface: 'vulcanus' }]);
+  assert.deepEqual(at([3, -4]), [{ x: 3, y: -4 }]);
+  assert.deepEqual(at([[3, -4], [5, 6]]), [{ x: 3, y: -4 }, { x: 5, y: 6 }]);
+  assert.deepEqual(at(['-14,60', '[gps=1,2]', { position: { x: '7', y: '8' } }]), [{ x: -14, y: 60 }, { x: 1, y: 2 }, { x: 7, y: 8 }]);
+  assert.deepEqual(at(undefined), []);
+  assert.deepEqual(at([]), []);
+});
+
+test('readPlaces refuses what it cannot read with an example', () => {
+  for (const bad of [[{ x: 1 }], 'north', [{ x: 'a', y: 1 }], 5, [[1, 2, 3]], [{ x: 1, y: 2 }, null]]) {
+    const r = readPlaces(bad) as any;
+    assert.match(r.error, /for example "places": \[\{"x": -14, "y": 60\}\]/, JSON.stringify(bad));
+  }
+});
+
+test('richLine prints the same tags for every shape of the same place', () => {
+  for (const v of [[{ x: -14, y: 60 }], { x: -14, y: 60, label: 'furnace' }, [-14, 60], ['-14,60']]) {
+    assert.equal(richLine('furnace at {1}', { places: (readPlaces(v) as any).places }), 'furnace at [gps=-14,60]');
+  }
 });
