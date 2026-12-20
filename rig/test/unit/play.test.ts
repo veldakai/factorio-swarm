@@ -1,0 +1,268 @@
+// Unit tests for swarm play: options, the processes and environments it builds, the checks, teardown, the watcher's decisions and
+// the status text. No game and no network: the checks run on fakes. Secrets are invented.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, GROW_EVERY_MS, agentArgs, agentEnv, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines,
+  jevVarIn, newWatch, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, union, watchStep,
+  type CheckDeps, type Human, type PlayOpts, type Session, type StopDeps,
+} from '../../src/play.ts';
+import { JEV_KEY_VARS as AGENT_JEV_VARS } from '../../../agent/src/jev.ts';
+import { PRICES } from '../../../agent/src/budget.ts';
+import { preflight } from '../../src/eval/slots.ts';
+
+const KEY = 'jv-test-SECRET-0123456789';
+const opts = (more: string[] = []): PlayOpts => parsePlayStart(['--owner', 'Alexa', ...more]);
+
+test('the owner is required and never guessed; the defaults are two agents, Haiku, the burner-city-2 charter, caps 1 and 3 USD, local bind, auto-pause on', () => {
+  assert.throws(() => parsePlayStart([]), /--owner is required/);
+  assert.throws(() => parsePlayStart(['--owner', 'bad name!']), /letters, digits/);
+  const o = opts();
+  assert.deepEqual(o.owners, ['Alexa']);
+  assert.deepEqual(o.agents, HANDLES.slice(0, 2));
+  assert.equal(o.model, PLAY_MODEL);
+  assert.ok(PLAY_MODEL in PRICES, 'the default model has a price, so the cap counts it');
+  assert.equal(o.charter, 'burner-city-2');
+  assert.deepEqual(o.playbooks, ['burner-city']);
+  assert.equal(o.agentCap, 1);
+  assert.equal(o.sessionCap, 3);
+  assert.deepEqual(o.bind, { mode: 'local', address: '127.0.0.1' });
+  assert.equal(o.autoPause, true);
+  assert.equal(o.team, true);
+  assert.equal(o.jev, true);
+  assert.equal(o.name, 'play');
+  assert.equal(o.seed, undefined);
+});
+
+test('options: names, counts, seed, bind, planner, caps, switches', () => {
+  assert.deepEqual(parseAgents('ps1,ps2'), ['ps1', 'ps2']);
+  assert.deepEqual(parseAgents('3'), HANDLES.slice(0, 3));
+  for (const bad of ['0', '5', 'A1', 'a,a', 'a,b,c,d,e']) assert.throws(() => parseAgents(bad), /./, bad);
+  assert.deepEqual(parseBind('lan'), { mode: 'lan', address: '0.0.0.0' });
+  assert.deepEqual(parseBind('192.168.1.20'), { mode: 'address', address: '192.168.1.20' });
+  for (const bad of ['0.0.0', '256.1.1.1', 'localhost', '1.2.3.4:5']) assert.throws(() => parseBind(bad), /--bind/, bad);
+  assert.equal(opts(['--seed', '4294967295']).seed, 4294967295);
+  for (const bad of ['-1', '4294967296', 'x', '1.5']) assert.throws(() => opts(['--seed', bad]), /--seed/, bad);
+  const p = opts(['--planner']);
+  assert.equal(p.planner, true);
+  assert.equal(p.charter, 'starter-intent');
+  assert.equal(opts(['--planner', '--charter', 'burner-city']).charter, 'burner-city');
+  assert.equal(opts(['--no-auto-pause', '--no-jev', '--no-team']).autoPause, false);
+  assert.equal(opts(['--agent-cap', '0.5', '--session-cap', '0']).sessionCap, 0);
+  assert.throws(() => opts(['--agent-cap', '-1']), /dollars/);
+  assert.throws(() => parsePlayStart(['--owner', 'mira', '--agents', '2']), /also an agent name/);
+  assert.deepEqual(parsePlayStart(['--owner', 'Alexa,Bo']).owners, ['Alexa', 'Bo']);
+});
+
+test('the Jev key variable list equals the agent runtime\'s', () => assert.deepEqual(JEV_KEY_VARS, AGENT_JEV_VARS));
+
+test('one agent process per client: owner, Haiku, burner-city, caps, board; --shadow-jev only when a key variable is set', () => {
+  const o = opts();
+  const none = buildAgents(o, {});
+  assert.equal(none.length, 2);
+  assert.deepEqual(none[0].argv.slice(1), ['agent', 'run', 'mira', '--charter', 'burner-city-2', '--model', 'claude-haiku-5-5', '--cap', '1', '--max-steps', '50', '--playbook', 'burner-city', '--owner', 'Alexa']);
+  assert.ok(!none[0].argv.includes('--shadow-jev'));
+  const withKey = buildAgents(o, { JEV_API_KEY: KEY });
+  assert.ok(withKey[0].argv.includes('--shadow-jev'));
+  assert.ok(!buildAgents(opts(['--no-jev']), { JEV_API_KEY: KEY })[0].argv.includes('--shadow-jev'));
+  assert.deepEqual(agentArgs(opts(['--planner']), 'kit', false).slice(0, 6), ['agent', 'run', 'kit', '--charter', 'starter-intent', '--planner']);
+});
+
+test('the environment of an agent child: the profile and the board on the child only, the winning Jev key only, no RCON or test roots, nothing else changed', () => {
+  const base = { PATH: '/bin', HOME: '/h', JEV_API_KEY_FACTORIO: KEY, TYPESAFE_API_KEY: 'other-key-0000000000', FSWARM_RCON_PASSWORD: 'rcon-pw', FSWARM_SERVERS_ROOT: '/x', FSWARM_LOCKS_ROOT: '/y', ANTHROPIC_PROFILE: 'default', FSWARM_BOARD: 'old' };
+  const before = JSON.stringify(base);
+  const [a] = buildAgents(opts(), base);
+  assert.equal(a.env.ANTHROPIC_PROFILE, 'swarm');
+  assert.equal(a.env.FSWARM_BOARD, 'play');
+  assert.equal(a.env.JEV_API_KEY_FACTORIO, KEY);
+  assert.equal(a.env.TYPESAFE_API_KEY, undefined, 'only the key that wins is passed on');
+  for (const k of ['FSWARM_RCON_PASSWORD', 'FSWARM_SERVERS_ROOT', 'FSWARM_LOCKS_ROOT']) assert.equal(a.env[k], undefined, k);
+  assert.equal(a.env.PATH, '/bin');
+  assert.equal(JSON.stringify(base), before, 'the caller\'s environment is not touched');
+  assert.equal(process.env.ANTHROPIC_PROFILE === 'swarm', false, 'the profile is never exported by this process');
+  assert.deepEqual(a.envNames, ['ANTHROPIC_PROFILE', 'FSWARM_BOARD', 'JEV_API_KEY_FACTORIO']);
+  const off = agentEnv(opts(['--no-jev', '--no-team']), base, jevVarIn(base));
+  assert.equal(off.JEV_API_KEY_FACTORIO, undefined);
+  assert.equal(off.FSWARM_BOARD, undefined);
+  assert.equal(jevVarIn({ JEV_API_KEY: '  ' }), undefined, 'a blank value is no key');
+});
+
+test('nothing secret appears in any printed line: plan, checks, status, scrubbed errors', async () => {
+  const env = { PATH: '/bin', JEV_API_KEY: KEY, ANTHROPIC_API_KEY: 'sk-ant-fake-0123456789' };
+  const o = opts();
+  const printed: string[] = [...buildAgents(o, env).map(describeAgent)];
+  const deps: CheckDeps = { ...fakeDeps(env), listModels: async () => { throw new Error(`401 for key ${KEY} and sk-ant-fake-0123456789`); } };
+  const checks = await runChecks(o, deps, () => undefined);
+  printed.push(...formatChecks(checks));
+  printed.push(...statusLines(session(), { grafana: true, goals: {}, spent: 0, alive: () => true }));
+  const all = printed.join('\n');
+  assert.ok(!all.includes(KEY) && !all.includes('sk-ant-fake'), all);
+  assert.ok(all.includes('JEV_API_KEY'), 'the variable name is shown');
+  assert.equal(scrub(`a ${KEY} b`, secretValues(env)), 'a <hidden> b');
+  assert.deepEqual(secretValues({ JEV_API_KEY: KEY, SHORT_KEY: 'abc', PATH: '/bin/very/long/path' }), [KEY]);
+});
+
+function fakeDeps(env: Record<string, string | undefined> = {}): CheckDeps {
+  return {
+    env, exists: () => true, version: () => '2.1.25', availableGb: () => 20, load: () => 2, cores: 10, freePorts: async () => ({ port: 34400, rconPort: 27400 }),
+    serverExists: () => false, clientRunning: () => false, listModels: async () => '[]', grafana: async () => true, sessionRunning: () => false,
+  };
+}
+
+test('checks: all green, and each failure is named', async () => {
+  const ok = await runChecks(opts(), fakeDeps(), preflight);
+  assert.ok(ok.every((c) => c.ok), formatChecks(ok).join('\n'));
+  const failing = async (over: Partial<CheckDeps>) => (await runChecks(opts(), { ...fakeDeps(), ...over }, preflight)).filter((c) => !c.ok).map((c) => c.name);
+  assert.deepEqual(await failing({ version: () => '2.1.24' }), ['game']);
+  assert.deepEqual(await failing({ version: () => undefined }), ['game']);
+  assert.deepEqual(await failing({ availableGb: () => 3 }), ['memory']);
+  assert.deepEqual(await failing({ load: () => 99 }), ['memory']);
+  assert.deepEqual(await failing({ clientRunning: (n) => n === 'kit' }), ['clients']);
+  assert.deepEqual(await failing({ sessionRunning: () => true }), ['session']);
+  assert.deepEqual(await failing({ listModels: async () => { throw new Error('401 unauthorized'); } }), ['claude api']);
+  assert.deepEqual(await failing({ freePorts: async () => { throw new Error('no free port pair found'); } }), ['server']);
+  assert.deepEqual(await failing({ exists: () => false }), ['space age', 'bridge', 'burner-city-2.json', 'burner-city.md']);
+  const notes = formatChecks(await runChecks(opts(), fakeDeps({ JEV_API_KEY: KEY }), preflight)).join('\n');
+  assert.match(notes, /note  jev: shadow mode on, key variable JEV_API_KEY is set/);
+  assert.match(formatChecks(await runChecks(opts(), fakeDeps(), preflight)).join('\n'), /shadow mode off/);
+});
+
+test('the address to type: local only by default, the LAN addresses with --bind lan, a warning when it is open', () => {
+  const local = joinLines(parseBind('local'), 34300, ['192.168.1.20']).join('\n');
+  assert.match(local, /127\.0\.0\.1:34300/);
+  assert.ok(!local.includes('192.168.1.20'));
+  assert.match(local, /No password/);
+  assert.match(local, /2\.1\.25 with Space Age/);
+  assert.ok(!local.includes('Anyone who can reach'));
+  const lan = joinLines(parseBind('lan'), 34300, ['192.168.1.20']).join('\n');
+  assert.match(lan, /192\.168\.1\.20:34300/);
+  assert.match(lan, /Anyone who can reach that address can join/);
+  assert.match(joinLines(parseBind('10.0.0.5'), 34300).join('\n'), /10\.0\.0\.5:34300/);
+});
+
+test('the watcher: no pause during the start-up grace; pause only after 10 s with nobody (exactly 10 s pauses); resume when a human joins', () => {
+  const t0 = 1_000_000;
+  const none: Human[] = [];
+  assert.deepEqual(watchStep(newWatch(t0), none, t0 + STARTUP_GRACE_MS - 1, true).wants, [], 'inside the start-up grace nobody is paused');
+  const late = t0 + STARTUP_GRACE_MS + 5000;
+  let st = { ...newWatch(t0), emptySince: late };
+  assert.deepEqual(watchStep(st, none, late + EMPTY_BEFORE_PAUSE_MS - 1, true).wants, []);
+  const r = watchStep(st, none, late + EMPTY_BEFORE_PAUSE_MS, true);
+  assert.deepEqual(r.wants, [{ kind: 'pause' }]);
+  assert.equal(r.st.paused, true);
+  assert.deepEqual(watchStep(r.st, none, late + 60_000, true).wants, [], 'already paused: no second pause');
+  const me: Human = { name: 'Alexa', x: 3, y: 4 };
+  const back = watchStep(r.st, [me], late + 70_000, true);
+  assert.deepEqual(back.wants.map((w) => w.kind), ['resume', 'protect']);
+  assert.equal(back.st.paused, false);
+  assert.deepEqual(watchStep(newWatch(0, 0), none, 10_000_000, false).wants, [], 'auto-pause off never pauses');
+});
+
+test('the watcher: a joining human is protected once, then the area grows every 20 s (exactly 20 s)', () => {
+  const me: Human = { name: 'Alexa', x: 3, y: 4 };
+  let st = newWatch(0);
+  let r = watchStep(st, [me], 1000, true);
+  assert.deepEqual(r.wants, [{ kind: 'protect', human: me }]);
+  st = { ...r.st, haveClaim: { Alexa: true }, protectedAt: { Alexa: 1000 } };
+  assert.deepEqual(watchStep(st, [me], 1000 + GROW_EVERY_MS - 1, true).wants, []);
+  r = watchStep(st, [me], 1000 + GROW_EVERY_MS, true);
+  assert.deepEqual(r.wants, [{ kind: 'grow', human: me }]);
+  assert.deepEqual(watchStep(r.st, [me], 1000 + GROW_EVERY_MS + 1, true).wants, [], 'asked again only after another 20 s');
+});
+
+test('rectangles: around, inside, union', () => {
+  assert.deepEqual(around(10.5, -3.2, 16), { x1: -6, y1: -20, x2: 27, y2: 13 });
+  assert.ok(inside({ x1: 0, y1: 0, x2: 5, y2: 5 }, { x1: 0, y1: 0, x2: 5, y2: 5 }));
+  assert.ok(!inside({ x1: 0, y1: 0, x2: 6, y2: 5 }, { x1: 0, y1: 0, x2: 5, y2: 5 }));
+  assert.deepEqual(union({ x1: 0, y1: 0, x2: 5, y2: 5 }, { x1: -2, y1: 3, x2: 4, y2: 9 }), { x1: -2, y1: 0, x2: 5, y2: 9 });
+});
+
+function session(over: Partial<Session> = {}): Session {
+  return {
+    name: 'play', supervisor: 1, startedAt: new Date(Date.now() - 12 * 60_000).toISOString(), owners: ['Alexa'],
+    server: { name: 'play', port: 34300, seed: 77, bind: parseBind('local'), autoPause: true, startedByUs: true, created: true },
+    clients: [{ name: 'mira', startedByUs: true }, { name: 'kit', startedByUs: false }], agents: [{ name: 'mira', pid: 111, state: 'running' }, { name: 'kit', pid: 222, state: 'running' }],
+    agentCap: 1, sessionCap: 3, model: PLAY_MODEL, charter: 'burner-city-2', jev: false, team: true, paused: false, humans: [], protections: {}, capReached: false, notes: [], ...over,
+  };
+}
+
+function stopDeps(log: string[], aliveAfter: (pid: number) => boolean = () => false): StopDeps {
+  const dead = new Set<number>();
+  return {
+    alive: (pid) => !dead.has(pid) && (log.some((l) => l === `TERM ${pid}`) ? aliveAfter(pid) : true),
+    signal: (pid, sig) => { log.push(`${sig.slice(3)} ${pid}`); if (sig === 'SIGKILL') dead.add(pid); },
+    sleep: async () => {}, graceMs: 20,
+    stopClient: async (n) => { log.push(`client ${n}`); return 'stopped'; }, stopServer: async (n) => { log.push(`server ${n}`); return 'stopped'; },
+  };
+}
+
+test('stop: continues then terminates the agents, stops the clients and the server this session started, and leaves what it did not start', async () => {
+  const log: string[] = [];
+  const s = session();
+  const lines = await teardown(s, stopDeps(log));
+  assert.deepEqual(log, ['CONT 111', 'TERM 111', 'CONT 222', 'TERM 222', 'client mira', 'server play']);
+  assert.ok(!log.includes('client kit'), 'a client this session did not start is left alone');
+  assert.deepEqual(s.agents.map((a) => a.state), ['stopped', 'stopped']);
+  assert.match(lines.join('\n'), /agent mira: stopped/);
+  const reused = await teardown(session({ server: { ...session().server, startedByUs: false } }), stopDeps([]));
+  assert.match(reused.join('\n'), /server play: left running \(this session did not start it\)/);
+});
+
+test('stop: an agent that ignores SIGTERM is killed after the grace time', async () => {
+  const log: string[] = [];
+  const lines = await teardown(session(), stopDeps(log, () => true));
+  assert.ok(log.includes('KILL 111') && log.includes('KILL 222'));
+  assert.match(lines.join('\n'), /agent mira: killed after/);
+});
+
+test('stop: a failing client stop does not keep the server from stopping', async () => {
+  const log: string[] = [];
+  const d = { ...stopDeps(log), stopClient: async () => { throw new Error('no client named mira'); } };
+  const lines = await teardown(session(), d);
+  assert.ok(log.includes('server play'));
+  assert.match(lines.join('\n'), /client mira: no client named mira/);
+});
+
+test('session spend counts the agents\' spend files from the start on, the planner\'s too, and a spend exactly at the start', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'play-'));
+  try {
+    const put = (a: string, f: string, rows: unknown) => { fs.mkdirSync(path.join(root, 'agents', a), { recursive: true }); fs.writeFileSync(path.join(root, 'agents', a, f), JSON.stringify(rows)); };
+    put('mira', 'spend.json', [{ at: 100, usd: 5 }, { at: 1000, usd: 0.25 }, { at: 2000, usd: 0.5 }]);
+    put('mira', 'planner-spend.json', [{ at: 1500, usd: 0.1 }]);
+    put('kit', 'spend.json', [{ at: 1000, usd: 0.15 }]);
+    assert.equal(Number(sessionSpend(['mira', 'kit'], 1000, root).toFixed(4)), 1);
+    assert.equal(sessionSpend(['nobody'], 0, root), 0);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the current goal is read from the newest task request in the model log', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'play-'));
+  try {
+    const dir = path.join(root, 'traces', '20261220-000001');
+    fs.mkdirSync(dir, { recursive: true });
+    const req = (from: number, goal: string) => JSON.stringify({ step: 1, request: { from, messages: [{ role: 'user', content: `Charter x.\nYour goal now: ${goal}\nIt counts as done when` }] } });
+    fs.writeFileSync(path.join(dir, 'mira.model.jsonl'), [req(0, 'Place 2 burner mining drills'), req(3, 'ignored: a later step of the same task'), req(0, 'Fuel the furnaces')].join('\n') + '\n');
+    assert.equal(currentGoal('mira', 0, root), 'Fuel the furnaces');
+    assert.equal(currentGoal('kit', 0, root), undefined);
+    assert.equal(currentGoal('mira', Date.now() + 60_000, root), undefined, 'a log from before the session is not this session');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('status: server, address, who is online, each agent with its goal, spend against the caps, the Grafana page', () => {
+  const s = session({ paused: true, humans: ['Alexa'], protections: { Alexa: { id: 'c1', rect: { x1: 0, y1: 0, x2: 32, y2: 32 } } }, notes: ['10:00:00 protecting Alexa'] });
+  const text = statusLines(s, { online: ['Alexa', 'mira'], grafana: false, goals: { mira: 'Fuel the furnaces' }, spent: 0.42, alive: (a) => a.name === 'mira' }).join('\n');
+  assert.match(text, /server    play  seed 77  default map settings  port 34300\/udp  bound to 127\.0\.0\.1/);
+  assert.match(text, /127\.0\.0\.1:34300/);
+  assert.match(text, /PAUSED now/);
+  assert.match(text, /online    Alexa \(human\), mira \(agent\)/);
+  assert.match(text, /agent     mira .*paused .*goal: Fuel the furnaces/);
+  assert.match(text, /agent     kit .*not running .*goal: \(none seen yet\)/);
+  assert.match(text, /spend     \$0\.42 of \$3\.00 session cap; agent cap \$1\.00 per hour each/);
+  assert.match(text, /http:\/\/127\.0\.0\.1:3030\/d\/swarm-live  \(Grafana not running/);
+  assert.match(text, /Alexa 0,0 to 32,32/);
+  assert.match(statusLines(s, { grafana: true, goals: {}, spent: 0, alive: () => true }).join('\n'), /online    unknown/);
+  assert.match(statusLines(session({ capReached: true }), { grafana: true, goals: {}, spent: 3.1, alive: () => true }).join('\n'), /REACHED/);
+});

@@ -282,7 +282,7 @@ const hearWith = async (from: string, text: string, kinds: Record<string, [strin
   const said: string[] = [];
   const book = new Rulebook();
   const base = provider(kinds);
-  const failing: ReflexProvider = { id: base.id, complete: async (r) => (opts.interpretFails && r.user.includes('kind: ') ? { text: JSON.stringify({ rule: 'x', scope: 'permanent', scope_value: '', confidence: 0.1 }), usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, model: 'claude-haiku-5-5', stopReason: 'end_turn' } : base.complete(r)) };
+  const failing: ReflexProvider = { id: base.id, complete: async (r, sig) => (opts.interpretFails && r.user.includes('kind: ') ? { text: JSON.stringify({ rule: 'x', scope: 'permanent', scope_value: '', confidence: 0.1 }), usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, model: 'claude-haiku-5-5', stopReason: 'end_turn' } : base.complete(r, sig)) };
   const ears = new Ears({ heard: async (s) => [line(5, from, text)].filter((l) => l.tick > s), say: async (t) => { said.push(t); }, book, me: 'ada', owners: opts.owners ?? ['miro'], ask: { provider: failing } });
   return { note: await ears.poll(), said, book };
 };

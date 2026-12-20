@@ -1,0 +1,347 @@
+// swarm play: the plan of a play session (a human and AI agents on one map): options, the processes and environments it
+// starts, the checks before it starts anything, the session file, teardown and the status text. Pure where it can be;
+// the supervisor that runs it is play-run.ts. No secret is ever printed: environments are shown by variable name only.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { APP, DYLIB, ROOT, RUNTIME, readJson, requireName, serverDir, validName } from './paths.ts';
+import { isRunning, parseArgs, flag } from './proc.ts';
+import { AGENT_ENV_BLOCKED } from './eval/milestone.ts';
+
+export const HANDLES = ['mira', 'kit', 'juno', 'otto'];
+export const MAX_AGENTS = HANDLES.length;
+export const PLAY_MODEL = 'claude-haiku-5-5';
+export const DEFAULT_CHARTER = 'burner-city-2';
+export const PLANNER_CHARTER = 'starter-intent';
+export const PLAYBOOKS = ['burner-city'];
+export const DEFAULT_AGENT_CAP = 1; // USD per agent per hour (the agent's own rolling cap)
+export const DEFAULT_SESSION_CAP = 3; // USD for the whole session, all agents together
+export const GAME_VERSION = '2.1.25';
+export const GRAFANA = 'http://127.0.0.1:3030';
+export const LIVE_PAGE = GRAFANA + '/d/swarm-live';
+/** The same list as agent/src/jev.ts (a test keeps them equal); rig/ must not import the SDK that file reaches. */
+export const JEV_KEY_VARS = ['JEV_API_KEY_FACTORIO', 'TYPESAFE_API_KEY', 'JEV_API_KEY'];
+/** Letters, digits, - and _ : the board refuses to protect any other human name. */
+export const HUMAN_RE = /^[A-Za-z0-9_-]{1,40}$/;
+
+export type Bind = { mode: 'local' | 'lan' | 'address'; address: string };
+export type PlayOpts = {
+  name: string; owners: string[]; agents: string[]; seed?: number; bind: Bind; autoPause: boolean;
+  charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number;
+  jev: boolean; team: boolean; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
+};
+
+export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N] [--bind local|lan|IPV4]\n'
+  + '       [--no-auto-pause] [--planner] [--charter NAME] [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
+  + '       [--max-steps N] [--no-jev] [--no-team] [--dry-run]\n       swarm play status [--name play]\n       swarm play stop [--name play]';
+
+export function parseBind(s: string | undefined): Bind {
+  if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
+  if (s === 'lan') return { mode: 'lan', address: '0.0.0.0' };
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (!m || m.slice(1).some((o) => Number(o) > 255)) throw new Error('--bind must be local, lan or an IPv4 address such as 192.168.1.20');
+  return { mode: 'address', address: s };
+}
+
+/** --agents 2 (the first two handles) or --agents ada,bob (your names; they become the in-game handles). */
+export function parseAgents(s: string | undefined): string[] {
+  if (s === undefined) return HANDLES.slice(0, 2);
+  if (/^\d+$/.test(s)) {
+    if (Number(s) < 1 || Number(s) > MAX_AGENTS) throw new Error(`--agents must be 1 to ${MAX_AGENTS}, or a list of names`);
+    return HANDLES.slice(0, Number(s));
+  }
+  const list = s.split(',').map((x) => x.trim());
+  if (list.length > MAX_AGENTS) throw new Error(`give 1 to ${MAX_AGENTS} agents`);
+  for (const n of list) requireName('agent', n);
+  if (new Set(list).size !== list.length) throw new Error('an agent name is given twice');
+  return list;
+}
+
+const dollars = (what: string, v: string | undefined, dflt: number): number => {
+  const n = Number(v ?? dflt);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${what} must be dollars, 0 or more`);
+  return n;
+};
+
+/** Options of swarm play start. The owner is required and never guessed. */
+export function parsePlayStart(rest: string[]): PlayOpts {
+  const a = parseArgs(rest, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'dry-run']);
+  if (a.pos.length) throw new Error(USAGE);
+  const ownerArg = flag(a, 'owner');
+  if (!ownerArg) throw new Error('--owner is required: your in-game name (Factorio, top right of the main menu). It is not guessed.\n' + USAGE);
+  const owners = ownerArg.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!owners.length) throw new Error('--owner needs a name');
+  for (const o of owners) if (!HUMAN_RE.test(o)) throw new Error(`--owner ${JSON.stringify(o)}: letters, digits, - and _ only (up to 40)`);
+  const name = requireName('play session', flag(a, 'name') ?? 'play');
+  const agents = parseAgents(flag(a, 'agents'));
+  for (const o of owners) if (agents.some((n) => n.toLowerCase() === o.toLowerCase())) throw new Error(`the owner name ${o} is also an agent name`);
+  const seed = flag(a, 'seed');
+  if (seed !== undefined && !(/^\d+$/.test(seed) && Number(seed) <= 4294967295)) throw new Error('--seed must be a whole number, 0 to 4294967295');
+  const planner = a.flags.planner === true;
+  const charter = flag(a, 'charter') ?? (planner ? PLANNER_CHARTER : DEFAULT_CHARTER);
+  if (!validName(charter)) throw new Error('--charter must be a charter name such as burner-city-2');
+  const maxSteps = Number(flag(a, 'max-steps') ?? 50);
+  if (!Number.isInteger(maxSteps) || maxSteps < 1) throw new Error('--max-steps must be a whole number, 1 or more');
+  return {
+    name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
+    charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP),
+    jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, playbooks: PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true,
+  };
+}
+
+/** The first Jev key variable that holds a value, by the order the agent itself uses; undefined when none does. */
+export const jevVarIn = (env: Record<string, string | undefined>): string | undefined => JEV_KEY_VARS.find((k) => (env[k] ?? '').trim());
+
+export type AgentPlan = { name: string; argv: string[]; env: Record<string, string>; envNames: string[]; shadowJev: boolean };
+
+/** Arguments of swarm agent run for one agent (after the script path). */
+export function agentArgs(o: PlayOpts, name: string, shadowJev: boolean): string[] {
+  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), '--model', o.model, '--cap', String(o.agentCap), '--max-steps', String(o.maxSteps),
+    ...o.playbooks.flatMap((p) => ['--playbook', p]), ...o.owners.flatMap((w) => ['--owner', w]), ...(shadowJev ? ['--shadow-jev'] : [])];
+}
+
+/**
+ * The environment of one agent process: the operator's own, without RCON and test-root settings and without any Jev key but the one
+ * that wins, plus the API profile (this child only: never exported, never written to a file, never put in the supervisor's own
+ * environment) and the board name. The key comes only from the environment of this command; no file is read.
+ */
+export function agentEnv(o: PlayOpts, base: Record<string, string | undefined>, jevVar: string | undefined): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (v === undefined || AGENT_ENV_BLOCKED.test(k) || k === 'ANTHROPIC_PROFILE' || k === 'FSWARM_BOARD') continue;
+    if (JEV_KEY_VARS.includes(k) && !(o.jev && k === jevVar)) continue;
+    env[k] = v;
+  }
+  env.ANTHROPIC_PROFILE = 'swarm';
+  if (o.team) env.FSWARM_BOARD = o.name;
+  return env;
+}
+
+export function buildAgents(o: PlayOpts, base: Record<string, string | undefined>): AgentPlan[] {
+  const jevVar = o.jev ? jevVarIn(base) : undefined;
+  return o.agents.map((name) => {
+    const env = agentEnv(o, base, jevVar);
+    const added = ['ANTHROPIC_PROFILE', ...(o.team ? ['FSWARM_BOARD'] : []), ...(jevVar ? [jevVar] : [])];
+    return { name, argv: [path.join(ROOT, 'rig/src/cli.ts'), ...agentArgs(o, name, jevVar !== undefined)], env, envNames: added, shadowJev: jevVar !== undefined };
+  });
+}
+
+/** One printable line for an agent process: the variables it gets by name (never the values) and its command. */
+export const describeAgent = (p: AgentPlan): string => `env ${p.envNames.join(' ')} node ${p.argv.map((x, i) => (i === 0 ? path.relative(ROOT, x) : x)).join(' ')}`;
+
+/** Values that must never be printed or logged: the Jev key and anything whose variable name says key, token, secret or password. */
+export function secretValues(env: Record<string, string | undefined>): string[] {
+  return Object.entries(env).filter(([k, v]) => v && v.trim().length >= 8 && (JEV_KEY_VARS.includes(k) || /(KEY|TOKEN|SECRET|PASSWORD)/i.test(k))).map(([, v]) => v!.trim());
+}
+export const scrub = (text: string, secrets: string[]): string => secrets.reduce((t, s) => t.split(s).join('<hidden>'), text);
+
+// ----- addresses -----
+export function lanAddresses(nets: ReturnType<typeof os.networkInterfaces> = os.networkInterfaces()): string[] {
+  return Object.values(nets).flatMap((l) => l ?? []).filter((n) => n.family === 'IPv4' && !n.internal).map((n) => n.address);
+}
+
+/** What to type in Multiplayer, Connect to address. */
+export function joinLines(bind: Bind, port: number, lan: string[] = lanAddresses()): string[] {
+  const l = ['Factorio: Multiplayer > Connect to address, type:'];
+  if (bind.mode === 'local') l.push(`  127.0.0.1:${port}     (this Mac only; --bind lan opens it to your network)`);
+  else if (bind.mode === 'lan') {
+    l.push(`  127.0.0.1:${port}     (this Mac)`);
+    for (const a of lan) l.push(`  ${a}:${port}     (another machine on your network)`);
+  } else l.push(`  ${bind.address}:${port}`);
+  l.push('No password. Your game must be version ' + GAME_VERSION + ' with Space Age on (another version or a missing expansion is refused when you connect).');
+  if (bind.mode !== 'local') l.push('Anyone who can reach that address can join: there is no password and no account check.');
+  return l;
+}
+
+// ----- checks before anything starts -----
+export type Check = { name: string; ok: boolean; detail: string; warn?: boolean };
+export type CheckDeps = {
+  env: Record<string, string | undefined>; exists: (p: string) => boolean; version: () => string | undefined; availableGb: () => number; load: () => number; cores: number;
+  freePorts: () => Promise<{ port: number; rconPort: number }>; serverExists: (name: string) => boolean;
+  clientRunning: (name: string) => boolean; listModels: (env: Record<string, string>) => Promise<string>; grafana: () => Promise<boolean>; sessionRunning: (name: string) => boolean;
+};
+
+export async function runChecks(o: PlayOpts, d: CheckDeps, preflight: (x: { availableGb: number; load: number; cores: number; newClients: number }) => string | undefined): Promise<Check[]> {
+  const out: Check[] = [];
+  const add = (name: string, ok: boolean, detail: string, warn = false) => out.push({ name, ok, detail, ...(warn ? { warn } : {}) });
+  const v = d.version();
+  add('game', v === GAME_VERSION, v ? `Factorio ${v}${v === GAME_VERSION ? '' : ` (this rig is verified on ${GAME_VERSION})`}` : `no game at ${APP} (run: swarm setup)`);
+  const sa = d.exists(path.join(APP, 'Contents/data/space-age'));
+  add('space age', sa, sa ? 'the Space Age data is in the game copy' : 'no Space Age data in the game copy');
+  add('bridge', d.exists(DYLIB), d.exists(DYLIB) ? 'built' : 'missing (run: swarm setup)');
+  const running = d.sessionRunning(o.name);
+  add('session', !running, running ? `play session ${o.name} is already running (swarm play status / stop)` : `no session named ${o.name} is running`);
+  const busy = o.agents.filter((n) => d.clientRunning(n));
+  add('clients', busy.length === 0, busy.length ? `client ${busy.join(', ')} is already running: another session or test uses it (pick other names with --agents)` : `${o.agents.join(', ')} are free`);
+  const why = preflight({ availableGb: d.availableGb(), load: d.load(), cores: d.cores, newClients: o.agents.length });
+  add('memory', why === undefined, why ?? `${d.availableGb().toFixed(1)} GB free for ${o.agents.length} background client(s) (about 1.8 GB each), load ${d.load().toFixed(1)} on ${d.cores} cores`);
+  if (d.serverExists(o.name)) add('server', true, `server ${o.name} exists and is reused`);
+  else {
+    try { const p = await d.freePorts(); add('server', true, `new server ${o.name}: game port ${p.port}/udp and rcon ${p.rconPort}/tcp are free`); } catch (e) { add('server', false, (e as Error).message); }
+  }
+  for (const f of [path.join(ROOT, 'charters', o.charter + '.json'), ...o.playbooks.map((p) => path.join(ROOT, 'playbooks', p + '.md'))]) add(path.basename(f), d.exists(f), d.exists(f) ? 'found' : `missing: ${f}`);
+  const key = jevVarIn(d.env);
+  if (!o.jev) add('jev', true, 'off (--no-jev): nothing is sent to Jev', true);
+  else if (key) add('jev', true, `shadow mode on, key variable ${key} is set (value not shown): the chat lines the agents hear are also sent to TypeSafe`, true);
+  else add('jev', true, `shadow mode off: none of ${JEV_KEY_VARS.join(', ')} is set in this shell (docs/play.md says how to load it)`, true);
+  try {
+    await d.listModels(agentEnv(o, d.env, undefined));
+    add('claude api', true, 'profile swarm answered a models list call (free)');
+  } catch (e) {
+    add('claude api', false, scrub(`profile swarm did not answer: ${(e as Error).message.split('\n')[0].slice(0, 160)}; run: ant auth login --profile swarm`, secretValues(d.env)));
+  }
+  add('grafana', true, (await d.grafana()) ? `up: ${LIVE_PAGE}` : 'not running: start it with swarm obs up to watch the agents (the game works without it)', true);
+  return out;
+}
+
+export const formatChecks = (cs: Check[]): string[] => cs.map((c) => `${c.ok ? (c.warn ? 'note' : 'ok  ') : 'FAIL'}  ${c.name}: ${c.detail}`);
+
+/** The real dependencies of the checks (available memory is filled in by play-run: it needs vm_stat). */
+export function realCheckDeps(env: Record<string, string | undefined>, availableGb: () => number, freePorts: CheckDeps['freePorts'], clientRunning: CheckDeps['clientRunning']): CheckDeps {
+  return {
+    env, availableGb, freePorts, clientRunning,
+    exists: (p) => fs.existsSync(p),
+    version: () => readJson<{ version?: string }>(path.join(APP, 'Contents/data/base/info.json'))?.version,
+    load: () => os.loadavg()[0], cores: os.cpus().length,
+    serverExists: (n) => fs.existsSync(path.join(serverDir(n), 'server.json')),
+    listModels: (e) => new Promise((resolve, reject) => execFile('ant', ['models', 'list', '--limit', '1'], { env: e, timeout: 20_000, maxBuffer: 1 << 20 }, (err, out, errOut) => (err ? reject(new Error((errOut || err.message).trim())) : resolve(out)))),
+    grafana: async () => { try { return (await fetch(GRAFANA + '/api/health', { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } },
+    sessionRunning: (n) => { const s = readSession(n); return !!s && sessionAlive(s); },
+  };
+}
+
+// ----- the session file: what status and stop read -----
+export type SessionAgent = { name: string; pid?: number; state: 'starting' | 'running' | 'exited' | 'stopped'; exit?: string };
+export type Rect = { x1: number; y1: number; x2: number; y2: number };
+export type Session = {
+  name: string; supervisor: number; startedAt: string; owners: string[];
+  server: { name: string; port: number; seed?: number; bind: Bind; autoPause: boolean; startedByUs: boolean; created: boolean };
+  clients: { name: string; startedByUs: boolean }[]; agents: SessionAgent[];
+  agentCap: number; sessionCap: number; model: string; charter: string; jev: boolean; team: boolean;
+  paused: boolean; humans: string[]; protections: Record<string, { id: string; rect: Rect }>; capReached: boolean; notes: string[]; ended?: string; closed?: string[];
+};
+
+export const sessionDir = (name: string): string => path.join(RUNTIME, 'play', name);
+export const sessionPath = (name: string): string => path.join(sessionDir(name), 'session.json');
+export const readSession = (name: string): Session | undefined => readJson<Session>(sessionPath(name));
+export function writeSession(s: Session): void {
+  fs.mkdirSync(sessionDir(s.name), { recursive: true });
+  const tmp = sessionPath(s.name) + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + '\n');
+  fs.renameSync(tmp, sessionPath(s.name));
+}
+/** True when the supervisor process of the session is still there. */
+export const sessionAlive = (s: Session): boolean => isRunning(s.supervisor, 'cli.ts') && !s.ended;
+export const note = (s: Session, line: string): void => { s.notes = [...s.notes, `${new Date().toISOString().slice(11, 19)} ${line}`].slice(-8); };
+
+// ----- teardown: stops what this session started, by name, and nothing else -----
+export type StopDeps = {
+  alive: (pid: number, name: string) => boolean; signal: (pid: number, sig: NodeJS.Signals) => void; sleep: (ms: number) => Promise<void>;
+  stopClient: (name: string) => Promise<string>; stopServer: (name: string) => Promise<string>; graceMs: number;
+};
+
+export async function teardown(s: Session, d: StopDeps): Promise<string[]> {
+  const lines: string[] = [];
+  const mine = s.agents.filter((a) => a.pid && d.alive(a.pid, a.name));
+  for (const a of mine) { try { d.signal(a.pid!, 'SIGCONT'); d.signal(a.pid!, 'SIGTERM'); } catch { /* gone */ } } // a stopped process takes no signal until continued
+  const end = Date.now() + d.graceMs;
+  while (mine.some((a) => d.alive(a.pid!, a.name)) && Date.now() < end) await d.sleep(300);
+  for (const a of mine) {
+    if (d.alive(a.pid!, a.name)) { try { d.signal(a.pid!, 'SIGKILL'); } catch { /* gone */ } lines.push(`agent ${a.name}: killed after ${Math.round(d.graceMs / 1000)} s`); } else lines.push(`agent ${a.name}: stopped`);
+    a.state = 'stopped';
+  }
+  for (const c of s.clients.filter((x) => x.startedByUs)) { try { lines.push(`client ${c.name}: ${await d.stopClient(c.name)}`); } catch (e) { lines.push(`client ${c.name}: ${(e as Error).message}`); } }
+  if (s.server.startedByUs) { try { lines.push(`server ${s.server.name}: ${await d.stopServer(s.server.name)}`); } catch (e) { lines.push(`server ${s.server.name}: ${(e as Error).message}`); } }
+  else lines.push(`server ${s.server.name}: left running (this session did not start it)`);
+  return lines;
+}
+
+// ----- the watcher's decisions: pause with no human, protect humans (pure) -----
+export const EMPTY_BEFORE_PAUSE_MS = 10_000;
+export const GROW_EVERY_MS = 20_000;
+export const STARTUP_GRACE_MS = 60_000;
+export type Human = { name: string; x: number; y: number };
+export type WatchState = { paused: boolean; emptySince: number | null; graceUntil: number; protectedAt: Record<string, number>; haveClaim: Record<string, boolean> };
+export type Want = { kind: 'pause' } | { kind: 'resume' } | { kind: 'protect'; human: Human } | { kind: 'grow'; human: Human };
+
+export const newWatch = (now: number, graceMs = STARTUP_GRACE_MS): WatchState => ({ paused: false, emptySince: null, graceUntil: now + graceMs, protectedAt: {}, haveClaim: {} });
+
+/** What to do now, given who is online. Returns the changed state; the caller applies the wants and records haveClaim when a claim was made. */
+export function watchStep(st: WatchState, humans: Human[], now: number, autoPause: boolean): { st: WatchState; wants: Want[] } {
+  const next: WatchState = { ...st, protectedAt: { ...st.protectedAt }, haveClaim: { ...st.haveClaim } };
+  const wants: Want[] = [];
+  if (humans.length) next.emptySince = null; else next.emptySince ??= now;
+  if (autoPause) {
+    if (!next.paused && humans.length === 0 && now >= next.graceUntil && now - (next.emptySince ?? now) >= EMPTY_BEFORE_PAUSE_MS) { next.paused = true; wants.push({ kind: 'pause' }); }
+    else if (next.paused && humans.length > 0) { next.paused = false; wants.push({ kind: 'resume' }); }
+  }
+  for (const h of humans) {
+    if (!next.haveClaim[h.name]) wants.push({ kind: 'protect', human: h });
+    else if (now - (next.protectedAt[h.name] ?? 0) >= GROW_EVERY_MS) { next.protectedAt[h.name] = now; wants.push({ kind: 'grow', human: h }); }
+  }
+  return { st: next, wants };
+}
+
+/** The rectangle of radius r tiles around a position. */
+export const around = (x: number, y: number, r: number): Rect => ({ x1: Math.floor(x - r), y1: Math.floor(y - r), x2: Math.ceil(x + r), y2: Math.ceil(y + r) });
+export const inside = (inner: Rect, outer: Rect): boolean => inner.x1 >= outer.x1 && inner.y1 >= outer.y1 && inner.x2 <= outer.x2 && inner.y2 <= outer.y2;
+export const union = (a: Rect, b: Rect): Rect => ({ x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2) });
+
+// ----- spend and goal, read from the agents' own files -----
+/** Dollars this session's agents spent since it started: their spend files (operator and reflexes) and planner files. */
+export function sessionSpend(agents: string[], sinceMs: number, root: string = RUNTIME): number {
+  let total = 0;
+  for (const a of agents) for (const f of ['spend.json', 'planner-spend.json']) {
+    const rows = readJson<{ at: number; usd: number }[]>(path.join(root, 'agents', a, f));
+    if (Array.isArray(rows)) total += rows.filter((e) => typeof e?.at === 'number' && e.at >= sinceMs).reduce((n, e) => n + (Number(e.usd) || 0), 0);
+  }
+  return total;
+}
+
+/** The goal text of the agent's newest task, from the tail of its newest model log (the first request of a task carries it). */
+export function currentGoal(agent: string, sinceMs: number, root: string = RUNTIME): string | undefined {
+  const dir = path.join(root, 'traces');
+  if (!fs.existsSync(dir)) return undefined;
+  const runs = fs.readdirSync(dir).map((r) => path.join(dir, r, agent + '.model.jsonl')).filter((f) => fs.existsSync(f) && fs.statSync(f).mtimeMs >= sinceMs).sort();
+  const f = runs[runs.length - 1];
+  if (!f) return undefined;
+  const size = fs.statSync(f).size;
+  const fd = fs.openSync(f, 'r');
+  try {
+    const len = Math.min(size, 1_500_000);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    for (const l of buf.toString('utf8').split('\n').reverse()) {
+      if (!/"from":0\b/.test(l)) continue;
+      const m = /Your goal now: ([^\\\n]{1,160})/.exec(l);
+      if (m) return m[1].trim();
+    }
+  } finally { fs.closeSync(fd); }
+  return undefined;
+}
+
+// ----- status text -----
+export type Live = { online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; spent: number; alive: (a: SessionAgent) => boolean; now?: number };
+const age = (ms: number) => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+
+export function statusLines(s: Session, live: Live): string[] {
+  const up = sessionAlive(s);
+  const l: string[] = [];
+  l.push(`play session ${s.name}: ${up ? `running, supervisor pid ${s.supervisor}, up ${age((live.now ?? Date.now()) - Date.parse(s.startedAt))}` : 'NOT running (the supervisor is gone: run swarm play stop ' + s.name + ' to clean up)'}`);
+  l.push(`server    ${s.server.name}  seed ${s.server.seed ?? '?'}  default map settings  port ${s.server.port}/udp  bound to ${s.server.bind.address}  autosave every 10 min`);
+  joinLines(s.server.bind, s.server.port).forEach((j, i) => l.push((i === 0 ? 'join      ' : '          ') + j));
+  l.push(`game      auto-pause ${s.server.autoPause ? 'on' : 'off'}; ${s.paused ? 'PAUSED now (no human online; the agents wait)' : 'running'}`);
+  const names = new Set(s.agents.map((a) => a.name));
+  l.push(`online    ${live.online ? (live.online.length ? live.online.map((n) => `${n} (${names.has(n) ? 'agent' : 'human'})`).join(', ') : 'nobody') : 'unknown (the server did not answer)'}`);
+  for (const a of s.agents) {
+    const state = a.state === 'exited' ? `exited (${a.exit ?? '?'})` : a.state === 'stopped' ? 'stopped' : !live.alive(a) ? 'not running' : s.paused ? 'paused' : a.state;
+    l.push(`agent     ${a.name.padEnd(8)} ${state.padEnd(14)} goal: ${live.goals[a.name] ?? '(none seen yet)'}`);
+  }
+  l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}`);
+  const prot = Object.entries(s.protections).map(([n, p]) => `${n} ${p.rect.x1},${p.rect.y1} to ${p.rect.x2},${p.rect.y2}`).join('; ');
+  l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, human protection: ${prot || 'waits for a human to join'}`);
+  l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);
+  for (const n of s.notes.slice(-3)) l.push('note      ' + n);
+  return l;
+}

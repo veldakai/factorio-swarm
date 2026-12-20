@@ -42,6 +42,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm status
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...
                                          one model-driven task in the agent's running client (needs credentials)
+  swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N] [--bind local|lan] [--no-auto-pause] [--dry-run] | status | stop
+                                         a play session: a server on the default map, AI agents and you (docs/play.md)
   swarm land [--dry-run]                 run inside a worktree: rebase onto main, tsc + npm test, fast-forward main,
                                          commit the status files, push to backup (docs/workforce.md)
   swarm guard [status|set]               report / set the pre-commit guard of the main checkout (core.hooksPath)
@@ -368,6 +370,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'agent') await agentCmd(sub, rest);
   else if (cmd === 'reflex') await reflexCmd(sub, rest);
   else if (cmd === 'flow') await flowCmd(sub, rest);
+  else if (cmd === 'play') await (await import('./play-run.ts')).playCommand(sub, rest);
   else if (cmd === 'calc') (await import('./calccmd.ts')).calcCommand(argv.slice(1));
   else if (cmd === 'data') (await import('./calccmd.ts')).dataCommand(sub);
   else if (cmd === 'eval') await (await import('./eval/cli.ts')).evalCommand(sub, rest);
