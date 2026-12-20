@@ -10,7 +10,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | Routine | Version | Status |
 |---|---|---|
 | `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 and the amount-based time limit not run live yet |
-| `power` | 3 | working; live tests pass (see below) |
+| `power` | 4 | version 4 continues what stands (see below); live run recorded below |
 
 ## gather
 
@@ -86,24 +86,33 @@ that selects exactly the target. A tree completely covered by others stays unsel
 
 ## power
 
-Steam power for one building (a lab), from an offshore pump on a shore. Tool: `setup_power`. Working: one call from 30 tiles away ends with a working engine (below).
+Steam power for one building (a lab), from an offshore pump on a shore. Tool: `setup_power`. Working: one call from 30 tiles away ends with a working engine (below). It continues what stands: call it again after a partial result or a restart.
 
 | Parameter | Meaning |
 |---|---|
 | `consumer` | name and position of the building to power |
 | `engines` | 1 or 2 steam engines (the tool builds 1) |
 | `fuel` | item and count for the boiler, default 10 coal (the whole stack in the bag goes in) |
-| `maxSeconds` | time limit for the whole call, walks and waits included (the tool uses 130) |
+| `maxSeconds` | time limit for the whole call, walks and waits included (the tool uses 170: 40 s of it may go to hand-crafting) |
 | `lookShore` | the shore search (`Looks.shoreNearest`), given by the tool: used when no shore on screen has a way on foot; asked near the consumer |
 | `reach` | tiles to walk to a tile, or null (the walk's path planner): a shore whose stand tile has no way is never chosen |
 
-Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (4 or more asked for, the path decides) and the fuel in the bag. Water: on screen, or charted within 150 tiles of the consumer (the shore search below, then it walks to the stand tile, at most twice). A shore in view or found is used only when the planner finds a way to a stand tile. Already powered consumer: nothing is built, result ok.
+Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (4 or more asked for, the path decides) and the fuel in the bag. Water: on screen, or charted within 150 tiles of the consumer (the shore search below, then it walks to the stand tile, at most twice). A shore in view or found is used only when the planner finds a way to a stand tile. Already powered consumer: nothing is built, nothing changes, result ok with a note saying so.
+
+| Step | What it does |
+|---|---|
+| 1 Look | `nearby` round the consumer (150 tiles): the nearest offshore pump, and the boilers, engines and pipes within 14 tiles of it, and every small pole. A piece counts as present when its name, position (0.35 tile) and facing match a piece of a valid layout from that pump |
+| 2 Craft | what the bag lacks of pump, boiler, engine, 4 poles (and pipes the layout needs) is hand-crafted with `craft` when the bag holds the parts, within 40 s; the result lists `crafted`. What cannot be crafted is reported in one `missing` line with counts and `Could not craft: ...` |
+| 3 Layout | with a standing pump its spot is used (no shore search; it walks there when more than 10 tiles away). The layout that keeps most standing pieces wins; only the other pieces must be green |
+| 4 Poles | standing poles joined (within wire reach) to an engine are used; only the rest of the way is new |
+| 5 Build, fuel, check | places only what is missing (`placed`; what was kept is `standing`), fuels the boiler, checks power as before |
+| Does not join | a standing boiler or engine that is not part of any layout, when no piece of its kind fits, stops the call: `the boiler at X,Y facing F does not join the pump at X,Y (at X,Y facing F it would join). Pick it up (pick_up_entity) and call setup_power again`. With a fitting piece standing too, it is only a note (`unused`) |
 Post (ok): the consumer's hover status is not no_power, low_power or no_fuel on two looks 1.5 s apart (sustained for that
-long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{name, position, direction}], statuses: {boiler, engine, <consumer>}, seconds}`.
+long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{name, position, direction}], standing?, crafted?, notes?, statuses: {boiler, engine, <consumer>}, seconds}`.
 
 | Reason | Meaning |
 |---|---|
-| `missing ITEM: have N, need M. Still to craft or collect: A xN, B xM. Then call setup_power again.` | one line, every missing item with how many more; checked before anything is built |
+| `missing ITEM: have N, need M. Still to craft or collect: A xN, B xM. Then call setup_power again.` | one line, every item still missing after hand-crafting, with how many more; checked before anything is built |
 | `no water in view or charted near: ...` | no shore on screen with a way on foot and none found by the search; the rest of the line says which way to walk |
 | `walking to the shore at x,y: ...` | the walk to the stand tile failed |
 | `water in view but no free shore for a pump you can walk to` | every shore tile is red, or has no way on foot |
@@ -113,7 +122,7 @@ long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{nam
 | `<item> stands at ..., not ...` | the game put an entity elsewhere than planned, so connections would not line up |
 | `<item> at x,y faces A, not B` | a built piece faces another way than planned (the pump takes its facing from the shore, a steam engine counts south as north and west as east) |
 | `the <consumer> is not powered (engine .., boiler .., ..)` | built but no power after the time limit |
-| `out of time after N s while WHAT. Built: .. Missing: .. Call setup_power again.` | the time limit came during a walk, the build or the checks; every walk and wait is given the time left, so the call ends near the limit. Placements stay. With nothing placed the text ends `Call setup_power again.`. Once any piece is placed (this and every other failure exit after a placement) the text lists what is built with positions and what remains, and says to finish by hand (place the missing pieces next to the built ones, insert coal into the boiler, look at the lab) and not to call `setup_power` again: the placed pieces are no longer in the bag and their spots are taken |
+| `out of time after N s while WHAT. Built: .. Missing: .. Call setup_power again.` | the time limit came during a walk, the build, the crafting or the checks; every walk and wait is given the time left, so the call ends near the limit. Placements stay. Every failure after a piece stands lists `Standing: ..` with positions and `Remaining: ..`, and ends `Call setup_power again: it continues from what stands.` |
 
 How it works: shore spots are the green pump ghosts along charted water in view, nearest the consumer first. For each, the
 boiler and engine positions come from the prototypes' fluid connections (pump output, boiler water side, boiler steam side,
@@ -219,7 +228,7 @@ When the bag holds too little coal for the machines (fuel above the reserve is l
 It takes what the machines need plus the reserve. A chat line ends the fetch at a safe point: ok, `interrupted: "chat"`, nothing visited.
 With no source it fails as `you carry N coal ...; looked for coal: <chests tried and why not>; <patch known or not> (nothing was visited)`.
 Fuel upkeep takes from chests with the same code (`takeCoalFromChests`). A coal drill that drops on the ground is not a source: it holds one piece.
-Without fetch hands a short bag fails at once (`you carry N coal and R of it stay in the bag`) without walking. A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
+Without fetch hands a short bag fails at once (`you carry N coal, and R must stay in the bag as the reserve, so none can be spent`) without walking. A chest the guard skips (a teammate's, or refused before) is reported as `did not try to take coal from the CHEST (it held N): it is off limits to you`, not as a failed take. A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
 driver runs the same routine in its final sequence and, as fuel upkeep, between model steps ([goals.md](goals.md)).
 
 **Fuel estimate.** `estimateFuel` gives, per burner machine the agent looked at, the seconds of burning left: the fuel the
@@ -297,8 +306,8 @@ task's own time limit).
 |---|---|
 | `gather` | its `max_seconds` (at most 180, default 180) + 30 s |
 | `refuel_round` | 240 s + 30 s |
-| `setup_power` | 130 s + 30 s |
-| `wait_until` | its `max_seconds` (at most 60) + 60 s |
+| `setup_power` | 170 s + 30 s |
+| `wait_until` | its `max_seconds` (at most 150) + 60 s |
 
 Not safe to abandon: nothing can cancel a running routine, so a deadline that still fires stops the task (keys released).
 
@@ -314,7 +323,7 @@ moment the condition holds.
 | `until` status | machine `where` shows status `what` (hover) |
 | `until` research | technology `what` is researched (HUD, then the research screen) |
 | `until` seconds | plain time, the last resort |
-| `max_seconds` | 1 to 60 |
+| `max_seconds` | 1 to 150 (ends at once on a chat line) |
 
 Between steps the condition is looked at again (about every step, and every 5 s while idle). Filler steps, in this order; the
 first one that has something to do runs, at most about 10 s each:

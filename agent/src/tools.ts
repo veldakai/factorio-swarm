@@ -452,8 +452,8 @@ export const mine: Tool = changing({
 export const DEADLINE_MARGIN_SECONDS = 30;
 /** The refuel round's own cap (rig/src/routines/refuel.ts: maxSeconds default 240). */
 const REFUEL_MAX_SECONDS = 240;
-/** The setup_power routine's own cap, passed below. Worst case: two walks of 80 tiles to a shore with detours (about 40 s), up to 12 pieces at 3 s (36 s), the walk back to fuel and the status looks (25 s). */
-const POWER_MAX_SECONDS = 130;
+/** The setup_power routine's own cap, passed below. Worst case: hand-crafting missing parts (40 s), two walks of 80 tiles to a shore with detours (about 40 s), up to 12 pieces at 3 s (36 s), the walk back to fuel and the status looks (25 s). */
+const POWER_MAX_SECONDS = 170;
 
 /** The gather tool; interrupted tells it when a chat line is waiting (agent/src/ears.ts waiting()). */
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
@@ -620,11 +620,13 @@ export const layBeltTool: Tool = changing({
 export const setupPower: Tool = changing({
   name: 'setup_power',
   description:
-    'Give a building (your lab, at x, y) electric power from steam, as a player would: finds a shore you can walk to (when none is on screen it looks over the charted map, nearest the building first, and walks there), builds an offshore pump, a boiler and one steam engine ' +
-    '(about 900 kW, power for about 15 labs) joined end to end, runs small electric poles to the building, fuels the boiler and checks that the building shows power. ' +
-    'Needs in the inventory, crafted first: offshore-pump, boiler, steam-engine, small-electric-pole (4 or more), 10 coal. ' +
-    'Returns what it placed (name, position, facing) and the status of boiler, engine and building. When something is missing it lists every item still to craft in one line: craft them, then call it again. ' +
-    'Other failures: "no water in view or charted near", "no layout fits", "no pole path". When time runs out it says what is built and what is missing: call it again.',
+    'Give a building (your lab, at x, y) electric power from steam, as a player would: it first looks at what already stands near the building (a pump, boiler, engine, pipes or poles you placed, also before a restart) and continues from that; ' +
+    'else it finds a shore you can walk to (when none is on screen it looks over the charted map, nearest the building first, and walks there). It builds only what is missing: an offshore pump, a boiler and one steam engine ' +
+    '(about 900 kW, power for about 15 labs) joined end to end, small electric poles to the building; then it fuels the boiler and checks that the building shows power. ' +
+    'Needs in the inventory: the missing pieces among offshore-pump, boiler, steam-engine, small-electric-pole (4 or more), and 10 coal. Pipes, poles, boiler, engine and pump the bag lacks are hand-crafted first when the bag holds the parts (it says what it crafted). ' +
+    'Returns what it placed now (name, position, facing), what already stood (standing) and the status of boiler, engine and building. When raw materials are missing it lists every item still to get in one line: get them, then call it again. ' +
+    'A piece that stands but does not join (a boiler not at the pump) is named with where it is and where it would join: pick it up, then call again. A plant that already works is left alone and it says so. ' +
+    'Other failures: "no water in view or charted near", "no layout fits", "no pole path". After a partial result or when time runs out it says what stands and what is missing: call it again, it continues.',
   input_schema: schema({
     name: { type: 'string', description: 'Entity to power, for example "lab".' }, x, y,
   }),
@@ -641,7 +643,8 @@ export const setupPower: Tool = changing({
       },
       reach: (stand) => h.looks.reach(stand),
     });
-    return { ...r, placed: r.placed.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction })) };
+    const flat = (l: typeof r.placed) => l.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction }));
+    return { ...r, placed: flat(r.placed), ...(r.standing ? { standing: flat(r.standing) } : {}) };
   },
 }, ['inventory', 'around', 'at', 'shore']); // walks and builds; the lab's status is an "at" fact; a pump now stands on the shore
 

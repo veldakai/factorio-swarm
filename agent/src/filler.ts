@@ -22,8 +22,8 @@ import { loadGameData } from '../../rig/src/gamedata.ts';
 
 const recipesOf = () => loadGameData().recipes;
 
-/** The longest one wait may be. A tool call that runs 120 s is cut off by the loop, so this stays well under. */
-export const MAX_WAIT_SECONDS = 60;
+/** The longest one wait may be (the wait ends at once on a chat line; the tool declares its own, longer deadline). */
+export const MAX_WAIT_SECONDS = 150;
 /** One filler step: at most this many wall seconds. */
 export const STEP_SECONDS = 10;
 /** Idle sleeps in chunks of this size, looking at the condition and at the fillers again after each. */

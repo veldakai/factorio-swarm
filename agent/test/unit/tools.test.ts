@@ -65,6 +65,14 @@ test('a tool can be added to a registry; a duplicate name is refused', () => {
   assert.equal(new ToolRegistry().get('nope'), undefined);
 });
 
+test('wait_until: max_seconds 150 is accepted, 151 refused, and the declared duration follows', () => {
+  const t = defaultTools().get('wait_until')!;
+  const w = { until: 'seconds', what: '', where: '', count: 0 };
+  assert.equal(validateInput(t.input_schema, { ...w, max_seconds: 150 }), null);
+  assert.match(validateInput(t.input_schema, { ...w, max_seconds: 151 })!, /out of range \(1 to 150\)/);
+  assert.equal(t.deadlineSeconds!({ ...w, max_seconds: 150 }), 150 + 60);
+});
+
 test('validateInput checks required, unknown, type, range and enum', () => {
   const s = walkTo.input_schema;
   assert.equal(validateInput(s, { x: 1, y: 2 }), null);

@@ -187,7 +187,7 @@ test('caps: steps, gathered items and crafts for the whole run, and the wait max
   const d = rig({ focus: null });
   assert.equal((await d.waiter.wait({ kind: 'seconds' }, 7)).waited, 7);
   assert.equal(parseCondition({ until: 'seconds', what: '', where: '', count: 0 }).ok, true);
-  assert.equal(MAX_WAIT_SECONDS, 60);
+  assert.equal(MAX_WAIT_SECONDS, 150);
 });
 
 test('a window open or an item in the hand: no look, no step, idle said so', async () => {

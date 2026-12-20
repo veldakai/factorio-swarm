@@ -81,7 +81,7 @@ test('never spends the reserve; scarce fuel is shared over the machines still to
   const wb = world([drill(10, 0)], { coal: 10, me: { x: 100, y: 0 } });
   const b = await refuelRound(wb.hands, { reserve: 10 });
   assert.equal(b.ok, false);
-  assert.match((b as { reason: string }).reason, /you carry 10 coal and 10 of it stay in the bag/);
+  assert.match((b as { reason: string }).reason, /you carry 10 coal, and 10 must stay in the bag as the reserve/);
   assert.deepEqual(wb.log.filter((l) => /^walk|^insert/.test(l)), []);
   assert.equal(b.machines.length, 0);
   // one above the boundary: one coal goes in
@@ -283,6 +283,14 @@ test('fetch: a chest holding no more than the goal keeps is not taken from', asy
   assert.ok(!r.ok && /holds 10 coal, the chest goal keeps 10/.test(r.reason));
 });
 
+test('fetch: a dry drill and a chest at the goal (10) that the guard skips as off limits: the failure says nothing was tried, not that the take failed', async () => {
+  const w = world([drill(10, 0)], { coal: 0 });
+  chestAt(w, 15, COAL_CHEST_KEEP);
+  const hands: CoalHands = { ...fetchHands(w, { held: COAL_CHEST_KEEP }), takeFrom: async () => ({ ok: false, reason: 'off limits to you (refused before, or inside a human area): skipped' }) };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands } });
+  assert.ok(!r.ok && /did not try to take coal from the wooden-chest at 15, 0 \(it held 10\): it is off limits to you/.test(r.reason) && !/could not take/.test(r.reason), r.ok ? '' : r.reason);
+});
+
 test('fetch: no source: the failure names what was looked for and the nearest known coal', async () => {
   const w = world([drill(10, 0)], { coal: 0 });
   w.memory.remember('map', 'a', { patches: [{ resource: 'coal', centroid: { x: 300, y: 0 } }] }, { tick: 1, wall: 0 });
@@ -318,7 +326,7 @@ test('fetch: a chat line during the fetch ends the call ok with interrupted chat
 
 test('fetch: without fetch options a short bag still fails at once, as before', async () => {
   const r = await refuelRound(world([drill(10, 0)], { coal: 10 }).hands, { reserve: 10 });
-  assert.ok(!r.ok && /you carry 10 coal and 10 of it stay in the bag/.test(r.reason));
+  assert.ok(!r.ok && /you carry 10 coal, and 10 must stay in the bag as the reserve/.test(r.reason));
 });
 
 test('fetch: dry drill and a chest with 12: the drill is fuelled first and the chest keeps what is left', async () => {

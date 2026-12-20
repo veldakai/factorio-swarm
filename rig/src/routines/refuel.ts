@@ -268,7 +268,10 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     } else {
       await h.look?.({ name: c.name, position: c.position }).catch(() => {});
       if (t.refused) refused.push(c.position);
-      took.push(`could not take coal from ${where} (${t.reason})`);
+      const notTried = /^off limits/.test(t.reason); // the guard refused before any take: the chest is a teammate's or was refused earlier
+      took.push(notTried
+        ? `did not try to take coal from ${where}${c.known !== undefined ? ` (it held ${c.known})` : ''}: it is off limits to you (not yours, or refused before), so nothing was taken`
+        : `could not take coal from ${where} (${t.reason})`);
     }
     carried = (await h.carried('coal')) ?? carried;
     if (carried >= o.need) break;
@@ -337,7 +340,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
     }
     if (!o.lookOnly && left - reserve <= 0 && !chatted) {
       const f = fetchLog.length ? `; looked for coal: ${fetchLog.join('; ')}` : o.fetch ? '; looked for coal: no remembered chest holds any and no coal patch is known' : ': take some from your coal chest or gather first';
-      return fail(`you carry ${left} ${item} and ${reserve} of it stay in the bag${f} (nothing was visited)`);
+      return fail(`you carry ${left} ${item}, and ${reserve} must stay in the bag as the reserve, so none can be spent${f} (nothing was visited)`);
     }
     const isPri = (m: Machine) => !!o.priority?.some((p) => p.name === m.name && dist(p.position, m.position) < 0.5);
     const first = shortWay(me, todo.filter(isPri));
