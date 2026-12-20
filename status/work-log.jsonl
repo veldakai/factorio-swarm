@@ -370,3 +370,6 @@
 {"at":"2026-12-20T18:04:31.740Z","item":"helper-role","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing helper-role"}
 {"at":"2026-12-20T18:04:50.706Z","item":"trace-query","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"fix test fixture missing from clean checkout"}
 {"at":"2026-12-20T18:05:46.210Z","item":"helper-role","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: chat wake, idle clock, recheck cap, repeat key"}
+{"at":"2026-12-20T18:06:53.028Z","item":"work-isolation","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"land: refuse ignored/untracked fixtures before checks"}
+{"at":"2026-12-20T18:08:45.135Z","item":"work-isolation","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review land listing"}
+{"at":"2026-12-20T18:10:21.035Z","item":"hands-reliability","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"normalise wall clock in guard-real-player test"}

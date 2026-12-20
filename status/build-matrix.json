@@ -281,9 +281,9 @@
         {
           "id": "hands-reliability",
           "title": "Hand defects found by the seed study",
-          "state": "done",
-          "changed": "2026-12-19",
-          "note": "place on an occupied spot fixed; walks past machines not reproducible in 64 tries (guard case added); map pan and exhausted tile not reproduced"
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "normalise wall clock in guard-real-player test"
         },
         {
           "id": "build-hands",
@@ -525,9 +525,9 @@
         {
           "id": "work-isolation",
           "title": "Work isolation: one worktree per builder, swarm land, main guard",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-20",
-          "note": "Reviewed: nothing loses work; land is the only way onto main once the guard is set (after the last main-checkout builder finishes)"
+          "note": "review land listing"
         },
         {
           "id": "no-backup",
