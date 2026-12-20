@@ -12,6 +12,8 @@ import type { Clock, Memory } from '../memory.ts';
 export const REFUEL = { name: 'refuel_round', version: 3 } as const;
 /** Coal a chest keeps when the round takes from it (the charter goal "The coal chest holds at least 10 coal"). */
 export const COAL_CHEST_KEEP = 10;
+/** A machine holding under this share of the target is dry or low: it comes before the chest goal (the chest may be emptied for it). */
+export const LOW_SHARE = 0.25;
 /** A coal patch farther than this (tiles) is not walked to for hand-mining. */
 export const GATHER_RANGE = 60;
 /** Seconds the fetch leaves for fuelling when it hand-mines. */
@@ -63,7 +65,7 @@ export type CoalHands = {
   takeFrom(e: Machine, item: string): Promise<{ ok: true; taken: Record<string, number> } | { ok: false; reason: string; refused?: boolean }>;
   /** Puts items back into slot 1 of a chest (the part the chest keeps). Absent: nothing is put back. */
   putBack?(e: Machine, item: string, n: number): Promise<{ ok: boolean; reason?: string }>;
-  /** Hovers an entity again (a chest just taken from), so its fact is fresh. */
+  /** Hovers an entity again (a chest just taken from, after the put-back), so its fact is fresh. */
   look?(e: Machine): Promise<void>;
   changed(kind: string): void;
 };
@@ -216,12 +218,13 @@ export function coalPatches(memory: Looks['memory'] | Memory, now: Now, from: Po
 
 /**
  * Walks to remembered coal chests, nearest first, and takes coal until the bag holds `need`; a chest keeps `keep` of it (take_from takes all,
- * so the part to keep is put back). The hands are guarded: a chest of another agent is refused and the reason (it names the owner) is reported.
+ * so the part to keep is put back, in a finally: on every exit after the take). Machines come before the chest goal: while the bag holds
+ * less than `urgent` (what the dry or low machines need), a chest at or under the keep is taken too and only the coal above `urgent` goes back. The hands are guarded: a chest of another agent is refused and the reason (it names the owner) is reported.
  * One implementation for the refuel round and for fuel upkeep.
  */
-export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] | Memory, o: { now: Now; need: number; left: () => number; signal?: AbortSignal; skip?: Pos[]; keep?: number; interrupted?: () => Promise<boolean> }):
-  Promise<{ carried: number; took: string[]; refused: Pos[]; chests: number; interrupted?: true }> {
-  const took: string[] = [], refused: Pos[] = [];
+export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] | Memory, o: { now: Now; need: number; left: () => number; signal?: AbortSignal; skip?: Pos[]; keep?: number; urgent?: number; interrupted?: () => Promise<boolean> }):
+  Promise<{ carried: number; took: string[]; refused: Pos[]; chests: number; interrupted?: true; stranded?: { chest: Pos; coal: number }[] }> {
+  const took: string[] = [], refused: Pos[] = [], stranded: { chest: Pos; coal: number }[] = [];
   const keep = o.keep ?? COAL_CHEST_KEEP;
   let carried = (await h.carried('coal')) ?? 0;
   const me = await h.position();
@@ -230,7 +233,8 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
   for (const c of list) {
     const where = `the ${c.name} at ${r0(c.position)}`;
     if (o.skip?.some((p) => dist(p, c.position) < 0.5)) { took.push(`skipped ${where}: refused earlier in this run`); continue; }
-    if (c.known !== undefined && c.known <= keep) { took.push(`${where} holds ${c.known} coal, the chest goal keeps ${keep}`); continue; }
+    const urgent = (o.urgent ?? 0) > carried ? o.urgent! : 0; // dry machines to run: the chest goal waits
+    if (c.known !== undefined && c.known <= keep && !urgent) { took.push(`${where} holds ${c.known} coal, the chest goal keeps ${keep}`); continue; }
     if (o.left() < 5000 || o.signal?.aborted) { took.push('out of time before the chest'); break; }
     if (o.interrupted && (await o.interrupted().catch(() => false)) === true) return { carried, took, refused, chests: list.length, interrupted: true };
     const here = await h.position();
@@ -240,11 +244,18 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     h.changed('inventory'); h.changed('at');
     if (t.ok) {
       const got = t.taken.coal ?? 0;
-      const back = Math.min(keep, got);
-      const put = back > 0 && h.putBack ? await h.putBack({ name: c.name, position: c.position }, 'coal', back).catch((e) => ({ ok: false, reason: String(e?.message ?? e) })) : undefined;
+      const back = h.putBack ? Math.min(keep, urgent ? Math.max(0, carried + got - urgent) : got) : 0;
+      let put: { ok: boolean; reason?: string } | undefined;
+      try { h.changed('inventory'); h.changed('at'); } finally { // no interrupt check between the take and the put-back
+        if (back > 0) put = await h.putBack!({ name: c.name, position: c.position }, 'coal', back).catch((e) => ({ ok: false, reason: String(e?.message ?? e) }));
+      }
+      if (put && !put.ok) {
+        stranded.push({ chest: c.position, coal: back });
+        for (const k of memory.keys('at')) { const v = memory.recall<Hovered>('at', k, o.now)?.value; if (v && v.name === c.name && dist(v.position, c.position) < 0.5) memory.invalidate('at', k); }
+      }
       h.changed('inventory'); h.changed('at');
-      await h.look?.({ name: c.name, position: c.position }).catch(() => {}); // look at what is left, so the goals read a fresh fact
-      took.push(`took ${put?.ok ? got - back : got} coal from ${where}${put?.ok ? `, left ${back} in it` : put ? ` (could not put ${back} back: ${put.reason})` : ''}`);
+      await h.look?.({ name: c.name, position: c.position }).catch(() => {}); // after the put-back: what is left, so the goals read the real count
+      took.push(`took ${put?.ok ? got - back : got} coal from ${where}${put?.ok ? `, left ${back} in it` : put ? ` (could not put ${back} back: ${put.reason}; ${back} coal that belongs in the chest at ${r0(c.position)} is still in the bag)` : ''}`);
     } else {
       await h.look?.({ name: c.name, position: c.position }).catch(() => {});
       if (t.refused) refused.push(c.position);
@@ -253,7 +264,7 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     carried = (await h.carried('coal')) ?? carried;
     if (carried >= o.need) break;
   }
-  return { carried, took, refused, chests: list.length };
+  return { carried, took, refused, chests: list.length, ...(stranded.length ? { stranded } : {}) };
 }
 
 export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promise<RefuelResult> {
@@ -290,8 +301,10 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       const f = o.fetch;
       const nowC = { tick: 0, wall: 0 };
       const missing = wanted + reserve - left;
+      const dry = todo.map((m) => heldBefore(mem, m)).filter((n) => n < target * LOW_SHARE); // dry or low as last seen
+      const urgent = dry.length ? reserve + dry.reduce((s, n) => s + target - n, 0) : 0; // coal in the bag that keeps them running
       const leftMs = () => maxMs - (now() - t0);
-      const t = await takeCoalFromChests(f.hands, mem, { now: nowC, need: carried + missing, left: leftMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.interrupted ? { interrupted: o.interrupted } : {}), keep: f.keep });
+      const t = await takeCoalFromChests(f.hands, mem, { now: nowC, need: carried + missing, left: leftMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.interrupted ? { interrupted: o.interrupted } : {}), keep: f.keep, urgent });
       if (t.chests === 0) fetchLog.push('no remembered chest holds coal');
       fetchLog.push(...t.took);
       if (t.interrupted) chatted = true;

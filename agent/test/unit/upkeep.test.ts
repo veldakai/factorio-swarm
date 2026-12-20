@@ -22,7 +22,7 @@ const DRILL: Pos = { x: 10, y: 10 };
 const hover = (over: Partial<Hovered>): Hovered => ({ name: 'burner-mining-drill', type: 'mining-drill', position: DRILL, status: 'working', fuel: [{ name: 'coal', count: 5 }], ...over });
 const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
 
-function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string; refused?: true } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number; cursor?: string; lookThrows?: boolean } = {}) {
+function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string; refused?: true } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number; cursor?: string; lookThrows?: boolean; chest?: { held: number } } = {}) {
   const memory = new Memory();
   const st = { tick: 1000, carried: o.carried ?? 20, gui: o.gui ?? false, cursor: (o.cursor ?? null) as string | null, clock: 0, calls: [] as string[], rounds: 0, targets: [] as number[], opts: [] as { machines: unknown[]; lookOnly?: boolean; collect?: unknown }[], pos: { x: 0, y: 0 } };
   const hands: UpkeepHands = {
@@ -33,10 +33,12 @@ function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => Refuel
     walkTo: async (p) => { st.calls.push(`walk ${p.x},${p.y}`); st.pos = p; return { ok: true }; },
     takeFrom: async (e, item) => {
       st.calls.push(`take ${e.name} ${item}`);
-      const r = o.take?.() ?? { ok: true as const, taken: { coal: 40 } };
+      const r = o.take?.() ?? { ok: true as const, taken: { coal: o.chest ? o.chest.held : 40 } };
+      if (o.chest && r.ok) o.chest.held = 0;
       if (r.ok) st.carried += r.taken.coal ?? 0;
       return r;
     },
+    ...(o.chest ? { putBack: async (_e: unknown, _item: string, n: number) => { st.calls.push(`putback ${n}`); o.chest!.held += n; st.carried -= n; return { ok: true }; } } : {}),
     round: async (r) => {
       st.targets.push(r.target); st.opts.push(r); st.calls.push(`round ${r.machines.map((m) => `${m.name}@${m.position.x}`).join(',')}`);
       const res = o.round?.(++st.rounds) ?? { ok: true as const, item: 'coal', target: r.target, reserve: 0, carried: st.carried, left: st.carried - 15, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, had: 2, added: 15, now: 17 })), unreachable: [], seconds: 3, routine: 'refuel_round', version: 1 };
@@ -154,6 +156,29 @@ test('the bag is short: coal comes from the remembered coal chest first, then th
   assert.ok(r.st.calls.includes('changed inventory'));
 });
 
+test('dry drill, a chest with 3 coal (under the chest goal): upkeep takes it all', async () => {
+  const chest = { held: 3 };
+  const r = rig({ carried: 0, chest });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  see(r.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, status: undefined, contents: [{ name: 'coal', count: 3 }] }), 1000);
+  const rep = (await r.up.step())!;
+  assert.ok(r.st.calls.includes('take wooden-chest coal'), rep.line);
+  assert.ok(!r.st.calls.some((c) => c.startsWith('putback')));
+  assert.equal(chest.held, 0);
+  assert.equal(r.st.carried, 3);
+});
+
+test('dry drill, a chest with 12: the drill gets what it needs, the chest keeps what is left', async () => {
+  const chest = { held: 12 };
+  const r = rig({ carried: 20, chest });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  see(r.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, status: undefined, contents: [{ name: 'coal', count: 12 }] }), 1000);
+  const rep = (await r.up.step())!;
+  assert.ok(rep.ran, rep.line);
+  assert.equal(r.st.carried, 25, 'the bag holds the drill target');
+  assert.equal(chest.held, 7);
+});
+
 test('enough coal in the bag: the chest is not visited', async () => {
   const r = rig({ carried: 30 });
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
@@ -216,7 +241,7 @@ test('failures are reported, never thrown: a round that throws, one that fails, 
   assert.match((await f.up.step())!.line, /^Fuel upkeep failed: out of coal/);
   const c = rig({ carried: 0, take: () => ({ ok: false, reason: 'item not in the entity' }) });
   see(c.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
-  see(c.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, contents: [{ name: 'coal', count: 13 }] }), 1000);
+  see(c.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, contents: [{ name: 'coal', count: 3 }] }), 1000);
   const n = (await c.up.step())!;
   assert.ok(!n.ran);
   assert.match(n.line, /could not take coal from the wooden-chest at 40, 0 \(item not in the entity\)/);

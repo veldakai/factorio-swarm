@@ -241,8 +241,14 @@ function fetchHands(w: ReturnType<typeof world>, chest: { held: number; refuse?:
   };
 }
 
+/** The machines were last looked at holding what they hold now (the fake world remembers them without fuel). */
+function seen(w: ReturnType<typeof world>) {
+  for (const m of w.machines) w.memory.remember('at', `${m.name}@${m.position.x},${m.position.y}`, { name: m.name, type: m.type, position: m.position, status: m.status, ...(m.fuel ? { fuel: [{ name: 'coal', count: m.fuel }] } : {}) }, { tick: 1, wall: 0 });
+}
+
 test('fetch: bag with no coal and an own coal chest: one call takes coal, fuels all three, the chest keeps its goal', async () => {
-  const w = world([drill(10, 0), drill(12, 0), furnace(14, 0)], { coal: 0 });
+  const w = world([drill(10, 0, 5), drill(12, 0, 5), furnace(14, 0, 5)], { coal: 0 }); // running, not dry
+  seen(w);
   chestAt(w, 15, 40);
   const calls: string[] = [];
   const chest = { held: 40 };
@@ -267,7 +273,8 @@ test('fetch: a teammate exclusive chest is not taken from; the message says whos
 });
 
 test('fetch: a chest holding no more than the goal keeps is not taken from', async () => {
-  const w = world([drill(10, 0)], { coal: 0 });
+  const w = world([drill(10, 0, 5)], { coal: 0 }); // running, not dry
+  seen(w);
   chestAt(w, 15, COAL_CHEST_KEEP); // exactly the boundary
   const calls: string[] = [];
   const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, { held: COAL_CHEST_KEEP }, calls) } });
@@ -312,4 +319,65 @@ test('fetch: a chat line during the fetch ends the call ok with interrupted chat
 test('fetch: without fetch options a short bag still fails at once, as before', async () => {
   const r = await refuelRound(world([drill(10, 0)], { coal: 10 }).hands, { reserve: 10 });
   assert.ok(!r.ok && /you carry 10 coal and 10 of it stay in the bag/.test(r.reason));
+});
+
+test('fetch: dry drill and a chest with 12: the drill is fuelled first and the chest keeps what is left', async () => {
+  const w = world([drill(10, 0)], { coal: 10 });
+  chestAt(w, 15, 12);
+  const chest = { held: 12 };
+  const calls: string[] = [];
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest, calls) } });
+  assert.equal(r.ok, true);
+  assert.equal(r.machines[0].now, 20, 'the drill holds its target');
+  assert.equal(chest.held, 2, 'the chest keeps what the drill did not need');
+  assert.ok(calls.includes('putback 15 2'));
+});
+
+test('fetch: a dry drill and a chest at the goal (10): the chest is emptied for it', async () => {
+  const w = world([drill(10, 0)], { coal: 0 });
+  chestAt(w, 15, COAL_CHEST_KEEP);
+  const chest = { held: COAL_CHEST_KEEP };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest) } });
+  assert.equal(r.ok, true);
+  assert.equal(chest.held, 0);
+  assert.equal(r.machines[0].added, 10);
+});
+
+test('fetch: nothing dry and a chest with 12: only 2 are taken, the chest keeps 10', async () => {
+  const w = world([drill(10, 0, 10)], { coal: 0 }); // holds half its target: running
+  seen(w);
+  chestAt(w, 15, 12);
+  const chest = { held: 12 };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest) } });
+  assert.equal(chest.held, COAL_CHEST_KEEP);
+  assert.equal(r.machines[0].added, 2);
+  // and a chest at the goal is left alone while nothing is dry
+  const w2 = world([drill(10, 0, 10)], { coal: 0 });
+  seen(w2);
+  chestAt(w2, 15, COAL_CHEST_KEEP);
+  const calls: string[] = [];
+  await refuelRound(w2.hands, { reserve: 0, fetch: { hands: fetchHands(w2, { held: COAL_CHEST_KEEP }, calls) } });
+  assert.ok(!calls.some((c) => c.startsWith('take')));
+});
+
+test('fetch: the put-back throws: the coal stays in the bag, the result says how much and where, the chest fact is stale', async () => {
+  const w = world([drill(10, 0, 10)], { coal: 0 });
+  seen(w);
+  chestAt(w, 15, 40);
+  const hands = { ...fetchHands(w, { held: 40 }), putBack: async () => { throw new Error('bridge lost'); } };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands } });
+  const line = r.fetch?.find((l) => /could not put 10 back/.test(l));
+  assert.ok(line && /bridge lost/.test(line) && /10 coal that belongs in the chest at 15, 0 is still in the bag/.test(line), String(r.fetch));
+  assert.equal(w.memory.recall('at', 'wooden-chest@15,0', { tick: 1, wall: 0 })?.stale, true);
+});
+
+test('fetch: a chat line arriving right after the take does not skip the put-back', async () => {
+  const w = world([drill(10, 0)], { coal: 0 });
+  chestAt(w, 15, 40);
+  const chest = { held: 40 };
+  const calls: string[] = [];
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest, calls) }, interrupted: async () => calls.some((c) => c.startsWith('take')) });
+  assert.equal(r.ok && r.interrupted, 'chat');
+  assert.equal(chest.held, COAL_CHEST_KEEP);
+  assert.ok(calls.indexOf('putback 15 10') > calls.findIndex((c) => c.startsWith('take')));
 });

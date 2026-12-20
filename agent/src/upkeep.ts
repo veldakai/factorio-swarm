@@ -141,8 +141,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const coalPatch = (now: { tick: number; wall: number }, from: Pos): Pos | undefined => coalPatches(o.memory, now, from)[0];
 
   /** Takes coal from the remembered coal chests (one implementation with the refuel round: rig/src/routines/refuel.ts). Returns what happened, for the line. */
-  const takeCoal = async (now: { tick: number; wall: number }, need: number, left: () => number, signal?: AbortSignal, skip: Pos[] = []): Promise<{ carried: number; took: string[]; refused: Pos[] }> => {
-    const { carried, took, refused } = await takeCoalFromChests(o.hands, o.memory, { now, need, left, ...(signal ? { signal } : {}), skip });
+  const takeCoal = async (now: { tick: number; wall: number }, need: number, left: () => number, signal?: AbortSignal, skip: Pos[] = [], urgent = 0): Promise<{ carried: number; took: string[]; refused: Pos[] }> => {
+    // urgent: the coal the dry or low machines need in the bag; while the bag is under it a chest at the goal is emptied for them
+    const { carried, took, refused } = await takeCoalFromChests(o.hands, o.memory, { now, need, left, ...(signal ? { signal } : {}), skip, urgent });
     return { carried, took, refused };
   };
   /** What a round took out of furnaces, for the line. */
@@ -196,7 +197,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const wasQuick = quickDue; quickDue = false;
       quickRetry = wasQuick;
       nextAt = tick + gap; // a failure waits out the gap too, unless it is one of the short retries below
-      ({ carried, took } = await takeCoal(now, need, left, s.signal));
+      ({ carried, took } = await takeCoal(now, need, left, s.signal, [], need)); // every machine in todo is low
     }
     if (watch.length) lastWatch = tick;
     const noCoal = fuelDue && carried <= 0;
@@ -264,7 +265,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const left = () => deadline - now_();
     const est = estimateFuel(o.memory, now, o.burn);
     const need = Math.ceil(machines.reduce((s, m) => { const e = est.find((x) => x.name === m.name && dist(x.position, m.position) < 0.5); return s + (e ? Math.max(0, target - e.items) : target); }, 0));
-    const { carried, took, refused } = await takeCoal(now, need, left, s.signal, s.skip);
+    const urgent = Math.ceil(machines.reduce((s, m) => { const e = est.find((x) => x.name === m.name && dist(x.position, m.position) < 0.5); return s + (!e || e.seconds < floor || e.unknown ? Math.max(0, target - (e?.items ?? 0)) : 0); }, 0));
+    const { carried, took, refused } = await takeCoal(now, need, left, s.signal, s.skip, urgent);
     const feed = feeders(now);
     let r: RefuelResult;
     try {
