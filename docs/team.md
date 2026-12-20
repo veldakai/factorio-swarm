@@ -38,34 +38,41 @@ left by a dead process (no lost post, one winner per task and per area).
 
 ## Team play with model agents (`--team`)
 
-Code: `agent/src/team.ts`, the `team` option of the charter driver. Each agent runs the same charter and takes one
-unit at a time from the board. A unit is a milestone whose children are all tasks (burner-city-2 has seven). Unit tests
-cover it; one live game each way is measured below.
+Code: `agent/src/team.ts`, the `team` option of the charter driver. Each agent runs the same charter and takes parts of it
+from the board. Unit tests cover it; one live game per variant is measured below.
 
 | Rule | Detail |
 | --- | --- |
-| Claim a unit | The unit is a board task "ID: title". The first agent to claim it works it; the others take the next one. Posting is idempotent |
-| Order | Units that only place things (iron-line, coal-supply, copper-line) open to all at once. The others (fuel, working, bag, research) open when every earlier unit is done |
-| Done is the team's | An agent marks its unit done when its own checks hold; its area claims are then given back. A unit done by a partner is not repeated |
-| Failure | A unit whose attempts run out is marked failed, not released: the partner does not repeat it. The run ends stuck when nothing can open any more |
-| Waiting | An agent with nothing to take polls every 5 s, at most 10 minutes per run, then ends stuck. Fuel upkeep keeps running while it waits |
-| Machines | The coded fuel upkeep works only on machines this agent placed. The known list in the prompt marks the others as the partner's. The model's own tools may fuel them when its unit asks, unless they stand in the partner's claim |
-| Counting goals | Judged from what this agent has looked at, so it must look at the partner's machines too |
+| Units | A milestone whose children are all tasks; a group of bag goals is cut into one unit per goal. burner-city-2 has nine |
+| Build units | Placement goals (iron-line, coal-supply, copper-line): exclusive, open to all at once. The agent claims the unit as a board task, then an area |
+| Shared units | Fuel, working and chest-coal goals (running, coal-reserve): every agent works them at once, each for the machines it placed. Its count is cut to the number it placed (none placed: nothing to do) and judged from its own machines only. Done when every agent on the board said so |
+| Exclusive units | Bag goals and the lab: one agent each, taken once every build unit is done |
+| No free agent waits | With nothing to take, an agent helps: a task that carries coal, ore or plates into a chest for the partner's part and closes board requests. At most 8 help tasks per run, then it waits (10 minutes at most) |
+| Requests | `board_request` ("need: 20 iron plates at chest X"): one short line, shown in the partner's prompt as data until `board_request_met`. At most 5 open per agent |
+| Prompt | Every task shows the whole team in one line (done, held and by whom, open), what this agent's part asks, and the partner's open requests |
+| Machines | Fuel upkeep, watch rounds and the model's `refuel_round` see only machines this agent placed. Inserting into the partner's machines is not blocked by code (only by claims); the prompt forbids it unless the partner asked |
+| Failure | A unit whose attempts run out is marked failed, not released. The run ends stuck when nothing can open any more |
+| Complete | When every unit is done. The "true right now" checks are tried once and named in the result, not looped on |
 
 ### Measured: seed 1577936, default map settings, Haiku 5.5, playbook burner-city, 1500 s per game
 
 Server truth over RCON every 4 s (test side). Solo reference: one agent, 1405 s.
 
-| | Solo | (a) two agents, board, `--team` | (b) two agents, no board |
-| --- | --- | --- | --- |
-| Required goals held by truth (of 20) | 20 | 17 (16 at the end) | 20 (19 at the end) |
-| Wall time | 1405 s | stopped at the 1500 s limit; t1 stuck at 811 s | team had all 20 at 910 s; agents finished at 1030 s and 1283 s |
-| Entities built for the same purpose by both | - | stone furnaces only: 7 for 3 needed | all six purposes built by both (drill, chest, coal drill, copper drill, lab, furnaces 6 for 3) |
-| Touches of the partner's entities (tool calls) | - | 9 by t2 (fuel into t1's machines), 0 by t1 | 10 (4 by t1, 6 by t2) |
-| Refused claims or calls | - | 0 | n/a |
-| Idle share (waiting plus failed or wait calls) | - | t1 83%, t2 47% | t1 47%, t2 46% |
-| Model calls and cost | - | 24 and 131 calls, 0.0121 and 0.0654 USD | 121 and 103 calls, 0.0474 and 0.0387 USD |
-| Desync lines in the server log | - | 0 | 0 |
+| | Solo | (a) board, first `--team` | (b) no board | (c) board, `--team` with shared units and help |
+| --- | --- | --- | --- | --- |
+| Required goals held by truth (of 20) | 20 | 17 (16 at the end) | 20 (19 at the end) | 20 (20 at the end) |
+| Wall time | 1405 s | stopped at the 1500 s limit; t1 stuck at 811 s | team had all 20 at 910 s; agents finished at 1030 s and 1283 s | team had all 20 at 704 s; all 9 units done on the board at 580 s; the runs did not end (t2 stuck in the final check at 1227 s, t1 stopped at 1500 s) |
+| Entities built for the same purpose by both | - | stone furnaces only: 7 for 3 needed | all six purposes built by both (drill, chest, coal drill, copper drill, lab, furnaces 6 for 3) | none by both; extras by one agent: furnaces 5 for 3, iron drills 3 for 2, chests 2 for 1 |
+| Touches of the partner's entities (tool calls) | - | 9 by t2 (fuel into t1's machines), 0 by t1 | 10 (4 by t1, 6 by t2) | 18 (8 by t1, 10 by t2): fuel inserts and coal taken from the partner's furnaces and chest |
+| Refused claims or calls | - | 0 | n/a | 0 |
+| Idle share (waiting plus failed or wait calls) | - | t1 83%, t2 47% | t1 47%, t2 46% | t1 47%, t2 48%; no `team_wait` span at all |
+| Model calls and cost | - | 24 and 131 calls, 0.0121 and 0.0654 USD | 121 and 103 calls, 0.0474 and 0.0387 USD | 133 and 132 calls, 0.0609 and 0.0615 USD |
+| Desync lines in the server log | - | 0 | 0 | 0 |
+| Board requests | - | none (free chat) | n/a | 5 opened, 5 met |
+
+Game (c) removed the stall: the agent without a part now takes bag goals, joins the shared units or helps, and the base was complete by truth at 704 s, half the solo time, at about 2.5 times its cost. What it showed is open:
+the agents did not end. The final check (sustained `furnaces-working`, stale chest and research looks, judged per agent) kept two tasks open; the fix (a team run is complete when every unit is done, open finals named) came after the game and is unit-tested only.
+Both agents also took coal from each other's furnaces and chest (18 touches): the prompt rule is not enforced by code.
 
 What went wrong in (a), with trace steps (`runtime/traces/20261220-074010/`):
 

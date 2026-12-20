@@ -425,6 +425,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         await finalSequence();
         if (killed) return await killedResult;
         if (!finalsOpen().length) return end('complete', completeText(nodes));
+        // A team is complete when every unit is done on the board; the "true right now" checks were tried once above and are named, not looped on.
+        if (o.team) return end('complete', `${completeText(nodes)}; team: every unit done, ${finalsOpen().length} final checks not true at the last look (${finalsOpen().map((g) => g.id).join(', ')})`);
         goal = finalGoal;
       }
       const n = attempts.get(goal.id) ?? 0;

@@ -266,3 +266,25 @@ test('the driver judges a shared goal by the machines this agent placed: the par
   assert.equal((await board.allTasks('a1'))[0].state, 'done');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a team run ends complete when every unit is done even if a final check is not true at the last look, and names it', async () => {
+  const dir = tmp();
+  const board = new Board(dir);
+  const memory = new Memory();
+  const c: Charter = { ...charter, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
+    { id: 'run', title: 'Fuelled', kind: 'milestone', children: [{ id: 'fuel', title: 'Fuel a drill', kind: 'task', check: fuelOf(1) }] },
+  ] }] };
+  let tick = 100;
+  const hover = (coal: number) => memory.remember('at', 'mine', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 1, y: 1 }, fuel: coal ? [{ name: 'coal', count: coal }] : [], status: 'working' }, { tick, wall: 0 });
+  memory.remember('placed', 'mine', { name: 'burner-mining-drill', position: { x: 1, y: 1 } }, { tick, wall: 0 });
+  hover(5);
+  const out = await runCharter({
+    agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => ((await board.allTasks('a1')).some((x) => x.state === 'done') ? 1_000_000 : (tick += 1)) }, // long after the last look: it is stale
+    sleep: async () => {},
+    team: new Team({ board, agent: 'a1', charter: c, memory }),
+    runOne: async () => { throw new Error('no task should run'); },
+  });
+  assert.equal(out.outcome, 'complete');
+  assert.match(out.detail, /team: every unit done, 1 final checks not true at the last look \(fuel\)/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
