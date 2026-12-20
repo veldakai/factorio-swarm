@@ -118,7 +118,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [] });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick) : undefined;
     const one = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
-      agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
+      agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: modelHands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
