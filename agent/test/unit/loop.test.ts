@@ -49,7 +49,7 @@ test('a scripted multi-step task reaches done', async () => {
 });
 
 test('a failing tool is reported back as an error result with the reason, not thrown', async () => {
-  const model = new ScriptedModel([calls([['mine', { name: 'tree', x: 1, y: 1 }]]), say('could not')]);
+  const model = new ScriptedModel([calls([['mine', { name: 'tree-01', x: 1, y: 1, reason: '' }]]), say('could not')]);
   const t = setup(model, {}, fakeHands({ mine: async () => ({ ok: false, reason: 'out of reach' }) }));
   const out = await t.run();
   assert.equal(out.kind, 'done');
@@ -63,7 +63,7 @@ test('a failing tool is reported back as an error result with the reason, not th
 });
 
 test('a routine tool records the routine name and version on its span', async () => {
-  const model = new ScriptedModel([calls([['gather', { resource: 'coal', count: 3 }], ['mine', { name: 'tree', x: 1, y: 1 }]]), say('done')]);
+  const model = new ScriptedModel([calls([['gather', { resource: 'coal', count: 3 }], ['mine', { name: 'tree-01', x: 1, y: 1, reason: '' }]]), say('done')]);
   const t = setup(model, {}, fakeHands());
   await t.run();
   const g = t.spans.find((s) => s.name === 'tool gather')!;
@@ -96,7 +96,7 @@ test('several tool calls in one turn run in order, never together, and come back
     order.push(name + ':end'); active--;
     return { ok: true };
   };
-  const model = new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }], ['mine', { name: 'tree', x: 1, y: 1 }], ['chat', { text: 'x' }]]), say('done')]);
+  const model = new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }], ['mine', { name: 'tree-01', x: 1, y: 1, reason: '' }], ['chat', { text: 'x' }]]), say('done')]);
   const t = setup(model, {}, fakeHands({ walkTo: slow('walk'), mine: slow('mine'), chat: slow('chat') }));
   await t.run();
   assert.equal(maxActive, 1);

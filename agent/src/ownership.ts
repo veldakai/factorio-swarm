@@ -4,6 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** open: no checks, touches recorded. norm: the norm of players (think first, say why), the default. strict: only your own things. */
+export const OWNERSHIP_MODES = ['open', 'norm', 'strict'] as const;
+export type OwnershipMode = (typeof OWNERSHIP_MODES)[number];
+export const DEFAULT_OWNERSHIP: OwnershipMode = 'norm';
+
 export type Pos = { x: number; y: number };
 type Row = { name: string; x: number; y: number; /** The game tick it was placed at (absent in records written before ticks were kept). */ tick?: number };
 type Saved = { placed: Row[]; shared: Pos[] };

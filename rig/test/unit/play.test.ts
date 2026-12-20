@@ -162,6 +162,18 @@ test('the watcher: no pause during the start-up grace; pause only after 10 s wit
   assert.deepEqual(watchStep(newWatch(0, 0), none, 10_000_000, false).wants, [], 'auto-pause off never pauses');
 });
 
+test('the watcher: without --protect-humans nobody is protected; --ownership passes to the agents only when it is not the default', () => {
+  const me: Human = { name: 'Alexa', x: 3, y: 4 };
+  assert.deepEqual(watchStep(newWatch(0), [me], 1000, true, false).wants, []);
+  assert.equal(opts().protectHumans, false);
+  assert.equal(opts(['--protect-humans']).protectHumans, true);
+  assert.equal(opts().ownership, 'norm');
+  assert.throws(() => opts(['--ownership', 'hard']), /open, norm or strict/);
+  assert.ok(!agentArgs(opts(), 'mira', false).includes('--ownership'));
+  const a = agentArgs(opts(['--ownership', 'strict']), 'mira', false);
+  assert.deepEqual(a.slice(a.indexOf('--ownership'), a.indexOf('--ownership') + 2), ['--ownership', 'strict']);
+});
+
 test('the watcher: a joining human is protected once, then the area grows every 20 s (exactly 20 s)', () => {
   const me: Human = { name: 'Alexa', x: 3, y: 4 };
   let st = newWatch(0);

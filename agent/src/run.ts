@@ -31,8 +31,8 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { makeUpkeep, upkeepHandsOf } from './upkeep.ts';
-import { guardHands, noBoardHands, offLimits } from './hands-guard.ts';
-import { Ownership } from './ownership.ts';
+import { guardHands, noBoardHands, offLimits, type GuardedHands } from './hands-guard.ts';
+import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
 import { emitFlow } from './flow.ts';
@@ -45,6 +45,13 @@ export const rateReadable = (tools: ToolRegistry): boolean => tools.get('look_pr
 /** One line a script can parse: key=value pairs separated by spaces. */
 export function summaryLine(outcome: string, done: number, total: number, steps: number, costUsd: number, startedMs: number): string {
   return `summary outcome=${outcome} goals=${done}/${total} steps=${steps} cost=${costUsd.toFixed(4)} seconds=${Math.round((Date.now() - startedMs) / 1000)}`;
+}
+
+/** One line for the run summary: how often this agent touched others' builds, by group (empty without a board). */
+export function touchLine(h: GuardedHands): string[] {
+  const t = h.touches?.();
+  if (!t) return [];
+  return [`touches mode=${t.mode} others_additive=${t.additive} others_changing=${t.changing} think_first=${t.thinkFirst} coded_skipped=${t.codedSkipped} refusals=${t.refusals} change_cap=${t.capHit ? 'reached' : t.changeCap}`];
 }
 
 /** Whether the command should exit with an error for this first output line. A capped task is not one; a blocked or stuck run is. */
@@ -116,12 +123,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
-  const hands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
-  // what is this agent's to work on: what it placed, minus what was refused before and what lies inside a human's area (skipped without trying)
+  const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
+  const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: (t) => hands.chat(t), ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
+  // what is this agent's to work on: what it placed, minus what was refused before and what lies inside a protected area (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
-  const view = (m: Memory) => (d.board ? ownView(m, mine) : m); // with a board, what upkeep and the filler look at is this agent's own
+  const strict = !!d.board && mode === 'strict';
+  const view = (m: Memory) => (strict ? ownView(m, mine) : m); // only in strict mode do upkeep and the model see just this agent's own machines
   const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, charter: charter as Charter, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined;
-  const modelHands = d.board ? ownHands(hands as unknown as { looks: { memory: Memory } } & typeof hands, mine) as typeof hands : hands; // the model's tools see only the machines this agent placed
+  const modelHands = strict ? ownHands(hands as unknown as { looks: { memory: Memory } } & typeof hands, mine) as typeof hands : hands; // the model's tools see only the machines this agent placed
   let discard = false;
   const ears = book && conn.heard
     ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
@@ -131,7 +140,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are; in a team game (--team) it works only on what this agent placed.
     const focus: { f?: () => Promise<Focus | undefined> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: view(conn.memory), hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10),
-      ...(mine ? { owned: (m: { name: string; position: { x: number; y: number } }) => mine(m.name, m.position) } : {}), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
+      ...(mine && mode !== 'open' ? { owned: (m: { name: string; position: { x: number; y: number } }) => mine(m.name, m.position) } : {}), // collecting from a furnace is taking: only from its own
+ ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}) });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick, own) : undefined;
     const one = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
@@ -166,12 +176,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(planner ? { planner } : {}) });
       emitFlow(tracer, file); // idle share and longest stall of this run, by the definition of swarm flow
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
-      return [...describeCharter(r, charter, file), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];
+      return [...describeCharter(r, charter, file), ...touchLine(hands), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];
     }
     const out = await one(a.goal!, tracer);
     if (out.kind === 'stopped' && out.reason === 'model_error') firstCallFailed(out.detail, out.steps);
     const ok = out.kind === 'done' && !out.problem;
-    return [...describeOutcome(out, file), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' ? 'blocked' : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
+    return [...describeOutcome(out, file), ...touchLine(hands), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' ? 'blocked' : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
   } finally {
     // A killed run may have a primitive in flight that holds a key: let go before the connection closes.
     if (d.signal?.aborted) await Promise.race([hands.releaseAll(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});

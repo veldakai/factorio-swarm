@@ -263,9 +263,10 @@ test('building tools: direction reaches the primitive, rotate and pick up pass t
   const specs = Object.fromEntries(defaultTools().specs().map((s) => [s.name, s.input_schema as any]));
   for (const [tool, prop] of [['place', 'direction'], ['rotate', 'direction'], ['place_inserter', 'carries']] as const)
     assert.deepEqual(specs[tool].properties[prop].enum, ['north', 'east', 'south', 'west'], tool);
-  assert.deepEqual(specs.place.required, ['item', 'x', 'y']);
-  assert.match(validateInput(specs.place, { item: 'i', x: 1, y: 1, direction: 'up' })!, /one of/);
-  assert.equal(validateInput(specs.place, { item: 'i', x: 1, y: 1, direction: 'north' }), null);
+  assert.deepEqual(specs.place.required, ['item', 'x', 'y', 'reason']); // required (the optional budget is spent): an empty string for one's own things
+  assert.ok('reason' in specs.take_from.properties && !('reason' in specs.insert_into.properties)); // on the acts that change or take, not on the additive ones
+  assert.match(validateInput(specs.place, { item: 'i', x: 1, y: 1, reason: '', direction: 'up' })!, /one of/);
+  assert.equal(validateInput(specs.place, { item: 'i', x: 1, y: 1, reason: '', direction: 'north' }), null);
   assert.equal(validateInput(specs.setup_power, { name: 'lab', x: 1, y: 1 }), null);
   assert.deepEqual(specs.place_inserter.properties.item.enum, ['inserter', 'burner-inserter']);
 });

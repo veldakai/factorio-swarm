@@ -24,7 +24,7 @@ import {
 const TICK_MS = 5000;
 const AGENT_STAGGER_MS = 3000;
 const GRACE_MS = 30_000;
-const STANDING_RULE = 'Leave the human players\' things alone: never take items from a chest, and never mine, pick up or rotate a building, that a human player built or that stands inside an area the board marks as a human\'s. Build your own.';
+const STANDING_RULE = 'Usually leave other players\' builds alone. Think first: whose is it, what is it for, would changing it improve things? Fix, change or remove another\'s build when it clearly improves things (a missing pole, an obsolete or blocking build) and say why. Never change anything inside an area the board marks as a human\'s.';
 
 const PLAYERS_LUA = "local o={} for _,p in pairs(game.connected_players) do o[#o+1]={name=p.name,x=p.position.x,y=p.position.y} end rcon.print(helpers.table_to_json(o))";
 /** The box around everything this human built within 150 tiles of them (last_user is the game's own record of who placed it). Name: letters, digits, - and _ only. */
@@ -67,6 +67,7 @@ function seedAgents(o: PlayOpts, newMap: boolean): void {
   for (const n of o.agents) {
     const book = new Rulebook(path.join(RUNTIME, 'agents', n, 'rulebook.json'));
     if (newMap) book.resetHeard();
+    for (const old of book.all()) if (old.speaker === 'play-session' && old.state === 'active' && old.rule !== STANDING_RULE) book.setState(old.id, 'revoked'); // the older, stricter wording
     if (!book.all().some((r) => r.speaker === 'play-session' && r.state === 'active')) book.add({ words: 'play session standing rule', speaker: 'play-session', tick: 0, kind: 'pattern', rule: STANDING_RULE, scope: { kind: 'permanent', value: '' } });
   }
 }
@@ -96,7 +97,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     name: o.name, supervisor: process.pid, startedAt: new Date().toISOString(), owners: o.owners,
     server: { name: o.name, port: 0, bind: o.bind, autoPause: o.autoPause, startedByUs: false, created: false },
     clients: [], agents: o.agents.map((name) => ({ name, state: 'starting' as const })), agentCap: o.agentCap, sessionCap: o.sessionCap, model: o.model, charter: o.charter,
-    jev: plan.some((p) => p.shadowJev), team: o.team, paused: false, humans: [], protections: {}, capReached: false, notes: [],
+    jev: plan.some((p) => p.shadowJev), team: o.team, ownership: o.ownership, protectHumans: o.protectHumans, paused: false, humans: [], protections: {}, capReached: false, notes: [],
   };
   const children = new Map<string, ChildProcess>();
   let watch = newWatch(Date.now(), GRACE_MS);
@@ -198,7 +199,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       try { here = await players(o.name); } catch (e) { note(s, `server did not answer: ${(e as Error).message.slice(0, 80)}`); return; }
       const humans = here.filter((p) => !o.agents.includes(p.name));
       s.humans = humans.map((h) => h.name);
-      const step = watchStep(watch, humans, Date.now(), o.autoPause);
+      const step = watchStep(watch, humans, Date.now(), o.autoPause, o.protectHumans);
       watch = step.st;
       for (const w of step.wants) await apply(w);
       s.paused = watch.paused;

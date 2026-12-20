@@ -45,6 +45,8 @@ About a minute later the agents are at work.
 | `--planner` | off | The planner (starter intent) sets the goals instead of the burner-city-2 charter |
 | `--agent-cap`, `--session-cap` | 1.00 per hour, 3.00 | USD limits per agent and for the session |
 | `--no-jev`, `--no-team` | on | Jev shadow mode, the shared team board |
+| `--ownership MODE` | `norm` | `open`, `norm` or `strict`, see below |
+| `--protect-humans` | off | Protect a square around each human who joins |
 | `--name play` | play | Names the session and its server; the same name reuses its map |
 
 Every agent runs Claude Haiku 5.5 with the burner-city playbook. The Claude profile is
@@ -80,20 +82,22 @@ the last one left, and not in the first 30 s) and the agents are put to sleep wi
 When you join, both run again. With `--no-auto-pause` it never pauses. Autosave stays on
 (every 10 minutes).
 
-When you join, the board protects a square fixed at the point where you stood at the join
-(radius 16 tiles, 32 by 32; it falls back to radius 8, then 4, if that does not fit). It
-does not follow you: every 20 s it widens to the box around what you built (by the game's
-own record of who placed it). An agent's claim in the way is taken back, and the agent is
-told once, in its next prompt, that its machines inside are out of bounds. Your buildings
-are protected wherever they stand, inside the square or not. The agents run with the board
-(and `--team` with the default charter) and the game code, not a prompt, enforces:
+By default you get no protected area: agents follow the norm of players (below). With
+`--protect-humans`, when you join the board protects a square fixed at the point where you
+stood (radius 16 tiles, 32 by 32; falling back to radius 8, then 4). It does not follow you:
+every 20 s it widens to the box around what you built (by the game's own record of who placed
+it). An agent's claim in the way is taken back, and the agent is told once, in its next prompt.
+Inside it, and inside any area made with `swarm board protect`, agents change nothing, in every mode.
 
-- Agents change only what they placed themselves, natural things (ore, trees, rocks, fish)
-  and chests their owner marked shared. Your buildings and chests, wherever they stand,
-  are refused: no taking, fuelling, mining, rotating, building over.
-- Inside your protected area they change nothing at all, not even trees.
-- A request between agents never lets one touch the other's machines.
-- Not built: marking one of your chests shared by chat. Not tried with a real human yet.
+| `--ownership` | Agents on your things and each other's |
+| --- | --- |
+| `open` | No checks; every touch is recorded |
+| `norm` (default) | Usually leave others' builds alone; fuel, ingredients, deliveries and building beside are fine; mining, picking up, taking out, rotating, changing a recipe or building over needs a stated reason, said in chat first, at most 10 per agent per run |
+| `strict` | The old hard rule: only what they placed; yours is refused. Exists if you want it |
+
+Post an agreed build for the agents with `node agent/src/board.ts play plan YOUR_NAME "text" [X1 Y1 X2 Y2]`:
+it shows in every agent prompt, and placing complementary pieces along your work there is expected.
+Not built: making a plan from game chat, or marking one of your chests shared by chat.
 
 See [team.md](team.md#what-an-agent-may-touch).
 
@@ -145,9 +149,9 @@ million input tokens: next to nothing.
 - The default map has biters and the agents do not fight. They can die.
 - They can idle or fail a task and retry; a run is not smooth yet.
 - The team of agents is new: two agents may still work on the same patch.
-- Your protected area is fixed at the join point and widens around your builds with a delay
+- With `--protect-humans`, your protected area is fixed at the join point and widens around your builds with a delay
   of up to 20 s; an agent's claim there is taken back. With `--planner` the agents get the
-  board and the ownership rule but not `--team`: team mode cuts a fixed charter into units
+  board and the ownership mode but not `--team`: team mode cuts a fixed charter into units
   and the planner rewrites the goals during the run, so there is no unit list to complete.
 - A long pause (hours) with the agents stopped was not tried; after a pause they can fail a
   call that was in flight and carry on.

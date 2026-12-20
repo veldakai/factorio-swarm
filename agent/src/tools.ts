@@ -17,7 +17,7 @@ import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { RateCheck } from './goals.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waiter } from './filler.ts';
-import { buildHands, gatherHands, powerHands, readOnlyHands } from './hands-guard.ts';
+import { actWith, buildHands, gatherHands, powerHands, readOnlyHands } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands in hands-guard.ts). */
@@ -154,6 +154,17 @@ function changing(tool: Tool, kinds: string[]): Tool {
     async run(h, i) {
       try { return await tool.run(h, i); } finally { for (const k of kinds) h.looks.changed(k); }
     },
+  };
+}
+
+/** The reason every tool that changes or takes from a build carries. Required (the API allows few optional parameters); an empty string for your own things and natural ones. */
+const reasonProp = { type: 'string', description: "Why, in one short sentence, when this is not your own build: what it seems to be for and why changing it improves things. Players usually leave others' builds alone, but fix a missing pole or remove an obsolete or blocking build when that clearly helps. Empty string for your own builds and for trees, rocks and ore." } as const;
+/** The tool with a required reason (an empty string is a valid one), handed to the hands for the duration of the call (agent/src/hands-guard.ts decides what it is worth). */
+export function withReason(tool: Tool): Tool {
+  return {
+    ...tool,
+    input_schema: { ...tool.input_schema, properties: { ...tool.input_schema.properties, reason: reasonProp }, required: [...tool.input_schema.required, 'reason'] },
+    run: (h, i) => actWith(h, String(i.reason ?? ''), () => tool.run(h, i)),
   };
 }
 
@@ -856,8 +867,8 @@ export const refuelRoundTool: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, keepingFarLooks(mine, { target: true, forgetWhenDone: true }), keepingFarLooks(gather, { target: false }), pickItem, rememberingPlace(keepingFarLooks(place, { target: true })), rotate, forgettingPickUp(pickUpEntity), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
-    openEntity, readOpened, freshAfterInsert(keepingOtherLooks(insertInto)), keepingOtherLooks(takeFrom), pickFromSlot, putInSlot, refuelRoundTool,
-    lookTechnologies, startResearch, setRecipe, feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter), finishTask,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gather, { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
+    openEntity, readOpened, freshAfterInsert(keepingOtherLooks(insertInto)), withReason(keepingOtherLooks(takeFrom)), withReason(pickFromSlot), putInSlot, refuelRoundTool,
+    lookTechnologies, startResearch, withReason(setRecipe), feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter), finishTask,
   );
 }

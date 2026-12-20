@@ -30,13 +30,13 @@ export type Bind = { mode: 'local' | 'lan' | 'address'; address: string };
 export type PlayOpts = {
   name: string; owners: string[]; agents: string[]; seed?: number; bind: Bind; autoPause: boolean;
   charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number;
-  jev: boolean; team: boolean; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
+  jev: boolean; team: boolean; /** Whose builds an agent may touch (--ownership); default norm. */ ownership: 'open' | 'norm' | 'strict'; /** Protect a human's surroundings on join (--protect-humans); default off. */ protectHumans: boolean; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
   /** Name of the environment variable that holds the game password for a non-local bind (else one is generated). */ passwordEnv?: string;
 };
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--dry-run]\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -68,7 +68,7 @@ const dollars = (what: string, v: string | undefined, dflt: number): number => {
 
 /** Options of swarm play start. The owner is required and never guessed. */
 export function parsePlayStart(rest: string[]): PlayOpts {
-  const a = parseArgs(rest, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'dry-run']);
+  const a = parseArgs(rest, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'protect-humans', 'dry-run']);
   if (a.pos.length) throw new Error(USAGE);
   const passwordEnv = flag(a, 'password-env');
   if (passwordEnv !== undefined && !/^[A-Z_][A-Z0-9_]*$/i.test(passwordEnv)) throw new Error('--password-env names an environment variable, such as PLAY_PASSWORD');
@@ -85,12 +85,14 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   const planner = a.flags.planner === true;
   const charter = flag(a, 'charter') ?? (planner ? PLANNER_CHARTER : DEFAULT_CHARTER);
   if (!validName(charter)) throw new Error('--charter must be a charter name such as burner-city-2');
+  const ownership = flag(a, 'ownership') ?? 'norm';
+  if (ownership !== 'open' && ownership !== 'norm' && ownership !== 'strict') throw new Error('--ownership must be open, norm or strict');
   const maxSteps = Number(flag(a, 'max-steps') ?? 50);
   if (!Number.isInteger(maxSteps) || maxSteps < 1) throw new Error('--max-steps must be a whole number, 1 or more');
   return {
     name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
     charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP),
-    jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, playbooks: PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}),
+    jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, protectHumans: a.flags['protect-humans'] === true, playbooks: PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}),
   };
 }
 
@@ -101,7 +103,7 @@ export type AgentPlan = { name: string; argv: string[]; env: Record<string, stri
 
 /** Arguments of swarm agent run for one agent (after the script path). */
 export function agentArgs(o: PlayOpts, name: string, shadowJev: boolean): string[] {
-  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), ...(o.team && !o.planner ? ['--team'] : []), '--model', o.model, '--cap', String(o.agentCap), '--max-steps', String(o.maxSteps),
+  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), ...(o.team && !o.planner ? ['--team'] : []), ...(o.ownership !== 'norm' ? ['--ownership', o.ownership] : []), '--model', o.model, '--cap', String(o.agentCap), '--max-steps', String(o.maxSteps),
     ...o.playbooks.flatMap((p) => ['--playbook', p]), ...o.owners.flatMap((w) => ['--owner', w]), ...(shadowJev ? ['--shadow-jev'] : [])];
 }
 
@@ -235,7 +237,7 @@ export type Session = {
   name: string; supervisor: number; startedAt: string; owners: string[];
   server: { name: string; port: number; seed?: number; bind: Bind; autoPause: boolean; startedByUs: boolean; created: boolean };
   clients: { name: string; startedByUs: boolean }[]; agents: SessionAgent[];
-  agentCap: number; sessionCap: number; model: string; charter: string; jev: boolean; team: boolean;
+  agentCap: number; sessionCap: number; model: string; charter: string; jev: boolean; team: boolean; ownership?: string; protectHumans?: boolean;
   paused: boolean; humans: string[]; protections: Record<string, { id: string; rect: Rect }>; capReached: boolean; notes: string[]; ended?: string; closed?: string[];
 };
 
@@ -285,7 +287,8 @@ export type Want = { kind: 'pause' } | { kind: 'resume' } | { kind: 'protect'; h
 export const newWatch = (now: number, graceMs = STARTUP_GRACE_MS): WatchState => ({ paused: false, emptySince: null, graceUntil: now + graceMs, protectedAt: {}, haveClaim: {} });
 
 /** What to do now, given who is online. Returns the changed state; the caller applies the wants and records haveClaim when a claim was made. */
-export function watchStep(st: WatchState, humans: Human[], now: number, autoPause: boolean): { st: WatchState; wants: Want[] } {
+/** protectHumans: whether a human's surroundings get a protected area (default off in play; an existing area is respected either way). */
+export function watchStep(st: WatchState, humans: Human[], now: number, autoPause: boolean, protectHumans = true): { st: WatchState; wants: Want[] } {
   const next: WatchState = { ...st, protectedAt: { ...st.protectedAt }, haveClaim: { ...st.haveClaim } };
   const wants: Want[] = [];
   if (humans.length) next.emptySince = null; else next.emptySince ??= now;
@@ -293,7 +296,7 @@ export function watchStep(st: WatchState, humans: Human[], now: number, autoPaus
     if (!next.paused && humans.length === 0 && now >= next.graceUntil && now - (next.emptySince ?? now) >= EMPTY_BEFORE_PAUSE_MS) { next.paused = true; wants.push({ kind: 'pause' }); }
     else if (next.paused && humans.length > 0) { next.paused = false; wants.push({ kind: 'resume' }); }
   }
-  for (const h of humans) {
+  for (const h of protectHumans ? humans : []) {
     if (!next.haveClaim[h.name]) wants.push({ kind: 'protect', human: h });
     else if (now - (next.protectedAt[h.name] ?? 0) >= GROW_EVERY_MS) { next.protectedAt[h.name] = now; wants.push({ kind: 'grow', human: h }); }
   }
@@ -366,7 +369,7 @@ export function statusLines(s: Session, live: Live): string[] {
   }
   l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}`);
   const prot = Object.entries(s.protections).map(([n, p]) => `${n} ${p.rect.x1},${p.rect.y1} to ${p.rect.x2},${p.rect.y2}`).join('; ');
-  l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, human protection: ${prot || 'waits for a human to join'}`);
+  l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, human areas: ${s.protectHumans === false ? 'off (--protect-humans turns them on)' : prot || 'wait for a human to join'}, ownership ${s.ownership ?? 'norm'}`);
   l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);
   for (const n of s.notes.slice(-3)) l.push('note      ' + n);
   return l;

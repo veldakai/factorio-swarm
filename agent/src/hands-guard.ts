@@ -3,8 +3,15 @@
 // ownership are checked at every call, whatever path led there. A consumer is built from GuardedHands, a type only guardHands (or
 // readOnlyHands) can make, so a raw Player cannot be handed to one by accident.
 //
-// The rule: an agent changes only what it placed itself, natural things (ore, trees, rocks, fish, the crash site) and containers
-// another agent marked shared. Nothing at all changes inside a human's protected area (or another agent's claim), natural or not.
+// The rule depends on the ownership mode (agent/src/ownership.ts):
+//   open    no checks on whose a thing is; every touch of another's build is still recorded.
+//   norm    (default) the norm of players: usually leave others' builds alone, think first, fix or change when it clearly improves things
+//           and say why. Additive acts on another's build (fuel or ingredients in, a delivery into a chest, building beside it) are allowed
+//           and recorded. Changing or taking (mine, pick up, take contents, rotate, set recipe, build over) needs a stated reason: without
+//           one the call returns a prompt to think first; with one it goes ahead, is announced in chat and recorded, up to a cap per run.
+//           Coded routines (upkeep, filler, watch rounds) cannot give a reason, so they only do the additive group.
+//   strict  an agent changes only what it placed, natural things and chests another agent marked shared; everything else is refused.
+// In every mode an existing protected area (a human's, or another agent's claim) is respected: nothing changes inside it.
 //
 // The hands carry no raw input operations (seq, call, tap, hover, select, bridge, until): the few routines that need some get a named
 // capability below (gatherHands, buildHands, powerHands) that reaches them through a hidden key.
@@ -13,7 +20,7 @@
 // stop line and nothing else; after MAX_REFUSALS in a run every further attempt gets one summary line. Upkeep, filler and gather ask
 // hands.spots and skip a spot that was refused.
 import type { Board, Rect } from './board.ts';
-import { isNatural, type Ownership } from './ownership.ts';
+import { isNatural, type Ownership, type OwnershipMode } from './ownership.ts';
 import type { FullHands, Hands } from './tools.ts';
 import type { GatherHands } from '../../rig/src/routines/gather.ts';
 import type { BeltHands, InserterHands } from '../../rig/src/build.ts';
@@ -32,13 +39,24 @@ export type Spots = {
   count(): number;
 };
 /** Hands that went through guardHands. Only that function and readOnlyHands make one. */
-export type GuardedHands = Hands & { readonly [guarded]: true; readonly spots?: Spots };
+export type GuardedHands = Hands & { readonly [guarded]: true; readonly spots?: Spots; readonly act?: Act; readonly touches?: () => TouchStats };
+/** The reason a tool call gives for changing another's build, carried to the hands for the duration of that call. */
+export type Act = { run<T>(reason: string, fn: () => Promise<T>): Promise<T> };
+export type TouchStats = { mode: OwnershipMode; additive: number; changing: number; thinkFirst: number; codedSkipped: number; refusals: number; changeCap: number; capHit: boolean };
+
+/** Runs a tool's hands calls with the reason its input gave. Hands without a reason channel (a test fake) just run. */
+export const actWith = <T>(h: object, reason: string, fn: () => Promise<T>): Promise<T> => ((h as { act?: Act }).act ? (h as { act: Act }).act.run(reason, fn) : fn());
+/** The same hands for coded routines (upkeep, filler, watch rounds): in norm mode they cannot give a reason, so they only do the additive group. */
+export const codedHands = <H extends object>(h: H): H => ((h as any)[CODED] as H | undefined) ?? h;
 
 /** Whether the routines should leave this place alone: refused before, or inside a human's area. */
 export const offLimits = (h: { spots?: Spots }, p: Pos, r = 1.5): boolean => !!h.spots && (h.spots.refused(p, r) || h.spots.inHuman(p));
 
 export const RAW_OPS = ['call', 'hover', 'select', 'tap', 'seq', 'until', 'bridge'];
 const CAP = Symbol('capabilities');
+const CODED = Symbol('coded');
+/** Changing or taking acts on others' builds one agent may do in one run in norm mode. */
+export const MAX_CHANGES = 10;
 export const MAX_REFUSALS = 40;
 
 const SIZE: Record<string, number> = {
@@ -57,7 +75,9 @@ const at = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 1
 type Refusal = { ok: false; reason: string; refused: true; owner?: string; repeat?: true };
 type Wrap = (f: (...a: any[]) => Promise<any>) => (...a: any[]) => Promise<any>;
 
-export type GuardOptions = { board: Board; agent: string; own: Ownership; /** The game tick, stamped on what this agent places. */ tick?: () => Promise<number>; now?: () => number };
+export type GuardOptions = { board: Board; agent: string; own: Ownership; /** Default norm. */ mode?: OwnershipMode; /** Changing acts on others' builds per run in norm mode (default MAX_CHANGES). */ maxChanges?: number;
+  /** The game tick, stamped on what this agent places. */ tick?: () => Promise<number>; now?: () => number;
+  /** Says one line in game chat (the announcement before an agent changes another's build). */ say?: (line: string) => Promise<unknown> };
 
 /** What the model is told: whose it is and what it may do instead. */
 const notYours = (verb: string, e: Ent, owner: string | undefined) =>
@@ -67,12 +87,16 @@ const notYours = (verb: string, e: Ent, owner: string | undefined) =>
 /** The hands, checked at every call that changes the world or a container. A refusal is {ok: false, reason, refused: true}. */
 export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   const raw = rawIn;
+  const mode: OwnershipMode = o.mode ?? 'norm';
+  const maxChanges = o.maxChanges ?? MAX_CHANGES;
   const now = o.now ?? Date.now;
-  // ----- refusal bookkeeping -----
+  // ----- bookkeeping shared by the model's hands and the coded view -----
   const seen = new Map<string, Pos>();
   let total = 0, capNoted = false;
   let humans: Rect[] = [], lastRefresh = -Infinity;
-  const key = (label: string, p: Pos) => `${label}@${Math.round(p.x * 2)},${Math.round(p.y * 2)}`;
+  let reason = ''; // what the tool call in flight said it is for
+  const stats = { additive: 0, changing: 0, thinkFirst: 0, codedSkipped: 0, changes: 0, capHit: false };
+  const key = (label: string, p: Pos) => label + '@' + Math.round(p.x * 2) + ',' + Math.round(p.y * 2);
   const spots: Spots = {
     refused: (p, r = 1.5) => [...seen.values()].some((q) => Math.hypot(q.x - p.x, q.y - p.y) <= r),
     inHuman: (p) => humans.some((r) => p.x >= r.x1 && p.x <= r.x2 && p.y >= r.y1 && p.y <= r.y2),
@@ -83,118 +107,162 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     },
     count: () => total,
   };
+  const act: Act = { async run(r, fn) { reason = String(r ?? '').trim().slice(0, 160); try { return await fn(); } finally { reason = ''; } } };
+  const touches = (): TouchStats => ({ mode, additive: stats.additive, changing: stats.changing, thinkFirst: stats.thinkFirst, codedSkipped: stats.codedSkipped, refusals: total, changeCap: maxChanges, capHit: stats.capHit });
   /** A refusal that need not be asked again: the cap, or this very spot refused before. */
   const early = async (label: string, p: Pos): Promise<Refusal | undefined> => {
     if (total >= MAX_REFUSALS) {
       total++;
       if (!capNoted) { capNoted = true; await o.board.noted(o.agent, 'refusal_cap', { refusals: MAX_REFUSALS }); }
-      return { ok: false, refused: true, repeat: true, reason: `refused: ${MAX_REFUSALS} refusals in this run. Everything that is not yours stays off limits: stop trying and work only on what you placed yourself.` };
+      return { ok: false, refused: true, repeat: true, reason: 'refused: ' + MAX_REFUSALS + ' refusals in this run. Stop trying what is refused and work on something else.' };
     }
-    if (seen.has(key(label, p))) { total++; return { ok: false, refused: true, repeat: true, reason: `refused again: the ${label} at ${at(p)} is off limits to you (the reason was given before). Do something else.` }; }
+    if (seen.has(key(label, p))) { total++; return { ok: false, refused: true, repeat: true, reason: 'refused again: the ' + label + ' at ' + at(p) + ' is off limits to you (the reason was given before). Do something else.' }; }
     return undefined;
   };
   const refuse = (label: string, p: Pos, r: Refusal): Refusal => { seen.set(key(label, p), p); total++; return r; };
 
-  const entityGate = async (verb: string, e: Ent | undefined, mode: 'any' | 'share'): Promise<Refusal | undefined> => {
-    const p = e?.position;
-    if (!e || typeof e.name !== 'string' || !p || !isNum(p.x) || !isNum(p.y)) return { ok: false, refused: true, reason: `refused: ${verb} needs the entity and a finite position` };
-    const stop = await early(e.name, p);
-    if (stop) return stop;
-    await spots.refresh();
-    const shared = mode === 'share' ? o.own.sharedBy(e.name, p) : undefined;
-    const c = await o.board.check(o.agent, [around(p, MARGIN)], verb, shared ? { humansOnly: true } : undefined);
-    if (!c.ok) return refuse(e.name, p, { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined });
-    if (isNatural(e.name) || o.own.owns(e.name, p) || shared) return undefined;
-    const owner = o.own.ownerOf(e.name, p);
-    await o.board.noted(o.agent, 'ownership_refused', { action: verb, entity: e.name, x: p.x, y: p.y, ...(owner ? { owner } : {}) });
-    return refuse(e.name, p, { ok: false, refused: true, reason: notYours(verb, e, owner), ...(owner ? { owner } : {}) });
+  type Group = 'additive' | 'changing';
+  /** Records one touch of another's build: an event (who, whose, what act, group, reason, where) and the counters. */
+  const touch = async (verb: string, group: Group, e: Ent, owner: string | undefined, why: string, coded: boolean) => {
+    stats[group]++;
+    await o.board.noted(o.agent, 'touch', { act: verb, group, mode, entity: e.name, x: e.position.x, y: e.position.y, ...(owner ? { owner } : {}), ...(why ? { reason: why } : {}), ...(coded ? { coded: true } : {}) });
+  };
+  const thinkFirst = (verb: string, e: Ent, owner: string | undefined) => {
+    stats.thinkFirst++;
+    return { ok: false as const, thinkFirst: true as const, reason:
+      'think first: the ' + e.name + ' at ' + at(e.position) + ' is ' + (owner ? owner + "'s" : 'not on your record (a human or another player placed it)') + '. What does it seem to be for? Would ' + verb.replace(/_/g, ' ') + ' it make things better (a missing pole, an obsolete or blocking build) or only get in their way? ' +
+      "Usually leave other players' builds alone. If it clearly improves things, call again with a short reason (one sentence); nothing is refused once you give one." };
   };
 
-  const gate = (verb: string, mode: 'any' | 'share', after?: (r: any, a: any[]) => void): Wrap => (f) => async (...a: any[]) => {
-    const refused = await entityGate(verb, a[0], mode);
-    if (refused) return refused;
-    const r = await f(...a);
-    if (r?.ok && after) after(r, a);
-    return r;
+  type Decision = { stop: Refusal | ReturnType<typeof thinkFirst> } | { after?: () => Promise<void>; before?: () => Promise<void> };
+  /** The decision for one act on an entity: a refusal (or think-first), or what to do around the act. */
+  const decide = async (verb: string, group: Group, e: Ent | undefined, mode2: 'any' | 'share', coded: boolean): Promise<Decision> => {
+    const p = e?.position;
+    if (!e || typeof e.name !== 'string' || !p || !isNum(p.x) || !isNum(p.y)) return { stop: { ok: false, refused: true, reason: 'refused: ' + verb + ' needs the entity and a finite position' } };
+    const stop = await early(e.name, p);
+    if (stop) return { stop };
+    await spots.refresh();
+    const shared = mode === 'strict' && mode2 === 'share' ? o.own.sharedBy(e.name, p) : undefined;
+    const c = await o.board.check(o.agent, [around(p, MARGIN)], verb, shared ? { humansOnly: true } : undefined);
+    if (!c.ok) return { stop: refuse(e.name, p, { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined }) };
+    if (isNatural(e.name) || o.own.owns(e.name, p)) return {};
+    const owner = o.own.ownerOf(e.name, p);
+    if (mode === 'open') return { after: () => touch(verb, group, e, owner, '', coded) };
+    if (mode === 'strict') {
+      if (shared) return {};
+      await o.board.noted(o.agent, 'ownership_refused', { action: verb, entity: e.name, x: p.x, y: p.y, ...(owner ? { owner } : {}) });
+      return { stop: refuse(e.name, p, { ok: false, refused: true, reason: notYours(verb, e, owner), ...(owner ? { owner } : {}) }) };
+    }
+    // norm
+    if (group === 'additive') return { after: () => touch(verb, group, e, owner, '', coded) };
+    if (coded) { stats.codedSkipped++; return { stop: { ok: false, refused: true, repeat: true, reason: "norm: a coded routine does not change or take from another's build (it cannot say why)" } }; }
+    if (!reason) return { stop: thinkFirst(verb, e, owner) };
+    if (stats.changes >= maxChanges) {
+      if (!stats.capHit) { stats.capHit = true; await o.board.noted(o.agent, 'change_cap', { cap: maxChanges }); }
+      return { stop: { ok: false, refused: true, reason: 'refused: you have already changed or taken from others builds ' + maxChanges + ' times in this run, the most one run may. Work on your own builds.' } };
+    }
+    stats.changes++;
+    const why = reason;
+    return {
+      before: async () => { try { await o.say?.((o.agent + ': ' + verb.replace(/_/g, ' ') + ' the ' + e.name + ' at ' + at(p) + ', ' + why).slice(0, 200)); } catch { /* chat is a courtesy */ } },
+      after: () => touch(verb, group, e, owner, why, coded),
+    };
   };
-  const wrappers: Record<string, Wrap> = {
-    mine: gate('mine', 'any', (_r, a) => o.own.forget(a[0].name, a[0].position)),
-    pickUpEntity: gate('pick_up_entity', 'any', (_r, a) => o.own.forget(a[0].name, a[0].position)),
-    rotateEntity: gate('rotate', 'any'),
-    insertInto: gate('insert_into', 'share'),
-    takeFrom: gate('take_from', 'share'),
-    pickFromSlot: gate('pick_from_slot', 'any'),
-    putInSlot: gate('put_in_slot', 'any'),
-    place: (f) => async (item: string, pos: Pos, ...rest: any[]) => {
-      if (!pos || !isNum(pos.x) || !isNum(pos.y)) return { ok: false, refused: true, reason: 'refused: place needs a finite position' };
-      const label = String(item);
-      const stop = await early(label, pos);
-      if (stop) return stop;
-      await spots.refresh();
-      const size = SIZE[label] ?? UNKNOWN_SIZE;
-      const c = await o.board.check(o.agent, [around(pos, size / 2 + MARGIN)], 'place');
-      if (!c.ok) return refuse(label, pos, { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined });
-      // Nothing is built over what someone else placed (the game may "place" onto a machine of the same name that already stands).
-      if (typeof raw.nearby === 'function') {
-        let list;
-        try { list = await raw.nearby(size + 4, { center: pos, resources: false, limit: 60 }); } catch (e) {
-          return { ok: false, refused: true, reason: `refused: place could not see what stands at ${at(pos)} (${(e as Error).message.slice(0, 80)})` };
+
+  const build = (coded: boolean) => {
+    const gate = (verb: string, group: Group, mode2: 'any' | 'share', onOk?: (r: any, a: any[]) => void): Wrap => (f) => async (...a: any[]) => {
+      const d = await decide(verb, group, a[0], mode2, coded);
+      if ('stop' in d) return d.stop;
+      await d.before?.();
+      const r = await f(...a);
+      if (r?.ok) { onOk?.(r, a); await d.after?.(); }
+      return r;
+    };
+    const wrappers: Record<string, Wrap> = {
+      mine: gate('mine', 'changing', 'any', (_r, a) => o.own.forget(a[0].name, a[0].position)),
+      pickUpEntity: gate('pick_up_entity', 'changing', 'any', (_r, a) => o.own.forget(a[0].name, a[0].position)),
+      rotateEntity: gate('rotate', 'changing', 'any'),
+      insertInto: gate('insert_into', 'additive', 'share'),
+      takeFrom: gate('take_from', 'changing', 'share'),
+      pickFromSlot: gate('pick_from_slot', 'changing', 'any'),
+      putInSlot: gate('put_in_slot', 'additive', 'any'),
+      place: (f) => async (item: string, pos: Pos, ...rest: any[]) => {
+        if (!pos || !isNum(pos.x) || !isNum(pos.y)) return { ok: false, refused: true, reason: 'refused: place needs a finite position' };
+        const label = String(item);
+        const stop = await early(label, pos);
+        if (stop) return stop;
+        await spots.refresh();
+        const size = SIZE[label] ?? UNKNOWN_SIZE;
+        const c = await o.board.check(o.agent, [around(pos, size / 2 + MARGIN)], 'place');
+        if (!c.ok) return refuse(label, pos, { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined });
+        let after: (() => Promise<void>) | undefined, before: (() => Promise<void>) | undefined;
+        // Building over something someone else placed is a change of it (the game may "place" onto a machine of the same name that already stands).
+        if (typeof raw.nearby === 'function') {
+          let list;
+          try { list = await raw.nearby(size + 4, { center: pos, resources: false, limit: 60 }); } catch (e) {
+            return { ok: false, refused: true, reason: 'refused: place could not see what stands at ' + at(pos) + ' (' + (e as Error).message.slice(0, 80) + ')' };
+          }
+          const mine = around(pos, size / 2 - 0.05);
+          for (const e of list) {
+            if (isNatural(e.name, e.type) || SKIP_TYPES.has(e.type) || !e.box) continue;
+            const b = e.box;
+            if (b.right_bottom.x <= mine.x1 || b.left_top.x >= mine.x2 || b.right_bottom.y <= mine.y1 || b.left_top.y >= mine.y2) continue;
+            if (o.own.owns(e.name, e.position)) continue;
+            const d = await decide('place', 'changing', { name: e.name, position: e.position }, 'any', coded);
+            if ('stop' in d) return { ...d.stop, reason: d.stop.reason + ' (placing ' + item + ' at ' + at(pos) + ' would build over it)' };
+            after = d.after; before = d.before;
+            break;
+          }
         }
-        const mine = around(pos, size / 2 - 0.05);
-        for (const e of list) {
-          if (isNatural(e.name, e.type) || SKIP_TYPES.has(e.type) || !e.box) continue;
-          const b = e.box;
-          if (b.right_bottom.x <= mine.x1 || b.left_top.x >= mine.x2 || b.right_bottom.y <= mine.y1 || b.left_top.y >= mine.y2) continue;
-          if (o.own.owns(e.name, e.position)) continue;
-          const owner = o.own.ownerOf(e.name, e.position);
-          await o.board.noted(o.agent, 'ownership_refused', { action: 'place', entity: e.name, x: e.position.x, y: e.position.y, ...(owner ? { owner } : {}) });
-          return refuse(label, pos, { ok: false, refused: true, reason: `refused: place ${item} at ${at(pos)}: a ${e.name} that is not yours stands there${owner ? ` (placed by ${owner})` : ''}. Build somewhere else; do not try this place again.`, ...(owner ? { owner } : {}) });
+        await before?.();
+        const r = await f(item, pos, ...rest);
+        if (r?.ok) {
+          let tick: number | undefined;
+          try { tick = await o.tick?.(); } catch { /* the stamp is a nicety */ }
+          o.own.record(r.entity?.name ?? label, r.entity?.position ?? pos, tick);
+          await after?.();
         }
-      }
-      const r = await f(item, pos, ...rest);
-      if (r?.ok) {
-        let tick: number | undefined;
-        try { tick = await o.tick?.(); } catch { /* the stamp is a nicety */ }
-        o.own.record(r.entity?.name ?? label, r.entity?.position ?? pos, tick);
+        return r;
+      },
+    };
+    /** A look that finds something else (or nothing) where this agent recorded a placement: the record is dropped. */
+    const lookAt: Wrap = (f) => async (...a: any[]) => {
+      const r = await f(...a);
+      const e = a[0] as Ent | undefined;
+      if (e?.position && isNum(e.position.x) && isNum(e.position.y)) {
+        if (r?.ok && r.value?.position) o.own.confirm(r.value);
+        else if (r && r.ok === false && /nothing there/.test(String(r.reason))) o.own.forget(e.name, e.position);
       }
       return r;
-    },
+    };
+    const lookWrappers: Record<string, Wrap> = { setRecipe: gate('set_recipe', 'changing', 'any'), feedLab: gate('feed_lab', 'additive', 'any'), at: lookAt };
+    const wrapObj = <T extends object>(t: T, table: Record<string, Wrap>, over?: (k: string) => unknown): T => new Proxy(t, {
+      get(target, k) {
+        const v = Reflect.get(target, k, target);
+        if (typeof k !== 'string') return v;
+        const x = over?.(k);
+        if (x !== undefined) return x;
+        if (typeof v !== 'function') return v;
+        const bound = v.bind(target);
+        return table[k] ? table[k](bound) : bound;
+      },
+    });
+    const looks = raw.looks ? wrapObj(raw.looks, lookWrappers) : raw.looks;
+    return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : undefined));
   };
-  /** A look that finds something else (or nothing) where this agent recorded a placement: the record is dropped. */
-  const lookAt: Wrap = (f) => async (...a: any[]) => {
-    const r = await f(...a);
-    const e = a[0] as Ent | undefined;
-    if (e?.position && isNum(e.position.x) && isNum(e.position.y)) {
-      if (r?.ok && r.value?.position) o.own.confirm(r.value);
-      else if (r && r.ok === false && /nothing there/.test(String(r.reason))) o.own.forget(e.name, e.position);
-    }
-    return r;
-  };
-  const lookWrappers: Record<string, Wrap> = { setRecipe: gate('set_recipe', 'any'), feedLab: gate('feed_lab', 'any'), at: lookAt };
-  const wrapObj = <T extends object>(t: T, table: Record<string, Wrap>, over?: (k: string) => unknown): T => new Proxy(t, {
-    get(target, k) {
-      const v = Reflect.get(target, k, target);
-      if (typeof k !== 'string') return v;
-      const x = over?.(k);
-      if (x !== undefined) return x;
-      if (typeof v !== 'function') return v;
-      const bound = v.bind(target);
-      return table[k] ? table[k](bound) : bound;
-    },
-  });
-  const looks = raw.looks ? wrapObj(raw.looks, lookWrappers) : raw.looks;
-  const full = wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : undefined));
-  return hide(full, spots) as unknown as GuardedHands;
+  const extras = { spots, act, touches };
+  return hide(build(false), extras, hide(build(true), extras)) as unknown as GuardedHands;
 }
 
 /** The hands without the raw operations; the full set sits behind a key only the named capabilities know. */
-function hide<T extends object>(full: T, spots?: Spots): T {
+function hide<T extends object>(full: T, extras?: Record<string, unknown>, coded?: object): T {
   return new Proxy(full, {
     get(target, k) {
       if (k === CAP) return target;
+      if (k === CODED) return coded;
       if (typeof k === 'string') {
         if (RAW_OPS.includes(k)) return undefined;
-        if (k === 'spots' && spots) return spots;
+        if (extras && k in extras) return extras[k];
       }
       return Reflect.get(target, k, target);
     },

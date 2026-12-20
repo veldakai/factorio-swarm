@@ -15,7 +15,7 @@ import { entityNames, type Check } from './goals.ts';
 import type { UpkeepHands } from './upkeep.ts';
 import { UPKEEP_TARGET } from './upkeep.ts';
 import type { Tracer } from './trace.ts';
-import { gatherHands, offLimits, type GuardedHands } from './hands-guard.ts';
+import { codedHands, gatherHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { gather as gatherRoutine } from '../../rig/src/routines/gather.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
@@ -406,7 +406,8 @@ export function makeWaiter(o: WaiterOptions): Waiter {
 }
 
 /** The filler's hands over a real Player with its looks: the same primitives and looks the tools use. Only guarded hands (agent/src/hands-guard.ts) are accepted, so every step is checked one by one. */
-export function fillerHandsOf(h: GuardedHands): FillerHands {
+export function fillerHandsOf(hIn: GuardedHands): FillerHands {
+  const h = codedHands(hIn); // a coded routine cannot give a reason: in norm mode it only does additive acts on others' builds
   const p = h as unknown as GuardedHands & RefuelHands;
   return {
     guiOpen: async () => (await h.self()).opened !== 'none',

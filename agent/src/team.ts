@@ -6,8 +6,8 @@
 //      those (a count is cut down to the number it placed, none placed means done). The unit is done when every agent on the board said so.
 //   3. Exclusive units (bag goals, the lab) are taken one at a time by whoever is free once every build unit is done.
 //   4. An agent with no unit to take helps: it supplies the partner's unit (coal, ore, plates into a chest) and answers board requests. It
-//      never touches the partner's machines, whatever a request says: the hands refuse it (agent/src/hands-guard.ts); a request is met
-//      by delivering into a chest the partner marked shared, or into one the helper marked shared.
+//      helps the partner's machines only with additive acts (fuel, ingredients, deliveries into a chest); changing or taking from them needs a
+//      reason, as the ownership mode says (agent/src/hands-guard.ts). A request is met by delivering into a chest.
 //   5. A finished unit gives back its area claims. A failed unit is marked failed, not released.
 //   6. Fuel upkeep and the watch rounds work only on machines this agent placed.
 import type { Board, Task } from './board.ts';
@@ -187,11 +187,11 @@ export class Team {
     const lines = [`Team goals (you are ${this.agent}; the other agents work the same base): done: ${doneIds.join(', ') || 'none'}; held: ${held.join('; ') || 'none'}; open: ${open.join(', ') || 'none'}${failedIds.length ? `; failed: ${failedIds.join(', ')}` : ''}.`];
     if (!unit) return lines;
     lines.push(unit.mode === 'shared'
-      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. Your goal below is already cut to your own machines. Look at the partner's machines only to look: inserting into, mining or taking from them is refused by the game code.`
+      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. Your goal below is already cut to your own machines. Fuel for a partner's machine is fine; mining or taking from it is a change of their build: leave it alone unless it clearly improves things, and say why.`
       : unit.mode === 'build'
         ? `Your part: "${unit.id}". Claim the area you build in (board_claim_area) before placing anything. Do not build what a partner's part already covers.`
         : `Your part: "${unit.id}", yours alone for now. Take plates and ore from your own machines first; ask the partner with board_request for what only they can supply.`);
-    lines.push(`Machines you did not place are not yours (the partner's or a human's): the game code refuses to touch them. Share through a chest marked shared (board_share).`);
+    lines.push(`Machines you did not place are the partner's or a human's. Usually leave them alone; fuelling them is fine; changing or taking from one needs a clear reason (the tool asks for it).`);
     return lines;
   }
 
@@ -200,9 +200,9 @@ export class Team {
     const v = await this.board.list(this.agent);
     const reqs = v.requests.filter((r) => r.from !== this.agent).map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`);
     return [
-      `You have no part of your own to take now. Your partner works "${unit.id}: ${unit.title}". Help without touching their machines (the game code refuses it): carry coal, ore or plates into a chest near their work, or into a chest you place and mark shared with board_share, and tell them with board_message; hand-mine ore for them; craft what they ask for.`,
+      `You have no part of your own to take now. Your partner works "${unit.id}: ${unit.title}". Help without changing their machines: carry coal, ore or plates into a chest near their work, or into a chest you place and mark shared with board_share, and tell them with board_message; hand-mine ore for them; craft what they ask for.`,
       reqs.length ? `Open requests to the team: ${reqs.join('; ')}. When one is met, close it with board_request_met.` : 'No open requests: look at the board (board_list), keep your own machines fuelled and working, and do one useful thing that makes the partner\'s part easier.',
-      'A board request never lets you touch the partner\'s machines or chests that are not marked shared. When you have done what you can in a few steps, call finish_task with status done and a short reason.',
+      'A request is met by delivering, not by taking things out of the partner\'s machines. When you have done what you can in a few steps, call finish_task with status done and a short reason.',
     ].join('\n');
   }
 }
