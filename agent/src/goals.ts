@@ -495,7 +495,7 @@ function entityCount(memory: Memory, now: Clock, c: { entity: string | string[];
     const f = memory.recall<Hovered>('at', key, now);
     if (!f || !entityNames(c).includes(f.value.name) || seenGone(memory, now, f.value.name, f.value.position, f.tick)) continue;
     total++;
-    if (mode === 'static' && holds(f.value)) { ok++; fresh++; continue; }
+    if (mode === 'static' && !f.invalid && holds(f.value)) { ok++; fresh++; continue; }
     if (!f.stale) { fresh++; if (holds(f.value)) ok++; continue; }
     if (mode !== 'fuel' || f.invalid) continue;
     const until = fuelHoldsUntil(f.value, f.tick, opt.min ?? 1, opt.final ? FINAL_FUEL_MARGIN : 0);

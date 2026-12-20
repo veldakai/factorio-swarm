@@ -235,3 +235,22 @@ test('a refusal at one chest skips that chest in the next final sequence (by pos
   assert.match(prompts[1], /A coal source was refused earlier in this run: do not take from it again/);
 });
 
+
+test('the final check passes final to evaluate: reckoned fuel with only 1 item to spare is not enough, with 2 it is', async () => {
+  const go = async (coalN: number) => {
+    const spans: any[] = [];
+    const memory = new Memory();
+    const c: Charter = { ...charter, goals: [{ id: 'fuel', title: 'Fuel a drill', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } }] };
+    let ticks = 0;
+    const tick = async () => (++ticks <= 1 ? 100 : 50000); // the look is stale at the final check: 34 coal last (by reckoning) to tick 49700 with the margin, 53000 without
+    memory.remember('at', 'd', { name: 'burner-mining-drill', position: { x: 1, y: 1 }, fuel: [{ name: 'coal', count: coalN }], status: 'working' }, { tick: 100, wall: 0 });
+    const upkeep = { step: async () => undefined, supply: async () => ({ ran: false, ok: true, line: '' }), rounds: () => 0, notes: () => 0, watches: () => 0 };
+    const out = await runCharter({
+      agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: (s: any) => { spans.push(s); } }), clock: { tick }, upkeep: upkeep as any, limits: { maxFinalAttempts: 1 },
+      runOne: (goal, t) => runTask({ agent: 'a1', goal, system: 'S', model: new ScriptedModel([say('no')]), tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 }),
+    });
+    return [out.outcome, spans.filter((s) => s.name === 'evaluate').map((s) => [s.attributes['swarm.final'], s.attributes['swarm.goal.fuel']])];
+  };
+  assert.equal((await go(34))[0], 'stuck'); // without the margin 34 coal would hold to tick 53000: the final check asks for a look
+  assert.equal((await go(35))[0], 'complete'); // with the margin 35 coal hold to 51300
+});

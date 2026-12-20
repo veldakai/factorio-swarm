@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluate, fuelHoldsUntil, latchOf, type Charter, type Goal, type LookSample } from '../../src/goals.ts';
+import { defaultTools } from '../../src/tools.ts';
+import { fakeHands } from './helpers.ts';
 import { forgetEntity } from '../../src/known.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 
@@ -170,4 +172,31 @@ test('sustained working: four machines 80 tiles apart need two tours 2 minutes a
   const v = at(t2);
   assert.equal(v.status, 'done');
   assert.match(v.reason, /4 of 4 burner-mining-drill working through the 2 game minute window/);
+});
+
+// ---------- review fixes: a tool-marked static fact, a hover that finds nothing ----------
+
+test('static: after a tool marked the look invalid (drill rotated, picked up) a positive output_into look reads unknown', () => {
+  const m = new Memory();
+  m.remember('at', 'a', drillAt(0, { drop_target: { name: 'stone-furnace' } }), clock(0));
+  const check: Check = { kind: 'state', is: 'output_into', entity: 'burner-mining-drill', into: ['stone-furnace'], count: 1 };
+  assert.equal(run(check, m, 10 ** 6).status, 'done');
+  m.invalidate('at', 'a');
+  const v = run(check, m, 10 ** 6);
+  assert.deepEqual([v.status, v.look], ['unknown', 'look_at']);
+});
+
+test('a hover that finds nothing at a remembered drill drops it: placed and output_into goals stop counting it', async () => {
+  let m = new Memory();
+  m.remember('at', 'burner-mining-drill@0,0', drillAt(0, { drop_target: { name: 'stone-furnace' } }), clock(0));
+  const out: Check = { kind: 'state', is: 'output_into', entity: 'burner-mining-drill', into: ['stone-furnace'], count: 1 };
+  assert.equal(run(seen('burner-mining-drill'), m, 5).status, 'done');
+  assert.equal(run(out, m, 5).status, 'done');
+  const { hands, memory } = fakeHands({}, { at: async () => ({ ok: false, reason: 'nothing there' }) });
+  for (const k of m.keys('at')) memory.remember('at', k, m.recall<any>('at', k, clock(0))!.value, clock(0));
+  const m0 = m; m = memory; void m0;
+  const r = await defaultTools().get('look_at')!.run(hands as any, { x: 0, y: 0, name: 'burner-mining-drill' });
+  assert.equal(r.ok, false);
+  assert.notEqual(run(seen('burner-mining-drill'), m, 6).status, 'done');
+  assert.notEqual(run(out, m, 6).status, 'done');
 });

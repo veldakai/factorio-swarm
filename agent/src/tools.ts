@@ -290,7 +290,9 @@ export const lookAt: Tool = {
     'If the thing is off screen it walks within reach of it first (up to 150 tiles) and says how far it walked; no need to walk_to before.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
-    return seen(await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined }), hoveredOut);
+    const r = await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined });
+    if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it
+    return seen(r, hoveredOut);
   },
 };
 

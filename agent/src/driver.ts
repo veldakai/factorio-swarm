@@ -231,7 +231,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const check = async (quiet = false, final = false): Promise<Results> => {
     const tick = await o.clock.tick();
     lastTick = tick;
-    const raw = evaluate(charter, { memory, events, tick, since, looks });
+    const raw = evaluate(charter, { memory, events, tick, since, looks, final });
     live = raw;
     const out: Results = new Map();
     const settle = (g: Goal): Verdict => {
@@ -415,7 +415,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   /** The final check, in code: refuel and hover every burner machine when a final check is open, look at production for the rate frames, evaluate (a span). */
   const finalSequence = async (): Promise<void> => {
-    results = await check(true); // the facts may have aged since the last evaluation
+    results = await check(true, true); // the facts may have aged since the last evaluation; a final check, so reckoned fuel keeps its margin
     let ran = false;
     const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': finalsOpen().length } });
     try {

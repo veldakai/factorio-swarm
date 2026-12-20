@@ -150,7 +150,7 @@ ages in `rig/src/memory.ts`).
 
 | Goal asks | A look is good for |
 | --- | --- |
-| Exists (`seen_at_least`), position, ore, drop target | Placed or hovered by this agent: until a later look around shows the spot empty or a tool took it back (a teammate's removal is noticed only then). Seen only in a look around: 10 game minutes |
+| Exists (`seen_at_least`), position, ore, drop target | Placed or hovered by this agent: until a later look around shows the spot empty or a tool took it back, or a look_at of that spot found nothing there (a teammate's removal is noticed only then). A drop target or ore a tool marked stale (rotated, re-aimed) is unknown until looked at again. Seen only in a look around: 10 game minutes |
 | Fuel (`has_fuel`) | The hover as shown for 2 minutes, then by reckoning: fuel F at tick T holds "at least N" until T + (F - N) x seconds per item at full burn (game data: watts, fuel joules) x 60, at most 15 game minutes. A look a tool marked stale is not reckoned. The reason says "by reckoning from looks 3 and 6 minutes ago" |
 | Final check | Reckoned fuel counts only with 2 items to spare; else it asks for a look |
 | Working, contents, sustained windows | 2 minutes, as before. A window needs per machine two working looks 2 minutes apart and the newest fresh: two tours of the base, not one short window |
