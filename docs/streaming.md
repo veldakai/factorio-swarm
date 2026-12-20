@@ -6,23 +6,25 @@ replay buffer: those stay yours (the Elgato OBS plugin keys). The tool has no co
 
 Status: layout, scenes, commands, labels, placeholders, mic copy, profile copy, resolution switch and Stream Deck plugin are built and
 tested (unit tests with a fake OBS; live against OBS 32.1.2). Agent windows are captured live on and off the active macOS Space, and
-your own Steam game is captured (see Capture). Not verified: importing the Stream Deck profile, and a full session with a live stream.
+your own Steam game is captured (see Capture). Nothing captures the whole desktop, picture or sound (see Audio). Not verified: importing the Stream
+Deck profile, a full session with a live stream, and that your game's sound reaches the meter (your game was muted when tried).
 
 ## One-time setup
 
 | Step | Do |
 | --- | --- |
-| 1. OBS | Start OBS. Its websocket server must be on (it is: port 4455, password set). The tool reads the password from `OBS_WEBSOCKET_PASSWORD`, else from OBS's own config file, at run time; it never prints or stores it |
-| 2. Profile, collection, audio | In OBS, select the profile and scene collection you stream with today, then run `./swarm stream setup`. It makes the OBS profile **Factorio Swarm** as a copy of the current profile (`--from NAME` picks another), the scene collection **Factorio Swarm**, and copies the microphone and desktop audio from the current collection (`--audio-from NAME`). Refuses while anything is live. If it fails half way it puts OBS back on your profile and collection; the next run repairs the half-made profile |
+| 1. OBS | The websocket server must be on (it is: port 4455, password set). The tool reads the password from `OBS_WEBSOCKET_PASSWORD`, else from OBS's own config file, at run time; it never prints or stores it. Quit OBS or leave it: you do not need to select anything first |
+| 2. Profile, collection, audio | `./swarm stream setup [--from PROFILE_FOLDER] [--audio-from COLLECTION]`. With OBS not running it makes the profile **Factorio Swarm** (a `cp` copy of the profile OBS used last, or `--from`) and the collection **Factorio Swarm** (one scene, Starting soon, nothing in it) on disk, starts OBS in the background straight into them, turns the global Desktop Audio off in that profile, and copies your microphone from the collection you used last (`--audio-from NAME`). With OBS running in your own profile it makes one switch, straight to ours, and stays there. It never switches to, loads or restores your profiles and collections, and refuses while anything is live |
+| 2b. Start OBS | `./swarm stream obs` starts OBS the same way when it is not running (`open -g -a OBS --args --profile ... --collection ... --scene "Starting soon" --disable-updater --disable-missing-files-check`), waits up to 45 s for the websocket, and says where OBS is. `swarm play start --stream` does it too. You see the Starting soon card: no capture, no camera, no device of yours is loaded. After an OBS crash OBS may ask about Safe Mode: that dialog blocks the websocket (OBS 32.1.2 has no flag to suppress it) |
 | 3. Stream Deck | `./swarm stream plugin`, then double-click `runtime/stream/com.factorio-swarm.stream.streamDeckPlugin` (installs the plugin) and `runtime/stream/Factorio-Swarm.streamDeckProfile` (imports a profile for the Stream Deck XL with the keys laid out). Or drag the keys into your own profile: the action is called *Stream key*, its setting chooses the role |
 | 4. Screen recording | OBS needs macOS Screen Recording permission (System Settings, Privacy and Security). It has it if OBS ever captured a window |
 
 Why a profile: video size and output encoder live in the OBS profile and cannot change while live, so the resolution switch below needs one of its own. OBS has no request
-to duplicate a profile, so OBS makes an empty one and the tool then copies the files of your profile into its folder with the operating system's `cp`; the tool never reads
-the stream key file. Service and encoder settings carry over. OBS re-saves the profile and collection it leaves when the tool switches, but no setting of yours is changed.
+to duplicate a profile, so the tool copies the files of your profile into the new folder with the operating system's `cp` while OBS is not running; the tool never reads
+the stream key file. Service and encoder settings carry over. Every command that changes OBS refuses unless our profile and collection are current, and says to run `stream obs` or `stream setup`.
 
 **Recovery.** To start over: quit OBS, delete the folder `basic/profiles/Factorio_Swarm` and the file `basic/scenes/Factorio_Swarm.json` under
-`~/Library/Application Support/obs-studio`, start OBS and run `./swarm stream setup` again. `./swarm stream check` says when the profile is incomplete.
+`~/Library/Application Support/obs-studio`, and run `./swarm stream setup` again. `./swarm stream check` says when the profile is incomplete.
 
 ## Start a streamed session
 
@@ -62,7 +64,8 @@ All return in well under a second (3 to 70 ms measured) and are safe while live.
 | `swarm stream add NAME \| remove NAME` | Show or hide an agent (at most four) |
 | `swarm stream strip on\|off`, `labels on\|off` | The Focus strip, the name labels |
 | `swarm stream apply` | Make OBS match the layout now (also switches to the collection when nothing is live) |
-| `swarm stream audio` / `audio check` | Copy the microphone and desktop audio again / read their level for 2.5 s (records nothing) |
+| `swarm stream obs` | Start OBS in the background in our profile and collection (see setup) |
+| `swarm stream audio` / `audio check` | Copy the microphone again / read its level for 2.5 s (records nothing) |
 | `swarm stream resolution 1080p\|1440p` | Canvas and output size of the Factorio Swarm profile; refuses while any output is live; then re-applies the layout |
 | `swarm stream plugin` | Build the Stream Deck plugin and profile |
 
@@ -98,14 +101,25 @@ an empty slot, a red mark when that feed is black, "OBS off" when OBS is not con
 
 ## Audio
 
-Your microphone (`swarm-mic`) and desktop audio (`swarm-desktop`) are copied from your usual collection with the same device, volume, balance, monitoring,
-sync offset and every filter with its settings, and are part of every scene. The tool never starts recording. Agent game clients start with `--disable-audio`:
-they are silent. Your own game's sound goes where it does today (the Loopback desktop device). Making only the focused agent audible would need audio
-in that client and a restart or a bridge switch: not built.
+Nothing captures the whole desktop: no display capture, no desktop or output audio device, no camera. The Factorio Swarm profile has Desktop Audio and Desktop Audio 2
+disabled (its own setting, yours untouched), and a guard stops the tool from ever sending such a source (the allowed kinds are browser page, window capture and microphone).
+Agent game clients start with `--disable-audio` and are silent.
+
+| Source | Carries | Heard in |
+| --- | --- | --- |
+| `swarm-mic` (microphone, copied from your collection with device, volume, balance, monitoring, sync and filters) | Your voice | Every scene |
+| `feed:owner` (window capture of your Steam game) | The sound of that window's application only, from the same capture that gives the picture | Overview, Focus, Grid, Board, also where your tile is hidden (kept enabled just outside the canvas, because a source is heard only while enabled in the scene on air). Not in Starting soon and Be right back |
+| `feed:NAME` (agent windows) | Nothing (clients have no audio) | Where the agent is shown |
+| Page sources (labels, board, dashboard, cards) | Nothing | |
+
+The window capture is bound by window number, which belongs to one process: an agent client cannot leak in, although it shares the bundle id `com.factorio`. There is no
+separate audio source (a second one would double the sound), and monitoring is off for it, so you do not hear your game twice. The macOS Audio Capture source (`sck_audio_capture`)
+is not used: its type 0 is the whole desktop and listing its applications crashes OBS 32.1.2. `swarm stream check` lists every audio source with its kind and marks anything global.
+Status: the source and its meter exist and the picture is live; the meter showed no level because the game was muted (`master-muted`), so it is not verified that the sound arrives.
 
 ## Capture, and what a feed costs
 
-Window capture (OBS macOS Screen Capture, type Window, by window id from the bridge) of a parked window, measured with OBS 32.1.2: a window below other
+Window capture (OBS macOS Screen Capture, type Window, by window id from the bridge, which also carries that application's sound on macOS 13 and later) of a parked window, measured with OBS 32.1.2: a window below other
 windows and never active delivered a new frame at every OBS frame (4 different screenshots in 4 a second apart), whether in the watch or the stream profile,
 **on or off the active Space**. The setting that makes it work is **Show hidden windows** (`show_hidden_windows`): a window that is not on the active Space
 is not an on-screen window, and without the setting OBS does not list it, so the capture stays black (measured off the active Space: black without, moving
@@ -139,3 +153,10 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 - The Stream Deck profile import and the plugin install are by double-click and were not run here (the Stream Deck app is yours). The plugin runs in the
   Node 20 that the app installs and was run there for its keys module; its socket protocol is tested against a fake Stream Deck.
 - The title bar of a window capture is cropped by its share of the height (28 of 748 points).
+
+## What keeps OBS stable
+
+- Every request passes a validator before it is sent (`rig/src/stream/guard.ts`): only requests the tests cover, no null or empty values, capture type 1 only, and only the window list is ever asked of a source; a refused request is reported, not sent. Experiments need an explicit developer flag that the control server never sets.
+- Nothing is requested while OBS changes scene collection (obs-websocket: undefined behaviour); `swarm stream check` reports any OBS crash report newer than the server's start.
+
+Sources: [obs-websocket protocol 5.x](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md), OBS 32.1.2 [mac-capture](https://github.com/obsproject/obs-studio/tree/32.1.2/plugins/mac-capture) (`mac-sck-video-capture.m`, `mac-sck-audio-capture.m`). Running OBS 32.1.2 with obs-websocket 5.7.3 (RPC 1, 151 requests) is what was tested; where documentation and OBS differed, OBS was followed.
