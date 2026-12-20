@@ -140,7 +140,11 @@ check for the old goal still runs.
 Agents run with `--stay`: a run does not end while goals are open. Units the team board marks done by an
 earlier run (a restarted session) are checked against what the agent's senses show and reopened when they do
 not hold. When every goal holds, the agent stands by: fuel upkeep, and one model call every 5 minutes or when
-a chat line arrives. If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
+a chat line arrives. A run that would end stuck or failed does not end: the agent says once in game chat and on
+the board what it is stuck on (for example "mira: I am stuck on Drills with 8 coal each (...), looking again in
+a few minutes."), keeps doing upkeep, and tries again with fresh counters after 5 game minutes, at once on a
+chat line or a board change. After 3 rounds on the same goals without a goal getting done it stops retrying on
+its own, says so once, and retries only on a chat line or a board change. Without `--stay` stuck still ends the run. If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
 40, 80 s), at most 5 times per agent per hour, logging the exit summary line; `play status` shows
 "restarted N times". It does not restart on session stop or at the spend cap.
 
@@ -167,7 +171,7 @@ corrupt file is ignored with one log line. Facts keep their ticks, so an old loo
 if the process had lived on. The first prompt says one line: resumed, game seconds away, what
 it was doing. On for session agents (`--stay`); `swarm agent run --resume` / `--no-resume`
 overrides. Goal progress is kept too: the driver's latched goals (done once: placed things, held
-windows), the tries used per goal and the look turns, for the same charter name, version and goal
+windows), the tries used per goal (a restart leaves every open goal at least 2 tries and all its look turns), for the same charter name, version and goal
 hash (another version, or any edited goal without a version bump, seeds nothing and the resume line says so). The first prompt says how many goals are carried as done.
 Goals that can stop being true (fuel, working machines, output, rates) are still read fresh
 and re-checked at the final check. In team play the agent goes back to the unit the board

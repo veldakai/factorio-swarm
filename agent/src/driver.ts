@@ -35,6 +35,12 @@ export const latchMatches = (s: LatchState | undefined, c: { name: string; versi
 
 /** A stand-by model call at least this often (stay mode). */
 export const STAND_BY_MS = 5 * 60_000;
+/** Stay mode: a stuck unit is tried again after this many game ticks (5 minutes), or at once on a chat line or a board change. */
+export const STUCK_RETRY_TICKS = 5 * 3600;
+/** Stay mode: rounds on the same stuck goals without a goal getting done, then the agent stops retrying them on its own. */
+export const MAX_STUCK_ROUNDS = 3;
+/** A look turn that left fewer stale machines than it found is not counted, at most this many times per goal and run. */
+export const MAX_LOOK_REFUNDS = 8;
 
 export const MAX_ATTEMPTS = 3;
 /** Look turns per run for a team unit that has no open goal but is not done (a goal of it is unknown). */
@@ -96,7 +102,7 @@ export type DriverOptions = {
    * Play-session mode (--stay): the run does not end while goals are open and it can act (units marked done by an earlier run are reopened when the
    * senses say they do not hold), and when everything holds it stands by: upkeep, and one model call every helpEveryMs or when chatWaiting says a chat line arrived.
    */
-  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number };
+  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number; /** Says one line in game chat; without it the one line goes through a model turn with the chat tool. */ say?: (line: string) => Promise<void> };
 };
 
 export type GoalLine = { id: string; title: string; depth: number; status: Verdict['status']; reason: string };
@@ -280,6 +286,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   let teamWaitMs = 0, idleTurns = 0, helpTurns = 0;
   const lookTurns = new Map<string, number>(); // look turns per unknown goal id
+  const lookRefunds = new Map<string, number>(); // look turns not counted because they made progress, per goal
   /** The latched state as a snapshot, for the resume file. */
   const latchState = (): LatchState => {
     const goals: Record<string, LatchEntry> = {};
@@ -296,8 +303,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const e = o.seed.goals[n.g.id];
       if (!e) continue;
       if (e.done && !latched.has(n.g.id)) { latched.set(n.g.id, { status: 'done', reason: e.reason }); latchTicks.set(n.g.id, e.tick); events.push({ tick: e.tick, name: 'goal_done', data: { id: n.g.id } }); }
-      if (e.attempts > 0) attempts.set(n.g.id, Math.min(e.attempts, maxAttempts - 1)); // a goal that used them all ended the run before the restart: it gets one more attempt, not none
-      if (e.lookTurns > 0) lookTurns.set(n.g.id, e.lookTurns);
+      // A goal that is not done starts the new process with its look turns back (the remembered looks are stale after a restart, the old count would
+      // end the run without one look) and at least 2 attempts left.
+      if (!e.done && e.attempts > 0) attempts.set(n.g.id, Math.max(0, Math.min(e.attempts, maxAttempts - 2)));
     }
   }
   const refusedSources: { x: number; y: number }[] = []; // coal sources the final supply was refused at (by position): later final sequences skip them, not the others
@@ -438,13 +446,56 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
     }
     if (killed) return;
-    const ss = o.tracer.startSpan('stand_by', { parent: span });
+    await standCall('Every goal of the charter holds. Stay in the game: answer anything the owner said in chat (it is in this prompt), keep your machines fuelled and working, and do one useful thing for the base or your partner. Then call finish_task with status done and a short reason.', 'stand_by');
+  };
+  /** One model turn of a stay-mode wait (the chat is in the prompt). */
+  const standCall = async (text: string, spanName: string): Promise<void> => {
+    const ss = o.tracer.startSpan(spanName, { parent: span });
     inflight = 0;
     o.filler?.setFocus(undefined);
-    const out = await o.runOne((o.team ? `${await o.team.identityLine()}\n` : '') + 'Every goal of the charter holds. Stay in the game: answer anything the owner said in chat (it is in this prompt), keep your machines fuelled and working, and do one useful thing for the base or your partner. Then call finish_task with status done and a short reason.', tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
+    const out = await o.runOne((o.team ? `${await o.team.identityLine()}\n` : '') + text, tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
     ss.end();
     costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps; lastModelAt = Date.now();
     if (out.kind === 'stopped' && out.reason !== 'max_steps') await pause(o.stay?.waitMs ?? TEAM_POLL_MS); // the budget stopped the call at once: the chat stays unheard, so do not spin
+  };
+
+  // Stay mode: a run that would end stuck says so once (chat and board) and waits as a stand-by agent does, then tries again.
+  const stuckRounds = new Map<string, number>(); // rounds per set of stuck goals, until one of the goals gets done
+  const stuckDone = new Map<string, number>(); // goals done when the set was last tried
+  const stuckSaid = new Set<string>();
+  const gameTick = async (): Promise<number | undefined> => { try { return await o.clock.tick(); } catch { return undefined; } };
+  const tellOnce = async (key: string, line: string): Promise<void> => {
+    if (stuckSaid.has(key)) return;
+    stuckSaid.add(key);
+    o.tracer.startSpan('stuck_said', { parent: span, attributes: { 'swarm.stuck_line': line } }).end();
+    try { if (o.stay?.say) await o.stay.say(line); else await standCall(`Say exactly this one line in the game chat with the chat tool, and nothing else, then call finish_task with status done: ${line}`, 'stuck_say'); } catch { /* the board line stays */ }
+    try { await o.team?.tell(line); } catch { /* the log line stays */ }
+  };
+  /**
+   * Stay mode: the run would end stuck on these goals. Says it once, does upkeep and answers chat, and returns when a retry is due: 5 game
+   * minutes, a chat line, or a board change. After MAX_STUCK_ROUNDS rounds without a goal getting done it says so once and then returns only for a
+   * chat line or a board change (a person asked). The caller resets the counters of the goals.
+   */
+  const stuckStay = async (ids: string[], titles: string, why: string): Promise<void> => {
+    const key = [...ids].sort().join(',');
+    const doneNow = doneCount(results);
+    if ((stuckDone.get(key) ?? doneNow) < doneNow) { stuckRounds.set(key, 0); stuckSaid.clear(); }
+    stuckDone.set(key, doneNow);
+    const round = (stuckRounds.get(key) ?? 0) + 1;
+    stuckRounds.set(key, round);
+    const retired = round >= MAX_STUCK_ROUNDS;
+    if (retired) await tellOnce(`${key}|retired`, `${o.agent}: I stopped retrying ${titles} on my own after ${MAX_STUCK_ROUNDS} rounds; tell me in chat or change the board and I look again.`.slice(0, 250));
+    else await tellOnce(key, `${o.agent}: I am stuck on ${titles} (${why.replace(/\s+/g, ' ').slice(0, 110)}), looking again in a few minutes.`.slice(0, 250));
+    const sig0 = await o.team?.changeSig().catch(() => '');
+    const t0 = await gameTick(), w0 = Date.now();
+    for (;;) {
+      if (killed) return;
+      try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
+      if (await o.stay?.chatWaiting?.().catch(() => false)) { await standCall('You are stuck on part of the charter. A player said something in chat (it is in this prompt): answer it, and do what it asks if you can. Then call finish_task with status done and a short reason.', 'stuck_chat'); if (stuckRounds.get(key)) stuckRounds.set(key, 0); return; }
+      if (o.team && (await o.team.changeSig().catch(() => sig0)) !== sig0) { stuckRounds.set(key, 0); return; }
+      if (!retired) { const t = await gameTick(); if (t !== undefined && t0 !== undefined ? t - t0 >= STUCK_RETRY_TICKS : Date.now() - w0 >= 5 * 60_000) return; }
+      await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
+    }
   };
 
   let lastModelAt = Date.now();
@@ -493,7 +544,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           w.end();
           continue;
         }
-        if (turn.kind === 'end' && turn.failed.length) return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
+        if (turn.kind === 'end' && turn.failed.length) {
+          if (o.stay && !killed) { await stuckStay(turn.failed, `the failed unit${turn.failed.length > 1 ? 's' : ''} ${turn.failed.join(', ')}`, 'its attempts ran out'); results = await check(); continue; }
+          return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
+        }
         if (turn.kind === 'help') {
           const ht = await o.team.helpTurn(turn.unit, turn.partner, reported(results), MAX_HELP_TURNS, await o.clock.tick());
           for (const n of o.team.takeNotices()) o.tracer.startSpan('team_note', { parent: span, attributes: { 'swarm.team_note': n.slice(0, 500) } }).end();
@@ -531,6 +585,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
             const unk = unknownIn(unit.goal, view);
             const fresh = unk.find((g) => (lookTurns.get(g.id) ?? 0) < MAX_LOOK_TURNS);
             if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; lookVerdict = view.get(goal.id); }
+            else if (o.stay && !killed && (unk.length || idleTurns + 1 > 3)) {
+              await stuckStay(unk.length ? unk.map((g) => g.id) : [unit.id], unk.length ? unk.map((g) => g.title).join('; ') : unit.id, unk.length ? `I cannot confirm it: ${view.get(unk[0]!.id)?.reason}` : 'nothing to do');
+              for (const g of unk) lookTurns.delete(g.id);
+              idleTurns = 0; results = await check();
+              continue;
+            }
             else if (unk.length || ++idleTurns > 3) return end('stuck', `team: unit ${unit.id} has no goal left but is not done${unk.length ? ` (still unknown after ${MAX_LOOK_TURNS} look turns each: ${unk.map((g) => `${g.id}: ${view.get(g.id)?.reason}`).join('; ').slice(0, 300)})` : ''}`);
             else continue;
           } else idleTurns = 0;
@@ -572,10 +632,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const n = attempts.get(goal.id) ?? 0;
       if (!lookVerdict && n >= (final ? (o.limits?.maxFinalAttempts ?? MAX_FINAL_ATTEMPTS) : maxAttempts)) {
         if (goal.id !== FINAL && await replan('attempts_exhausted', goal.id)) continue;
-        if (o.team && unit) { await o.team.fail(unit, `${goal.id}: ${blockedBy.get(goal.id) ?? reports.get(goal.id) ?? 'not done'}`.slice(0, 200)); attempts.delete(goal.id); continue; }
+        if (o.team && unit && !o.stay) { await o.team.fail(unit, `${goal.id}: ${blockedBy.get(goal.id) ?? reports.get(goal.id) ?? 'not done'}`.slice(0, 200)); attempts.delete(goal.id); continue; }
+        if (o.stay && !killed) {
+          await stuckStay([goal.id], goal.title, blockedBy.get(goal.id) || reports.get(goal.id) || 'the last attempt ended without a report');
+          attempts.delete(goal.id); reports.delete(goal.id); blockedBy.delete(goal.id);
+          results = await check();
+          continue;
+        }
         if (blockedBy.has(goal.id)) return end('blocked', `${goal.id}: ${blockedBy.get(goal.id)} (declared blocked in ${n} attempts)`);
         return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) || 'the last attempt ended without a report'}`);
       }
+      const staleBefore = lookVerdict ? (await hoverFor(goal, lookVerdict)).length : 0; // machines this look turn is to look at
       const hint = final ? undefined : o.planner?.hint(goal.id);
       const idLine = o.team ? `${await o.team.identityLine()}\n` : ''; // every prompt of a team agent starts with who it is
       const text = idLine + (final ? finalText(await known()) : goalText(charter, goal, lookVerdict ?? results.get(goal.id), reports.get(goal.id), outline(results), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, lookVerdict ?? results.get(goal.id)), refuel: burnerGoal(goal) })
@@ -620,6 +687,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (!lookVerdict) attempts.set(goal.id, n + 1); // a look turn is bounded by MAX_LOOK_TURNS alone
       blockedBy.delete(goal.id);
       results = await check(); // after every task, so a claim is recorded next to what the checks say
+      if (lookVerdict && staleBefore) {
+        // A look turn that looked at some of the stale machines but not all is not used up: the next one names what is left.
+        const fresh = reported(results).get(goal.id), left = fresh?.status === 'unknown' ? await hoverFor(goal, fresh) : [];
+        const refunded = lookRefunds.get(goal.id) ?? 0;
+        if (left.length && left.length < staleBefore && refunded < MAX_LOOK_REFUNDS) { lookRefunds.set(goal.id, refunded + 1); lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1)); }
+      }
       if (o.planner) outcomes.push({ goal: goal.id, status: out.kind === 'stopped' ? 'capped' : out.claim ? out.claim.status : 'ended', reason: (out.kind === 'stopped' ? `stopped: ${out.detail}` : out.claim ? out.claim.reason : out.text).replace(/\s+/g, ' ').slice(0, 300) });
       if (out.kind === 'done' && newMilestones().length) await replan('milestone_done');
       if (out.kind === 'stopped') {

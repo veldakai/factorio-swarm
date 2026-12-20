@@ -220,6 +220,16 @@ export class Team {
     return [...new Set(tasks.flatMap((t) => [t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])]).filter((n): n is string => !!n && n !== this.agent && n !== 'team' && n !== 'lead'))];
   }
 
+  /** Says a line to everyone on the board (stay mode: what this agent is stuck on). */
+  async tell(text: string): Promise<void> { await this.board.message(this.agent, 'all', text, null); }
+
+  /** What others did on the board (messages, requests, tasks): changes when someone else acts, not on this agent's own entries. */
+  async changeSig(): Promise<string> {
+    const tasks = await this.board.allTasks(this.agent);
+    const v = await this.board.list(this.agent);
+    return JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), v.messages.filter((m) => m.from !== this.agent).map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+  }
+
   /** The first line of every prompt of this agent: who it is, and who its teammate is. */
   async identityLine(): Promise<string> {
     const p = await this.partners();

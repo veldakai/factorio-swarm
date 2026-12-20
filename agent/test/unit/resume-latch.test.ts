@@ -104,12 +104,12 @@ test('a seed of another charter version or name seeds nothing; carriedDone says 
   assert.equal(carriedDone(seed, mk(2)), 1);
 });
 
-test('attempts used carry over: a goal at its cap before the restart is stuck after one more attempt, not three', async () => {
+test('attempts used carry over, but a restart leaves at least 2 attempts: a goal at its cap is stuck after two more attempts, not three', async () => {
   const c = mk(3);
   const seed: LatchState = { charter: 'tiny', version: 3, sig: sigOf(mk(3)), goals: { wood: { done: false, reason: '', tick: 0, attempts: 2, lookTurns: 0 } } };
   const r = await play(c, { seed, maxAttempts: 3 });
   assert.equal(r.out.outcome, 'stuck');
-  assert.equal(r.out.tasks, 1);
+  assert.equal(r.out.tasks, 2);
 });
 
 test('a damaged latch in the file is dropped, the facts stay', async () => {
