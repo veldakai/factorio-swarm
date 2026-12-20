@@ -155,8 +155,10 @@ files are kept. Status: working. Seen live (two agents, no stream, no human, a l
 **What the agents keep.** A restarted agent (reload or crash) carries on in the same game. Each
 agent writes its memory of the world to `runtime/agents/NAME/memory.json` within a few seconds
 of a change and at a clean stop: looks with their game tick, placements, ore patches, and the
-last task with its note. On start it loads the file only when it is the same game (server name
-and map seed equal) and the game tick has not gone backwards; a new map, an older save or a
+last task with its note. On start it loads the file only when it is the same game (server address and
+map seed equal; the board name too when there is one), the game tick has not gone backwards
+and has not run further than the wall time since the save allows (60 ticks a second plus 10 %
+and 600 ticks; game speed above 1 is not used in play); a new map, an older save or a
 corrupt file is ignored with one log line. Facts keep their ticks, so an old look is stale as
 if the process had lived on. The first prompt says one line: resumed, game seconds away, what
 it was doing. On for session agents (`--stay`); `swarm agent run --resume` / `--no-resume`

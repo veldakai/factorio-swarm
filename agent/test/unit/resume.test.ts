@@ -13,7 +13,7 @@ import type { Charter } from '../../src/goals.ts';
 import { fakeHands } from './helpers.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-resume-'));
-const ID = 'play|seed 42';
+const ID = 'localhost:34197|seed 42';
 const filled = () => {
   const m = new Memory();
   m.remember('at', 'a', { name: 'burner-mining-drill', position: { x: 1, y: 2 } }, { tick: 1000, wall: 5 });
@@ -53,7 +53,7 @@ test('a file of another game, or with a later tick than the game, is ignored wit
     return k.stop().then(() => {
       const w: string[] = [];
       const m = new Memory();
-      assert.equal(readResume(file, 'play|seed 43', 3000, m, noWarn(w)), undefined);
+      assert.equal(readResume(file, 'other:34197|seed 42', 3000, m, noWarn(w)), undefined);
       assert.equal(readResume(file, ID, 1999, m, noWarn(w)), undefined); // the game is earlier than the file
       assert.equal(w.length, 2);
       assert.equal(m.keys('at').length, 0);
@@ -111,14 +111,14 @@ const charter: Charter = {
   name: 'tiny', version: 3, text: 'Collect a little.', profile: { speed: 'relaxed', preferences: ['near start', 'by hand'] },
   goals: [{ id: 'root', title: 'Collect', kind: 'milestone', children: [{ id: 'wood', title: 'Carry 2 wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } }] }],
 };
-async function runWith(dir: string, resume: boolean, tickNow: number, seed = '42') {
+async function runWith(dir: string, resume: boolean, tickNow: number, seed = '42', server = 'localhost:34197') {
   fs.mkdirSync(path.join(dir, 'charters'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'charters', 'tiny.json'), JSON.stringify(charter));
   const h = fakeHands();
   const model = new ScriptedModel(Array.from({ length: 8 }, () => say('I looked, nothing yet')));
   const args = { agent: 'a1', charter: 'tiny', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 3, ...(resume ? { resume: true } : {}) };
   const d = { model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: path.join(dir, 'charters'), agentDir: path.join(dir, 'agent'),
-    connect: async () => ({ hands: h.hands, close() {}, memory: h.memory, tick: async () => tickNow, identity: async () => `seed ${seed}` }) };
+    connect: async () => ({ hands: h.hands, close() {}, memory: h.memory, tick: async () => tickNow, identity: async () => `${server}|seed ${seed}` }) };
   await executeRun(args, d);
   return { h, model };
 }
@@ -129,7 +129,7 @@ test('executeRun with resume: the second process knows what the first saw, and i
     const first = await runWith(dir, true, 1000);
     first.h.memory.remember('at', 'z', { name: 'stone-furnace', position: { x: 5, y: 5 } }, { tick: 900, wall: 0 });
     // the first run ended without a file for this fact: write what a run that saw it would have left
-    const keeper = new ResumeKeeper({ file: path.join(dir, 'agent', RESUME_FILE), identity: '|seed 42', memory: first.h.memory, tick: async () => 1000, warn: noWarn(), doing: { goal: 'place furnace', finished: true, note: 'furnace at 5,5' } });
+    const keeper = new ResumeKeeper({ file: path.join(dir, 'agent', RESUME_FILE), identity: 'localhost:34197|seed 42', memory: first.h.memory, tick: async () => 1000, warn: noWarn(), doing: { goal: 'place furnace', finished: true, note: 'furnace at 5,5' } });
     await keeper.stop();
     const resumed = await runWith(dir, true, 1600);
     assert.ok(resumed.h.memory.keys('at').includes('z'));
@@ -141,5 +141,37 @@ test('executeRun with resume: the second process knows what the first saw, and i
     assert.doesNotMatch(JSON.stringify(clean.model.requests[0]?.messages[0] ?? ''), /resumed/);
     const other = await runWith(dir, true, 1600, '43'); // another map seed
     assert.equal(other.h.memory.keys('at').includes('z'), false);
+    const sameSeed = await runWith(dir, true, 1600, '42', 'elsewhere:34198'); // same seed, another server
+    assert.equal(sameSeed.h.memory.keys('at').includes('z'), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a failed tick read saves nothing; the first successful read saves', async () => {
+  const dir = tmp(), file = path.join(dir, RESUME_FILE);
+  try {
+    let ok = false;
+    const k = new ResumeKeeper({ file, identity: ID, memory: filled(), tick: async () => { if (!ok) throw new Error('no tick'); return 50; }, warn: noWarn() });
+    await k.flush(true);
+    assert.equal(fs.existsSync(file), false);
+    ok = true;
+    await k.flush(true);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tick, 50);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a game further ahead than the wall time allows is ignored; within it, and exactly at the bound, is accepted', async () => {
+  const dir = tmp(), file = path.join(dir, RESUME_FILE);
+  try {
+    const k = new ResumeKeeper({ file, identity: ID, memory: filled(), tick: async () => 1000, warn: noWarn() });
+    await k.stop();
+    const savedAt = JSON.parse(fs.readFileSync(file, 'utf8')).savedAt as number;
+    const at = (secs: number) => savedAt + secs * 1000;
+    const allowed = 10 * 60 * 1.1 + 600; // 10 s: 660 + 600 ticks
+    const w: string[] = [];
+    assert.ok(readResume(file, ID, 1000 + 600, new Memory(), noWarn(w), at(10)), 'a game that ran in real time');
+    assert.ok(readResume(file, ID, 1000 + Math.floor(allowed), new Memory(), noWarn(w), at(10)), 'the bound');
+    assert.equal(readResume(file, ID, 1000 + Math.floor(allowed) + 1, new Memory(), noWarn(w), at(10)), undefined, 'one tick over');
+    assert.equal(readResume(file, ID, 1000 + 100000, new Memory(), noWarn(w), at(10)), undefined, 'a re-created or older-save game played on');
+    assert.equal(w.length, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

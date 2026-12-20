@@ -145,7 +145,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const warnLine = d.warn ?? ((l: string) => console.error(l));
   if (a.resume && d.agentDir && conn.memory && conn.tick && conn.identity) {
     try {
-      const id = `${d.board ? path.basename(d.board.dir) : ''}|${await conn.identity()}`;
+      const id = `${await conn.identity()}${d.board ? `|${path.basename(d.board.dir)}` : ''}`; // server|seed always, the board name as an extra part
       const file = path.join(d.agentDir, RESUME_FILE);
       const got = readResume(file, id, await conn.tick(), conn.memory, warnLine);
       if (got) resumeNote = resumeLine(got);
@@ -273,7 +273,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
       if (!up.ok) { p.close(); throw new Error(up.reason); }
       const looks = new Looks(p);
       return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
-        identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `seed ${s}`; } };
+        identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `${loadClient(a.agent).connect}|seed ${s}`; } }; // the address and port this client was started with: always present
     },
   });
   process.off('SIGTERM', onTerm); process.off('SIGINT', onInt);

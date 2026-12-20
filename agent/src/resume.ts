@@ -23,14 +23,18 @@ const bulky = (_kind: string, key: string) => key === 'history';
  * backwards (a new map under the same name, or an older save, has an earlier tick than the file). Anything else gives undefined and one
  * warning; a corrupt or foreign file never throws.
  */
-export function readResume(file: string, identity: string, nowTick: number, memory: Memory, warn: (line: string) => void): Loaded | undefined {
+export function readResume(file: string, identity: string, nowTick: number, memory: Memory, warn: (line: string) => void, nowWall: number = Date.now()): Loaded | undefined {
   let raw: string;
   try { raw = fs.readFileSync(file, 'utf8'); } catch { return undefined; } // no file: a first start
   try {
     const s = JSON.parse(raw) as Saved;
-    if (!s || typeof s !== 'object' || s.version !== RESUME_VERSION || typeof s.identity !== 'string' || !Number.isFinite(s.tick) || !s.facts || typeof s.facts !== 'object') throw new Error('not a resume file');
+    if (!s || typeof s !== 'object' || s.version !== RESUME_VERSION || typeof s.identity !== 'string' || !Number.isFinite(s.tick) || !Number.isFinite(s.savedAt) || !s.facts || typeof s.facts !== 'object') throw new Error('not a resume file');
     if (s.identity !== identity) { warn(`resume: ${path.basename(file)} is from another game (${clip(s.identity, 60)}), starting clean`); return undefined; }
     if (s.tick > nowTick) { warn(`resume: ${path.basename(file)} is from tick ${s.tick}, the game is at ${nowTick} (a new map or an older save), starting clean`); return undefined; }
+    // A game that is further ahead than the wall time since the save allows is another game (a server re-created under the same name and
+    // seed, or an older autosave played on). Ticks run at most 60 per second; a game speed above 1 is not used in play sessions.
+    const allowed = Math.max(0, nowWall - s.savedAt) / 1000 * 60 * 1.1 + 600;
+    if (nowTick - s.tick > allowed) { warn(`resume: ${path.basename(file)} is from tick ${s.tick}, the game is at ${nowTick}, more than the time since the save allows, starting clean`); return undefined; }
     const facts = memory.restore(s.facts);
     return { saved: s, awayTicks: nowTick - s.tick, facts };
   } catch (e) {
@@ -52,7 +56,7 @@ export class ResumeKeeper {
   private doing: Doing | undefined;
   private savedVersion = -1;
   private doingDirty = false;
-  private lastTick = 0;
+  private lastTick: number | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private busy = false;
   private o: { file: string; identity: string; memory: Memory; tick: () => Promise<number>; warn: (line: string) => void; everyMs?: number; doing?: Doing };
@@ -74,6 +78,7 @@ export class ResumeKeeper {
     try {
       const version = this.o.memory.version;
       try { this.lastTick = await Promise.race([this.o.tick(), new Promise<number>((_, no) => setTimeout(() => no(new Error('tick timeout')), 2000).unref())]); } catch { /* keep the last tick read */ }
+      if (this.lastTick === undefined) return; // no tick has been read yet: nothing is saved (a file without a tick would pass for any game)
       const saved: Saved = { version: RESUME_VERSION, identity: this.o.identity, tick: this.lastTick, savedAt: Date.now(), facts: this.o.memory.snapshot(bulky), ...(this.doing ? { doing: this.doing } : {}) };
       const tmp = `${this.o.file}.tmp`;
       fs.mkdirSync(path.dirname(this.o.file), { recursive: true });
