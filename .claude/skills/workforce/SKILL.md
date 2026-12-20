@@ -39,12 +39,21 @@ Goal in one sentence. Files it owns and files it must not touch. What is already
 - Set the matrix item when work starts, when it is accepted and when it blocks, at once: the owner watches the dashboard.
 - Tell the owner in a line or two after each accepted task, not only at the end.
 
+## Fresh builders, lean context
+- Never resume a finished builder (no SendMessage with new work): each round re-reads its whole history, and one builder resumed six times cost several times a fresh one. Every piece of work, fixes included, goes to a new builder.
+- A builder gets only what the task needs: the item, the files, the facts, the checks. No history of how we got here.
+- One item per builder. Two unrelated fixes are two builders, in parallel.
+- Every brief states a limit (minutes and roughly how many tool calls) and says: when you reach it, stop and report where you are.
+- Check on a builder that has run past about ten minutes. Stop one that is looping and fix the brief.
+- A live game check only where a unit test cannot prove the point; say in the brief which one.
+- A message to a running builder is for a correction that would otherwise waste its work, not for adding scope.
+
 ## Parallel work
 Give each worker its own files and its own server and client names. Two workers on one client corrupt each other's tests.
 
 ## Review, always
 - Every implementation goes to work-reviewer with the brief and the worker's report, before you accept it. The reviewer is given the code, not your opinion of it.
-- ACCEPT WITH FIXES or REJECT: send the findings back to the same worker (SendMessage), then re-review only what changed.
+- ACCEPT WITH FIXES or REJECT: the reviewer's report ends with a fix brief. Give that brief to a fresh builder, then re-review only what changed. Never send work back to a finished builder.
 - You still read the diff summary and spot-check. A sub-agent once reported "fixed and tested" with no code behind it.
 - Skip the reviewer only for doc-only edits and trivial one-line changes; say that you skipped it.
 

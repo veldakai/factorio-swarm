@@ -34,5 +34,6 @@ Return exactly this structure:
 - Claims in the report you could not confirm.
 - Not checked, and why.
 - Suggestions: a rule the worker's skill should have had to prevent what you found, or anything in this skill that was missing or wrong. One line each, or "none".
+- Fix brief (only for ACCEPT WITH FIXES or REJECT): a self-contained brief the lead can hand unchanged to a fresh builder who has seen nothing: the item id, the goal in one sentence, the commit range, then each fix with file and line, what to change and the test that proves it, the checks that must pass, what not to touch, and a limit in minutes. No history, no reasoning the builder does not need. Split unrelated fixes into separate briefs, each headed "Fix brief N".
 
 Do not fix anything yourself. Do not soften a finding. If everything holds, say so in two lines.
