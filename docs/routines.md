@@ -9,7 +9,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 
 | Routine | Version | Status |
 |---|---|---|
-| `gather` | 2 | working; live tests pass on a peaceful map (see below) |
+| `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 not run live yet |
 | `power` | 1 | working; live tests pass (see below) |
 
 ## gather
@@ -21,6 +21,9 @@ Collect N of one resource by hand.
 | `resource` | `iron-ore`, `copper-ore`, `coal`, `stone` or `wood` (from trees) |
 | `count` | items wanted, a whole number of at least 1 (the tool allows up to 500) |
 | `maxSeconds` | time limit (the tool: `max_seconds`, 5 to 80, default 60; the agent loop stops a tool after 120 s) |
+
+A count that cannot be mined by hand in `maxSeconds` is refused before anything is done (`ok: false`, the reason names the
+largest count that fits). Fastest hand speed: 2 s per ore, coal or stone, 0.25 s per wood (a tree takes 1 s and gives 4), walking not counted.
 
 Result: `{ok: true, resource, gathered, seconds, tiles}`, or `{ok: false, reason, gathered, seconds, tiles}`.
 `gathered` is the inventory difference read at the end, so it is what the player really holds.
@@ -36,6 +39,7 @@ Result: `{ok: true, resource, gathered, seconds, tiles}`, or `{ok: false, reason
 | `no <resource> charted near here` | nothing on screen and no patch of it on the map within 100 to 400 tiles |
 | `mining keeps failing: <why>` | 12 tiles in a row could not be mined (not selectable, out of reach) |
 | `gave up looking for more`, `no more trees found` | 150 relocations without finding more |
+| `no trees in view: ...` again | A call for wood within 120 s of game time and 30 tiles of the last `no trees in view` fails at once with the same text, without searching. The memory lives in the process |
 | `no character` | the player is dead or in remote view (also when a sense reports it) |
 | `error: <message>` | any other error from a sense or primitive; keys and buttons are still released |
 
@@ -131,6 +135,8 @@ Fuel for every burner machine the agent placed or looked at, and a fresh look at
 | `reserve` | fuel items that stay in the bag; never spent (the playbook says 10) |
 | `machines` | `name@x,y` list; an empty list means every remembered burner machine (`agent/src/known.ts` kinds `at` and `placed`) |
 | `maxSeconds` | 240 (the tool) |
+| `lookOnly` | (upkeep, version 2) walk and hover only: no coal needed, nothing inserted, inventory not read |
+| `collect` | (upkeep, version 2) `{items, above}`: a visited machine holding more than `above` of an item (plates, bricks above 50) is emptied with `take_from` and hovered again; the row has `took` |
 
 When the fuel above the reserve cannot fill every machine, it is shared over the machines still to visit (each gets at most
 its share, rounded up), so the last ones are not left dry. The coded final sequence of a charter run uses reserve 0.
@@ -160,6 +166,18 @@ still counts; the next look replaces the estimate. A machine that was only place
 | While a window is open | never |
 | With an item in the hand | not, unless a machine is estimated empty; the line then says "hand cleared" |
 | Wall time of one step | 60 s for the chest walk and the round together; the round ends between machines and reports the rest |
+| Furnace output | a round (fuel or watch) empties a visited furnace whose output is above 50 (half a stack) and says so in its line |
+
+**Watch rounds** (same file). While the open goal is a sustained working goal (`working_count` with `sustainMinutes`), the driver passes
+upkeep the machines the goal names, from Memory. Before a model step a look-only tour hovers them all, so the window gets samples
+the model's sparse looks would not give. Rules: one per 40 game seconds, never with a window open or an item in the hand (not an
+attempt then), 60 s wall, awaited before the model step, at most `ceil(window / 40 s) + 1` tours in a row that all show working (a
+machine not working restarts the count), 3 times that per goal, 30 per run. If a fuel round is due too, one tour does both (the
+machines are fuelled as well). The driver samples the window at once and the line to the model says when the check now reads done.
+
+**Final supply** (`upkeep.supply`). The coded final sequence uses the same code as upkeep: coal from a remembered chest first
+when the bag is short, then one round over every remembered burner machine (look only when no coal can be had). It is not held
+back by the round cap, and its wall budget is 240 s.
 | Run-wide round cap reached | the model gets one line: upkeep has stopped, refuelling is its job |
 
 The loop never starts a model step while the upkeep hook is unsettled: at 90 s it aborts the hook and waits up to 30 s more.

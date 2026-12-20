@@ -176,12 +176,20 @@ Modules, beacons and productivity are ignored.
 `agent/src/driver.ts` (`runCharter`) evaluates the charter from the look Memory, hands the operator the next goal not done, and repeats. A done goal stays done. After three tasks on one goal without it becoming done the run ends as stuck. Details and trace spans: [agent-runtime.md](agent-runtime.md#charter-runs).
 
 **Final check.** When every goal that is handed out is done, the driver runs the final sequence in code, not as a
-model task: if a *final* check (see Checks) is open it runs the refuel round (every remembered burner machine topped up
-and hovered), makes the production look for the rate frames, and evaluates (an `evaluate` span, always, also after a
+model task: if a *final* check (see Checks) is open it runs the final supply (`upkeep.supply`: coal from a remembered chest if the bag
+is short, then every remembered burner machine topped up and hovered; [routines.md](routines.md#refuel_round)), makes the production look for the rate frames, and evaluates (an `evaluate` span, always, also after a
 failing step). A run whose finals hold is complete without a model call. What is still open goes to the operator in a
 `final-check` task that lists it, the task ends by itself when they all hold after one of its looks, and the sequence runs
 again after every task. Two such tasks that fail end the run as stuck (`limits.maxFinalAttempts`).
 A look inside any task (`look_*`) is evaluated at once: a goal that turns done is latched and its task ends there.
+
+**Fresh verdicts.** A latched goal serves progress during the run. A goal whose check can become untrue again (every *final* check)
+is never reported from the latch at the end: the final `evaluate` span (`swarm.final` true) and the `charter` span carry
+`swarm.verdict.ID` = `done`, `not_done`, `unknown` or `late` read from the fresh looks, with `swarm.verdict_age_s.ID` (age of the look behind it) when a look
+exists, and `swarm.goal.ID` and the result's `goals` show the same. Goals that are latched kinds (placed, carried, researched) stay done.
+
+**Watch rounds.** While a sustained working goal is open, upkeep tours the machines it names between model steps so the window
+is sampled regularly (rules in [routines.md](routines.md#refuel_round); span `upkeep` with `swarm.watch`, `swarm.watch_rounds` on the charter span).
 
 **Fuel upkeep.** Before each model step the driver reads a fuel estimate per burner machine the agent has looked at
 (the look's fuel less the burning since; a machine seen idle burns nothing; see [routines.md](routines.md#refuel_round)).

@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 4
+version: 5
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -70,9 +70,14 @@ Stop hand-mining iron once a drill runs on it (half your speed, but it never sto
   coal from your coal chest first if your bag is short) and tells you in one line. It walks, so
   read that line for where you stand now. When it says there is no coal anywhere, get coal first.
   It does not replace the refuel round before you finish.
-- Your coal chest is your coal source. Walk to it and `take_from` it; hand-gather coal only
-  when the chest does not exist yet or is empty. Never walk past your own chest to mine coal.
+- Your coal chest is your coal source. Walk to it and `take_from` it once it holds 10; hand-gather
+  coal only when the chest does not exist yet or holds less. Never walk past your own chest to mine coal.
+- Fuel every burner machine to 20 the moment you place it. A drill left on 2 coal ran dry and
+  restarted a work window for 8 minutes.
 - "nothing moved (full, ...)" means it is full: never repeat that call, go to the next machine.
+- A working window counts the machines it names. Do not feed a spare furnace to get around it:
+  fix the machine that stopped. The game code also looks at those machines for you between your
+  steps and empties a furnace whose output is above 50.
 - Wood is fine for the first machines; switch to coal as soon as the coal drill runs.
 - Before you say you are done, run `refuel_round` once more, so every machine holds fuel
   for at least 10 minutes.
@@ -82,7 +87,7 @@ Stop hand-mining iron once a drill runs on it (half your speed, but it never sto
 Waiting is never mining at random. Pick the first that applies:
 
 1. A machine is out of fuel, or its output is full (collect plates every 5 minutes).
-2. Queue crafts for the next machines (`craft` runs in the background while you walk).
+2. Queue crafts for the next machines before you walk, not after you arrive (`craft` runs in the background while you walk).
 3. Place the next drill or furnace you already have.
 4. `gather` what the next recipe lacks, sized to the wait: 30 s is about 15 items.
 5. Fill the coal reserve; fetch the coal chest.
