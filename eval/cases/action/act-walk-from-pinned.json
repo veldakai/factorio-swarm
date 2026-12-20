@@ -1,0 +1,89 @@
+{
+  "id": "act-walk-from-pinned",
+  "level": "action",
+  "version": 1,
+  "proves": "walk_to leaves a pocket between a burner drill and a furnace (0.6 tile gaps, a second furnace across the north end) and arrives 28 tiles north instead of answering no path",
+  "tags": [
+    "motor",
+    "walk"
+  ],
+  "from": "e21 (20261220-162153): six walks from the same point failed with no path while the character stood among machines; the planner cleared only the start cell of the obstacle margins",
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "place",
+      "entity": "burner-mining-drill",
+      "at": [
+        -1,
+        0
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        1,
+        0
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        0,
+        -2
+      ]
+    },
+    {
+      "fx": "teleport",
+      "at": [
+        0,
+        0.5
+      ]
+    }
+  ],
+  "act": {
+    "call": "walkTo",
+    "args": {
+      "to": [
+        0,
+        -28
+      ],
+      "tolerance": 1,
+      "timeoutMs": 25000
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_near",
+      "at": [
+        0,
+        -28
+      ],
+      "radius": 1.5
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 30
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

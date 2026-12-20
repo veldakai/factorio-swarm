@@ -315,11 +315,18 @@ export class Player {
           if (tries >= detours) return { ok: false, reason: `stuck${describeBlock(this.lastObstacles, pos, 3, ' near you')}`, position: pos, distance: d };
           tries++;
           const path = await this.plan(pos, target, tolerance);
+          if (!path) {
+            const wall = enclosedBy(pos, this.lastObstacles);
+            if (wall) return { ok: false, reason: `enclosed at ${pos.x.toFixed(1)},${pos.y.toFixed(1)} by ${wall.join(', ')}`, position: pos, distance: d };
+          }
           if (!path) return { ok: false, reason: `no path${describeBlock(this.lastObstacles, target, 4, ' near the target')}`, position: pos, distance: d };
           await set(new Set());
+          let from = pos;
           for (const w of path.slice(0, -1)) {
-            const r = await this.walkTo(w, 0.6, 15000, 0);
+            // short hops are the steps out of a pinned start: arrive closely, the gap is narrow
+            const r = await this.walkTo(w, Math.hypot(w.x - from.x, w.y - from.y) < 1 ? 0.15 : 0.6, 15000, 0);
             if (!r.ok) break; // re-plan from wherever we are
+            from = w;
           }
           best = Infinity;
           bestAt = Date.now();
@@ -1074,6 +1081,60 @@ export function describeBlock(obs: { boxes: number[][]; water: number[][]; names
   return parts.length ? ` (blocked by${where}: ${parts.join(', ')})` : ` (no known obstacle${where}: the way may be walled in beyond the area searched)`;
 }
 
+const HALF = 0.2; // the character's real half width
+
+/** True when a character centred at p overlaps no real obstacle box or water tile. */
+function standsFree(p: Pos, obs: { boxes: number[][]; water: number[][] }): boolean {
+  for (const [ax, ay, bx, by] of obs.boxes) if (p.x > ax - HALF && p.x < bx + HALF && p.y > ay - HALF && p.y < by + HALF) return false;
+  for (const [tx, ty] of obs.water) if (p.x > tx - HALF && p.x < tx + 1 + HALF && p.y > ty - HALF && p.y < ty + 1 + HALF) return false;
+  return true;
+}
+
+/**
+ * Pinned start: searches in steps of 0.1 tile over spots free by the REAL collision boxes (no padding), starting
+ * from 'from' (which may overlap a box slightly), for the nearest spot that 'wanted' accepts. Returns waypoints to
+ * it (empty when from itself is wanted), or null when enclosed: no wanted spot within 4 tiles.
+ */
+function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, wanted: (p: Pos) => boolean): Pos[] | null {
+  const S = 0.1, R = 4;
+  const near = { boxes: obs.boxes.filter(([ax, ay, bx, by]) => ax - HALF < from.x + R && bx + HALF > from.x - R && ay - HALF < from.y + R && by + HALF > from.y - R),
+    water: obs.water.filter(([x, y]) => x - HALF < from.x + R && x + 1 + HALF > from.x - R && y - HALF < from.y + R && y + 1 + HALF > from.y - R) };
+  const n = Math.ceil((2 * R) / S) + 1, at = (i: number, j: number) => ({ x: from.x - R + i * S, y: from.y - R + j * S });
+  const si = Math.round(R / S), sj = si;
+  const prev = new Int32Array(n * n).fill(-2);
+  prev[sj * n + si] = -1;
+  const queue = [sj * n + si];
+  for (let q = 0; q < queue.length; q++) {
+    const k = queue[q], i = k % n, j = (k - i) / n, p = at(i, j);
+    if (k !== sj * n + si && wanted(p)) {
+      const pts: Pos[] = [];
+      for (let m = k; m >= 0 && m !== sj * n + si; m = prev[m]) pts.unshift(at(m % n, Math.floor(m / n)));
+      // keep about every 0.3 tiles plus the end
+      return pts.filter((_, x) => x % 3 === 2 || x === pts.length - 1);
+    }
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const a = i + di, b = j + dj;
+      if ((!di && !dj) || a < 0 || b < 0 || a >= n || b >= n || prev[b * n + a] !== -2) continue;
+      if (Math.hypot(a - si, b - sj) * S > R || !standsFree(at(a, b), near)) continue;
+      prev[b * n + a] = k;
+      queue.push(b * n + a);
+    }
+  }
+  return null;
+}
+
+/** Names of what encloses a character at p by the real collision boxes (within 1 tile), or null when it can step out. */
+export function enclosedBy(p: Pos, obs: { boxes: number[][]; water: number[][]; names?: string[] } | null): string[] | null {
+  if (!obs) return null;
+  if (escapeSteps(p, obs, (q) => Math.hypot(q.x - p.x, q.y - p.y) >= 3)) return null;
+  const names = new Set<string>();
+  obs.boxes.forEach(([ax, ay, bx, by], i) => {
+    if (ax - 1 <= p.x && p.x <= bx + 1 && ay - 1 <= p.y && p.y <= by + 1) names.add(obs.names?.[i] ?? 'obstacle');
+  });
+  if (obs.water.some(([x, y]) => Math.abs(x + 0.5 - p.x) <= 1.5 && Math.abs(y + 0.5 - p.y) <= 1.5)) names.add('water');
+  return [...names];
+}
+
 /**
  * Grid A* on half-tile cells inside the square (center, radius). A cell is blocked when the
  * character (half width 0.2, plus margin) would overlap an obstacle box or a blocking tile.
@@ -1081,7 +1142,7 @@ export function describeBlock(obs: { boxes: number[][]; water: number[][]; names
  * waypoints (last one is the reached goal cell), or null when there is no way.
  */
 export function planPath(from: Pos, target: Pos, tolerance: number,
-  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number, margin = 0.3): Pos[] | null {
+  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number, margin = 0.3, escaped = false): Pos[] | null {
   const C = 0.5, M = margin; // cell size, clearance around obstacles
   const x0 = center.x - radius, y0 = center.y - radius, n = Math.ceil((2 * radius) / C);
   const blocked = new Uint8Array(n * n);
@@ -1100,6 +1161,23 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
   const [si, sj] = cell(from);
   if (si < 0 || sj < 0 || si >= n || sj >= n) return null;
   blocked[sj * n + si] = 0; // we are standing here
+  if (!escaped) {
+    // Pinned: every neighbour lies inside some margin. Step out by the real collision boxes, then plan from there.
+    let open8 = false;
+    for (let dj = -1; dj <= 1 && !open8; dj++) for (let di = -1; di <= 1; di++) {
+      const a = si + di, b = sj + dj;
+      if ((di || dj) && a >= 0 && b >= 0 && a < n && b < n && !blocked[b * n + a]) { open8 = true; break; }
+    }
+    if (!open8) {
+      const esc = escapeSteps(from, obs, (p) => {
+        const [i, j] = cell(p);
+        return i >= 0 && j >= 0 && i < n && j < n && !(i === si && j === sj) && !blocked[j * n + i];
+      });
+      if (!esc || !esc.length) return null;
+      const rest = planPath(esc[esc.length - 1], target, tolerance, obs, center, radius, margin, true);
+      return rest ? [...esc, ...rest] : null;
+    }
+  }
   const g = new Float64Array(n * n).fill(Infinity), prev = new Int32Array(n * n).fill(-1);
   const open: [number, number][] = []; // [f, index]; small binary heap
   const push = (f: number, k: number) => {
