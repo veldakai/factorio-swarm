@@ -84,7 +84,7 @@ test('stay: a stuck unit says one chat line and one board line, keeps running, r
     } });
   assert.equal(out.outcome, 'stopped'); // ended by the signal, never by itself
   assert.equal(said.length, 2, said.join(' | '));
-  assert.match(said[0]!, /^a1: I am stuck on Drills with 5 coal \(.*\), looking again in a few minutes\.$/);
+  assert.match(said[0]!, /^a1: I am stuck on Drills with 5 coal \(.*\); nothing else to do, so I wait and try again when something changes\.$/);
   assert.match(said[1]!, /^a1: I stopped retrying Drills with 5 coal on my own after 3 rounds/);
   assert.ok(said[0]!.length < 250);
   const msgs = (await board.list('kit')).messages.filter((m) => m.from === 'a1');

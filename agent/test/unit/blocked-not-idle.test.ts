@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { MAX_STUCK_ROUNDS, PARK_RETRY_TICKS, STUCK_RETRY_TICKS, runCharter } from '../../src/driver.ts';
+import { MAX_STUCK_ROUNDS, MAX_TEAM_WAIT_MS, PARK_RETRY_TICKS, STUCK_RETRY_TICKS, runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { Team } from '../../src/team.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -57,7 +57,7 @@ test('blocked with another unit open: the next model call is for that unit, with
   const t = (await r.board.allTasks('a1')).find((x) => /^a:/.test(x.goal))!;
   assert.equal(t.state, 'failed');
   assert.match(t.reason ?? '', /research automation/, 'the reason is on the board for the teammate');
-  assert.equal(r.said.filter((l) => /I am stuck on/.test(l)).length, 1);
+  assert.equal(r.said.filter((l) => /I am stuck on/.test(l)).length, 0, 'it goes on to other work: the board entry says why, no chat line');
   assert.equal(r.spans.filter((s) => s.name === 'team_park').length, 1);
   r.done();
 });
@@ -112,7 +112,8 @@ test('the partner holds the only other unit: the blocked unit comes back by time
   assert.equal(first.kind === 'work' && first.unit.id, 'a'); // the partner holds A and never finishes
   const r = rig(c, { board });
   const goalAt: number[] = [], helps: string[] = [];
-  await runCharter({ ...r.base, runOne: async (p: string) => {
+  const sl = async (ms: number) => { await r.base.sleep(ms); if (r.state.tick > 100 + 12 * 3600) r.ac.abort(new Error('12 game minutes')); }; // stay mode never ends on its own wait
+  await runCharter({ ...r.base, sleep: sl, runOne: async (p: string) => {
     if (!goalOf(p)) { helps.push(p); return OK; }
     goalAt.push(r.state.tick);
     if (r.state.tick > 100 + 9 * 3600) r.ac.abort(new Error('9 game minutes'));
@@ -142,6 +143,35 @@ test('a board post while another unit is held brings the blocked unit back after
   } });
   assert.ok(goalAt[1]! - goalAt[0]! >= PARK_RETRY_TICKS && goalAt[1]! - goalAt[0]! < STUCK_RETRY_TICKS, `first retry after ${goalAt[1]! - goalAt[0]!} ticks`);
   for (let i = 1; i < goalAt.length; i++) assert.ok(goalAt[i]! - goalAt[i - 1]! >= PARK_RETRY_TICKS);
-  assert.ok(goalAt.length <= 1 + 6, `${goalAt.length} tries in 30 game minutes`); // MAX_PARK_ROUNDS
+  assert.ok(goalAt.length <= 1 + 3 * 5, `${goalAt.length} tries in 30 game minutes`); // the first set, then MAX_PARK_ROUNDS after each of at most 4 resets (once per RESET_ROUNDS_TICKS)
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const POLL = 5000; // the driver's TEAM_POLL_MS
+const slicesFor = (ms: number) => Math.ceil(ms / POLL) + 60;
+
+test('stay mode, a parked unit and the partner holding the other unit for over 10 minutes: the run does not end, and the stuck line says it waits', async () => {
+  const dir = tmp(), board = new Board(dir), c = twoBuild();
+  await new Team({ board, agent: 'a2', charter: c }).assign(new Map());
+  const r = rig(c, { board });
+  const base = { ...r.base, sleep: async (ms: number) => { await r.base.sleep(ms); if (r.state.slept > slicesFor(MAX_TEAM_WAIT_MS)) r.ac.abort(new Error('over')); } };
+  const out = await runCharter({ ...base, runOne: async (p: string) => (goalOf(p) ? BLOCKED(REASON) : OK) });
+  assert.equal(out.outcome, 'stopped', `ended as ${out.outcome}`);
+  assert.ok(r.state.slept > MAX_TEAM_WAIT_MS / POLL, 'it waited past the cap');
+  const lines = r.said.filter((l) => /I am stuck on/.test(l));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!, /try again when something changes/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stay mode, nothing open at all (the partner holds the only unit) for over 10 minutes: the run does not end; without stay it ends stuck', async () => {
+  for (const stay of [true, false]) {
+    const dir = tmp(), board = new Board(dir), c = oneWood();
+    await new Team({ board, agent: 'a2', charter: c }).assign(new Map());
+    const r = rig(c, { board });
+    const base = { ...r.base, ...(stay ? {} : { stay: undefined }), sleep: async (ms: number) => { await r.base.sleep(ms); if (r.state.slept > slicesFor(MAX_TEAM_WAIT_MS)) r.ac.abort(new Error('over')); } };
+    const out = await runCharter({ ...base, runOne: async () => OK });
+    assert.equal(out.outcome, stay ? 'stopped' : 'stuck', `stay=${stay} ended as ${out.outcome}`);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

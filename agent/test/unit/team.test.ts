@@ -625,9 +625,9 @@ test('helper: the idle clock resets after an action, so idle time never adds up 
   assert.notEqual(r.out.outcome, 'stuck');
 });
 
-test('helper: without an action the idle clock still ends the run as stuck', async () => {
-  const r = await helperRun(() => {});
-  assert.equal(r.out.outcome, 'stuck');
+test('helper in stay mode: with no action for over the 10 minute cap the run does not end as stuck (it ends only by the abort)', async () => {
+  const r = await helperRun((n, c) => { if (n === 3 + 200) c.ctl.abort(); }); // 200 idle polls of 5 s are 16 minutes
+  assert.equal(r.out.outcome, 'stopped');
 });
 
 test('helper: the third re-check of a unit is not started; its unknown goals go to the partner once', async () => {
