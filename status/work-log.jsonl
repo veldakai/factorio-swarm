@@ -383,3 +383,4 @@
 {"at":"2026-12-20T18:24:59.546Z","item":"power-hands","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"shore look, facing, setup_power, playbook, play playbooks"}
 {"at":"2026-12-20T18:25:18.001Z","item":"place-and-own","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing place-and-own"}
 {"at":"2026-12-20T18:26:25.188Z","item":"place-and-own","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: guard judged-below, blocker name, standable step-aside"}
+{"at":"2026-12-20T18:33:54.154Z","item":"chat-interrupt","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review fix round"}
