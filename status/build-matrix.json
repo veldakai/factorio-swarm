@@ -581,6 +581,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "one agent, seed 1577936: powered lab and automation in 1766 s, 27 of 27 goals by truth (machine overloaded); charter burner-city-3 landed; next: power-hands"
+        },
+        {
+          "id": "clean-handover",
+          "title": "An agent stopped or restarted with the map or a window open comes back: stop closes them, start closes them instead of waiting",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "halt latch on Player for in-flight tools"
         }
       ]
     },
@@ -615,9 +622,9 @@
         {
           "id": "walk-unpin",
           "title": "Walking from a spot pinned against machines finds a path",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "built, reviewed, fix round done, five live walk cases pass; landing held until the running 8-seed rerun ends"
+          "note": "landed; reviewed with one fix round; 5 live walk cases passed on ev5"
         },
         {
           "id": "place-and-own",
@@ -629,9 +636,16 @@
         {
           "id": "power-hands",
           "title": "Steam power without trial and error: shore look for pump tiles, facing set at placement, setup_power usable, play loads a charter's playbooks",
+          "state": "done",
+          "changed": "2026-12-20",
+          "note": "landed: look_shore, facing accepted for pump and engine, setup_power v2 (working engine 23 s after one call, live), play --playbook; two review rounds"
+        },
+        {
+          "id": "refuel-fetch",
+          "title": "refuel_round fetches coal from the team's coal chest itself when the bag is short",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "shore look, facing, setup_power, playbook, play playbooks"
+          "note": "review fixes: machines before chest keep, put-back in finally"
         }
       ]
     },
@@ -808,9 +822,9 @@
         {
           "id": "chat-interrupt",
           "title": "A chat line from a human interrupts long routines within seconds; no line lost on a failed model call",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "re-review fix round"
+          "note": "landed; two review rounds; live: gather ended 0.8 to 3.4 s after a chat line; slicing costs about 1 percent; setup_power and builds are not interrupted"
         }
       ]
     },

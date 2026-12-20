@@ -384,3 +384,12 @@
 {"at":"2026-12-20T18:25:18.001Z","item":"place-and-own","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing place-and-own"}
 {"at":"2026-12-20T18:26:25.188Z","item":"place-and-own","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: guard judged-below, blocker name, standable step-aside"}
 {"at":"2026-12-20T18:33:54.154Z","item":"chat-interrupt","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review fix round"}
+{"at":"2026-12-20T18:42:46.412Z","item":"power-hands","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing power-hands"}
+{"at":"2026-12-20T18:44:24.417Z","item":"power-hands","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: merge main, time bound, ownership, shore reach"}
+{"at":"2026-12-20T18:56:29.186Z","item":"clean-handover","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"neutral state on agent start and stop"}
+{"at":"2026-12-20T18:57:02.052Z","item":"power-hands","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"reword partial-result failure texts of setup_power; fix comment order"}
+{"at":"2026-12-20T18:58:57.034Z","item":"refuel-fetch","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"refuel_round fetches coal from allowed source"}
+{"at":"2026-12-20T19:04:53.945Z","item":"clean-handover","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
+{"at":"2026-12-20T19:06:12.046Z","item":"clean-handover","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"halt latch on Player for in-flight tools"}
+{"at":"2026-12-20T19:06:53.727Z","item":"refuel-fetch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing refuel fetch"}
+{"at":"2026-12-20T19:08:20.671Z","item":"refuel-fetch","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: machines before chest keep, put-back in finally"}
