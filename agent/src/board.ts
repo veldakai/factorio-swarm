@@ -32,6 +32,11 @@ export type Eviction = { agent: string; claim: string; rect: Rect; purpose: stri
 export const VERDICT_TTL_MS = 10 * 60_000;
 export const MAX_OPEN_REQUESTS = 5;
 const REQUEST_CHARS = 160;
+/** What an act inside a teammate's claim may count as: additive help, gathering a natural thing by hand, or a thing the holder asked for (item). */
+export type Help = { additive?: boolean; natural?: boolean; item?: string };
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+/** Does an open request of the holder ask for this item (its name or a word of it, such as "furnace")? */
+const asks = (text: string, item: string) => { const t = text.toLowerCase(), w = words(item); return t.includes(item.toLowerCase().replace(/-/g, ' ')) || t.includes(item.toLowerCase()) || w.some((x) => t.includes(x)); };
 export type BoardEvent = { kind: string; at: number; agent?: string; [k: string]: unknown };
 export type Res<T = object> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
 
@@ -359,15 +364,24 @@ export class Board {
 
   /** May this agent change the world inside these rectangles (a point is a degenerate rectangle)? Refused when any touches a
    *  live claim of anyone else, or is not a finite rectangle. A refusal is counted. */
-  async check(agent: string, rects: Rect[], action: string, o: { humansOnly?: boolean } = {}): Promise<Res<{ owner?: undefined }>> {
+  async check(agent: string, rects: Rect[], action: string, o: { humansOnly?: boolean; help?: Help; /** only answer: no event, no activity */ probe?: boolean } = {}): Promise<Res<{ owner?: undefined; human?: true }>> {
     if (!rects.length || !rects.every(finiteRect)) return { ok: false, reason: `refused: ${action} needs a finite position`, owner: undefined };
     return this.withLock((s, emit) => {
-      this.touch(s, agent);
+      if (!o.probe) this.touch(s, agent);
       for (const r of rects) {
-        const hit = s.claims.find((c) => c.owner !== agent && (!o.humansOnly || c.human) && overlaps(c.rect, r));
+        let hit: Claim | undefined;
+        for (const c of s.claims.filter((c) => c.owner !== agent && (!o.humansOnly || c.human) && overlaps(c.rect, r))) {
+          // Cooperation: a teammate's claim (never a human's) lets additive help, hand gathering and a thing its holder asked for through.
+          const h = c.human || !o.help ? undefined : o.help.additive ? { help: 'additive' } : o.help.natural ? { help: 'gather' }
+            : o.help.item ? s.requests.filter((q) => q.state === 'open' && q.from === c.owner && asks(q.text, o.help!.item!)).map((q) => ({ help: 'request', request: q.id }))[0] : undefined;
+          if (h) { if (!o.probe) emit({ kind: 'claim_help', agent, action, rect: r, owner: c.owner, ...h }); continue; }
+          hit ??= c;
+        }
         if (!hit) continue;
-        emit({ kind: 'violation_refused', agent, action, rect: r, owner: hit.owner, human: hit.human });
-        return { ok: false, reason: `refused: ${fmt(r)} is inside ${fmt(hit.rect)}, claimed by ${who(hit)}${hit.human ? ' (a human; protected)' : ''} for "${hit.purpose}". Work in your own claimed area or claim another one`, owner: hit.owner };
+        if (!o.probe) emit({ kind: 'violation_refused', agent, action, rect: r, owner: hit.owner, human: hit.human });
+        const tail = hit.human ? 'Work in your own claimed area or claim another one'
+          : `Ask ${hit.owner} on the board (board_message or board_request) to help, or work at a spot outside (${hit.rect.x1},${hit.rect.y1})-(${hit.rect.x2},${hit.rect.y2})`;
+        return { ok: false, reason: `refused: ${fmt(r)} is inside ${fmt(hit.rect)}, claimed by ${who(hit)}${hit.human ? ' (a human; protected)' : ''} for "${hit.purpose}". ${tail}`, owner: hit.owner, ...(hit.human ? { human: true as const } : {}) };
       }
       return { ok: true };
     });

@@ -113,6 +113,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   const now = o.now ?? Date.now;
   // ----- bookkeeping shared by the model's hands and the coded view -----
   const seen = new Map<string, Pos>();
+  const claimRefused = new Map<string, () => Promise<boolean>>(); // refusals by a claim: asked again, whether it still holds (a request may have been posted since)
   const seenCoded = new Map<string, Pos>(); // spots a coded routine was told to skip: the model, which can give a reason, is not told "again"
   let total = 0, capNoted = false;
   let humans: Rect[] = [], lastRefresh = -Infinity;
@@ -138,10 +139,20 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       if (!capNoted) { capNoted = true; await o.board.noted(o.agent, 'refusal_cap', { refusals: MAX_REFUSALS }); }
       return { ok: false, refused: true, repeat: true, reason: 'refused: ' + MAX_REFUSALS + ' refusals in this run. Stop trying what is refused and work on something else.' };
     }
+    const again = claimRefused.get(key(label, p));
+    if (again) {
+      if (await again()) { total++; return { ok: false, refused: true, repeat: true, reason: 'refused again: the ' + label + ' at ' + at(p) + ' is still inside a claim of someone else (the reason was given before). Ask the holder on the board, or use a spot outside the claim.' }; }
+      claimRefused.delete(key(label, p)); seen.delete(key(label, p));
+    }
     if (seen.has(key(label, p)) || (coded && seenCoded.has(key(label, p)))) { total++; return { ok: false, refused: true, repeat: true, reason: 'refused again: the ' + label + ' at ' + at(p) + ' is off limits to you (the reason was given before). Do something else.' }; }
     return undefined;
   };
   const refuse = (label: string, p: Pos, r: Refusal): Refusal => { seen.set(key(label, p), p); total++; return r; };
+  /** A refusal by a teammate's claim is remembered with the question to ask again; a human's stays as it always was. */
+  const refuseClaim = (label: string, p: Pos, c: { reason: string; owner?: unknown; human?: boolean }, again: () => Promise<boolean>): Refusal => {
+    if (!c.human) claimRefused.set(key(label, p), again);
+    return refuse(label, p, { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined });
+  };
 
   type Group = 'additive' | 'changing';
   /** Records one touch of another's build: an event (who, whose, what act, group, reason, where) and the counters. */
@@ -165,8 +176,11 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     if (stop) return { stop };
     await spots.refresh();
     const shared = mode === 'strict' && mode2 === 'share' ? o.own.sharedBy(e.name, p) : undefined;
-    const c = await o.board.check(o.agent, [around(p, MARGIN)], verb, shared ? { humansOnly: true } : undefined);
-    if (!c.ok) return { stop: refuse(e.name, p, { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined }) };
+    // Cooperation (not in strict mode): additive help and hand-gathering of natural things (ore not under another's drill) inside a teammate's claim.
+    const help = mode === 'strict' ? undefined : group === 'additive' ? { additive: true } : verb === 'mine' && isNatural(e.name) && !o.own.drillOver(p) ? { natural: true } : undefined;
+    const copts = shared ? { humansOnly: true } : help ? { help } : {};
+    const c = await o.board.check(o.agent, [around(p, MARGIN)], verb, copts);
+    if (!c.ok) return { stop: refuseClaim(e.name, p, c, async () => !(await o.board.check(o.agent, [around(p, MARGIN)], verb, { ...copts, probe: true })).ok) };
     if (isNatural(e.name) || o.own.owns(e.name, p)) return {};
     const owner = o.own.ownerOf(e.name, p);
     if (mode === 'open') return { after: () => touch(verb, group, e, owner, '', coded) };
@@ -218,8 +232,11 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
         if (stop) return stop;
         await spots.refresh();
         const size = SIZE[label] ?? UNKNOWN_SIZE;
-        const c = await o.board.check(o.agent, [around(pos, size / 2 + MARGIN)], 'place');
-        if (!c.ok) return refuse(label, pos, { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined });
+        const box = around(pos, size / 2 + MARGIN);
+        // A thing the claim's holder asked for may go inside the claim (not in strict mode); building beside the holder's work is judged below.
+        const copts = mode === 'strict' ? {} : { help: { item: label } };
+        const c = await o.board.check(o.agent, [box], 'place', copts);
+        if (!c.ok && (c.human || typeof raw.nearby !== 'function' || mode === 'strict')) return refuseClaim(label, pos, c, async () => !(await o.board.check(o.agent, [box], 'place', { ...copts, probe: true })).ok);
         let after: (() => Promise<void>) | undefined, before: (() => Promise<void>) | undefined;
         let beside: { e: any; gap: number } | undefined;
         let pole = false;
@@ -247,6 +264,11 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
             after = d.after; before = d.before;
             break;
           }
+        }
+        if (!c.ok) { // inside a teammate's claim, nothing asked for: allowed only beside the holder's work
+          if (!beside || after) return refuseClaim(label, pos, c, async () => !(await o.board.check(o.agent, [box], 'place', { ...copts, probe: true })).ok);
+          const c2 = await o.board.check(o.agent, [box], 'place', { help: { additive: true } });
+          if (!c2.ok) return refuseClaim(label, pos, c2, async () => !(await o.board.check(o.agent, [box], 'place', { ...copts, probe: true })).ok);
         }
         await before?.();
         const r = await f(item, pos, ...rest);

@@ -74,7 +74,7 @@ async function footprint(eff: Effect, tool: Tool, h: Hands, i: Record<string, un
 
 /** Hands whose building and mining calls are checked again, one by one, so a routine that walks and works over many tiles
  *  (gather, a belt run) is stopped at the first tile inside someone else's claim. */
-function rechecked(h: Hands, board: Board, agent: string): Hands {
+function rechecked(h: Hands, board: Board, agent: string, humansOnly: boolean): Hands {
   const rectFor: Record<string, (a: any[]) => Rect | null> = {
     mine: (a) => (a[0]?.position ? around(a[0].position, MARGIN) : null),
     place: (a) => (a[1] ? around(a[1], (SIZE[String(a[0])] ?? UNKNOWN_SIZE) / 2 + MARGIN) : null),
@@ -91,7 +91,7 @@ function rechecked(h: Hands, board: Board, agent: string): Hands {
       if (!f) return v.bind(t);
       return async (...a: any[]) => {
         const r = f(a);
-        const c = r ? await board.check(agent, [r], String(k)) : { ok: false as const, reason: `refused: ${String(k)} without a position`, owner: undefined };
+        const c = r ? await board.check(agent, [r], String(k), humansOnly ? { humansOnly } : {}) : { ok: false as const, reason: `refused: ${String(k)} without a position`, owner: undefined };
         if (!c.ok) return { ok: false, reason: c.reason, refused: true, owner: c.owner };
         return v.apply(t, a);
       };
@@ -104,8 +104,13 @@ function rechecked(h: Hands, board: Board, agent: string): Hands {
  * gives its footprint (the entity's body for place, a path for a belt run, the open window's entity, the body for gather); a tool
  * with no declared effect is refused. Refusals of positions are counted on the board.
  */
+/** Tools whose acts are judged again, with the help rules, by the guarded hands under them (hands-guard.ts): here only a human's area stops them. */
+const JUDGED_BELOW = new Set(['place', 'place_inserter', 'lay_belt', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab']);
+const MAX_REMEMBERED = 200;
+
 export function guardTools(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
   const out = new ToolRegistry();
+  const refusedBefore = new Map<string, true>(); // tool@spot refused by a claim in this run: asked again, it returns at once
   for (const spec of reg.specs()) {
     const tool = reg.get(spec.name)!;
     const eff = effectOf(tool);
@@ -116,9 +121,20 @@ export function guardTools(reg: ToolRegistry, board: Board, agent: string): Tool
         if (eff === 'read' || eff === 'global') return tool.run(h, i);
         const f = await footprint(eff, tool, h, i);
         if ('reason' in f) return { ok: false, reason: f.reason, refused: true };
-        const r = await board.check(agent, f.rects, tool.name);
-        if (!r.ok) return { ok: false, reason: r.reason, refused: true, owner: r.owner };
-        return tool.run('at' in eff ? h : rechecked(h, board, agent), i);
+        const below = JUDGED_BELOW.has(tool.name) && !!(h as { spots?: unknown }).spots; // the hands under apply the help rules
+        const opts = below ? { humansOnly: true } : {};
+        const c0 = f.rects[0];
+        const key = c0 ? `${tool.name}@${Math.round((c0.x1 + c0.x2))},${Math.round((c0.y1 + c0.y2))}` : '';
+        if (key && refusedBefore.has(key)) {
+          if (!(await board.check(agent, f.rects, tool.name, { ...opts, probe: true })).ok) return { ok: false, reason: `refused again: ${tool.name} at that spot is still inside a claim (the reason was given before). Do something else, or ask the holder on the board.`, refused: true, repeat: true };
+          refusedBefore.delete(key);
+        }
+        const r = await board.check(agent, f.rects, tool.name, opts);
+        if (!r.ok) {
+          if (key && refusedBefore.size < MAX_REMEMBERED) refusedBefore.set(key, true);
+          return { ok: false, reason: r.reason, refused: true, owner: r.owner };
+        }
+        return tool.run('at' in eff ? h : rechecked(h, board, agent, below), i);
       },
     });
   }

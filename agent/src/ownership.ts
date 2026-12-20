@@ -103,6 +103,10 @@ export class Ownership {
   ownerOf(name: string, p: Pos): string | undefined {
     return this.others().find((o) => o.saved.placed.some((r) => r.name === name && near(r, p)))?.agent;
   }
+  /** The agent whose mining drill stands over this ore spot (a drill covers up to 1.5 tiles around its centre), if any. */
+  drillOver(p: Pos): string | undefined {
+    return this.others().find((o) => o.saved.placed.some((r) => /mining-drill$/.test(r.name) && Math.abs(r.x - p.x) <= 1.5 && Math.abs(r.y - p.y) <= 1.5))?.agent;
+  }
   /** The agent that marked the container here as shared, if any. */
   sharedBy(name: string, p: Pos): string | undefined {
     if (!isContainer(name)) return undefined;
