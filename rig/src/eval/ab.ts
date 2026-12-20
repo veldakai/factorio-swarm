@@ -26,6 +26,7 @@ export function pairedSummary(off: Episode[], on: Episode[]): string[] {
   for (const s of seeds) {
     const a = off.find((e) => e.seed === s), b = on.find((e) => e.seed === s);
     lines.push(`seed ${s}  off: ${one(a)}  |  on: ${one(b)}`);
+    if (a?.overloaded || b?.overloaded) { lines.push(`  seed ${s}: an episode was overloaded (highest load above the cores), left out of the pairs`); continue; }
     if (!a || !b || a.verdict === 'infra' || b.verdict === 'infra') continue;
     pairs++;
     d.calls.push(b.modelCalls - a.modelCalls); d.cost.push(b.costUsd - a.costUsd); d.wall.push((b.wallMs - a.wallMs) / 1000); d.ticks.push(b.ticks - a.ticks);

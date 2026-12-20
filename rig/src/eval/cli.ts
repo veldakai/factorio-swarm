@@ -4,13 +4,13 @@ import { flag, parseArgs, type Args } from '../proc.ts';
 import { loadCases } from './schema.ts';
 import { runSuite, summary } from './run.ts';
 import { SCREEN_FILE, SEEDS_FILE, TRAIT_TEXT, chooseSets, readSeedSets, requireNotHeldOut, screen, type ScreenRow } from './seeds.ts';
-import { expandSlots } from './slots.ts';
+import { DEFAULT_SLOTS, expandSlots } from './slots.ts';
 import { runGate } from './gate.ts';
 import { runAb } from './ab.ts';
 import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './saves.ts';
 
 const USAGE = `usage: swarm eval check
-       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N[,N]] [--slot ev1[,ev2] | --slots N] [--keep]
+       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N[,N]] [--slot ev1[,ev2] | --slots N (default 3)] [--keep]
        swarm eval ab --case ID --playbook NAME --budget USD [--seed N[,N]] [--slot ev1[,ev2]]
        swarm eval seeds screen --from N --count 60 [--step 104729] [--map default|peaceful] | choose [--force] | list
        swarm eval saves build NAME [--seeds N,N] | check
@@ -22,11 +22,11 @@ export function onlyFlags(a: Args, allowed: string[], what: string): void {
   if (bad.length) throw new Error(`${what}: unknown flag ${bad.map((k) => '--' + k).join(', ')} (known: ${allowed.map((k) => '--' + k).join(' ')})`);
 }
 
-/** The slots of --slots N, --slot ev1[,ev3] or --slots ev1,ev2 (default ev1); both flags at once is an error. */
+/** The slots of --slots N, --slot ev1[,ev3] or --slots ev1,ev2 (default DEFAULT_SLOTS, 3); both flags at once is an error. */
 export function slotsOf(a: Args): string[] {
   const n = flag(a, 'slots'), l = flag(a, 'slot');
   if (n !== undefined && l !== undefined) throw new Error('give --slots or --slot, not both');
-  return expandSlots(n ?? l ?? 'ev1');
+  return expandSlots(n ?? l ?? String(DEFAULT_SLOTS));
 }
 
 const int = (v: string | undefined, what: string): number | undefined => {

@@ -48,11 +48,25 @@ export function expandSlots(spec: string): string[] {
   return list;
 }
 
-/** Why new clients may not start now, or undefined: 2.5 GB free per new client and a 1-minute load average not above the core count. */
-export function preflight(o: { availableGb: number; load: number; cores: number; newClients: number }): string | undefined {
+/** The runner starts a client only while the 1-minute load average plus LOAD_PER_SLOT for each slot it already runs stays under
+ *  this share of the cores (8 parallel slots peaked at a load of 57 on 18 cores and the game clients' timing suffered). The
+ *  environment value FSWARM_EVAL_LOAD_FRACTION replaces it, for measuring the ceiling. */
+export const LOAD_FRACTION = ((): number => { const v = Number(process.env.FSWARM_EVAL_LOAD_FRACTION); return v > 0 ? v : 0.6; })();
+/** Load one running slot (client, server, agent) adds that the 1-minute average may not show yet. */
+export const LOAD_PER_SLOT = 2;
+/** What a run with no --slots uses. */
+export const DEFAULT_SLOTS = 3;
+
+/** Why new clients may not start now, or undefined: 2.5 GB free per new client, and the 1-minute load average (plus `running` times
+ *  `loadPerSlot`) not above `loadFraction` of the cores (the whole core count when not given). */
+export function preflight(o: { availableGb: number; load: number; cores: number; newClients: number; running?: number; loadPerSlot?: number; loadFraction?: number }): string | undefined {
   const need = o.newClients * MIN_FREE_GB_PER_CLIENT;
   if (o.availableGb < need) return `${o.availableGb.toFixed(1)} GB free, ${o.newClients} new client(s) need ${need.toFixed(1)} GB (${MIN_FREE_GB_PER_CLIENT} each)`;
-  if (o.load > o.cores) return `load average ${o.load.toFixed(1)} is above the ${o.cores} cores`;
+  const share = o.loadFraction ?? 1, limit = share * o.cores, extra = (o.running ?? 0) * (o.loadPerSlot ?? 0);
+  if (o.load + extra > limit + 1e-9) { // the epsilon: 0.6 * 18 is not exactly 10.8 in floating point
+    return share === 1 && !extra ? `load average ${o.load.toFixed(1)} is above the ${o.cores} cores`
+      : `load average ${o.load.toFixed(1)} plus ${extra.toFixed(1)} for ${o.running ?? 0} running slot(s) is above ${Math.round(share * 100)}% of the ${o.cores} cores (${limit.toFixed(1)})`;
+  }
   return undefined;
 }
 
@@ -72,31 +86,46 @@ export function availableGb(vmStat: string): number {
   return ((pages('free') + pages('inactive') + pages('speculative')) * size) / 2 ** 30;
 }
 
-const machine = () => ({ availableGb: availableGb(spawnSync('vm_stat', { encoding: 'utf8', timeout: 5000 }).stdout ?? ''), load: os.loadavg()[0], cores: os.cpus().length });
+export const machine = () => ({ availableGb: availableGb(spawnSync('vm_stat', { encoding: 'utf8', timeout: 5000 }).stdout ?? ''), load: os.loadavg()[0], cores: os.cpus().length });
 
 /** Refuses at once when the machine cannot take `newClients` more clients (a run's pre-flight). */
-export function requireRoom(newClients: number): void {
-  const why = preflight({ ...machine(), newClients });
+export function requireRoom(newClients: number, loadFraction?: number): void {
+  const why = preflight({ ...machine(), newClients, loadFraction });
   if (why) throw new Error(`not enough room to start ${newClients} client(s): ${why}`);
 }
+
+/** The machine had no room for one more client within the wait: not a fault of the case, the runner may use fewer slots. */
+export class NoRoomError extends Error {}
 
 /** A client's memory is still growing for this long after its start, so free memory read in that time does not yet show it. */
 export const RAMP_MS = 15_000;
 const recentStarts: number[] = [];
-export const resetStarts = (): void => { recentStarts.length = 0; };
+/** Clients this process started and has not closed: each counts LOAD_PER_SLOT against the load limit. */
+let activeClients = 0;
+export const resetStarts = (): void => { recentStarts.length = 0; activeClients = 0; };
+
+/** Highest 1-minute load average seen from now until stop() (read every everyMs). */
+export function watchLoad(read: () => number = () => os.loadavg()[0], everyMs = 5000): { stop: () => number } {
+  let max = read();
+  const t = setInterval(() => { max = Math.max(max, read()); }, everyMs);
+  t.unref?.();
+  return { stop: () => { clearInterval(t); max = Math.max(max, read()); return max; } };
+}
 
 /** Takes this client's turn and its room. First the stagger, then the check, so the memory read is the one after the earlier
  *  starts; the clients this process started less than RAMP_MS ago are counted as not yet in the reading. Check and claim are one
  *  synchronous step, so workers that wait together cannot all pass on the same free memory. Throws when no room comes up in timeoutMs. */
-export async function claimClientStart(o: { timeoutMs: number; now?: () => number; wait?: (ms: number) => Promise<void>; read?: () => { availableGb: number; load: number; cores: number } } = { timeoutMs: 120_000 }): Promise<void> {
+export async function claimClientStart(o: { timeoutMs: number; now?: () => number; wait?: (ms: number) => Promise<void>; read?: () => { availableGb: number; load: number; cores: number }; log?: (s: string) => void; loadFraction?: number } = { timeoutMs: 120_000 }): Promise<void> {
   const now = o.now ?? Date.now, wait = o.wait ?? sleep, read = o.read ?? machine;
   await staggerClientStart(now, wait);
   const deadline = now() + o.timeoutMs;
+  let said = false;
   for (;;) {
     while (recentStarts.length && now() - recentStarts[0] >= RAMP_MS) recentStarts.shift();
-    const why = preflight({ ...read(), newClients: 1 + recentStarts.length });
-    if (why === undefined) { recentStarts.push(now()); return; }
-    if (now() >= deadline) throw new Error(`timed out waiting for room for one more client: ${why}`);
+    const why = preflight({ ...read(), newClients: 1 + recentStarts.length, running: activeClients, loadPerSlot: LOAD_PER_SLOT, loadFraction: o.loadFraction ?? LOAD_FRACTION });
+    if (why === undefined) { recentStarts.push(now()); activeClients++; return; }
+    if (now() >= deadline) throw new NoRoomError(`timed out after ${Math.round(o.timeoutMs / 1000)} s waiting for the machine to take one more client: ${why}`);
+    if (!said) { said = true; (o.log ?? console.log)(`  a slot waits to start its client: ${why}`); }
     await wait(1000);
   }
 }
@@ -141,7 +170,7 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     try { player?.close(); } catch {}
     try { rcon?.close(); } catch {}
     if (!opts.keep) {
-      if (started.client) await stopClient(client).catch(() => {});
+      if (started.client) { await stopClient(client).catch(() => {}); activeClients = Math.max(0, activeClients - 1); }
       if (started.server) await stopServer(sname).catch(() => {});
     }
     for (const r of releases.reverse()) r();
@@ -191,7 +220,7 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     let running = false;
     try { const c = loadClient(client); running = clientRunning(c); if (running && c.connect !== connect) throw new Error(`client ${client} is connected to ${c.connect}, not ${connect}`); } catch (e) { if (/connected to/.test((e as Error).message)) throw e; }
     if (!running) {
-      await claimClientStart({ timeoutMs: 120_000 });
+      await claimClientStart({ timeoutMs: 180_000 });
       await startClient(client, connect, { size: '1280x720', attached: false });
       started.client = true;
     }

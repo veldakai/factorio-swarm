@@ -148,6 +148,13 @@ export function finalAgreement(nodes: Node[], finalTruth: Sample | undefined, la
   return { agree, total: goals.length };
 }
 
+/** How many scored goals the agent's last evaluation left unknown (or did not mention): the part of a low final agreement that is
+ *  "did not look again at the end" and not "believed wrong". All of them when there was no evaluation. */
+export function finalUnknown(nodes: Node[], last: Evaluation | undefined): { unknown: number; total: number } {
+  const goals = scored(nodes);
+  return { unknown: goals.filter((n) => { const v = last?.verdicts[n.id]; return v === undefined || v === 'unknown'; }).length, total: goals.length };
+}
+
 /** The twin's verdict for one goal over the window ending at `tick`, from the samples up to it (the last one at or before the
  *  tick; the first sample when none is). A window goal's sample truth already is the window rule. A sustained goal holds when its
  *  twin was true at every sample of a run that spans its sustain time. Any other goal: the sample itself. Undefined without a sample. */

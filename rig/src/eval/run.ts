@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ROOT, RUNTIME } from '../paths.ts';
 import { sleep, withTimeout } from '../proc.ts';
 import { clientRunning, loadClient } from '../client.ts';
-import { openSlot, requireRoom, slotNames, type MapProfile, type Slot } from './slots.ts';
+import { LOAD_FRACTION, NoRoomError, machine, openSlot, requireRoom, slotNames, watchLoad, type MapProfile, type Slot } from './slots.ts';
 import { readSeedSets, requireNotHeldOut, seedSetOf } from './seeds.ts';
 import { CALLS, loadCases, type ActionCase, type BehaviourCase, type Check, type Loaded, type MilestoneCase } from './schema.ts';
 import { AGENT_ENV_BLOCKED, BudgetGuard, attemptMilestone, checkBudget, type GoalRow } from './milestone.ts';
@@ -23,9 +23,9 @@ export type Verdict = 'pass' | 'fail' | 'flaky' | 'infra';
 export type Episode = {
   kind: 'episode'; id: string; suite: string; level: 'action' | 'behaviour' | 'milestone'; case: string; version: number; hash: string; seed: number; slot: string;
   verdict: Verdict; pass: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number;
-  attempts: number; passes: number; seedSet: string; /** version of eval/seeds.json the seed set came from (null: no seeds chosen) */ seedSetVersion: number | null; /** the map the server was made with: default (the game's settings) or peaceful */ mapProfile: MapProfile; viaGate: boolean;
+  attempts: number; passes: number; /** The machine around the episode: 1-minute load average and free memory (GB) at its start, the highest load during it, and the core count. An episode whose highest load was above the cores is overloaded: the game clients' timing was off, so it is kept out of pass rates and medians. */ loadStart: number; freeGbStart: number; loadMax: number; cores: number; overloaded: boolean; seedSet: string; /** version of eval/seeds.json the seed set came from (null: no seeds chosen) */ seedSetVersion: number | null; /** the map the server was made with: default (the game's settings) or peaceful */ mapProfile: MapProfile; viaGate: boolean;
   /** Level 3 only. */
-  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (a) at the final evaluation, gated at 0 */ falseDone?: number | null; /** (b) declared done before truth first held, reported */ earlyDone?: number; earlyDoneLeadS?: number | null; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; /** the default map's enemies, ground truth sampled by the runner: deaths, hurt at all, most enemy units within 50 tiles */ threat?: Threat; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
+  toolCalls?: number; toolFailures?: number; /** failures over calls, null with no calls */ toolFailureRate?: number | null; /** scored goals the agent's last evaluation left unknown (of finalTotal): tells "did not look again" from "believed wrong" */ finalUnknown?: number; finalTotal?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (a) at the final evaluation, gated at 0 */ falseDone?: number | null; /** (b) declared done before truth first held, reported */ earlyDone?: number; earlyDoneLeadS?: number | null; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; /** the default map's enemies, ground truth sampled by the runner: deaths, hurt at all, most enemy units within 50 tiles */ threat?: Threat; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
 };
 
 export const resultsDir = (): string => process.env.FSWARM_EVAL_RESULTS ?? path.join(RUNTIME, 'eval/results');
@@ -194,33 +194,47 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   // Pre-flight: refuse before anything starts when the machine cannot take the clients this run will add (one seed per slot at a time).
   const used = o.slots.slice(0, Math.max(1, queue.length));
   const fresh = used.filter((s) => { try { return !clientRunning(loadClient(slotNames(s).client)); } catch { return true; } }).length;
-  if (fresh) requireRoom(fresh);
+  if (fresh) requireRoom(fresh, LOAD_FRACTION);
+  // A worker that finds no room on the machine (load or memory, after waiting) hands its seed back and stops, when another worker is
+  // still going: the run then has as many slots at once as the machine allows. The last worker never stops, it fails the run.
+  let alive = o.slots.length;
+  const retires = (e: unknown, slotName: string, say: (s: string) => void): boolean => {
+    if (!(e instanceof NoRoomError) || alive <= 1) return false;
+    say(`  slot ${slotName} stops: ${e.message}; its seeds go to the other ${alive - 1} slot(s)`);
+    return true;
+  };
   const worker = async (slotName: string) => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       const { seed, save, map, list } = job;
       if (o.level === 'milestone') {
-        for (const { case: mc, hash } of list as { case: MilestoneCase; hash: string }[]) {
+        for (const [i, { case: mc, hash }] of (list as { case: MilestoneCase; hash: string }[]).entries()) {
           const expect = mc.limits.expectUsd ?? mc.limits.usd;
           const room = guard!.reserve(expect); // synchronous: no other worker runs between the check and the reservation
           if (!room.ok) { log(`SKIP  ${mc.id} seed ${seed}: ${room.why}`); continue; }
           let actual = 0;
           let slot: Slot;
-          try { slot = await openSlot({ slot: slotName, seed, save, map, keep: o.keep, viaGate: o.viaGate, pristine: true }); } catch (e) { guard!.settle(expect, 0); throw e; }
+          try { slot = await openSlot({ slot: slotName, seed, save, map, keep: o.keep, viaGate: o.viaGate, pristine: true }); } catch (e) {
+            guard!.settle(expect, 0);
+            if (retires(e, slotName, log)) { queue.unshift({ ...job, list: list.slice(i) }); return; } // the machine has no room for this worker: the others take its seeds
+            throw e;
+          }
           try {
             const startedAt = new Date().toISOString();
             const commit = git(['rev-parse', '--short', 'HEAD']), dirty = git(['status', '--porcelain']).length > 0; // the code this episode runs on
+            const m0 = machine(), watch = watchLoad();
             const r = await attemptMilestone(slot, o.playbooks ? { ...mc, agents: [{ ...mc.agents[0], playbooks: o.playbooks }] } : mc, log);
+            const load = loadFacts(m0, watch.stop());
             actual = r.costUsd;
             const verdict: Verdict = r.infra ? 'infra' : r.pass ? 'pass' : 'fail';
             const checks = r.checks;
             const ep: Episode = {
               kind: 'episode', id: `${suite}:${mc.id}:${slot.seed}`, suite, level: 'milestone', case: mc.id, version: mc.version, hash, seed: slot.seed, slot: slotName, verdict, pass: r.pass,
-              reason: r.reason, ticks: r.ticks, wallMs: r.wallMs, modelCalls: r.modelCalls, costUsd: r.costUsd, attempts: 1, passes: r.pass ? 1 : 0, seedSet: seedSetOf(slot.seed), seedSetVersion: readSeedSets()?.version ?? null, mapProfile: map, viaGate: o.viaGate === true,
-              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, finalAgreement: r.finalTotal ? r.finalAgree / r.finalTotal : null, falseDone: r.falseDone, earlyDone: r.earlyDone, earlyDoneLeadS: r.earlyLeadS, timeToKnowTicks: r.timeToKnow, playbooks: o.playbooks ?? mc.agents[0].playbooks, ...(o.variant ? { variant: o.variant } : {}), goals: r.goals, traceId: r.traceId, outcome: r.outcome, threat: r.threat,
+              reason: r.reason, ticks: r.ticks, wallMs: r.wallMs, modelCalls: r.modelCalls, costUsd: r.costUsd, attempts: 1, passes: r.pass ? 1 : 0, seedSet: seedSetOf(slot.seed), seedSetVersion: readSeedSets()?.version ?? null, mapProfile: map, viaGate: o.viaGate === true, ...load,
+              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, toolFailureRate: r.toolCalls ? r.toolFailures / r.toolCalls : null, finalUnknown: r.finalUnknown, finalTotal: r.finalTotal, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, finalAgreement: r.finalTotal ? r.finalAgree / r.finalTotal : null, falseDone: r.falseDone, earlyDone: r.earlyDone, earlyDoneLeadS: r.earlyLeadS, timeToKnowTicks: r.timeToKnow, playbooks: o.playbooks ?? mc.agents[0].playbooks, ...(o.variant ? { variant: o.variant } : {}), goals: r.goals, traceId: r.traceId, outcome: r.outcome, threat: r.threat,
             };
             episodes.push(ep);
             fs.appendFileSync(file, JSON.stringify(ep) + '\n');
-            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'}  threat: died ${r.threat?.deaths ?? '-'} attacked ${r.threat?.attacked ?? '-'} units within 50 ${r.threat?.maxNear50 ?? '-'}  false done ${r.falseDone ?? 'null'}  early done ${r.earlyDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
+            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'} (${r.finalUnknown} of ${r.finalTotal} unknown)  load ${ep.loadStart} to max ${ep.loadMax} of ${ep.cores} cores${ep.overloaded ? ' OVERLOADED' : ''}  threat: died ${r.threat?.deaths ?? '-'} attacked ${r.threat?.attacked ?? '-'} units within 50 ${r.threat?.maxNear50 ?? '-'}  false done ${r.falseDone ?? 'null'}  early done ${r.earlyDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
           } finally {
             guard!.settle(expect, actual);
             await slot.close();
@@ -228,11 +242,16 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
         }
         continue;
       }
-      const slot = await openSlot({ slot: slotName, seed, save, map, keep: o.keep, viaGate: o.viaGate });
+      let slot: Slot;
+      try { slot = await openSlot({ slot: slotName, seed, save, map, keep: o.keep, viaGate: o.viaGate }); } catch (e) {
+        if (retires(e, slotName, log)) { queue.unshift(job); return; }
+        throw e;
+      }
       try {
         for (const { case: c, hash } of list as { case: ActionCase | BehaviourCase; hash: string }[]) {
           const startedAt = new Date().toISOString();
           const commit = git(['rev-parse', '--short', 'HEAD']), dirty = git(['status', '--porcelain']).length > 0;
+          const m0 = machine(), watch = watchLoad();
           const attempts: Attempt[] = [];
           for (;;) { // infra errors retry once; a first failure gets two reruns (docs/evaluation.md, flakiness)
             let a = await attempt(slot, c);
@@ -241,13 +260,14 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
             const needMore = attempts.length === 1 ? !a.pass && !a.infra : attempts.length < 3 && !attempts[0].pass && !attempts[0].infra;
             if (!needMore) break;
           }
+          const load = loadFacts(m0, watch.stop());
           const verdict = verdictOf(attempts);
           const last = attempts[attempts.length - 1];
           const shown = attempts.find((a) => !a.pass) ?? last;
           const ep: Episode = {
             kind: 'episode', id: `${suite}:${c.id}:${slot.seed}`, suite, level: c.level, case: c.id, version: c.version, hash, seed: slot.seed, slot: slotName,
             verdict, pass: verdict === 'pass', reason: verdict === 'pass' ? '' : shown.reason, ticks: last.ticks, wallMs: last.wallMs, modelCalls: 0, costUsd: 0,
-            attempts: attempts.length, passes: attempts.filter((a) => a.pass).length, seedSet: seedSetOf(slot.seed), seedSetVersion: readSeedSets()?.version ?? null, mapProfile: map, viaGate: o.viaGate === true, commit, dirty, startedAt, checks: shown.checks,
+            attempts: attempts.length, passes: attempts.filter((a) => a.pass).length, seedSet: seedSetOf(slot.seed), seedSetVersion: readSeedSets()?.version ?? null, mapProfile: map, viaGate: o.viaGate === true, ...load, commit, dirty, startedAt, checks: shown.checks,
           };
           episodes.push(ep);
           fs.appendFileSync(file, JSON.stringify(ep) + '\n');
@@ -259,7 +279,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
     }
   };
   // A failed worker empties the queue; the others finish their job and close their slot before the error goes up.
-  const done = await Promise.allSettled(o.slots.map((s) => worker(s).catch((e) => { queue.length = 0; throw e; })));
+  const done = await Promise.allSettled(o.slots.map((s) => worker(s).catch((e) => { queue.length = 0; throw e; }).finally(() => { alive--; })));
   const failed = done.find((d) => d.status === 'rejected');
   if (failed) throw (failed as PromiseRejectedResult).reason;
   return { episodes, file, suite };
@@ -267,7 +287,22 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
 
 export const runActionSuite = (o: Omit<SuiteOptions, 'level' | 'slots'> & { slot: string }) => runSuite({ ...o, level: 'action', slots: [o.slot] });
 
+/** The load columns of an episode row from the machine at its start and the highest load seen during it. */
+export function loadFacts(start: { availableGb: number; load: number; cores: number }, loadMax: number): Pick<Episode, 'loadStart' | 'freeGbStart' | 'loadMax' | 'cores' | 'overloaded'> {
+  const r = (x: number) => Math.round(x * 100) / 100;
+  return { loadStart: r(start.load), freeGbStart: r(start.availableGb), loadMax: r(Math.max(loadMax, start.load)), cores: start.cores, overloaded: loadMax > start.cores };
+}
+
+/** Pass rates count the clean episodes only; the overloaded ones (highest load above the cores) are shown on their own line. */
 export function summary(episodes: Episode[]): string {
-  const n = (v: Verdict) => episodes.filter((e) => e.verdict === v).length;
-  return `${episodes.length} cases: ${n('pass')} pass, ${n('fail')} fail, ${n('flaky')} flaky, ${n('infra')} infra`;
+  const clean = episodes.filter((e) => !e.overloaded), over = episodes.filter((e) => e.overloaded);
+  const n = (list: Episode[], v: Verdict) => list.filter((e) => e.verdict === v).length;
+  const line = (list: Episode[]) => `${list.length} cases: ${n(list, 'pass')} pass, ${n(list, 'fail')} fail, ${n(list, 'flaky')} flaky, ${n(list, 'infra')} infra`;
+  return line(clean) + (over.length ? `\noverloaded (highest load above ${over[0].cores} cores), not counted above: ${line(over)}` : '');
+}
+
+/** Median of a column over the clean episodes (overloaded ones are left out), null when none. */
+export function cleanMedian(episodes: Episode[], f: (e: Episode) => number | null | undefined): number | null {
+  const v = episodes.filter((e) => !e.overloaded).map(f).filter((x): x is number => typeof x === 'number').sort((a, b) => a - b);
+  return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null;
 }

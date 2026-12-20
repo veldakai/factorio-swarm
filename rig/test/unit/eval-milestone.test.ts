@@ -9,6 +9,8 @@ import type { Evaluation } from '../../src/eval/charter-truth.ts';
 import { AGENT_ENV_BLOCKED } from '../../src/eval/milestone.ts';
 import { testRootWarning } from '../../src/paths.ts';
 import { beliefAgreement, falseDoneAtEnd, earlyDone, truthAt, finalAgreement, firstTrue, record, timeToKnow, loadCharter, luaFor, nodesOf, pollLua, windowHolds, type Node, type Sample } from '../../src/eval/charter-truth.ts';
+import { cleanMedian, loadFacts, summary, type Episode } from '../../src/eval/run.ts';
+import { finalUnknown } from '../../src/eval/charter-truth.ts';
 import { evalGoalRows, evalRows } from '../../../obs/rows.ts';
 
 const jobs = (n: number, usd: number) => Array.from({ length: n }, () => ({ expectUsd: usd }));
@@ -318,4 +320,22 @@ test('the trace reader scores the fresh final verdict, not the latch: a final ev
     span('charter', { 'swarm.verdict.fuel': 'not_done', 'swarm.verdict.wood': 'done' }),
   ].join('\n'));
   assert.deepEqual(killedBeforeFinal.evals.at(-1), { tick: 100, verdicts: { fuel: 'not_done', wood: 'done' } });
+});
+
+test('overloaded episodes (highest load above the cores) stay out of the pass count and the medians and are shown apart', () => {
+  const base = { cores: 18, loadStart: 3, freeGbStart: 20, loadMax: 8, overloaded: false };
+  const ep = (o: object) => ({ kind: 'episode', verdict: 'pass', pass: true, ...base, ...o }) as unknown as Episode;
+  const eps = [ep({ calls: 1, modelCalls: 100 }), ep({ modelCalls: 200 }), ep({ modelCalls: 900, verdict: 'fail', pass: false, loadMax: 57, overloaded: true })];
+  assert.match(summary(eps), /^2 cases: 2 pass, 0 fail, 0 flaky, 0 infra\noverloaded \(highest load above 18 cores\), not counted above: 1 cases: 0 pass, 1 fail/);
+  assert.equal(cleanMedian(eps, (e) => e.modelCalls), 150);
+  assert.equal(cleanMedian([eps[2]], (e) => e.modelCalls), null);
+  assert.deepEqual(loadFacts({ availableGb: 12.345, load: 3.456, cores: 18 }, 18), { loadStart: 3.46, freeGbStart: 12.35, loadMax: 18, cores: 18, overloaded: false }); // the boundary: equal to the cores is not over
+  assert.equal(loadFacts({ availableGb: 12, load: 3, cores: 18 }, 18.01).overloaded, true);
+  assert.equal(loadFacts({ availableGb: 12, load: 20, cores: 18 }, 5).loadMax, 20); // the start reading counts
+});
+
+test('final unknown counts goals the last evaluation left unknown or did not mention, all of them without an evaluation', () => {
+  const nodes = [0, 1, 2, 3].map((i) => ({ id: 'g' + i, leaf: true, lua: 'x', later: false })) as unknown as Node[];
+  assert.deepEqual(finalUnknown(nodes, { tick: 1, verdicts: { g0: 'done', g1: 'unknown', g2: 'not_done' } }), { unknown: 2, total: 4 });
+  assert.deepEqual(finalUnknown(nodes, undefined), { unknown: 4, total: 4 });
 });
