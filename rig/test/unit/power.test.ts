@@ -70,8 +70,8 @@ test('polePath: nothing free means null; too many poles means null', async () =>
 // ---- the routine against a fake player ----
 const rawProto = (p: Proto) => ({ name: p.name, item: p.item, supports_direction: p.supportsDirection, box: p.box, supply_area: p.supplyArea, wire: p.wireReach,
   fluidboxes: p.fluidboxes.map((f) => ({ production: f.production, conns: f.conns.map((c) => ({ positions: c.positions, dir: DIR_NUM[c.dir], flow: c.flow })) })) });
-function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows?: number; placeFails?: string; powered?: boolean; failAt?: { n: number; entity?: boolean; offset?: boolean }; fuelFails?: boolean; stand?: { name: string; x: number; y: number; dir: number }[]; poweredAfter?: boolean; craftFails?: boolean } = {}) {
-  const st = { placed: [] as any[], placeCalls: 0, releases: 0, clears: 0, nearbyCalls: 0, fueled: false, crafted: [] as string[] };
+function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows?: number; placeFails?: string; powered?: boolean; failAt?: { n: number; entity?: boolean; offset?: boolean }; fuelFails?: boolean; stand?: { name: string; x: number; y: number; dir: number }[]; poweredAfter?: boolean; craftFails?: boolean; blocked?: (name: string, p: { x: number; y: number }) => boolean; poles?: number[][] } = {}) {
+  const st = { placed: [] as any[], placeCalls: 0, releases: 0, clears: 0, nearbyCalls: 0, fueled: false, crafted: [] as string[], view: P(50, 28), radii: [] as number[], walks: [] as any[] };
   const bag: Record<string, number> = { ...(o.have ?? { 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, 'small-electric-pole': 8, coal: 20 }) };
   const protoMap: Record<string, Proto> = { 'offshore-pump': pump, boiler, 'steam-engine': engine, 'small-electric-pole': pole };
   const bridge = {
@@ -80,20 +80,22 @@ function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows
       if (code.includes('fluidbox_prototypes')) { const names = JSON.parse(code.match(/\[==\[(.*)\]==\]/s)![1]).names as string[]; return { ok: true, result: JSON.stringify(Object.fromEntries(names.filter((n) => protoMap[n]).map((n) => [n, rawProto(protoMap[n])]))) }; }
       if (code.includes("name = 'offshore-pump'")) return { ok: true, result: JSON.stringify(o.water === false ? { spots: [], water: 0 } : { spots: [{ x: 57.5, y: 29.5, dir: 8 }], water: 40 }) };
       if (code.includes('local e = P.selected')) return { ok: true, result: JSON.stringify(o.powered || (o.poweredAfter && st.fueled) ? { name: 'lab', type: 'lab', position: P(40, 27.5), status: 'working' } : {}) };
-      if (code.includes('can_place_entity')) { const n = JSON.parse(code.match(/\[==\[(.*)\]==\]/s)![1]).list.length; return { ok: true, result: JSON.stringify(Array.from({ length: n }, () => [true, false])) }; }
+      if (code.includes('can_place_entity')) { const list = JSON.parse(code.match(/\[==\[(.*)\]==\]/s)![1]).list as { name: string; position: any }[]; return { ok: true, result: JSON.stringify(list.map((c) => (o.blocked?.(c.name, c.position) ? [false, 'tree-01'] : [true, false]))) }; }
       throw new Error('unexpected query ' + code.slice(0, 80));
     },
   };
-  const entities: any[] = [...(o.stand ?? []).map((s) => ({ name: s.name, position: P(s.x, s.y), box: box(s.x - 1, s.y - 1, s.x + 1, s.y + 1), direction: s.dir, type: 'x', minable: true, dist: 0 })), { name: 'lab', position: P(40, 27.5), box: box(38.8, 26.3, 41.2, 28.7), direction: 0, type: 'lab', minable: true, dist: 0 }];
+  const entities: any[] = [...(o.stand ?? []).map((s) => ({ name: s.name, position: P(s.x, s.y), box: box(s.x - 1, s.y - 1, s.x + 1, s.y + 1), direction: s.dir, type: 'x', minable: true, dist: 0 })), { name: 'lab', position: P(40, 27.5), box: box(38.8, 26.3, 41.2, 28.7), direction: 0, type: 'lab', minable: true, dist: 0 },
+    ...(o.poles ?? []).map(([x, y]) => ({ name: 'small-electric-pole', position: P(x, y), box: box(x - 0.15, y - 0.15, x + 0.15, y + 0.15), direction: 0, type: 'electric-pole', minable: true, dist: 0 }))];
   const hands = {
     bridge, name: 'a1', window: { w: 1280, h: 720, pxPerPt: 2 },
     self: async () => ({ reach: { build: 10, reach: 10, resource: 2.7 }, inventory: Object.entries(bag).map(([name, count]) => ({ name, count })), cursor: null, crafting: [] }),
     craft: async (item: string, n: number) => { if (o.craftFails) return { ok: false, reason: 'missing ingredients' }; bag[item] = (bag[item] ?? 0) + n; st.crafted.push(item + ' x' + n); return { ok: true, queued: n }; },
-    view: async () => ({ position: P(50, 28), zoom: 1, render_mode: 'game', density: 2 }),
-    toWorld: (s: any) => P(50 + (s.x - 640) / 16, 28 + (s.y - 360) / 16),
+    view: async () => ({ position: st.view, zoom: 1, render_mode: 'game', density: 2 }),
+    toWorld: (s: any) => P(st.view.x + (s.x - 640) / 16, st.view.y + (s.y - 360) / 16),
     nearby: async (r: number, q: any) => {
       if (o.nearbyThrows && ++st.nearbyCalls >= o.nearbyThrows) throw new Error('No manual crafter');
-      return entities.filter((e) => q.names.includes(e.name) && Math.hypot(e.position.x - q.center.x, e.position.y - q.center.y) < r + 0.1);
+      st.radii.push(r);
+      return entities.filter((e) => q.names.includes(e.name) && Math.hypot(e.position.x - q.center.x, e.position.y - q.center.y) < r + 0.1).slice(0, q.limit ?? 200);
     },
     place: async (name: string, position: any, opts: any) => {
       st.placeCalls++;
@@ -113,7 +115,7 @@ function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows
     closeGui: async () => ({ ok: true }),
     clearCursor: async () => { st.clears++; return { ok: true }; },
     releaseAll: async () => { st.releases++; },
-    walkTo: async () => ({ ok: true, position: P(0, 0) }),
+    walkTo: async (to: any) => { st.walks.push(to); st.view = to; return { ok: true, position: to }; }, // the screen follows the character
   };
   return { hands: hands as unknown as PowerHands, st };
 }
@@ -126,9 +128,22 @@ test('power: a missing item fails before anything is placed', async () => {
   assert.equal(w.st.placeCalls, 0);
 });
 
-test('power: fuel is part of the precondition, at the boundary', async () => {
-  const short = await power(world({ have: { 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, 'small-electric-pole': 8, coal: 9 } }).hands, { consumer: lab, maxSeconds: 5 });
-  assert.ok(!short.ok && /missing coal: have 9, need 10/.test(short.reason), JSON.stringify(short));
+test('power: missing coal does not stop the build: whole plant placed, the coal there is put in, and with none the one next step is named', async () => {
+  const none = world({ have: { 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, 'small-electric-pole': 8 } });
+  const r0 = await power(none.hands, { consumer: lab, maxSeconds: 20 });
+  assert.ok(r0.ok && r0.powered === false, JSON.stringify(r0));
+  assert.deepEqual(r0.placed.slice(0, 3).map((x) => x.name), ['offshore-pump', 'boiler', 'steam-engine']);
+  const boilerAt0 = r0.placed.find((x) => x.name === 'boiler')!;
+  assert.ok(r0.next!.startsWith('plant built and connected; the boiler has 0 coal: put coal in the boiler at ' + boilerAt0.position.x + ', ' + boilerAt0.position.y), r0.next);
+  assert.equal(none.st.fueled, false, 'nothing was inserted');
+  // some coal, under the 10 asked (boundary 9): it is all put in and the build goes on to the power check
+  const nine = world({ have: { 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, 'small-electric-pole': 8, coal: 9 }, poweredAfter: true });
+  const r9 = await power(nine.hands, { consumer: lab, maxSeconds: 20 });
+  assert.ok(r9.ok && r9.powered === undefined && nine.st.fueled && /boiler got 9 coal \(asked 10\)/.test((r9.notes ?? []).join()), JSON.stringify(r9));
+  // a piece that cannot be crafted still stops it, before anything is placed
+  const part = world({ craftFails: true, have: { 'offshore-pump': 1, boiler: 1, 'small-electric-pole': 8 } });
+  const rp = await power(part.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(!rp.ok && /missing steam-engine/.test(rp.reason) && part.st.placeCalls === 0, JSON.stringify(rp));
 });
 
 test('power: a consumer that already works is left alone, even with an empty bag', async () => {
@@ -153,7 +168,7 @@ test('power: a place failure is reported with what was placed, the hand is clear
 });
 
 test('power: a sense that throws mid-run ends as ok false, never a throw', async () => {
-  const w = world({ nearbyThrows: 4 });
+  const w = world({ nearbyThrows: 6 });
   const r = await power(w.hands, { consumer: lab, maxSeconds: 5 });
   assert.ok(!r.ok && /No manual crafter/.test(r.reason), JSON.stringify(r));
   assert.ok(w.st.releases >= 1 && w.st.clears >= 1);
@@ -251,19 +266,27 @@ test('power: far from water it uses the shore look, walks to the stand tile and 
   assert.ok(!rw.ok && /walking to the shore at .*no path/.test(rw.reason) && wf.st.placeCalls === 0, JSON.stringify(rw));
 });
 
-test('power: a shore search gets min(45 s, time left) and is not started with under 3 s left', async () => {
+test('power: a shore search gets min(45 s, time left), the crafting wait and every walk come off it, and it is not started with under 3 s left', async () => {
   const spot = { position: P(1.5, 1.5), direction: 'south' as const, stand: P(1.5, -0.5) };
-  const budgets: number[] = [];
-  const ask = async (_n: any, ms: number) => { budgets.push(ms); return { ok: true as const, spots: [] as typeof spot[] }; };
-  await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 130, lookShore: ask });
-  await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 20, lookShore: ask, now: () => 0 });
-  await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 3, lookShore: ask, now: () => 0 }); // exactly 3 s left: started
-  assert.deepEqual(budgets, [45000, 20000, 3000]);
-  budgets.length = 0;
-  const r = await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 2.9, lookShore: ask, now: () => 0 });
-  assert.deepEqual(budgets, []);
-  assert.ok(!r.ok && /out of time after .* while looking for a shore\. Built: nothing/.test(r.reason), JSON.stringify(r));
-  void spot;
+  const noBoiler = { 'offshore-pump': 1, 'steam-engine': 1, 'small-electric-pole': 8, coal: 20 }; // the routine hand-crafts the boiler: 8 s on the fake clock
+  /** One call on a clock that only moves when the hands spend time: craftMs per craft, walkMs per walk. Returns the budgets the searches were given. */
+  const searches = async (maxSeconds: number, craftMs: number, walkMs: number, spots: typeof spot[]) => {
+    let clock = 0;
+    const budgets: number[] = [];
+    const w = world({ water: false, have: noBoiler });
+    const craft = (w.hands as any).craft;
+    (w.hands as any).craft = async (...a: any[]) => { clock += craftMs; return craft(...a); };
+    (w.hands as any).walkTo = async (to: any) => { clock += walkMs; return { ok: true, position: to }; };
+    const r = await power(w.hands, { consumer: lab, maxSeconds, now: () => clock, lookShore: async (_n, ms) => { budgets.push(ms); return { ok: true as const, spots }; } });
+    return { budgets, r };
+  };
+  assert.deepEqual((await searches(130, 8000, 0, [])).budgets, [45000], 'capped at 45 s');
+  assert.deepEqual((await searches(20, 8000, 0, [])).budgets, [12000], 'the crafting wait comes off the time left');
+  assert.deepEqual((await searches(11, 8000, 0, [])).budgets, [3000], 'exactly 3 s left: the search is started');
+  const late = await searches(10.9, 8000, 0, []);
+  assert.deepEqual(late.budgets, []);
+  assert.ok(!late.r.ok && /out of time after 8 s while looking for a shore\. Built: nothing/.test(late.r.reason), JSON.stringify(late.r));
+  assert.deepEqual((await searches(30, 8000, 5000, [spot])).budgets, [22000, 17000], 'the walk to the first shore comes off the second search');
 });
 
 test('power: a slow walk ends before the cap in a partial result that says what is built and missing; a walk is given the time left', async () => {
@@ -381,4 +404,75 @@ test('polePath: standing poles joined to an engine are used; only the rest of th
   const chain = (await polePath({ engines: [eng], consumer: lab2, keepOut: [eng], supply: 2.5, existing: ex }, async (t) => t.map(() => true)))!;
   assert.ok(chain.length >= 3 && chain.length <= 4 && Math.hypot(chain[0].x - 11.5, chain[0].y - 2) <= 7.4, JSON.stringify(chain));
   assert.deepEqual(await polePath({ engines: [eng], consumer: lab2, keepOut: [eng], supply: 2.5, existing: [P(4.5, 2), P(11.5, 2), P(18.5, 2), P(25.5, 2), P(30.5, 2)] }, async (t) => t.map(() => true)), []);
+});
+
+// ---- the plant is found only from what the agent remembers, sees, or the map look showed ----
+const farPump = { name: 'offshore-pump', x: 102.5, y: 29.5, dir: 8 }; // 45 tiles east of the lab: off the screen (the box ends at x 90)
+const farBoiler = { name: 'boiler', x: 102, y: 27.5, dir: 12 };
+const farEngine = { name: 'steam-engine', x: 98.5, y: 27.5, dir: 4 };
+const KIT = { 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, 'small-electric-pole': 20, coal: 20 };
+
+test('power: a pump nobody told of and the screen does not show is not found: a fresh plant is planned and no wide read is made', async () => {
+  const w = world({ stand: [farPump, farBoiler], have: KIT, poweredAfter: true });
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 20 });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.placed.slice(0, 2).map((x) => x.name), ['offshore-pump', 'boiler'], 'a whole new plant');
+  assert.equal(r.standing, undefined);
+  assert.ok(w.st.radii.every((x) => x < 60), 'only screen-sized reads: ' + w.st.radii.join());
+  assert.ok(w.st.walks.every((x) => x.x < 90), 'it never walked to the far pump');
+});
+
+test('power: a remembered pump is walked to, the plant read from the screen there, and continued', async () => {
+  const w = world({ stand: [farPump, farBoiler], have: KIT, poweredAfter: true });
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 20, remembered: [{ name: 'offshore-pump', position: P(102.5, 29.5) }] });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(w.st.walks[0], P(102.5, 29.5), 'it walked to the remembered pump first');
+  assert.deepEqual(r.placed.map((x) => x.name)[0], 'steam-engine');
+  assert.ok(!r.placed.some((x) => x.name === 'offshore-pump' || x.name === 'boiler'), 'no second pump or boiler');
+  assert.deepEqual((r.standing ?? []).map((x) => x.name), ['offshore-pump', 'boiler']);
+  // a remembered boiler leads to the pump beside it; a remembered piece that is gone says so and a fresh plant follows
+  const b = world({ stand: [farPump, farBoiler], have: KIT, poweredAfter: true });
+  const rb = await power(b.hands, { consumer: lab, maxSeconds: 20, remembered: [{ name: 'boiler', position: P(102, 27.5) }] });
+  assert.ok(rb.ok && !rb.placed.some((x) => x.name === 'offshore-pump'), JSON.stringify(rb));
+  const gone = world({ have: KIT, poweredAfter: true });
+  const rg = await power(gone.hands, { consumer: lab, maxSeconds: 20, remembered: [{ name: 'offshore-pump', position: P(102.5, 29.5) }] });
+  assert.ok(rg.ok && rg.placed[0].name === 'offshore-pump' && /offshore-pump at 102\.5,29\.5 is no longer there/.test((rg.notes ?? []).join()), JSON.stringify(rg));
+});
+
+test('power: more than 150 poles near the lab do not hide the pump; a read that hits its limit says so and builds nothing', async () => {
+  const poles: number[][] = [];
+  for (let i = 0; i < 200; i++) poles.push([12 + (i % 100) * 0.7, i < 100 ? 40.5 : 41.5]);
+  const w = world({ stand: [pumpAt, boilerAt], have: { 'steam-engine': 1, 'small-electric-pole': 8, coal: 20 }, poles, poweredAfter: true });
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 20 });
+  assert.ok(r.ok && !r.placed.some((x) => x.name === 'offshore-pump' || x.name === 'boiler'), JSON.stringify(r));
+  assert.deepEqual((r.standing ?? []).map((x) => x.name), ['offshore-pump', 'boiler']);
+  const many: number[][] = [];
+  for (let i = 0; i < 400; i++) many.push([12 + (i % 100) * 0.7, 36.5 + Math.floor(i / 100)]);
+  const m = world({ stand: [pumpAt, boilerAt], have: KIT, poles: many });
+  const rm = await power(m.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(!rm.ok && /hit its limit of 300 poles and pipes/.test(rm.reason) && m.st.placeCalls === 0, JSON.stringify(rm));
+});
+
+test('power: a pump with no layout falls through to the next, then a fresh shore; a failure names each pump and why', async () => {
+  const near = { name: 'offshore-pump', x: 45.5, y: 29.5, dir: 8 };
+  const blockWest = (name: string, p: { x: number }) => name !== 'offshore-pump' && name !== 'small-electric-pole' && p.x < 52;
+  const w = world({ stand: [near, pumpAt, boilerAt], have: { 'steam-engine': 1, 'small-electric-pole': 8, coal: 20 }, blocked: blockWest, poweredAfter: true });
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 20 });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual((r.standing ?? []).map((x) => [x.name, x.position.x]), [['offshore-pump', 57.5], ['boiler', 57]], 'the second pump was used');
+  const both = world({ stand: [near, pumpAt, boilerAt], have: KIT, blocked: (name: string) => name !== 'offshore-pump' && name !== 'small-electric-pole' });
+  const rb = await power(both.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(!rb.ok && /offshore-pump at 45\.5,29\.5: no layout fits.*offshore-pump at 57\.5,29\.5: no layout fits.*No other shore/.test(rb.reason), JSON.stringify(rb));
+  assert.equal(both.st.placeCalls, 0);
+});
+
+test('power: a stray piece that blocks the layout is named with its position; one that does not is ignored with a note', async () => {
+  const stray = { name: 'boiler', x: 56.5, y: 27.5, dir: 0 };
+  const w = world({ stand: [pumpAt, stray], have: KIT, blocked: (name, p) => name !== 'offshore-pump' && name !== 'small-electric-pole' && Math.hypot(p.x - 56.5, p.y - 27.5) < 6 });
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(!r.ok && /pick up the boiler at 56\.5,27\.5/.test(r.reason), JSON.stringify(r));
+  assert.equal(w.st.placeCalls, 0);
+  const ok = world({ stand: [pumpAt, boilerAt, engineAt, ...polesAt, { name: 'boiler', x: 60.5, y: 31.5, dir: 0 }], have: { coal: 20 }, poweredAfter: true });
+  const rk = await power(ok.hands, { consumer: lab, maxSeconds: 20 });
+  assert.ok(rk.ok && ok.st.placeCalls === 0 && /unused: the boiler at 60\.5,31\.5/.test((rk.notes ?? []).join()), JSON.stringify(rk));
 });

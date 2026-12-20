@@ -133,8 +133,10 @@ test('pump and boiler placed by hand, then one setup_power call from 30 tiles aw
   await truth(`P.teleport({${O!.x + 0.5}, ${O!.y - 36.5}}) return true`);
   await settle(2500);
   const count = (n: string) => truth(`return #P.surface.find_entities_filtered{name = '${n}', area = ${AREA}}`);
+  // what the agent knows of it: it placed the pump and the boiler itself (the place tool remembers each)
+  const remembered = [{ name: 'offshore-pump', position: spot.position }, { name: 'boiler', position: boiler.position }];
   const t0 = Date.now();
-  const r = await power(p, { consumer: { name: 'lab', position: { x: lab[0], y: lab[1] } }, engines: 1, maxSeconds: 100, ...wiring() });
+  const r = await power(p, { consumer: { name: 'lab', position: { x: lab[0], y: lab[1] } }, engines: 1, maxSeconds: 100, remembered, ...wiring() });
   const secs = (Date.now() - t0) / 1000;
   console.log(`  setup_power on a hand-placed pump and boiler took ${secs.toFixed(1)} s: placed ${JSON.stringify(r.placed.map((x) => x.name))}, standing ${JSON.stringify((r.standing ?? []).map((x) => x.name))}`);
   assert.ok(r.ok, JSON.stringify(r));
@@ -146,7 +148,7 @@ test('pump and boiler placed by hand, then one setup_power call from 30 tiles aw
   assert.ok((await truth(`return P.surface.find_entities_filtered{name = 'lab', area = ${AREA}}[1].energy`)) > 0, 'the lab has energy');
   const before = await truth(`return #P.surface.find_entities_filtered{area = ${AREA}, force = P.force}`);
   const t1 = Date.now();
-  const again = await power(p, { consumer: { name: 'lab', position: { x: lab[0], y: lab[1] } }, engines: 1, maxSeconds: 60, ...wiring() });
+  const again = await power(p, { consumer: { name: 'lab', position: { x: lab[0], y: lab[1] } }, engines: 1, maxSeconds: 60, remembered, ...wiring() });
   console.log(`  second call: ${((Date.now() - t1) / 1000).toFixed(1)} s ${JSON.stringify(again.notes)}`);
   assert.ok(again.ok && again.placed.length === 0 && /nothing changed/.test((again.notes ?? []).join()), JSON.stringify(again));
   assert.equal(await truth(`return #P.surface.find_entities_filtered{area = ${AREA}, force = P.force}`), before);
@@ -156,7 +158,7 @@ test('setup_power with parts missing: one line, every item with a count, call ag
   const me: [number, number] = [O!.x + 0.5, O!.y - 6.5], lab: [number, number] = [O!.x + 3.5, O!.y - 10.5];
   await scene(me, { 'offshore-pump': 1, coal: 3 }, lab);
   const r = await power(p, { consumer: { name: 'lab', position: { x: lab[0], y: lab[1] } }, maxSeconds: 30 });
-  assert.ok(!r.ok && /boiler x1, steam-engine x1, coal x7, small-electric-pole x4\. (Could not craft: .*)?Then call setup_power again\./.test(r.reason), JSON.stringify(r)); // the routine tried to hand-craft first: the bag holds no parts
+  assert.ok(!r.ok && /boiler x1, steam-engine x1, small-electric-pole x4\. (Could not craft: .*)?Then call setup_power again\./.test(r.reason), JSON.stringify(r)); // the routine tried to hand-craft first: the bag holds no parts
   assert.equal(r.placed.length, 0);
 });
 

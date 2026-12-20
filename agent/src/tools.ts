@@ -7,7 +7,7 @@ import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
-import { power as powerRoutine, POWER } from '../../rig/src/routines/power.ts';
+import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
 import { refuelRound, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import { forgetEntity } from './known.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
@@ -620,11 +620,11 @@ export const layBeltTool: Tool = changing({
 export const setupPower: Tool = changing({
   name: 'setup_power',
   description:
-    'Give a building (your lab, at x, y) electric power from steam, as a player would: it first looks at what already stands near the building (a pump, boiler, engine, pipes or poles you placed, also before a restart) and continues from that; ' +
+    'Give a building (your lab, at x, y) electric power from steam, as a player would: it first continues a plant you know of (a pump, boiler or engine you placed or looked at, also before a restart: it walks there and reads what the screen shows) or one on your screen, and builds only what is missing; ' +
     'else it finds a shore you can walk to (when none is on screen it looks over the charted map, nearest the building first, and walks there). It builds only what is missing: an offshore pump, a boiler and one steam engine ' +
     '(about 900 kW, power for about 15 labs) joined end to end, small electric poles to the building; then it fuels the boiler and checks that the building shows power. ' +
-    'Needs in the inventory: the missing pieces among offshore-pump, boiler, steam-engine, small-electric-pole (4 or more), and 10 coal. Pipes, poles, boiler, engine and pump the bag lacks are hand-crafted first when the bag holds the parts (it says what it crafted). ' +
-    'Returns what it placed now (name, position, facing), what already stood (standing) and the status of boiler, engine and building. When raw materials are missing it lists every item still to get in one line: get them, then call it again. ' +
+    'Needs in the inventory: the missing pieces among offshore-pump, boiler, steam-engine, small-electric-pole (4 or more); coal for the boiler (10 asked) is put in as far as the bag holds it, and with none the result says powered false and where to put coal. Pipes, poles, boiler, engine and pump the bag lacks are hand-crafted first when the bag holds the parts (it says what it crafted). ' +
+    'Returns what it placed now (name, position, facing), what already stood (standing) and the status of boiler, engine and building. When parts are missing it lists every item still to get in one line: get them, then call it again. ' +
     'A piece that stands but does not join (a boiler not at the pump) is named with where it is and where it would join: pick it up, then call again. A plant that already works is left alone and it says so. ' +
     'Other failures: "no water in view or charted near", "no layout fits", "no pole path". After a partial result or when time runs out it says what stands and what is missing: call it again, it continues.',
   input_schema: schema({
@@ -642,7 +642,14 @@ export const setupPower: Tool = changing({
         return { ok: true, spots: s.value.spots.filter((p) => p.walk !== null), advice: s.value.advice };
       },
       reach: (stand) => h.looks.reach(stand),
+      // what the agent knows of a plant: its own placements and the looks it made of a pump, boiler or engine
+      remembered: rememberedPlant(h.looks.memory),
     });
+    // what it put down or continued is now known to it, as with place: the next call (also after a restart) finds the plant from here
+    try {
+      const tick = (await h.self()).tick;
+      for (const p of [...r.placed, ...(r.standing ?? [])]) h.looks.memory.remember('placed', `${p.name}@${p.position.x},${p.position.y}`, { name: p.name, position: p.position }, { tick, wall: Date.now() });
+    } catch { /* the routine is done; the note is only a memory */ }
     const flat = (l: typeof r.placed) => l.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction }));
     return { ...r, placed: flat(r.placed), ...(r.standing ? { standing: flat(r.standing) } : {}) };
   },

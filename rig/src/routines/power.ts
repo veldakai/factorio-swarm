@@ -11,9 +11,10 @@ import { facingAccepted, type Player, type Result } from '../player.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
 import * as senses from '../senses.ts';
 import { standCandidates } from '../shore.ts';
+import type { Memory } from '../memory.ts';
 import { dirOf, boxAt, canPlace, vec, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
 
-export const POWER = { name: 'power', version: 4 } as const;
+export const POWER = { name: 'power', version: 5 } as const;
 
 export type PowerHands = Pick<Player, 'self' | 'view' | 'toWorld' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'window'> & Partial<Pick<Player, 'craft'>>;
 export type PowerOptions = {
@@ -24,15 +25,27 @@ export type PowerOptions = {
   maxSeconds: number;
   now?: () => number;
   /** The shore look (what a player sees of the water near a point); used when no shore is on screen, to walk to the nearest. */
-  lookShore?: (near: Pos, maxMs: number) => Promise<Result<{ spots: { position: Pos; direction: Dir; stand: Pos }[]; advice?: string }>>;
+  lookShore?: (near: Pos, maxMs: number) => Promise<Result<{ spots: { position: Pos; direction: Dir; stand: Pos }[]; advice?: string; /** Pumps, boilers or engines the map view showed in the area it displayed (the same gesture). */ pumps?: { name: string; position: Pos }[] }>>;
   /** Tiles to walk from here to a tile, or null when there is no way on foot (the path planner). A shore with no way to its stand tile is never chosen. */
   reach?: (stand: Pos) => Promise<number | null>;
+  /** Pumps, boilers and engines the agent remembers (its own placements and looks): each is walked to and the plant read from the screen there. Nothing else is searched for. */
+  remembered?: { name: string; position: Pos }[];
 };
+/** The pumps, boilers and engines Memory knows (own placements and hover looks), once each. */
+export function rememberedPlant(memory: Pick<Memory, 'keys' | 'recall'>): { name: string; position: Pos }[] {
+  const out: { name: string; position: Pos }[] = [];
+  const now = { tick: 0, wall: 0 };
+  for (const kind of ['at', 'placed']) for (const key of memory.keys(kind)) {
+    const v = memory.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
+    if (v?.name && v.position && STEAM_PARTS.includes(v.name) && !out.some((m) => m.name === v.name && near(m.position, v.position!, 0.5))) out.push({ name: v.name, position: v.position });
+  }
+  return out;
+}
 export type Piece = { name: string; position: Pos; direction: Dir };
 /** What stands in the world: where and facing which way it really is, and `state` when it is not as planned. */
 export type Placed = Piece & { state?: string };
 /** `placed` is what this call put down; `standing` what was already there and is part of the plant; `crafted` what it hand-crafted; `notes` anything else worth saying. */
-type Summary = { routine: string; version: number; seconds: number; placed: Placed[]; statuses: Record<string, string | null>; standing?: Placed[]; crafted?: string[]; notes?: string[] };
+type Summary = { routine: string; version: number; seconds: number; placed: Placed[]; statuses: Record<string, string | null>; standing?: Placed[]; crafted?: string[]; notes?: string[]; /** false with `next` when the plant is built but power is not running yet (no fuel): do `next`. */ powered?: false; next?: string };
 export type PowerResult = ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
 
 /** Hover statuses that mean no usable power (a lab with power and no research reads no_research_in_progress). */
@@ -45,15 +58,15 @@ const POLES_ASKED = 4;
 const SHORE_WALKS = 2;
 const SHORE_MAX_MS = 45000; // one shore search at most this long, and never longer than the time left
 const SHORE_MIN_MS = 3000; // a search is not started with less time left
-/** What stands is looked for this far round the lab (tiles), and counts as one plant when within PLANT_NEAR of its pump. */
-const SCAN_RADIUS = 150;
+/** A plant counts as one when its pieces are within PLANT_NEAR of its pump; the screen read asks for at most this many of each kind. */
+const MAIN_LIMIT = 50, SMALL_LIMIT = 300;
 const PLANT_NEAR = 14;
 /** Hand-crafting of missing parts: at most this long in all. */
 const CRAFT_MS = 40000;
+const STEAM_PARTS = ['offshore-pump', 'boiler', 'steam-engine'];
 const CRAFTABLE = new Set(['pipe', 'small-electric-pole', 'boiler', 'steam-engine', 'offshore-pump']);
 /** The character stands in the way of a build when within this many tiles of a spot; it steps this far inland first. */
 const CLEAR_OF = 8;
-const PLANT_NAMES = ['offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole', 'pipe'];
 
 /** What to craft, in one line, when the bag lacks parts: every missing item with how many more, and to call again afterwards. */
 export function missingLine(need: Record<string, number>, have: (item: string) => number, poles: number, extra = ''): string | null {
@@ -199,9 +212,10 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
   const notes: string[] = [];
   const statuses: Record<string, string | null> = {};
   const summary = (): Summary => ({ routine: POWER.name, version: POWER.version, seconds: Math.round((now() - t0) / 100) / 10, placed, statuses,
-    ...(stood.length ? { standing: stood } : {}), ...(crafted.length ? { crafted } : {}), ...(notes.length ? { notes } : {}) });
+    ...(stood.length ? { standing: stood } : {}), ...(crafted.length ? { crafted } : {}), ...(notes.length ? { notes } : {}), ...(next ? { powered: false, next } : {}) });
   let plan: Piece[] = []; // what is to be built, once the layout is chosen
   let fuelled = false;
+  let next: string | undefined; // the one thing left to do, when the build is done and power is not running
   const fail = async (reason: string): Promise<PowerResult> => {
     await h.releaseAll().catch(() => {});
     await h.clearCursor().catch(() => {});
@@ -245,16 +259,34 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       if (st && !UNPOWERED.test(st)) { statuses[o.consumer.name] = st; notes.push('the ' + o.consumer.name + ' already shows power (' + st + '): nothing built, nothing changed'); return { ok: true, ...summary() }; }
     }
 
-    // 0. what stands near the lab (the pieces a player sees there): the nearest pump and what belongs to it
-    const scan = await h.nearby(SCAN_RADIUS, { center: cons.position, names: PLANT_NAMES, limit: 150, resources: false });
-    const pumps = scan.filter((e) => e.name === 'offshore-pump').sort((a, b) => dist(a.position, cons.position) - dist(b.position, cons.position));
-    const standPump = pumps[0];
-    const pumpDir = standPump ? dirOf(standPump.direction) : null;
-    if (standPump && !pumpDir) return fail('the offshore-pump at ' + standPump.position.x + ',' + standPump.position.y + ' faces ' + standPump.direction + ', not a straight way: pick it up (pick_up_entity) and call setup_power again');
-    const plantNear = standPump ? scan.filter((e) => e.name !== 'small-electric-pole' && dist(e.position, standPump.position) <= PLANT_NEAR) : [];
-    const poleSpots = scan.filter((e) => e.name === 'small-electric-pole').map((e) => e.position);
-    const need: Record<string, number> = { 'offshore-pump': standPump ? 0 : 1, boiler: plantNear.some((e) => e.name === 'boiler') ? 0 : 1,
-      'steam-engine': Math.max(0, engines - plantNear.filter((e) => e.name === 'steam-engine').length), [fuel.item]: fuel.count };
+    // 0. what stands. Only what this player knows or sees is looked at: (a) the pumps, boilers and engines it remembers (it
+    // walks to each and reads the screen there), (b) what the screen shows where it stands, (c) pumps the shore search's map
+    // look showed (lookShore may return them). Nothing else is read: a plant it has never seen or been told of is not found.
+    const P = await protos(h.bridge, ['offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole']);
+    if (!P['offshore-pump'] || !P.boiler || !P['steam-engine'] || !poleFor) return fail('this game has no steam power prototypes');
+    const proto = { pump: P['offshore-pump'], boiler: P.boiler, engine: P['steam-engine'] };
+    const free = async (tiles: Pos[]) => (await canPlace(h.bridge, h.name, tiles.map((t) => ({ name: 'character', position: t, direction: 'north' as Dir })))).map((x) => x.ok);
+    const inBox = (b: Box, p: Pos, margin = 0) => p.x >= b.left_top.x + margin && p.x <= b.right_bottom.x - margin && p.y >= b.left_top.y + margin && p.y <= b.right_bottom.y - margin;
+    type Read = { box: Box; pumps: Entity[]; parts: Entity[]; poles: Pos[] };
+    /**
+     * What the screen shows now (the box from the view sense, about 80 x 45 tiles at zoom 1 on a 1280 x 720 window: the plant
+     * round its pump, PLANT_NEAR = 14 tiles each way, fits when the character is within about 25 tiles of the pump). Pump, boiler
+     * and engine are read apart from poles and pipes, so many poles cannot cut off a pump; a read that hit its limit says so.
+     */
+    const readScreen = async (): Promise<{ ok: true; read: Read } | { ok: false; reason: string }> => {
+      const v = await h.view();
+      const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
+      const box: Box = { left_top: a, right_bottom: c };
+      const radius = Math.hypot(c.x - a.x, c.y - a.y) / 2 + 1;
+      const mid = sq(box);
+      const mains = await h.nearby(radius, { center: mid, names: ['offshore-pump', 'boiler', 'steam-engine'], limit: MAIN_LIMIT, resources: false });
+      if (mains.length >= MAIN_LIMIT) return { ok: false, reason: 'the look at the screen hit its limit of ' + MAIN_LIMIT + ' pumps, boilers and engines, so it may have missed some: move to a quieter place and call setup_power again' };
+      const small = await h.nearby(radius, { center: mid, names: ['small-electric-pole', 'pipe'], limit: SMALL_LIMIT, resources: false });
+      if (small.length >= SMALL_LIMIT) return { ok: false, reason: 'the look at the screen hit its limit of ' + SMALL_LIMIT + ' poles and pipes, so it may have missed some: move to a quieter place and call setup_power again' };
+      const on = (e: Entity) => inBox(box, e.position);
+      return { ok: true, read: { box, pumps: mains.filter((e) => e.name === 'offshore-pump' && on(e)), parts: [...mains, ...small.filter((e) => e.name === 'pipe')].filter((e) => e.name !== 'offshore-pump' && on(e)),
+        poles: small.filter((e) => e.name === 'small-electric-pole' && on(e)).map((e) => e.position) } };
+    };
 
     /** Hand-crafts what the bag lacks of these (the game queues the parts they need itself), waiting for the queue within CRAFT_MS and the time left. */
     const craftShort = async (want: Record<string, number>) => {
@@ -274,56 +306,16 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
         await new Promise((r) => setTimeout(r, 500));
       }
     };
-    const lackLine = () => missingLine(need, have, have('small-electric-pole') + poleSpots.length,
-      ((crafted.length ? 'Crafted: ' + crafted.join(', ') + '. ' : '') + (cannot.length ? 'Could not craft: ' + cannot.join('; ') + '.' : '')).trim());
-    await craftShort({ ...need, 'small-electric-pole': have('small-electric-pole') + poleSpots.length < 1 ? POLES_ASKED : 0 });
-    const lack = lackLine();
-    if (lack) return fail(lack);
-    const P = await protos(h.bridge, ['offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole']);
-    if (!P['offshore-pump'] || !P.boiler || !P['steam-engine'] || !poleFor) return fail('this game has no steam power prototypes');
-    const proto = { pump: P['offshore-pump'], boiler: P.boiler, engine: P['steam-engine'] };
-
-    // 1. a shore: the standing pump, else one in view; when there is none, look for one near here (the shore look) and walk to it
-    let spots: ShoreSpot[] = [];
-    if (standPump) spots = [{ position: standPump.position, direction: pumpDir! }];
-    else {
-      const inView = async () => {
-        const v = await h.view();
-        const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
-        return shoreSpots(h.bridge, h.name, { left_top: a, right_bottom: c }, cons.position, 24);
-      };
-      /** Of the spots in view, the nearest few that have a standing tile the character can path to (all of them when no planner is given). */
-      const reachable = async (list: ShoreSpot[]): Promise<ShoreSpot[]> => {
-        if (!o.reach) return list;
-        const out: ShoreSpot[] = [];
-        for (const s of list.slice(0, SPOTS_TRIED)) {
-          if (left() <= 0) break;
-          for (const stand of standCandidates(s)) if ((await o.reach(stand)) !== null) { out.push(s); break; }
-        }
-        return out;
-      };
-      const seen = async () => {
-        const f = await inView();
-        return { ...f, spots: await reachable(f.spots) };
-      };
-      let found = await seen();
-      let noWay = '';
-      for (let walks = 0; !found.spots.length && o.lookShore && walks < SHORE_WALKS && left() >= SHORE_MIN_MS; walks++) {
-        const look = await o.lookShore(cons.position, Math.min(SHORE_MAX_MS, left()));
-        if (!look.ok) { noWay = look.reason; break; }
-        if (!look.spots.length) { noWay = look.advice ?? ''; break; }
-        const w = await walk(look.spots[0].stand, 1.5);
-        if (!w.ok && left() <= 0) return outOfTime('walking to the shore');
-        if (!w.ok) return fail('walking to the shore at ' + look.spots[0].stand.x + ',' + look.spots[0].stand.y + ': ' + w.reason);
-        found = await seen();
-      }
-      if (left() <= 0 || (!found.spots.length && !noWay && o.lookShore && left() < SHORE_MIN_MS)) return outOfTime('looking for a shore');
-      if (!found.spots.length) return fail(noWay ? 'no water in view or charted near: ' + noWay : found.water === 0 ? 'no water in view or charted near: walk toward water (look_map) and call setup_power again' : 'water in view but no free shore for a pump you can walk to');
-      spots = found.spots.slice(0, SPOTS_TRIED);
-    }
+    /** Crafts what the plant still needs of its parts and the poles; the one-line "missing ..." when the bag cannot cover it. */
+    const stock = async (parts: Entity[], hasPump: boolean, poles: number): Promise<string | null> => {
+      const need: Record<string, number> = { 'offshore-pump': hasPump ? 0 : 1, boiler: parts.some((e) => e.name === 'boiler') ? 0 : 1,
+        'steam-engine': Math.max(0, engines - parts.filter((e) => e.name === 'steam-engine').length) };
+      await craftShort({ ...need, 'small-electric-pole': have('small-electric-pole') + poles < 1 ? POLES_ASKED : 0 });
+      return missingLine(need, have, have('small-electric-pole') + poles,
+        ((crafted.length ? 'Crafted: ' + crafted.join(', ') + '. ' : '') + (cannot.length ? 'Could not craft: ' + cannot.join('; ') + '.' : '')).trim());
+    };
 
     // The character's own body blocks a build (red under it, and a place fails): it never stands where the plant will be.
-    const free = async (tiles: Pos[]) => (await canPlace(h.bridge, h.name, tiles.map((t) => ({ name: 'character', position: t, direction: 'north' as Dir })))).map((x) => x.ok);
     const stepAway = async (spot: ShoreSpot): Promise<string | null> => {
       const m = await h.self();
       if (!m.position || dist(m.position, spot.position) >= CLEAR_OF) return null;
@@ -335,43 +327,164 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       const w = await walk(to, 1);
       return w.ok ? null : 'walking away from the build site: ' + w.reason;
     };
-    const aside = await stepAway(spots[0]);
-    if (aside) return left() <= 0 ? outOfTime('stepping away from the build site') : fail(aside);
 
-    // 2. a layout that fits: the one that keeps most of what stands; else the first spot (nearest the consumer) whose missing pieces are all green
+    // A layout that fits at these shore spots: the one that keeps most of what stands (parts); else the first spot (nearest the consumer) whose missing pieces are all green.
     const stands = (pc: Piece, list: Entity[]) => list.find((e) => e.name === pc.name && near(e.position, pc.position, 0.35) && facingProblem(pc.name, pc.direction, e.direction) === null);
-    const standingParts = plantNear.filter((e) => e.name === 'boiler' || e.name === 'steam-engine' || e.name === 'pipe');
-    let chosen: { spot: ShoreSpot; pieces: Piece[]; matched: number } | null = null;
-    for (const spot of spots) {
-      for (const pipes of [0, 1, 2]) {
-        for (const pieces of layouts(proto, spot, cons.position, engines, pipes).slice(0, 6)) {
-          if (left() <= 0) return outOfTime('looking for a layout');
-          const mine = pieces.map((x) => !!stands(x, standingParts));
-          const g = await canPlace(h.bridge, h.name, pieces.filter((x, i) => x.name !== 'pipe' && !mine[i]));
-          const pipesMissing = pieces.filter((x, i) => x.name === 'pipe' && !mine[i]).length;
-          if (!g.every((x) => x.ok) || (pipesMissing > 0 && have('pipe') < pipesMissing && !h.craft)) continue;
-          const matched = mine.filter(Boolean).length;
-          if (!chosen || matched > chosen.matched) chosen = { spot, pieces, matched };
+    type Chosen = { spot: ShoreSpot; pieces: Piece[]; matched: number };
+    const planFor = async (spots: ShoreSpot[], parts: Entity[], pump?: Entity): Promise<{ chosen: Chosen } | { why: string } | { stop: PowerResult }> => {
+      const standingParts = parts.filter((e) => e.name === 'boiler' || e.name === 'steam-engine' || e.name === 'pipe');
+      let chosen: Chosen | null = null;
+      for (const spot of spots) {
+        for (const pipes of [0, 1, 2]) {
+          for (const pieces of layouts(proto, spot, cons.position, engines, pipes).slice(0, 6)) {
+            if (left() <= 0) return { stop: await outOfTime('looking for a layout') };
+            const mine = pieces.map((x) => !!stands(x, standingParts));
+            const g = await canPlace(h.bridge, h.name, pieces.filter((x, i) => x.name !== 'pipe' && !mine[i]));
+            const pipesMissing = pieces.filter((x, i) => x.name === 'pipe' && !mine[i]).length;
+            if (!g.every((x) => x.ok) || (pipesMissing > 0 && have('pipe') < pipesMissing && !h.craft)) continue;
+            const matched = mine.filter(Boolean).length;
+            if (!chosen || matched > chosen.matched) chosen = { spot, pieces, matched };
+          }
+          if (chosen && (!standingParts.length || chosen.matched >= standingParts.length)) break;
         }
-        if (chosen && (!standingParts.length || chosen.matched >= standingParts.length)) break;
+        if (chosen) break;
       }
-      if (chosen) break;
-    }
-    // standing boilers and engines that do not join: named, with where the plant wants them
-    const used = (e: Entity) => !!chosen && chosen.pieces.some((x) => x.name === e.name && near(e.position, x.position, 0.35) && facingProblem(x.name, x.direction, e.direction) === null);
-    const strays = plantNear.filter((e) => (e.name === 'boiler' || e.name === 'steam-engine') && !used(e));
-    if (standPump && strays.length) {
-      const ideal = layouts(proto, spots[0], cons.position, engines, 0)[0] ?? [];
-      const want = (name: string) => { const x = ideal.find((p) => p.name === name); return x ? ' (at ' + x.position.x + ',' + x.position.y + ' facing ' + x.direction + ' it would join)' : ''; };
-      // a stray is a problem when no piece of its kind of the chosen layout stands: building another would leave two
-      const fatal = strays.filter((e) => !chosen || !chosen.pieces.some((x) => x.name === e.name && stands(x, plantNear)));
-      if (fatal.length) {
-        const list = fatal.map((e) => 'the ' + e.name + ' at ' + e.position.x + ',' + e.position.y + ' facing ' + (dirOf(e.direction) ?? e.direction) + ' does not join the pump at ' + standPump.position.x + ',' + standPump.position.y + want(e.name)).join('; ');
-        return fail(list + '. Pick it up (pick_up_entity) and call setup_power again, or place it where it joins');
+      // standing boilers and engines that do not join: named, with where the plant wants them
+      const used = (e: Entity) => !!chosen && chosen.pieces.some((x) => x.name === e.name && near(e.position, x.position, 0.35) && facingProblem(x.name, x.direction, e.direction) === null);
+      const strays = standingParts.filter((e) => (e.name === 'boiler' || e.name === 'steam-engine') && !used(e));
+      if (pump && strays.length) {
+        const at = (e: Entity) => e.position.x + ',' + e.position.y;
+        if (!chosen) {
+          // a stray that sits where a layout would go is what blocks it
+          const wanted = spots.flatMap((spot) => [0, 1, 2].flatMap((pipes) => layouts(proto, spot, cons.position, engines, pipes).slice(0, 6).flat()));
+          const blocking = strays.filter((e) => wanted.some((x) => overlaps(boxAt(x.name === 'pipe' ? pipeProto : x.name === 'boiler' ? proto.boiler : proto.engine, x.position, x.direction), e.box)));
+          if (blocking.length) return { why: 'no layout fits: ' + blocking.map((e) => 'pick up the ' + e.name + ' at ' + at(e)).join('; ') + ' (it stands where the plant goes), then call setup_power again' };
+        } else {
+          const ideal = layouts(proto, spots[0], cons.position, engines, 0)[0] ?? [];
+          const want = (name: string) => { const x = ideal.find((p) => p.name === name); return x ? ' (at ' + x.position.x + ',' + x.position.y + ' facing ' + x.direction + ' it would join)' : ''; };
+          // a stray is a problem when no piece of its kind of the chosen layout stands: building another would leave two
+          const fatal = strays.filter((e) => !chosen!.pieces.some((x) => x.name === e.name && stands(x, parts)));
+          if (fatal.length) {
+            const list = fatal.map((e) => 'the ' + e.name + ' at ' + at(e) + ' facing ' + (dirOf(e.direction) ?? e.direction) + ' does not join the pump at ' + pump.position.x + ',' + pump.position.y + want(e.name)).join('; ');
+            return { why: list + '. Pick it up (pick_up_entity) and call setup_power again, or place it where it joins' };
+          }
+          notes.push(...strays.map((e) => 'unused: the ' + e.name + ' at ' + at(e) + ' is not part of the plant; pick it up if you do not need it'));
+        }
       }
-      notes.push(...strays.map((e) => 'unused: the ' + e.name + ' at ' + e.position.x + ',' + e.position.y + ' is not part of the plant; pick it up if you do not need it'));
+      return chosen ? { chosen } : { why: 'no layout fits: pump, boiler and engine are blocked at every shore spot tried' };
+    };
+
+    let chosen = null as Chosen | null;
+    let standPump: Entity | undefined;
+    let standingParts: Entity[] = [];
+    let poleSpots: Pos[] = [];
+    const tried: string[] = []; // each pump looked at, and why it was not used
+    const pumpsDone: Pos[] = [];
+    /** Every pump in this read, nearest the consumer first: the first with a layout that fits is the plant. Returns a result when the call must end. */
+    const considerRead = async (first: Read): Promise<PowerResult | null> => {
+      for (const pump of [...first.pumps].sort((a, b) => dist(a.position, cons.position) - dist(b.position, cons.position))) {
+        if (chosen) return null;
+        if (pumpsDone.some((q) => near(q, pump.position, 0.5))) continue;
+        pumpsDone.push(pump.position);
+        const where = 'the offshore-pump at ' + pump.position.x + ',' + pump.position.y;
+        let rd = first;
+        const reachBox: Box = { left_top: { x: pump.position.x - PLANT_NEAR, y: pump.position.y - PLANT_NEAR }, right_bottom: { x: pump.position.x + PLANT_NEAR, y: pump.position.y + PLANT_NEAR } };
+        if (!inBox(rd.box, reachBox.left_top) || !inBox(rd.box, reachBox.right_bottom)) {
+          // the plant may reach past the screen's edge: stand at the pump and look again
+          const w = await walk(pump.position, 4);
+          if (!w.ok) { if (left() <= 0) return outOfTime('walking to the pump'); tried.push(where + ': walking there failed: ' + w.reason); continue; }
+          const again = await readScreen();
+          if (!again.ok) return fail(again.reason);
+          rd = again.read;
+          if (!inBox(rd.box, reachBox.left_top) || !inBox(rd.box, reachBox.right_bottom)) notes.push('the screen is smaller than 14 tiles round the pump at ' + pump.position.x + ',' + pump.position.y + ': only what is on screen was looked at');
+        }
+        const dir = dirOf(pump.direction);
+        if (!dir) { tried.push(where + ' faces ' + pump.direction + ', not a straight way: pick it up (pick_up_entity) and call setup_power again'); continue; }
+        const parts = rd.parts.filter((e) => dist(e.position, pump.position) <= PLANT_NEAR);
+        const lack = await stock(parts, true, rd.poles.length);
+        if (lack) return fail(lack);
+        const plan = await planFor([{ position: pump.position, direction: dir }], parts, pump);
+        if ('stop' in plan) return plan.stop;
+        if ('why' in plan) { tried.push(where + ': ' + plan.why); continue; }
+        chosen = plan.chosen; standPump = pump; standingParts = parts.filter((e) => e.name === 'boiler' || e.name === 'steam-engine' || e.name === 'pipe'); poleSpots = rd.poles;
+      }
+      return null;
+    };
+    /** Walks to a known place of a pump, boiler or engine (unless the screen shows it already) and looks at the plant there. */
+    const visit = async (site: { name: string; position: Pos }, here: Read): Promise<PowerResult | null> => {
+      let rd = here;
+      if (!inBox(here.box, site.position, 2)) {
+        const w = await walk(site.position, 4);
+        if (!w.ok) { if (left() <= 0) return outOfTime('walking to the ' + site.name + ' at ' + site.position.x + ',' + site.position.y); tried.push('the ' + site.name + ' at ' + site.position.x + ',' + site.position.y + ': walking there failed: ' + w.reason); return null; }
+        const r = await readScreen();
+        if (!r.ok) return fail(r.reason);
+        rd = r.read;
+      }
+      if (!rd.pumps.length && !rd.parts.some((e) => e.name === site.name && near(e.position, site.position, 1))) notes.push('the ' + site.name + ' at ' + site.position.x + ',' + site.position.y + ' is no longer there');
+      return considerRead(rd);
+    };
+    const here = await readScreen();
+    if (!here.ok) return fail(here.reason);
+    const sites: { name: string; position: Pos }[] = [];
+    for (const s of [...(o.remembered ?? [])].sort((a, b) => dist(a.position, cons.position) - dist(b.position, cons.position))) if (!sites.some((q) => dist(q.position, s.position) <= PLANT_NEAR)) sites.push(s);
+    for (const s of sites) { const r = await visit(s, here.read); if (r) return r; if (chosen) break; }
+    if (!chosen) { const r = await considerRead(here.read); if (r) return r; }
+
+    // 1. no plant that fits: a shore, one in view; when there is none, look for one near here (the shore look) and walk to it
+    let spots: ShoreSpot[] = [];
+    if (!chosen) {
+      const lack = await stock([], false, 0);
+      if (lack) return fail(lack);
+      const inView = async () => {
+        const v = await h.view();
+        const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
+        return shoreSpots(h.bridge, h.name, { left_top: a, right_bottom: c }, cons.position, 24);
+      };
+      /** Of the spots in view, the nearest few that have a standing tile the character can path to (all of them when no planner is given); not where a pump already was tried. */
+      const reachable = async (list: ShoreSpot[]): Promise<ShoreSpot[]> => {
+        const fresh = list.filter((s) => !pumpsDone.some((q) => dist(q, s.position) < 3));
+        if (!o.reach) return fresh;
+        const out: ShoreSpot[] = [];
+        for (const s of fresh.slice(0, SPOTS_TRIED)) {
+          if (left() <= 0) break;
+          for (const stand of standCandidates(s)) if ((await o.reach(stand)) !== null) { out.push(s); break; }
+        }
+        return out;
+      };
+      const seen = async () => {
+        const f = await inView();
+        return { ...f, spots: await reachable(f.spots) };
+      };
+      let found = await seen();
+      let noWay = '';
+      for (let walks = 0; !found.spots.length && !chosen && o.lookShore && walks < SHORE_WALKS && left() >= SHORE_MIN_MS; walks++) {
+        const look = await o.lookShore(cons.position, Math.min(SHORE_MAX_MS, left()));
+        if (!look.ok) { noWay = look.reason; break; }
+        // (c) pumps the map look showed: walk to each and read the screen there
+        for (const s of look.pumps ?? []) { const r = await visit(s, here.read); if (r) return r; if (chosen) break; }
+        if (chosen) break;
+        const open = look.spots.filter((s) => !pumpsDone.some((q) => dist(q, s.position) < 3));
+        if (!open.length) { noWay = look.advice ?? ''; break; }
+        const w = await walk(open[0].stand, 1.5);
+        if (!w.ok && left() <= 0) return outOfTime('walking to the shore');
+        if (!w.ok) return fail('walking to the shore at ' + open[0].stand.x + ',' + open[0].stand.y + ': ' + w.reason);
+        found = await seen();
+      }
+      if (!chosen) {
+        const no = (why: string) => fail(tried.length ? tried.join('; ') + '. No other shore: ' + why : why);
+        if (left() <= 0) return outOfTime('looking for a shore');
+        if (!found.spots.length && !noWay && o.lookShore && left() < SHORE_MIN_MS) return outOfTime('looking for a shore');
+        if (!found.spots.length) return no(noWay ? 'no water in view or charted near: ' + noWay : found.water === 0 ? 'no water in view or charted near: walk toward water (look_map) and call setup_power again' : 'water in view but no free shore for a pump you can walk to');
+        spots = found.spots.slice(0, SPOTS_TRIED);
+        const aside = await stepAway(spots[0]);
+        if (aside) return left() <= 0 ? outOfTime('stepping away from the build site') : fail(aside);
+        const plan = await planFor(spots, [], undefined);
+        if ('stop' in plan) return plan.stop;
+        if ('why' in plan) return no(plan.why);
+        chosen = plan.chosen;
+      }
     }
-    if (!chosen) return fail('no layout fits: pump, boiler and engine are blocked at every shore spot tried');
+    if (!chosen) return fail('no layout fits'); // not reached: every way out above returns
     const pumpBox = boxAt(proto.pump, chosen.spot.position, chosen.spot.direction);
     const boxes = chosen.pieces.map((x) => boxAt(x.name === 'pipe' ? pipeProto : x.name === 'boiler' ? proto.boiler : proto.engine, x.position, x.direction));
     const engineBoxes = chosen.pieces.map((x, i) => (x.name === 'steam-engine' ? boxes[i] : null)).filter((b): b is Box => !!b);
@@ -392,34 +505,25 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     const build: Piece[] = [{ name: 'offshore-pump', position: chosen.spot.position, direction: chosen.spot.direction }, ...chosen.pieces,
       ...poles.map((p) => ({ name: 'small-electric-pole', position: p, direction: 'north' as Dir }))];
     plan = build;
-    // Park where it is within reach of every piece and outside all of them (a restart or another place leaves it anywhere, often on the boiler's tile).
-    if (piecesToPlace.length + poles.length > 0 || !standPump) {
+    // The character's own body blocks a build: it steps off the plant's tiles before a piece goes down. Where it stands otherwise
+    // (reach, on screen, clear of the panels) is Player.place's own standing (standForClick).
+    const all = [pumpBox, ...boxes, ...poles.map((q) => ({ left_top: { x: q.x - 0.5, y: q.y - 0.5 }, right_bottom: { x: q.x + 0.5, y: q.y + 0.5 } }))]; // poles too: standing on a pole's tile fails its placement (seen live: pole at -71.5,18.5 with the character at -71.76,18.29)
+    const onPlant = (p: Pos) => all.some((b) => p.x > b.left_top.x - 0.9 && p.x < b.right_bottom.x + 0.9 && p.y > b.left_top.y - 0.9 && p.y < b.right_bottom.y + 0.9);
+    const stepOff = async (): Promise<string | null> => {
       const m = await h.self();
-      const all = [pumpBox, ...boxes];
-      const inside = (p: Pos) => all.some((b) => p.x > b.left_top.x - 0.9 && p.x < b.right_bottom.x + 0.9 && p.y > b.left_top.y - 0.9 && p.y < b.right_bottom.y + 0.9);
-      const reachTo = Math.max(3, (bag.reach.build ?? 10) - 1.5);
-      const sites = [chosen.spot.position, ...chosen.pieces.map((x) => x.position)];
-      const farthest = (p: Pos) => Math.max(...sites.map((q) => dist(p, q)));
-      // every piece must also be on screen from there (a click lands on the screen): the window's half sides in tiles, less a margin
-      const v = await h.view();
-      const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
-      const hx = Math.max(2, (c.x - a.x) / 2 - 1.5), hy = Math.max(2, (c.y - a.y) / 2 - 1.5);
-      const visible = (p: Pos) => sites.every((q) => Math.abs(p.x - q.x) <= hx && Math.abs(p.y - q.y) <= hy);
-      if (m.position && (inside(m.position) || !visible(m.position) || farthest(m.position) > reachTo)) {
-        const cx = chosen.spot.position.x, cy = chosen.spot.position.y;
-        const grid: Pos[] = [];
-        for (let dx = -9; dx <= 9; dx++) for (let dy = -9; dy <= 9; dy++) {
-          const p = { x: Math.floor(cx) + dx + 0.5, y: Math.floor(cy) + dy + 0.5 };
-          if (!inside(p) && farthest(p) <= reachTo && visible(p)) grid.push(p);
-        }
-        grid.sort((a, b) => dist(a, m.position!) - dist(b, m.position!));
-        const okTiles = await free(grid.slice(0, 40));
-        const park = grid.slice(0, 40).find((_, i) => okTiles[i]);
-        if (!park) return fail('no free tile to stand on within reach of the plant at ' + cx + ',' + cy);
-        const w = await walk(park, 0.8);
-        if (!w.ok) return left() <= 0 ? outOfTime('walking to the plant') : fail('walking to the plant at ' + cx + ',' + cy + ': ' + w.reason);
+      if (!m.position || !onPlant(m.position)) return null;
+      const grid: Pos[] = [];
+      for (let dx = -5; dx <= 5; dx++) for (let dy = -5; dy <= 5; dy++) {
+        const p = { x: Math.floor(m.position.x) + dx + 0.5, y: Math.floor(m.position.y) + dy + 0.5 };
+        if (!onPlant(p)) grid.push(p);
       }
-    }
+      grid.sort((a, b) => dist(a, m.position!) - dist(b, m.position!));
+      const okTiles = await free(grid.slice(0, 40));
+      const to = grid.slice(0, 40).find((_, i) => okTiles[i]);
+      if (!to) return 'no free tile to step to off the plant at ' + chosen!.spot.position.x + ',' + chosen!.spot.position.y;
+      const w = await walk(to, 0.8);
+      return w.ok ? null : 'stepping off the plant: ' + w.reason;
+    };
     const entities: Record<string, Entity> = {};
     const count: Record<string, number> = {};
     for (const piece of build) {
@@ -433,6 +537,8 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
         entities[piece.name + (piece.name === 'steam-engine' ? count[piece.name] : '')] = en;
       };
       if (!e) {
+        const off = await stepOff();
+        if (off) return left() <= 0 ? outOfTime('stepping off the plant') : fail(off);
         const r = await h.place(piece.name, piece.position, { direction: piece.name === 'steam-engine' ? engineFacing(piece.direction) : piece.direction });
         if (!r.ok) {
           const left = (r as { entity?: Entity }).entity; // placed, but the turn failed
@@ -461,9 +567,16 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     const away = await walkNear(boiler.position);
     if (away) return left() <= 0 ? outOfTime('walking back to the boiler') : fail(away);
     if (left() <= 0) return outOfTime('fuelling the boiler');
-    const ins = await h.insertInto(boiler, fuel.item, fuel.count);
-    if (!ins.ok) return fail(`fuel: ${ins.reason}`);
+    // The coal in the bag is put in, however little (even none): missing coal never stops the build, it is the one next step.
+    bag = await h.self();
+    const coal = Math.min(fuel.count, have(fuel.item));
+    if (coal > 0) {
+      const ins = await h.insertInto(boiler, fuel.item, coal);
+      if (!ins.ok) return fail(`fuel: ${ins.reason}`);
+    }
     fuelled = true;
+    const dry = (what: string | null) => !what || /no_fuel/.test(what);
+    if (coal < fuel.count) notes.push('the boiler got ' + coal + ' ' + fuel.item + ' (asked ' + fuel.count + ')');
 
     // 6. look: boiler and engine where they stand, then the consumer twice (walking to it when it is away)
     const status = async (e: { name: string; position: Pos }): Promise<string | null> => {
@@ -476,6 +589,12 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     };
     await pause(1000);
     statuses.boiler = await status(boiler);
+    if (coal === 0 && dry(statuses.boiler)) {
+      // nothing to burn: say the one next step instead of waiting for power that cannot come
+      next = 'plant built and connected; the boiler has 0 ' + fuel.item + ': put ' + fuel.item + ' in the boiler at ' + boiler.position.x + ', ' + boiler.position.y + ' (insert_into), then look at the ' + o.consumer.name + ' for power';
+      notes.push(next);
+      return { ok: true, ...summary() };
+    }
     statuses.engine = await status(entities['steam-engine1']);
     let lastOk = false;
     while (left() > 0) {

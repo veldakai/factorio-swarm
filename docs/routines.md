@@ -10,7 +10,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | Routine | Version | Status |
 |---|---|---|
 | `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 and the amount-based time limit not run live yet |
-| `power` | 4 | version 4 continues what stands (see below); live run recorded below |
+| `power` | 5 | continues a plant the agent knows of or sees (see below); live run recorded below |
 
 ## gather
 
@@ -97,18 +97,18 @@ Steam power for one building (a lab), from an offshore pump on a shore. Tool: `s
 | `lookShore` | the shore search (`Looks.shoreNearest`), given by the tool: used when no shore on screen has a way on foot; asked near the consumer |
 | `reach` | tiles to walk to a tile, or null (the walk's path planner): a shore whose stand tile has no way is never chosen |
 
-Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (4 or more asked for, the path decides) and the fuel in the bag. Water: on screen, or charted within 150 tiles of the consumer (the shore search below, then it walks to the stand tile, at most twice). A shore in view or found is used only when the planner finds a way to a stand tile. Already powered consumer: nothing is built, nothing changes, result ok with a note saying so.
+Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (4 or more asked for, the path decides) and, if you have it, coal for the boiler (missing coal never stops the build). Water: on screen, or charted within 150 tiles of the consumer (the shore search below, then it walks to the stand tile, at most twice). A shore in view or found is used only when the planner finds a way to a stand tile. Already powered consumer: nothing is built, nothing changes, result ok with a note saying so.
 
 | Step | What it does |
 |---|---|
-| 1 Look | `nearby` round the consumer (150 tiles): the nearest offshore pump, and the boilers, engines and pipes within 14 tiles of it, and every small pole. A piece counts as present when its name, position (0.35 tile) and facing match a piece of a valid layout from that pump |
+| 1 Look | Only what the agent knows or sees, in this order: (a) pumps, boilers and engines it remembers (`placed` records and hover looks; the tool passes them as `remembered`): it walks to each, nearest the consumer first, unless the screen shows it; (b) what the screen shows where it stands; (c) pumps the map look of the shore search showed (when it returns them). At the pump it reads the screen box (pumps, boilers, engines apart from poles and pipes; a read that hits its limit of 50 or 300 stops the call, never read as "no pump"), and walks to the pump first when 14 tiles round it do not fit the screen. A plant nobody knows of is not found. A piece counts as present when its name, position (0.35 tile) and facing match a piece of a valid layout from that pump |
 | 2 Craft | what the bag lacks of pump, boiler, engine, 4 poles (and pipes the layout needs) is hand-crafted with `craft` when the bag holds the parts, within 40 s; the result lists `crafted`. What cannot be crafted is reported in one `missing` line with counts and `Could not craft: ...` |
-| 3 Layout | with a standing pump its spot is used (no shore search; it walks there when more than 10 tiles away). The layout that keeps most standing pieces wins; only the other pieces must be green |
+| 3 Layout | with a standing pump its spot is used. The layout that keeps most standing pieces wins; only the other pieces must be green. A pump with no fitting layout is skipped for the next known pump, then a fresh shore (not at a pump already tried); when all fail the reason names each pump and why. A stray in the way is named: `pick up the boiler at X,Y` |
 | 4 Poles | standing poles joined (within wire reach) to an engine are used; only the rest of the way is new |
-| 5 Build, fuel, check | places only what is missing (`placed`; what was kept is `standing`), fuels the boiler, checks power as before |
+| 5 Build, fuel, check | places only what is missing (`placed`; what was kept is `standing`); the character only steps off the plant's tiles, `Player.place` does the standing. Puts in the coal it has, even none. With none and a dry boiler it ends ok with `powered: false` and `next`: `plant built and connected; the boiler has 0 coal: put coal in the boiler at X, Y ...`. Otherwise checks power as before |
 | Does not join | a standing boiler or engine that is not part of any layout, when no piece of its kind fits, stops the call: `the boiler at X,Y facing F does not join the pump at X,Y (at X,Y facing F it would join). Pick it up (pick_up_entity) and call setup_power again`. With a fitting piece standing too, it is only a note (`unused`) |
 Post (ok): the consumer's hover status is not no_power, low_power or no_fuel on two looks 1.5 s apart (sustained for that
-long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{name, position, direction}], standing?, crafted?, notes?, statuses: {boiler, engine, <consumer>}, seconds}`.
+long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{name, position, direction}], standing?, crafted?, notes?, statuses: {boiler, engine, <consumer>}, seconds, powered?: false, next?}`.
 
 | Reason | Meaning |
 |---|---|
