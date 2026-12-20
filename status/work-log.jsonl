@@ -429,3 +429,6 @@
 {"at":"2026-12-20T22:09:23.100Z","item":"gui-rects-live","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"slot clicks from live widget tree"}
 {"at":"2026-12-20T22:25:33.218Z","item":"gui-rects-live","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
 {"at":"2026-12-20T22:27:21.265Z","item":"gui-rects-live","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: delete findSlot, 90-slot live test, refuel text"}
+{"at":"2026-12-20T22:45:46.661Z","item":"blocked-not-idle","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"blocked units never idle: evidence first"}
+{"at":"2026-12-20T22:58:34.255Z","item":"blocked-not-idle","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review"}
+{"at":"2026-12-20T23:00:32.391Z","item":"blocked-not-idle","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: stay wait cap, stuck chat line, per-unit rounds"}
