@@ -555,7 +555,7 @@ test('fuel-keep: a round that filled everything waits the full 300 s', async () 
 });
 
 test('fuel-keep: a machine the round could not reach brings the next round forward; short retries are capped per run', async () => {
-  const lost = (n: number): RefuelResult => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 500, left: 400, machines: [], unreachable: [{ name: 'burner-mining-drill', x: 10, y: 10, reason: 'walk: no path' }], seconds: 1, routine: 'refuel_round', version: 2 });
+  const lost = (n: number): RefuelResult => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 500, left: 400, machines: [], unreachable: [{ name: 'burner-mining-drill', x: 10 + n, y: 10, reason: 'walk: no path' }], seconds: 1, routine: 'refuel_round', version: 2 }); // a different machine each time
   const r = rig({ carried: 500, round: lost });
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
   let ran = 0;
@@ -609,4 +609,47 @@ test('fuel-keep: the final supply passes the coal drills as priority and looks a
   assert.ok(rep.ran && rep.ok, JSON.stringify(rep));
   assert.ok(r.st.calls.includes('look wooden-chest'));
   assert.deepEqual((r.st.opts[0] as { priority?: { position: Pos }[] }).priority?.map((m) => m.position.x), [40]);
+});
+
+test('fuel-keep: twelve short retries do not use up the rounds of the run', async () => {
+  const short = (): RefuelResult => ({ ok: false, reason: 'out of coal', item: 'coal', target: 25, reserve: 0, carried: 500, left: 0, machines: [], unreachable: [], seconds: 1, routine: 'refuel_round', version: 2 });
+  const r = rig({ carried: 500, round: short, maxRounds: 2 });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  assert.ok((await r.up.step())?.ran); // a first round: 1 of 2
+  for (let i = 0; i < MAX_QUICK; i++) { r.st.tick += QUICK_GAP_TICKS; assert.ok((await r.up.step())?.ran, `retry ${i}`); }
+  assert.equal(r.up.rounds(), 1);
+  r.st.tick += GAP_TICKS; // the short retries are used up: a normal round, the second of 2
+  const rep = (await r.up.step())!;
+  assert.ok(rep.ran && !/stopped/.test(rep.line), rep.line);
+  assert.equal(r.up.rounds(), 2);
+});
+
+test('fuel-keep: a machine unreachable twice in a row is skipped for 10 game minutes, named once, and brings no quick retry', async () => {
+  const lostRound = (): RefuelResult => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 500, left: 400, machines: [], unreachable: [{ name: 'burner-mining-drill', x: 10, y: 10, reason: 'walk: no path' }], seconds: 1, routine: 'refuel_round', version: 2 });
+  const r = rig({ carried: 500, round: lostRound });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  const first = (await r.up.step())!;
+  assert.ok(first.ran && !/free a way/.test(first.line));
+  r.st.tick += QUICK_GAP_TICKS; // first loss: a quick retry
+  const second = (await r.up.step())!;
+  assert.ok(second.ran && /cannot reach burner-mining-drill at 10, 10: free a way or fuel it by hand/.test(second.line), second.line);
+  const calls0 = r.st.calls.length;
+  r.st.tick += GAP_TICKS; // not quick, and skipped: nothing runs
+  assert.equal(await r.up.step(), undefined);
+  r.st.tick += 36000 - GAP_TICKS - 1; // exactly 10 minutes minus one tick since the mark
+  assert.equal(await r.up.step(), undefined);
+  assert.equal(r.st.calls.length, calls0);
+  r.st.tick += 1; // 10 minutes: tried again
+  assert.ok((await r.up.step())?.ran);
+});
+
+test('fuel-keep: a later look at a skipped machine lifts the skip', async () => {
+  const lostRound = (): RefuelResult => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 500, left: 400, machines: [], unreachable: [{ name: 'burner-mining-drill', x: 10, y: 10, reason: 'walk: no path' }], seconds: 1, routine: 'refuel_round', version: 2 });
+  const r = rig({ carried: 500, round: lostRound });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  await r.up.step(); r.st.tick += QUICK_GAP_TICKS; await r.up.step(); // marked
+  r.st.tick += GAP_TICKS;
+  assert.equal(await r.up.step(), undefined);
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), r.st.tick - 10); // someone looked at it since
+  assert.ok((await r.up.step())?.ran);
 });

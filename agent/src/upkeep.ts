@@ -25,6 +25,8 @@ export const MAX_QUICK = 12;
 /** A coal drill (the source of all fuel) is visited while it has under this many seconds, and triggers at twice the floor. */
 export const FEEDER_VISIT_SECONDS = 900;
 export const MAX_ROUNDS = 20;
+/** A machine reported unreachable twice in a row is skipped for 10 game minutes. */
+export const SKIP_TICKS = 36000;
 /** Notes that coal is missing, per run. */
 export const MAX_NOTES = 10;
 export const MAX_SECONDS = 60;
@@ -118,6 +120,15 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   let rounds = 0, notes = 0;
   let nextAt: number | undefined; // first tick the next attempt may start
   let quick = 0; // short retries used
+  let quickDue = false; // the next attempt is a short retry: it counts against MAX_QUICK only, not against the rounds of the run
+  // Machines a round could not reach: consecutive failures, and while skipped the tick of the mark. Two in a row skips it for 10 game minutes.
+  const lost = new Map<string, { count: number; markedAt?: number }>();
+  const keyOf = (e: { name: string; position: Pos }) => `${e.name}@${r1(e.position.x)},${r1(e.position.y)}`;
+  const skipped = (e: FuelEstimate, tick: number) => {
+    const l = lost.get(keyOf(e));
+    if (!l || l.markedAt === undefined) return false;
+    return tick - l.markedAt < SKIP_TICKS && e.ageSeconds * 60 > tick - l.markedAt; // a newer look at it lifts the skip
+  };
 
   /** Remembered chests that hold coal as last looked at, or that a coal drill drops into and were never looked at; nearest first. */
   const coalChests = (now: { tick: number; wall: number }, from: Pos): { name: string; position: Pos }[] => {
@@ -198,8 +209,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const now = { tick, wall: 0 };
     const fuelOpen = rounds < maxRounds && (nextAt === undefined || tick >= nextAt);
     const all = fuelOpen || s.watch ? estimateFuel(o.memory, now, o.burn) : [];
+    const reachable = all.filter((e) => !skipped(e, tick));
     const feed = fuelOpen ? feeders(now) : [];
-    const low = fuelOpen ? all.filter((e) => e.seconds < (isFeeder(feed, e) ? 2 * floor : floor) || e.unknown) : [];
+    const low = fuelOpen ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? 2 * floor : floor) || e.unknown) : [];
     const empty = all.some((e) => e.seconds <= 0 && !e.unknown);
     const fuelDue = low.length > 0 && !(s.boundary === false && !empty); // mid-way through a build: not now, not an attempt
     const watch = watchDue(s.watch, tick);
@@ -211,27 +223,30 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const deadline = now_() + (o.maxSeconds ?? MAX_SECONDS) * 1000;
     const left = () => deadline - now_();
     // The ones that will be low soon go with them: the walk is the cost. The routine orders them as a short tour.
-    const todo = fuelDue ? all.filter((e) => e.seconds < (isFeeder(feed, e) ? FEEDER_VISIT_SECONDS : visit) || e.unknown) : [];
+    const todo = fuelDue ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? FEEDER_VISIT_SECONDS : visit) || e.unknown) : [];
     const names = (l: FuelEstimate[]) => l.map((e) => `${e.name} at ${at(e.position)} (${e.unknown ? `seen idle ${mins(e.ageSeconds)} ago, state unknown` : e.seconds < 1 ? 'no fuel' : `about ${mins(e.seconds)} left`})`).join('; ');
     const coalSeconds = (e: FuelEstimate) => o.burn.joules('coal') / e.watts;
     const need = Math.ceil(todo.reduce((s, e) => s + Math.max(0, target - e.seconds / coalSeconds(e)), 0));
     let carried = 0;
+    let quickRetry = false;
     let took: string[] = [];
     if (fuelDue) {
+      const wasQuick = quickDue; quickDue = false;
+      quickRetry = wasQuick;
       nextAt = tick + gap; // a failure waits out the gap too, unless it is one of the short retries below
       ({ carried, took } = await takeCoal(now, need, left, s.signal));
     }
     if (watch.length) lastWatch = tick;
     const noCoal = fuelDue && carried <= 0;
     if (noCoal && !watch.length) {
-      if (quick < MAX_QUICK) { quick++; nextAt = tick + QUICK_GAP_TICKS; } // no coal yet: look again soon, not after a whole gap
+      if (quick < MAX_QUICK) { quick++; quickDue = true; nextAt = tick + QUICK_GAP_TICKS; } // no coal yet: look again soon, not after a whole gap
       if (notes >= maxNotes) return undefined;
       notes++;
       const patch = coalPatch(now, await o.hands.position());
       return { ran: false, ok: false, line: `Fuel upkeep: ${names(low)} runs low, but you carry no coal and no remembered chest holds any${took.length ? ` (${took.join('; ')})` : ''}. Get coal now (gather coal${patch ? `; the nearest coal patch you know is around ${at(patch)}` : '; none is charted yet, look at the map'}) and it is refuelled soon after.` };
     }
     const fuelRun = fuelDue && !noCoal;
-    if (fuelRun) rounds++;
+    if (fuelRun && !quickRetry) rounds++; // a short retry counts against MAX_QUICK only
     if (watch.length) watchRuns++;
     const machines: Machine[] = [...(fuelRun ? todo : []).map((e) => ({ name: e.name, position: e.position }))];
     for (const m of watch) if (!machines.some((x) => x.name === m.name && dist(x.position, m.position) < 0.5)) machines.push(m);
@@ -245,8 +260,20 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
     const added = r.machines.reduce((s, m) => s + m.added, 0);
     const fuelled = r.machines.filter((m) => m.added > 0).length;
+    // A machine reported unreachable twice in a row is skipped for 10 game minutes (or until a later look at it) and no longer brings a short retry.
+    const newlyLost: string[] = [];
+    let freshLoss = false;
+    for (const m of r.machines) lost.delete(keyOf({ name: m.name, position: { x: m.x, y: m.y } }));
+    for (const u of r.unreachable) {
+      const k = keyOf({ name: u.name, position: { x: u.x, y: u.y } });
+      const l = lost.get(k) ?? { count: 0 };
+      l.count++;
+      if (l.count === 2) { l.markedAt = tick; newlyLost.push(`cannot reach ${u.name} at ${at({ x: u.x, y: u.y })}: free a way or fuel it by hand`); }
+      if (l.count < 2) freshLoss = true;
+      lost.set(k, l);
+    }
     // A round that was short of coal or could not reach a machine leaves machines low: try again after a short gap, not a whole one.
-    if (fuelRun && (carried < need || r.unreachable.length || !r.ok) && quick < MAX_QUICK) { quick++; nextAt = tick + QUICK_GAP_TICKS; }
+    if (fuelRun && (carried < need || freshLoss || !r.ok) && quick < MAX_QUICK) { quick++; quickDue = true; nextAt = tick + QUICK_GAP_TICKS; }
     const where = await o.hands.position().catch(() => undefined);
     if (watch.length) {
       const st = watchState.get(s.watch!.goal) ?? { sinceReset: 0, total: 0 };
@@ -257,7 +284,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const seen = new Map<string, number>();
     for (const m of r.machines) seen.set(m.status ?? 'unknown', (seen.get(m.status ?? 'unknown') ?? 0) + 1);
     const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}`;
-    const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`] : []), ...collected(r), ...unreach(r)];
+    const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost];
     const why = [...(fuelRun ? [`${names(low)} was low`] : noCoal ? [`${names(low)} runs low but you carry no coal`] : []), ...(watch.length ? [looked] : [])];
     const line = r.ok
       ? `${label} (done for you, it walked): ${[...why, ...bits].join('; ')}${fuelRun ? `; the bag now holds about ${r.left} coal` : ''}${where ? `; you stand at ${at(where)}` : ''}.`

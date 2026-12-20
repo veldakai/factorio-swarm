@@ -163,7 +163,8 @@ still counts; the next look replaces the estimate. A machine that was only place
 |---|---|
 | A round starts when a machine has under | 120 s of estimated fuel |
 | It visits the machines under | 300 s (a short tour: nearest neighbour and 2-opt) |
-| A drill that mines coal (every machine's fuel comes from it) | starts a round under 240 s, is visited under 900 s, and is visited first and filled to the target before the others share what is left |
+| A drill that mines coal (every machine's fuel comes from it) | starts a round under 240 s, is visited under 900 s, and is visited first and filled to the target (it may take the whole bag before the others) before the others share what is left |
+| A machine unreachable twice in a row | no short retry; skipped for 10 game minutes or until a later look at it; the model is told once ("cannot reach NAME at X, Y: free a way or fuel it by hand") |
 | It fills each to | 25 fuel items (a drill burns about 2.2 coal a minute, so 10 minutes or more) |
 | Between rounds at least | 300 s; at most 20 rounds and 10 no-coal notes per run |
 | After no coal, a short round or an unreachable machine | the next attempt may come after 90 s, at most 12 times per run; then 300 s again |
