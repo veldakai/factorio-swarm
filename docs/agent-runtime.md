@@ -96,7 +96,10 @@ API allows 20 strict tools per request and there are 23; our own validation cove
 to the model as an error result with the reason. Tools bound their own output (`look_around`: nearest `limit`, counts by name for everything seen, how many were left out; inventory summed by item). A result over 12000 characters is replaced by a valid JSON error telling the model to narrow the query.
 
 Tools (look, then know: facts come from look tools, each paired with the gesture a human
-would make, remembered with an age; changing tools mark the affected memory stale):
+would make, remembered with an age; changing tools mark the affected memory stale).
+
+**Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were. A look that fails leaves that one fact stale. Cost measured live (Factorio 2.1.25, background profile): 0.04 to 0.11 s per machine over the transfer alone.
+
 
 | Group | Tool | Gesture | Returns |
 | --- | --- | --- | --- |
@@ -111,7 +114,7 @@ would make, remembered with an age; changing tools mark the affected memory stal
 | Motor | `walk_to`, `mine`, `gather` (a [routine](routines.md)), `pick_item`, `place`, `craft`, `chat`, `open_map`, `close_map`, `close_gui` | as named | the primitive's result |
 | Machines | `open_entity`, `read_opened` | click the entity; read its window | contents by role, recipe, status |
 | | `insert_into`, `take_from` | Ctrl+click fast transfer (walks within reach first, on "off screen" or "out of reach") | items moved or taken; after a walk also `walked` and `now_at` (the new position) |
-| | `pick_from_slot`, `put_in_slot` | click one slot (walks within reach first; `open_entity` too) | item and count in hand |
+| | `pick_from_slot`, `put_in_slot` | click one slot (walks within reach first; `open_entity` too) | item and count in hand; `now_in_it` (status, fuel, contents) read from the window left open |
 | Research | `look_technologies` | open the research screen (T), read, close | queue, progress, startable technologies with cost |
 | | `start_research` | search the name, click it, Start research | current research and queue |
 | | `set_recipe` | machine window, recipe picker, search, click | the recipe set |

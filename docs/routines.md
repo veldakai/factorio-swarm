@@ -166,13 +166,13 @@ It orders the machines by nearest neighbour and 2-opt from where the body stands
 6 tiles away, hovers it (`refresh`), adds `min(target - held, carried - reserve)` with `insertInto` (exact count), and hovers again,
 so the facts that fuel and working goals read are fresh. A machine it cannot reach or see is listed in `unreachable` with the reason
 (`walk: ...`, `look: ...`, `nothing there any more`, `out of time`); the others are still done. Result:
-`{ok, item, target, reserve, carried, left, machines: [{name, x, y, had, added, now, status, note?}], unreachable, seconds}`.
+`{ok, item, target, reserve, carried, left, machines: [{name, x, y, had, added, now, status, note?}], unreachable, seconds}`. If the second hover fails, only that machine's fact is made stale. Fuel upkeep's line repeats `now` and `status` per fuelled machine (`after fuelling: NAME at X, Y holds N fuel, STATUS`), so the claim and the goal check read the same numbers.
 When the bag holds too little coal for the machines (fuel above the reserve is less than they need) and the tool has fetch hands, it first fetches coal like a player
 (version 3, `FetchOptions`), in this order:
 
 | Source | Rule |
 |---|---|
-| Coal chest in Memory (a chest last seen holding coal, or one a coal drill drops into) | nearest first; `take_from` through the guarded hands, so a chest of another agent is refused and the reason names its owner; the chest keeps 10 coal (`COAL_CHEST_KEEP`, the charter's chest goal): all is taken, 10 put back (in a `finally`, no chat check between; if the put-back fails the line says how much coal is still in the bag and the chest fact is made stale). Machines come first: while a dry or low machine (under a quarter of the target) still lacks coal, a chest at 10 or fewer is taken too and only what is left above that need goes back; the chest is looked at again afterwards |
+| Coal chest in Memory (a chest last seen holding coal, or one a coal drill drops into) | nearest first; `take_from` through the guarded hands, so a chest of another agent is refused and the reason names its owner; the chest keeps 10 coal (`COAL_CHEST_KEEP`, the charter's chest goal): all is taken, 10 put back (in a `finally`, no chat check between; if the put-back fails the line says how much coal is still in the bag and the chest fact is made stale). Machines come first: while a dry or low machine (under a quarter of the target) still lacks coal, a chest at 10 or fewer is taken too and only what is left above that need goes back; the chest is looked at again afterwards. A take, taken or refused, voids only that chest's look: the looks at machines stay fresh |
 | Hand-mining (`gather` coal) | only when no chest gave coal and a coal patch in Memory is within 60 tiles; time is capped so fuelling still fits the 240 s |
 
 It takes what the machines need plus the reserve. A chat line ends the fetch at a safe point: ok, `interrupted: "chat"`, nothing visited.
