@@ -307,8 +307,9 @@ ground truth over RCON to score; agents never can.
 ## Flow
 
 An agent should move through the game like a veteran: always doing something, asking a model only
-when a real choice is open. Status: measured on recorded runs with `swarm flow`; the design below
-is **not built**. Numbers are the four ms-burner-city-2 traces of 2026-12-20 (Haiku 5.5 operator,
+when a real choice is open. Status: measured on recorded runs with `swarm flow`; step 1 of the design below
+(`wait_until`, the filler) is **built and measured once** (table at the end of this section); the
+asynchronous operator call is **not built**. Numbers are the four ms-burner-city-2 traces of 2026-12-20 (Haiku 5.5 operator,
 about 30 minutes each, run ids 20261220-001436, -001437, -003820, -004436; game time equals wall
 time, 60 ticks per second); "guess" marks a target nobody has shown to be reachable.
 
@@ -428,13 +429,31 @@ that places or inserts starts with its own walk); filler can fight an instructio
 human (interrupt rule); filler gathering competes with a goal's carry counts; a bug in a slice
 stalls the hands, so every slice has a timeout and a test with a sense that throws.
 
-**Cheapest experiment.** Step 1 only, no concurrency: make the `wait` tool run filler slices
-for its seconds (refuel, gather the most needed resource, then stand) and cap idle waiting at
-10 s. Run the four ms-burner-city-2 seeds of this study twice, before and after, and read
-`swarm flow`. Expected, guess: idle share from 45% to 15 to 25%, waits no longer than 10 s,
-longest stall under 20 s; goals finished earlier by 10 to 20% of the 30 minutes (the extra mined
-coal and ore). If idle does not fall by at least 15 points, the filler is not running as
-designed. The asynchronous operator call (another 10 points) comes second.
+**Cheapest experiment, built.** The `wait` tool became `wait_until`: the model names a condition and a maximum,
+the driver runs filler steps and ends the wait when the condition holds ([routines.md](routines.md#wait_until-the-filler)).
+No concurrency: the hands stay still while a model call is in flight.
+
+Measured once, 2026-12-20, burner-city-2 v2, playbook burner-city v6, Haiku 5.5, seed 1577936 on default map
+settings, one client; one game each, so plus or minus several points is noise. "Before" is the earlier run on this seed
+and the four studied runs.
+
+| | Before | wait_until, first try | wait_until, final code |
+| --- | --- | --- | --- |
+| Idle share | 44 to 46% | 22% (see note) | 34% |
+| of which explicit wait | 32 to 34% | 6% | 22% |
+| of which waiting for the model | 11 to 13% | 16% | 13% |
+| Longest stall | 62 to 122 s | 5 s (see note) | 42 s |
+| All required goals held, by server truth | 1405 s | 987 s | 995 s |
+| Model calls, cost | about 120, - | 117, 0.049 USD | 93, 0.037 USD |
+| Desync lines in server and client log | - | 0 | 0 |
+
+Note on the first try: it counted the no-op probes of the filler (a step asked and found nothing due, 41 s of the run) as
+visible work, and a walk loop from machine to machine used all 60 walks; both are fixed (a probe is not visible, walking
+stays put when a known machine is within 15 tiles). The final column is the honest one. Idle fell 10 to 12 points, not the
+15 the plan asked for: the model asked for plain seconds in four 60 s waits (the 2-minute working window and a fuel
+check), where the filler had nothing left to do (all goal items held, fuel not due), and those waits are idle by definition.
+Next: a wait condition for "this goal's window holds", and fillers for the gaps that remain (hand-mining ore to carry,
+placing what the bag holds).
 
 ## Runtime choices
 

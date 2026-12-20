@@ -212,8 +212,15 @@ When nothing is left it idles in 5 s chunks and the result says so. Rules: no st
 or the hand holds an item (the wait is then idle and says why); a failed step pauses its kind for 30 s of game time; one wait is
 bounded by `max_seconds`; run-wide caps of 1200 s of filler, 300 steps, 150 items gathered, 20 craft calls and 60 walks (a new
 process starts with fresh caps); no error escapes. With a team board only machines this agent placed are emptied or walked to.
-The result has two lines: how the wait ended, and what was done meanwhile. Each step and look is a `filler` span; `swarm flow`
-counts them as active time and the unfilled rest of the call as an idle wait.
+The result has two lines: how the wait ended, and what was done meanwhile. Each step and look is a `filler` span (a filler
+that found nothing due is a `probe` span, not visible); `swarm flow` counts the visible ones as active time and the unfilled
+rest of the call as an idle wait.
+
+**Metrics.** At the end of a charter run `emitFlow` (`agent/src/flow.ts`) writes one `flow` span with the same idle share and
+longest stall as `swarm flow`. Telemetry turns it into the gauges `swarm.agent.idle_share` and `swarm.agent.longest_stall_seconds`
+(labels agent, charter), and each filler span into the counters `swarm.agent.filler_steps` (agent, kind, ok) and
+`swarm.agent.filler_seconds` (agent, kind, visible). Span attributes: `swarm.idle_share`, `swarm.longest_stall_seconds`,
+`swarm.idle_seconds`, `swarm.wait_seconds`, `swarm.model_wait_seconds`, `swarm.filler_seconds`.
 
 ## gather: no trees
 

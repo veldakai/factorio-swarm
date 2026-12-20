@@ -405,6 +405,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           const hs = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_unit': turn.unit.id, 'swarm.team_help_turn': helpTurns } });
           let stepH = 0;
           inflight = 0;
+          o.filler?.setFocus(undefined); // helping the partner: no goal of mine to fill a wait with
           const out = await o.runOne(await o.team.helpText(turn.unit), tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
             if (!o.upkeep || killed) return;
             try { return (await o.upkeep.step({ boundary: stepH++ === 0, ...(signal ? { signal } : {}) }))?.line; } catch { return undefined; }

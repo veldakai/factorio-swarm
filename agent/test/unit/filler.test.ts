@@ -7,12 +7,16 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Item, Pos } from '../../../rig/src/senses.ts';
 import type { RefuelResult } from '../../../rig/src/routines/refuel.ts';
-import { makeWaiter, parseCondition, placedBy, MAX_WAIT_SECONDS, type Condition, type Focus, type FillerHands, type WaiterOptions } from '../../src/filler.ts';
+import { makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Condition, type Focus, type FillerHands, type WaiterOptions } from '../../src/filler.ts';
 import type { Check } from '../../src/goals.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { analyse, emitFlow, loadSpans } from '../../src/flow.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
+import { placedByMe } from '../../src/team.ts';
+
+/** What run.ts passes in a team game: only machines this agent placed. */
+const placedBy = (m: Memory) => (x: { name: string; position: Pos }) => placedByMe(m)(x.name, x.position);
 
 const FURNACE: Pos = { x: 40, y: 0 };
 const furnace = (over: Partial<Hovered> = {}): Hovered => ({ name: 'stone-furnace', type: 'furnace', position: FURNACE, status: 'working', contents: [{ name: 'iron-plate', count: 3 }], ...over });
