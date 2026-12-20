@@ -465,16 +465,79 @@ export const pickItem: Tool = changing({
 
 const direction: Prop = { type: 'string', description: 'north, east, south or west.', enum: [...DIRS] };
 
+/** Where a mining drill drops, as the centre of the tile: the drill's output point turns with it (measured: a burner drill facing north at 4, 26 drops at 3.65, 24.70). */
+const DROP_VECTOR: Record<string, [number, number]> = { 'burner-mining-drill': [-0.5, -1.3], 'electric-mining-drill': [0, -1.85] };
+export function dropTile(name: string, at: { x: number; y: number }, direction: string | undefined): { x: number; y: number } | undefined {
+  const v = DROP_VECTOR[name];
+  const turns = ['north', 'east', 'south', 'west'].indexOf(direction ?? 'north');
+  if (!v || turns < 0) return undefined;
+  let [dx, dy] = v;
+  for (let k = 0; k < turns; k++) [dx, dy] = [-dy, dx]; // a quarter turn clockwise
+  return { x: Math.floor(at.x + dx) + 0.5, y: Math.floor(at.y + dy) + 0.5 };
+}
+const DIR_NAMES = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+type Near = { name: string; type: string; position: { x: number; y: number }; box?: { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }; direction: number };
+const tileOf = (p: { x: number; y: number }) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
+const pos1 = (p: { x: number; y: number }) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
+
+/**
+ * place: when it fails with a spot that is not free, say by what (the game's own reason is often empty). The agent's own character on the
+ * spot is no obstacle for a player: it steps to a free tile in build reach (not onto the drop tile of a drill) and builds. Items lying
+ * on the ground do not block a build (measured), so they are named but not picked up. After a drill is placed the result says where it drops.
+ */
+export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; y: number }, direction: (typeof DIRS)[number] | undefined): Promise<ToolResult> {
+  const go = () => (direction === undefined ? h.place(item, pos) : h.place(item, pos, { direction })) as Promise<ToolResult>;
+  let r = await go();
+  if (r.ok) {
+    const e = r.entity as { name?: string; position?: { x: number; y: number }; direction?: unknown } | undefined;
+    const d = e?.name ? dropTile(e.name, e.position ?? pos, typeof r.direction === 'string' ? r.direction : direction) : undefined;
+    return d ? { ...r, drops_at: d, note: `it drops its output on the tile at ${d.x}, ${d.y}: a chest or furnace goes there` } : r;
+  }
+  if (!/^not placed/.test(r.reason)) return r;
+  let list: Near[] = [];
+  let me: { x: number; y: number } | undefined;
+  try { list = (await h.nearby(2.5, { center: pos, resources: false, limit: 40 })) as unknown as Near[]; me = (await h.self()).position; } catch { return r; }
+  const near = (a: { x: number; y: number }, b: { x: number; y: number }, d: number) => Math.hypot(a.x - b.x, a.y - b.y) <= d;
+  const covers = (e: Near, p: { x: number; y: number }, m: number) => !!e.box && p.x > e.box.left_top.x - m && p.x < e.box.right_bottom.x + m && p.y > e.box.left_top.y - m && p.y < e.box.right_bottom.y + m;
+  const myself = (e: Near) => e.type === 'character' && !!me && near(e.position, me, 0.3);
+  const here = (e: Near) => e.type !== 'tree' ? covers(e, pos, 0.45) : covers(e, pos, 0.2);
+  const blockers = list.filter((e) => here(e) && e.type !== 'item-entity' && e.type !== 'corpse' && e.type !== 'resource');
+  const onGround = list.filter((e) => e.type === 'item-entity' && covers(e, pos, 0.5));
+  if (blockers.some(myself)) {
+    // step aside: a standable ring tile 2 to 3 tiles away, free of buildings, not another drill's drop tile, nearest to where I stand
+    const drops = new Set(list.filter((e) => /mining-drill$/.test(e.name)).map((e) => dropTile(e.name, e.position, DIR_NAMES[e.direction / 2] ?? 'north')).filter(Boolean).map((p) => tileOf(p!)));
+    const ring: { x: number; y: number }[] = [];
+    for (const rad of [2, 3]) for (let k = 0; k < 8; k++) ring.push({ x: pos.x + rad * Math.cos((k * Math.PI) / 4), y: pos.y + rad * Math.sin((k * Math.PI) / 4) });
+    const free = ring.filter((c) => !drops.has(tileOf(c)) && !list.some((e) => e.type !== 'character' && e.type !== 'item-entity' && covers(e, c, 0.5)));
+    free.sort((a, b) => Math.hypot(a.x - me!.x, a.y - me!.y) - Math.hypot(b.x - me!.x, b.y - me!.y));
+    let moved = false;
+    for (const c of free.slice(0, 3)) {
+      const w = await h.walkTo(c, 0.5, 15000);
+      if (w.ok) { moved = true; break; }
+    }
+    if (moved) {
+      r = await go();
+      if (r.ok) return { ...r, stepped_aside: true };
+    }
+  }
+  const named = list.filter((e) => here(e) && !myself(e) && e.type !== 'item-entity' && e.type !== 'resource')
+    .map((e) => (e.type === 'character' ? `another player's character at ${pos1(e.position)}` : `${e.name} at ${pos1(e.position)}`));
+  if (blockers.some(myself) && !named.length) named.push('your own character (it could not step aside)');
+  const lying = onGround.length ? `; items on the ground there (${onGround.length}) do not block a build` : '';
+  if (!named.length) return r.reason.includes('in the way') ? r : { ...r, reason: r.reason + ' (nothing is on the spot: a reach or a spot problem, move closer or look again)' + lying };
+  return { ...r, reason: `not placed: blocked by ${named.join(', ')}${lying}`, blocked_by: named };
+}
+
 export const place: Tool = changing({
   name: 'place',
   description:
     'Build an item from your inventory at a world position: walks into reach, picks the item, closes windows and clicks the spot. ' +
     'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, an inserter picks up from that side ' +
     '(and drops on the opposite one), a boiler puts its steam out that side. Leave it out for things that do not turn. The result says which way it ended up facing. ' +
-    'Returns the new entity once it is visible there. Fails with "item cannot be placed", "not in inventory" or "not placed (blocked or out of reach)", the last naming what is in the way.',
+    'Returns the new entity once it is visible there; a mining drill also says where it drops ("drops_at": the tile a chest or furnace goes on). If your own character stands on the spot it steps aside and builds. ' +
+    'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block.',
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction }, ['item', 'x', 'y']),
-  run: (h, i) => i.direction === undefined ? h.place(i.item as string, { x: i.x as number, y: i.y as number })
-    : h.place(i.item as string, { x: i.x as number, y: i.y as number }, { direction: i.direction as (typeof DIRS)[number] }),
+  run: (h, i) => placeMakingRoom(h, i.item as string, { x: i.x as number, y: i.y as number }, i.direction as (typeof DIRS)[number] | undefined),
 }, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
 
 export const rotate: Tool = changing({

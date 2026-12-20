@@ -234,3 +234,14 @@ longest stall as `swarm flow`. Telemetry turns it into the gauges `swarm.agent.i
 Wood is asked for in rings around the start (trees are not on the map). After one full ring with no tree seen, or a timeout
 with none seen, `gather` ends with `no trees in view: none on screen or around where you stood`, no direction. The burner-city
 playbook then says to use an iron chest.
+
+## place: when the spot is not free
+
+The `place` tool (live-tested on server `po`: own character on a drill's drop tile, a chest built there) answers a busy spot like this:
+
+| Situation | What happens |
+|---|---|
+| Your own character stands on the spot | It steps to a free tile 2 to 3 tiles away (not a building, not another drill's drop tile), then builds. The result says `stepped_aside` |
+| Another player's character or a building is there | Fails with `not placed: blocked by NAME at X, Y` (`another player's character` for a person); it does not move |
+| An item lies on the spot | Does not block (measured: can_place is true with only an item there); named in the failure if something else blocks |
+| A mining drill was placed | The result has `drops_at`, the centre of the tile its output lands on, turned with its direction |

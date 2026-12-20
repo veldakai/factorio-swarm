@@ -178,11 +178,17 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     const shared = mode === 'strict' && mode2 === 'share' ? o.own.sharedBy(e.name, p) : undefined;
     // Cooperation (not in strict mode): additive help and hand-gathering of natural things (ore not under another's drill) inside a teammate's claim.
     const help = mode === 'strict' ? undefined : group === 'additive' ? { additive: true } : verb === 'mine' && isNatural(e.name) && !o.own.drillOver(p) ? { natural: true } : undefined;
-    const copts = shared ? { humansOnly: true } : help ? { help } : {};
+    // What this agent placed itself is never refused by a teammate's claim (only a human's protected area stops it): a claim laid over my own chest is no reason to lose it.
+    const mine = !isNatural(e.name) && o.own.owns(e.name, p);
+    const copts = shared || mine ? { humansOnly: true } : help ? { help } : {};
     const c = await o.board.check(o.agent, [around(p, MARGIN)], verb, copts);
-    if (!c.ok) return { stop: refuseClaim(e.name, p, c, async () => !(await o.board.check(o.agent, [around(p, MARGIN)], verb, { ...copts, probe: true })).ok) };
-    if (isNatural(e.name) || o.own.owns(e.name, p)) return {};
-    const owner = o.own.ownerOf(e.name, p);
+    const owner = mine ? undefined : o.own.ownerOf(e.name, p);
+    if (!c.ok) {
+      // a refusal says whose the thing is as well as which claim stops it
+      const whose = owner ? ` (the ${e.name} at ${at(p)} was placed by ${owner})` : '';
+      return { stop: refuseClaim(e.name, p, { ...c, reason: c.reason + whose }, async () => !(await o.board.check(o.agent, [around(p, MARGIN)], verb, { ...copts, probe: true })).ok) };
+    }
+    if (isNatural(e.name) || mine) return {};
     if (mode === 'open') return { after: () => touch(verb, group, e, owner, '', coded) };
     if (mode === 'strict') {
       if (shared) return {};
