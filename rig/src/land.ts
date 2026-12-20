@@ -28,6 +28,19 @@ export function dirtyFiles(dir: string): string[] {
   return r.out.split('\0').filter((e) => e.length > 3).map((e) => e.slice(3));
 }
 
+/** Paths the tree shares or links from the main checkout, never source. */
+const SHARED = /^(node_modules|runtime|\.claude\/worktrees)(\/|$)|(^|\/)\.DS_Store$/;
+/** Directories whose files the checks read: ignored files here pass in the tree and fail on main. */
+const SOURCE = /^(rig|agent|obs|bridge|charters|playbooks|reflexes|eval|docs|data|githooks|stream|\.claude\/(skills|agents))\//;
+const TESTISH = /(^|\/)(tests?|fixtures?|__fixtures__)\//;
+/** Ignored files (.gitignore, .git/info/exclude) in a checkout under source paths: testFiles are test or fixture files, others are source. */
+export function ignoredFiles(dir: string): { testFiles: string[]; other: string[] } {
+  const r = git(dir, ['ls-files', '-o', '-i', '--exclude-standard', '-z']);
+  if (!r.ok) throw new Error(`git ls-files failed in ${dir}: ${r.out}`);
+  const all = r.out.split('\0').filter((f) => f && !SHARED.test(f) && SOURCE.test(f));
+  return { testFiles: all.filter((f) => TESTISH.test(f)), other: all.filter((f) => !TESTISH.test(f)) };
+}
+
 export type Check = { cmd: string; args: string[] };
 /** The checks every landing passes: types, then unit tests. node_modules is the main checkout's. */
 export function defaultChecks(main: string): Check[] {
@@ -65,6 +78,9 @@ export async function land(o: LandOpts): Promise<LandResult> {
   const preflight = (): LandResult | null => {
     const dirty = dirtyFiles(tree);
     if (dirty.length) return refuse(`uncommitted changes in the worktree: commit them first`, dirty);
+    const ign = ignoredFiles(tree);
+    if (ign.testFiles.length) return refuse('ignored files under test or fixture paths exist here but would not be on main, so the checks pass here and fail there: git add -f PATH or move the fixture', ign.testFiles);
+    if (ign.other.length) notes.push(`warning: ignored files under source paths are not committed and not on main: ${ign.other.join(', ')}`);
     const changed = lines(git(tree, ['diff', '--name-only', `${m}...${b}`]).out);
     const status = changed.filter((f) => STATUS_FILES.includes(f));
     if (status.length) return refuse('the branch changes the live status files, which are shared and never branched: restore them (git checkout main -- ...) and commit', status);

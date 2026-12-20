@@ -89,6 +89,41 @@ test('dirty main overlapping the branch: refuses and names the file; main is unt
   assert.equal((await land({ cwd: w, checks: OK })).ok, true);
 });
 
+test('ignored fixture under a test path refuses, also by a dry run, and git add -f lets it land', async () => {
+  const r = repo(); const w = r.wt('f1');
+  commit(w, '.gitignore', '*.log\n');
+  commit(w, 'c.txt', 'c\n');
+  put(w, 'agent/test/fixtures/trace-query/play/sess/agent-kit.log', 'x\n');
+  const res = await land({ cwd: w, checks: OK });
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.files, ['agent/test/fixtures/trace-query/play/sess/agent-kit.log']);
+  assert.match(res.reason!, /git add -f PATH or move the fixture/);
+  const dry = await land({ cwd: w, checks: OK, dryRun: true });
+  assert.equal(dry.ok, false); assert.deepEqual(dry.files, res.files);
+  git(w, 'add', '-f', '--', res.files![0]); git(w, 'commit', '-q', '-m', 'fixture');
+  assert.equal((await land({ cwd: w, checks: OK })).ok, true);
+});
+
+test('ignored files under runtime and node_modules do not refuse; under a source path they only warn', async () => {
+  const r = repo(); const w = r.wt('f1');
+  commit(w, '.gitignore', '*.log\nruntime/\nnode_modules/\n');
+  put(w, 'runtime/traces/x.log', 'x\n'); put(w, 'node_modules/p/test/y.log', 'y\n');
+  put(w, 'rig/src/scratch.log', 'z\n');
+  const dry = await land({ cwd: w, checks: OK, dryRun: true });
+  assert.equal(dry.ok, true, dry.reason);
+  assert.ok(dry.notes.some((n) => /warning: ignored files under source paths.*rig\/src\/scratch\.log/.test(n) && !/runtime|node_modules/.test(n)), dry.notes.join('|'));
+  assert.equal((await land({ cwd: w, checks: OK })).ok, true);
+});
+
+test('an untracked source or test file refuses the landing', async () => {
+  const r = repo(); const w = r.wt('f1');
+  commit(w, 'c.txt', 'c\n');
+  put(w, 'rig/src/new.ts', 'x\n'); put(w, 'agent/test/fixtures/f.json', '{}\n');
+  const res = await land({ cwd: w, checks: OK });
+  assert.equal(res.ok, false); assert.match(res.reason!, /uncommitted changes/);
+  assert.deepEqual(res.files, ['agent/', 'rig/']); // git reports a wholly untracked directory by its name
+});
+
 test('a failing check blocks the landing', async () => {
   const r = repo(); const w = r.wt('f1');
   commit(w, 'c.txt', 'c\n');
