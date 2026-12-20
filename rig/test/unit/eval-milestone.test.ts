@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { addSpend, checkBudget, monthSpent, readTrace } from '../../src/eval/milestone.ts';
 import type { Evaluation } from '../../src/eval/charter-truth.ts';
+import { AGENT_ENV_BLOCKED } from '../../src/eval/milestone.ts';
+import { testRootWarning } from '../../src/paths.ts';
 import { beliefAgreement, falseDoneAtEnd, earlyDone, truthAt, finalAgreement, firstTrue, record, timeToKnow, loadCharter, luaFor, nodesOf, pollLua, windowHolds, type Node, type Sample } from '../../src/eval/charter-truth.ts';
 import { evalGoalRows, evalRows } from '../../../obs/rows.ts';
 
@@ -73,8 +75,9 @@ test('false done at the end: only the final evaluation against the twin over its
   // latched then untrue at the end counts; false earlier but true at the end does not
   assert.equal(falseDoneAtEnd(nodes, [s(0, true), s(600, false)], ev(100, 'done')), 1);
   assert.equal(falseDoneAtEnd(nodes, [s(0, false), s(600, true)], ev(100, 'not_done')), 0);
-  assert.equal(falseDoneAtEnd(nodes, [], ev(100, 'done')), 0);
-  assert.equal(falseDoneAtEnd(nodes, [s(0, false)], undefined), 0);
+  // no final evaluation (wall limit before the first one) or no sample: null, not zero
+  assert.equal(falseDoneAtEnd(nodes, [], ev(100, 'done')), null);
+  assert.equal(falseDoneAtEnd(nodes, [s(0, false)], undefined), null);
 });
 
 test('truth at a tick: a sustained goal needs a run spanning its sustain time, exactly at the boundary too; a window goal uses its sample', () => {
@@ -237,4 +240,12 @@ test('rows: an episode line gives its episode row with gate use and one row per 
   const [f] = evalRows(JSON.stringify({ kind: 'episode', id: 'x', suite: 's', level: 'milestone', case: 'c', version: 1, verdict: 'pass', pass: true, startedAt: '2026-12-19T00:00:00Z', finalAgreement: 0.96, falseDone: 0, earlyDone: 2, earlyDoneLeadS: 12.5, timeToKnowTicks: 300, variant: 'on', playbooks: ['a', 'b'] }));
   assert.equal(f.final_agreement, 0.96); assert.equal(f.false_done, 0); assert.equal(f.early_done, 2); assert.equal(f.early_done_lead_s, 12.5); assert.equal(f.time_to_know_ticks, 300); assert.equal(f.variant, 'on'); assert.equal(f.playbooks, 'a,b');
   assert.deepEqual(evalGoalRows(line), [{ episode_id: 's:c:1', goal: 'g', leaf: true, truth_first_tick: 600, agent_first_done_tick: null, agent_final: 'unknown', truth_final: true }]);
+});
+
+test('the agent environment never carries RCON settings or the test-only roots; the CLI warns when a root is set', () => {
+  for (const k of ['FSWARM_RCON', 'FSWARM_RCON_PASS', 'FSWARM_SERVERS_ROOT', 'FSWARM_LOCKS_ROOT']) assert.ok(AGENT_ENV_BLOCKED.test(k), k);
+  for (const k of ['FSWARM_SOCK', 'FSWARM_EVAL_RESULTS', 'FSWARM_SERVERS_ROOT_X', 'PATH']) assert.ok(!AGENT_ENV_BLOCKED.test(k), k);
+  assert.equal(testRootWarning({}), null);
+  assert.match(testRootWarning({ FSWARM_SERVERS_ROOT: '/t' })!, /^swarm: warning: FSWARM_SERVERS_ROOT set: test-only/);
+  assert.match(testRootWarning({ FSWARM_SERVERS_ROOT: '/t', FSWARM_LOCKS_ROOT: '/l' })!, /FSWARM_SERVERS_ROOT and FSWARM_LOCKS_ROOT/);
 });

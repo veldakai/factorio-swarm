@@ -275,7 +275,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select o.item, o.title, o.phase, o.agent, c.model, round((extract(epoch from now() - o.since) / 60)::numeric) as minutes, (select round(((percentile_cont(0.5) within group (order by s.seconds)) / 60)::numeric) from swarm.phase_span s where s.phase = o.phase and not s.open having count(*) >= 3) - round((extract(epoch from now() - o.since) / 60)::numeric) as left_min, round(o.cost_usd::numeric, 2) as cost_usd, coalesce(c.note, '') as note from swarm.item_overview o join swarm.item_current c on c.item = o.item where o.phase in ('brief','build','review','fix','blocked') order by (o.phase = 'blocked') desc, o.since"
+          "rawSql": "select o.item, o.title, o.phase, o.agent, c.model, round((extract(epoch from now() - o.since) / 60)::numeric) as minutes, (select round(((percentile_cont(0.5) within group (order by s.seconds)) / 60)::numeric) from swarm.phase_span s where s.phase = o.phase and not s.open having count(*) >= 3) - round((extract(epoch from now() - o.since) / 60)::numeric) as left_min, round(o.cost_usd::numeric, 2) as cost_usd, coalesce(c.note, '') as note from swarm.item_overview o join swarm.item_current c on c.item = o.item where o.phase in ('brief','build','review','fix','verify','blocked') order by (o.phase = 'blocked') desc, o.since"
         }
       ],
       "fieldConfig": {
@@ -364,17 +364,21 @@
                         "color": "orange",
                         "index": 3
                       },
+                      "verify": {
+                        "color": "yellow",
+                        "index": 4
+                      },
                       "accepted": {
                         "color": "green",
-                        "index": 4
+                        "index": 5
                       },
                       "committed": {
                         "color": "dark-green",
-                        "index": 5
+                        "index": 6
                       },
                       "blocked": {
                         "color": "red",
-                        "index": 6
+                        "index": 7
                       }
                     }
                   }
@@ -518,7 +522,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "description": "Items being worked on: phase brief, build, review, fix, or blocked. An accepted item waits for its commit and a committed item is done: neither is listed. minutes: time in the phase. left_min: median of finished phases of this kind (needs three) minus minutes; negative is overdue. A blocked item is first and red, with its note."
+      "description": "Items being worked on: phase brief, build, review, fix, verify, or blocked. An accepted item waits for its commit and a committed item is done: neither is listed. minutes: time in the phase. left_min: median of finished phases of this kind (needs three) minus minutes; negative is overdue. A blocked item is first and red, with its note."
     },
     {
       "id": 4,
@@ -544,7 +548,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "with act as (select item, max(occurred_at) as last_at from swarm.phase_event where $__timeFilter(occurred_at) group by item union all select c.item, now() from swarm.item_current c where c.phase <> 'committed' and c.since < $__timeFrom() order by 2 desc limit 30), ranked as (select item, row_number() over (order by last_at desc) as rk from act) select time, metric, value from (select $__timeFrom()::timestamptz + r.rk * interval '1 millisecond' as time, lpad(r.rk::text, 2, '0') || ' ' || r.item as metric, case when c.phase <> 'committed' and c.since < $__timeFrom() then case c.phase when 'brief' then 1 when 'build' then 2 when 'review' then 3 when 'fix' then 4 when 'accepted' then 5 when 'committed' then 6 when 'blocked' then 7 else 0 end end as value from ranked r join swarm.item_current c on c.item = r.item union all select e.occurred_at as time, lpad(r.rk::text, 2, '0') || ' ' || e.item as metric, case e.phase when 'brief' then 1 when 'build' then 2 when 'review' then 3 when 'fix' then 4 when 'accepted' then 5 when 'committed' then 6 when 'blocked' then 7 else 0 end as value from swarm.phase_event e join ranked r on r.item = e.item where $__timeFilter(e.occurred_at)) x order by time, metric"
+          "rawSql": "with act as (select item, max(occurred_at) as last_at from swarm.phase_event where $__timeFilter(occurred_at) group by item union all select c.item, now() from swarm.item_current c where c.phase <> 'committed' and c.since < $__timeFrom() order by 2 desc limit 30), ranked as (select item, row_number() over (order by last_at desc) as rk from act) select time, metric, value from (select $__timeFrom()::timestamptz + r.rk * interval '1 millisecond' as time, lpad(r.rk::text, 2, '0') || ' ' || r.item as metric, case when c.phase <> 'committed' and c.since < $__timeFrom() then case c.phase when 'brief' then 1 when 'build' then 2 when 'review' then 3 when 'fix' then 4 when 'verify' then 5 when 'accepted' then 6 when 'committed' then 7 when 'blocked' then 8 else 0 end end as value from ranked r join swarm.item_current c on c.item = r.item union all select e.occurred_at as time, lpad(r.rk::text, 2, '0') || ' ' || e.item as metric, case e.phase when 'brief' then 1 when 'build' then 2 when 'review' then 3 when 'fix' then 4 when 'verify' then 5 when 'accepted' then 6 when 'committed' then 7 when 'blocked' then 8 else 0 end as value from swarm.phase_event e join ranked r on r.item = e.item where $__timeFilter(e.occurred_at)) x order by time, metric"
         }
       ],
       "fieldConfig": {
@@ -574,19 +578,24 @@
                   "index": 3
                 },
                 "5": {
-                  "text": "accepted",
-                  "color": "green",
+                  "text": "verify",
+                  "color": "yellow",
                   "index": 4
                 },
                 "6": {
-                  "text": "committed",
-                  "color": "dark-green",
+                  "text": "accepted",
+                  "color": "green",
                   "index": 5
                 },
                 "7": {
+                  "text": "committed",
+                  "color": "dark-green",
+                  "index": 6
+                },
+                "8": {
                   "text": "blocked",
                   "color": "red",
-                  "index": 6
+                  "index": 7
                 }
               }
             }

@@ -16,7 +16,7 @@ import { beliefAgreement, falseDoneAtEnd, earlyDone, finalAgreement, firstTrue, 
 export type GoalRow = { goal: string; leaf: boolean; truthFirstTick: number | null; agentFirstDoneTick: number | null; agentFinal: string | null; truthFinal: boolean | null };
 export type MilestoneResult = {
   pass: boolean; infra: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number; toolCalls: number; toolFailures: number;
-  beliefAgree: number; beliefTotal: number; finalAgree: number; finalTotal: number; falseDone: number; earlyDone: number; earlyLeadS: number | null; timeToKnow: number | null; goals: GoalRow[]; traceId: string | null; outcome: string; checks: { check: string; ok: boolean; actual: unknown; expected: string }[];
+  beliefAgree: number; beliefTotal: number; finalAgree: number; finalTotal: number; falseDone: number | null; earlyDone: number; earlyLeadS: number | null; timeToKnow: number | null; goals: GoalRow[]; traceId: string | null; outcome: string; checks: { check: string; ok: boolean; actual: unknown; expected: string }[];
 };
 
 /** What the agent's trace says: model calls and their cost, tool calls and failures, and every goal evaluation with its tick. */
@@ -39,6 +39,9 @@ export function readTrace(text: string): { modelCalls: number; costUsd: number; 
   }
   return { modelCalls, costUsd, toolCalls, toolFailures, evals, traceId };
 }
+
+/** Settings the agent process never sees: RCON, and the test-only roots of servers and locks. */
+export const AGENT_ENV_BLOCKED = /^(FSWARM_RCON|FSWARM_SERVERS_ROOT$|FSWARM_LOCKS_ROOT$)/;
 
 const RELEASE = [...['W', 'A', 'S', 'D', 'E', 'Left Ctrl', 'Left Shift', 'Left Alt'].map((key) => ({ op: 'key', key, down: false })), ...[1, 2, 3].map((button) => ({ op: 'mouse_button', button, down: false }))];
 
@@ -70,9 +73,9 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     const first = await poll(slot, nodes);
     record(nodes, samples, first);
     // The agent's own environment: no RCON settings; the model profile only here, never exported.
-    const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && !/^FSWARM_RCON/.test(k)) as [string, string][]);
+    const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && !AGENT_ENV_BLOCKED.test(k)) as [string, string][]);
     env.ANTHROPIC_PROFILE = 'swarm';
-    checks.push({ check: 'fair_play_env', ok: !Object.keys(env).some((k) => /^FSWARM_RCON/.test(k)), actual: 'no FSWARM_RCON* in the agent environment', expected: 'no RCON settings reach the agent' });
+    checks.push({ check: 'fair_play_env', ok: !Object.keys(env).some((k) => AGENT_ENV_BLOCKED.test(k)), actual: 'no FSWARM_RCON*, FSWARM_SERVERS_ROOT or FSWARM_LOCKS_ROOT in the agent environment', expected: 'no RCON or test-only root settings reach the agent' });
     const args = ['rig/src/cli.ts', 'agent', 'run', slot.client, '--charter', c.charter, '--model', agentCfg.model, '--cap', String(c.limits.usd), '--max-steps', String(agentCfg.stepsPerTask), ...agentCfg.playbooks.flatMap((p) => ['--playbook', p])];
     slot.player.close(); // the agent is the only one on the bridge while it plays
     const child = spawn(process.execPath, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -125,12 +128,13 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     const noTwin = nodes.filter((n) => n.leaf && !n.lua && !n.later).map((n) => n.id);
     const fresh = fs.existsSync(slot.serverLog) ? fs.readFileSync(slot.serverLog, 'utf8').slice(logOffset) : '';
     const desync = fresh.split('\n').filter((l) => /desync/i.test(l));
+    checks.push({ check: 'final_evaluation', ok: fd !== null, actual: fd === null ? 'the agent made no evaluation before the run ended (killed, capped or wall limit)' : 'a final evaluation exists', expected: 'a final evaluation, so false done at the end is scored' });
     checks.push({ check: 'no_desync', ok: !desync.length, actual: desync.slice(0, 2), expected: 'no desync line in the server log' });
     checks.push({ check: 'goals_by_truth', ok: missing.length === 0 && twins.length > 0, actual: { missing, noTwin }, expected: 'every charter goal with a truth twin held at some sample' });
     checks.push({ check: 'cost_within_limit', ok: tr.costUsd <= c.limits.usd, actual: tr.costUsd, expected: `at most ${c.limits.usd} USD` });
     checks.push({ check: 'wall_within_limit', ok: !overran, actual: Math.round((Date.now() - startedAt) / 1000), expected: `at most ${c.limits.wallSeconds} s` });
     const outcome = out.split('\n').find((l) => l.trim()) ?? '(no output)';
-    log(`  agent exit ${code}, ${tr.modelCalls} model calls, $${tr.costUsd.toFixed(4)}, final agreement ${fa.agree}/${fa.total}, false done at end ${fd}, early done ${ed.count}, time to know ${ttk.median ?? '-'} ticks, goals by truth ${twins.length - missing.length}/${twins.length}; ${outcome.slice(0, 160)}`);
+    log(`  agent exit ${code}, ${tr.modelCalls} model calls, $${tr.costUsd.toFixed(4)}, final agreement ${fa.agree}/${fa.total}, false done at end ${fd ?? 'null (no final evaluation: gate failed)'}, early done ${ed.count}, time to know ${ttk.median ?? '-'} ticks, goals by truth ${twins.length - missing.length}/${twins.length}; ${outcome.slice(0, 160)}`);
     const bad = checks.find((k) => !k.ok);
     return {
       pass: !bad, infra: !traceFile && code !== 0 && tr.modelCalls === 0, reason: bad ? `${bad.check}: ${JSON.stringify(bad.actual)}` : '', ticks: tick1 - first.tick, wallMs: Date.now() - startedAt,

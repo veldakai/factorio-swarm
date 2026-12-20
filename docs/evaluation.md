@@ -391,6 +391,12 @@ The one gate table for every stage exit; [roadmap.md](roadmap.md) points here. *
 means taken from runs; **guess** means set before the baseline and to be replaced by it.
 A gate is taken by `swarm eval gate stage-N` on one commit.
 
+**The false-done gate changed meaning.** It used to count every moment the agent held a goal done while the
+server said not done; it now counts only goals still held done at the final evaluation. A claim made and later
+corrected before the end no longer fails the gate: it is reported as early done. Old and new numbers are not one
+series (the old rows are cleared in the database). An episode with no final evaluation (killed, capped, wall limit
+before the first evaluation) has no score and fails the gate.
+
 | Stage | Test | Threshold | Basis |
 | --- | --- | --- | --- |
 | 1 | `ms-burner-city` (charter v2: through a lab researching `automation`) on held-out seeds | at least 3 of 4 | guess |

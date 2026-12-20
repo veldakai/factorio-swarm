@@ -13,6 +13,11 @@ export const DYLIB_EXP = path.join(RUNTIME, 'bridge-exp/libfswarm-bridge.dylib')
 
 /** Where the servers live; FSWARM_SERVERS_ROOT moves it (unit tests use a temp directory and never read the machine's servers). */
 export const serversRoot = (): string => process.env.FSWARM_SERVERS_ROOT ?? path.join(RUNTIME, 'servers');
+/** A one-line warning when a test-only root is set in the environment of a CLI command; null when none is. */
+export function testRootWarning(env: NodeJS.ProcessEnv = process.env): string | null {
+  const set = ['FSWARM_SERVERS_ROOT', 'FSWARM_LOCKS_ROOT'].filter((k) => env[k]);
+  return set.length ? `swarm: warning: ${set.join(' and ')} set: test-only, servers and locks are not the real ones` : null;
+}
 export const serverDir = (name: string) => path.join(serversRoot(), name);
 export const clientDir = (agent: string) => path.join(RUNTIME, 'clients', agent);
 

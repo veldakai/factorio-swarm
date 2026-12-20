@@ -168,6 +168,10 @@ runtime/servers/<name>/               map, settings, server.json (ports, RCON pa
 runtime/clients/<agent>/              config, player-data.json, bridge.sock, bridge.log, client.out, shots/
 ```
 
+`FSWARM_SERVERS_ROOT` and `FSWARM_LOCKS_ROOT` move the servers and locks directories. They are test-only (unit tests
+use a temp directory): the CLI warns on stderr when either is set, and the milestone runner removes both, like
+`FSWARM_RCON*`, from the agent's environment.
+
 Servers are native processes of the same game binary, bound to 127.0.0.1. Players need
 no factorio.com account on them (`require_user_verification` is off), which is only safe
 because they are local; think before using `--lan`.

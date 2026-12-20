@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP, ROOT, DYLIB, clientDir, requireName } from './paths.ts';
+import { APP, ROOT, DYLIB, clientDir, requireName, testRootWarning } from './paths.ts';
 import { flag, parseArgs, isRunning } from './proc.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
 import { bridgeRequest, clientStatus, loadClient, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
@@ -304,6 +304,8 @@ async function reflexCmd(sub: string | undefined, rest: string[]): Promise<void>
 }
 
 async function main(argv: string[]): Promise<void> {
+  const warn = testRootWarning();
+  if (warn) console.error(warn);
   const [cmd, sub, ...rest] = argv;
   if (cmd === 'setup') setup(flag(parseArgs(argv.slice(1)), 'from'));
   else if (cmd === 'server') await server(sub, rest);

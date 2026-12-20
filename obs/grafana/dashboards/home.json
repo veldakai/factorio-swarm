@@ -136,7 +136,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select count(*) as in_flow from swarm.item_current where phase in ('brief','build','review','fix','blocked')"
+          "rawSql": "select count(*) as in_flow from swarm.item_current where phase in ('brief','build','review','fix','verify','blocked')"
         }
       ],
       "fieldConfig": {

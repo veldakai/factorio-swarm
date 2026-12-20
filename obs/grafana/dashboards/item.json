@@ -130,18 +130,22 @@
                     "options": {
                       "brief": {
                         "color": "gray",
-                        "index": 1
+                        "index": 0
                       },
                       "build": {
                         "color": "blue",
-                        "index": 2
+                        "index": 1
                       },
                       "review": {
                         "color": "purple",
-                        "index": 3
+                        "index": 2
                       },
                       "fix": {
                         "color": "orange",
+                        "index": 3
+                      },
+                      "verify": {
+                        "color": "yellow",
                         "index": 4
                       },
                       "accepted": {

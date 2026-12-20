@@ -8,7 +8,7 @@ import { sleep, withTimeout } from '../proc.ts';
 import { openSlot, type Slot } from './slots.ts';
 import { readSeedSets, requireNotHeldOut, seedSetOf } from './seeds.ts';
 import { CALLS, loadCases, type ActionCase, type BehaviourCase, type Check, type Loaded, type MilestoneCase } from './schema.ts';
-import { addSpend, attemptMilestone, checkBudget, type GoalRow } from './milestone.ts';
+import { AGENT_ENV_BLOCKED, addSpend, attemptMilestone, checkBudget, type GoalRow } from './milestone.ts';
 import { runBrain } from './brains.ts';
 import { resolveHandle, resolvePos, luaPos, type Ctx } from './ctx.ts';
 import { fixtureImpls } from './fixtures.ts';
@@ -23,14 +23,14 @@ export type Episode = {
   verdict: Verdict; pass: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number;
   attempts: number; passes: number; seedSet: string; viaGate: boolean;
   /** Level 3 only. */
-  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (a) at the final evaluation, gated at 0 */ falseDone?: number; /** (b) declared done before truth first held, reported */ earlyDone?: number; earlyDoneLeadS?: number | null; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
+  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (a) at the final evaluation, gated at 0 */ falseDone?: number | null; /** (b) declared done before truth first held, reported */ earlyDone?: number; earlyDoneLeadS?: number | null; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
 };
 
 export const resultsDir = (): string => process.env.FSWARM_EVAL_RESULTS ?? path.join(RUNTIME, 'eval/results');
 
 /** The agent process gets no RCON settings: the runner holds RCON itself, from the server's own file. */
 export function stripRconEnv(env: NodeJS.ProcessEnv = process.env): string[] {
-  const gone = Object.keys(env).filter((k) => /^FSWARM_RCON/.test(k));
+  const gone = Object.keys(env).filter((k) => AGENT_ENV_BLOCKED.test(k));
   for (const k of gone) delete env[k];
   return gone;
 }
@@ -211,7 +211,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
             };
             episodes.push(ep);
             fs.appendFileSync(file, JSON.stringify(ep) + '\n');
-            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'}  false done ${r.falseDone}  early done ${r.earlyDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
+            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'}  false done ${r.falseDone ?? 'null'}  early done ${r.earlyDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
           } finally {
             await slot.close();
           }

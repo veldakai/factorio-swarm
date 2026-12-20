@@ -40,7 +40,7 @@ export function evalRows(text: string): Row[] {
       id: e.id, suite: e.suite, level: e.level, case_id: e.case, case_version: e.version, case_hash: e.hash ?? null, seed: e.seed ?? null, slot: e.slot ?? null,
       verdict: e.verdict, pass: e.pass === true, reason: e.reason || null, ticks: e.ticks ?? null, wall_ms: e.wallMs ?? null, model_calls: e.modelCalls ?? null,
       cost_usd: e.costUsd ?? null, attempts: e.attempts ?? null, passes: e.passes ?? null, git_commit: e.commit ?? null, dirty: e.dirty ?? null, started_at: e.startedAt, seed_set: e.seedSet ?? null, trace_id: e.traceId ?? null,
-      via_gate: typeof e.viaGate === 'boolean' ? e.viaGate : null, tool_calls: e.toolCalls ?? null, tool_failures: e.toolFailures ?? null, belief_agreement: e.beliefAgreement ?? null, final_agreement: e.finalAgreement ?? null, false_done: e.falseDone ?? null, early_done: e.earlyDone ?? null, early_done_lead_s: e.earlyDoneLeadS ?? null, time_to_know_ticks: e.timeToKnowTicks ?? null, variant: e.variant ?? null, playbooks: Array.isArray(e.playbooks) ? e.playbooks.join(',') : null,
+      via_gate: typeof e.viaGate === 'boolean' ? e.viaGate : null, tool_calls: e.toolCalls ?? null, tool_failures: e.toolFailures ?? null, belief_agreement: e.beliefAgreement ?? null, final_agreement: e.finalAgreement ?? null, false_done: e.earlyDone === undefined ? null : (e.falseDone ?? null), /* rows before the split counted every moment */ early_done: e.earlyDone ?? null, early_done_lead_s: e.earlyDoneLeadS ?? null, time_to_know_ticks: e.timeToKnowTicks ?? null, variant: e.variant ?? null, playbooks: Array.isArray(e.playbooks) ? e.playbooks.join(',') : null,
     });
   }
   return out;

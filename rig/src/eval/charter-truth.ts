@@ -164,9 +164,10 @@ export function truthAt(n: Node, samples: Sample[], tick: number): boolean | und
 }
 
 /** (a) False done at the end: scored goals the agent holds done at its final evaluation while the twin, over the window ending at
- *  the last sample, says not done. Gated at zero. */
-export function falseDoneAtEnd(nodes: Node[], samples: Sample[], last: Evaluation | undefined): number {
-  if (!last || !samples.length) return 0;
+ *  the last sample, says not done. Gated at zero. Null without a final evaluation or a sample (a killed or capped agent): the
+ *  gate fails, it is not a zero. */
+export function falseDoneAtEnd(nodes: Node[], samples: Sample[], last: Evaluation | undefined): number | null {
+  if (!last || !samples.length) return null;
   const end = samples[samples.length - 1].tick;
   return scored(nodes).filter((n) => believesDone(last.verdicts[n.id]) && truthAt(n, samples, end) === false).length;
 }

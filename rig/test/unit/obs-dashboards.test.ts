@@ -88,7 +88,7 @@ test('held-out seed numbers are not shown on the Eval page', () => {
 
 test('In flow now lists only items being worked on, not accepted or committed ones', () => {
   const sql = sqlOf(dash('swarm-flow').panels.find((p) => p.title === 'In flow now'));
-  assert.match(sql, /o\.phase in \('brief','build','review','fix','blocked'\)/);
+  assert.match(sql, /o\.phase in \('brief','build','review','fix','verify','blocked'\)/);
   assert.doesNotMatch(sql, /committed|accepted/);
 });
 
