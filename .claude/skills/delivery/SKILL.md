@@ -28,7 +28,7 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - Builders commit on their branch, small and often, and commit review fixes as further commits. Reviewers never commit and never land.
 - Stage by explicit path only: never git add -A, git add ., or git commit -a. Check git diff --cached --stat before committing.
 - One short subject line saying what the change does. End the message with the Co-Authored-By attribution line your own session specifies. Never push anywhere yourself.
-- Land when your done-checks pass, and again after review fixes: ./swarm land. It rebases your branch on main, runs the type check and unit tests, and moves main forward. If it refuses, fix what it names (uncommitted files, a rebase conflict, red tests) and run it again. On a rebase conflict in a file outside your brief, stop and report.
+- Land when your done-checks pass, and again after review fixes: ./swarm land. It rebases your branch on main, runs the type check and unit tests, and moves main forward. If it refuses, fix what it names (uncommitted files, ignored files under test or fixture paths: git add -f them, a rebase conflict, red tests) and run it again. On a rebase conflict in a file outside your brief, stop and report.
 - Land early rather than late: work that sits on a branch for hours conflicts more and is invisible to everyone else.
 - Never use FSWARM_LEAD_OVERRIDE and never pass --no-verify.
 - Your report names what landed (the range swarm land printed) and anything still only on your branch.
