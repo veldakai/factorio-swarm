@@ -373,3 +373,9 @@
 {"at":"2026-12-20T18:06:53.028Z","item":"work-isolation","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"land: refuse ignored/untracked fixtures before checks"}
 {"at":"2026-12-20T18:08:45.135Z","item":"work-isolation","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review land listing"}
 {"at":"2026-12-20T18:10:21.035Z","item":"hands-reliability","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"normalise wall clock in guard-real-player test"}
+{"at":"2026-12-20T18:12:18.708Z","item":"helper-role","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review 113639f"}
+{"at":"2026-12-20T18:14:08.690Z","item":"helper-role","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"wakeTurn budget-stop sleep"}
+{"at":"2026-12-20T18:14:08.853Z","item":"chat-interrupt","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"interrupt signal for long routines, chat never lost"}
+{"at":"2026-12-20T18:18:30.038Z","item":"place-and-own","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"place-and-own: evidence then place/ownership fixes"}
+{"at":"2026-12-20T18:21:14.010Z","item":"chat-interrupt","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing chat interrupt"}
+{"at":"2026-12-20T18:21:37.548Z","item":"power-trial","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}

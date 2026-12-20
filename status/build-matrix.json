@@ -571,16 +571,16 @@
         {
           "id": "agent-resume",
           "title": "Agents keep what they know across a restart or reload",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "latch seed sig check"
+          "note": "landed: memory and goal progress carried across a reload or restart; reviewed, two fix rounds; live: 4 and 5 goals before and after a reload"
         },
         {
           "id": "power-trial",
           "title": "Charter burner-city-3: power on, lab working, automation researched (model-driven trial)",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "trial: burner to power and lab, charter 3, one episode"
+          "note": "reviewing"
         }
       ]
     },
@@ -618,6 +618,13 @@
           "state": "doing",
           "changed": "2026-12-20",
           "note": "built, reviewed, fix round done, five live walk cases pass; landing held until the running 8-seed rerun ends"
+        },
+        {
+          "id": "place-and-own",
+          "title": "Placing beside a machine steps off the target tile; an owner is never refused at its own chest",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "place-and-own: evidence then place/ownership fixes"
         }
       ]
     },
@@ -789,7 +796,14 @@
           "title": "Helper turns: the agent knows who it is, no repeated offers, useful work when nothing is asked",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "review fixes: chat wake, idle clock, recheck cap, repeat key"
+          "note": "wakeTurn budget-stop sleep"
+        },
+        {
+          "id": "chat-interrupt",
+          "title": "A chat line from a human interrupts long routines within seconds; no line lost on a failed model call",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "reviewing chat interrupt"
         }
       ]
     },
