@@ -524,9 +524,9 @@
         {
           "id": "multi-agent-map",
           "title": "Two or three agents and a human on one map",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: refusal caps, eviction notice, area docs, record keyed by map, narrow hands type, planner team"
+          "note": "Reviewed twice. Team with board: all goals at 704 s vs solo 1405 s. Ownership enforced at the hands; human area on join. Untested with a real human; planner mode has no team units"
         },
         {
           "id": "roles-live",

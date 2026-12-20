@@ -298,3 +298,6 @@
 {"at":"2026-12-20T10:18:28.447Z","item":"eval-dashboard","phase":"committed","commit":"c80aa75"}
 {"at":"2026-12-20T10:37:36.596Z","item":"multi-agent-map","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review hands guard"}
 {"at":"2026-12-20T10:39:17.481Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: refusal caps, eviction notice, area docs, record keyed by map, narrow hands type, planner team"}
+{"at":"2026-12-20T10:44:46.135Z","item":"multi-agent-map","phase":"accepted","note":"Reviewed twice. Team with board: all goals at 704 s vs solo 1405 s. Ownership enforced at the hands; human area on join. Untested with a real human; planner mode has no team units"}
+{"at":"2026-12-20T10:44:46.247Z","item":"multi-agent-map","phase":"committed","commit":"21cefd5"}
+{"at":"2026-12-20T10:44:46.362Z","item":"flow-study","phase":"committed","commit":"2b0505b"}
