@@ -1,18 +1,18 @@
 // Unit: the gather routine against a fake player and fake looks (no game).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gather, GATHER, type GatherHands } from '../../src/routines/gather.ts';
+import { gather, forgetNoTrees, GATHER, NO_TREES_TICKS, SECONDS_PER_ITEM, type GatherHands } from '../../src/routines/gather.ts';
 
 type P = { x: number; y: number };
 const RECT = { left_top: { x: -13, y: -8 }, right_bottom: { x: 13, y: 8 } };
 
 /** A world of ore tiles (or trees). mine() gives each tile `yield_` items per call and removes tiles that run out. */
-function world(o: { tiles?: P[]; item?: string; name?: string; type?: string; perTile?: number; mine?: (n: number, t: any) => any; patches?: any[]; mapPatches?: any[]; stepMs?: number; opened?: string; closesGui?: boolean; full?: boolean; selfThrows?: (n: number) => Error | null } = {}) {
+function world(o: { tick?: () => number; tiles?: P[]; item?: string; name?: string; type?: string; perTile?: number; mine?: (n: number, t: any) => any; patches?: any[]; mapPatches?: any[]; stepMs?: number; opened?: string; closesGui?: boolean; full?: boolean; selfThrows?: (n: number) => Error | null } = {}) {
   const item = o.item ?? 'iron-ore', name = o.name ?? item;
   const tiles = (o.tiles ?? [{ x: 3, y: 0 }, { x: 4, y: 0 }, { x: 5, y: 1 }]).map((p) => ({ ...p, left: o.perTile ?? 1000 }));
   const st = { opened: o.opened ?? 'none', selfCalls: 0, full: o.full ?? false, pos: { x: 0, y: 0 }, inv: 0, ms: 0, minesCalled: 0, held: false, released: 0, mapCalls: 0, walks: [] as P[], wantSeen: [] as number[] };
   const hands = {
-    self: async () => { const e = o.selfThrows?.(++st.selfCalls); if (e) throw e; return { name: 'a1', position: st.pos, opened: st.opened }; },
+    self: async () => { const e = o.selfThrows?.(++st.selfCalls); if (e) throw e; return { name: 'a1', position: st.pos, opened: st.opened, ...(o.tick ? { tick: o.tick() } : {}) }; },
     call: async () => ({ ok: true, result: JSON.stringify({ ok: !st.full }) }),
     walkTo: async (p: P) => { st.walks.push(p); st.pos = p; return { ok: true, position: p }; },
     releaseAll: async () => { st.held = false; st.released++; },
@@ -76,11 +76,11 @@ test('partial gains of a timed-out hold count and the tile is tried again', asyn
 });
 
 test('timeout: stops with what it has, nothing held', async () => {
-  const w = world({ stepMs: 4000, perTile: 2 });
-  const r = await gather(w.hands, { resource: 'iron-ore', count: 100, maxSeconds: 10, now: () => w.st.ms });
+  const w = world({ stepMs: 4000, perTile: 1 });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 10, now: () => w.st.ms });
   assert.ok(!r.ok);
   assert.equal(r.reason, 'timeout');
-  assert.equal(r.gathered, 6); // three calls of 4 s: the third starts at 8 s, the fourth at 12 s is refused
+  assert.equal(r.gathered, 3); // three calls of 4 s: the third starts at 8 s, the fourth at 12 s is refused
   assert.equal(w.st.released, 1);
 });
 
@@ -144,7 +144,7 @@ test('wood with no tree anywhere: says "no trees in view" after one ring of sear
   assert.ok(w.st.walks.length >= 4 && w.st.walks.length < 40, String(w.st.walks.length));
   assert.equal(w.st.released, 1);
   const t = world({ tiles: [], item: 'wood', name: 'tree', type: 'tree' });
-  const s = await gather(t.hands, { resource: 'wood', count: 10, maxSeconds: 0.001, now: (() => { let n = 0; return () => n++ * 10; })() });
+  const s = await gather(t.hands, { resource: 'wood', count: 10, maxSeconds: 3, now: (() => { let n = 0; return () => n++ * 1000; })() });
   assert.ok(!s.ok);
   assert.match(s.reason, /^no trees in view/);
   const ore = world({ tiles: [] });
@@ -167,7 +167,7 @@ const run = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof gather
 
 test('a sense that throws because the character is gone ends as "no character" with what was gathered, keys released', async () => {
   const w = world({ perTile: 2, selfThrows: (n) => (n >= 8 ? new Error('senses: lua: No manual crafter.') : null) });
-  const r = await run(w, { count: 50 });
+  const r = await run(w, { count: 50, maxSeconds: 200 });
   assert.ok(!r.ok);
   assert.equal(r.reason, 'no character');
   assert.ok(r.gathered >= 1, JSON.stringify(r));
@@ -239,4 +239,62 @@ test('a window open at the start is closed by the first look; one that stays ope
   assert.ok(!r.ok);
   assert.equal(r.reason, 'a window is open and would not close');
   assert.equal(stuck.st.minesCalled, 0);
+});
+
+test('a count that cannot be mined by hand in the time is refused up front with the largest that fits', async () => {
+  const w = world();
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 100, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(!r.ok);
+  assert.match(r.reason, /at most 30 fit/);
+  assert.equal(w.st.minesCalled, 0);
+  assert.equal(w.st.released, 0); // nothing was done, nothing to release
+  assert.equal(w.st.selfCalls, 0);
+  // the boundary: exactly what fits is accepted, one more is not
+  assert.equal(SECONDS_PER_ITEM['iron-ore'], 2);
+  const ok = await gather(world({ perTile: 1000 }).hands, { resource: 'iron-ore', count: 30, maxSeconds: 60 });
+  assert.ok(ok.ok, JSON.stringify(ok));
+  const over = await gather(world().hands, { resource: 'iron-ore', count: 31, maxSeconds: 60 });
+  assert.ok(!over.ok && /at most 30 fit/.test(over.reason));
+  const wood = await gather(world({ item: 'wood', name: 'tree', type: 'tree' }).hands, { resource: 'wood', count: 500, maxSeconds: 60 });
+  assert.ok(!wood.ok && /at most 240 fit/.test(wood.reason), JSON.stringify(wood));
+});
+
+test('wood after "no trees in view": the next call within 120 s and 30 tiles fails at once, later or farther it searches again', async () => {
+  forgetNoTrees();
+  let tick = 1000;
+  const empty = () => world({ tiles: [], item: 'wood', name: 'tree', type: 'tree', tick: () => tick });
+  const first = empty();
+  const a = await gather(first.hands, { resource: 'wood', count: 10, maxSeconds: 60, now: () => first.st.ms });
+  assert.match((a as { reason: string }).reason, /^no trees in view/);
+  assert.ok(first.st.walks.length >= 4);
+  tick += 3600; // 60 s later, same place
+  const second = empty();
+  second.st.pos = { ...first.st.pos };
+  const b = await gather(second.hands, { resource: 'wood', count: 10, maxSeconds: 60, now: () => second.st.ms });
+  assert.ok(!b.ok);
+  assert.match(b.reason, /^no trees in view/);
+  assert.equal(second.st.walks.length, 0); // it did not search again
+  assert.equal(second.st.minesCalled, 0);
+  tick += NO_TREES_TICKS - 3600; // exactly 120 s after the failure: searches again
+  const third = empty();
+  third.st.pos = { ...first.st.pos };
+  const c = await gather(third.hands, { resource: 'wood', count: 10, maxSeconds: 60, now: () => third.st.ms });
+  assert.ok(!c.ok);
+  assert.ok(third.st.walks.length >= 4);
+  tick += 60; // another place, 40 tiles away: searches too
+  const far = empty();
+  far.st.pos = { x: first.st.pos.x + 40, y: first.st.pos.y };
+  await gather(far.hands, { resource: 'wood', count: 10, maxSeconds: 60, now: () => far.st.ms });
+  assert.ok(far.st.walks.length >= 4);
+  forgetNoTrees();
+});
+
+test('iron ore is not held back by a no-trees failure', async () => {
+  forgetNoTrees();
+  const t = world({ tiles: [], item: 'wood', name: 'tree', type: 'tree', tick: () => 5 });
+  await gather(t.hands, { resource: 'wood', count: 10, maxSeconds: 60, now: () => t.st.ms });
+  const ore = world({ tick: () => 6 });
+  const r = await gather(ore.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => ore.st.ms });
+  assert.ok(r.ok);
+  forgetNoTrees();
 });

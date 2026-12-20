@@ -7,7 +7,7 @@ import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
 
-export const GATHER = { name: 'gather', version: 2 } as const;
+export const GATHER = { name: 'gather', version: 3 } as const;
 export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'wood'] as const;
 export type GatherResource = (typeof GATHER_RESOURCES)[number];
 
@@ -34,6 +34,14 @@ export const NO_TREES = 'no trees in view: none on screen or around where you st
 const MINE_MS = 45000; // one hold on one tile
 /** A character that cannot craft or has no body is a dead or absent player. */
 const NO_BODY = /no manual crafter|no character|character is nil|nil value/i;
+/** Game seconds one item takes by hand, at the fastest (hand mining speed 0.5): ore, coal and stone take 2 s; a tree takes 1 s and gives 4 wood. Walking comes on top. */
+export const SECONDS_PER_ITEM: Record<string, number> = { 'iron-ore': 2, 'copper-ore': 2, coal: 2, stone: 2, wood: 0.25 };
+/** After "no trees in view", another call for wood within this many game ticks (120 s) and this many tiles fails at once. */
+export const NO_TREES_TICKS = 7200;
+export const NO_TREES_TILES = 30;
+let lastNoTrees: { tick: number; position: Pos } | undefined; // lives in the process: a restarted run searches again
+/** Forgets the last "no trees" failure (tests). */
+export function forgetNoTrees(): void { lastNoTrees = undefined; }
 const key = (p: Pos) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const clampTo = (p: Pos, b: Box): Pos => ({ x: Math.max(b.left_top.x, Math.min(b.right_bottom.x, p.x)), y: Math.max(b.left_top.y, Math.min(b.right_bottom.y, p.y)) });
@@ -54,6 +62,15 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   if (!(GATHER_RESOURCES as readonly string[]).includes(o.resource)) return fail(`unknown resource "${o.resource}"`);
   if (!Number.isInteger(o.count) || o.count < 1) return fail('count must be a whole number of at least 1');
   if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
+  // A count that cannot be mined by hand in the time asked is refused before anything is done.
+  const fits = Math.floor(o.maxSeconds / SECONDS_PER_ITEM[o.resource]);
+  if (o.count > fits) return fail(`${o.count} ${o.resource} cannot be gathered in ${o.maxSeconds} s by hand (about ${SECONDS_PER_ITEM[o.resource]} s each before walking): at most ${fits} fit; ask for ${fits} or less, or give more max_seconds`);
+  if (wood && lastNoTrees) {
+    try {
+      const me = await h.self();
+      if (typeof me.tick === 'number' && me.tick - lastNoTrees.tick >= 0 && me.tick - lastNoTrees.tick < NO_TREES_TICKS && dist(me.position, lastNoTrees.position) < NO_TREES_TILES) return fail(NO_TREES);
+    } catch { /* the run below reads the body again and fails cleanly */ }
+  }
 
   const count = async () => {
     const inv = await h.looks.inventory({ refresh: true });
@@ -204,6 +221,9 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     reason = `could not release the keys: ${e instanceof Error ? e.message : String(e)}`;
   }
   if (wood && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = NO_TREES;
+  if (wood && reason === NO_TREES) {
+    try { const me = await h.self(); if (typeof me.tick === 'number') lastNoTrees = { tick: me.tick, position: me.position }; } catch { /* no memory of it */ }
+  }
   // What counts is what the inventory shows now.
   const c = await count().catch(() => null);
   if (c !== null && reason !== 'could not read the inventory') known = Math.max(0, c - base);
