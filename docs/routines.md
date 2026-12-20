@@ -358,3 +358,20 @@ The `place` tool (live-tested on server `po`: own character on a drill's drop ti
 | Another player's character or a building is there | Fails with `not placed: blocked by NAME at X, Y` (`another player's character` for a person); it does not move |
 | An item lies on the spot | Does not block (measured: can_place is true with only an item there); named in the failure if something else blocks |
 | A mining drill was placed | The result has `drops_at`, the centre of the tile its output lands on, turned with its direction |
+
+## craft: hand crafting says why
+
+Working (live: 3 inserters from 20 iron and 20 copper plates in about 8 s, game 2.1.25). The `craft` tool opens the
+character screen, searches the recipe's name and clicks the recipe's own cell. The search lists every recipe with that
+word, so the cell is picked by the order the panel draws them (`burner-inserter` comes before `inserter`); the panel is read
+from the widget tree, the measured table is the fallback. The game crafts the intermediates (circuits, gears, cables) itself.
+
+| Failure answer | When |
+|---|---|
+| `X is not available yet: it needs the technology T researched` | the recipe is not shown in the panel (the unlocking technology comes from the game's prototypes, as the research screen shows it) |
+| `X cannot be crafted by hand: a machine makes it` | the hand's categories do not include it (bricks, plates) |
+| `missing for 3 inserter: 2 copper plate (have 1, need 3 counting the electronic circuit, ...)` | the bag is short once the intermediates the bag lacks are expanded into their ingredients (recipes from `data/gamedata.json`) |
+| `the craft queue did not take X: ...` | the click queued nothing; the missing intermediates are crafted first, in order, within 30 s, then the item once more (the result lists `madeFirst`) |
+
+The same failure of the same craft with an unchanged inventory, a second time, adds one line: do not repeat it, and what would
+change the outcome. The memory is the tool's own, one per agent run; it is not the claim-refusal memory of the guarded hands.

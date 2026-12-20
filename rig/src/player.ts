@@ -9,6 +9,8 @@ import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
 import { readTree, type Rect } from './layout.ts';
+import { loadGameData } from './gamedata.ts';
+import { shortfall, missingText, missingFix, intermediatesToCraft } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
 
 /** Set inside neutralState and releaseAll: the only input a halted Player still sends (an abandoned tool runs outside it). */
@@ -30,13 +32,59 @@ local o = {}
 for i = 1, #inv do local s = inv[i] if s.valid_for_read then o[#o+1] = {i, s.name, s.count} end end
 return #o > 0 and helpers.table_to_json(o) or '[]'`;
 
-// Recipe facts the crafting panel shows: known, enabled, how many can be crafted now, search label.
+// Recipe facts the crafting panel shows: known, enabled (a recipe that is not enabled is not shown), how many can be crafted now
+// (the game counts the intermediates it crafts itself), the search label, the categories the hand can craft, the technologies that unlock
+// a recipe that is not available, and the recipes the search lists in the recipe's tab (in the order the panel draws them) with
+// the tab's position and the position of the tab the search lands on.
 const CRAFTABLE = `local P = game.get_player(A.player)
-local r = P.force.recipes[A.recipe]
+local F = P.force
+local r = F.recipes[A.recipe]
 if not r then return '{"known":false}' end
-return helpers.table_to_json{known = true, enabled = r.enabled, craftable = P.get_craftable_count(A.recipe),
-  label = A.recipe:gsub('-', ' ')}`;
+local pr = prototypes.recipe[A.recipe]
+local label = A.recipe:gsub('-', ' ')
+local hand = {}
+local cats = {}
+if P.character then for c in pairs(P.character.prototype.crafting_categories or {}) do hand[c] = true cats[#cats+1] = c end end
+local function handok(p) for _, c in ipairs(p.categories) do if hand[c] then return true end end return false end
+local o = {known = true, enabled = r.enabled, craftable = P.get_craftable_count(A.recipe), label = label, cats = cats,
+  hand = (handok(pr) and not pr.hide_from_player_crafting) and true or false}
+if not r.enabled then
+  local t = {}
+  for n, tp in pairs(prototypes.technology) do
+    for _, e in ipairs(tp.effects or {}) do
+      if e.type == 'unlock-recipe' and e.recipe == A.recipe and F.technologies[n] then t[#t+1] = {n, F.technologies[n].researched} end
+    end
+  end
+  o.techs = t
+  return helpers.table_to_json(o)
+end
+local groups, match = {}, {}
+for n, rc in pairs(F.recipes) do
+  local p = prototypes.recipe[n]
+  if rc.enabled and not rc.hidden and not p.hide_from_player_crafting and handok(p) then
+    groups[p.group.name] = p.group.order
+    local hit = string.find((n:gsub('-', ' ')), label, 1, true)
+    if hit then match[#match+1] = {n = n, g = p.group.name, go = p.group.order, sn = p.subgroup.name, so = p.subgroup.order, o = p.order} end
+  end
+end
+local function before(a, b) return a ~= b and a < b end
+local function rank(g) local k = 0 for _, go in pairs(groups) do if go < groups[g] then k = k + 1 end end return k end
+local land
+for _, m in ipairs(match) do if land == nil or m.go < land.go then land = m end end
+table.sort(match, function(x, y)
+  if x.so ~= y.so then return x.so < y.so end
+  if x.o ~= y.o then return x.o < y.o end
+  return x.n < y.n
+end)
+local peers = {}
+for _, m in ipairs(match) do if m.g == pr.group.name then peers[#peers+1] = {m.n, m.sn} end end
+o.peers = peers
+o.tab = rank(pr.group.name)
+o.landing = land and rank(land.g) or o.tab
+return helpers.table_to_json(o)`;
 
+/** Time cap for one craft call including the intermediates it makes first. */
+const CRAFT_CAP_MS = 30_000;
 const sum = (items: { name: string; count: number }[]) => {
   const m = new Map<string, number>();
   for (const i of items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
@@ -895,36 +943,121 @@ export class Player {
     return left.held ? { ok: true, gained: r.gained } : { ok: false, reason: `${e.name} is still there` };
   }
 
-  /** Hand-crafts `count` of a recipe: character screen, search by name, click the first result. */
-  async craft(recipe: string, count = 1): Promise<Result<{ queued: number }>> {
+  /**
+   * Hand-crafts `count` of a recipe the way a player does: character screen, search by name, click the recipe's own cell (the search lists
+   * every recipe with that word, burner-inserter before inserter, so the cell is picked by the order the panel draws them). The game crafts
+   * the intermediates itself. A failure says why from what the panel and the bag show: a recipe not listed is not available (the unlocking
+   * technology is named), a short bag is counted through the intermediates. `reason` is the short code, `why` the sentence, `fix` what would
+   * change the outcome, `bag` the bag as it was.
+   */
+  async craft(recipe: string, count = 1): Promise<Result<{ queued: number; madeFirst?: string[] }>> {
+    const r = await this.craftOnce(recipe, count, 0);
+    if (r.ok) return r;
+    const bag = [...sum((await this.self().catch(() => ({ inventory: [] }))).inventory)].sort().map(([k, v]) => `${k}:${v}`).join(',');
+    return { ...r, bag };
+  }
+
+  private async craftOnce(recipe: string, count: number, depth: number): Promise<Result<{ queued: number; madeFirst?: string[] }>> {
+    const t0 = Date.now();
     const info = await senses.query(this.bridge, CRAFTABLE, { player: this.name, recipe });
-    if (!info.known) return { ok: false, reason: 'unknown recipe' };
-    if (!info.enabled) return { ok: false, reason: 'recipe not researched' };
-    if (info.craftable < count) return { ok: false, reason: 'missing ingredients', craftable: info.craftable };
+    if (!info.known) return { ok: false, reason: 'unknown recipe', why: `unknown recipe ${recipe}: no recipe of that name exists (names are like iron-gear-wheel)` };
+    const bag = sum((await this.self()).inventory);
+    const hand = new Set<string>(info.cats ?? []);
+    if (!info.enabled) {
+      const techs: [string, boolean][] = Array.isArray(info.techs) ? info.techs : [];
+      const open = techs.filter(([, done]) => !done).map(([n]) => n);
+      const need = open.length ? `it needs the technology ${open.join(' or ')} researched` : 'no technology unlocks it';
+      return { ok: false, reason: 'recipe not researched', why: `${recipe} is not available yet: ${need}`, fix: open.length ? `research ${open[0]} first` : 'craft something else' };
+    }
+    if (!info.hand) return { ok: false, reason: 'not hand-craftable', why: `${recipe} cannot be crafted by hand: a machine makes it (a furnace or assembling machine)`, fix: 'build the machine that makes it' };
+    if (info.craftable < count) {
+      let why = `missing ingredients for ${count} ${recipe}`, fix = 'get the missing ingredients first, or craft fewer';
+      try {
+        const data = loadGameData();
+        const s = shortfall(data.recipes, recipe, count, bag, hand);
+        why = missingText(recipe, count, s); fix = missingFix(s);
+      } catch { /* no game data: the plain sentence stays */ }
+      return { ok: false, reason: 'missing ingredients', craftable: info.craftable, why, fix };
+    }
     const L = await this.layout();
-    if (!L) return { ok: false, reason: 'no GUI layout for this window size and scale' };
     const o = await this.openInventory();
     if (!o.ok) return o;
-    await this.click(L.search);
-    await new Promise((r) => setTimeout(r, 150));
-    await this.type(info.label);
-    await new Promise((r) => setTimeout(r, 250));
+    const cell = await this.findCraftCell(recipe, info, L);
+    if (!cell.ok) { await this.closeGui(); return cell; }
     const queued = () => this.self().then((s) => s.crafting.filter((q) => q.recipe === recipe).reduce((a, q) => a + q.count, 0));
-    const first = { x: L.recipes.x + L.slot / 2, y: L.recipes.y + L.slot / 2 };
+    const madeFirst: string[] = [];
     let n = 0; // clicks that visibly queued one (the queue shrinks as items finish, so count per click)
     for (let i = 0; i < count; i++) {
       const before = await queued();
-      await this.click(first);
+      await this.click(cell.at);
       const r = await this.until(queued, (q) => q > before, 800);
-      if (r.held) n++;
-      else if (i === 0) { // verify the first click hit the right recipe before clicking more
-        const inv = (await this.self()).inventory;
+      if (r.held) { n++; continue; }
+      if (i > 0) continue;
+      // the first click did not queue it: craft the missing intermediates ourselves, in order, within the time cap, then once more
+      const now = sum((await this.self()).inventory);
+      const todo = depth === 0 && Date.now() - t0 < CRAFT_CAP_MS ? intermediatesToCraft(loadGameData().recipes, recipe, count, now, hand) : [];
+      if (todo.length) {
         await this.closeGui();
-        return { ok: false, reason: 'click did not queue the recipe', inventory: inv };
+        for (const [item, k] of todo) {
+          if (Date.now() - t0 > CRAFT_CAP_MS) break;
+          const m = await this.craftOnce(item, k, depth + 1);
+          if (m.ok) {
+            madeFirst.push(`${item} x${k}`);
+            await this.until(() => this.self(), (s) => !s.crafting.some((q) => q.recipe === item), Math.max(0, CRAFT_CAP_MS - (Date.now() - t0)), 300);
+          }
+        }
+        if (madeFirst.length) {
+          const again = await this.craftOnce(recipe, count, depth + 1);
+          return again.ok ? { ...again, madeFirst } : { ...again, madeFirst, why: `${again.why ?? again.reason} (crafted first: ${madeFirst.join(', ')})` };
+        }
       }
+      const q = (await this.self()).crafting.map((e) => `${e.recipe} x${e.count}`).join(', ') || 'empty';
+      await this.closeGui();
+      return { ok: false, reason: 'click did not queue the recipe', why: `the craft queue did not take ${recipe}: I clicked its cell in the crafting list (${cell.where}) and the queue stayed ${q}`, fix: 'look at the crafting queue and the inventory, then do something else' };
     }
     await this.closeGui();
-    return { ok: true, queued: n };
+    return madeFirst.length ? { ok: true, queued: n, madeFirst } : { ok: true, queued: n };
+  }
+
+  /**
+   * Opens the search, types the recipe's words and finds the cell of this very recipe among the ones the panel lists, in the order
+   * the panel draws them. The panel is read from the widget tree; the measured table is the fallback. The tab is switched when the
+   * search landed on another one.
+   */
+  private async findCraftCell(recipe: string, info: any, L: (typeof GUI_LAYOUTS)[string] | null): Promise<Result<{ at: Pos; where: string }>> {
+    const peers: [string, string][] = Array.isArray(info.peers) ? info.peers : [];
+    const index = peers.findIndex(([n]) => n === recipe);
+    if (index < 0) return { ok: false, reason: 'not listed by the search', why: `${recipe} is not shown in the crafting list when searching "${info.label}"`, fix: 'craft something else' };
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let tree = await readTree(this.bridge, this.window.pxPerPt).catch(() => null);
+    const bar = tree?.widgets.find((w) => w.cls === 'SearchBar')?.rect;
+    const search = bar ? { x: bar.x + bar.w / 2, y: bar.y + bar.h / 2 } : L?.search;
+    if (!search) return { ok: false, reason: 'no GUI layout for this window size and scale' };
+    await this.click(search);
+    await pause(150);
+    await this.type(info.label);
+    await pause(250);
+    tree = await readTree(this.bridge, this.window.pxPerPt).catch(() => null);
+    if (tree && info.tab !== info.landing) {
+      const tab = tree.widgets.filter((w) => w.cls === 'ItemGroupTab')[info.tab];
+      if (tab) { await this.click({ x: tab.rect.x + tab.rect.w / 2, y: tab.rect.y + tab.rect.h / 2 }); await pause(250); tree = await readTree(this.bridge, this.window.pxPerPt).catch(() => null); }
+    }
+    const where = `cell ${index + 1} of ${peers.length}`;
+    if (tree) {
+      const cells = tree.widgets.filter((w) => w.cls === 'RecipeSlot' && w.clip && w.clip.w >= w.rect.w / 2 && w.clip.h >= w.rect.h / 2);
+      const c = cells.length === peers.length ? cells[index] : undefined;
+      if (c) return { ok: true, at: { x: c.rect.x + c.rect.w / 2, y: c.rect.y + c.rect.h / 2 }, where };
+      if (cells.length) return { ok: false, reason: 'crafting list differs', why: `the crafting list shows ${cells.length} recipes for "${info.label}" but ${peers.length} were expected (${peers.map(([n]) => n).join(', ')})`, fix: 'look at the crafting screen' };
+    }
+    if (!L) return { ok: false, reason: 'no GUI layout for this window size and scale' };
+    // table fallback: the grid in the panel's order, each subgroup starting a new row
+    let row = 0, col = 0, last = '';
+    for (let k = 0; k <= index; k++) {
+      if (peers[k]![1] !== last) { if (k > 0) { row++; } col = 0; last = peers[k]![1]; }
+      else if (col >= L.recipeCols) { row++; col = 0; }
+      if (k < index) col++;
+    }
+    return { ok: true, at: { x: L.recipes.x + (col + 0.5) * L.slot, y: L.recipes.y + (row + 0.5) * L.slot }, where };
   }
 
   // ---------- machines and containers ----------

@@ -645,13 +645,28 @@ export const setupPower: Tool = changing({
   },
 }, ['inventory', 'around', 'at', 'shore']); // walks and builds; the lab's status is an "at" fact; a pump now stands on the shore
 
+/** The last failed craft per hands (one per agent run): its signature (recipe, count, reason code, bag) and how many times in a row. */
+const craftFailed = new WeakMap<object, { sig: string; n: number }>();
+
 export const craft: Tool = changing({
   name: 'craft',
   description:
     'Hand-craft an item from your inventory (opens the character screen, searches the recipe and clicks it). Crafting continues in the background; ' +
-    'use look_crafting and look_inventory to see when it is finished. Fails with "unknown recipe", "recipe not researched" or "missing ingredients".',
+    'use look_crafting and look_inventory to see when it is finished. A failure says why: the technology a recipe needs, or what is short counting the intermediates the game crafts for you (an inserter needs a circuit, a gear and a plate: plates are counted), or why the queue did not take it.',
   input_schema: schema({ recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' }, count: bounded({ type: 'integer', description: 'How many. Default 1.' }, 1, 100) }, ['recipe']),
-  run: (h, i) => h.craft(i.recipe as string, i.count as number | undefined),
+  run: async (h, i) => {
+    const r = await h.craft(i.recipe as string, i.count as number | undefined);
+    if (r.ok) { craftFailed.delete(h); return r; }
+    const { why, fix, bag, ...rest } = r as typeof r & { why?: string; fix?: string; bag?: string };
+    const reason = why ?? r.reason;
+    // The same failure of the same craft with an unchanged bag, twice: say so (the tool's own memory per agent run; the claim-refusal memory in hands-guard.ts judges places, not crafts).
+    const sig = JSON.stringify([i.recipe, i.count ?? 1, r.reason, bag ?? '']);
+    const last = craftFailed.get(h);
+    const n = last?.sig === sig ? last.n + 1 : 1;
+    craftFailed.set(h, { sig, n });
+    const again = n >= 2 ? ` Do not repeat craft ${String(i.recipe)}: it failed the same way with the same inventory ${n} times.${fix ? ` What would change it: ${fix}.` : ''}` : '';
+    return { ...rest, reason: reason + again, ...(n >= 2 ? { repeat: true } : {}) };
+  },
 }, ['inventory', 'crafting']); // around and at left: crafting by hand changes only inventory and queue
 
 export const chat: Tool = {
