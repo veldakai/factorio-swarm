@@ -1,6 +1,6 @@
 // swarm eval check | run | seeds | gate: validate the case files, run a level on a slot, screen and choose seeds, take a gate.
 import fs from 'node:fs';
-import { flag, parseArgs } from '../proc.ts';
+import { flag, parseArgs, type Args } from '../proc.ts';
 import { loadCases } from './schema.ts';
 import { runSuite, summary } from './run.ts';
 import { SCREEN_FILE, SEEDS_FILE, TRAIT_TEXT, chooseSets, readSeedSets, requireNotHeldOut, screen, type ScreenRow } from './seeds.ts';
@@ -16,6 +16,19 @@ const USAGE = `usage: swarm eval check
        swarm eval saves build NAME [--seeds N,N] | check
        swarm eval gate stage-1 [--slot ev1] [--seed N]`;
 
+/** An unknown flag is an error: a misspelt or unsupported one must not be ignored while the run goes on without it. */
+export function onlyFlags(a: Args, allowed: string[], what: string): void {
+  const bad = Object.keys(a.flags).filter((k) => !allowed.includes(k));
+  if (bad.length) throw new Error(`${what}: unknown flag ${bad.map((k) => '--' + k).join(', ')} (known: ${allowed.map((k) => '--' + k).join(' ')})`);
+}
+
+/** The slots of --slots N, --slot ev1[,ev3] or --slots ev1,ev2 (default ev1); both flags at once is an error. */
+export function slotsOf(a: Args): string[] {
+  const n = flag(a, 'slots'), l = flag(a, 'slot');
+  if (n !== undefined && l !== undefined) throw new Error('give --slots or --slot, not both');
+  return expandSlots(n ?? l ?? 'ev1');
+}
+
 const int = (v: string | undefined, what: string): number | undefined => {
   if (v === undefined) return undefined;
   if (!Number.isInteger(Number(v))) throw new Error(`--${what} must be a whole number`);
@@ -24,6 +37,7 @@ const int = (v: string | undefined, what: string): number | undefined => {
 
 async function seedsCommand(sub: string | undefined, rest: string[]): Promise<void> {
   const a = parseArgs(rest, ['force']);
+  onlyFlags(a, sub === 'screen' ? ['from', 'count', 'step', 'map'] : sub === 'choose' ? ['force'] : [], `eval seeds ${sub}`);
   if (sub === 'screen') {
     const from = int(flag(a, 'from'), 'from'), count = int(flag(a, 'count'), 'count');
     if (from === undefined || count === undefined || count < 1) throw new Error(USAGE);
@@ -51,6 +65,7 @@ async function seedsCommand(sub: string | undefined, rest: string[]): Promise<vo
 
 async function savesCommand(sub: string | undefined, rest: string[]): Promise<void> {
   const a = parseArgs(rest);
+  onlyFlags(a, sub === 'build' ? ['seeds'] : [], `eval saves ${sub}`);
   if (sub === 'build') {
     const name = a.pos[0];
     if (!name) throw new Error(USAGE);
@@ -72,6 +87,7 @@ async function savesCommand(sub: string | undefined, rest: string[]): Promise<vo
 
 export async function evalCommand(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub === 'check') {
+    onlyFlags(parseArgs(rest), [], 'eval check');
     const all = loadCases();
     const by = new Map<string, number>();
     for (const l of all) by.set(l.case.level, (by.get(l.case.level) ?? 0) + 1);
@@ -81,25 +97,28 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
   if (sub === 'seeds') return seedsCommand(rest[0], rest.slice(1));
   if (sub === 'ab') {
     const a = parseArgs(rest);
+    onlyFlags(a, ['case', 'playbook', 'budget', 'seed', 'slot', 'slots'], 'eval ab');
     const caseId = flag(a, 'case'), playbook = flag(a, 'playbook'), b = flag(a, 'budget');
     if (!caseId || !playbook || b === undefined || !Number.isFinite(Number(b))) throw new Error(USAGE);
     const seeds = flag(a, 'seed')?.split(',').map(Number);
     if (seeds?.some((n) => !Number.isInteger(n))) throw new Error('--seed must be whole numbers');
     for (const s of seeds ?? []) requireNotHeldOut(s, false);
-    const r = await runAb({ caseId, playbook, slots: expandSlots(flag(a, 'slots') ?? flag(a, 'slot') ?? 'ev1'), seeds, budget: Number(b) });
+    const r = await runAb({ caseId, playbook, slots: slotsOf(a), seeds, budget: Number(b) });
     console.log(r.lines.join('\n'));
     return;
   }
   if (sub === 'saves') return savesCommand(rest[0], rest.slice(1));
   if (sub === 'gate') {
     const a = parseArgs(rest.slice(1));
-    const slots = (flag(a, 'slot') ?? 'ev1').split(',');
+    onlyFlags(a, ['slot', 'slots', 'seed'], 'eval gate');
+    const slots = slotsOf(a);
     const ok = await runGate(rest[0] ?? '', { slot: slots[0], slots, seed: int(flag(a, 'seed'), 'seed') });
     if (!ok) throw new Error('gate failed');
     return;
   }
   if (sub !== 'run') throw new Error(USAGE);
   const a = parseArgs(rest, ['keep']);
+  onlyFlags(a, ['level', 'case', 'budget', 'seed', 'slot', 'slots', 'keep'], 'eval run');
   const level = flag(a, 'level');
   if (level !== 'action' && level !== 'behaviour' && level !== 'milestone') throw new Error(level ? `level "${level}" has no runner yet (action, behaviour, milestone)` : USAGE);
   const budget = flag(a, 'budget') === undefined ? undefined : Number(flag(a, 'budget'));
@@ -107,7 +126,7 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
   const seeds = flag(a, 'seed')?.split(',').map(Number);
   if (seeds?.some((n) => !Number.isInteger(n))) throw new Error('--seed must be whole numbers');
   for (const s of seeds ?? []) requireNotHeldOut(s, false);
-  const { episodes, file } = await runSuite({ level, slots: (flag(a, 'slot') ?? 'ev1').split(','), seeds, caseId: flag(a, 'case'), budget, keep: a.flags.keep === true });
+  const { episodes, file } = await runSuite({ level, slots: slotsOf(a), seeds, caseId: flag(a, 'case'), budget, keep: a.flags.keep === true });
   console.log(summary(episodes) + `\nresults: ${file}`);
   if (episodes.some((e) => !e.pass)) throw new Error('some cases did not pass');
 }

@@ -212,9 +212,10 @@ suite that would overrun its line.
 **Screening.** `swarm eval seeds screen --from N --count 60` creates each map headless on the game's default
 settings and reads ground truth over RCON: distance from spawn to iron, copper, coal, stone, water and the nearest tree;
 size of the nearest patch of each ore (tiles and amount within 25 tiles of its nearest tile); distance to the nearest
-enemy spawner (within 330 tiles); cliffs within 60 tiles; share of water in the 128 by 128 tiles around spawn. One row
+enemy spawner (within 330 tiles); share of water in the 128 by 128 tiles around spawn. One row
 per seed, 3 s each. Every seed must have iron, copper, coal and stone within 150 tiles, since burner-city v2 needs all four.
-The class is the third of the valid seeds by the sum of the distances (easy lowest, hard highest).
+The class is the third of the valid seeds by the sum of the distances (easy lowest, hard highest). Cliffs are no longer measured: all 180 first rows
+read 0 because the starting area has no cliffs (checked on seed 7001: the nearest cliff is 322 tiles from spawn, the surface has 230), so the number carried nothing.
 
 **Choosing.** `swarm eval seeds choose` keeps the earlier seeds in their own set, then fills each set to 8: every
 trait below at least once (rarest first, the two sets alternating), then one easy, one typical and one hard start, then
@@ -231,6 +232,16 @@ base within 150 tiles.
 | water farther than 150 tiles | 0 | same reason; no start without water exists on the default map |
 
 The last two cannot be met on default settings and are recorded as `missingTraits` in `seeds.json`.
+
+**How strong each trait really is.** A trait marks a start that differs from the rest; these are weak.
+
+| Trait | In the dev set | Strength |
+| --- | --- | --- |
+| no tree within 40 tiles | 6 of 8 seeds | weak: 174 of 180 seeds have it, so it is the normal start, not a special one; only the distance (40 to 113) varies |
+| coal farther than 80 tiles | at least 1 of 8 (111730, 84 tiles) | real: 10 of 180 |
+| enemy base within 150 tiles | 1 seed, at 149 tiles | very weak: it passes the 150 threshold by one tile, and no run had an enemy unit within 50 tiles of the character. It does not test defence against biters |
+
+Do not read a result on these traits as a finding about trees, enemies or water; only coal distance and the ore distances separate the seeds.
 
 **Keeping held-out untouched.**
 
@@ -274,15 +285,16 @@ on the default map, so the four old dev seeds keep their terrain and their numbe
 ### Parallel episodes
 
 Memory decides: 48 GB, minus about 12 GB for the podman machine and about 8 GB for the
-operator, leaves room for **at most six clients** (3.3 GB each) and their servers.
+operator. A background client takes about 1.8 GB, so the runner allows **up to eight slots** (`--slots 8`) when the machine has the room.
 
 | Setting | Value |
 | --- | --- |
-| Clients at once | at most 6, minus clients already running (`swarm status`) |
-| Single-agent cases | 4 slots of 1 agent: four seeds at once |
-| Team cases | 2 slots of 2 agents: four seeds run as two batches |
-| Free memory check | before each client start; wait while under 6 GB free |
-| Server name | `ev1` to `ev4` |
+| Clients at once | at most 8 (`--slots N` or `--slot ev1,ev3`), minus clients already running (`swarm status`) |
+| Single-agent cases | one slot per seed: up to eight seeds at once |
+| Team cases | 2 slots of 2 agents: four seeds run as two batches (not built) |
+| Free memory check | before the run: 2.5 GB per new client and a load average not above the core count. Before each client start, after its turn in the 5 s stagger: the same, counting clients this process started in the last 15 s as not yet in the reading |
+| Budget (level 3) | a worker reserves the case's `expectUsd` before it starts an episode and settles to the real cost after; the month's ledger is rechecked with the reservations |
+| Server name | `ev1` to `ev8` |
 | Agent and client names | `e11`, `e12` in slot 1, `e21` in slot 2, and so on |
 | Slot lock | `runtime/eval/slots/evK.lock`, a directory with a pid, dead owner taken over (the logic of `rig/test/live/fixture.ts`, moved to `rig/src/lock.ts`) |
 | Server settings | `auto_pause: false` (the autonomy check runs with no players) |
@@ -675,7 +687,7 @@ teams, operator level 2, most of the gates. Checked on game 2.1.25, slots `ev1` 
 | Command | Does |
 | --- | --- |
 | `swarm eval check` | validates every file under `eval/cases/` |
-| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N[,N]] [--slots N \| --slot ev1[,ev3]] [--keep] [--budget USD]` | runs the cases of a level (`--budget` is required at level 3; `--slots N` uses ev1 to evN, at most 8, one seed per slot at a time; before starting it refuses when free memory is under 2.5 GB per new client or the 1-minute load average is above the core count, client starts are 5 s apart, and every episode row names the commit it ran on); behaviour cases run on every dev seed, the slots take seeds from a queue; one line per case, exit 1 unless all pass |
+| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N[,N]] [--slots N \| --slot ev1[,ev3]] [--keep] [--budget USD]` | runs the cases of a level (`--budget` is required at level 3; `--slots N` uses ev1 to evN, at most 8, one seed per slot at a time; before starting it refuses when free memory is under 2.5 GB per new client or the 1-minute load average is above the core count, client starts are 5 s apart, and every episode row names the commit it ran on, the map profile (`mapProfile`) and the version of the seed sets (`seedSetVersion`); an unknown flag on any `swarm eval` command is an error); behaviour cases run on every dev seed, the slots take seeds from a queue; one line per case, exit 1 unless all pass |
 | `swarm eval seeds screen --from N --count 60 [--step 104729] [--map default\|peaceful]` | creates each map headless on the game's default settings, measures the Seeds section's list around spawn, writes `eval/seeds-screen.json` |
 | `swarm eval seeds choose` / `list` | writes `eval/seeds.json` once (8 dev, 8 held-out, stratified; `--force` raises the version and keeps the old seeds in their set); `list` hides the held-out numbers |
 | `swarm eval ab --case ID --playbook NAME --budget USD [--seed N[,N]] [--slot ev1[,ev2]]` | the same milestone case on the same seeds and save, once without and once with the playbook; prints each seed side by side, the median paired deltas (on minus off: calls, cost, wall, ticks) and how many seeds are better, worse, equal. A pass beats a fail, then fewer model calls decide. Four seeds are a hint, not a proof |
@@ -685,7 +697,7 @@ teams, operator level 2, most of the gates. Checked on game 2.1.25, slots `ev1` 
 
 **Slots.** The slot's server is `evK` and its client `eK1`. A slot server the runner made carries
 `eval-slot.json`; when it is stopped and the next job has another seed or a milestone save, the runner rebuilds it. The runner stops
-only what it started (`--keep` leaves it running), waits for 6 GB of free memory before a client start, strips `FSWARM_RCON*`
+only what it started (`--keep` leaves it running), waits for room (2.5 GB per client, counting starts of the last 15 s) before a client start, strips `FSWARM_RCON*`
 from its own environment, and takes the slot lock and the client lock (`runtime/locks/`, `rig/src/lock.ts`, also used by the
 live tests). Server creation reserves its port pair under a lock, so parallel creates never share ports.
 
@@ -704,7 +716,7 @@ within 150 tiles (the starting area guarantees it) and the starting lake is alwa
 distance to the ores and trees only. A held-out seed is refused by `run`, `saves build` and every slot call unless the caller is the gate;
 each episode records its `seed_set`.
 
-**Level 3 (milestone).** A case names a charter, a world (`fresh` or a save, `dev` seeds), one agent (model, playbooks, `stepsPerTask`) and limits (`wallSeconds`, `usd`, `expectUsd`). The runner starts the real `swarm agent run` in a child process whose environment has no `FSWARM_RCON*`, with `ANTHROPIC_PROFILE=swarm` set on that child only (never exported, never read from the config). While it runs the runner polls, over RCON, the ground-truth twin of every charter check (`rig/src/eval/charter-truth.ts`, about every 600 ticks) and reads the agent's trace afterwards. It also samples the character over RCON (`rig/src/eval/threat.ts`, every 3 s, runner side only): deaths, whether health ever fell below maximum, and the most enemy units within 50 tiles; a fight shorter than the sampling gap can be missed. Per goal it records the tick the game first held it and the tick the agent first believed it; per episode the three belief numbers (final agreement, false done, time to know; see Scores), the run-wide agreement for information, model calls, cost, tool failure rate and wall seconds (from the agent's start: the runner first waits up to 90 s for a fresh client to answer mouse moves, as the agent's own probe gives up after 90 s). It passes when every goal with a twin held by truth, the run stayed within its limits and there was no desync. The agent's own `done` is never the score. A killed or timed-out agent gets its keys released.
+**Level 3 (milestone).** A case names a charter, a world (`fresh` or a save, `dev` seeds), one agent (model, playbooks, `stepsPerTask`) and limits (`wallSeconds`, `usd`, `expectUsd`). The runner starts the real `swarm agent run` in a child process whose environment has no `FSWARM_RCON*`, with `ANTHROPIC_PROFILE=swarm` set on that child only (never exported, never read from the config). While it runs the runner polls, over RCON, the ground-truth twin of every charter check (`rig/src/eval/charter-truth.ts`, about every 600 ticks) and reads the agent's trace afterwards. It also samples the character over RCON (`rig/src/eval/threat.ts`, every 3 s, runner side only): deaths, whether health ever fell below maximum, and the most enemy units within 50 tiles; a fight shorter than the sampling gap can be missed. Per goal it records the tick the game first held it and the tick the agent first believed it; per episode the three belief numbers (final agreement, false done, time to know; see Scores), the run-wide agreement for information, model calls, cost, tool failure rate and wall seconds (from the agent's start: the runner first waits up to 90 s for a fresh client to answer mouse moves, as the agent's own probe gives up after 90 s). It passes when every goal with a twin held by truth, the run stayed within its limits and there was no desync. The agent's own `done` is never the score. Its belief at the end is the fresh verdict it wrote (`swarm.verdict.GOAL` on the final evaluation and on the charter span), not the latched one. A killed or timed-out agent gets its keys released.
 
 **Money.** `--budget` is required; the runner refuses to start when the summed `expectUsd` of the jobs exceeds it or the month's ledger (`runtime/eval/spend.json`) would pass 30 USD, and skips a job whose estimate no longer fits the remaining budget. `limits.usd` is the agent's hard cap (`--cap`), at most 0.60.
 

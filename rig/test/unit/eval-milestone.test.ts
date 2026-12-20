@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addSpend, checkBudget, monthSpent, readTrace } from '../../src/eval/milestone.ts';
+import { BudgetGuard, addSpend, checkBudget, monthSpent, readTrace } from '../../src/eval/milestone.ts';
 import type { Evaluation } from '../../src/eval/charter-truth.ts';
 import { AGENT_ENV_BLOCKED } from '../../src/eval/milestone.ts';
 import { testRootWarning } from '../../src/paths.ts';
@@ -274,4 +274,48 @@ test('the agent environment never carries RCON settings or the test-only roots; 
   assert.equal(testRootWarning({}), null);
   assert.match(testRootWarning({ FSWARM_SERVERS_ROOT: '/t' })!, /^swarm: warning: FSWARM_SERVERS_ROOT set: test-only/);
   assert.match(testRootWarning({ FSWARM_SERVERS_ROOT: '/t', FSWARM_LOCKS_ROOT: '/l' })!, /FSWARM_SERVERS_ROOT and FSWARM_LOCKS_ROOT/);
+});
+
+test('the budget guard holds with 8 workers asking at once: reservations count before any episode has finished', async () => {
+  const g = new BudgetGuard(0.35, () => 0, () => {}, 30);
+  let started = 0, skipped = 0;
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    const r = g.reserve(0.1); // the runner does this synchronously before starting the episode
+    if (!r.ok) { skipped++; return; }
+    started++;
+    await new Promise((res) => setTimeout(res, 5)); // the episode runs; none has finished when the others ask
+    g.settle(0.1, 0.09);
+  }));
+  assert.equal(started, 3); assert.equal(skipped, 5);
+  assert.ok(g.spent <= 0.35 && Math.abs(g.reserved) < 1e-9);
+});
+
+test('the budget guard: boundary is allowed, an unrun episode gives its reservation back, the month cap is rechecked with reservations', () => {
+  const g = new BudgetGuard(0.2, () => 0, () => {}, 30);
+  assert.equal(g.reserve(0.1).ok, true); assert.equal(g.reserve(0.1).ok, true); // exactly the budget
+  assert.equal(g.reserve(0.01).ok, false);
+  g.settle(0.1, 0); // that one never ran
+  assert.equal(g.reserve(0.1).ok, true);
+  const added: number[] = [];
+  const m = new BudgetGuard(5, () => 29.85, (u) => added.push(u), 30);
+  assert.equal(m.reserve(0.1).ok, true);
+  const no = m.reserve(0.1);
+  assert.equal(no.ok, false); assert.match((no as { why: string }).why, /ledger/);
+  m.settle(0.1, 0.07);
+  assert.deepEqual(added, [0.07]);
+});
+
+test('the trace reader scores the fresh final verdict, not the latch: a final evaluate span and the charter span end win', () => {
+  const span = (name: string, attributes: object) => JSON.stringify({ traceId: 'b'.repeat(32), name, attributes });
+  const final = readTrace([
+    span('evaluate', { 'swarm.tick': 100, 'swarm.final': false, 'swarm.goal.fuel': 'done: fuelled', 'swarm.verdict.fuel': 'not_done' }),
+    span('evaluate', { 'swarm.tick': 200, 'swarm.final': true, 'swarm.goal.fuel': 'done: latched', 'swarm.verdict.fuel': 'not_done' }),
+  ].join('\n'));
+  assert.equal(final.evals[0].verdicts.fuel, 'done'); // progress evaluations keep the latch: that is what the agent believed
+  assert.equal(final.evals[1].verdicts.fuel, 'not_done');
+  const killedBeforeFinal = readTrace([
+    span('evaluate', { 'swarm.tick': 100, 'swarm.final': false, 'swarm.goal.fuel': 'done: fuelled' }),
+    span('charter', { 'swarm.verdict.fuel': 'not_done', 'swarm.verdict.wood': 'done' }),
+  ].join('\n'));
+  assert.deepEqual(killedBeforeFinal.evals.at(-1), { tick: 100, verdicts: { fuel: 'not_done', wood: 'done' } });
 });

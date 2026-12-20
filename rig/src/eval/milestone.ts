@@ -24,6 +24,7 @@ export type MilestoneResult = {
 export function readTrace(text: string): { modelCalls: number; costUsd: number; toolCalls: number; toolFailures: number; evals: Evaluation[]; traceId: string | null } {
   let modelCalls = 0, costUsd = 0, toolCalls = 0, toolFailures = 0, traceId: string | null = null;
   const evals: Evaluation[] = [];
+  let ended: Record<string, string> | undefined;
   for (const line of text.split('\n')) {
     let s: any;
     try { s = JSON.parse(line); } catch { continue; }
@@ -35,9 +36,16 @@ export function readTrace(text: string): { modelCalls: number; costUsd: number; 
     else if (s.name === 'evaluate') {
       const verdicts: Record<string, string> = {};
       for (const [k, v] of Object.entries(a)) if (k.startsWith('swarm.goal.') && typeof v === 'string') verdicts[k.slice(11)] = v.split(':')[0];
+      if (a['swarm.final'] === true) for (const [k, v] of Object.entries(a)) if (k.startsWith('swarm.verdict.') && typeof v === 'string') verdicts[k.slice(14)] = v; // the fresh verdict, never the latch
       evals.push({ tick: Number(a['swarm.tick']), verdicts });
+    } else if (s.name === 'charter') {
+      // The agent's last word, written when the charter ends: fresh verdicts, also when the last evaluation was not a final one.
+      const verdicts: Record<string, string> = {};
+      for (const [k, v] of Object.entries(a)) if (k.startsWith('swarm.verdict.') && typeof v === 'string') verdicts[k.slice(14)] = v;
+      if (Object.keys(verdicts).length) ended = verdicts;
     }
   }
+  if (ended && evals.length) evals.push({ tick: evals[evals.length - 1].tick, verdicts: { ...evals[evals.length - 1].verdicts, ...ended } });
   return { modelCalls, costUsd, toolCalls, toolFailures, evals, traceId };
 }
 
@@ -166,6 +174,35 @@ export function addSpend(usd: number, file = LEDGER(), now = new Date()): void {
   j[monthKey(now)] = Math.round(((Number(j[monthKey(now)]) || 0) + usd) * 1e6) / 1e6;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(j, null, 2) + '\n');
+}
+
+/** The money guard shared by the parallel workers of one suite. A worker reserves an episode's expected cost in one synchronous step
+ *  before it starts the episode, so eight workers asking at once cannot all see the same unspent budget; settle() swaps the
+ *  reservation for the actual cost and writes it to the month's ledger. The month is rechecked in the same step. The reservation
+ *  lives in this process only: two suites at once are guarded by the ledger, not by each other's reservations. */
+export class BudgetGuard {
+  spent = 0;
+  reserved = 0;
+  private budget: number;
+  private month: () => number;
+  private add: (usd: number) => void;
+  private cap: number;
+  constructor(budget: number, month: () => number = monthSpent, add: (usd: number) => void = addSpend, cap = MONTHLY_CAP_USD) {
+    this.budget = budget; this.month = month; this.add = add; this.cap = cap;
+  }
+  /** True and reserved, or false with the reason in `why`. */
+  reserve(expectUsd: number): { ok: true } | { ok: false; why: string } {
+    if (this.spent + this.reserved + expectUsd > this.budget) return { ok: false, why: `spent ${this.spent.toFixed(4)} USD plus ${this.reserved.toFixed(4)} reserved plus the estimate ${expectUsd} is over --budget ${this.budget}` };
+    if (this.month() + this.reserved + expectUsd > this.cap) return { ok: false, why: `this month's ledger ${this.month().toFixed(2)} USD plus ${this.reserved.toFixed(4)} reserved plus the estimate ${expectUsd} is over the ${this.cap} USD cap` };
+    this.reserved += expectUsd;
+    return { ok: true };
+  }
+  /** Ends a reservation: the actual cost (0 for an episode that never ran) replaces the estimate. */
+  settle(expectUsd: number, actualUsd: number): void {
+    this.reserved = Math.max(0, this.reserved - expectUsd);
+    this.spent += actualUsd;
+    if (actualUsd > 0) this.add(actualUsd);
+  }
 }
 
 /** Refuses a suite whose estimate (jobs times each case's expected cost) is over --budget or over what is left of the month. */

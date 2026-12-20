@@ -19,7 +19,7 @@ export const MAX_RESOURCE = 150;
 
 export type ScreenRow = {
   seed: number; spawn: { x: number; y: number }; iron: number | null; copper: number | null; coal: number | null; stone: number | null;
-  water: number | null; tree: number | null; cliffs: number; score: number; valid: boolean;
+  water: number | null; tree: number | null; /** Older rows only: always 0, because the starting area has no cliffs (nearest 322 tiles on seed 7001); no longer measured. */ cliffs?: number; score: number; valid: boolean;
   /** Measured on the default map (older rows lack these). enemy: distance to the nearest enemy spawner (null: none within ENEMY_R). */
   enemy?: number | null; waterShare?: number; /** Spawn-relative position of the nearest tile of each resource. */ at?: Record<'iron' | 'copper' | 'coal' | 'stone', { x: number; y: number } | null>;
   patches?: Record<'iron' | 'copper' | 'coal' | 'stone', { tiles: number; amount: number } | null>;
@@ -161,7 +161,7 @@ for _, e in ipairs(s.find_entities_filtered{position = sp, radius = ${ENEMY_R}, 
 end
 local wt = s.count_tiles_filtered{area = {{sp.x - 64, sp.y - 64}, {sp.x + 64, sp.y + 64}}, name = names}
 rcon.print(helpers.table_to_json({spawn = sp, iron = nearest('iron-ore'), copper = nearest('copper-ore'), coal = nearest('coal'), stone = nearest('stone'),
-  water = water, tree = tree, cliffs = s.count_entities_filtered{type = 'cliff', position = sp, radius = 60}, enemy = enemy, waterShare = wt / 16384}))`;
+  water = water, tree = tree, enemy = enemy, waterShare = wt / 16384}))`;
 
 const round = (v: unknown): number | null => (typeof v === 'number' ? Math.round(v) : null);
 
@@ -184,7 +184,7 @@ export async function screenSeed(seed: number, map: MapProfile = 'default'): Pro
       const res = (v: any) => (v && typeof v === 'object' ? v : null);
       const d = (v: any) => round(res(v)?.d);
       const row = { seed, spawn: { x: Math.round(j.spawn.x), y: Math.round(j.spawn.y) }, iron: d(j.iron), copper: d(j.copper), coal: d(j.coal), stone: d(j.stone),
-        water: round(j.water), tree: round(j.tree), cliffs: Number(j.cliffs) || 0 };
+        water: round(j.water), tree: round(j.tree) };
       const names = { iron: j.iron, copper: j.copper, coal: j.coal, stone: j.stone };
       const each = <T>(f: (v: any) => T) => Object.fromEntries(Object.entries(names).map(([k, v]) => [k, res(v) ? f(res(v)) : null])) as Record<'iron' | 'copper' | 'coal' | 'stone', T | null>;
       return { ...row, score: scoreOf(row), valid: isValid(row), enemy: round(j.enemy), waterShare: Math.round((Number(j.waterShare) || 0) * 1000) / 1000,
@@ -205,7 +205,7 @@ export async function screen(from: number, count: number, log: (s: string) => vo
     const t0 = Date.now();
     const r = await screenSeed(seed, map);
     rows.push(r);
-    log(`seed ${seed}: iron ${r.iron} copper ${r.copper} coal ${r.coal} stone ${r.stone} water ${r.water} tree ${r.tree} cliffs ${r.cliffs} enemy ${r.enemy ?? '-'} water share ${r.waterShare} score ${r.score} ${r.valid ? 'ok' : 'INVALID'} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+    log(`seed ${seed}: iron ${r.iron} copper ${r.copper} coal ${r.coal} stone ${r.stone} water ${r.water} tree ${r.tree} enemy ${r.enemy ?? '-'} water share ${r.waterShare} score ${r.score} ${r.valid ? 'ok' : 'INVALID'} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     fs.writeFileSync(SCREEN_FILE, JSON.stringify({ from, count, step, game: '2.1.25', map, rows }, null, 2) + '\n'); // partial results survive an interruption
   }
   return rows;

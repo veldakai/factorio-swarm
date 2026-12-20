@@ -80,8 +80,25 @@ export function requireRoom(newClients: number): void {
   if (why) throw new Error(`not enough room to start ${newClients} client(s): ${why}`);
 }
 
-async function waitForRoom(timeoutMs: number): Promise<void> {
-  await waitFor('room for one more client (2.5 GB free, load under the core count)', () => preflight({ ...machine(), newClients: 1 }) === undefined, timeoutMs);
+/** A client's memory is still growing for this long after its start, so free memory read in that time does not yet show it. */
+export const RAMP_MS = 15_000;
+const recentStarts: number[] = [];
+export const resetStarts = (): void => { recentStarts.length = 0; };
+
+/** Takes this client's turn and its room. First the stagger, then the check, so the memory read is the one after the earlier
+ *  starts; the clients this process started less than RAMP_MS ago are counted as not yet in the reading. Check and claim are one
+ *  synchronous step, so workers that wait together cannot all pass on the same free memory. Throws when no room comes up in timeoutMs. */
+export async function claimClientStart(o: { timeoutMs: number; now?: () => number; wait?: (ms: number) => Promise<void>; read?: () => { availableGb: number; load: number; cores: number } } = { timeoutMs: 120_000 }): Promise<void> {
+  const now = o.now ?? Date.now, wait = o.wait ?? sleep, read = o.read ?? machine;
+  await staggerClientStart(now, wait);
+  const deadline = now() + o.timeoutMs;
+  for (;;) {
+    while (recentStarts.length && now() - recentStarts[0] >= RAMP_MS) recentStarts.shift();
+    const why = preflight({ ...read(), newClients: 1 + recentStarts.length });
+    if (why === undefined) { recentStarts.push(now()); return; }
+    if (now() >= deadline) throw new Error(`timed out waiting for room for one more client: ${why}`);
+    await wait(1000);
+  }
 }
 
 /** Server-side Lua through RCON, with `P` the slot's player; retries while the fresh server's first replies are not JSON. */
@@ -174,8 +191,7 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     let running = false;
     try { const c = loadClient(client); running = clientRunning(c); if (running && c.connect !== connect) throw new Error(`client ${client} is connected to ${c.connect}, not ${connect}`); } catch (e) { if (/connected to/.test((e as Error).message)) throw e; }
     if (!running) {
-      await waitForRoom(120_000);
-      await staggerClientStart();
+      await claimClientStart({ timeoutMs: 120_000 });
       await startClient(client, connect, { size: '1280x720', attached: false });
       started.client = true;
     }
