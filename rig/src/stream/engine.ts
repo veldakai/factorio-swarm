@@ -32,8 +32,6 @@ export type EngineDeps = {
   settleMs?: number;
   /** Restart a capture that stays black (its window setting goes to another window and back; the input is never removed). Default true. */
   autoHeal?: boolean;
-  /** How long the capture stays on the other window during a restart. Default 1500. */
-  kickDwellMs?: number;
   /** How often the feeds' pictures are looked at. Default 4000. */
   blackEveryMs?: number;
   /** How long a feed must stay black, while its client has a capturable window, before its capture is recreated. Default 8000. */
