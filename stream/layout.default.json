@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "collection": "Factorio Swarm",
+  "owner": {
+    "enabled": true,
+    "label": "You"
+  },
+  "agents": {
+    "follow": "play",
+    "names": [],
+    "hidden": []
+  },
+  "board": {
+    "url": "http://127.0.0.1:3030/d/swarm-live?kiosk"
+  },
+  "focus": "owner",
+  "strip": true,
+  "labels": true,
+  "scenes": [
+    "Overview",
+    "Focus",
+    "Grid",
+    "Board",
+    "Starting soon",
+    "Be right back"
+  ]
+}

@@ -1,0 +1,166 @@
+// The stream layout: the one file the owner edits (runtime/stream/layout.json; a default is committed in stream/) and the
+// pure computation of tile rectangles for each scene. No OBS, no processes: everything here is plain data in, data out.
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Canvas = { w: number; h: number };
+export const SCENES = ['Overview', 'Focus', 'Grid', 'Board', 'Starting soon', 'Be right back'] as const;
+export type SceneName = (typeof SCENES)[number];
+export const MAX_AGENTS = 4;
+export const NAME_RE = /^[a-z0-9-]{1,20}$/;
+
+export type Layout = {
+  version: 1;
+  /** The OBS scene collection that holds everything this tool makes. */
+  collection: string;
+  /** The human's own game: shown when enabled. label is the name on the tile. */
+  owner: { enabled: boolean; label: string };
+  /** follow: name of the play session whose agents are shown (null: none). names: always shown. hidden: never shown. */
+  agents: { follow: string | null; names: string[]; hidden: string[] };
+  /** Page of the Board scene (the Grafana live dashboard). */
+  board: { url: string };
+  /** Feed in the Focus scene (and the inset in Board): "owner" or an agent name. */
+  focus: string;
+  /** Focus scene: the other feeds as a small strip. */
+  strip: boolean;
+  /** Name labels and status lines on the tiles. */
+  labels: boolean;
+  /** Scenes that exist in OBS (a scene left out is removed). */
+  scenes: string[];
+};
+
+export const DEFAULT_LAYOUT: Layout = {
+  version: 1,
+  collection: 'Factorio Swarm',
+  owner: { enabled: true, label: 'You' },
+  agents: { follow: 'play', names: [], hidden: [] },
+  board: { url: 'http://127.0.0.1:3030/d/swarm-live?kiosk' },
+  focus: 'owner',
+  strip: true,
+  labels: true,
+  scenes: [...SCENES],
+};
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const names = (v: unknown, what: string): string[] => {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.some((x) => !isStr(x) || !NAME_RE.test(x))) throw new Error(`layout: ${what} must be a list of names (a-z, 0-9, -; up to 20 characters)`);
+  return [...new Set(v as string[])];
+};
+
+/** Validates a layout file's text. Unknown keys are ignored; missing ones take the default. Throws one clear sentence. */
+export function parseLayout(text: string): Layout {
+  let j: any;
+  try { j = JSON.parse(text); } catch (e) { throw new Error(`layout: not valid JSON (${(e as Error).message.slice(0, 80)})`); }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('layout: the file must hold one JSON object');
+  const d = DEFAULT_LAYOUT;
+  const bool = (v: unknown, dflt: boolean, what: string): boolean => { if (v === undefined) return dflt; if (typeof v !== 'boolean') throw new Error(`layout: ${what} must be true or false`); return v; };
+  const follow = j.agents?.follow === undefined ? d.agents.follow : j.agents.follow;
+  if (follow !== null && !(isStr(follow) && NAME_RE.test(follow))) throw new Error('layout: agents.follow must be a play session name or null');
+  const focus = j.focus ?? d.focus;
+  if (!isStr(focus) || !(focus === 'owner' || NAME_RE.test(focus))) throw new Error('layout: focus must be "owner" or an agent name');
+  const url = j.board?.url ?? d.board.url;
+  if (!isStr(url) || !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url)) throw new Error('layout: board.url must be an http address on this machine (127.0.0.1 or localhost)');
+  const label = j.owner?.label ?? d.owner.label;
+  if (!isStr(label) || label.length > 40) throw new Error('layout: owner.label must be text up to 40 characters');
+  const scenes = j.scenes ?? d.scenes;
+  if (!Array.isArray(scenes) || scenes.some((s) => !(SCENES as readonly string[]).includes(s))) throw new Error(`layout: scenes may only list ${SCENES.join(', ')}`);
+  const collection = j.collection ?? d.collection;
+  if (!isStr(collection) || !collection.trim() || collection.length > 60) throw new Error('layout: collection must be a scene collection name');
+  return {
+    version: 1, collection,
+    owner: { enabled: bool(j.owner?.enabled, d.owner.enabled, 'owner.enabled'), label },
+    agents: { follow, names: names(j.agents?.names, 'agents.names'), hidden: names(j.agents?.hidden, 'agents.hidden') },
+    board: { url }, focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), scenes: [...new Set(scenes as string[])],
+  };
+}
+
+export const layoutText = (l: Layout): string => JSON.stringify(l, null, 2) + '\n';
+
+export type Feed = { name: string; kind: 'owner' | 'agent'; label: string };
+
+/** The feeds in screen order: the owner first, then the agents (session, then added by name), at most MAX_AGENTS of them. */
+export function feedsOf(l: Layout, sessionAgents: string[]): Feed[] {
+  const agents: string[] = [];
+  for (const n of [...(l.agents.follow ? sessionAgents : []), ...l.agents.names]) if (!l.agents.hidden.includes(n) && !agents.includes(n)) agents.push(n);
+  return [...(l.owner.enabled ? [{ name: 'owner', kind: 'owner' as const, label: l.owner.label }] : []), ...agents.slice(0, MAX_AGENTS).map((n) => ({ name: n, kind: 'agent' as const, label: n }))];
+}
+
+/** The feed to focus: the wanted one, else the first. undefined with no feeds. */
+export const focusFeed = (feeds: Feed[], want: string): Feed | undefined => feeds.find((f) => f.name === want) ?? feeds[0];
+
+/** The next or previous feed after `from` (wraps around). */
+export function stepFocus(feeds: Feed[], from: string, dir: 1 | -1): string | undefined {
+  if (!feeds.length) return undefined;
+  const i = feeds.findIndex((f) => f.name === from);
+  return feeds[(((i < 0 ? (dir === 1 ? -1 : 0) : i) + dir) % feeds.length + feeds.length) % feeds.length].name;
+}
+
+export type Tile = { feed: string; /** null: the feed is not drawn in this scene */ rect: Rect | null };
+const RATIO = 16 / 9;
+const margin = (c: Canvas): number => Math.max(4, Math.round(Math.min(c.w, c.h) * 0.012));
+
+/** The largest 16:9 rectangle inside the cell, centred. */
+export function fit(cell: Rect, ratio = RATIO): Rect {
+  let w = Math.min(cell.w, cell.h * ratio);
+  const h = Math.floor(w / ratio);
+  w = Math.floor(w);
+  return { x: Math.floor(cell.x + (cell.w - w) / 2), y: Math.floor(cell.y + (cell.h - h) / 2), w, h };
+}
+
+/** k equal tiles (1: whole canvas; 2 to 4: two columns; 5 and more: three), the last row centred. */
+export function evenTiles(k: number, c: Canvas): Rect[] {
+  if (k <= 0) return [];
+  if (k === 1) return [fit({ x: 0, y: 0, w: c.w, h: c.h })];
+  const m = margin(c);
+  const cols = k <= 4 ? 2 : 3, rows = Math.ceil(k / cols);
+  const t = fit({ x: 0, y: 0, w: (c.w - (cols + 1) * m) / cols, h: (c.h - (rows + 1) * m) / rows });
+  const top = Math.floor((c.h - (rows * t.h + (rows - 1) * m)) / 2);
+  const out: Rect[] = [];
+  for (let i = 0; i < k; i++) {
+    const row = Math.floor(i / cols), inRow = Math.min(cols, k - row * cols);
+    const left = Math.floor((c.w - (inRow * t.w + (inRow - 1) * m)) / 2);
+    out.push({ x: left + (i - row * cols) * (t.w + m), y: top + row * (t.h + m), w: t.w, h: t.h });
+  }
+  return out;
+}
+
+/** Owner large on the left, the agents as a column on the right. With no owner the agents share the canvas evenly. */
+function overviewTiles(feeds: Feed[], c: Canvas): Tile[] {
+  const owner = feeds.find((f) => f.kind === 'owner');
+  const agents = feeds.filter((f) => f.kind === 'agent');
+  if (!owner) return evenTiles(agents.length, c).map((rect, i) => ({ feed: agents[i].name, rect }));
+  if (!agents.length) return [{ feed: owner.name, rect: fit({ x: 0, y: 0, w: c.w, h: c.h }) }];
+  const m = margin(c), n = agents.length;
+  const tw = Math.floor(Math.min(c.w * 0.26, ((c.h - (n + 1) * m) / n) * RATIO));
+  const th = Math.floor(tw / RATIO);
+  const top = Math.floor((c.h - (n * th + (n - 1) * m)) / 2);
+  return [
+    { feed: owner.name, rect: fit({ x: m, y: m, w: c.w - tw - 3 * m, h: c.h - 2 * m }) },
+    ...agents.map((a, i) => ({ feed: a.name, rect: { x: c.w - m - tw, y: top + i * (th + m), w: tw, h: th } })),
+  ];
+}
+
+/** One feed fills the canvas; the others are a small strip along the bottom edge (right to left), or hidden. */
+function focusTiles(feeds: Feed[], c: Canvas, focus: string, strip: boolean): Tile[] {
+  const main = focusFeed(feeds, focus);
+  const m = margin(c), sw = Math.round(c.w * 0.16), sh = Math.round(sw / RATIO);
+  let k = 0;
+  return feeds.map((f) => {
+    if (f === main) return { feed: f.name, rect: fit({ x: 0, y: 0, w: c.w, h: c.h }) };
+    if (!strip) return { feed: f.name, rect: null };
+    const i = k++;
+    return { feed: f.name, rect: { x: c.w - m - (i + 1) * sw - i * m, y: c.h - m - sh, w: sw, h: sh } };
+  });
+}
+
+/** Tiles of one of the scenes that show games. Feeds with no rectangle are not drawn. */
+export function tilesFor(scene: string, feeds: Feed[], c: Canvas, o: { focus: string; strip: boolean }): Tile[] {
+  if (scene === 'Overview') return overviewTiles(feeds, c);
+  if (scene === 'Grid') return evenTiles(feeds.length, c).map((rect, i) => ({ feed: feeds[i].name, rect }));
+  if (scene === 'Focus') return focusTiles(feeds, c, o.focus, o.strip);
+  if (scene === 'Board') {
+    const main = focusFeed(feeds, o.focus);
+    const w = Math.round(c.w * 0.28), m = margin(c);
+    return feeds.map((f) => ({ feed: f.name, rect: f === main ? { x: c.w - m - w, y: c.h - m - Math.round(w / RATIO), w, h: Math.round(w / RATIO) } : null }));
+  }
+  return [];
+}
