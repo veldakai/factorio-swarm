@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Memory, MemorySnapshot } from '../../rig/src/memory.ts';
-import type { LatchState } from './driver.ts';
+import { latchMatches, type LatchState } from './driver.ts';
+import type { Goal } from './goals.ts';
 
 export const RESUME_FILE = 'memory.json';
 export const RESUME_VERSION = 1;
@@ -46,18 +47,19 @@ export function readResume(file: string, identity: string, nowTick: number, memo
 }
 
 /** The one line the first prompt after a resume starts with. */
-/** How many goals the saved latch carries as done for this charter (0 for another name or version). */
-export function carriedDone(latch: LatchState | undefined, charter: { name: string; version: number } | undefined): number {
-  if (!latch || !charter || latch.charter !== charter.name || latch.version !== charter.version) return 0;
+/** How many goals the saved latch carries as done for this charter (0 for another name, version or goal sig). */
+export function carriedDone(latch: LatchState | undefined, charter: { name: string; version: number; goals: Goal[] } | undefined): number {
+  if (!latch || !charter || !latchMatches(latch, charter)) return 0;
   return Object.values(latch.goals).filter((e) => e && e.done).length;
 }
 
-export function resumeLine(l: Loaded, charter?: { name: string; version: number }): string {
+export function resumeLine(l: Loaded, charter?: { name: string; version: number; goals: Goal[] }): string {
   const secs = Math.round(l.awayTicks / 60);
   const d = l.saved.doing;
   const was = !d ? 'nothing recorded' : d.finished ? `last task finished: ${clip(d.goal, 160)}${d.note ? ` (your note: ${clip(d.note, 200)})` : ''}` : `you were working on: ${clip(d.goal, 200)}`;
   const carried = carriedDone(l.saved.latch, charter);
-  return `You resumed after a restart (away ${secs} s of game time, ${l.facts} remembered facts kept, their ages as they were${carried ? `, ${carried} goals carried as done` : ''}); ${was}.`;
+  const changed = !!l.saved.latch && !!charter && l.saved.latch.charter === charter.name && l.saved.latch.version === charter.version && !latchMatches(l.saved.latch, charter);
+  return `You resumed after a restart (away ${secs} s of game time, ${l.facts} remembered facts kept, their ages as they were${carried ? `, ${carried} goals carried as done` : ''}${changed ? ', charter changed since the save: goal progress not carried, looks kept' : ''}); ${was}.`;
 }
 
 /** Writes the file atomically at most every few seconds while Memory changes, and at stop. */

@@ -163,8 +163,8 @@ corrupt file is ignored with one log line. Facts keep their ticks, so an old loo
 if the process had lived on. The first prompt says one line: resumed, game seconds away, what
 it was doing. On for session agents (`--stay`); `swarm agent run --resume` / `--no-resume`
 overrides. Goal progress is kept too: the driver's latched goals (done once: placed things, held
-windows), the tries used per goal and the look turns, for the same charter name and version
-(another version seeds nothing). The first prompt says how many goals are carried as done.
+windows), the tries used per goal and the look turns, for the same charter name, version and goal
+hash (another version, or any edited goal without a version bump, seeds nothing and the resume line says so). The first prompt says how many goals are carried as done.
 Goals that can stop being true (fuel, working machines, output, rates) are still read fresh
 and re-checked at the final check. In team play the agent goes back to the unit the board
 shows as its own. A goal that used all its tries before the restart gets one more try. Not

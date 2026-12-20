@@ -3,6 +3,7 @@
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
+import { createHash } from 'node:crypto';
 import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
@@ -24,7 +25,13 @@ export const MAX_REOPENS = 20;
 /** What the driver keeps of one goal between evaluations: whether it latched done, why, when, and the model attempts and look turns spent on it. */
 export type LatchEntry = { done: boolean; reason: string; tick: number; attempts: number; lookTurns: number };
 /** The latched state of one charter run, saved by the resume keeper and handed back to a run of the same charter name and version. */
-export type LatchState = { charter: string; version: number; goals: Record<string, LatchEntry> };
+export type LatchState = { charter: string; version: number; /** Hash of the charter's goal tree (charterSig): a seed with another or no sig seeds nothing. */ sig?: string; goals: Record<string, LatchEntry> };
+const stable = (v: unknown): unknown => Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, stable(x)])) : v;
+const sigGoal = (g: Goal): unknown => ({ id: g.id, kind: g.kind, check: g.check, sustainMinutes: g.sustainMinutes, deadlineHours: g.deadlineHours, later: g.later, children: g.children?.map(sigGoal) });
+/** A short hash of the goal tree (ids, kinds, checks, sustain minutes, limits) in stable key order: an edited goal changes it, a retitled one does not. */
+export function charterSig(c: { goals: Goal[] }): string { return createHash('sha256').update(JSON.stringify(stable(c.goals.map(sigGoal)))).digest('hex').slice(0, 16); }
+/** Whether a saved latch belongs to this charter: name, version and goal sig all equal. */
+export const latchMatches = (s: LatchState | undefined, c: { name: string; version: number; goals: Goal[] }): s is LatchState => !!s && s.charter === c.name && s.version === c.version && s.sig === charterSig(c);
 
 /** A stand-by model call at least this often (stay mode). */
 export const STAND_BY_MS = 5 * 60_000;
@@ -280,11 +287,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const id = n.g.id, v = latched.get(id), a = attempts.get(id) ?? 0, l = lookTurns.get(id) ?? 0;
       if (v || a || l) goals[id] = { done: !!v, reason: v?.reason ?? '', tick: latchTicks.get(id) ?? 0, attempts: a, lookTurns: l };
     }
-    return { charter: charter.name, version: charter.version, goals };
+    return { charter: charter.name, version: charter.version, sig: charterSig(charter), goals };
   };
   const emitLatch = () => { try { o.onLatch?.(latchState()); } catch { /* the keeper must never stop the run */ } };
-  // A seed from the same charter name and version: what latched done stays done as it was (a final goal is still read fresh by reported() and the final sequence).
-  if (o.seed && o.seed.charter === charter.name && o.seed.version === charter.version) {
+  // A seed from the same charter name, version and goal sig (an edited goal without a version bump seeds nothing): what latched done stays done as it was (a final goal is still read fresh by reported() and the final sequence).
+  if (latchMatches(o.seed, charter)) {
     for (const n of nodes) {
       const e = o.seed.goals[n.g.id];
       if (!e) continue;
