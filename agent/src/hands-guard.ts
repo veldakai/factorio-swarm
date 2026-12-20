@@ -298,7 +298,8 @@ function hide<T extends object>(full: T, extras?: Record<string, unknown>, coded
         if (RAW_OPS.includes(k)) return undefined;
         if (extras && k in extras) return extras[k];
       }
-      return Reflect.get(target, k, target);
+      const v = Reflect.get(target, k, target);
+      return typeof v === 'function' ? v.bind(target) : v; // a method runs on the real object: its own bridge and helpers stay reachable
     },
   });
 }
