@@ -1,5 +1,5 @@
 // Unit tests: the reflex layer with a scripted provider (no network): definition loading, prompt bytes, ask outcomes,
-// the Jev stub, the evaluation report and the shipped case files.
+// the evaluation report and the shipped case files.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Budget } from '../../src/budget.ts';
 import { ModelError } from '../../src/model.ts';
-import { ask, buildSchema, buildSystem, buildUser, HaikuProvider, JevProvider, loadReflex, reflexId, type ReflexProvider, type ReflexReply, type ReflexRequest } from '../../src/reflex.ts';
+import { ask, buildSchema, buildSystem, buildUser, HaikuProvider, loadReflex, reflexId, type ReflexProvider, type ReflexReply, type ReflexRequest } from '../../src/reflex.ts';
 import { formatReport, loadCases, runEval } from '../../src/reflex-eval.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 
@@ -180,15 +180,6 @@ test('Haiku provider: structured output format, no thinking, cache breakpoint on
   assert.deepEqual(body.messages, [{ role: 'user', content: 'U' }]);
   assert.deepEqual(r.usage, { input: 5, output: 6, cacheRead: 7, cacheWrite: 8 });
   assert.equal(r.text, '{"a":1}');
-});
-
-test('Jev stub: not configured without its two variables, honest about the missing protocol with them', async () => {
-  assert.throws(() => new JevProvider({}), /Jev is not configured: set JEV_API_URL and JEV_API_KEY/);
-  assert.throws(() => new JevProvider({ JEV_API_URL: 'http://x' }), /set JEV_API_KEY$/);
-  const j = new JevProvider({ JEV_API_URL: 'http://x', JEV_API_KEY: 'k' });
-  await assert.rejects(() => j.complete(), /protocol is not implemented/);
-  const r = await ask(def, input, { provider: j });
-  assert.equal(r.escalate, true); // a stubbed provider never breaks the caller
 });
 
 test('the shipped case file: at least 120 lines, valid labels, a held-out third, no duplicates', () => {

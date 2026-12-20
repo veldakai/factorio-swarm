@@ -13,6 +13,10 @@ export type Price = { input: number; output: number; cacheRead: number; cacheWri
 // Haiku 5.5 cache rates are the generic 0.1x read and 1.25x write; the others are quoted rates.
 export const PRICES: Record<string, Price> = {
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, fallback: false },
+  // Jev: $0.042 per million input tokens, output free (docs.typesafe.ai/go/models.md; half price on input until 2026-12-31 is not counted).
+  'jev-1.16.0': { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0, fallback: false },
+  'jev-1.14.0': { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0, fallback: false },
+  'jev-1.13.0': { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0, fallback: false },
   'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, fallback: false },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, fallback: true },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, fallback: true },

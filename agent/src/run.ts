@@ -7,7 +7,7 @@ import { Looks } from '../../rig/src/looks.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
-import { Budget } from './budget.ts';
+import { Budget, costUsd } from './budget.ts';
 import { runTask, type Outcome } from './loop.ts';
 import { AnthropicModel, type Model } from './model.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
@@ -22,6 +22,7 @@ import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type
 import type { Memory } from '../../rig/src/memory.ts';
 import type { ConsoleLine } from '../../rig/src/senses.ts';
 import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
+import { shadowLog, withJevShadow } from './jev.ts';
 import { Rulebook, withRules } from './rulebook.ts';
 import { Ears } from './ears.ts';
 import { Board } from './board.ts';
@@ -64,6 +65,8 @@ export type Connection = { hands: Hands; close(): void; memory?: Memory; tick?: 
 export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry;
   /** Where the owner rulebook and the low-confidence log are kept; with the reflex provider and a connection that can hear, the agent listens to chat. */
   agentDir?: string; reflexProvider?: ReflexProvider;
+  /** The environment to look for a Jev key in. When given and a key is there, Jev is asked beside the reflex provider and only logged (shadow.jsonl); tests leave it out. */
+  shadowEnv?: Record<string, string | undefined>;
   /** Names of the other agents (their chat is never a rule or a request). */
   agentNames?: string[]; warn?: (line: string) => void;
   /** The shared board of this game: its tools, the guard and the prompt hook are added for this agent. */
@@ -104,7 +107,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const conn = await d.connect();
   let discard = false;
   const ears = book && conn.heard
-    ? new Ears({ heard: conn.heard, say: (t) => conn.hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ heard: conn.heard, say: (t) => conn.hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: d.shadowEnv ? withJevShadow(d.reflexProvider!, { env: d.shadowEnv, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
@@ -210,7 +213,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const onTerm = onSignal('SIGTERM', 143), onInt = onSignal('SIGINT', 130);
   if (a.charter) { process.on('SIGTERM', onTerm); process.on('SIGINT', onInt); }
   const lines = await executeRun(a, {
-    signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), shadowEnv: process.env, agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
       const up = await p.ready(); // a client that has just joined has no character for about 30 s

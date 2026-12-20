@@ -4,8 +4,9 @@ A reflex is rung 3 of the decision ladder ([agents.md](agents.md)): one typed qu
 small model, with allowed answers and a confidence. It costs about nothing and answers in
 about a second. When it is not sure, or fails, the caller escalates to the rung above.
 
-Status: working and measured for the chat-line reflex on Claude Haiku 5.5. The Jev
-provider is a stub: it reads its settings but has no protocol yet.
+Status: working and measured for the chat-line reflex on Claude Haiku 5.5. The Jev provider
+is written and unit-tested against a fake HTTP layer; its first live call and its score on
+the labelled set are **not done yet** (see Jev below).
 
 ## Definition
 
@@ -39,7 +40,34 @@ under rung `reflex`. The cost goes through the same `Budget` as the operator's.
 | Provider | State |
 | --- | --- |
 | `HaikuProvider` | Claude Haiku 5.5, Messages API, structured outputs (`output_config.format` with a JSON schema), thinking off, low effort |
-| `JevProvider` | Needs `JEV_API_URL` and `JEV_API_KEY`; without them construction fails with "Jev is not configured". With them it still throws "protocol not implemented" until the API details exist. An ask turns that into an escalation |
+| `JevProvider` (`agent/src/jev.ts`) | TypeSafe's Jev over plain HTTPS (`POST /v1/systemone`). Each enum output becomes one Choice question over the inputs as state; confidence is the product of the top probabilities, not the summary field. One retry on 429, 5xx or a dropped connection; own timeout 10 s; errors never carry the key |
+| `ShadowProvider` | Haiku answers, Jev is asked beside it and only logged (below) |
+
+## Jev
+
+| Variable | Meaning |
+| --- | --- |
+| `JEV_API_KEY_FACTORIO`, then `TYPESAFE_API_KEY`, then `JEV_API_KEY` | The key; the first one set wins. Without any, construction fails and names the variables |
+| `JEV_API_URL` | Optional base URL; default `https://api.typesafe.ai` |
+| `JEV_MODEL` | Optional; default `jev-1.16.0` (pinned, not an alias) |
+
+Price: 0.042 USD per million input tokens, output free; half price on input until 2026-12-31
+(not counted in our cost figures). Limits are per organisation, `429` on excess; not published
+as numbers. Details: <https://docs.typesafe.ai/go/models.md>. Known weak spots of the model
+are on the vendor's jaggedness page (<https://docs.typesafe.ai/go/jaggedness.md>); one that
+touches us is that a Choice favours its first option, and our option order is the definition's.
+Only the synthetic labelled lines and the question text are sent. The key goes only into the
+`Authorization` header and is scrubbed from every error text; load it for one command, for
+example `( set -a; . ../.envrc; set +a; ./swarm reflex eval chat-line --split held --provider jev )`.
+
+### Shadow mode
+
+When a Jev key is in the environment, `swarm agent run` asks Jev beside Haiku for every
+reflex ask, uses Haiku's answer and writes one line per ask to
+`runtime/agents/AGENT/shadow.jsonl`: both answers, both confidences, both latencies, per-field
+agreement, Jev's probabilities and cost, or its error. A span `shadow jev` carries the same as
+attributes (`swarm.shadow.*`). Jev has its own 3 s timeout and can never delay, change or fail
+an ask. Without a key nothing is sent. Dashboards for the shadow span are not built.
 
 ## Confidence
 

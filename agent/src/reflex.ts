@@ -118,13 +118,16 @@ export function buildSchema(d: ReflexDef): Record<string, unknown> {
 
 // ---------- providers ----------
 
-export type ReflexRequest = { system: string; user: string; schema: Record<string, unknown> };
+/** def and input travel with the prompt so a provider that does not take a prompt (Jev) can build its own question from them. */
+export type ReflexRequest = { system: string; user: string; schema: Record<string, unknown>; def?: ReflexDef; input?: Input };
 export type ReflexReply = {
   text: string;
   usage: Usage;
   model: string;
   stopReason: string;
   stopDetails?: { category: string | null; explanation?: string | null };
+  /** Per field, the probability of each allowed answer, when the provider has them (Jev). */
+  probabilities?: Record<string, Record<string, number>>;
 };
 export interface ReflexProvider {
   /** Names the provider in spans: the model id, or "jev". */
@@ -174,25 +177,8 @@ export class HaikuProvider implements ReflexProvider {
   }
 }
 
-/**
- * Jev behind the same interface. It reads its endpoint and key from JEV_API_URL and JEV_API_KEY and fails clearly when they
- * are missing. The request protocol is not written yet: the API details are to be supplied, so complete() says so.
- */
-export class JevProvider implements ReflexProvider {
-  readonly id = 'jev';
-  readonly url: string;
-  private readonly key: string;
-  constructor(env: Record<string, string | undefined> = process.env) {
-    const missing = ['JEV_API_URL', 'JEV_API_KEY'].filter((k) => !env[k]);
-    if (missing.length) throw new Error(`Jev is not configured: set ${missing.join(' and ')}`);
-    this.url = env.JEV_API_URL!;
-    this.key = env.JEV_API_KEY!;
-  }
-  async complete(): Promise<ReflexReply> {
-    void this.key;
-    throw new ModelError('client', `Jev at ${this.url}: the request protocol is not implemented yet (waiting for the API details)`);
-  }
-}
+/** Jev behind the same interface: see jev.ts. */
+export { JevProvider } from './jev.ts';
 
 // ---------- ask ----------
 
@@ -271,7 +257,7 @@ export async function ask(def: ReflexDef, input: Input, deps: AskDeps): Promise<
 
   let reply: ReflexReply;
   try {
-    reply = await deps.provider.complete({ system: buildSystem(def), user: buildUser(def, input), schema: buildSchema(def) }, AbortSignal.timeout(deps.timeoutMs ?? 20_000));
+    reply = await deps.provider.complete({ system: buildSystem(def), user: buildUser(def, input), schema: buildSchema(def), def, input }, AbortSignal.timeout(deps.timeoutMs ?? 20_000));
   } catch (e) {
     const err = e instanceof ModelError ? e : e instanceof Error && e.name === 'TimeoutError' ? new ModelError('aborted', 'reflex timed out') : toModelError(e);
     span?.setAttributes({ 'error.type': err.kind });
