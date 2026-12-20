@@ -290,7 +290,7 @@ test('power: a slow walk ends before the cap in a partial result that says what 
   const w3 = world();
   const pl = (w3.hands as any).place;
   (w3.hands as any).place = async (...a: any[]) => { c3 += 1000; return pl(...a); };
-  (w3.hands as any).self = async () => ({ position: P(0, 0), reach: { build: 10, reach: 10, resource: 2.7 }, inventory: [{ name: 'offshore-pump', count: 1 }, { name: 'boiler', count: 1 }, { name: 'steam-engine', count: 1 }, { name: 'small-electric-pole', count: 8 }, { name: 'coal', count: 20 }], cursor: null });
+  (w3.hands as any).self = async () => ({ position: P(49.4, 31), reach: { build: 10, reach: 10, resource: 2.7 }, inventory: [{ name: 'offshore-pump', count: 1 }, { name: 'boiler', count: 1 }, { name: 'steam-engine', count: 1 }, { name: 'small-electric-pole', count: 8 }, { name: 'coal', count: 20 }], cursor: null });
   (w3.hands as any).walkTo = async () => { c3 += 50_000; return { ok: true, position: P(0, 0) }; };
   const r3 = await power(w3.hands, { consumer: lab, maxSeconds: 52, now: () => c3 });
   assert.ok(!r3.ok && /out of time .* while (walking back to the boiler|fuelling the boiler)\. Standing: offshore-pump at [-\d.,]+, boiler at .*Remaining: fuel in the boiler\. Call setup_power again: it continues from what stands\./.test(r3.reason), JSON.stringify(r3));

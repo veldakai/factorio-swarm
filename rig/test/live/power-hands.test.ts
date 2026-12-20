@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';
 import { power } from '../../src/routines/power.ts';
 import { Looks } from '../../src/looks.ts';
+import { layouts } from '../../src/routines/power.ts';
+import { protos, vec } from '../../src/build.ts';
 
 const ctx = await connect();
 const { p, truth } = ctx;
-after(async () => { await p.closeGui().catch(() => {}); p.close(); ctx.rcon.close(); });
 const settle = (ms = 800) => new Promise((r) => setTimeout(r, ms));
 const looks = new Looks(p);
 
@@ -16,7 +17,8 @@ const home = await arena(truth, { x: 0, y: 24 });
 let O: { x: number; y: number } | null = null;
 for (const [dx, dy] of [[0, 75], [75, 0], [-75, 0], [0, -105], [100, 100], [-100, 100]]) {
   const x = Math.floor(home.x) + dx, y = Math.floor(home.y) + dy;
-  const water = await truth(`return #P.surface.find_tiles_filtered{area = {{${x - 30}, ${y - 60}}, {${x + 30}, ${y + 12}}}, collision_mask = 'player'}`);
+  // no natural water within 100 tiles of the site: a nearer natural shore would be the one setup_power builds at, and the checks look only at the fixture lake
+  const water = await truth(`return #P.surface.find_tiles_filtered{area = {{${x - 100}, ${y - 100}}, {${x + 100}, ${y + 20}}}, collision_mask = 'player'}`);
   const generated = await truth(`return P.surface.is_chunk_generated({${Math.floor(x / 32)}, ${Math.floor((y - 50) / 32)}}) and P.surface.is_chunk_generated({${Math.floor(x / 32)}, ${Math.floor((y + 8) / 32)}})`);
   if (water === 0 && generated) { O = { x, y }; break; }
 }
@@ -40,6 +42,8 @@ const KIT = { 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, 'small-electric-
 /** The lake (12 x 6 water tiles) at O; our entities and trees cleared; the player at `where`, the bag filled, a lab at `lab`. */
 async function scene(where: [number, number], items: Record<string, number>, lab?: [number, number]) {
   await truth(`local s = P.surface
+    -- plants left by an earlier test or run anywhere on the map would be taken for the one to continue
+    for _, e in ipairs(s.find_entities_filtered{name = {'offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole', 'lab'}, force = P.force}) do e.destroy() end
     for _, e in ipairs(s.find_entities_filtered{area = ${AREA}, force = P.force}) do if e.type ~= 'character' then e.destroy() end end
     for _, e in ipairs(s.find_entities_filtered{area = ${AREA}, type = {'tree', 'simple-entity', 'container', 'cliff'}}) do e.destroy() end
     local t = {}
@@ -112,11 +116,47 @@ test('one setup_power call from 30 tiles away, bag with the parts: a working eng
   assert.equal((await p.self()).cursor, null);
 });
 
+test('pump and boiler placed by hand, then one setup_power call from 30 tiles away: a working engine, exactly one boiler; a second call changes nothing (seconds measured)', { skip: SKIP }, async () => {
+  const lab: [number, number] = [O!.x + 3.5, O!.y - 14.5];
+  await scene([O!.x + 0.5, O!.y - 6.5], { ...KIT, 'offshore-pump': 1 }, lab);
+  const seen = await looks.shore({ x: lab[0], y: lab[1] }, { refresh: true });
+  assert.ok(seen.ok && seen.value.spots.length > 0, JSON.stringify(seen));
+  const spot = seen.value.spots[0];
+  const P3 = await protos(p.bridge, ['offshore-pump', 'boiler', 'steam-engine']);
+  const boiler = layouts({ pump: P3['offshore-pump'], boiler: P3.boiler, engine: P3['steam-engine'] }, spot, { x: lab[0], y: lab[1] }, 1, 0)[0].find((x) => x.name === 'boiler')!;
+  assert.ok((await p.walkTo(spot.stand, 1.5)).ok);
+  assert.ok((await p.place('offshore-pump', spot.position, { direction: spot.direction })).ok);
+  // a person steps off the boiler's tile before building it: the character's own body blocks the build
+  const back = vec(spot.direction);
+  assert.ok((await p.walkTo({ x: spot.position.x - back.x * 7, y: spot.position.y - back.y * 7 }, 1)).ok);
+  assert.ok((await p.place('boiler', boiler.position, { direction: boiler.direction })).ok);
+  await truth(`P.teleport({${O!.x + 0.5}, ${O!.y - 36.5}}) return true`);
+  await settle(2500);
+  const count = (n: string) => truth(`return #P.surface.find_entities_filtered{name = '${n}', area = ${AREA}}`);
+  const t0 = Date.now();
+  const r = await power(p, { consumer: { name: 'lab', position: { x: lab[0], y: lab[1] } }, engines: 1, maxSeconds: 100, ...wiring() });
+  const secs = (Date.now() - t0) / 1000;
+  console.log(`  setup_power on a hand-placed pump and boiler took ${secs.toFixed(1)} s: placed ${JSON.stringify(r.placed.map((x) => x.name))}, standing ${JSON.stringify((r.standing ?? []).map((x) => x.name))}`);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(!r.placed.some((x) => x.name === 'boiler' || x.name === 'offshore-pump'), 'pump and boiler were kept');
+  assert.equal(await count('boiler'), 1);
+  assert.equal(await count('offshore-pump'), 1);
+  assert.equal(await count('steam-engine'), 1);
+  assert.ok((await truth(`return P.surface.find_entities_filtered{name = 'steam-engine', area = ${AREA}}[1].get_fluid_count('steam')`)) > 0, 'steam reached the engine');
+  assert.ok((await truth(`return P.surface.find_entities_filtered{name = 'lab', area = ${AREA}}[1].energy`)) > 0, 'the lab has energy');
+  const before = await truth(`return #P.surface.find_entities_filtered{area = ${AREA}, force = P.force}`);
+  const t1 = Date.now();
+  const again = await power(p, { consumer: { name: 'lab', position: { x: lab[0], y: lab[1] } }, engines: 1, maxSeconds: 60, ...wiring() });
+  console.log(`  second call: ${((Date.now() - t1) / 1000).toFixed(1)} s ${JSON.stringify(again.notes)}`);
+  assert.ok(again.ok && again.placed.length === 0 && /nothing changed/.test((again.notes ?? []).join()), JSON.stringify(again));
+  assert.equal(await truth(`return #P.surface.find_entities_filtered{area = ${AREA}, force = P.force}`), before);
+});
+
 test('setup_power with parts missing: one line, every item with a count, call again', { skip: SKIP }, async () => {
   const me: [number, number] = [O!.x + 0.5, O!.y - 6.5], lab: [number, number] = [O!.x + 3.5, O!.y - 10.5];
   await scene(me, { 'offshore-pump': 1, coal: 3 }, lab);
   const r = await power(p, { consumer: { name: 'lab', position: { x: lab[0], y: lab[1] } }, maxSeconds: 30 });
-  assert.ok(!r.ok && /boiler x1, steam-engine x1, coal x7, small-electric-pole x4\. Then call setup_power again\./.test(r.reason), JSON.stringify(r));
+  assert.ok(!r.ok && /boiler x1, steam-engine x1, coal x7, small-electric-pole x4\. (Could not craft: .*)?Then call setup_power again\./.test(r.reason), JSON.stringify(r)); // the routine tried to hand-craft first: the bag holds no parts
   assert.equal(r.placed.length, 0);
 });
 
@@ -181,6 +221,7 @@ test('a nearer pond walled in is not chosen; setup_power from the far spot build
   assert.equal(dry, 0, 'fixture: the pond site is dry land');
   pond.tiles = await truth(`local s, t = P.surface, {} for x = ${pc.x - 3}, ${pc.x + 2} do for y = ${pc.y - 2}, ${pc.y + 1} do t[#t+1] = {name = s.get_tile(x, y).name, position = {x, y}} end end return t`);
   await truth(`local s = P.surface
+    for _, e in ipairs(s.find_entities_filtered{name = {'offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole', 'lab'}, force = P.force}) do e.destroy() end
     for _, e in ipairs(s.find_entities_filtered{area = {{${x0 - 2}, ${y0 - 2}}, {${x1 + 3}, ${y1 + 3}}}, type = {'tree', 'simple-entity', 'cliff'}}) do e.destroy() end
     local t = {} for x = ${pc.x - 3}, ${pc.x + 2} do for y = ${pc.y - 2}, ${pc.y + 1} do t[#t+1] = {name = 'water', position = {x, y}} end end
     s.set_tiles(t)
@@ -211,6 +252,9 @@ test('a nearer pond walled in is not chosen; setup_power from the far spot build
   assert.ok(!inRing(pump.position), 'the pump is not inside the wall: ' + JSON.stringify(pump));
   const area = `{{${lab.x - 80}, ${lab.y - 80}}, {${lab.x + 80}, ${lab.y + 80}}}`;
   assert.ok((await truth(`return P.surface.find_entities_filtered{name = 'steam-engine', area = ${area}}[1].get_fluid_count('steam')`)) > 0, 'steam reached the engine');
-  assert.ok((await truth(`return P.surface.find_entities_filtered{name = 'lab', area = ${area}}[1].energy`)) > 0, 'the lab has energy');
+  assert.ok((await truth(`return P.surface.find_entities_filtered{name = 'lab', position = {${lab.x}, ${lab.y}}, radius = 1}[1].energy`)) > 0, 'the lab has energy');
   await truth(`for _, e in ipairs(P.surface.find_entities_filtered{area = ${area}, name = {'offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole', 'lab'}}) do e.destroy() end return true`);
 });
+
+// Registered last: node runs `after` hooks in the order they were registered, so the tile restores above still have their RCON.
+after(async () => { await p.closeGui().catch(() => {}); p.close(); ctx.rcon.close(); });

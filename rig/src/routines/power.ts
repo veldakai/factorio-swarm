@@ -11,7 +11,7 @@ import { facingAccepted, type Player, type Result } from '../player.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
 import * as senses from '../senses.ts';
 import { standCandidates } from '../shore.ts';
-import { dirOf, boxAt, canPlace, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
+import { dirOf, boxAt, canPlace, vec, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
 
 export const POWER = { name: 'power', version: 4 } as const;
 
@@ -51,6 +51,8 @@ const PLANT_NEAR = 14;
 /** Hand-crafting of missing parts: at most this long in all. */
 const CRAFT_MS = 40000;
 const CRAFTABLE = new Set(['pipe', 'small-electric-pole', 'boiler', 'steam-engine', 'offshore-pump']);
+/** The character stands in the way of a build when within this many tiles of a spot; it steps this far inland first. */
+const CLEAR_OF = 8;
 const PLANT_NAMES = ['offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole', 'pipe'];
 
 /** What to craft, in one line, when the bag lacks parts: every missing item with how many more, and to call again afterwards. */
@@ -320,6 +322,22 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       spots = found.spots.slice(0, SPOTS_TRIED);
     }
 
+    // The character's own body blocks a build (red under it, and a place fails): it never stands where the plant will be.
+    const free = async (tiles: Pos[]) => (await canPlace(h.bridge, h.name, tiles.map((t) => ({ name: 'character', position: t, direction: 'north' as Dir })))).map((x) => x.ok);
+    const stepAway = async (spot: ShoreSpot): Promise<string | null> => {
+      const m = await h.self();
+      if (!m.position || dist(m.position, spot.position) >= CLEAR_OF) return null;
+      const v = vec(spot.direction);
+      const cands = [CLEAR_OF + 1, CLEAR_OF + 2, CLEAR_OF + 3, CLEAR_OF].map((k) => ({ x: Math.floor(spot.position.x - v.x * k) + 0.5, y: Math.floor(spot.position.y - v.y * k) + 0.5 }));
+      const ok = await free(cands);
+      const to = cands.find((_, i) => ok[i]);
+      if (!to) return null;
+      const w = await walk(to, 1);
+      return w.ok ? null : 'walking away from the build site: ' + w.reason;
+    };
+    const aside = await stepAway(spots[0]);
+    if (aside) return left() <= 0 ? outOfTime('stepping away from the build site') : fail(aside);
+
     // 2. a layout that fits: the one that keeps most of what stands; else the first spot (nearest the consumer) whose missing pieces are all green
     const stands = (pc: Piece, list: Entity[]) => list.find((e) => e.name === pc.name && near(e.position, pc.position, 0.35) && facingProblem(pc.name, pc.direction, e.direction) === null);
     const standingParts = plantNear.filter((e) => e.name === 'boiler' || e.name === 'steam-engine' || e.name === 'pipe');
@@ -374,14 +392,32 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     const build: Piece[] = [{ name: 'offshore-pump', position: chosen.spot.position, direction: chosen.spot.direction }, ...chosen.pieces,
       ...poles.map((p) => ({ name: 'small-electric-pole', position: p, direction: 'north' as Dir }))];
     plan = build;
-    if (standPump) { // a restart or another place: walk to the plant first
+    // Park where it is within reach of every piece and outside all of them (a restart or another place leaves it anywhere, often on the boiler's tile).
+    if (piecesToPlace.length + poles.length > 0 || !standPump) {
       const m = await h.self();
-      if (m.position && dist(m.position, standPump.position) > 10 && piecesToPlace.length + poles.length > 0) {
-        const cands = standCandidates(chosen.spot);
-        let stand = cands[0];
-        if (o.reach) for (const c of cands) if ((await o.reach(c)) !== null) { stand = c; break; }
-        const w = await walk(stand, 1.5);
-        if (!w.ok) return left() <= 0 ? outOfTime('walking to the pump') : fail('walking to the pump at ' + standPump.position.x + ',' + standPump.position.y + ': ' + w.reason);
+      const all = [pumpBox, ...boxes];
+      const inside = (p: Pos) => all.some((b) => p.x > b.left_top.x - 0.9 && p.x < b.right_bottom.x + 0.9 && p.y > b.left_top.y - 0.9 && p.y < b.right_bottom.y + 0.9);
+      const reachTo = Math.max(3, (bag.reach.build ?? 10) - 1.5);
+      const sites = [chosen.spot.position, ...chosen.pieces.map((x) => x.position)];
+      const farthest = (p: Pos) => Math.max(...sites.map((q) => dist(p, q)));
+      // every piece must also be on screen from there (a click lands on the screen): the window's half sides in tiles, less a margin
+      const v = await h.view();
+      const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
+      const hx = Math.max(2, (c.x - a.x) / 2 - 1.5), hy = Math.max(2, (c.y - a.y) / 2 - 1.5);
+      const visible = (p: Pos) => sites.every((q) => Math.abs(p.x - q.x) <= hx && Math.abs(p.y - q.y) <= hy);
+      if (m.position && (inside(m.position) || !visible(m.position) || farthest(m.position) > reachTo)) {
+        const cx = chosen.spot.position.x, cy = chosen.spot.position.y;
+        const grid: Pos[] = [];
+        for (let dx = -9; dx <= 9; dx++) for (let dy = -9; dy <= 9; dy++) {
+          const p = { x: Math.floor(cx) + dx + 0.5, y: Math.floor(cy) + dy + 0.5 };
+          if (!inside(p) && farthest(p) <= reachTo && visible(p)) grid.push(p);
+        }
+        grid.sort((a, b) => dist(a, m.position!) - dist(b, m.position!));
+        const okTiles = await free(grid.slice(0, 40));
+        const park = grid.slice(0, 40).find((_, i) => okTiles[i]);
+        if (!park) return fail('no free tile to stand on within reach of the plant at ' + cx + ',' + cy);
+        const w = await walk(park, 0.8);
+        if (!w.ok) return left() <= 0 ? outOfTime('walking to the plant') : fail('walking to the plant at ' + cx + ',' + cy + ': ' + w.reason);
       }
     }
     const entities: Record<string, Entity> = {};
