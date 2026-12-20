@@ -1,7 +1,7 @@
 // Unit: the gather routine against a fake player and fake looks (no game).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gather, forgetNoTrees, GATHER, NO_TREES_TICKS, SECONDS_PER_ITEM, type GatherHands } from '../../src/routines/gather.ts';
+import { gather, forgetNoTrees, GATHER, NO_TREES_TICKS, secondsPerItem, type GatherHands } from '../../src/routines/gather.ts';
 
 type P = { x: number; y: number };
 const RECT = { left_top: { x: -13, y: -8 }, right_bottom: { x: 13, y: 8 } };
@@ -284,7 +284,7 @@ test('a count that cannot be mined by hand in the time is refused up front with 
   assert.equal(w.st.released, 0); // nothing was done, nothing to release
   assert.equal(w.st.selfCalls, 0);
   // the boundary: exactly what fits is accepted, one more is not
-  assert.equal(SECONDS_PER_ITEM['iron-ore'], 2);
+  assert.equal(secondsPerItem('iron-ore'), 2);
   const ok = await gather(world({ perTile: 1000 }).hands, { resource: 'iron-ore', count: 30, maxSeconds: 60 });
   assert.ok(ok.ok, JSON.stringify(ok));
   const over = await gather(world().hands, { resource: 'iron-ore', count: 31, maxSeconds: 60 });
@@ -331,4 +331,15 @@ test('iron ore is not held back by a no-trees failure', async () => {
   const r = await gather(ore.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => ore.st.ms });
   assert.ok(r.ok);
   forgetNoTrees();
+});
+
+test('the time per item follows the mining time in the data: a slower resource lowers what fits', async () => {
+  const slow = { resources: { 'iron-ore': { time: 2 } } };
+  assert.equal(secondsPerItem('iron-ore', { resources: { 'iron-ore': { time: 1 } } }), 2);
+  assert.equal(secondsPerItem('iron-ore', slow), 4);
+  assert.equal(secondsPerItem('wood'), 0.25);
+  const r = await gather(world().hands, { resource: 'iron-ore', count: 16, maxSeconds: 60, data: slow });
+  assert.ok(!r.ok && /at most 15 fit/.test(r.reason), JSON.stringify(r));
+  const fine = await gather(world({ perTile: 1000 }).hands, { resource: 'iron-ore', count: 15, maxSeconds: 60, data: slow });
+  assert.ok(fine.ok, JSON.stringify(fine));
 });

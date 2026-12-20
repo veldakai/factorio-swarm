@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 6
+version: 7
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -127,7 +127,7 @@ Between waits, pick the first that applies:
 | not placed (blocked or out of reach) | `look_around`; shift 1 or 2 tiles, or clear the tree or rock |
 | opened a different entity | You clicked a neighbour; use the exact position from `look_around` |
 | mining keeps failing, stuck, no path | Go somewhere else on the patch, or another route |
-| timeout from gather | Count what it got; call again or change resource |
+| gather ran out of time with part of the amount | Not a failure: it is ok and returns `gathered`, `missing` and `next`; call `gather` again for the rest |
 
 The same failure twice in a row means change the plan, not the arguments.
 

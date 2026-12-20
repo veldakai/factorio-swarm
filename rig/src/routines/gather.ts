@@ -6,6 +6,7 @@
 import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
+import { loadGameData, type GameData } from '../gamedata.ts';
 
 export const GATHER = { name: 'gather', version: 3 } as const;
 export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'wood'] as const;
@@ -21,6 +22,8 @@ export type GatherOptions = {
   maxSeconds: number;
   /** Clock in ms; tests pass their own. */
   now?: () => number;
+  /** Resource mining times; the rig's data dump when not given. */
+  data?: MiningData;
 };
 type Summary = { resource: string; gathered: number; seconds: number; tiles: number; routine: string; version: number };
 /** A call that ran out of time with part of the amount: `missing` is what is still to gather, `next` says how to go on. */
@@ -40,8 +43,19 @@ export const MAX_CALL_SECONDS = 180;
 const MINE_MS = 45000; // one hold on one tile
 /** A character that cannot craft or has no body is a dead or absent player. */
 const NO_BODY = /no manual crafter|no character|character is nil|nil value/i;
-/** Game seconds one item takes by hand, at the fastest (hand mining speed 0.5): ore, coal and stone take 2 s; a tree takes 1 s and gives 4 wood. Walking comes on top. */
-export const SECONDS_PER_ITEM: Record<string, number> = { 'iron-ore': 2, 'copper-ore': 2, coal: 2, stone: 2, wood: 0.25 };
+/** The character's hand mining speed in game 2.1.25 (data.raw.character.character.mining_speed). The reduced data dump in rig/src/gamedata.ts does not carry it, so it is a constant until the dump does. */
+export const HAND_MINING_SPEED = 0.5;
+/** Seconds per wood: a tree takes 0.5 s of mining time (2.1.25, data.raw.tree, not in the reduced dump) at the hand speed and gives 4 wood. */
+export const SECONDS_PER_WOOD = 0.5 / HAND_MINING_SPEED / 4;
+type MiningData = { resources: Record<string, Pick<GameData['resources'][string], 'time'>> };
+let dumped: MiningData | undefined | null; // the rig's data dump, read once; null when it cannot be read
+/** Game seconds one item takes by hand: the resource's mining time from the data dump over the hand speed (iron ore: 1 / 0.5 = 2 s); walking comes on top. */
+export function secondsPerItem(resource: string, data?: MiningData): number {
+  if (resource === 'wood') return SECONDS_PER_WOOD;
+  if (!data && dumped === undefined) { try { dumped = loadGameData(); } catch { dumped = null; } }
+  const time = (data ?? dumped)?.resources[resource]?.time ?? 1; // 1 s is the mining time of the basic ores
+  return time / HAND_MINING_SPEED;
+}
 /** After "no trees in view", another call for wood within this many game ticks (120 s) and this many tiles fails at once. */
 export const NO_TREES_TICKS = 7200;
 export const NO_TREES_TILES = 30;
@@ -58,7 +72,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   // The time cap follows the amount: mining time at hand speed plus a margin, plus the time spent walking so far; never past maxSeconds.
   const hardEnd = t0 + Math.min(o.maxSeconds, MAX_CALL_SECONDS) * 1000;
   let walkedMs = 0;
-  const left = () => Math.min(hardEnd, t0 + (o.count * (SECONDS_PER_ITEM[o.resource] ?? 2) + MARGIN_SECONDS) * 1000 + walkedMs) - now();
+  const left = () => Math.min(hardEnd, t0 + (o.count * secondsPerItem(o.resource, o.data) + MARGIN_SECONDS) * 1000 + walkedMs) - now();
   const wood = o.resource === 'wood';
   const item = o.resource;
   let known = 0; // gained so far, from what each mine call reported
@@ -71,8 +85,9 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   if (!Number.isInteger(o.count) || o.count < 1) return fail('count must be a whole number of at least 1');
   if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
   // A count that cannot be mined by hand in the time asked is refused before anything is done.
-  const fits = Math.floor(o.maxSeconds / SECONDS_PER_ITEM[o.resource]);
-  if (o.count > fits) return fail(`${o.count} ${o.resource} cannot be gathered in ${o.maxSeconds} s by hand (about ${SECONDS_PER_ITEM[o.resource]} s each before walking): at most ${fits} fit; ask for ${fits} or less, or give more max_seconds`);
+  const each = secondsPerItem(o.resource, o.data);
+  const fits = Math.floor(o.maxSeconds / each);
+  if (o.count > fits) return fail(`${o.count} ${o.resource} cannot be gathered in ${o.maxSeconds} s by hand (about ${each} s each before walking): at most ${fits} fit; ask for ${fits} or less, or give more max_seconds`);
   if (wood && lastNoTrees) {
     try {
       const me = await h.self();
