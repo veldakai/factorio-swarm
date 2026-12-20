@@ -444,9 +444,9 @@
         {
           "id": "case-runner",
           "title": "Runner for action and behaviour cases (levels 1-2)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: false-done gate on no evaluation, null old rows, env guard, verify in dashboards"
+          "note": "Reviewed; killed runs fail the false-done gate, old scores nulled, env vars documented"
         },
         {
           "id": "milestone-saves",
