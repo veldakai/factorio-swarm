@@ -23,6 +23,8 @@ type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; age
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
+/** Plans one poster may keep; a new one past it drops that poster's oldest, never another's. */
+export const MAX_PLANS_PER_POSTER = 4;
 const PLAN_CHARS = 200;
 /** An agent's claim a human's area took back, kept until the agent has been told. */
 export type Eviction = { agent: string; claim: string; rect: Rect; purpose: string; by: string };
@@ -366,16 +368,47 @@ export class Board {
     });
   }
 
-  /** Posts an agreed build (by a human through the command line, or by an agent). The oldest plan goes when MAX_PLANS is reached. */
+  /** Posts an agreed build (by a human through the command line, or by an agent). A poster keeps at most MAX_PLANS_PER_POSTER: the oldest of the same poster goes first. At MAX_PLANS in all it is refused (another poster's plan is never dropped). */
   async addPlan(by: string, text: string, rect?: Rect): Promise<Res<{ plan: Plan }>> {
     if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'a plan needs a line of text' };
     if (rect && !finiteRect(rect)) return { ok: false, reason: 'the plan area needs four finite numbers' };
     return this.withLock((s, emit) => {
       if (!by.startsWith(HUMAN_PREFIX) && !s.agents.includes(by) && by !== 'lead') this.touch(s, by);
       const p: Plan = { id: 'p' + ++s.seq, by, text: text.trim().slice(0, PLAN_CHARS), ...(rect ? { rect: rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 }) } : {}), at: this.now() };
-      s.plans = [...(s.plans ?? []), p].slice(-MAX_PLANS);
+      let mine = (s.plans ?? []).filter((x) => x.by === by);
+      let rest = (s.plans ?? []).filter((x) => x.by !== by);
+      if (mine.length >= MAX_PLANS_PER_POSTER) mine = mine.slice(mine.length - MAX_PLANS_PER_POSTER + 1);
+      if (mine.length + rest.length >= MAX_PLANS) return { ok: false, reason: `the board holds ${MAX_PLANS} plans already; remove one of yours or ask its poster` };
+      s.plans = [...rest, ...mine, p].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en', { numeric: true }));
       emit({ kind: 'plan_posted', agent: by, plan: p.id, text: p.text });
       return { ok: true, plan: p };
+    });
+  }
+
+  /** Changes a plan's text (and area when given). Its poster may; so may a human (the owner), through the command line. */
+  async editPlan(by: string, id: string, text: string, rect?: Rect): Promise<Res<{ plan: Plan }>> {
+    if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'a plan needs a line of text' };
+    if (rect && !finiteRect(rect)) return { ok: false, reason: 'the plan area needs four finite numbers' };
+    return this.withLock((s, emit) => {
+      const p = (s.plans ?? []).find((x) => x.id === id);
+      if (!p) return { ok: false, reason: `no plan ${id}` };
+      if (p.by !== by && !by.startsWith(HUMAN_PREFIX)) return { ok: false, reason: `plan ${id} is ${p.by.replace(HUMAN_PREFIX, '')}'s: only its poster or a human changes it` };
+      p.text = text.trim().slice(0, PLAN_CHARS);
+      if (rect) p.rect = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
+      emit({ kind: 'plan_edited', agent: by, plan: id, text: p.text });
+      return { ok: true, plan: p };
+    });
+  }
+
+  /** Removes a plan: its poster, or a human (the owner), through the command line. */
+  async removePlan(by: string, id: string): Promise<Res<{ removed: string }>> {
+    return this.withLock((s, emit) => {
+      const p = (s.plans ?? []).find((x) => x.id === id);
+      if (!p) return { ok: false, reason: `no plan ${id}` };
+      if (p.by !== by && !by.startsWith(HUMAN_PREFIX)) return { ok: false, reason: `plan ${id} is ${p.by.replace(HUMAN_PREFIX, '')}'s: only its poster or a human removes it` };
+      s.plans = (s.plans ?? []).filter((x) => x.id !== id);
+      emit({ kind: 'plan_removed', agent: by, plan: id });
+      return { ok: true, removed: id };
     });
   }
 
@@ -429,17 +462,19 @@ export class Board {
 }
 
 // ----- command line: a human or the lead protects an area -----
-// node agent/src/board.ts SERVER protect X1 Y1 X2 Y2 NAME "purpose" | unprotect NAME CLAIM_ID | plan NAME "text" [X1 Y1 X2 Y2] | post "goal" | show
+// node agent/src/board.ts SERVER protect X1 Y1 X2 Y2 NAME "purpose" | unprotect NAME CLAIM_ID | plan NAME "text" [X1 Y1 X2 Y2] | plan-edit NAME ID "text" | plan-remove NAME ID | post "goal" | show
 if (import.meta.main) {
   const [server, cmd, ...rest] = process.argv.slice(2);
   const root = new URL('../../', import.meta.url).pathname;
-  if (!server || !cmd) { console.error('usage: board.ts SERVER (protect X1 Y1 X2 Y2 NAME [purpose] | unprotect NAME ID | plan NAME TEXT [X1 Y1 X2 Y2] | post GOAL | show)'); process.exit(2); }
+  if (!server || !cmd) { console.error('usage: board.ts SERVER (protect X1 Y1 X2 Y2 NAME [purpose] | unprotect NAME ID | plan NAME TEXT [X1 Y1 X2 Y2] | plan-edit NAME ID TEXT | plan-remove NAME ID | post GOAL | show)'); process.exit(2); }
   const b = Board.forServer(root, server);
   if (cmd === 'protect') {
     const [x1, y1, x2, y2] = rest.slice(0, 4).map(Number);
     console.log(JSON.stringify(await b.protect(rest[4] ?? '', { x1, y1, x2, y2 }, rest[5] ?? 'human build')));
   } else if (cmd === 'unprotect') console.log(JSON.stringify(await b.unprotect(rest[0] ?? '', rest[1] ?? '')));
   else if (cmd === 'plan') { const [x1, y1, x2, y2] = rest.slice(2, 6).map(Number); console.log(JSON.stringify(await b.addPlan(HUMAN_PREFIX + (rest[0] ?? 'lead'), rest[1] ?? '', rest.length >= 6 ? { x1, y1, x2, y2 } : undefined))); }
+  else if (cmd === 'plan-edit') console.log(JSON.stringify(await b.editPlan(HUMAN_PREFIX + (rest[0] ?? 'lead'), rest[1] ?? '', rest[2] ?? '')));
+  else if (cmd === 'plan-remove') console.log(JSON.stringify(await b.removePlan(HUMAN_PREFIX + (rest[0] ?? 'lead'), rest[1] ?? '')));
   else if (cmd === 'post') console.log(JSON.stringify(await b.post(rest.join(' '))));
   else console.log(JSON.stringify(await b.list('operator'), null, 1));
 }

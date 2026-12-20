@@ -46,6 +46,23 @@ export type TouchStats = { mode: OwnershipMode; additive: number; changing: numb
 
 /** Runs a tool's hands calls with the reason its input gave. Hands without a reason channel (a test fake) just run. */
 export const actWith = <T>(h: object, reason: string, fn: () => Promise<T>): Promise<T> => ((h as { act?: Act }).act ? (h as { act: Act }).act.run(reason, fn) : fn());
+/** What counts as a stated reason: at least 12 characters and 3 words. Shorter is junk, and the think-first prompt comes again. */
+export const goodReason = (r: string): boolean => r.length >= 12 && r.split(/\s+/).filter(Boolean).length >= 3;
+/** Minimum gap between two chat notices of one agent. */
+export const NOTICE_GAP_MS = 20_000;
+/** Says the notice in chat only when a player who is not an agent is connected, and at most once per NOTICE_GAP_MS. A skipped notice is still recorded in the touch event. */
+export function chatNotice(o: { say: (t: string) => Promise<unknown>; online?: () => Promise<string[]>; isAgent: (name: string) => boolean; now?: () => number }): (t: string) => Promise<void> {
+  const now = o.now ?? Date.now;
+  let last = -Infinity;
+  return async (t) => {
+    if (!o.online || now() - last < NOTICE_GAP_MS) return;
+    let names: string[];
+    try { names = await o.online(); } catch { return; }
+    if (!names.some((n) => !o.isAgent(n))) return;
+    last = now();
+    await o.say(t);
+  };
+}
 /** The same hands for coded routines (upkeep, filler, watch rounds): in norm mode they cannot give a reason, so they only do the additive group. */
 export const codedHands = <H extends object>(h: H): H => ((h as any)[CODED] as H | undefined) ?? h;
 
@@ -55,6 +72,9 @@ export const offLimits = (h: { spots?: Spots }, p: Pos, r = 1.5): boolean => !!h
 export const RAW_OPS = ['call', 'hover', 'select', 'tap', 'seq', 'until', 'bridge'];
 const CAP = Symbol('capabilities');
 const CODED = Symbol('coded');
+/** Placing within this many tiles of another's build counts as building beside it; a pole counts when it reaches a machine within POLE_REACH (belts, pipes and walls carry no power). */
+const BESIDE = 2, POLE_REACH = 3.5;
+const POLE_CARRIES = new Set(['transport-belt', 'underground-belt', 'splitter', 'pipe', 'pipe-to-ground', 'wall', 'gate', 'straight-rail', 'curved-rail-a', 'curved-rail-b', 'electric-pole', 'lamp']);
 /** Changing or taking acts on others' builds one agent may do in one run in norm mode. */
 export const MAX_CHANGES = 10;
 export const MAX_REFUSALS = 40;
@@ -92,13 +112,14 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   const now = o.now ?? Date.now;
   // ----- bookkeeping shared by the model's hands and the coded view -----
   const seen = new Map<string, Pos>();
+  const seenCoded = new Map<string, Pos>(); // spots a coded routine was told to skip: the model, which can give a reason, is not told "again"
   let total = 0, capNoted = false;
   let humans: Rect[] = [], lastRefresh = -Infinity;
   let reason = ''; // what the tool call in flight said it is for
-  const stats = { additive: 0, changing: 0, thinkFirst: 0, codedSkipped: 0, changes: 0, capHit: false };
+  const stats = { additive: 0, changing: 0, thinkFirst: 0, codedSkipped: 0, capHit: false };
   const key = (label: string, p: Pos) => label + '@' + Math.round(p.x * 2) + ',' + Math.round(p.y * 2);
   const spots: Spots = {
-    refused: (p, r = 1.5) => [...seen.values()].some((q) => Math.hypot(q.x - p.x, q.y - p.y) <= r),
+    refused: (p, r = 1.5) => [...seen.values(), ...seenCoded.values()].some((q) => Math.hypot(q.x - p.x, q.y - p.y) <= r),
     inHuman: (p) => humans.some((r) => p.x >= r.x1 && p.x <= r.x2 && p.y >= r.y1 && p.y <= r.y2),
     refresh: async () => {
       if (now() - lastRefresh < 2000) return;
@@ -110,13 +131,13 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   const act: Act = { async run(r, fn) { reason = String(r ?? '').trim().slice(0, 160); try { return await fn(); } finally { reason = ''; } } };
   const touches = (): TouchStats => ({ mode, additive: stats.additive, changing: stats.changing, thinkFirst: stats.thinkFirst, codedSkipped: stats.codedSkipped, refusals: total, changeCap: maxChanges, capHit: stats.capHit });
   /** A refusal that need not be asked again: the cap, or this very spot refused before. */
-  const early = async (label: string, p: Pos): Promise<Refusal | undefined> => {
+  const early = async (label: string, p: Pos, coded = false): Promise<Refusal | undefined> => {
     if (total >= MAX_REFUSALS) {
       total++;
       if (!capNoted) { capNoted = true; await o.board.noted(o.agent, 'refusal_cap', { refusals: MAX_REFUSALS }); }
       return { ok: false, refused: true, repeat: true, reason: 'refused: ' + MAX_REFUSALS + ' refusals in this run. Stop trying what is refused and work on something else.' };
     }
-    if (seen.has(key(label, p))) { total++; return { ok: false, refused: true, repeat: true, reason: 'refused again: the ' + label + ' at ' + at(p) + ' is off limits to you (the reason was given before). Do something else.' }; }
+    if (seen.has(key(label, p)) || (coded && seenCoded.has(key(label, p)))) { total++; return { ok: false, refused: true, repeat: true, reason: 'refused again: the ' + label + ' at ' + at(p) + ' is off limits to you (the reason was given before). Do something else.' }; }
     return undefined;
   };
   const refuse = (label: string, p: Pos, r: Refusal): Refusal => { seen.set(key(label, p), p); total++; return r; };
@@ -125,12 +146,12 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   /** Records one touch of another's build: an event (who, whose, what act, group, reason, where) and the counters. */
   const touch = async (verb: string, group: Group, e: Ent, owner: string | undefined, why: string, coded: boolean) => {
     stats[group]++;
-    await o.board.noted(o.agent, 'touch', { act: verb, group, mode, entity: e.name, x: e.position.x, y: e.position.y, ...(owner ? { owner } : {}), ...(why ? { reason: why } : {}), ...(coded ? { coded: true } : {}) });
+    await o.board.noted(o.agent, 'touch', { act: verb, group, mode, entity: e.name, x: e.position.x, y: e.position.y, owner: owner ?? 'unknown', ...(why ? { reason: why } : {}), ...(coded ? { coded: true } : {}) });
   };
-  const thinkFirst = (verb: string, e: Ent, owner: string | undefined) => {
+  const thinkFirst = (verb: string, e: Ent, owner: string | undefined, tooShort = false) => {
     stats.thinkFirst++;
     return { ok: false as const, thinkFirst: true as const, reason:
-      'think first: the ' + e.name + ' at ' + at(e.position) + ' is ' + (owner ? owner + "'s" : 'not on your record (a human or another player placed it)') + '. What does it seem to be for? Would ' + verb.replace(/_/g, ' ') + ' it make things better (a missing pole, an obsolete or blocking build) or only get in their way? ' +
+      (tooShort ? 'that reason is too short: give at least 12 characters and 3 words saying what it is for and why changing it helps. ' : '') + 'think first: the ' + e.name + ' at ' + at(e.position) + ' is ' + (owner ? owner + "'s" : 'not on your record (a human or another player placed it)') + '. What does it seem to be for? Would ' + verb.replace(/_/g, ' ') + ' it make things better (a missing pole, an obsolete or blocking build) or only get in their way? ' +
       "Usually leave other players' builds alone. If it clearly improves things, call again with a short reason (one sentence); nothing is refused once you give one." };
   };
 
@@ -139,7 +160,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   const decide = async (verb: string, group: Group, e: Ent | undefined, mode2: 'any' | 'share', coded: boolean): Promise<Decision> => {
     const p = e?.position;
     if (!e || typeof e.name !== 'string' || !p || !isNum(p.x) || !isNum(p.y)) return { stop: { ok: false, refused: true, reason: 'refused: ' + verb + ' needs the entity and a finite position' } };
-    const stop = await early(e.name, p);
+    const stop = await early(e.name, p, coded);
     if (stop) return { stop };
     await spots.refresh();
     const shared = mode === 'strict' && mode2 === 'share' ? o.own.sharedBy(e.name, p) : undefined;
@@ -155,13 +176,16 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     }
     // norm
     if (group === 'additive') return { after: () => touch(verb, group, e, owner, '', coded) };
-    if (coded) { stats.codedSkipped++; return { stop: { ok: false, refused: true, repeat: true, reason: "norm: a coded routine does not change or take from another's build (it cannot say why)" } }; }
-    if (!reason) return { stop: thinkFirst(verb, e, owner) };
-    if (stats.changes >= maxChanges) {
+    if (coded) {
+      stats.codedSkipped++; seenCoded.set(key(e.name, p), p); // once per spot: upkeep and the filler do not retry it every round
+      await o.board.noted(o.agent, 'coded_skipped', { action: verb, entity: e.name, x: p.x, y: p.y, owner: owner ?? 'unknown' });
+      return { stop: { ok: false, refused: true, reason: "norm: a coded routine does not change or take from another's build (it cannot say why)" } };
+    }
+    if (!goodReason(reason)) return { stop: thinkFirst(verb, e, owner, !!reason) };
+    if (stats.changing >= maxChanges) { // counts acts that went through, not attempts
       if (!stats.capHit) { stats.capHit = true; await o.board.noted(o.agent, 'change_cap', { cap: maxChanges }); }
       return { stop: { ok: false, refused: true, reason: 'refused: you have already changed or taken from others builds ' + maxChanges + ' times in this run, the most one run may. Work on your own builds.' } };
     }
-    stats.changes++;
     const why = reason;
     return {
       before: async () => { try { await o.say?.((o.agent + ': ' + verb.replace(/_/g, ' ') + ' the ' + e.name + ' at ' + at(p) + ', ' + why).slice(0, 200)); } catch { /* chat is a courtesy */ } },
@@ -189,13 +213,15 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       place: (f) => async (item: string, pos: Pos, ...rest: any[]) => {
         if (!pos || !isNum(pos.x) || !isNum(pos.y)) return { ok: false, refused: true, reason: 'refused: place needs a finite position' };
         const label = String(item);
-        const stop = await early(label, pos);
+        const stop = await early(label, pos, coded);
         if (stop) return stop;
         await spots.refresh();
         const size = SIZE[label] ?? UNKNOWN_SIZE;
         const c = await o.board.check(o.agent, [around(pos, size / 2 + MARGIN)], 'place');
         if (!c.ok) return refuse(label, pos, { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined });
         let after: (() => Promise<void>) | undefined, before: (() => Promise<void>) | undefined;
+        let beside: { e: any; gap: number } | undefined;
+        let pole = false;
         // Building over something someone else placed is a change of it (the game may "place" onto a machine of the same name that already stands).
         if (typeof raw.nearby === 'function') {
           let list;
@@ -203,10 +229,17 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
             return { ok: false, refused: true, reason: 'refused: place could not see what stands at ' + at(pos) + ' (' + (e as Error).message.slice(0, 80) + ')' };
           }
           const mine = around(pos, size / 2 - 0.05);
+          pole = /pole|substation/.test(label);
           for (const e of list) {
             if (isNatural(e.name, e.type) || SKIP_TYPES.has(e.type) || !e.box) continue;
             const b = e.box;
-            if (b.right_bottom.x <= mine.x1 || b.left_top.x >= mine.x2 || b.right_bottom.y <= mine.y1 || b.left_top.y >= mine.y2) continue;
+            if (b.right_bottom.x <= mine.x1 || b.left_top.x >= mine.x2 || b.right_bottom.y <= mine.y1 || b.left_top.y >= mine.y2) {
+              // beside another's build (within 2 tiles), or a pole reaching another's machine: a helpful, additive touch
+              const gap = Math.hypot(Math.max(b.left_top.x - mine.x2, mine.x1 - b.right_bottom.x, 0), Math.max(b.left_top.y - mine.y2, mine.y1 - b.right_bottom.y, 0));
+              const reach = pole ? (POLE_CARRIES.has(e.type) ? -1 : POLE_REACH) : BESIDE;
+              if (gap <= reach && !o.own.owns(e.name, e.position) && (!beside || gap < beside.gap)) beside = { e, gap };
+              continue;
+            }
             if (o.own.owns(e.name, e.position)) continue;
             const d = await decide('place', 'changing', { name: e.name, position: e.position }, 'any', coded);
             if ('stop' in d) return { ...d.stop, reason: d.stop.reason + ' (placing ' + item + ' at ' + at(pos) + ' would build over it)' };
@@ -221,6 +254,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
           try { tick = await o.tick?.(); } catch { /* the stamp is a nicety */ }
           o.own.record(r.entity?.name ?? label, r.entity?.position ?? pos, tick);
           await after?.();
+          if (!after && beside && mode !== 'strict') await touch(pole ? 'place_pole' : 'place_beside', 'additive', { name: beside.e.name, position: beside.e.position }, o.own.ownerOf(beside.e.name, beside.e.position), '', coded);
         }
         return r;
       },

@@ -14,6 +14,7 @@ import type { Board, Task } from './board.ts';
 import type { Goal, Charter, Results } from './goals.ts';
 import { entityNames } from './goals.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import type { OwnershipMode } from './ownership.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 
 export type Mode = 'build' | 'shared' | 'exclusive';
@@ -66,13 +67,14 @@ export type Turn =
   | { kind: 'wait'; reason: string }
   | { kind: 'end'; failed: string[] };
 
-export type TeamOptions = { board: Board; agent: string; charter: Charter; /** This agent's Memory: with it, shared goals are judged for its own machines. */ memory?: Memory };
+export type TeamOptions = { board: Board; agent: string; charter: Charter; /** This agent's Memory: with it, shared goals are judged for its own machines. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode };
 
 export class Team {
   readonly agent: string;
   readonly units: Unit[];
   private readonly board: Board;
   private readonly memory?: Memory;
+  private readonly mode: OwnershipMode;
   private readonly held = new Set<string>(); // unit ids this agent ever held or joined
   private readonly sharedDone = new Set<string>(); // shared units this agent said done
   private posted = false;
@@ -80,7 +82,7 @@ export class Team {
   refusedClaims = 0;
 
   constructor(o: TeamOptions) {
-    this.board = o.board; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory;
+    this.board = o.board; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm';
   }
 
   /** Whether a goal belongs to a unit this agent held (its final checks are this agent's to settle). */
@@ -187,11 +189,12 @@ export class Team {
     const lines = [`Team goals (you are ${this.agent}; the other agents work the same base): done: ${doneIds.join(', ') || 'none'}; held: ${held.join('; ') || 'none'}; open: ${open.join(', ') || 'none'}${failedIds.length ? `; failed: ${failedIds.join(', ')}` : ''}.`];
     if (!unit) return lines;
     lines.push(unit.mode === 'shared'
-      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. Your goal below is already cut to your own machines. Fuel for a partner's machine is fine; mining or taking from it is a change of their build: leave it alone unless it clearly improves things, and say why.`
+      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. Your goal below is already cut to your own machines. ${this.mode === 'norm' ? "Fuel for a partner's machine is fine; mining or taking from it is a change of their build: leave it alone unless it clearly improves things, and say why." : this.mode === 'strict' ? "Do not fuel or touch the partner's machines (the game code refuses it)." : ''}`
       : unit.mode === 'build'
         ? `Your part: "${unit.id}". Claim the area you build in (board_claim_area) before placing anything. Do not build what a partner's part already covers.`
         : `Your part: "${unit.id}", yours alone for now. Take plates and ore from your own machines first; ask the partner with board_request for what only they can supply.`);
-    lines.push(`Machines you did not place are the partner's or a human's. Usually leave them alone; fuelling them is fine; changing or taking from one needs a clear reason (the tool asks for it).`);
+    if (this.mode === 'norm') lines.push(`Machines you did not place are the partner's or a human's. Usually leave them alone; fuelling them is fine; changing or taking from one needs a clear reason (the tool asks for it).`);
+    else if (this.mode === 'strict') lines.push(`Machines you did not place are the partner's or a human's: the game code refuses to change them. Share through a chest marked shared (board_share).`);
     return lines;
   }
 

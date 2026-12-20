@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Player } from '../../rig/src/player.ts';
-import { tick } from '../../rig/src/senses.ts';
+import { onlinePlayers, tick } from '../../rig/src/senses.ts';
 import { Looks } from '../../rig/src/looks.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
@@ -26,12 +26,12 @@ import { JEV_KEY_VARS, jevConfigured, shadowLog, withJevShadow } from './jev.ts'
 import { Rulebook, withRules } from './rulebook.ts';
 import { Ears } from './ears.ts';
 import { Board } from './board.ts';
-import { BOARD_PROMPT, traceBoard, withBoard } from './board-tools.ts';
+import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { makeUpkeep, upkeepHandsOf } from './upkeep.ts';
-import { guardHands, noBoardHands, offLimits, type GuardedHands } from './hands-guard.ts';
+import { chatNotice, guardHands, noBoardHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
@@ -73,7 +73,9 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 /** memory and tick are what a charter run needs: the Memory the looks write to, and the game tick. */
 export type Connection = { hands: FullHands; close(): void; memory?: Memory; tick?: () => Promise<number>;
   /** Console lines after a tick (Player.heard). Without it the agent does not listen to chat. */
-  heard?: (sinceTick: number) => Promise<ConsoleLine[]> };
+  heard?: (sinceTick: number) => Promise<ConsoleLine[]>;
+  /** The names of the players connected (the player list). Without it no chat notice is posted: nobody is known to read it. */
+  online?: () => Promise<string[]> };
 export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry;
   /** Where the owner rulebook and the low-confidence log are kept; with the reflex provider and a connection that can hear, the agent listens to chat. */
   agentDir?: string; reflexProvider?: ReflexProvider;
@@ -109,7 +111,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (a.shadowJev && !jevConfigured(d.shadowEnv ?? process.env)) throw new Error(`--shadow-jev needs a Jev key: set one of ${JEV_KEY_VARS.join(', ')}`); // before anything is touched
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
   const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
-  const systemNow = () => { const w = book ? withRules(base, book) : base; return d.board ? `${w}\n\n${BOARD_PROMPT}` : w; }; // rules learned from chat show in the next task's prompt
+  const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
+  const systemNow = () => { const w = book ? withRules(base, book) : base; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
   const charter = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined; // before anything is touched
   if (a.team && !d.board) throw new Error('--team needs the board: set FSWARM_BOARD=SERVER'); // before anything is touched
   const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;
@@ -123,13 +126,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
-  const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
-  const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: (t) => hands.chat(t), ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
+  const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) }), ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   // what is this agent's to work on: what it placed, minus what was refused before and what lies inside a protected area (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const strict = !!d.board && mode === 'strict';
   const view = (m: Memory) => (strict ? ownView(m, mine) : m); // only in strict mode do upkeep and the model see just this agent's own machines
-  const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, charter: charter as Charter, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined;
+  const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, mode, charter: charter as Charter, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined;
   const modelHands = strict ? ownHands(hands as unknown as { looks: { memory: Memory } } & typeof hands, mine) as typeof hands : hands; // the model's tools see only the machines this agent placed
   let discard = false;
   const ears = book && conn.heard
@@ -241,7 +243,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
       const up = await p.ready(); // a client that has just joined has no character for about 30 s
       if (!up.ok) { p.close(); throw new Error(up.reason); }
       const looks = new Looks(p);
-      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s) };
+      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge) };
     },
   });
   process.off('SIGTERM', onTerm); process.off('SIGINT', onInt);

@@ -342,6 +342,12 @@ export async function tick(b: Bridge): Promise<number> {
   return Number(await query(b, 'return tostring(game.tick)'));
 }
 
+/** Names of the players connected to the game (the player list, as Tab shows it), this player included. Read only. */
+export async function onlinePlayers(b: Bridge): Promise<string[]> {
+  const r = await query(b, 'local o = {} for _, p in pairs(game.connected_players) do o[#o + 1] = p.name end return helpers.table_to_json(o)');
+  return Array.isArray(r) ? r.map(String) : [];
+}
+
 export type Ping = { x: number; y: number; surface?: string };
 /** One line of the on-screen console. Chat lines carry the speaker and map pings; game notices have no speaker
  *  and keep their locale key as `text` with its `params`. */

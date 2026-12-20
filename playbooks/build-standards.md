@@ -1,6 +1,6 @@
 ---
 name: build-standards
-version: 1
+version: 2
 description: Load whenever you place buildings: how to lay out a small base that humans can read and extend.
 applies: burner-city, builder
 ---
@@ -34,8 +34,10 @@ it. Each rule has its reason after the dash.
   - Ore dropped on the ground is lost work.
 - Coal output goes into a chest at the end of the coal row, near the other rows.
   - One place to fetch fuel from.
-- Never build on or next to something a human built, and never take from their chests.
-  - It is their work; ask in chat first.
+- Usually leave other players' builds alone; think first.
+  - Whose is it, what is it for, would changing it improve things?
+  - Fix, complete or change another's build when it clearly improves things (a missing pole, an obsolete or blocking build) and say why.
+  - Building along an agreed plan on the board is expected.
 
 ## Labelling
 

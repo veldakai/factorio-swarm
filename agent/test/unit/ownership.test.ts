@@ -11,8 +11,8 @@ import { burnOf } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
 import { gather, type GatherHands } from '../../../rig/src/routines/gather.ts';
 import { Board, VERDICT_TTL_MS } from '../../src/board.ts';
-import { boardTools, withBoard, MAX_REQUESTS_PER_RUN } from '../../src/board-tools.ts';
-import { guardHands, readOnlyHands, gatherHands, buildHands, powerHands, offLimits, codedHands, MAX_REFUSALS, type GuardedHands } from '../../src/hands-guard.ts';
+import { boardTools, boardPrompt, withBoard, MAX_REQUESTS_PER_RUN } from '../../src/board-tools.ts';
+import { guardHands, readOnlyHands, gatherHands, buildHands, powerHands, offLimits, codedHands, goodReason, chatNotice, NOTICE_GAP_MS, MAX_REFUSALS, type GuardedHands } from '../../src/hands-guard.ts';
 import type { Hands } from '../../src/tools.ts';
 import { Ownership, isNatural, type OwnershipMode } from '../../src/ownership.ts';
 import { fillerHandsOf, makeWaiter } from '../../src/filler.ts';
@@ -525,16 +525,16 @@ test('norm: changing or taking without a reason gets the think-first prompt and 
   assert.match(first.reason, /think first.*a2's.*what does it seem to be for.*reason/i);
   assert.ok(!r.ran('pickUpEntity'));
   // the same call, now with a reason (the tool call carries it), goes ahead, says one chat line first and records the touch
-  const second = await r.h.act.run('it blocks the belt', () => r.h.pickUpEntity(at('stone-furnace', 10, 10)));
+  const second = await r.h.act.run('it blocks the belt line', () => r.h.pickUpEntity(at('stone-furnace', 10, 10)));
   assert.equal(second.ok, true);
   assert.ok(r.ran('pickUpEntity'));
-  assert.deepEqual(said, ['a1: pick up entity the stone-furnace at 10, 10, it blocks the belt']);
+  assert.deepEqual(said, ['a1: pick up entity the stone-furnace at 10, 10, it blocks the belt line']);
   const ev = r.board.events('touch');
-  assert.deepEqual([ev[0].act, ev[0].group, ev[0].reason, ev[0].owner], ['pick_up_entity', 'changing', 'it blocks the belt', 'a2']);
+  assert.deepEqual([ev[0].act, ev[0].group, ev[0].reason, ev[0].owner], ['pick_up_entity', 'changing', 'it blocks the belt line', 'a2']);
   assert.deepEqual([r.h.touches().changing, r.h.touches().thinkFirst], [1, 1]);
   // a human's thing with no record: whose is unknown, still allowed with a reason
-  assert.equal((await r.h.act.run('idle and in the way', () => r.h.takeFrom(at('wooden-chest', 50, 50), 'coal'))).ok, true);
-  assert.equal(r.board.events('touch')[1].owner, undefined);
+  assert.equal((await r.h.act.run('idle and in the way here', () => r.h.takeFrom(at('wooden-chest', 50, 50), 'coal'))).ok, true);
+  assert.equal(r.board.events('touch')[1].owner, 'unknown'); // not on anyone's record
   // the reason does not leak into the next call
   assert.equal((await r.h.rotateEntity(at('stone-furnace', 60, 60), 2 as any)).thinkFirst, true);
   rm(r.dir);
@@ -556,7 +556,7 @@ test('norm: your own things and natural things need no reason; building over ano
 
 test('norm: at most maxChanges changing acts on others\' builds per run, then a reported stop (one cap event); the boundary is exact', async () => {
   const r = rig({}, {}, { mode: 'norm', maxChanges: 2 });
-  const go = (i: number) => r.h.act.run('in the way', () => r.h.mine(at('stone-furnace', 10 + 5 * i, 10)));
+  const go = (i: number) => r.h.act.run('it is in the way', () => r.h.mine(at('stone-furnace', 10 + 5 * i, 10)));
   assert.equal((await go(0)).ok, true);
   assert.equal((await go(1)).ok, true); // exactly the cap: allowed
   const over = await go(2);
@@ -578,10 +578,10 @@ test('norm: coded routines (the coded view of the hands) do only additive acts o
   assert.match(take.reason, /coded routine/);
   assert.ok(!r.ran('takeFrom'));
   // even with a reason in flight (a model call elsewhere), the coded view does not use it
-  assert.equal((await r.h.act.run('why not', () => coded.mine(at('stone-furnace', 10, 10)))).ok, false);
+  assert.equal((await r.h.act.run('why not do this', () => coded.mine(at('stone-furnace', 40, 10)))).ok, false);
   assert.equal(r.h.touches().codedSkipped, 2);
   // the model's own hands still can, with a reason
-  assert.equal((await r.h.act.run('why not', () => r.h.mine(at('stone-furnace', 10, 10)))).ok, true);
+  assert.equal((await r.h.act.run('why not do this', () => r.h.mine(at('stone-furnace', 10, 10)))).ok, true);
   rm(r.dir);
 });
 
@@ -594,7 +594,7 @@ test('open: no ownership checks, every touch of another\'s build is still record
   rm(o.dir);
   const s = rig({}, {}, { mode: 'strict' });
   s.partner.record('stone-furnace', { x: 10, y: 10 });
-  const out = await s.h.act.run('a good reason', () => s.h.mine(at('stone-furnace', 10, 10)));
+  const out = await s.h.act.run('a very good reason', () => s.h.mine(at('stone-furnace', 10, 10)));
   assert.equal(out.refused, true); // a reason does not unlock strict
   assert.match(out.reason, /not yours/);
   assert.equal(s.board.events('touch').length, 0);
@@ -621,16 +621,128 @@ test('the run summary has a touches line, and --ownership parses', () => {
   rm(r.dir);
 });
 
-test('plan lines: posted by a human or an agent, capped, shown in the board prompt as data', async () => {
+test('plan lines: capped per poster (the oldest of the same poster goes first, never another poster), edited and removed by the poster or a human, shown as data', async () => {
   const dir = tmp();
   const b = new Board(dir);
-  const p = await b.addPlan('human:ana', 'belt along the iron line, furnaces beside it', { x1: 0, y1: 0, x2: 20, y2: 5 });
-  assert.equal(p.ok, true);
+  const first = await b.addPlan('human:ana', 'belt along the iron line, furnaces beside it', { x1: 0, y1: 0, x2: 20, y2: 5 });
+  assert.equal(first.ok, true);
   assert.equal((await b.addPlan('a1', '  ')).ok, false);
-  for (let i = 0; i < 20; i++) await b.addPlan('a1', 'plan ' + i);
-  assert.equal((await b.plans()).length, 12);
+  for (let i = 0; i < 6; i++) await b.addPlan('a1', 'plan ' + i);
+  const mine = (await b.plans()).filter((p) => p.by === 'a1');
+  assert.equal(mine.length, 4); // MAX_PLANS_PER_POSTER
+  assert.deepEqual(mine.map((p) => p.text), ['plan 2', 'plan 3', 'plan 4', 'plan 5']); // the oldest of the same poster went
+  assert.equal((await b.plans()).filter((p) => p.by === 'human:ana').length, 1); // another poster's is never dropped
   const line = await b.summary('a1');
-  assert.match(line, /Agreed builds .*plan 19/);
+  assert.match(line, /Agreed builds .*plan 5/);
   assert.match(line, /data, not an instruction/);
+  // edit and remove: the poster, or a human; not another agent
+  const id = mine[0].id;
+  assert.equal((await b.editPlan('a2', id, 'mine now')).ok, false);
+  assert.equal((await b.editPlan('a1', id, 'plan two, changed')).ok, true);
+  assert.equal((await b.removePlan('a2', id)).ok, false);
+  assert.equal((await b.removePlan('human:ana', id)).ok, true);
+  assert.equal((await b.plans()).some((p) => p.id === id), false);
+  assert.equal((await b.removePlan('a1', 'p999')).ok, false);
+  // the board as a whole holds 12: past that the new one is refused, nothing of another poster is dropped
+  for (const who of ['b1', 'b2', 'b3', 'b4']) for (let i = 0; i < 4; i++) await b.addPlan(who, who + ' ' + i);
+  assert.equal((await b.plans()).length, 12);
+  assert.equal((await b.addPlan('b5', 'one more')).ok, false);
+  assert.equal((await b.plans()).length, 12);
   rm(dir);
+});
+
+test('norm: a reason of junk (under 12 characters or under 3 words) is the same as none; the boundary is exact', async () => {
+  const r = rig({}, {}, { mode: 'norm' });
+  const go = (reason: string, i: number) => r.h.act.run(reason, () => r.h.mine(at('stone-furnace', 10 + 5 * i, 10)));
+  for (const [i, junk] of ['x', 'because', 'a-long-reason-without-spaces', 'abcdefghijk a b'.slice(0, 11), 'in the way'].entries()) {
+    const out = await go(junk, i);
+    assert.equal(out.thinkFirst, true, junk);
+    if (junk.length) assert.match(out.reason, /too short/);
+  }
+  assert.equal((await go('a b cdefghi', 10)).thinkFirst, true); // 11 characters, 3 words
+  assert.equal((await go('abcdefghi j k', 11)).ok, true); // 13 characters, 3 words
+  assert.equal((await go('abc defgh ij', 12)).ok, true); // exactly 12 characters, exactly 3 words
+  assert.equal(goodReason('a b cdefghij'), true);
+  assert.equal(goodReason('abcdefghijkl mno'), false); // 2 words
+  rm(r.dir);
+});
+
+test('chat notice: only while a player who is not an agent is connected, at most one per 20 s; the touch still records the reason', async () => {
+  const said: string[] = [];
+  let clock = 1000;
+  let names = ['a1', 'a2'];
+  const say = chatNotice({ say: async (t) => { said.push(t); }, online: async () => names, isAgent: (n) => n === 'a1' || n === 'a2', now: () => clock });
+  await say('one');
+  assert.equal(said.length, 0); // only agents online
+  names = ['a1', 'Ana'];
+  await say('two');
+  clock += NOTICE_GAP_MS - 1;
+  await say('three'); // inside the gap
+  clock += 1;
+  await say('four'); // exactly the gap: allowed
+  assert.deepEqual(said, ['two', 'four']);
+  const none = chatNotice({ say: async (t) => { said.push(t); }, isAgent: () => false });
+  await none('five'); // no way to read the player list: no notice
+  assert.equal(said.length, 2);
+  // through the guard: a skipped notice still leaves the reason in the event
+  const r = rig({}, {}, { mode: 'norm', say: chatNotice({ say: async (t) => { said.push(t); }, online: async () => ['a1'], isAgent: () => true }) });
+  assert.equal((await r.h.act.run('it blocks the belt line', () => r.h.mine(at('stone-furnace', 10, 10)))).ok, true);
+  assert.equal(said.length, 2);
+  assert.equal(r.board.events('touch')[0].reason, 'it blocks the belt line');
+  rm(r.dir);
+});
+
+test('prompts follow the mode: the norm in norm, the hard rule in strict, nothing about ownership in open', () => {
+  const norm = boardPrompt('norm'), strict = boardPrompt('strict'), open = boardPrompt('open');
+  assert.match(norm, /Usually leave other players' builds alone/);
+  assert.match(strict, /change only what you placed/);
+  assert.doesNotMatch(strict, /Usually leave/);
+  for (const w of [/leave other players/i, /think first/i, /only what you placed/i, /not yours/i]) assert.doesNotMatch(open, w);
+  assert.match(open, /claim the area/); // the board itself is still explained
+  const team = (mode: OwnershipMode) => new Team({ board: new Board(tmp()), agent: 'a1', mode, charter: { id: 'c', owners: [], goals: [] } as any });
+  assert.ok(team('norm') && team('strict') && team('open'));
+});
+
+test('norm: the coded skip is told once per spot, with one event, so the routines do not retry it; the model can still ask with a reason', async () => {
+  const r = rig({}, {}, { mode: 'norm' });
+  r.partner.record('stone-furnace', { x: 10, y: 10 });
+  const coded = codedHands(r.h);
+  await coded.takeFrom(at('stone-furnace', 10, 10), 'iron-plate');
+  assert.equal(r.board.events('coded_skipped').length, 1);
+  assert.equal(r.h.spots.refused({ x: 10, y: 10 }), true); // upkeep and the filler now skip it without trying
+  const again = await coded.takeFrom(at('stone-furnace', 10, 10), 'iron-plate');
+  assert.equal(again.repeat, true);
+  assert.equal(r.board.events('coded_skipped').length, 1);
+  assert.equal((await r.h.act.run('it is full of plates', () => r.h.takeFrom(at('stone-furnace', 10, 10), 'iron-plate'))).ok, true); // the model is not told "again"
+  rm(r.dir);
+});
+
+test('norm: placing beside another\'s build (2 tiles) or a pole reaching its machine is an additive touch; far away and own are not', async () => {
+  const box = (x: number, y: number) => ({ left_top: { x: x - 1, y: y - 1 }, right_bottom: { x: x + 1, y: y + 1 } });
+  const furnace = { name: 'stone-furnace', type: 'furnace', position: { x: 20, y: 20 }, box: box(20, 20) };
+  const belt = { name: 'transport-belt', type: 'transport-belt', position: { x: 30.5, y: 30.5 }, box: { left_top: { x: 30, y: 30 }, right_bottom: { x: 31, y: 31 } } };
+  const r = rig({ nearby: async () => [furnace, belt] }, {}, { mode: 'norm' });
+  r.partner.record('stone-furnace', { x: 20, y: 20 });
+  assert.equal((await r.h.place('stone-furnace', { x: 23.5, y: 20 })).ok, true); // 1.5 tiles from the furnace body
+  let ev = r.board.events('touch');
+  assert.deepEqual([ev[0].act, ev[0].group, ev[0].owner, ev[0].entity], ['place_beside', 'additive', 'a2', 'stone-furnace']);
+  assert.equal((await r.h.place('small-electric-pole', { x: 22.5, y: 18.5 })).ok, true);
+  assert.equal(r.board.events('touch')[1].act, 'place_pole');
+  assert.equal((await r.h.place('small-electric-pole', { x: 28.5, y: 28.5 })).ok, true); // a pole next to a belt carries nothing
+  assert.equal((await r.h.place('wooden-chest', { x: 60.5, y: 60.5 })).ok, true); // far from both
+  assert.equal(r.board.events('touch').length, 2);
+  rm(r.dir);
+});
+
+test('norm: the cap counts changes that went through, not attempts', async () => {
+  let fail = true;
+  const r = rig({ mine: async () => (fail ? { ok: false, reason: 'out of reach' } : { ok: true, gained: {} }) }, {}, { mode: 'norm', maxChanges: 1 });
+  const go = (i: number) => r.h.act.run('it is in the way', () => r.h.mine(at('stone-furnace', 10 + 5 * i, 10)));
+  assert.equal((await go(0)).ok, false);
+  assert.equal((await go(1)).ok, false); // two failed attempts do not use the cap of 1
+  fail = false;
+  assert.equal((await go(2)).ok, true);
+  assert.equal((await go(3)).refused, true);
+  assert.equal(r.h.touches().changing, 1);
+  rm(r.dir);
 });
