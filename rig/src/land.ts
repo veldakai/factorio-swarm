@@ -8,7 +8,6 @@ import { lockDir, takeLock } from './lock.ts';
 
 /** The live status files: always read and written in the main checkout, committed by the landing command only. */
 export const STATUS_FILES = ['status/build-matrix.json', 'status/work-log.jsonl'];
-export const BACKUP_REMOTE = 'backup';
 const GIT_MS = 60_000;
 
 export type Out = { ok: boolean; out: string };
@@ -36,10 +35,10 @@ export function defaultChecks(main: string): Check[] {
   return [fs.existsSync(tsc) ? { cmd: tsc, args: ['--noEmit', '-p', '.'] } : { cmd: 'npx', args: ['tsc', '--noEmit', '-p', '.'] }, { cmd: 'npm', args: ['test'] }];
 }
 
-export type LandResult = { ok: boolean; reason?: string; files?: string[]; range?: string; commits?: string[]; pushed?: boolean | null; notes: string[] };
+export type LandResult = { ok: boolean; reason?: string; files?: string[]; range?: string; commits?: string[]; notes: string[] };
 
 export type LandOpts = {
-  cwd: string; dryRun?: boolean; checks?: Check[]; checkTimeoutMs?: number; remote?: string; lockWaitMs?: number;
+  cwd: string; dryRun?: boolean; checks?: Check[]; checkTimeoutMs?: number; lockWaitMs?: number;
   log?: (line: string) => void;
 };
 
@@ -61,7 +60,6 @@ export async function land(o: LandOpts): Promise<LandResult> {
   if (!o.checks && !(tree + path.sep).startsWith(path.join(main, '.claude/worktrees') + path.sep)) {
     return refuse(`this worktree is outside ${path.join(main, '.claude/worktrees')}, so it has no node_modules and the checks (tsc, npm test) would fail: create it there (git worktree add .claude/worktrees/NAME -b NAME)`);
   }
-  const remote = o.remote ?? BACKUP_REMOTE;
   const checkMs = o.checkTimeoutMs ?? 10 * 60_000;
 
   const preflight = (): LandResult | null => {
@@ -84,7 +82,7 @@ export async function land(o: LandOpts): Promise<LandResult> {
     const ahead = Number(git(tree, ['rev-list', '--count', `${m}..${b}`]).out);
     const mt = git(tree, ['merge-tree', '--write-tree', '--name-only', m, b]);
     if (!mt.ok) return refuse('rebasing onto ' + m + ' would conflict', mt.out.split('\n\n')[0].split('\n').slice(1));
-    notes.push(`dry run: ${b} has ${ahead} commit(s) ahead of ${m}; it would rebase cleanly. Not run: checks (${(o.checks ?? defaultChecks(main)).map((c) => path.basename(c.cmd) + ' ' + c.args.join(' ')).join('; ')}), fast-forward, status commit, push`);
+    notes.push(`dry run: ${b} has ${ahead} commit(s) ahead of ${m}; it would rebase cleanly. Not run: checks (${(o.checks ?? defaultChecks(main)).map((c) => path.basename(c.cmd) + ' ' + c.args.join(' ')).join('; ')}), fast-forward, status commit`);
     return { ok: true, notes };
   }
 
@@ -130,15 +128,8 @@ export async function land(o: LandOpts): Promise<LandResult> {
       }
     } finally { statusLock(); }
 
-    let pushed: boolean | null = null;
-    if (lines(git(main, ['remote']).out).includes(remote)) {
-      const p = git(main, ['push', remote, m], { timeoutMs: GIT_MS });
-      pushed = p.ok;
-      notes.push(p.ok ? `pushed ${m} to ${remote}` : `push to ${remote} failed (main is landed): ${p.out.split('\n').slice(-3).join(' | ')}`);
-    } else notes.push(`no remote named ${remote}: not pushed`);
-
     const end = git(main, ['rev-parse', 'HEAD']).out;
-    return { ok: true, range: `${before.slice(0, 7)}..${end.slice(0, 7)}`, commits: lines(git(main, ['log', '--oneline', `${before}..${end}`]).out), pushed, notes };
+    return { ok: true, range: `${before.slice(0, 7)}..${end.slice(0, 7)}`, commits: lines(git(main, ['log', '--oneline', `${before}..${end}`]).out), notes };
   } finally { release(); }
 }
 

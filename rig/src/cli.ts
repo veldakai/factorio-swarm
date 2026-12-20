@@ -45,7 +45,7 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N] [--bind local|lan] [--no-auto-pause] [--dry-run] | status | stop
                                          a play session: a server on the default map, AI agents and you (docs/play.md)
   swarm land [--dry-run]                 run inside a worktree: rebase onto main, tsc + npm test, fast-forward main,
-                                         commit the status files, push to backup (docs/workforce.md)
+                                         commit the status files (docs/workforce.md)
   swarm guard [status|set]               report / set the pre-commit guard of the main checkout (core.hooksPath)
   swarm work tree list                   worktrees: branch, commits not landed, uncommitted files, age; warns when idle a day
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]

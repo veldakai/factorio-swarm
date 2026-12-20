@@ -83,7 +83,7 @@ Working: yes (tested in temporary repositories; the guard is not yet set in the 
 `swarm land` refuses with uncommitted changes, rebases onto main (on a conflict it aborts and
 names the files), runs `tsc --noEmit` and `npm test` on the result, takes a landing lock, fast-forwards
 main without touching uncommitted files there (it refuses and names files the branch also changes),
-commits the two status files, and pushes main to the `backup` remote when it exists.
+and commits the two status files.
 
 | Shared by all trees (main checkout) | From the tree |
 | --- | --- |

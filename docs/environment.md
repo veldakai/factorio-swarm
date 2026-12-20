@@ -172,7 +172,7 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm status` | Servers, clients, whether each is running and reachable |
 | `swarm flow TRACE [--json]` | From a recorded run (run id, run directory or agent trace file): idle share by cause, model latency, longest stalls, actions per minute and the kinds of operator decision ([agents.md](agents.md#flow)); reads files only |
 | `swarm obs up` / `load` / `check` | The Grafana dashboard and its stores (see [observability.md](observability.md)) |
-| `swarm land [--dry-run]` | In a worktree: rebase on main, `tsc` and `npm test`, fast-forward main, commit the status files, push to `backup` ([workforce.md](workforce.md)) |
+| `swarm land [--dry-run]` | In a worktree: rebase on main, `tsc` and `npm test`, fast-forward main, commit the status files ([workforce.md](workforce.md)) |
 | `swarm guard [status\|set]` | Report or set the pre-commit guard of the main checkout |
 | `swarm work tree list` | Worktrees with unlanded commits, uncommitted files and idle time |
 | `swarm matrix set <item-id> <state> [--note "text"]` / `swarm matrix list [--state S]` | Update or list items of the build matrix |

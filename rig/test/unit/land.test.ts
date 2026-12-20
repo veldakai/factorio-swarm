@@ -18,21 +18,19 @@ const put = (dir: string, file: string, text: string): void => { fs.mkdirSync(pa
 const commit = (dir: string, file: string, text: string, msg = 'change ' + file): void => { put(dir, file, text); git(dir, 'add', '--', file); git(dir, 'commit', '-q', '-m', msg); };
 
 let n = 0;
-/** A main checkout (branch main, a backup remote) with its status files and two source files. */
-function repo(): { main: string; backup: string; wt: (branch: string) => string } {
+/** A main checkout (branch main) with its status files and two source files. */
+function repo(): { main: string; wt: (branch: string) => string } {
   const d = path.join(tmp, 'r' + n++);
-  const main = path.join(d, 'main'), backup = path.join(d, 'backup.git');
+  const main = path.join(d, 'main');
   fs.mkdirSync(main, { recursive: true });
-  git(d, 'init', '-q', '--bare', '-b', 'main', backup);
   git(main, 'init', '-q', '-b', 'main');
   git(main, 'config', 'user.name', 't'); git(main, 'config', 'user.email', 't@t');
   put(main, 'a.txt', 'a\n'); put(main, 'b.txt', 'b\n');
   for (const f of STATUS_FILES) put(main, f, 'start\n');
   git(main, 'add', '.'); git(main, 'commit', '-q', '-m', 'start');
-  git(main, 'remote', 'add', 'backup', backup);
   fs.mkdirSync(path.join(main, '.git/info'), { recursive: true }); fs.appendFileSync(path.join(main, '.git/info/exclude'), '.claude/\n');
   const wt = (branch: string): string => { const p = path.join(main, '.claude/worktrees', branch); git(main, 'worktree', 'add', '-q', p, '-b', branch); return p; };
-  return { main, backup, wt };
+  return { main, wt };
 }
 
 test('mainCheckout finds the main checkout from a worktree and from itself', () => {
@@ -42,7 +40,7 @@ test('mainCheckout finds the main checkout from a worktree and from itself', () 
   assert.equal(mainCheckout(tmp), tmp); // not a repository: itself
 });
 
-test('clean land: fast-forwards main, keeps unrelated uncommitted files, commits the status files, pushes to backup', async () => {
+test('clean land: fast-forwards main, keeps unrelated uncommitted files, commits the status files', async () => {
   const r = repo(); const w = r.wt('f1');
   commit(w, 'c.txt', 'c\n'); commit(w, 'a.txt', 'a2\n');
   put(r.main, 'b.txt', 'b is edited by the lead\n'); // dirty in main, not touched by the branch
@@ -58,17 +56,6 @@ test('clean land: fast-forwards main, keeps unrelated uncommitted files, commits
   assert.equal(log.length, 3, log.join('|')); assert.match(log[0], /^Status: live matrix/); // the two commits plus the status commit
   assert.equal(res.range, before.slice(0, 7) + '..' + git(r.main, 'rev-parse', '--short=7', 'HEAD'));
   assert.equal(res.commits?.length, 3);
-  assert.equal(res.pushed, true);
-  assert.equal(git(r.backup, 'rev-parse', 'main'), git(r.main, 'rev-parse', 'HEAD'));
-});
-
-test('no backup remote: lands and says it did not push', async () => {
-  const r = repo(); const w = r.wt('f1');
-  git(r.main, 'remote', 'remove', 'backup');
-  commit(w, 'c.txt', 'c\n');
-  const res = await land({ cwd: w, checks: OK });
-  assert.equal(res.ok, true); assert.equal(res.pushed, null);
-  assert.ok(res.notes.some((x) => /no remote named backup/.test(x)));
 });
 
 test('conflict: stops, aborts the rebase, leaves the branch intact and names the files', async () => {
@@ -109,7 +96,6 @@ test('a failing check blocks the landing', async () => {
   const res = await land({ cwd: w, checks: [{ cmd: 'sh', args: ['-c', 'echo tests are red; exit 3'] }] });
   assert.equal(res.ok, false); assert.match(res.reason!, /failed on the rebased branch/); assert.match(res.reason!, /tests are red/);
   assert.equal(git(r.main, 'rev-parse', 'HEAD'), before);
-  assert.equal(git(r.backup, 'branch', '--list').trim(), ''); // nothing was pushed
   assert.ok(!fs.existsSync(path.join(r.main, 'c.txt')));
 });
 
@@ -178,7 +164,6 @@ process.exit(r.ok ? 0 : 1);`);
   const [ta, tb] = [a, b].map((x) => JSON.parse(x.out.trim().split('\n').pop()!) as { from: number; to: number });
   const [first, second] = ta.to < tb.to ? [ta, tb] : [tb, ta];
   assert.ok(second.to - first.to >= 900, 'the second landing waited for the first (its checks ran after, not beside)');
-  assert.equal(git(r.backup, 'rev-parse', 'main'), git(r.main, 'rev-parse', 'HEAD'));
 });
 
 const HOOK = path.join(ROOT, 'githooks/pre-commit');
