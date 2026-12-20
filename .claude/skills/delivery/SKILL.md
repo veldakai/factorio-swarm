@@ -1,6 +1,6 @@
 ---
 name: delivery
-description: How a builder or reviewer in factorio-swarm delivers a task: recording its own phases for the dashboard, working in a tree shared with others, committing its own work, and reporting. Load at the start of every implementation or review task.
+description: How a builder or reviewer in factorio-swarm delivers a task: recording its own phases for the dashboard, working in its own git worktree, landing its work on main with swarm land, and reporting. Load at the start of every implementation or review task.
 ---
 
 # Delivering a task
@@ -15,18 +15,23 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - Do not record accepted or committed, and do not record spend: the lead does the first, and spend is taken from the transcripts.
 - A task that outgrows its estimate on the dashboard is fine; a task that changes scope is not: report instead.
 
-## A shared working tree
-- Other builders work in the same tree at the same time. Touch only the paths your brief gives you.
-- Re-read a shared file (a doc, cli.ts, run.ts) from disk right before you edit it. A builder once overwrote a doc section another had added two minutes earlier.
+## Your own worktree
+- You work in your own git worktree on your own branch, under .claude/worktrees/. Check with git worktree list. If you find yourself in the main checkout and your brief does not say so explicitly, stop and report.
+- Nobody else edits your worktree, and you never commit to main or edit files in the main checkout.
+- The game runtime, node_modules, status/build-matrix.json and status/work-log.jsonl are shared and live in the main checkout. The swarm commands reach them from any worktree. Never edit those two status files by hand and never commit them.
+- Game runs from your worktree use your code and the shared runtime: use only the server and client names your brief gives you.
+- Touch only the paths your brief gives you: two branches that edit the same lines end in a rebase conflict for whoever lands second.
 - No scratch files in the repository: use a temp directory and remove it.
 - Unrelated test or type failures in someone else's files: say so in the report, do not fix them.
 
-## Commit your own work
-- Builders commit when their done-checks pass, and commit review fixes as a further commit. Reviewers never commit.
+## Commit and land your own work
+- Builders commit on their branch, small and often, and commit review fixes as further commits. Reviewers never commit and never land.
 - Stage by explicit path only: never git add -A, git add ., or git commit -a. Check git diff --cached --stat before committing.
-- One short subject line saying what the change does. End the message with the Co-Authored-By attribution line your own session specifies. Do not push.
-- status/build-matrix.json and status/work-log.jsonl change all the time: include them in your commit when they are modified, by path.
-- A shared file (cli.ts, tools.ts, player.ts, a doc) may hold another builder's uncommitted hunks. git commit PATH takes the whole working-tree file, so it would commit their work too. Stage only your own hunks (write your patch with git diff, trim it to your hunks, git apply --cached), check git diff --cached, then commit without a path.
+- One short subject line saying what the change does. End the message with the Co-Authored-By attribution line your own session specifies. Never push anywhere yourself.
+- Land when your done-checks pass, and again after review fixes: ./swarm land. It rebases your branch on main, runs the type check and unit tests, and moves main forward. If it refuses, fix what it names (uncommitted files, a rebase conflict, red tests) and run it again. On a rebase conflict in a file outside your brief, stop and report.
+- Land early rather than late: work that sits on a branch for hours conflicts more and is invisible to everyone else.
+- Never use FSWARM_LEAD_OVERRIDE and never pass --no-verify.
+- Your report names what landed (the range swarm land printed) and anything still only on your branch.
 - Retry once on an index.lock error.
 - Run swarm matrix and swarm work commands one after the other, not in parallel.
 - A phase recorded by mistake: record the right phase straight after with a note saying which line was wrong; never edit the log.
