@@ -34,6 +34,9 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - Then record, commit and report as the delivery skill says.
 
 ## Rules that came out of reviews
+- Code that sends a secret to a URL refuses anything but https, sets redirect to error, and never puts the secret in an error, log, trace or test fixture. Nothing leaves the machine unless a flag asked for it: a key in the environment alone sends nothing.
+- An environment switch tests for a value (= 1), not for non-empty, and is documented where the other variables are.
+- Never send a real person's name or handle to an outside service: fixtures use invented names.
 - Every refusal, retry or re-plan loop has a cap for the whole run, not only per goal.
 - A path that abandons running work (a signal, a timeout race) is traced for double side effects, such as a second span or a second click.
 - Use the narrowest existing sense for a fact (senses.tick for the tick, not self()).
