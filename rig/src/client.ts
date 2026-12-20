@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { BIN, DYLIB, DYLIB_EXP, RUNTIME, clientDir, configIni, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
-import { isRunning, spawnDetached, stopProcess, waitFor, withTimeout } from './proc.ts';
+import { APP, BIN, DYLIB, DYLIB_EXP, RUNTIME, clientDir, configIni, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
+import { isRunning, openApp, stopProcess, waitFor, withTimeout } from './proc.ts';
 import { Bridge, type Reply, type Step } from './bridge.ts';
 
 export type ClientInfo = { agent: string; connect: string; pid?: number; started: string; profile?: Profile; size?: string; bridge?: BridgeBuild };
@@ -152,13 +152,16 @@ export async function startClient(agent: string, connect: string, opts: { size: 
   fs.rmSync(path.join(dir, 'factorio-current.log'), { force: true });
   const env: Record<string, string> = { DYLD_INSERT_LIBRARIES: dylib, FSWARM_SOCK: sock, FSWARM_LOG: path.join(dir, 'bridge.log') };
   if (opts.attached) env.FSWARM_ATTACHED = '1';
-  const pid = spawnDetached(BIN, [
-    '-c', path.join(dir, 'config/config.ini'),
+  // Through LaunchServices with -g: a GUI program started directly by a process of the front app (Terminal) is
+  // activated by AppKit at launch and takes the keyboard focus. See docs/environment.md (Focus).
+  const ini = path.join(dir, 'config/config.ini');
+  const pid = await openApp(APP, BIN, [
+    '-c', ini,
     '--mp-connect', connect,
     '--disable-audio',
     '--window-size', opts.size,
     ...(opts.password ? ['--password', opts.password] : []),
-  ], { cwd: dir, env, outFile: path.join(dir, 'client.out') });
+  ], { env, outFile: path.join(dir, 'client.out'), background: !opts.attached, needle: ini });
   const info: ClientInfo = { agent, connect, pid, started: new Date().toISOString(), profile, size: opts.size, ...(build === 'exp' ? { bridge: build } : {}) };
   writeJson(path.join(dir, 'client.json'), info);
   const log = path.join(dir, 'factorio-current.log');

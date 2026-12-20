@@ -62,8 +62,21 @@ Agent clients run as background windows on the same desktop. The bridge makes su
 - the game keeps running at 60 fps while covered or on another Space;
 - input goes straight into that one process. The system cursor and keyboard are untouched.
 
-Verified: starting a client while another app was in front left that app in front.
 Sound is off (`--disable-audio`).
+
+**Launch.** `swarm client start` launches the game through LaunchServices in the background
+(`open -n -g`, the bridge passed with `--env`). A game started directly by a process of the
+front app (Terminal running Claude Code) is activated by AppKit at launch and takes the
+keyboard focus; the bridge cannot stop that. Measured on macOS 27.2, game 2.1.25:
+
+| Launch | Launcher's app in front | Focus taken |
+| --- | --- | --- |
+| Direct spawn (before) | yes | 14 of 14 eval starts in 4 h, held 0.2 to 46 s (median about 2 s) |
+| Direct spawn (before) | no | 0 |
+| `open -g` (now) | yes | 0 (Terminal stayed in front through start, join, stop) |
+
+Window ops, profile switch and stop took no focus in either case.
+Regression test: `node --test rig/test/live/focus.test.ts` (needs a server, see the file).
 
 Because a parked window ignores the mouse, you move it with a command, not by dragging:
 

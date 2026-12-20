@@ -30,6 +30,39 @@ export function spawnDetached(bin: string, args: string[], opts: { cwd: string; 
   return child.pid;
 }
 
+/** Arguments for `open` that start a new instance of an app bundle through LaunchServices. With `background` (-g)
+ *  macOS does not activate it at launch. Only `env` reaches the app: LaunchServices does not pass our environment. */
+export function openArgs(app: string, args: string[], opts: { env: Record<string, string>; outFile: string; background: boolean }): string[] {
+  return [
+    '-n', ...(opts.background ? ['-g'] : []), '-a', app,
+    '--stdout', opts.outFile, '--stderr', opts.outFile,
+    ...Object.entries(opts.env).flatMap(([k, v]) => ['--env', `${k}=${v}`]),
+    '--args', ...args,
+  ];
+}
+
+/** Pid of the process whose command line is `bin` followed by arguments that contain `needle` (not `open` itself). */
+export function findPid(bin: string, needle: string): number | undefined {
+  const out = execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 5000, maxBuffer: 16 << 20 });
+  for (const line of out.split('\n')) {
+    const m = /^\s*(\d+) (.*)$/.exec(line);
+    if (m && m[2].startsWith(bin + ' ') && m[2].includes(needle)) return Number(m[1]);
+  }
+  return undefined;
+}
+
+/** Starts an app bundle with `open` (see openArgs) and returns the pid of its executable `bin`, found by `needle`. */
+export async function openApp(app: string, bin: string, args: string[], opts: { env: Record<string, string>; outFile: string; background: boolean; needle: string }): Promise<number> {
+  execFileSync('open', openArgs(app, args, opts), { timeout: 30_000, stdio: 'ignore' });
+  const end = Date.now() + 15_000;
+  while (Date.now() < end) {
+    const pid = findPid(bin, opts.needle);
+    if (pid) return pid;
+    await sleep(200);
+  }
+  throw new Error(`started ${app} but found no process running ${bin} with ${opts.needle}`);
+}
+
 /** Polls `check` until it returns true. Fails on timeout or as soon as `alive` says the process died. */
 export async function waitFor(what: string, check: () => boolean | Promise<boolean>, timeoutMs: number, alive: () => boolean = () => true): Promise<void> {
   const end = Date.now() + timeoutMs;
