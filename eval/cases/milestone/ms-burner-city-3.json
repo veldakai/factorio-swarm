@@ -1,0 +1,43 @@
+{
+  "id": "ms-burner-city-3",
+  "level": "milestone",
+  "version": 1,
+  "proves": "one agent goes on from the burner base to steam power, a powered lab fed red science packs and automation researched (a trial: failure is a measurement)",
+  "tags": [
+    "burner",
+    "charter",
+    "power",
+    "trial"
+  ],
+  "charter": "burner-city-3",
+  "world": {
+    "save": "fresh",
+    "seeds": [
+      1577936
+    ]
+  },
+  "agents": [
+    {
+      "model": "claude-haiku-5-5",
+      "playbooks": [
+        "burner-city",
+        "burner-power"
+      ],
+      "capPerHour": 3,
+      "stepsPerTask": 50
+    }
+  ],
+  "limits": {
+    "wallSeconds": 1800,
+    "usd": 0.6,
+    "expectUsd": 0.15
+  },
+  "score": {
+    "goals": "truth"
+  },
+  "repeats": {
+    "change": 0,
+    "nightly": 1,
+    "gate": 1
+  }
+}
