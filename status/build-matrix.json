@@ -298,6 +298,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Slots and buttons found on screen at run time; deployed; tested at 1280x720 and 1476x900"
+        },
+        {
+          "id": "focus-steal",
+          "title": "Client start and stop never take keyboard focus from the operator",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "measure focus changes over a client's life, then stop launches activating"
         }
       ]
     },
