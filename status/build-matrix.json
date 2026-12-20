@@ -692,9 +692,9 @@
         {
           "id": "craft-says-why",
           "title": "craft names the real reason it cannot make an item and makes intermediates itself",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: cell identity, wrong-queue cancel, query after open, drop intermediates"
+          "note": "landed 94261fb: craft clicks the recipe's own cell (was: first search result, so 'inserter' made burner inserters), precise reasons, wrong queue entry cancelled; live 9 items exact, cold and warm; reviewed with one fix round"
         }
       ]
     },
