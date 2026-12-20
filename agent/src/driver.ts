@@ -26,7 +26,7 @@ export const STAND_BY_MS = 5 * 60_000;
 
 export const MAX_ATTEMPTS = 3;
 /** Look turns per run for a team unit that has no open goal but is not done (a goal of it is unknown). */
-export const MAX_LOOK_TURNS = 6;
+export const MAX_LOOK_TURNS = 4;
 /** Blocked claims refused for contradicting Memory, per run. */
 export const MAX_REFUSALS = 3;
 /** Model attempts at the final check, each after the coded sequence (refuel round, production look, evaluate). */
@@ -503,7 +503,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         goal = finalGoal;
       }
       const n = attempts.get(goal.id) ?? 0;
-      if (n >= (final ? (o.limits?.maxFinalAttempts ?? MAX_FINAL_ATTEMPTS) : maxAttempts)) {
+      if (!lookVerdict && n >= (final ? (o.limits?.maxFinalAttempts ?? MAX_FINAL_ATTEMPTS) : maxAttempts)) {
         if (goal.id !== FINAL && await replan('attempts_exhausted', goal.id)) continue;
         if (o.team && unit) { await o.team.fail(unit, `${goal.id}: ${blockedBy.get(goal.id) ?? reports.get(goal.id) ?? 'not done'}`.slice(0, 200)); attempts.delete(goal.id); continue; }
         if (blockedBy.has(goal.id)) return end('blocked', `${goal.id}: ${blockedBy.get(goal.id)} (declared blocked in ${n} attempts)`);
@@ -549,7 +549,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       costUsd += out.costUsd; inflight = 0; // also when killed meanwhile: the task did return its total
       if (killed) return await killedResult;
       tasks++; steps += out.steps;
-      attempts.set(goal.id, n + 1);
+      if (!lookVerdict) attempts.set(goal.id, n + 1); // a look turn is bounded by MAX_LOOK_TURNS alone
       blockedBy.delete(goal.id);
       results = await check(); // after every task, so a claim is recorded next to what the checks say
       if (o.planner) outcomes.push({ goal: goal.id, status: out.kind === 'stopped' ? 'capped' : out.claim ? out.claim.status : 'ended', reason: (out.kind === 'stopped' ? `stopped: ${out.detail}` : out.claim ? out.claim.reason : out.text).replace(/\s+/g, ' ').slice(0, 300) });

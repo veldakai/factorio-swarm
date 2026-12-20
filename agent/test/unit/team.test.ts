@@ -302,12 +302,13 @@ test('the look-turn limit is per goal: when it is reached the run ends stuck nam
   let turns = 0;
   const out = await runCharter({
     agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => tick }, team: new Team({ board, agent: 'a1', charter: c, memory }), sleep: async () => {},
-    limits: { maxAttempts: 20, maxFinalAttempts: 20 }, // the attempt cap of a goal (default 3) would end the run before the look limit; the drill look is fresh at the first evaluation, stale once the first turn has passed
+    // default attempt limits: look turns do not count as attempts. The drill look is fresh at the first evaluation, stale once the first turn has passed
     runOne: async (goal, t) => { turns++; if (turns === 1) { memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick: tick + 20000, wall: 0 }); tick += 20000; } /* then the agent never looks: the drill stays stale */ return runTask({ agent: 'a1', goal, system: 'S', model: new ScriptedModel([say('ok')]), tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 }); },
   });
   assert.equal(out.outcome, 'stuck', `${turns} ${out.detail}`);
   assert.equal(turns, 1 + MAX_LOOK_TURNS, out.detail); // the wood turn, then the limit of that goal exactly
-  assert.match(out.detail, /still unknown after 6 look turns each: fuel: /);
+  assert.match(out.detail, /still unknown after 4 look turns each: fuel: /);
+  assert.equal((await board.allTasks('a1')).some((x) => x.state === 'failed'), false); // the attempts rule did not fail the unit
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
