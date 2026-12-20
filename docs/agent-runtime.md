@@ -98,7 +98,9 @@ to the model as an error result with the reason. Tools bound their own output (`
 Tools (look, then know: facts come from look tools, each paired with the gesture a human
 would make, remembered with an age; changing tools mark the affected memory stale).
 
-**Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were. A look that fails leaves that one fact stale. Cost measured live (Factorio 2.1.25, background profile): 0.04 to 0.11 s per machine over the transfer alone.
+**Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were, except those within 3 tiles of a chest or container that was acted on (what feeds or empties it may have changed status). A hover in the tick of the click can still show the old count: when the item that moved shows the same count as before, it reads again after the next tick (3 reads, 0.5 s at most) and, if still unchanged, records what it sees and says so in `now_in_it.note`. A look that fails leaves that one fact stale.
+
+Which looks a tool voids: `craft` and `start_research` none of the machines; `gather` none; `mine` and `pick_up_entity` those within 2 tiles of the target; `rotate` and `set_recipe` the target only; `place` those within 6 tiles, then it hovers the new entity once and records that as its fresh look; a filler collect round none (it re-reads what it took from). Cost measured live (Factorio 2.1.25, background profile): 0.04 to 0.11 s per machine over the transfer alone.
 
 
 | Group | Tool | Gesture | Returns |

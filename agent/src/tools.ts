@@ -159,7 +159,9 @@ function seen<T>(r: Seen<T>, shape: (v: T) => Record<string, unknown>): ToolResu
  * A tool that changes the world or the inventory: whatever the outcome, remembered facts of these kinds are no longer trusted.
  * Kinds are the ones in rig/src/looks.ts: inventory, around (entities on screen), at (hover panel, incl. contents), map (charted
  * patches), richness (ore amount of a tile), crafting, research. Each tool below lists what it can change; a kind it leaves out
- * is left on purpose, with the reason beside the tool.
+ * is left on purpose, with the reason beside the tool. "at" is the look at one machine: only tools that can change a machine list it, and
+ * those that change a few (mine, pick up, rotate, set_recipe, place, transfers) are wrapped in keepingFarLooks or keepingOtherLooks, which
+ * put back the looks they cannot have changed. craft and start_research leave "at" alone: they do not touch machines in the world.
  */
 function changing(tool: Tool, kinds: string[]): Tool {
   return {
@@ -468,7 +470,7 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
   routine: { name: GATHER.name, version: GATHER.version },
   deadlineSeconds: (i) => Math.min((i.max_seconds as number | undefined) ?? MAX_CALL_SECONDS, MAX_CALL_SECONDS) + DEADLINE_MARGIN_SECONDS,
   run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...(interrupted ? { interrupted } : {}) }),
-}, ['inventory', 'around', 'at', 'richness', 'map']);
+}, ['inventory', 'around', 'richness', 'map']); // not "at": gathering changes no machine
 export const gather: Tool = gatherTool(); // mining can exhaust ore tiles and trees, and the routine walks
 
 export const pickItem: Tool = changing({
@@ -885,6 +887,20 @@ export function rememberingPlace(tool: Tool): Tool {
   };
 }
 
+/** place: the new entity is hovered once and that is recorded as its fresh look (act, then look, then record). A failing look leaves it unknown; the place stands. */
+export function lookingAfterPlace(tool: Tool): Tool {
+  return {
+    ...tool,
+    async run(h, i) {
+      const r = await tool.run(h, i);
+      if (!r.ok) return r;
+      const e = r.entity as { name?: string; position?: { x: number; y: number } } | undefined;
+      try { await h.looks.at({ name: e?.name ?? (i.item as string), position: e?.position ?? { x: i.x as number, y: i.y as number } }, { refresh: true }); } catch { /* the entity is placed; its look is only a memory */ }
+      return r;
+    },
+  };
+}
+
 /** pick_up_entity: a machine taken back is no longer known. */
 export function forgettingPickUp(tool: Tool): Tool {
   return {
@@ -909,11 +925,13 @@ export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
     ...tool,
     description: `${tool.description}${added}`,
     async run(h, i) {
+      const before = how === 'hover' ? rememberedCounts(h, i) : undefined; // what the last look showed, to tell a read that is too early
       const r = await tool.run(h, i);
       if (!r.ok) return r;
       try {
-        const v = how === 'hover' ? await hoverAfter(h, i) : await windowAfter(h, i);
-        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}) } };
+        const a = how === 'hover' ? await hoverAfter(h, i, before, expectedMoves(tool.name, i, r)) : { out: await windowAfter(h, i) };
+        const v = a.out;
+        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}), ...(a.note ? { note: a.note } : {}) } };
       } catch { /* the change was made; the fact stays stale */ }
       return r;
     },
@@ -923,9 +941,47 @@ export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
 type Hands_ = Parameters<Tool['run']>[0];
 const asTarget = (i: Record<string, unknown>) => ({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
 
-async function hoverAfter(h: Hands_, i: Record<string, unknown>): Promise<ReturnType<typeof hoveredOut> | undefined> {
-  const l = await h.looks.at(asTarget(i), { refresh: true }); // remembers the fresh look itself, after the change
-  return l.ok ? hoveredOut(l.value) : undefined;
+/** How many of an item a hover shows, fuel and contents together. */
+const heldOf = (v: Hovered, item: string) => [...(v.fuel ?? []), ...(v.contents ?? [])].filter((s) => s.name === item).reduce((n, s) => n + s.count, 0);
+/** The item counts of the machine's remembered look (stale or not), or undefined when it was not looked at. */
+function rememberedCounts(h: Hands_, i: Record<string, unknown>): Hovered | undefined {
+  const t = asTarget(i);
+  for (const key of h.looks.memory.keys('at')) {
+    const v = h.looks.memory.recall<Hovered>('at', key, { tick: 0, wall: 0 })?.value;
+    if (v?.name === t.name && v.position && Math.hypot(v.position.x - t.position.x, v.position.y - t.position.y) < 0.5) return v;
+  }
+  return undefined;
+}
+/** The items a transfer says it moved (insert_into and feed_lab: the item and count moved; take_from: what it took). */
+function expectedMoves(tool: string, i: Record<string, unknown>, r: ToolResult): Record<string, number> {
+  if (tool === 'take_from') return Object.fromEntries(Object.entries((r.taken ?? {}) as Record<string, number>).filter(([, n]) => n > 0));
+  const item = tool === 'feed_lab' ? i.pack : i.item;
+  return typeof item === 'string' && typeof r.moved === 'number' && r.moved > 0 ? { [item]: r.moved } : {};
+}
+/** Reads at most this many times, within this long, when the first hover still shows the count from before the click. */
+const AFTER_READS = 3;
+const AFTER_MS = 500;
+const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * The hover after the change. A hover in the same game tick as the click can still show the old count: when the item that moved shows
+ * the same count as the look before, read again after the next tick (3 reads, 0.5 s at most). If it still shows the old count, what it
+ * sees is recorded (the game is the truth) and the answer says so.
+ */
+async function hoverAfter(h: Hands_, i: Record<string, unknown>, before: Hovered | undefined, moved: Record<string, number>): Promise<{ out: ReturnType<typeof hoveredOut> | undefined; note?: string }> {
+  const t0 = Date.now();
+  let l = await h.looks.at(asTarget(i), { refresh: true }); // remembers the fresh look itself, after the change
+  const same = (v: Hovered) => !!before && Object.keys(moved).some((item) => heldOf(v, item) === heldOf(before, item));
+  let reads = 1;
+  while (l.ok && same(l.value) && reads < AFTER_READS && Date.now() - t0 < AFTER_MS) {
+    const tick = (await h.self()).tick;
+    while (Date.now() - t0 < AFTER_MS && (await h.self()).tick <= tick) await sleepMs(30);
+    if ((await h.self()).tick <= tick) break; // the game does not advance: nothing to wait for
+    l = await h.looks.at(asTarget(i), { refresh: true });
+    reads++;
+  }
+  if (!l.ok) return { out: undefined };
+  return { out: hoveredOut(l.value), ...(same(l.value) ? { note: `the count of ${Object.keys(moved).join(', ')} did not change in ${reads} read${reads > 1 ? 's' : ''}: this is what the game shows now` } : {}) };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -952,7 +1008,9 @@ async function windowAfter(h: Hands_, i: Record<string, unknown>): Promise<Retur
 
 /**
  * A transfer into or out of one machine changes that machine's contents and nothing else a hover shows: the other hover facts stay as
- * true as they were. The changing() wrapper marks every hover fact stale; this puts back the ones that were fresh, except the target's.
+ * true as they were. The changing() wrapper marks every hover fact stale; this puts back the ones that were fresh, except the target's. A
+ * chest or other container is also what feeds or empties its neighbours (a drill whose output was full, an inserter): the looks within
+ * CONTAINER_NEIGHBOURS tiles of one are not put back. A furnace or drill that was fuelled changes no neighbour.
  */
 export function keepingOtherLooks(tool: Tool): Tool {
   return {
@@ -962,13 +1020,19 @@ export function keepingOtherLooks(tool: Tool): Tool {
       try {
         return await tool.run(h, i);
       } finally {
-        putBack(h, keep, (v) => v.name === i.name && !!v.position && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) < 1.5);
+        const container = isContainer(i.name as string, keep.find((k) => k.value.name === i.name && !!k.value.position && Math.hypot(k.value.position.x - (i.x as number), k.value.position.y - (i.y as number)) < 1.5)?.value.type);
+        putBack(h, keep, (v) => !!v.position && ((v.name === i.name && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) < 1.5)
+          || (container && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) <= CONTAINER_NEIGHBOURS)));
       }
     },
   };
 }
 
-type HoverFact = { key: string; value: { name?: string; position?: { x: number; y: number } }; tick: number; wall: number };
+/** How far a taken or added item can change the status of what feeds or empties a container, in tiles. */
+export const CONTAINER_NEIGHBOURS = 3;
+const isContainer = (name: string, type?: string) => type === 'container' || type === 'logistic-container' || /chest$/.test(name);
+
+type HoverFact = { key: string; value: { name?: string; type?: string; position?: { x: number; y: number } }; tick: number; wall: number };
 /**
  * The hover facts not marked stale by a tool. Read at their own age (no clock call): the fact is put back with its own tick, so one
  * that is old by then still reads stale.
@@ -995,7 +1059,7 @@ export const INFLUENCE_TILES = 6;
  * facts stale; this puts back the fresh ones except those within INFLUENCE_TILES of the target (x, y of the call; with no target none is
  * touched, as for gather, which only takes ore and trees). A mined entity is forgotten: its fact is removed, not left stale.
  */
-export function keepingFarLooks(tool: Tool, opts: { target: boolean; forgetWhenDone?: boolean }): Tool {
+export function keepingFarLooks(tool: Tool, opts: { target: boolean; forgetWhenDone?: boolean; /** Tiles around the target whose looks go stale: a number, or 'target' for the entity named in the call only. Default INFLUENCE_TILES. */ radius?: number | 'target' }): Tool {
   return {
     ...tool,
     async run(h, i) {
@@ -1005,7 +1069,8 @@ export function keepingFarLooks(tool: Tool, opts: { target: boolean; forgetWhenD
       try {
         r = await tool.run(h, i);
       } finally {
-        putBack(h, keep, (v) => !!at && !!v.position && Math.hypot(v.position.x - at.x, v.position.y - at.y) <= INFLUENCE_TILES);
+        const radius = opts.radius ?? INFLUENCE_TILES;
+        putBack(h, keep, (v) => !!at && !!v.position && (radius === 'target' ? v.name === i.name && Math.hypot(v.position.x - at.x, v.position.y - at.y) < 0.5 : Math.hypot(v.position.x - at.x, v.position.y - at.y) <= radius));
       }
       if (opts.forgetWhenDone && r.ok && at) forgetEntity(h.looks.memory, i.name as string, at);
       return r;
@@ -1072,9 +1137,9 @@ export const lookShore: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window'), refuelRoundWith(opts.interrupted),
-    lookTechnologies, startResearch, withReason(setRecipe), freshAfterAct(keepingOtherLooks(feedLab), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
+    lookTechnologies, startResearch, withReason(keepingFarLooks(setRecipe, { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(feedLab), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,
   );
 }

@@ -263,7 +263,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   // What counts is what the inventory shows now.
   const c = await count().catch(() => null);
   if (c !== null && reason !== 'could not read the inventory') known = Math.max(0, c - base);
-  for (const k of ['inventory', 'around', 'at', 'richness', 'map']) h.looks.changed(k);
+  for (const k of ['inventory', 'around', 'richness', 'map']) h.looks.changed(k); // not "at": mining ore, wood or stone changes no machine
   if (reason === null && known < o.count) reason = 'inventory shows less than was mined';
   // A chat line is waiting: not a failure. Say what is done and what is missing; the next step of the model sees both.
   if (reason === 'interrupted') {

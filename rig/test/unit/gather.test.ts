@@ -10,7 +10,7 @@ const RECT = { left_top: { x: -13, y: -8 }, right_bottom: { x: 13, y: 8 } };
 function world(o: { tick?: () => number; tiles?: P[]; item?: string; name?: string; type?: string; perTile?: number; mine?: (n: number, t: any) => any; patches?: any[]; mapPatches?: any[]; stepMs?: number; opened?: string; closesGui?: boolean; full?: boolean; selfThrows?: (n: number) => Error | null } = {}) {
   const item = o.item ?? 'iron-ore', name = o.name ?? item;
   const tiles = (o.tiles ?? [{ x: 3, y: 0 }, { x: 4, y: 0 }, { x: 5, y: 1 }]).map((p) => ({ ...p, left: o.perTile ?? 1000 }));
-  const st = { opened: o.opened ?? 'none', selfCalls: 0, full: o.full ?? false, pos: { x: 0, y: 0 }, inv: 0, ms: 0, minesCalled: 0, held: false, released: 0, mapCalls: 0, walks: [] as P[], wantSeen: [] as number[] };
+  const st = { opened: o.opened ?? 'none', selfCalls: 0, full: o.full ?? false, pos: { x: 0, y: 0 }, inv: 0, ms: 0, minesCalled: 0, held: false, released: 0, mapCalls: 0, walks: [] as P[], changed: [] as string[], wantSeen: [] as number[] };
   const hands = {
     self: async () => { const e = o.selfThrows?.(++st.selfCalls); if (e) throw e; return { name: 'a1', position: st.pos, opened: st.opened, ...(o.tick ? { tick: o.tick() } : {}) }; },
     call: async () => ({ ok: true, result: JSON.stringify({ ok: !st.full }) }),
@@ -31,7 +31,7 @@ function world(o: { tick?: () => number; tiles?: P[]; item?: string; name?: stri
       around: async () => { if (o.closesGui) st.opened = 'none'; return { ok: true, value: { rect: RECT, entities: [], resources: o.patches ?? [] }, tick: 1, ageTicks: 0, remembered: false }; },
       map: async () => { st.mapCalls++; return { ok: true, value: { rect: RECT, position: st.pos, zoom: 0.3, render_mode: 'chart', patches: o.mapPatches ?? [] }, tick: 1, ageTicks: 0, remembered: false }; },
       inventory: async () => ({ ok: true, value: [{ name: item, count: st.inv }], tick: 1, ageTicks: 0, remembered: false }),
-      changed: () => {},
+      changed: (k: string) => { st.changed.push(k); },
     },
   };
   return { hands: hands as unknown as GatherHands, st };
@@ -47,6 +47,16 @@ test('gathers exactly what was asked, asking mine only for what is still missing
   assert.equal(r.tiles, 3); // 7 + 7 + 1
   assert.deepEqual(w.st.wantSeen, [15, 8, 1]);
   assert.equal(w.st.released, 1);
+});
+
+test('gathering voids the facts of what it changes (inventory, entities, richness, map) and not the looks of machines', async () => {
+  const w = world({ perTile: 7 });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(r.ok);
+  assert.deepEqual([...new Set(w.st.changed)].sort(), ['around', 'inventory', 'map', 'richness']);
+  const f = world({ mine: () => ({ ok: false, reason: 'not selectable', selected: null }) });
+  await gather(f.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => f.st.ms });
+  assert.ok(!f.st.changed.includes('at'), 'also when it fails');
 });
 
 test('count boundary: one short keeps going, exactly enough stops', async () => {

@@ -270,7 +270,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
       for (const m of machines) pausedUntil.set(`collect:${keyOf(m)}`, c.tick + 3600); // one try per machine and minute, whatever came of it
       const opts: Parameters<UpkeepHands['round']>[0] = { machines, target: UPKEEP_TARGET, maxSeconds: stepMs(c) / 1000, lookOnly: true, collect: COLLECT, signal: c.signal };
       const r: RefuelResult = await hands.round(opts);
-      hands.changed('inventory'); hands.changed('at');
+      hands.changed('inventory'); // the round re-read every machine it took from (and made a failed re-read stale itself): no look of a machine is voided here
       const took = r.machines.filter((m) => m.took).map((m) => `took ${Object.entries(m.took!).map(([n, k]) => `${k} ${n}`).join(' and ')} from the ${m.name} at ${m.x}, ${m.y}`);
       return { ok: r.ok, line: took.length ? took.join('; ') : r.ok ? 'looked at the full furnaces, nothing to take' : `collecting failed: ${r.reason}` };
     },

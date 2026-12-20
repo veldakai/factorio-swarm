@@ -288,7 +288,7 @@ test('insert_into marks only the machine it filled stale: the hover facts of the
   await run('take_from', g.hands, { name: DRILL, x: 20, y: 4 });
   assert.deepEqual([4, 20].map((x) => g.memory.recall('at', `${DRILL}@${x},4`, now)!.stale), [false, true]);
   // a mining tool stales the facts near what it mined (an ore tile under a drill)
-  await run('mine', g.hands, { name: 'iron-ore', x: 1, y: 1 });
+  await run('mine', g.hands, { name: 'iron-ore', x: 5, y: 5 }); // 1.4 tiles from the drill (mining looks within 2 tiles of the target)
   assert.equal(g.memory.recall('at', `${DRILL}@4,4`, now)!.stale, true);
 });
 
@@ -298,7 +298,7 @@ test('mine, gather and place stale only what they can have changed: the neighbou
   for (const x of [2, 40]) f.memory.remember('at', `stone-furnace@${x},0`, furnace(x), { tick: 1, wall: 0 });
   const now = { tick: 2, wall: 0 };
   const stale = (x: number) => f.memory.recall('at', `stone-furnace@${x},0`, now)?.stale;
-  await run('mine', f.hands, { name: 'tree-01', x: 3, y: 3 }); // the furnace 40 tiles away survives, the one beside the tree does not
+  await run('mine', f.hands, { name: 'tree-01', x: 3, y: 1 }); // the furnace 40 tiles away survives, the one beside the tree does not
   assert.deepEqual([stale(2), stale(40)], [true, false]);
   await run('gather', f.hands, { resource: 'coal', count: 5 });
   assert.equal(stale(40), false); // gather touches ore and trees only

@@ -22,7 +22,7 @@ const FURNACE: Pos = { x: 40, y: 0 };
 const furnace = (over: Partial<Hovered> = {}): Hovered => ({ name: 'stone-furnace', type: 'furnace', position: FURNACE, status: 'working', contents: [{ name: 'iron-plate', count: 3 }], ...over });
 
 /** A body on a fake clock: every call costs the time its test says, sleeping moves the clock, and every call is written down. */
-function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null; hovered?: (t: number) => Hovered | { fail: string }; inv?: Item[]; craftResult?: any; gatherGot?: number; roundThrows?: boolean; walkOk?: boolean } & Omit<Partial<WaiterOptions>, 'focus'> = {}) {
+function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null; hovered?: (t: number) => Hovered | { fail: string }; inv?: Item[]; craftResult?: any; gatherGot?: number; roundThrows?: boolean; walkOk?: boolean; realChanged?: boolean } & Omit<Partial<WaiterOptions>, 'focus'> = {}) {
   const st = { t: 0, calls: [] as string[], pos: { x: 0, y: 0 } as Pos, inv: o.inv ?? [], upkeepLeft: 1, spans: [] as SpanRecord[] };
   const cost = (ms: number) => { st.t += ms; };
   const memory = o.memory ?? new Memory();
@@ -39,7 +39,7 @@ function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null;
       if (o.roundThrows) throw new Error('boom');
       return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 0, left: 0, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, added: 0, took: { 'iron-plate': 60 } })), unreachable: [], seconds: 3, routine: 'refuel_round', version: 2 } as RefuelResult;
     },
-    changed: (k) => st.calls.push(`changed ${k}`),
+    changed: (k) => { st.calls.push(`changed ${k}`); if (o.realChanged) memory.invalidate(k); },
     hover: async () => { st.calls.push('hover'); cost(500); const h = o.hovered?.(st.t) ?? furnace(); return 'fail' in h ? { ok: false, reason: h.fail } : { ok: true, hovered: h }; },
     inventory: async (fresh) => { st.calls.push(fresh ? 'inventory fresh' : 'inventory'); cost(300); return st.inv; },
     tech: async () => 'other',
@@ -220,6 +220,20 @@ test('team ownership: a furnace this agent did not place is not emptied and not 
   const none = rig({ memory: new Memory(), owned: placedBy(new Memory()), focus: { checks, upkeep: quiet } });
   seeFurnace(none.memory, furnace({ contents: [{ name: 'iron-plate', count: 80 }], position: { x: 5, y: 5 } }));
   assert.equal((await none.waiter.wait({ kind: 'seconds' }, 10)).steps.length, 0);
+});
+
+test('a collect round voids no machine look: a far machine and the one it re-read stay fresh', async () => {
+  const m = new Memory();
+  seeFurnace(m, furnace({ contents: [{ name: 'iron-plate', count: 80 }], position: { x: 5, y: 5 } }));
+  seeFurnace(m, furnace({ position: { x: 300, y: 300 } }));
+  const r = rig({ memory: m, realChanged: true, focus: { checks: [], upkeep: quiet } });
+  const out = await r.waiter.wait({ kind: 'seconds' }, 20);
+  assert.equal(out.steps.filter((s) => s.kind === 'collect').length, 1);
+  assert.ok(r.st.calls.includes('changed inventory'));
+  assert.ok(!r.st.calls.includes('changed at'));
+  const now = { tick: 1, wall: 0 };
+  assert.equal(m.recall('at', 'stone-furnace@300,300', now)!.stale, false);
+  assert.equal(m.recall('at', 'stone-furnace@5,5', now)!.stale, false);
 });
 
 test('no error escapes: a round that throws is a failed step, the kind pauses, the wait still ends', async () => {
