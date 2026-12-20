@@ -334,7 +334,7 @@ within one game version and save version, and Grafana splits series by both.
 | model calls, cost | 2-4 | trace (`chat` spans) |
 | rung shares | 2-4 | decisions per rung over all decisions (routine and reflex spans count as decisions) |
 | tool failure rate | 2-4 | `tool` spans with `ok` false over all tool spans |
-| idle share | 2-4, from stage 1 | game time with no task, routine or tool running, over episode time |
+| idle share | 2-4, from stage 1 | share of game time in which the character does nothing visible; an explicit wait and waiting for a model answer count as idle (`swarm flow` computes it from the trace, [agents.md](agents.md#flow)) |
 | final agreement | 3-4 | **gated.** At the agent's last evaluation (after the fresh looks of the driver's final check), the share of scored goals where its verdict equals the server's truth sampled right after the run; **unknown counts as disagreement** |
 | false done | 3-4 | **gated.** Goals the agent holds as done at its final evaluation while the server says not done. A sustained goal is compared over the same window: the twin over the window ending at the last sample |
 | early done | 3-4 | reported. Goals the agent declared done before the server first held them (or never did): the count and the median lead in seconds. Truth is sampled every 600 ticks, so a lead under 10 s can be sampling |
@@ -451,7 +451,7 @@ before the first evaluation) has no score and fails the gate.
 | 1 | false done (at the final evaluation) | zero | rule |
 | 1 | early done | reported per episode, no threshold | rule |
 | 1 | time to know | reported per episode, no threshold | rule |
-| 1 | idle share | reported per episode, no threshold | rule |
+| 1 | idle share | at most 25%; longest stall at most 30 s | guess until the filler loop is measured |
 | 1 | fair play, desync | zero | rule |
 | 1 | infra errors | at most 5% of episodes | guess |
 | 1 | owner session | the owner plays 30 min beside one agent with the Grafana view next to the game, and accepts it | rule |
@@ -466,7 +466,7 @@ before the first evaluation) has no score and fails the gate.
 | 3 | `starter-base` on held-out seeds | 2 of 2, three agents | guess |
 | 3 | cost | at most 2 USD per agent-hour, lowered after three measured runs | guess |
 | 3 | debt | at most 1 stopped machine, at least 10 working | guess |
-| 3 | idle share | at most 10% per agent | guess |
+| 2 | idle share | at most 10% per agent; longest stall at most 30 s | guess until the filler loop is measured |
 | 3 | readability | mean at least 3, owner agrees | guess |
 
 ## Model-free testing

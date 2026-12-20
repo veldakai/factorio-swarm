@@ -336,9 +336,7 @@ explicit `wait` is what stops the hands.
 The time until the operator is next asked is also the time a chat line waits for a decision: a
 reflex (0.2 s) can classify the line at once, but nothing acts on it before the running `wait`
 or routine ends. No chat appears in these traces, so the chat reaction time is this number plus
-the reflex, not measured directly. The idle share of [evaluation.md](evaluation.md) counts a
-`wait` as a running tool and so reads about 12% for the same runs; its gate of 10% needs a
-decision on which definition is meant. Two runs of 2026-12-20 morning (-073811, -074017) were
+the reflex, not measured directly. Idle share has one definition everywhere, the one used here ([evaluation.md](evaluation.md) gates: stage 1 at most 25%, stage 2 at most 10%, longest stall at most 30 s; guesses until the filler loop is measured). Two runs of 2026-12-20 morning (-073811, -074017) were
 still being written when read: idle 27% and 34% with waits of 13% each; not in the table.
 
 ### What the operator decides
@@ -387,6 +385,13 @@ text is the one the task started with, so the test is harsh; but it also says th
 decisions need the operator's full context, or a code rule, not a typed guess.
 The chat-line reflex (96% on held-out lines, [reflexes.md](reflexes.md)) is where Jev already
 works. Not measured: "keep waiting or do something", "is the agent stuck", "refuel now or later".
+
+### Decision order
+
+Code first, then Jev, then Haiku, then larger models. Operator decisions of the kinds
+next_obvious, look and after_failure move to code. Jev answers chat and alarms. The `wait`
+tool becomes a filler loop. The four decision reflexes (`next-tool`, `look-next`, `get-next`,
+`after-failure`) and their case sets are **unused**: kept as measured negative results.
 
 ### Proposed design
 
