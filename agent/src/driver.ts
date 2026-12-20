@@ -12,6 +12,7 @@ import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep, WatchSpec } from './upkeep.ts';
 import type { Team, Unit } from './team.ts';
+import type { Focus } from './filler.ts';
 
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
 export const MAX_TEAM_WAIT_MS = 10 * 60_000;
@@ -55,6 +56,8 @@ export type DriverOptions = {
   refuelRound?: () => Promise<unknown>;
   /** The fuel upkeep rung (agent/src/upkeep.ts): run between model steps, one line to the model when it acted. Without it nothing is refuelled unasked. */
   upkeep?: Upkeep;
+  /** wait_until's filler (agent/src/filler.ts): told what the open goals are before every task, and cleared at the end of the run. */
+  filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void };
   /** SIGINT or SIGTERM of the process: the driver writes one last evaluate span and ends the run as stopped (interrupted). */
   signal?: AbortSignal;
   /** Makes the production look for these frames (the gesture: open the statistics window, pick the frame). Called before a run is called complete. */
@@ -98,7 +101,7 @@ export type CharterResult = {
 /** How a goal's check reads in plain words. */
 export function howChecked(g: Goal): string {
   const s = howCheck(g);
-  return g.sustainMinutes ? `${s}, and it still holds after ${g.sustainMinutes} game minutes of looking again (the wait tool lets time pass)` : s;
+  return g.sustainMinutes ? `${s}, and it still holds after ${g.sustainMinutes} game minutes of looking again (wait_until lets time pass)` : s;
 }
 function howCheck(g: Goal): string {
   const c = g.check;
@@ -309,7 +312,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     })();
   };
   if (o.signal?.aborted) onAbort(); else o.signal?.addEventListener('abort', onAbort, { once: true });
-  const drop = () => o.signal?.removeEventListener('abort', onAbort);
+  const drop = () => { o.signal?.removeEventListener('abort', onAbort); o.filler?.setFocus(undefined); };
   const finalGoal: Goal = { id: FINAL, title: 'Final check', kind: 'task' };
   const finalText = (knownList: string[]) => [
     `Charter ${charter.name} v${charter.version}: ${charter.text}`,
@@ -440,24 +443,32 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const text = final ? finalText(await known()) : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, results.get(goal.id)), refuel: burnerGoal(goal) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '');
       let stepNo = 0;
-      const hooks: TaskHooks = { beforeStep: async (signal) => {
-        if (!o.upkeep || killed) return;
+      /** The upkeep rung: before a model step, and as a filler of wait_until. The line is what the model is told. */
+      const upkeepNow = async (boundary: boolean, signal: AbortSignal | undefined, withWatch: boolean): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> => {
+        if (!o.upkeep || killed) return undefined;
         try {
-          const watch = await watchSpec(final ? finalsOpen() : [goal!]);
-          const r = await o.upkeep.step({ boundary: stepNo++ === 0, ...(signal ? { signal } : {}), ...(watch ? { watch } : {}) });
-          if (!r) return;
+          const watch = withWatch ? await watchSpec(final ? finalsOpen() : [goal!]) : undefined;
+          const r = await o.upkeep.step({ boundary, ...(signal ? { signal } : {}), ...(watch ? { watch } : {}) });
+          if (!r) return undefined;
           if (r.ran && !r.watch) upkeepRounds++;
           if (r.watch) watchRounds++;
           o.tracer.startSpan('upkeep', { parent: span, attributes: { 'swarm.upkeep_ran': r.ran, 'swarm.upkeep_ok': r.ok, 'swarm.upkeep_line': r.line.slice(0, 600), 'swarm.upkeep_round': upkeepRounds, 'swarm.watch': !!r.watch, 'swarm.watch_round': watchRounds } }).end();
-          if (!r.watch) return r.line;
+          if (!r.watch) return { line: r.line, ran: r.ran, ok: r.ok };
           // The tour made fresh facts: sample the window now, so the check reads them even when the model does not look.
           const v = await check(true);
           const now = final ? finalsOpen().length === 0 : v.get(goal!.id)?.status === 'done';
-          return now ? `${r.line} The check for this goal now reads done: finish_task.` : r.line;
+          return { line: now ? `${r.line} The check for this goal now reads done: finish_task.` : r.line, ran: r.ran, ok: r.ok };
         } catch (e) { // reported to the model, never thrown
-          return `Fuel upkeep failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+          return { line: `Fuel upkeep failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300), ran: true, ok: false };
         }
-      }, afterTool: async (tool) => {
+      };
+      // What wait_until may fill its time with: the open goals' checks, a watch round when a sustained goal is open, upkeep as the driver runs it.
+      o.filler?.setFocus(async () => {
+        const watch = await watchSpec(final ? finalsOpen() : [goal!]);
+        return { checks: (final ? finalsOpen() : nodes.filter((n) => !n.later && !latched.has(n.g.id)).map((n) => n.g)).flatMap((g) => (g.check ? [g.check] : [])),
+          ...(watch ? { watch: { machines: watch.machines } } : {}), upkeep: (s) => upkeepNow(true, s.signal, s.watch), tracer };
+      });
+      const hooks: TaskHooks = { beforeStep: async (signal) => (await upkeepNow(stepNo++ === 0, signal, true))?.line, afterTool: async (tool) => {
         if (killed) return 'stop';
         if (!tool.startsWith('look_')) return; // only a look adds a fact
         const r = await check(true);

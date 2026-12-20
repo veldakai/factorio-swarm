@@ -1,0 +1,432 @@
+// Wait until: what the wait tool does. The model says what it is waiting for (a typed condition) and for how long at most; this
+// code fills the time with short, safe, coded work in a fixed order (fuel upkeep when due, a watch round, collecting furnace
+// output, hand-gathering what the open goals are short of, queueing crafts, walking to the next known work), looks at the
+// condition between the steps with the look that fits it (hover the machine, open the inventory) and ends the moment it holds.
+// When nothing useful is left it idles in short chunks and says so. One actor on the hands: it runs awaited inside the tool call.
+// Safety is upkeep's: no step while a window is open or the hand holds an item, an own wall budget per wait and run-wide caps,
+// no error escapes (a failing step is reported and its kind pauses), only machines this agent placed when an owned filter is given.
+// State (caps, pauses) lives in this object: a new process starts with fresh caps. Each step and each look is a "filler" span:
+// swarm flow counts the visible ones as active time and the rest of the tool call as an idle wait.
+import type { Clock, Memory } from '../../rig/src/memory.ts';
+import type { Hovered, Item, Pos } from '../../rig/src/senses.ts';
+import { FURNACE_OUTPUTS, HALF_STACK, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
+import { GATHER_RESOURCES } from '../../rig/src/routines/gather.ts';
+import { entityNames, type Check } from './goals.ts';
+import type { UpkeepHands } from './upkeep.ts';
+import { UPKEEP_TARGET } from './upkeep.ts';
+import type { Tracer } from './trace.ts';
+import type { Hands } from './tools.ts';
+import { gather as gatherRoutine, type GatherHands } from '../../rig/src/routines/gather.ts';
+import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
+
+const recipesOf = () => loadGameData().recipes;
+
+/** The longest one wait may be. A tool call that runs 120 s is cut off by the loop, so this stays well under. */
+export const MAX_WAIT_SECONDS = 60;
+/** One filler step: at most this many wall seconds. */
+export const STEP_SECONDS = 10;
+/** Idle sleeps in chunks of this size, looking at the condition and at the fillers again after each. */
+export const IDLE_CHUNK_SECONDS = 5;
+/** A hand-gathering step goes only when a charted patch of the resource is this close (tiles). */
+export const PATCH_TILES = 25;
+/** A step that failed pauses its kind for this many game ticks (30 s). */
+export const PAUSE_TICKS = 1800;
+/** Run-wide caps: wall seconds of filler steps, steps, items gathered, craft calls, walks. */
+export const MAX_FILLER_SECONDS = 1200;
+export const MAX_STEPS = 300;
+export const MAX_GATHERED = 150;
+export const MAX_CRAFTS = 20;
+export const MAX_WALKS = 60;
+/** A machine is worth a walk only when it is farther than this (tiles); the machine a wait is about, farther than WALK_NEAR. */
+const WALK_FAR = 15;
+const WALK_NEAR = 8;
+const GATHER_PER_STEP = 5;
+const CRAFT_PER_STEP = 5;
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
+export type CraftResult = { ok: true; queued: number } | { ok: false; reason: string; craftable?: number };
+
+/** What it waits for. items: at least count of an item in the inventory or in a named machine or chest; status: a machine shows this status. */
+export type Condition =
+  | { kind: 'items'; item: string; count: number; at: 'inventory' | Machine }
+  | { kind: 'status'; status: string; at: Machine }
+  | { kind: 'research'; tech: string }
+  | { kind: 'seconds' };
+
+const NAME = /^[a-z0-9][a-z0-9-]*$/;
+export const parsePlace = (s: string): Machine | undefined => {
+  const m = /^\s*([a-z0-9-]+)\s*[@ ]\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(s);
+  return m ? { name: m[1], position: { x: Number(m[2]), y: Number(m[3]) } } : undefined;
+};
+
+/** The tool's four words to a typed condition, or the one-line problem. */
+export function parseCondition(i: { until: string; what: string; where: string; count: number }): { ok: true; cond: Condition } | { ok: false; reason: string } {
+  const what = String(i.what ?? '').trim(), where = String(i.where ?? '').trim();
+  if (i.until === 'seconds') return { ok: true, cond: { kind: 'seconds' } };
+  if (!NAME.test(what)) return { ok: false, reason: `"what" must name the ${i.until === 'research' ? 'technology' : i.until === 'status' ? 'status' : 'item'}, in lower case with dashes` };
+  if (i.until === 'research') return { ok: true, cond: { kind: 'research', tech: what } };
+  const at = where === 'inventory' ? 'inventory' as const : parsePlace(where);
+  if (i.until === 'items') {
+    if (!at) return { ok: false, reason: '"where" must be "inventory" or a machine or chest written name@x,y, for example stone-furnace@12.5,-3' };
+    if (!(i.count >= 1)) return { ok: false, reason: '"count" must be at least 1' };
+    return { ok: true, cond: { kind: 'items', item: what, count: i.count, at } };
+  }
+  if (i.until === 'status') {
+    if (!at || at === 'inventory') return { ok: false, reason: '"where" must be the machine written name@x,y, for example stone-furnace@12.5,-3' };
+    return { ok: true, cond: { kind: 'status', status: what, at } };
+  }
+  return { ok: false, reason: 'until must be items, status, research or seconds' };
+}
+
+const at2 = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const count = (list: Item[] | undefined, item: string) => (list ?? []).filter((i) => i.name === item).reduce((s, i) => s + i.count, 0);
+
+/** What the filler uses of the body: upkeep's hands (window, hand, walking, rounds) and the few more it needs, all through the same primitives and looks the tools use. */
+export type FillerHands = UpkeepHands & {
+  /** The hover look of one machine or chest (the gesture: point at it), fresh. */
+  hover(m: Machine): Promise<Result<{ hovered: Hovered }>>;
+  /** The inventory as the character screen shows it; fresh repeats the look, otherwise the remembered one. Null when it could not be read. */
+  inventory(fresh: boolean): Promise<Item[] | null>;
+  /** A technology: researched, being researched now, or neither; unknown when the screens could not be read. */
+  tech(name: string): Promise<'done' | 'current' | 'other' | 'unknown'>;
+  /** What the gather routine got in this time, with the reason when it stopped short. */
+  gather(resource: string, count: number, maxSeconds: number): Promise<{ gathered: number; reason?: string }>;
+  craft(recipe: string, count: number): Promise<CraftResult>;
+  /** The hand-crafting queue has something in it. */
+  crafting(): Promise<boolean>;
+};
+
+/** What the driver tells the filler about the work in hand, read again at every wait. */
+export type Focus = {
+  /** The checks of the goals that are not done yet (the open goals), in charter order. */
+  checks: Check[];
+  /** The machines of a sustained working goal, when one is open: a watch round is a filler too. */
+  watch?: { machines: Machine[] };
+  /** Upkeep as the driver runs it between steps (spans, counters and the window sample included). Undefined when nothing was due. */
+  upkeep(s: { signal?: AbortSignal; watch: boolean }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined>;
+  tracer?: Tracer;
+};
+
+export type FillerKind = 'fuel' | 'watch' | 'collect' | 'gather' | 'craft' | 'walk';
+export type Step = { kind: FillerKind; ok: boolean; line: string; seconds: number };
+export type WaitOutcome = {
+  /** held: the condition held (ended early). max: the time ran out. */
+  ended: 'held' | 'max';
+  /** Whether the condition held at the last look; null for plain seconds, undefined-looking never. */
+  held: boolean | null;
+  waited: number;
+  idle: number;
+  seen?: string;
+  steps: Step[];
+  notes: string[];
+  /** Why the hands stood still, when they did. */
+  idleWhy?: string;
+  lines: [string, string];
+};
+
+export type WaiterOptions = {
+  memory: Memory;
+  hands: FillerHands;
+  tick: () => Promise<number>;
+  focus?: () => Promise<Focus | undefined> | Focus | undefined;
+  /** Machines the filler may work on (a team game: only what this agent placed). Without it every remembered machine. */
+  owned?: (m: Machine) => boolean;
+  /** Whether hand-crafting can make this item. Default: the game data says so. */
+  canCraft?: (item: string) => boolean;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  signal?: AbortSignal;
+  tracer?: Tracer;
+  caps?: Partial<{ seconds: number; steps: number; gathered: number; crafts: number; walks: number }>;
+};
+export type Waiter = { wait(c: Condition, maxSeconds: number): Promise<WaitOutcome>; stats(): { steps: number; seconds: number; gathered: number; crafts: number; walks: number } };
+
+const COLLECT = { items: FURNACE_OUTPUTS, above: HALF_STACK };
+const FURNACES = ['stone-furnace', 'steel-furnace'];
+const keyOf = (m: Machine) => `${m.name}@${Math.round(m.position.x * 2)},${Math.round(m.position.y * 2)}`;
+
+export function makeWaiter(o: WaiterOptions): Waiter {
+  const { hands, memory } = o;
+  const now = o.now ?? Date.now;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const cap = { seconds: MAX_FILLER_SECONDS, steps: MAX_STEPS, gathered: MAX_GATHERED, crafts: MAX_CRAFTS, walks: MAX_WALKS, ...o.caps };
+  const owned = o.owned ?? (() => true);
+  const used = { steps: 0, ms: 0, gathered: 0, crafts: 0, walks: 0 };
+  const pausedUntil = new Map<string, number>(); // kind or "kind:key" -> game tick
+  let recipes: ((i: string) => boolean) | undefined;
+  const canCraft = o.canCraft ?? ((item: string) => {
+    if (!recipes) {
+      try { const r = recipesOf(); recipes = (i) => { const x = r[i]; return !!x && x.categories.some((c) => /crafting/.test(c)) && !x.categories.includes('smelting'); }; } catch { recipes = () => false; }
+    }
+    return recipes(item);
+  });
+
+  const span = (kind: string, visible: boolean, attrs: Record<string, string | number | boolean> = {}) =>
+    o.tracer?.startSpan('filler', { attributes: { 'swarm.filler': kind, 'swarm.visible': visible, ...attrs } });
+
+  // ---------- the condition: the look that fits it ----------
+  const look = async (c: Condition): Promise<{ held: boolean | undefined; seen: string }> => {
+    if (c.kind === 'seconds') return { held: undefined, seen: '' };
+    if (c.kind === 'research') {
+      const s = await hands.tech(c.tech);
+      return s === 'done' ? { held: true, seen: `${c.tech} is researched` } : s === 'current' ? { held: false, seen: `${c.tech} is still being researched` }
+        : s === 'other' ? { held: false, seen: `${c.tech} is not being researched` } : { held: undefined, seen: 'could not read the research screen' };
+    }
+    if (c.kind === 'items' && c.at === 'inventory') {
+      const inv = await hands.inventory(true);
+      if (!inv) return { held: undefined, seen: 'could not read the inventory' };
+      const n = count(inv, c.item);
+      return { held: n >= c.count, seen: `${n} ${c.item} in your inventory` };
+    }
+    const place = (c as { at: Machine }).at;
+    const h = await hands.hover(place);
+    if (!h.ok) return { held: undefined, seen: `could not look at the ${place.name} at ${at2(place.position)} (${h.reason})` };
+    if (c.kind === 'status') return { held: h.hovered.status === c.status, seen: `the ${place.name} at ${at2(place.position)} is ${h.hovered.status ?? 'without a status'}` };
+    const n = count(h.hovered.contents, c.item) + count(h.hovered.fuel, c.item);
+    return { held: n >= c.count, seen: `${n} ${c.item} in the ${place.name} at ${at2(place.position)}` };
+  };
+
+  // ---------- facts from Memory ----------
+  const facts = (clock: Clock): Hovered[] => memory.keys('at').map((k) => memory.recall<Hovered>('at', k, clock)?.value).filter((v): v is Hovered => !!v?.position);
+  const placedCount = (entity: string, clock: Clock): number => {
+    const seen: Pos[] = [];
+    const add = (p: Pos) => { if (!seen.some((q) => dist(p, q) < 0.5)) seen.push(p); };
+    for (const h of facts(clock)) if (h.name === entity) add(h.position);
+    for (const k of memory.keys('placed')) { const v = memory.recall<Machine>('placed', k, clock)?.value; if (v?.name === entity) add(v.position); }
+    return seen.length;
+  };
+  const patchNear = (resource: string, from: Pos, clock: Clock): Pos | undefined => {
+    const list: Pos[] = [];
+    for (const kind of ['map', 'around']) for (const k of memory.keys(kind)) {
+      const v = memory.recall<{ patches?: { resource: string; centroid: Pos }[]; resources?: { resource: string; centroid: Pos }[] }>(kind, k, clock)?.value;
+      for (const p of [...(v?.patches ?? []), ...(v?.resources ?? [])]) if (p.resource === resource && p.centroid && dist(p.centroid, from) <= PATCH_TILES) list.push(p.centroid);
+    }
+    return list.sort((a, b) => dist(a, from) - dist(b, from))[0];
+  };
+
+  // ---------- what the open goals need ----------
+  const GATHERABLE: Record<string, string> = { 'iron-ore': 'iron-ore', 'copper-ore': 'copper-ore', coal: 'coal', stone: 'stone', 'stone-brick': 'stone' };
+  const shortOf = (checks: Check[], inv: Item[] | null): { resource: string; short: number }[] => {
+    const out = new Map<string, number>();
+    for (const c of checks) {
+      if (c.kind !== 'state' || c.is !== 'inventory_at_least') continue;
+      const resource = GATHERABLE[c.item];
+      if (!resource || !(GATHER_RESOURCES as readonly string[]).includes(resource)) continue;
+      const short = c.count - count(inv ?? [], c.item);
+      if (short > 0) out.set(resource, Math.max(out.get(resource) ?? 0, short));
+    }
+    return [...out].map(([resource, short]) => ({ resource, short }));
+  };
+  const craftsWanted = (checks: Check[], inv: Item[] | null, clock: Clock): { item: string; n: number }[] => {
+    const out = new Map<string, number>();
+    const want = (item: string, n: number) => { if (n > 0 && canCraft(item)) out.set(item, Math.max(out.get(item) ?? 0, n)); };
+    for (const c of checks) {
+      if (c.kind !== 'state') continue;
+      if (c.is === 'inventory_at_least') want(c.item, c.count - count(inv ?? [], c.item));
+      else if (c.is === 'seen_at_least' || c.is === 'on_resource' || c.is === 'output_into') {
+        const entity = entityNames(c)[0];
+        want(entity, c.count - placedCount(entity, clock) - count(inv ?? [], entity));
+      }
+    }
+    return [...out].map(([item, n]) => ({ item, n: Math.min(n, CRAFT_PER_STEP) }));
+  };
+
+  // ---------- the fillers, in order ----------
+  type Ctx = { cond: Condition; focus: Focus; signal: AbortSignal; leftMs: () => number; tick: number; clock: Clock; me: Pos; notes: string[] };
+  type Filler = { kind: FillerKind; ready: (c: Ctx) => boolean; run: (c: Ctx) => Promise<Omit<Step, 'seconds' | 'kind'> | undefined> };
+  const stepMs = (c: Ctx) => Math.max(1000, Math.min(STEP_SECONDS * 1000, c.leftMs()));
+  const cut = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+  const upkeepFiller = (kind: 'fuel' | 'watch'): Filler => ({
+    kind, ready: (c) => kind === 'fuel' || !!c.focus.watch,
+    run: async (c) => {
+      const r = await c.focus.upkeep({ signal: c.signal, watch: kind === 'watch' });
+      if (!r) return undefined;
+      if (!r.ran) { c.notes.push(cut(r.line, 220)); return undefined; } // a note (no coal anywhere): told, not a step
+      return { ok: r.ok, line: cut(r.line) };
+    },
+  });
+  const furnacesFull = (c: Ctx): Machine[] => {
+    const out: Machine[] = [];
+    for (const h of facts(c.clock)) {
+      if (!FURNACES.includes(h.name) || !(h.contents ?? []).some((i) => FURNACE_OUTPUTS.includes(i.name) && i.count > HALF_STACK)) continue;
+      const m = { name: h.name, position: h.position };
+      if (owned(m) && !((pausedUntil.get(`collect:${keyOf(m)}`) ?? 0) > c.tick)) out.push(m);
+    }
+    return out.sort((a, b) => dist(a.position, c.me) - dist(b.position, c.me)).slice(0, 3);
+  };
+  const collect: Filler = {
+    kind: 'collect', ready: (c) => furnacesFull(c).length > 0,
+    run: async (c) => {
+      const machines = furnacesFull(c);
+      for (const m of machines) pausedUntil.set(`collect:${keyOf(m)}`, c.tick + 3600); // one try per machine and minute, whatever came of it
+      const opts: Parameters<UpkeepHands['round']>[0] = { machines, target: UPKEEP_TARGET, maxSeconds: stepMs(c) / 1000, lookOnly: true, collect: COLLECT, signal: c.signal };
+      const r: RefuelResult = await hands.round(opts);
+      hands.changed('inventory'); hands.changed('at');
+      const took = r.machines.filter((m) => m.took).map((m) => `took ${Object.entries(m.took!).map(([n, k]) => `${k} ${n}`).join(' and ')} from the ${m.name} at ${m.x}, ${m.y}`);
+      return { ok: r.ok, line: took.length ? took.join('; ') : r.ok ? 'looked at the full furnaces, nothing to take' : `collecting failed: ${r.reason}` };
+    },
+  };
+  let invCache: Item[] | null = null;
+  const gather: Filler = {
+    kind: 'gather',
+    ready: (c) => used.gathered < cap.gathered && shortOf(c.focus.checks, invCache).some((s) => (pausedUntil.get(`gather:${s.resource}`) ?? 0) <= c.tick && !!patchNear(s.resource, c.me, c.clock)),
+    run: async (c) => {
+      const s = shortOf(c.focus.checks, invCache).find((x) => (pausedUntil.get(`gather:${x.resource}`) ?? 0) <= c.tick && !!patchNear(x.resource, c.me, c.clock))!;
+      const n = Math.min(s.short, GATHER_PER_STEP, cap.gathered - used.gathered);
+      const r = await hands.gather(s.resource, n, stepMs(c) / 1000);
+      hands.changed('inventory'); hands.changed('around');
+      const got = r.gathered;
+      used.gathered += got;
+      if (!got) pausedUntil.set(`gather:${s.resource}`, c.tick + PAUSE_TICKS);
+      return { ok: got > 0, line: got > 0 ? `gathered ${got} ${s.resource}` : `could not gather ${s.resource} (${r.reason ?? 'nothing mined'})` };
+    },
+  };
+  const craftList = (c: Ctx) => craftsWanted(c.focus.checks, invCache, c.clock).filter((w) => (pausedUntil.get(`craft:${w.item}`) ?? 0) <= c.tick);
+  const craft: Filler = {
+    kind: 'craft', ready: (c) => used.crafts < cap.crafts && craftList(c).length > 0,
+    run: async (c) => {
+      if (await hands.crafting()) return undefined; // the queue is busy: that is visible work already
+      const w = craftList(c)[0];
+      used.crafts++;
+      let r = await hands.craft(w.item, w.n);
+      if (!r.ok && r.reason === 'missing ingredients' && (r.craftable ?? 0) > 0) r = await hands.craft(w.item, Math.min(w.n, r.craftable!));
+      hands.changed('inventory'); hands.changed('crafting');
+      if (!r.ok) pausedUntil.set(`craft:${w.item}`, c.tick + PAUSE_TICKS);
+      return { ok: r.ok, line: r.ok ? `queued ${r.queued} ${w.item}` : `could not craft ${w.item} (${r.reason})` };
+    },
+  };
+  const walkTarget = (c: Ctx): Machine | undefined => {
+    if ((c.cond.kind === 'items' && c.cond.at !== 'inventory') || c.cond.kind === 'status') {
+      const m = (c.cond as { at: Machine }).at;
+      if (dist(m.position, c.me) > WALK_NEAR && !((pausedUntil.get(`walk:${keyOf(m)}`) ?? 0) > c.tick)) return m;
+    }
+    const wanted = new Set<string>([...c.focus.checks.flatMap((k) => (k.kind === 'state' && 'entity' in k ? entityNames(k) : []))]);
+    const list: Machine[] = [...(c.focus.watch?.machines ?? [])];
+    for (const h of facts(c.clock)) if (wanted.has(h.name)) list.push({ name: h.name, position: h.position });
+    return list.filter((m) => owned(m) && dist(m.position, c.me) > WALK_FAR && !((pausedUntil.get(`walk:${keyOf(m)}`) ?? 0) > c.tick))
+      .sort((a, b) => dist(a.position, c.me) - dist(b.position, c.me))[0];
+  };
+  const walk: Filler = {
+    kind: 'walk', ready: (c) => used.walks < cap.walks && !!walkTarget(c),
+    run: async (c) => {
+      const m = walkTarget(c)!;
+      used.walks++;
+      const r = await hands.walkTo(m.position, 4, stepMs(c));
+      hands.changed('around');
+      const after = await hands.position().catch(() => c.me);
+      const moved = dist(after, c.me) > 3;
+      if (!r.ok && !moved) pausedUntil.set(`walk:${keyOf(m)}`, c.tick + PAUSE_TICKS);
+      return { ok: r.ok || moved, line: `walked toward the ${m.name} at ${at2(m.position)}${r.ok ? '' : moved ? ' (not there yet)' : ` (could not: ${r.reason})`}` };
+    },
+  };
+  const FILLERS: Filler[] = [upkeepFiller('fuel'), upkeepFiller('watch'), collect, gather, craft, walk];
+
+  // ---------- one wait ----------
+  const wait = async (cond: Condition, maxSeconds: number): Promise<WaitOutcome> => {
+    const t0 = now();
+    const deadline = t0 + Math.max(1, maxSeconds) * 1000;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), Math.max(1, maxSeconds) * 1000 + 1500); // a round in flight winds down after the deadline
+    const steps: Step[] = [], notes: string[] = [];
+    let idleMs = 0, seen: string | undefined, held: boolean | undefined, idleWhy: string | undefined;
+    const sleepFor = async (ms: number) => { const sp = span('idle', false); const a = now(); try { await sleep(ms); } finally { idleMs += now() - a; sp?.end(); } };
+    try {
+      for (;;) {
+        const stopping = o.signal?.aborted;
+        let tooBad: string | undefined;
+        try { tooBad = (await hands.guiOpen()) ? 'a window is open' : (await hands.cursor()) ? 'the hand holds an item' : undefined; } catch (e) { tooBad = `the body could not be read (${(e as Error).message.slice(0, 80)})`; }
+        if (cond.kind !== 'seconds' && !tooBad && !stopping) {
+          const sp = span('check', true);
+          try {
+            const c = await look(cond);
+            seen = c.seen; held = c.held;
+            sp?.setAttributes({ 'swarm.filler_line': cut(c.seen, 200) });
+            if (c.held) break;
+          } catch (e) { seen = `the look failed (${(e as Error).message.slice(0, 80)})`; sp?.setStatus('ERROR', seen); } finally { sp?.end(); }
+        }
+        const leftMs = () => deadline - now();
+        if (stopping || leftMs() <= 0) { if (stopping) idleWhy ??= 'the run is stopping'; break; }
+        let step: Step | undefined;
+        const focus = tooBad ? undefined : await o.focus?.();
+        if (tooBad) idleWhy = `the hands stayed still: ${tooBad}`;
+        else if (!focus) idleWhy ??= 'nothing useful left to do (no goal in hand)';
+        else if (used.steps >= cap.steps || used.ms >= cap.seconds * 1000) idleWhy ??= 'the filler budget for this run is used up';
+        else {
+          const tick = await o.tick();
+          const clock = { tick, wall: 0 };
+          invCache = await hands.inventory(false).catch(() => null);
+          const ctx: Ctx = { cond, focus, signal: ctl.signal, leftMs, tick, clock, me: await hands.position(), notes };
+          for (const f of FILLERS) {
+            if ((pausedUntil.get(f.kind) ?? 0) > tick) continue;
+            let ready = false;
+            try { ready = f.ready(ctx); } catch { ready = false; }
+            if (!ready) continue;
+            const sp = span(f.kind, true);
+            const a = now();
+            let r: Awaited<ReturnType<Filler['run']>>;
+            try { r = await f.run(ctx); } catch (e) { r = { ok: false, line: `${f.kind} failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}` }; hands.changed('inventory'); hands.changed('at'); }
+            const ms = now() - a;
+            if (!r) { sp?.end(); continue; }
+            used.steps++; used.ms += ms;
+            if (!r.ok) pausedUntil.set(f.kind, tick + PAUSE_TICKS);
+            step = { kind: f.kind, ok: r.ok, line: r.line, seconds: Math.round(ms / 100) / 10 };
+            sp?.setAttributes({ 'swarm.filler_ok': r.ok, 'swarm.filler_line': cut(r.line, 300), ...(f.kind === 'craft' && r.ok ? { 'swarm.craft_recipe': r.line.split(' ')[2] ?? '', 'swarm.craft_count': Number(r.line.split(' ')[1]) || 1 } : {}) });
+            sp?.end();
+            break;
+          }
+          if (!step) idleWhy ??= 'nothing useful left to do';
+        }
+        if (step) { steps.push(step); continue; }
+        await sleepFor(Math.max(1, Math.min(IDLE_CHUNK_SECONDS * 1000, leftMs())));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    const waited = Math.round((now() - t0) / 100) / 10;
+    const idle = Math.round(idleMs / 100) / 10;
+    const ended = held ? 'held' : 'max';
+    const what = cond.kind === 'seconds' ? 'time to pass' : cond.kind === 'research' ? `${cond.tech} to finish` : cond.kind === 'status' ? `the ${cond.at.name} at ${at2(cond.at.position)} to be ${cond.status}` : `${cond.count} ${cond.item} in ${cond.at === 'inventory' ? 'your inventory' : `the ${cond.at.name} at ${at2(cond.at.position)}`}`;
+    const l1 = cond.kind === 'seconds' ? `Waited ${waited} s (plain time).`
+      : held ? `Waited ${waited} s for ${what}: it holds now (${seen}).`
+        : `Waited ${waited} s for ${what}: not yet (${seen ?? 'not looked at'}), the ${maxSeconds} s maximum is used up.`;
+    const did = steps.map((s) => `${s.line}${s.ok ? '' : ' (failed)'} [${s.seconds} s]`);
+    const l2 = `Meanwhile: ${did.length ? did.join('; ') : 'no work'}${idle >= 1 ? `; idle ${idle} s${idleWhy ? ` (${idleWhy})` : ''}` : idleWhy && !did.length ? ` (${idleWhy})` : ''}${notes.length ? `. Note: ${[...new Set(notes)].join(' ')}` : ''}.`;
+    return { ended, held: cond.kind === 'seconds' ? null : !!held, waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
+  };
+  return { wait, stats: () => ({ steps: used.steps, seconds: Math.round(used.ms / 100) / 10, gathered: used.gathered, crafts: used.crafts, walks: used.walks }) };
+}
+
+/** The filler's hands over a real Player with its looks: the same primitives and looks the tools use. */
+export function fillerHandsOf(h: Hands): FillerHands {
+  const p = h as unknown as Hands & RefuelHands;
+  return {
+    guiOpen: async () => (await h.self()).opened !== 'none',
+    position: async () => (await h.self()).position,
+    carried: async (item) => { const inv = await h.looks.inventory({ refresh: true }); return inv.ok ? count(inv.value, item) : null; },
+    cursor: async () => (await h.self()).cursor?.name ?? null,
+    walkTo: (pos, reach, ms) => h.walkTo(pos, reach, ms),
+    takeFrom: (e, item) => h.takeFrom(e, item),
+    round: (r) => refuelRound(p, { reserve: 0, ...r }),
+    changed: (k) => h.looks.changed(k),
+    hover: async (m) => { const r = await h.looks.at({ name: m.name, position: m.position }, { refresh: true }); return r.ok ? { ok: true, hovered: r.value } : { ok: false, reason: r.reason }; },
+    inventory: async (fresh) => { const r = await h.looks.inventory({ refresh: fresh }); return r.ok ? r.value : null; },
+    tech: async (name) => {
+      const hud = await h.looks.research({ refresh: true });
+      if (hud.ok && hud.value?.name === name) return 'current';
+      const screen = await h.looks.technologies({ refresh: true });
+      if (!screen.ok) return 'unknown';
+      const v = screen.value as { researched?: string[]; current?: { name: string } | null };
+      return v.researched?.includes(name) ? 'done' : v.current?.name === name ? 'current' : v.researched ? 'other' : 'unknown';
+    },
+    gather: async (resource, n, maxSeconds) => {
+      const r = await gatherRoutine(h as unknown as GatherHands, { resource: resource as 'coal', count: n, maxSeconds });
+      return { gathered: r.gathered, ...(r.ok ? {} : { reason: r.reason }) };
+    },
+    craft: async (recipe, n) => { const r = await h.craft(recipe, n); return r.ok ? { ok: true, queued: r.queued } : { ok: false, reason: r.reason, ...('craftable' in r ? { craftable: Number(r.craftable) } : {}) }; },
+    crafting: async () => { const r = await h.looks.crafting({ refresh: true }); return r.ok && (r.value?.length ?? 0) > 0; },
+  };
+}
+

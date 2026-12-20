@@ -142,6 +142,16 @@ export class Telemetry {
       const reason = str(a['swarm.tool.reason']);
       this.log(r, ok ? 'INFO' : 'WARN', `tool ${tool} ${ok ? 'ok' : 'failed'}${reason ? ` reason=${cut(reason, 300)}` : ''} ${ms(r)}ms`,
         { 'swarm.kind': 'tool', 'gen_ai.tool.name': tool, 'swarm.tool.ok': ok, ...(reason ? { 'swarm.tool.reason': cut(reason, 300) } : {}), 'swarm.tool.arguments': cut(str(a['swarm.tool.arguments']), 500), 'swarm.duration_ms': ms(r) });
+    } else if (r.name === 'filler') { // wait_until's coded work (visible) and its idle chunks
+      const kind = str(a['swarm.filler']);
+      const secs = (Number(BigInt(r.endTimeUnixNano) - BigInt(r.startTimeUnixNano)) / 1e9) || 0;
+      this.count('swarm.agent.filler_steps', { agent, kind, ok: a['swarm.filler_ok'] !== false });
+      this.count('swarm.agent.filler_seconds', { agent, kind, visible: a['swarm.visible'] === true }, secs);
+    } else if (r.name === 'flow') { // the run's idle share and longest stall, the same numbers swarm flow prints
+      const charter = this.o.charter ?? '';
+      this.gauge('swarm.agent.idle_share', { agent, charter }, num(a['swarm.idle_share']));
+      this.gauge('swarm.agent.longest_stall_seconds', { agent, charter }, num(a['swarm.longest_stall_seconds']));
+      this.log(r, 'INFO', `flow idle_share=${num(a['swarm.idle_share'])} longest_stall=${num(a['swarm.longest_stall_seconds'])}s wait=${num(a['swarm.wait_seconds'])}s model=${num(a['swarm.model_wait_seconds'])}s filler=${num(a['swarm.filler_seconds'])}s`, { 'swarm.kind': 'flow' });
     } else if (r.name === 'claim') {
       const status = str(a['swarm.claim_status']);
       this.log(r, status === 'blocked' ? 'WARN' : 'INFO', `claim ${str(a['swarm.goal_id'])} ${status}: ${cut(str(a['swarm.claim_reason']), 300)} (check ${str(a['swarm.check_status'])})`,

@@ -31,10 +31,12 @@ export function traceFiles(target: string): string[] {
 
 const ms = (n: string): number => Number(BigInt(n) / 1_000_000n);
 export type Cause = 'model' | 'wait' | 'gap';
-export type Kind = Cause | 'motor' | 'look' | 'routine' | 'upkeep' | 'final_sequence' | 'craft_queue';
+export type Kind = Cause | 'motor' | 'look' | 'routine' | 'upkeep' | 'final_sequence' | 'craft_queue' | 'filler';
 const IDLE: ReadonlySet<Kind> = new Set(['model', 'wait', 'gap']);
 const ROUTINES = new Set(['gather', 'refuel_round', 'power']);
 const NOT_VISIBLE = new Set(['glance']); // answered from memory: no gesture
+/** The explicit wait tools: wait (older traces) and wait_until, whose filler steps are cut out of it below. */
+const isWait = (t: string): boolean => t === 'wait' || t === 'wait_until';
 const isLook = (t: string): boolean => t.startsWith('look_') || t === 'glance' || t === 'open_entity' || t === 'close_gui';
 
 type Seg = { t0: number; t1: number; kind: Kind; step?: number; task?: number; tool?: string };
@@ -52,6 +54,8 @@ export type RunFlow = {
   /** Strict idle: the character does nothing visible (model, explicit wait, harness gap; a routine's own time is visible work: gather mines at hand speed, refuel_round walks), crafting queue counted as visible. */
   idleSeconds: number;
   idleShare: number;
+  /** Seconds of the longest stall (idle in a row); 0 when there was none. */
+  longestStall: number;
   modelCalls: Percentiles;
   /** Game seconds per operator model call. */
   secondsPerCall: number;
@@ -81,9 +85,11 @@ export type RecipeTimes = Record<string, number>;
 function craftBusy(spans: SpanRecord[], times: RecipeTimes): [number, number][] {
   const out: [number, number][] = [];
   let busyUntil = 0;
-  for (const s of spans.filter((x) => x.name === 'tool craft' && x.attributes['swarm.tool.ok'] === true).sort((a, b) => ms(a.endTimeUnixNano) - ms(b.endTimeUnixNano))) {
+  const crafts = spans.filter((x) => (x.name === 'tool craft' && x.attributes['swarm.tool.ok'] === true) || (x.name === 'filler' && x.attributes['swarm.filler'] === 'craft' && x.attributes['swarm.filler_ok'] === true));
+  for (const s of crafts.sort((a, b) => ms(a.endTimeUnixNano) - ms(b.endTimeUnixNano))) {
     let args: any = {};
-    try { args = JSON.parse(String(s.attributes['swarm.tool.arguments'])); } catch { /* none */ }
+    if (s.name === 'filler') args = { recipe: s.attributes['swarm.craft_recipe'], count: s.attributes['swarm.craft_count'] };
+    else try { args = JSON.parse(String(s.attributes['swarm.tool.arguments'])); } catch { /* none */ }
     const secs = (times[args.recipe] ?? 0) * Math.max(1, Number(args.count) || 1) * 1000;
     if (!secs) continue;
     const start = Math.max(ms(s.endTimeUnixNano), busyUntil);
@@ -94,14 +100,14 @@ function craftBusy(spans: SpanRecord[], times: RecipeTimes): [number, number][] 
 }
 
 /** Cuts [t0,t1) of an idle segment by the crafting busy intervals: the covered part becomes craft_queue. */
-function overlay(seg: Seg, busy: [number, number][]): Seg[] {
+function overlay(seg: Seg, busy: [number, number][], kind: Kind = 'craft_queue'): Seg[] {
   const out: Seg[] = [];
   let at = seg.t0;
   for (const [b0, b1] of busy) {
     if (b1 <= at || b0 >= seg.t1) continue;
     const s = Math.max(b0, at), e = Math.min(b1, seg.t1);
     if (s > at) out.push({ ...seg, t0: at, t1: s });
-    out.push({ ...seg, t0: s, t1: e, kind: 'craft_queue' });
+    out.push({ ...seg, t0: s, t1: e, kind });
     at = e;
   }
   if (at < seg.t1) out.push({ ...seg, t0: at, t1: seg.t1 });
@@ -143,7 +149,7 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
     const tool = String(s.attributes['gen_ai.tool.name'] ?? '');
     let kind: Kind;
     if (s.name.startsWith('chat ')) kind = 'model';
-    else if (tool === 'wait') kind = 'wait';
+    else if (isWait(tool)) kind = 'wait';
     else if (NOT_VISIBLE.has(tool)) kind = 'gap';
     else if (ROUTINES.has(tool) || s.attributes['swarm.routine.name']) kind = 'routine';
     else kind = isLook(tool) ? 'look' : 'motor';
@@ -151,7 +157,9 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
     cursor = b;
   }
   gap(cursor, t1);
-  const segs = raw.flatMap((g) => (IDLE.has(g.kind) ? overlay(g, busy) : [g]));
+  // The filler steps and the condition looks inside a wait_until call are visible work: they are cut out of the wait, which keeps only the idle rest.
+  const fillers = spans.filter((s) => s.name === 'filler' && s.attributes['swarm.visible'] === true).map((s) => [ms(s.startTimeUnixNano), ms(s.endTimeUnixNano)] as [number, number]).sort((a, b) => a[0] - b[0]);
+  const segs = raw.flatMap((g) => (g.kind === 'wait' && fillers.length ? overlay(g, fillers, 'filler') : [g])).flatMap((g) => (IDLE.has(g.kind) ? overlay(g, busy) : [g]));
 
   const by: Partial<Record<Kind, number>> = {};
   for (const g of segs) by[g.kind] = (by[g.kind] ?? 0) + (g.t1 - g.t0) / 1000;
@@ -186,7 +194,7 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
     const next = tools.slice(i + 1).find((x) => stepNo(x) !== stepNo(s) || taskNo(x) !== taskNo(s));
     if (next) failReact.push((ms(next.startTimeUnixNano) - ms(s.endTimeUnixNano)) / 1000);
   });
-  const waitSecs = tools.filter((s) => s.attributes['gen_ai.tool.name'] === 'wait').map((s) => (ms(s.endTimeUnixNano) - ms(s.startTimeUnixNano)) / 1000);
+  const waitSecs = tools.filter((s) => isWait(String(s.attributes['gen_ai.tool.name']))).map((s) => (ms(s.endTimeUnixNano) - ms(s.startTimeUnixNano)) / 1000);
   const starts = chats.map((s) => ms(s.startTimeUnixNano));
   const toNext: number[] = [];
   for (let t = t0, k = 0; t < t1; t += 1000) {
@@ -194,7 +202,7 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
     if (k < starts.length) toNext.push((starts[k] - t) / 1000);
   }
   const minutes = Math.max(seconds / 60, 1e-9);
-  const act = tools.filter((s) => !isLook(String(s.attributes['gen_ai.tool.name'])) && s.attributes['gen_ai.tool.name'] !== 'wait');
+  const act = tools.filter((s) => !isLook(String(s.attributes['gen_ai.tool.name'])) && !isWait(String(s.attributes['gen_ai.tool.name'])));
   const looks = tools.filter((s) => isLook(String(s.attributes['gen_ai.tool.name'])) && s.attributes['gen_ai.tool.name'] !== 'glance');
 
   const ev = spans.filter((s) => s.name === 'evaluate' && typeof s.attributes['swarm.tick'] === 'number').sort((a, b) => ms(a.startTimeUnixNano) - ms(b.startTimeUnixNano));
@@ -203,7 +211,7 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
 
   return {
     file, seconds, tickRate, by, idleSeconds, idleShare: seconds ? idleSeconds / seconds : 0,
-    modelCalls: pct(durs), secondsPerCall: chats.length ? seconds / chats.length : 0, afterFailure: pct(failReact), stalls: stalls.slice(0, 5),
+    longestStall: stalls[0]?.seconds ?? 0, modelCalls: pct(durs), secondsPerCall: chats.length ? seconds / chats.length : 0, afterFailure: pct(failReact), stalls: stalls.slice(0, 5),
     waits: { n: waitSecs.length, seconds: waitSecs.reduce((a, b) => a + b, 0), median: pct(waitSecs).median }, nextDecision: pct(toNext),
     actionsPerMinute: act.length / minutes, looksPerMinute: looks.length / minutes,
     costUsd: chats.reduce((a, s) => a + Number(s.attributes['swarm.cost_usd'] ?? 0), 0),
@@ -278,9 +286,9 @@ export function classifyDecisions(spans: SpanRecord[], model: Map<string, any>):
     const outTok = Number(c.attributes['gen_ai.usage.output_tokens'] ?? 0);
     let kind: DecisionKind;
     let sub: Decision['sub'];
-    const motor = uses.filter((u) => !isLook(u.name) && u.name !== 'wait');
+    const motor = uses.filter((u) => !isLook(u.name) && !isWait(u.name));
     if (!names.length || names.includes('finish_task')) kind = 'done_check';
-    else if (names.includes('wait')) kind = 'wait';
+    else if (names.some(isWait)) kind = 'wait';
     else if (prevFailed.length) { kind = 'after_failure'; sub = names.some((n) => prevFailed.includes(n)) ? 'retry' : 'reroute'; }
     else if (names.every(isLook)) kind = 'look';
     else if (stepNo === 1 || new Set(names).size >= 3 || (text.length >= 150 && REPLAN_WORDS.test(text))) kind = 'plan';
@@ -310,7 +318,7 @@ export function formatFlow(runs: RunFlow[]): string[] {
     out.push(r.file + ': ' + f1(r.seconds) + ' s' + (r.tickRate ? ' (game runs ' + f1(r.tickRate / 60) + 'x real time)' : ''));
     out.push('  idle (character does nothing visible) ' + f1(r.idleSeconds) + ' s = ' + share(r.idleSeconds, r.seconds));
     for (const k of ['model', 'wait', 'gap'] as Cause[]) out.push('    ' + k.padEnd(8) + f1(r.by[k] ?? 0).padStart(7) + ' s ' + share(r.by[k] ?? 0, r.seconds).padStart(4));
-    out.push('  visible ' + (['motor', 'look', 'routine', 'upkeep', 'final_sequence', 'craft_queue'] as Kind[]).map((k) => k + ' ' + share(r.by[k] ?? 0, r.seconds)).join(', '));
+    out.push('  visible ' + (['motor', 'look', 'routine', 'upkeep', 'final_sequence', 'craft_queue', 'filler'] as Kind[]).map((k) => k + ' ' + share(r.by[k] ?? 0, r.seconds)).join(', '));
     out.push('  model calls ' + r.modelCalls.n + ': median ' + f1(r.modelCalls.median) + ' s, p95 ' + f1(r.modelCalls.p95) + ' s, max ' + f1(r.modelCalls.max) + ' s; one call per ' + f1(r.secondsPerCall) + ' game s; cost $' + r.costUsd.toFixed(3));
     out.push('  after a failed tool, next tool starts after: median ' + f1(r.afterFailure.median) + ' s, p95 ' + f1(r.afterFailure.p95) + ' s (' + r.afterFailure.n + ' failures)');
     out.push('  explicit waits ' + r.waits.n + ' (' + f1(r.waits.seconds) + ' s, median ' + f1(r.waits.median) + ' s); a moment picked at random is ' + f1(r.nextDecision.median) + ' s (p95 ' + f1(r.nextDecision.p95) + ' s) before the operator is next asked anything');
@@ -334,4 +342,18 @@ export function flowCommand(target: string, opts: { json?: boolean; times?: Reci
   const runs = traceFiles(resolved).map((f) => analyse(f, loadSpans(f), loadModelByspan(f), opts.times));
   if (opts.json) return [JSON.stringify(runs.map((r) => ({ ...r, decisions: r.decisions.map(({ text, ...d }) => d) })), null, 1)];
   return formatFlow(runs);
+}
+
+/** Writes one "flow" span with the run's idle share and longest stall, by the same code as swarm flow (agent/src/flow.ts analyse), so the dashboard shows the number the study measured. Never throws. */
+export function emitFlow(tracer: import('./trace.ts').Tracer, file: string): void {
+  try {
+    const spans = loadSpans(file);
+    if (!spans.length) return;
+    const r = analyse(file, spans, new Map());
+    tracer.startSpan('flow', { attributes: {
+      'swarm.idle_share': Math.round(r.idleShare * 1000) / 1000, 'swarm.idle_seconds': Math.round(r.idleSeconds * 10) / 10, 'swarm.run_seconds': Math.round(r.seconds * 10) / 10,
+      'swarm.longest_stall_seconds': Math.round(r.longestStall * 10) / 10, 'swarm.wait_seconds': Math.round((r.by.wait ?? 0) * 10) / 10, 'swarm.model_wait_seconds': Math.round((r.by.model ?? 0) * 10) / 10,
+      'swarm.filler_seconds': Math.round((r.by.filler ?? 0) * 10) / 10,
+    } }).end();
+  } catch { /* a metric never breaks a run */ }
 }

@@ -659,10 +659,13 @@ test('one entity hovered at two offsets is one fact, found again from either pla
   assert.ok(fresh.ok && !fresh.remembered);
 });
 
-test('wait lets time pass and reports it', async () => {
+test('wait_until seconds lets time pass and reports it in two lines', async () => {
   const t0 = Date.now();
-  const r = await defaultTools().get('wait')!.run(fakeHands().hands, { seconds: 1 });
-  assert.deepEqual(r, { ok: true, waited_seconds: 1 });
+  const r = await defaultTools().get('wait_until')!.run(fakeHands().hands, { until: 'seconds', what: '', where: '', count: 0, max_seconds: 1 });
+  assert.equal(r.ok, true);
+  assert.equal(r.held, null);
+  assert.match(String(r.result), /^Waited 1(\.0)? s \(plain time\)\.$/);
+  assert.match(String(r.meanwhile), /^Meanwhile: no work; idle 1(\.0)? s \(nothing useful left to do \(no goal in hand\)\)\.$/);
   assert.ok(Date.now() - t0 >= 950);
 });
 

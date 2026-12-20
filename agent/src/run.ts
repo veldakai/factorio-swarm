@@ -32,6 +32,8 @@ import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/re
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { makeUpkeep, type UpkeepHands } from './upkeep.ts';
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
+import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
+import { emitFlow } from './flow.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -115,7 +117,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     : undefined;
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
-    const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [] });
+    // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are; in a team game (--team) it works only on what this agent placed.
+    const focus: { f?: () => Promise<Focus | undefined> } = {};
+    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: team ? ownView(conn.memory) : conn.memory, hands: fillerHandsOf(conn.hands), tick: conn.tick, tracer, focus: () => focus.f?.(),
+      ...(team ? { owned: (m: { name: string; position: { x: number; y: number } }) => placedByMe(conn.memory!)(m.name, m.position) } : {}), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
+    const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}) });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick) : undefined;
     const one = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
@@ -151,13 +157,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         changed: (k) => h.looks.changed(k),
       };
       const upkeep = makeUpkeep({ memory: team ? ownView(conn.memory) : conn.memory, tick: conn.tick, hands: upkeepHands, burn: burnOf(loadGameData()) });
-      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer, upkeep,
+      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
         lookProduction: async (frames) => { for (const f of frames) await conn.hands.looks.production(f, { refresh: true }); },
         where: async () => (await conn.hands.self()).position,
         refuelRound: () => refuelRound(conn.hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
         ...(team ? { team, mine: placedByMe(conn.memory) } : {}),
         ...(planner ? { planner } : {}) });
+      emitFlow(tracer, file); // idle share and longest stall of this run, by the definition of swarm flow
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
       return [...describeCharter(r, charter, file), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];
     }

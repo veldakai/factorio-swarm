@@ -16,6 +16,7 @@ import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../ri
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { RateCheck } from './goals.ts';
+import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waiter } from './filler.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'call' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
@@ -647,18 +648,40 @@ export const feedLab: Tool = changing({
 
 // ---------- waiting ----------
 
-export const waitSeconds: Tool = {
-  name: 'wait',
-  description:
-    'Stand still and let game time pass, up to 60 seconds (the game runs in real time, 60 ticks a second). Use it when a goal needs a machine to run for a while ' +
-    '(smelting, a drill filling a chest, fuel lasting), then look again. Nothing changes in your hands; it returns the seconds waited.',
-  input_schema: schema({ seconds: bounded({ type: 'integer', description: 'How long to wait.' }, 1, 60) }),
-  async run(_h, i) {
-    const s = i.seconds as number;
-    await new Promise((r) => setTimeout(r, s * 1000));
-    return { ok: true, waited_seconds: s };
-  },
-};
+/**
+ * Wait until: say what you are waiting for and for how long at most. Meanwhile the driver does safe work with your hands
+ * (agent/src/filler.ts) and looks at the condition between its steps, so the wait ends the moment the condition holds.
+ * Without a waiter (a tool set outside a charter run) it only looks and idles.
+ */
+export function waitUntilTool(waiter?: Waiter): Tool {
+  return {
+    name: 'wait_until',
+    description:
+      'Wait for something, up to max_seconds, instead of standing still: the game runs in real time (60 ticks a second) and while you wait the game code does safe work with your hands ' +
+      '(fuel round when due, a watch round, taking plates out of full furnaces, hand-mining what your open goals lack when a patch is near, queueing crafts, walking toward your machines), ' +
+      'looks at what you wait for between its steps (hovers the machine, opens the inventory) and ends the wait the moment it holds. Say what you wait for: ' +
+      'until "items": at least count of item (what) in "inventory" or in a machine or chest (where, written name@x,y); ' +
+      'until "status": the machine (where) shows the status (what), for example working or full_output; ' +
+      'until "research": the technology (what) is researched; ' +
+      'until "seconds": only time passing, the last resort (what and where are empty, count 0). ' +
+      'It stays still while a window is open or your hand holds an item, so close windows first. Returns two lines: how the wait ended, and what was done meanwhile.',
+    input_schema: schema({
+      until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'seconds'] },
+      what: { type: 'string', description: 'The item (iron-plate), the status (working) or the technology (automation) to wait for. Empty for seconds.' },
+      where: { type: 'string', description: 'For items: "inventory" or the machine or chest written name@x,y. For status: the machine, name@x,y. Otherwise empty.' },
+      count: bounded({ type: 'integer', description: 'For items: how many are enough. Otherwise 0.' }, 0, 10000),
+      max_seconds: bounded({ type: 'integer', description: 'The longest this wait may take.' }, 1, MAX_WAIT_SECONDS),
+    }),
+    effect: 'global', // it walks, mines and crafts as the filler does
+    async run(h, i) {
+      const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
+      if (!p.ok) return { ok: false, reason: p.reason };
+      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(h), tick: async () => (await h.self()).tick });
+      const r = await w.wait(p.cond, i.max_seconds as number);
+      return { ok: true, held: r.held, waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
+    },
+  };
+}
 
 // ---------- ending a task ----------
 
@@ -825,11 +848,11 @@ export const refuelRoundTool: Tool = {
 };
 
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
-export function defaultTools(opts: { rateGoals?: () => RateCheck[] } = {}): ToolRegistry {
+export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, lookAt, lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, keepingFarLooks(mine, { target: true, forgetWhenDone: true }), keepingFarLooks(gather, { target: false }), pickItem, rememberingPlace(keepingFarLooks(place, { target: true })), rotate, forgettingPickUp(pickUpEntity), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
     openEntity, readOpened, freshAfterInsert(keepingOtherLooks(insertInto)), keepingOtherLooks(takeFrom), pickFromSlot, putInSlot, refuelRoundTool,
-    lookTechnologies, startResearch, setRecipe, feedLab, lookProduction, gapReportTool(opts.rateGoals), waitSeconds, finishTask,
+    lookTechnologies, startResearch, setRecipe, feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter), finishTask,
   );
 }
