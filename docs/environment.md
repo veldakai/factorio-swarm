@@ -269,9 +269,10 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   | gun turret | ammo |
   | burner mining drill | fuel only (no output items) |
 - **Mouse wheel.** One event is one notch, whatever its value.
-- **GUI layout** is fixed for a given window size and GUI scale: inventory slots are 25
-  points, 10 per row. Known layouts are stored in `GUI_LAYOUTS`; an unknown size returns
-  an error instead of guessing. Every GUI click is verified (did the cursor get the item?).
+- **GUI layout** is not fixed: slots are 25 points, 10 per row, but where a window sits depends
+  on what is researched (see "Where GUI controls are"). Every slot click takes its rectangle
+  from the widget tree of the open window; `GUI_LAYOUTS` is only a cross-check. Every GUI click
+  is verified (did the cursor get the item?).
 - **No "local player" in queries.** Senses find their player by name.
 - **Machines and containers (live tested: wooden and iron chest, stone furnace, burner
   mining drill, assembling machine 1, lab).** A left click on an entity in reach opens its
@@ -366,10 +367,22 @@ moves from y 258 on a fresh world to y 160. So the hands look the controls up on
   was used. The tables are the fallback when the widgets cannot be read (no op, missing symbols,
   any error) or a window is not recognised (a class renamed by an update); each fallback is
   counted (`swarm_agent_gui_layout_fallbacks`). They only cover 1280x720 at scale 1.25.
-- `pickFromSlot`, `putInSlot` and `takeFrom` use `findSlot`.
+- `pickItem`, `pickFromSlot`, `putInSlot` and `takeFrom` click only where the tree of the open window
+  shows the slot (`Player.guiSlot`). The measured table is a cross-check: a difference over
+  `DISAGREE` (6) points is recorded once per slot kind (`layout.drift`, `onDrift`) and the tree wins.
+  When the tree cannot be read or the window lacks the slot, nothing is clicked and the reason
+  says so (`cannot find the fuel slot 1 in the stone-furnace window`). `findSlot` (table fallback)
+  stays for the build code.
+- **Why the table missed (measured, 2.1.25, 1280x720, scale 1.25).** The character window is
+  552 x 267 points with nothing researched and 825 x 467 once the second panel (30 more slots)
+  and the extra bag row appear: the window is centred, so its top moves 100 points up. Fresh
+  clients with the same research state agree with the table to 0.5 point (chest, furnace,
+  drill), the lab's bag to 2.5, the drill's fuel slot to 5.5. A window dragged by its title bar
+  stays where it was dropped until closed and opens centred again (character window).
+  The character window drags only from the left part of its title bar, not from the middle.
+- Still from the table: only the craft code (`craft`, which also reads the crafting panel from the tree where it can).
 - No keyboard path avoids positions in the picker: typing without opening the search box, and
   Ctrl+F, do not filter it (2.1.25).
-- Not switched yet: the character screen (E) table `GUI_LAYOUTS` in `player.ts`.
 
 ### Research, labs and recipe picker
 

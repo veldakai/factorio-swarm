@@ -8,7 +8,7 @@ import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
-import { readTree, type Rect } from './layout.ts';
+import { readTree, entitySlot, characterSlot, noteDrift, lastTreeError, DISAGREE, type Rect } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
@@ -27,6 +27,7 @@ return helpers.table_to_json{position = P.position, zoom = P.zoom,
   density = P.display_density_scale}`;
 
 // Main inventory by slot: [[index, name, count], ...] (what the character screen shows).
+const MAIN_SIZE = `return tostring(#game.get_player(A.player).get_main_inventory())`;
 const SLOTS = `local inv = game.get_player(A.player).get_main_inventory()
 local o = {}
 for i = 1, #inv do local s = inv[i] if s.valid_for_read then o[#o+1] = {i, s.name, s.count} end end
@@ -813,19 +814,18 @@ export class Player {
     const s = await this.self();
     if (s.cursor?.name === item) return { ok: true, count: s.cursor.count };
     if (s.cursor) { const c = await this.clearCursor(); if (!c.ok) return c; }
-    const L = await this.layout();
-    if (!L) return { ok: false, reason: 'no GUI layout for this window size and scale' };
     const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
     const slot = slots.find(([, n]) => n === item);
     if (!slot) return { ok: false, reason: 'not in inventory' };
     const o = await this.openInventory();
     if (!o.ok) return o;
-    const i = slot[0] - 1;
-    const at = { x: L.inventory.x + L.slot * ((i % L.cols) + 0.5), y: L.inventory.y + L.slot * (Math.floor(i / L.cols) + 0.5) };
+    const f = await this.guiSlot(null, 'character', slot[0]); // where the window is now, read from the screen
+    if (!f.ok) return f;
+    const at = f.at;
     await this.click(at);
     const r = await this.until(() => this.self(), (x) => !!x.cursor, 800);
     if (r.value.cursor?.name !== item) {
-      if (r.value.cursor) await this.click(at); // wrong item: put it back where it was
+      if (r.value.cursor) await this.putBack(at); // wrong item: put it back where it was
       return { ok: false, reason: 'layout mismatch', got: r.value.cursor?.name ?? null, at };
     }
     return { ok: true, count: r.value.cursor.count };
@@ -1249,14 +1249,13 @@ export class Player {
     const o = await this.openEntity(e);
     if (!o.ok) return o;
     try {
-      const key = await this.layoutKey();
       const spots: Pos[] = [];
       for (const [role, s] of Object.entries(o.opened.inventories)) {
         if (role === 'trash') continue;
         for (const it of s.items) {
           if (it.name !== item) continue;
-          const at = await machines.findSlot(this, key, o.opened, role, it.slot); // on screen; the measured table as fallback
-          if (!at) return { ok: false, reason: `no GUI layout for ${e.name} ${role} at ${key}` };
+          const at = await this.guiSlot(o.opened, role, it.slot);
+          if (!at.ok) return at;
           spots.push(at.at);
         }
       }
@@ -1268,6 +1267,42 @@ export class Player {
     } finally {
       await this.closeGui().catch(() => {});
     }
+  }
+
+  /** Clicks a slot to put the hand's stack back and waits for the hand to be empty; says so when it is not. */
+  private async putBack(at: Pos): Promise<boolean> {
+    await this.click(at);
+    return (await this.until(() => this.self(), (x) => !x.cursor, 800)).held;
+  }
+
+  /**
+   * Where a slot is on screen now. The window is open, so its widget tree says where the slot is whatever the GUI scale, the
+   * research state or a dragged window made of it. The measured table only cross-checks: a difference over DISAGREE points is
+   * recorded once (layout.drift) and the tree wins. When the tree cannot be read or does not show the slot, nothing is clicked.
+   * opened null: the character screen alone (role 'character').
+   */
+  private async guiSlot(opened: machines.Opened | null, role: string, slot: number): Promise<Result<{ at: Pos; rect: Rect; off?: number }>> {
+    const where = opened ? `${opened.name} window` : 'character window';
+    const t = await readTree(this.bridge, this.window.pxPerPt);
+    if (!t) return { ok: false, reason: `cannot read the ${where} (${lastTreeError() || 'no gui op'}): clicked nothing` };
+    const main = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
+    let w: { at: Pos; rect: Rect } | null;
+    if (role === 'character') w = characterSlot(t, main, slot);
+    else if (opened) {
+      const sizes: Record<string, number> = Object.fromEntries(Object.entries(opened.inventories).map(([r, s]) => [r, s.size]));
+      sizes.character = main;
+      w = entitySlot(t, sizes, role, slot);
+    } else w = null;
+    if (!w) return { ok: false, reason: `cannot find the ${role} slot ${slot} in the ${where}: clicked nothing` };
+    // the measured table for 1280x720 at scale 1.25 is the cross-check
+    const key = await this.layoutKey();
+    let table: Pos | null = null;
+    if (opened) table = machines.slotPoint(key, opened.name, role, slot);
+    else { const L = GUI_LAYOUTS[key]; const i = slot - 1; if (L) table = { x: L.inventory.x + L.slot * ((i % L.cols) + 0.5), y: L.inventory.y + L.slot * (Math.floor(i / L.cols) + 0.5) }; }
+    if (!table) return { ok: true, at: w.at, rect: w.rect };
+    const off = Math.round(dist(table, w.at) * 10) / 10;
+    if (off > DISAGREE) noteDrift(`${opened?.name ?? 'character'} ${role}`, off);
+    return { ok: true, at: w.at, rect: w.rect, off };
   }
 
   private async layoutKey(): Promise<string> {
@@ -1282,8 +1317,8 @@ export class Player {
     const inv = o.opened.inventories[role];
     if (!inv) return { ok: false, reason: `${e.name} has no ${role} inventory` };
     if (slot < 1 || slot > inv.size) return { ok: false, reason: `slot ${slot} outside 1..${inv.size}` };
-    const f = await machines.findSlot(this, await this.layoutKey(), o.opened, role, slot); // on screen; the measured table as fallback
-    if (!f) return { ok: false, reason: `no GUI layout for ${e.name} ${role} at ${await this.layoutKey()}` };
+    const f = await this.guiSlot(o.opened, role, slot);
+    if (!f.ok) return f;
     const it = inv.items.find((i) => i.slot === slot);
     return { ok: true, at: f.at, opened: o.opened, item: it ? { name: it.name, count: it.count } : null };
   }
@@ -1370,17 +1405,16 @@ export class Player {
     const s = await this.slotOf(e, role, slot);
     if (!s.ok) return s;
     if (!held) {
-      const key = await this.layoutKey();
       const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
       const mine = slots.find(([, name]) => name === item);
       if (!mine) return { ok: false, reason: 'not in inventory' };
-      const f = await machines.findSlot(this, key, s.opened, 'character', mine[0]);
-      if (!f) return { ok: false, reason: `no GUI layout for ${e.name} character at ${key}` };
+      const f = await this.guiSlot(s.opened, 'character', mine[0]);
+      if (!f.ok) return f;
       const at = f.at;
       await this.click(at);
       held = (await this.until(() => this.self(), (x) => !!x.cursor, 800)).value.cursor;
       if (held?.name !== item) {
-        if (held) await this.click(at);
+        if (held) await this.putBack(at);
         return { ok: false, reason: 'layout mismatch', got: held?.name ?? null, at };
       }
     }

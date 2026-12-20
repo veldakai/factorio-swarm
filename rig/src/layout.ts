@@ -73,6 +73,21 @@ export function noteFallback(what: string, reason: string): void {
   for (const fn of listeners) { try { fn(what, reason); } catch { /* a listener never breaks the hands */ } }
 }
 
+// ---------- a table that disagrees with the screen ----------
+
+/** Table-versus-screen differences by what was clicked (first one only): { off: points apart, count: how often seen }. */
+export const drift = new Map<string, { off: number; count: number }>();
+const driftListeners: ((what: string, off: number) => void)[] = [];
+/** Calls fn the first time a table and the screen disagree for a kind of window (the agent run records it once). */
+export function onDrift(fn: (what: string, off: number) => void): void { driftListeners.push(fn); }
+/** Records that the table for `what` (e.g. "stone-furnace fuel") is `off` points from the screen; reports only the first time. */
+export function noteDrift(what: string, off: number): void {
+  const d = drift.get(what);
+  if (d) { d.count++; return; }
+  drift.set(what, { off, count: 1 });
+  for (const fn of driftListeners) { try { fn(what, off); } catch { /* a listener never breaks the hands */ } }
+}
+
 const absent = new WeakMap<Bridge, string>();
 /**
  * The visible widgets now, or null when they cannot be read: a bridge library without the `gui` op, a game build whose
@@ -174,6 +189,28 @@ export function entitySlots(t: Tree, sizes: Record<string, number>): Record<stri
   }
   for (const [role, slots] of Object.entries(out)) if (role !== 'character' && slots.length !== sizes[role]) return null;
   return out;
+}
+
+/**
+ * Centre of slot n (1-based) of the player's own inventory in whatever window shows it (the character screen or an entity
+ * window beside its own tables), or null. mainSize: the size of the main inventory as the player knows it (an open window
+ * may show other tables too: armor, trash, requests; the table that is claimed is the one under InventoryGui of that size).
+ */
+export function characterSlot(t: Tree, mainSize: number, slot: number): { at: Pos; rect: Rect } | null {
+  for (const win of windows(t).filter((w) => !HUD.has(w.cls))) {
+    const groups = new Map<number, Widget[]>();
+    for (const d of descendants(t, win.i)) {
+      if (d.cls !== 'InventoryGuiSlot' || t.widgets[d.parent].cls !== 'agui::Table') continue;
+      if (!groups.has(d.parent)) groups.set(d.parent, []);
+      groups.get(d.parent)!.push(d);
+    }
+    for (const [parent, slots] of groups) {
+      if (slots.length !== mainSize || !ancestry(t, parent).slice(0, 4).includes('InventoryGui')) continue;
+      const w = slots[slot - 1];
+      return w && shown(w) ? { at: centre(w.rect), rect: w.rect } : null;
+    }
+  }
+  return null;
 }
 
 /** Centre of slot n (1-based) of an inventory role in the open entity window, or null. */
