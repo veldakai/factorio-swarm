@@ -283,3 +283,10 @@
 {"at":"2026-12-20T09:14:41.049Z","item":"play-session","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"swarm play start/stop/status, dry run, chat bridge, docs/play.md"}
 {"at":"2026-12-20T09:32:00.626Z","item":"play-session","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing play session"}
 {"at":"2026-12-20T09:33:35.143Z","item":"play-session","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: lan password, players() strict, grace timer, reply names, docs"}
+{"at":"2026-12-20T09:34:55.095Z","item":"play-session","phase":"accepted","note":"Reviewed; fixes landed. Smoke-tested with two agents; a real human join is untested"}
+{"at":"2026-12-20T09:34:55.189Z","item":"play-session","phase":"committed","commit":"09df0fa"}
+{"at":"2026-12-20T09:34:55.283Z","item":"flow-study","phase":"accepted","note":"Lead-checked, not reviewed: swarm flow, idle definition, Jev measured on operator decisions (no gain), Flow design in docs/agents.md"}
+{"at":"2026-12-20T09:34:55.379Z","item":"charter-v2","phase":"committed","commit":"6d067a2"}
+{"at":"2026-12-20T09:39:47.110Z","item":"seed-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"docs and baseline done, final checks"}
+{"at":"2026-12-20T09:40:03.344Z","item":"seed-study","phase":"accepted","note":"Lead-checked, not reviewed: default map settings standard, 16 seeds v2 from 180 screened, --slots up to 8, commit per episode. 1 of 7 passed on pre-fix code"}
+{"at":"2026-12-20T09:40:03.436Z","item":"seed-study","phase":"committed","commit":"12bcd2d"}

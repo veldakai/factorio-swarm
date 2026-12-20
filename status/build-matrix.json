@@ -219,16 +219,16 @@
         {
           "id": "flow-study",
           "title": "Flow study: idle share, async hands, decisions for Jev",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "wait until: driver fills waits with safe filler routines"
+          "note": "Lead-checked, not reviewed: swarm flow, idle definition, Jev measured on operator decisions (no gain), Flow design in docs/agents.md"
         },
         {
           "id": "play-session",
           "title": "swarm play: one command for a play session with a human and AI agents, and docs/play.md",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: lan password, players() strict, grace timer, reply names, docs"
+          "note": "Reviewed; fixes landed. Smoke-tested with two agents; a real human join is untested"
         }
       ]
     },
@@ -362,7 +362,7 @@
         {
           "id": "charter-v2",
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
           "note": "final sequence supply, fresh verdicts, watch rounds, gather limits"
         }
@@ -479,9 +479,9 @@
         {
           "id": "seed-study",
           "title": "Seed study: burner city on four seeds, findings",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "default-settings seed study"
+          "note": "Lead-checked, not reviewed: default map settings standard, 16 seeds v2 from 180 screened, --slots up to 8, commit per episode. 1 of 7 passed on pre-fix code"
         }
       ]
     },
