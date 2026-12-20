@@ -47,6 +47,7 @@ About a minute later the agents are at work.
 | `--no-jev`, `--no-team` | on | Jev shadow mode, the shared team board |
 | `--ownership MODE` | `norm` | `open`, `norm` or `strict`, see below |
 | `--protect-humans` | off | Protect a square around each human who joins |
+| `--stream` | off | Clients in the watch profile (capturable) and the stream control server for OBS and the Stream Deck; `--stream-profile stream` for full quality. See [streaming.md](streaming.md) |
 | `--name play` | play | Names the session and its server; the same name reuses its map |
 
 Every agent runs Claude Haiku 5.5 with the burner-city playbook. The Claude profile is
@@ -126,6 +127,7 @@ check for the old goal still runs.
 | State, goals, spend | `./swarm play status` |
 | The live page, one card per agent | http://127.0.0.1:3030/d/swarm-live |
 | OBS pages | [observability.md](observability.md#stream) |
+| Streaming with OBS and a Stream Deck | [streaming.md](streaming.md) |
 | Agent output | `runtime/play/NAME/agent-NAME.log` |
 
 ## Stop

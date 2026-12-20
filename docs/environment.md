@@ -168,8 +168,7 @@ Live tests in the background profile (hidden window): `player`, `gui`, `machines
 test (a 50 ms hover wait is shorter than the game's 4 to 5 tick selection delay; fixed) and the
 viewport-edge test (assumed zoom 1.35; fixed). `richness` passed here. `setRecipe` still
 fails on a fresh world: the picker dialog is centred and shorter when few recipes are unlocked,
-so its search box sits at y 258 instead of the measured 246 (open, in `recipes.ts`). Not verified yet: OBS capture of a `stream`
-client.
+so its search box sits at y 258 instead of the measured 246 (open, in `recipes.ts`).
 
 Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 `swarm.env.client_memory_mb` and `swarm.env.client_fps` per running client.
@@ -190,6 +189,7 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm client shot <agent> [--scale 0.5] [--out file]` | Save what the agent sees |
 | `swarm client window <agent> --front \| --back \| --attach \| --detach [--frame x,y,w,h]` | Show, park, hand over or move the window |
 | `swarm client call <agent> '<json>'` | Raw bridge request, for debugging |
+| `swarm stream ...` | OBS scenes and Stream Deck control for a streamed play session ([streaming.md](streaming.md)) |
 | `swarm play start --owner NAME \| status \| stop` | A play session with a human: server on the default map, agents, watcher ([play.md](play.md)) |
 | `swarm status` | Servers, clients, whether each is running and reachable |
 | `swarm flow TRACE [--json]` | From a recorded run (run id, run directory or agent trace file): idle share by cause, model latency, longest stalls, actions per minute and the kinds of operator decision ([agents.md](agents.md#flow)); reads files only |
@@ -220,13 +220,8 @@ because they are local; think before using `--lan`.
 
 ## Streaming
 
-Each agent window is a normal macOS window titled "Factorio: Space Age", so OBS window
-capture can pick it up. Factorio normally stops drawing when macOS reports its window as
-covered or on another Space; the bridge removes that (the same fix as the earlier
-`Factorio (capture).app` experiment), so an agent window keeps producing frames wherever
-it is. Start the captured client with `--profile stream` (or switch it with
-`swarm client profile <agent> stream`); background clients have no window to capture.
-An OBS capture against this build has not been re-run yet; do that before the first stream.
+OBS capture of the agent windows, scenes, Stream Deck keys and live commands: see [streaming.md](streaming.md). Start a streamed session with
+`swarm play start --owner NAME --stream`.
 
 ## Senses and motor primitives
 
