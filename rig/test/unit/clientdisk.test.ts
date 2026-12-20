@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LOG_TAIL_BYTES, archiveLogs, cleanClients, durableNames, listFolders, pickStale, promoteToTemplate, pruneLogs, pruneTemplates, removeFolder, seedFromTemplate, templateKey } from '../../src/clientdisk.ts';
+import { EVAL_OUT_TAIL_BYTES, LOG_TAIL_BYTES, STARTING_FRESH_MS, STARTING_MARKER, archiveLogs, cacheStable, checkSeeded, cleanClients, dropTemplates, durableNames, listFolders, pickStale, promoteToTemplate, pruneLogs, pruneTemplates, removeFolder, seedFromTemplate, templateKey } from '../../src/clientdisk.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clientdisk-'));
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -67,8 +67,8 @@ test('removeFolder: refuses a running client, a symlink, a bad name; never touch
 test('archiveLogs keeps only the tail of each log; pruneLogs drops by age and then by size', () => {
   const { root, logs } = fresh();
   const big = Buffer.alloc(LOG_TAIL_BYTES + 5000, 'a'); big.write('END', big.length - 3);
-  const dir = folder(root, 'e11', H, { 'factorio-current.log': big, 'bridge.log': 'small' });
-  const out = archiveLogs(dir, logs, 'e11')!;
+  const dir = folder(root, 'x1', H, { 'factorio-current.log': big, 'bridge.log': 'small' });
+  const out = archiveLogs(dir, logs, 'x1')!;
   assert.equal(fs.statSync(path.join(out, 'factorio-current.log')).size, LOG_TAIL_BYTES);
   assert.ok(fs.readFileSync(path.join(out, 'factorio-current.log'), 'utf8').endsWith('END'));
   assert.equal(fs.readFileSync(path.join(out, 'bridge.log'), 'utf8'), 'small');
@@ -105,13 +105,14 @@ test('templateKey differs by graphics lines and by game binary', () => {
   assert.match(templateKey(['a=1'], path.join(tmp, 'missing')), /^[0-9a-f]{12}$/);
 });
 
-test('cache template: the first client promotes its cache, the next gets a clone that shares disk; a client with its own cache is left alone', { skip: process.platform !== 'darwin' }, () => {
+test('cache template: the first client promotes its cache, the next gets a clone that shares disk; a client with its own cache is left alone', { skip: process.platform !== 'darwin' }, async () => {
   const { root } = fresh();
   const tpl = path.join(tmp, 'tpl' + n++);
   const a = folder(root, 'a', H, { 'atlas-cache.dat': 'ATLAS', 'crop-cache.dat': 'CROP' });
   assert.deepEqual(seedFromTemplate(path.join(root, 'b'), tpl), []); // no template yet
-  assert.equal(promoteToTemplate(a, tpl), true);
-  assert.equal(promoteToTemplate(a, tpl), false); // exists
+  assert.equal(await promoteToTemplate(a, tpl, 6, 5), false); // 5 bytes is under a floor of 6
+  assert.equal(await promoteToTemplate(a, tpl, 5, 5), true); // exactly the floor passes
+  assert.equal(await promoteToTemplate(a, tpl, 5, 5), false); // exists
   const b = folder(root, 'b', H);
   assert.deepEqual(seedFromTemplate(b, tpl), ['atlas-cache.dat', 'crop-cache.dat']);
   assert.equal(fs.readFileSync(path.join(b, 'atlas-cache.dat'), 'utf8'), 'ATLAS');
@@ -125,4 +126,57 @@ test('pruneTemplates removes the ones not in use', () => {
   const root = path.join(tmp, 'tpls' + n++); for (const k of ['k1', 'k2', 'k3']) fs.mkdirSync(path.join(root, k), { recursive: true });
   assert.deepEqual(pruneTemplates(root, ['k2'], true).sort(), ['k1', 'k3']); assert.equal(fs.readdirSync(root).length, 3);
   assert.deepEqual(pruneTemplates(root, ['k2']).sort(), ['k1', 'k3']); assert.deepEqual(fs.readdirSync(root), ['k2']);
+});
+
+test('cacheStable: needs the floor and the same size and time on two reads', async () => {
+  const f = path.join(tmp, 'cache' + n++);
+  assert.equal(await cacheStable(f, 1, 5), false); // missing
+  fs.writeFileSync(f, '12345');
+  assert.equal(await cacheStable(f, 6, 5), false); // below the floor
+  assert.equal(await cacheStable(f, 5, 5), true);
+  const growing = cacheStable(f, 1, 60);
+  setTimeout(() => fs.appendFileSync(f, 'more'), 20);
+  assert.equal(await growing, false); // still being written
+});
+
+test('a cloned cache the game rewrote marks the template suspect; the next client builds its own; clean --templates drops it', { skip: process.platform !== 'darwin' }, async () => {
+  const { root } = fresh();
+  const tpl = path.join(tmp, 'tpl' + n++);
+  const a = folder(root, 'a', H, { 'atlas-cache.dat': 'ATLAS' });
+  await promoteToTemplate(a, tpl, 1, 1);
+  const b = folder(root, 'b', H); seedFromTemplate(b, tpl);
+  assert.equal(checkSeeded(b, tpl), false); // untouched
+  assert.ok(!fs.existsSync(path.join(tpl, 'suspect')));
+  fs.writeFileSync(path.join(b, 'atlas-cache.dat'), 'ATLAS'); // same bytes, rewritten: the modification time changed
+  const later = new Date(Date.now() + 5000); fs.utimesSync(path.join(b, 'atlas-cache.dat'), later, later);
+  assert.equal(checkSeeded(b, tpl), true);
+  const c = folder(root, 'c', H);
+  assert.deepEqual(seedFromTemplate(c, tpl), []); // suspect: no clone
+  assert.equal(checkSeeded(c, tpl), false); // not seeded: never suspect
+  assert.deepEqual(dropTemplates(path.dirname(tpl), true).includes(path.basename(tpl)), true);
+  fs.mkdirSync(path.join(tmp, 'only' + n), { recursive: true });
+  dropTemplates(path.dirname(tpl)); assert.ok(!fs.existsSync(tpl));
+});
+
+test('a fresh starting marker counts as running for clean and for removal; a stale one does not', () => {
+  const { root, logs } = fresh();
+  const dir = folder(root, 'st1', 9 * H, { [STARTING_MARKER]: '1' });
+  fs.utimesSync(path.join(dir, STARTING_MARKER), new Date(), new Date());
+  assert.equal(listFolders(root, () => false)[0].running, true);
+  assert.equal(removeFolder('st1', { root, logs, running: () => false }), false);
+  assert.deepEqual(cleanClients({ root, logs, durable: [], minIdleMs: 0, running: () => false }).removed, []);
+  const old = new Date(Date.now() - STARTING_FRESH_MS);
+  fs.utimesSync(path.join(dir, STARTING_MARKER), old, old); // exactly at the limit: stale
+  assert.equal(removeFolder('st1', { root, logs, running: () => false }), true);
+});
+
+test('evaluation clients keep both logs whole and 1 MB of client.out; others a 200 KB tail', () => {
+  const { root, logs } = fresh();
+  const files = { 'factorio-current.log': Buffer.alloc(LOG_TAIL_BYTES * 3, 'f'), 'bridge.log': Buffer.alloc(LOG_TAIL_BYTES + 1, 'b'), 'client.out': Buffer.alloc(EVAL_OUT_TAIL_BYTES + 10, 'o') };
+  const e = archiveLogs(folder(root, 'e11', H, files), logs, 'e11')!;
+  assert.equal(fs.statSync(path.join(e, 'factorio-current.log')).size, LOG_TAIL_BYTES * 3);
+  assert.equal(fs.statSync(path.join(e, 'bridge.log')).size, LOG_TAIL_BYTES + 1);
+  assert.equal(fs.statSync(path.join(e, 'client.out')).size, EVAL_OUT_TAIL_BYTES);
+  const x = archiveLogs(folder(root, 'x1', H, files), logs, 'x1')!;
+  assert.equal(fs.statSync(path.join(x, 'bridge.log')).size, LOG_TAIL_BYTES);
 });

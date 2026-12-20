@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { APP, BIN, DYLIB, DYLIB_EXP, RUNTIME, clientDir, configIni, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
 import { isRunning, openApp, stopProcess, waitFor, withTimeout } from './proc.ts';
 import { Bridge, type Reply, type Step } from './bridge.ts';
-import { cleanClients, clientsRoot, durableNames, logsRoot, promoteToTemplate, pruneTemplates, removeFolder, seedFromTemplate, templateKey, templatesRoot, type CleanResult } from './clientdisk.ts';
+import { STARTING_MARKER, checkSeeded, cleanClients, clientsRoot, dropTemplates, durableNames, logsRoot, promoteToTemplate, pruneTemplates, removeFolder, seedFromTemplate, startingFresh, templateKey, templatesRoot, type CleanResult } from './clientdisk.ts';
 
 export type ClientInfo = { agent: string; connect: string; pid?: number; started: string; profile?: Profile; size?: string; bridge?: BridgeBuild };
 /** Which bridge library a client loads: the shared one, or exp (make -C bridge exp) to try a build in one client. */
@@ -134,7 +134,19 @@ export async function clientUsage(clients: { agent: string; pid?: number }[], sa
   });
 }
 
+const templateOf = (profile: Profile): string => path.join(templatesRoot(), templateKey(PROFILES[profile].graphics, BIN));
+
+/** Starts a client. The folder carries a marker from before the game is spawned until the start ends, so a cleaning run
+ *  in that time sees a client that is starting, not a stale folder. */
 export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile; bridge?: BridgeBuild; password?: string }): Promise<ClientInfo> {
+  requireName('agent', agent);
+  const marker = path.join(clientDir(agent), STARTING_MARKER);
+  fs.mkdirSync(clientDir(agent), { recursive: true });
+  fs.writeFileSync(marker, String(process.pid));
+  try { return await startClientInner(agent, connect, opts); } finally { fs.rmSync(marker, { force: true }); }
+}
+
+async function startClientInner(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile; bridge?: BridgeBuild; password?: string }): Promise<ClientInfo> {
   const profile = opts.profile ?? 'background';
   const build = opts.bridge ?? 'shared';
   const dylib = build === 'exp' ? DYLIB_EXP : DYLIB;
@@ -147,7 +159,7 @@ export async function startClient(agent: string, connect: string, opts: { size: 
   if (existing && clientRunning(existing)) throw new Error(`client ${agent} is already running (pid ${existing.pid})`);
   ensureDataDir(dir);
   fs.writeFileSync(path.join(dir, 'config/config.ini'), profileIni(dir, profile));
-  const template = path.join(templatesRoot(), templateKey(PROFILES[profile].graphics, BIN));
+  const template = templateOf(profile);
   seedFromTemplate(dir, template); // an APFS clone of the profile's atlas cache: no disk, no cache build
   const player = path.join(dir, 'player-data.json');
   if (!fs.existsSync(player)) writeJson(player, { 'service-username': agent, 'service-token': '' });
@@ -170,7 +182,9 @@ export async function startClient(agent: string, connect: string, opts: { size: 
   const log = path.join(dir, 'factorio-current.log');
   const inGame = () => fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('to(InGame)');
   await waitFor('client bridge and InGame', async () => inGame() && (await bridgeReachable(agent)), 120_000, () => isRunning(pid, dir));
-  promoteToTemplate(dir, template); // the first client of a profile makes the template the next ones clone
+  // The first client of a profile makes the template the next ones clone, once its cache is whole and stable; a client
+  // whose cloned cache the game rewrote marks the template suspect.
+  if (!checkSeeded(dir, template)) await promoteToTemplate(dir, template);
   if (!opts.attached) await applyWindow(agent, profile);
   return info;
 }
@@ -203,6 +217,8 @@ export async function stopClient(agent: string, opts: { keep?: boolean } = {}): 
   const info = loadClient(agent);
   let what = 'not running';
   if (clientRunning(info)) what = (await stopProcess(info.pid!, clientDir(agent), 'SIGTERM', 15_000)) ? 'killed after 15 s' : 'stopped';
+  const prof = info.profile ?? 'stream';
+  try { checkSeeded(clientDir(agent), templateOf(prof)); } catch { /* best effort */ }
   if (opts.keep || durableNames().includes(agent)) return what;
   const removed = removeFolder(agent, { root: clientsRoot(), logs: logsRoot(), running: clientNameRunning });
   return removed ? `${what}, folder removed (logs in runtime/client-logs)` : what;
@@ -211,7 +227,7 @@ export async function stopClient(agent: string, opts: { keep?: boolean } = {}): 
 /** Whether the client folder NAME has a running client (pid and command line, as everywhere else). */
 export function clientNameRunning(name: string): boolean {
   const info = readJson<ClientInfo>(path.join(clientsRoot(), name, 'client.json'));
-  return info !== undefined && isRunning(info.pid, path.join(clientsRoot(), name));
+  return (info !== undefined && isRunning(info.pid, path.join(clientsRoot(), name))) || startingFresh(path.join(clientsRoot(), name));
 }
 
 /** The one-line report of a cleaning run, and the same for the start of a play session or an evaluation run. */
@@ -226,10 +242,10 @@ export function cleanAtStart(say: (line: string) => void): void {
 }
 
 /** swarm client clean: removes the folders of stopped, non-durable clients idle for minIdleMs, and stale cache templates. */
-export function cleanStaleClients(o: { dryRun?: boolean; minIdleMs?: number } = {}): CleanResult & { templatesRemoved: string[] } {
-  const r = cleanClients({ running: clientNameRunning, ...o });
+export function cleanStaleClients(o: { dryRun?: boolean; minIdleMs?: number; templates?: boolean } = {}): CleanResult & { templatesRemoved: string[] } {
+  const r = cleanClients({ running: clientNameRunning, dryRun: o.dryRun, minIdleMs: o.minIdleMs });
   const keep = PROFILE_NAMES.map((p) => templateKey(PROFILES[p].graphics, BIN));
-  return { ...r, templatesRemoved: pruneTemplates(templatesRoot(), keep, o.dryRun) };
+  return { ...r, templatesRemoved: o.templates ? dropTemplates(templatesRoot(), o.dryRun) : pruneTemplates(templatesRoot(), keep, o.dryRun) };
 }
 
 /** Maps the `swarm client window` flags to a bridge `window` request. */
