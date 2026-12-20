@@ -76,7 +76,7 @@ test('fuelHoldsUntil: burn rate from the game data (drill 150 kW, coal 4 MJ: 160
   assert.equal(fuelHoldsUntil(h, 1000, 11), undefined);
   assert.equal(fuelHoldsUntil({ ...h, name: 'wooden-chest' }, 1000, 1), undefined); // not a burner
   assert.equal(fuelHoldsUntil({ ...h, name: 'boiler' }, 0, 1), 1200); // 1.8 MW: 133 ticks per coal, 9 spare
-  assert.equal(fuelHoldsUntil({ ...h, name: 'stone-furnace' }, 0, 1), 9 * 2666); // 90 kW: 44 s per coal
+  assert.equal(fuelHoldsUntil({ ...h, name: 'stone-furnace' }, 0, 1), 24000); // 90 kW: 44 s per coal, 9 spare
 });
 
 test('fuel: holds exactly until the reckoned limit, then unknown; the reason says by reckoning', () => {
