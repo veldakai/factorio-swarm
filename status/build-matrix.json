@@ -554,7 +554,7 @@
           "title": "Two or three agents and a human on one map",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "first owner session under review by play-reviewer; unattended two-agent session lab1 running for comparison"
+          "note": "lab2 on fixed code: 0 false done lines (was 18), 2 claim refusals (was 12), 0 failed chat calls (was 11); open: both agents idle as helpers when the charter is done, repeated offers, 'kit here' in mira's messages under investigation"
         },
         {
           "id": "roles-live",
@@ -573,7 +573,14 @@
           "title": "Agents keep what they know across a restart or reload",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "review fixes: identity server, tick guard, wall-time bound"
+          "note": "latch carry-over in resume"
+        },
+        {
+          "id": "power-trial",
+          "title": "Charter burner-city-3: power on, lab working, automation researched (model-driven trial)",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "trial: burner to power and lab, charter 3, one episode"
         }
       ]
     },
@@ -601,16 +608,16 @@
         {
           "id": "reach-first",
           "title": "Look, insert and take walk into view and reach first",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "walkingFirst accepts reason list; report new position"
+          "note": "landed; reviewed, one fix round; live on a test server"
         },
         {
           "id": "walk-unpin",
           "title": "Walking from a spot pinned against machines finds a path",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "review fixes: pocket start, target margin, enclosedBy, escape cap, case precondition"
+          "note": "built, reviewed, fix round done, five live walk cases pass; landing held until the running 8-seed rerun ends"
         }
       ]
     },
@@ -631,16 +638,16 @@
         {
           "id": "gather-cap",
           "title": "Gather routine: time cap follows the amount, partial result is a result",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "gather cap follows amount"
+          "note": "landed; reviewed, one fix round"
         },
         {
           "id": "fuel-keep",
           "title": "Machines stay fuelled during the run: no refuel and reserve repair at the end",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "upkeep review fixes: quick retries off rounds, unreachable skip"
+          "note": "landed; reviewed, one fix round; effect to be measured by the 8-seed rerun"
         }
       ]
     },
@@ -670,9 +677,9 @@
         {
           "id": "final-latch",
           "title": "Final check does not demand a second working window",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "built and reviewed: accept; saves 0 to 150 s per run, not the 500 to 800 s first claimed; lands after session lab2"
+          "note": "landed; reviewed; saves 0 to 150 s per run"
         }
       ]
     },
@@ -730,6 +737,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Two slots in parallel; gate runs all 8 seeds"
+        },
+        {
+          "id": "trace-query",
+          "title": "swarm trace: tool failures, board events and goal timeline of a recorded run",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "swarm trace query command"
         }
       ]
     },

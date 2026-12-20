@@ -361,3 +361,6 @@
 {"at":"2026-12-20T17:35:56.352Z","item":"walk-unpin","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing walk-unpin"}
 {"at":"2026-12-20T17:36:17.156Z","item":"agent-resume","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: identity server, tick guard, wall-time bound"}
 {"at":"2026-12-20T17:38:03.539Z","item":"walk-unpin","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: pocket start, target margin, enclosedBy, escape cap, case precondition"}
+{"at":"2026-12-20T17:46:05.493Z","item":"trace-query","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"swarm trace query command"}
+{"at":"2026-12-20T17:46:06.833Z","item":"agent-resume","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"latch carry-over in resume"}
+{"at":"2026-12-20T17:47:37.200Z","item":"power-trial","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"trial: burner to power and lab, charter 3, one episode"}
