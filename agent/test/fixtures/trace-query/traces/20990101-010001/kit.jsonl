@@ -1,0 +1,2 @@
+{"traceId":"t1","spanId":"s27","parentSpanId":null,"name":"tool walk_to","kind":"INTERNAL","startTimeUnixNano":"1900003600000000000","endTimeUnixNano":"1900000000500000000","status":{"code":"OK"},"attributes":{"gen_ai.tool.name":"walk_to","swarm.tool.arguments":"{\"x\":1,\"y\":2}","swarm.tool.ok":true},"resource":{}}
+{"traceId":"t1","spanId":"s28","parentSpanId":null,"name":"step 1","kind":"INTERNAL","startTimeUnixNano":"1900000001000000000","endTimeUnixNano":"1900000003000000000","status":{"code":"UNSET"},"attributes":{"swarm.step":1},"resource":{}}

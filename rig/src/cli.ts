@@ -35,6 +35,9 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          (default); attach: a human takes over; detach: hand back
   swarm reflex eval NAME [--split held|tune|all] [--provider haiku|jev] [--cap USD] [--misses]
                                          run a reflex over its labelled cases (real API calls; prints accuracy, escalation, cost)
+  swarm trace RUN|SESSION [NAME] failures|board|goals|runs|timeline [--from S --to S] [--json]
+                                         read-only answers from recorded runs: failed tool calls, board events, goal timeline,
+                                         runs of a play session, spans in a time window (no game, no credentials)
   swarm flow TRACE [--json]              idle share by cause, model latency, stalls and decision kinds of a recorded run
                                          (TRACE: run id, run directory or agent trace file; no game, no credentials)
   swarm client call <agent> '<json>'       raw bridge request
@@ -366,6 +369,18 @@ async function flowCmd(target: string | undefined, rest: string[]): Promise<void
   for (const line of flowCommand(target, { json: a.flags.json === true, times, tracesDir: path.join(MAIN_ROOT, 'runtime', 'traces') })) console.log(line);
 }
 
+/** swarm trace RUN [NAME] SUBCOMMAND [--from S --to S] [--json] */
+async function traceCmd(target: string | undefined, rest: string[]): Promise<void> {
+  const a = parseArgs(rest, ['json']);
+  const usage = 'usage: swarm trace RUN|SESSION [NAME] failures|board|goals|runs|timeline [--from S --to S] [--json]';
+  const { traceQuery, SUBCOMMANDS } = await import('../../agent/src/trace-query.ts');
+  const sub = a.pos.find((p) => (SUBCOMMANDS as readonly string[]).includes(p));
+  const name = a.pos.find((p) => p !== sub);
+  if (!target || !sub || a.pos.length > 2) throw new Error(usage);
+  const num = (k: string) => (flag(a, k) === undefined ? undefined : Number(flag(a, k)));
+  for (const line of traceQuery(target, sub, { name, json: a.flags.json === true, from: num('from'), to: num('to'), tracesDir: path.join(MAIN_ROOT, 'runtime', 'traces'), playDir: path.join(MAIN_ROOT, 'runtime', 'play') })) console.log(line);
+}
+
 async function main(argv: string[]): Promise<void> {
   const warn = testRootWarning();
   if (warn) console.error(warn);
@@ -382,6 +397,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'agent') await agentCmd(sub, rest);
   else if (cmd === 'reflex') await reflexCmd(sub, rest);
   else if (cmd === 'flow') await flowCmd(sub, rest);
+  else if (cmd === 'trace') await traceCmd(sub, rest);
   else if (cmd === 'play') await (await import('./play-run.ts')).playCommand(sub, rest);
   else if (cmd === 'calc') (await import('./calccmd.ts')).calcCommand(argv.slice(1));
   else if (cmd === 'data') (await import('./calccmd.ts')).dataCommand(sub);

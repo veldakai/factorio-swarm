@@ -148,6 +148,26 @@ curl -s -u admin:<password> http://127.0.0.1:3030/api/datasources          # dat
 OTLP metric names reach Prometheus as sent (dots become underscores). The service name
 is the `service_name` label in Prometheus and Loki.
 
+## Asking a recorded run (swarm trace)
+
+Read-only, no game, no credentials. Working; tested on a fixture and on real runs.
+`swarm trace RUN [NAME] SUBCOMMAND [--json]`. RUN is a run id (runtime/traces/RUN), a run
+directory, a trace file, or a play session name (every run in runtime/play/SESSION/agent-*.log,
+in time order). NAME limits it to one agent. Seconds count from the start of the run.
+
+| Subcommand | Answers |
+|---|---|
+| failures | failed tool calls by tool and reason (numbers replaced), count, first and last second, two example calls; "N of M tool calls failed" first |
+| board | team board events in time order (touch left out), then counts per kind |
+| goals | per goal: first second it read done, later changes, end state; when all goals first read done |
+| runs | per run: start, end, how it ended, steps, cost (a session shows its restarts) |
+| timeline --from S --to S | every span in the window, one line each |
+
+Where the facts are: tool results are spans named `tool NAME` (ok, reason) in
+`runtime/traces/RUN/NAME.jsonl`; board events are spans `board KIND`; goal verdicts are
+on `evaluate` spans and the final `charter` span. `NAME.model.jsonl` holds prompts and is
+never read. Code: agent/src/trace-query.ts, tests agent/test/unit/trace-query.test.ts.
+
 ## Where things live
 
 | Path | What |
