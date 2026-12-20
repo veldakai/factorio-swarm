@@ -334,3 +334,16 @@
 {"at":"2026-12-20T14:38:36.981Z","item":"stream-team-tile","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"purpose-made HTML tile (obs/tile.ts, tile-server.ts) fed by Loki and Prometheus; paced goal, activity, footer"}
 {"at":"2026-12-20T14:44:44.237Z","item":"stream-control","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"label scale/opacity settings; capture bind/heal timing"}
 {"at":"2026-12-20T15:06:43.022Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"update stream unit tests to window-bound inputs"}
+{"at":"2026-12-20T15:38:22.599Z","item":"team-verdicts","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing team-verdicts"}
+{"at":"2026-12-20T15:39:36.385Z","item":"team-verdicts","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: restore tests, refusal record, per-goal look limit"}
+{"at":"2026-12-20T15:45:47.917Z","item":"team-verdicts","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review f127c4e"}
+{"at":"2026-12-20T15:49:05.769Z","item":"team-verdicts","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"look turns do not consume goal attempts; limit 4"}
+{"at":"2026-12-20T15:54:05.208Z","item":"play-reload","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"reload command"}
+{"at":"2026-12-20T16:02:23.382Z","item":"claim-help","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"claim help: cooperation in claims"}
+{"at":"2026-12-20T16:02:23.463Z","item":"chat-places","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"normalise chat places shapes"}
+{"at":"2026-12-20T16:02:57.247Z","item":"play-reload","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing play reload"}
+{"at":"2026-12-20T16:04:22.151Z","item":"play-reload","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: hand-over wait, terminal line, OBS test, lock race test"}
+{"at":"2026-12-20T16:08:29.270Z","item":"claim-help","phase":"fix","agent":"claude","model":"claude-sonnet-5-5","note":"claim-help review fixes: asks() matching, JUDGED_BELOW proofs"}
+{"at":"2026-12-20T16:09:45.478Z","item":"play-reload","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"second round review fixes: abandonNew, signals during handover, progress, docs"}
+{"at":"2026-12-20T16:21:11.470Z","item":"play-reload","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"third round review fixes: stop during reload, agent pid match, step cancel, test env"}
+{"at":"2026-12-20T16:31:58.890Z","item":"play-reload","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review 5d235b5"}

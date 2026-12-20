@@ -495,7 +495,7 @@
           "title": "Seed study: burner city on four seeds, findings",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "8-slot baseline invalid (load 3x cores). Load-aware runner landed, default 3 slots. Clean 8-seed baseline still to run; burner-start save to rebuild on default map"
+          "note": "clean 8-seed single-agent baseline on default maps running (3 slots); two-agent unattended session lab1 recorded beside it"
         }
       ]
     },
@@ -554,12 +554,19 @@
           "title": "Two or three agents and a human on one map",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "agent exits in play session: supervisor restart and team reconcile"
+          "note": "first owner session under review by play-reviewer; unattended two-agent session lab1 running for comparison"
         },
         {
           "id": "roles-live",
           "title": "Roles assigned and swapped during play",
           "state": "todo"
+        },
+        {
+          "id": "play-reload",
+          "title": "Play reload: deploy changed agent code into a running session without disconnecting the human",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "re-review 5d235b5"
         }
       ]
     },
@@ -699,6 +706,27 @@
           "id": "coordination-a",
           "title": "Coordination variant A, then experiments",
           "state": "todo"
+        },
+        {
+          "id": "team-verdicts",
+          "title": "Team units: no goal done on zero machines, no stuck exit on a refused source",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "built, two review rounds, checks re-run by lead; lands after the seed baseline finishes"
+        },
+        {
+          "id": "chat-places",
+          "title": "Chat tool accepts the place forms the model sends",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "built and reviewed: ACCEPT; lands after the seed baseline finishes"
+        },
+        {
+          "id": "claim-help",
+          "title": "Claims between teammates: helping inside a partner's claim, no repeated refused tries",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "claim-help review fixes: asks() matching, JUDGED_BELOW proofs"
         }
       ]
     },
