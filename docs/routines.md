@@ -29,6 +29,9 @@ Result: `{ok: true, resource, gathered, seconds, tiles}`, or `{ok: false, reason
 When the time limit ends the call with part of the amount, the result is still ok and adds `missing` and `next`
 ("call gather again for the missing N"). A time limit with nothing mined is a failure.
 `gathered` is the inventory difference read at the end, so it is what the player really holds.
+A chat line from another player ends the call within a few seconds (the hold on a tile is cut into 10 s slices, and
+the routine asks "is a chat line waiting" before each): the result is ok with `interrupted: "chat"`, `missing` and `next`,
+and the model's next step sees both. Not a failure. See [Chat interrupts](#chat-interrupts).
 
 | Reason | Meaning |
 |---|---|
@@ -188,6 +191,26 @@ back by the round cap, and its wall budget is 240 s.
 | Run-wide round cap reached | the model gets one line: upkeep has stopped, refuelling is its job |
 
 The loop never starts a model step while the upkeep hook is unsettled: at 90 s it aborts the hook and waits up to 30 s more.
+
+## Chat interrupts
+
+Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful map): a 60 ore `gather` ended 3.4 s
+(cold) and 0.9 s (warm) after a line typed from the server side.
+
+| Routine | Checked | Ends with |
+|---|---|---|
+| `gather` | before every mining slice of at most 10 s | ok, `interrupted: "chat"`, `gathered`, `missing` |
+| `refuel_round` | before every machine | ok, `interrupted: "chat"`, rows so far, the rest "not visited" |
+| `wait_until`, filler | at the top of every filler round (steps are 10 s at most, idle sleeps 5 s) | the wait ends, result says "stopped because a chat line is waiting" |
+| `setup_power`, belts, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
+
+The signal is `Ears.waiting()` (`agent/src/ears.ts`), passed down as an `interrupted` callback. It is only a pre-filter: any chat
+line by someone who is neither this agent nor another agent counts; the model step that follows decides what it means.
+It reads the console at most once a second and never throws; a failing read is no signal. Fuel alarms are unchanged.
+
+A heard line is handled only after a model call that had it in its prompt completed. After a failed or stopped call it is
+offered again; after 3 failed calls it is dropped, logged, and answered in chat ("could not process your last message").
+The pending list lives in the process: a restart forgets lines whose model call had not completed.
 
 ## wait_until: the filler
 
