@@ -599,9 +599,9 @@
         {
           "id": "play-map-report",
           "title": "play start prints distances from spawn to water and ores and warns on a hard map",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: scan budget, existing server, pick-map failure, wording, SIGINT"
+          "note": "landed a573830: map line and verdict at play start and in status, --pick-map, swarm play map --seeds; scan skipped on an existing game; live start run once"
         }
       ]
     },
@@ -687,7 +687,14 @@
           "title": "setup_power continues a half-built plant and crafts missing parts; refuel fetch failure; wait_until up to 150 s",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "setup_power continues standing plant; crafts parts; refuel boundary; wait_until 150"
+          "note": "review fixes: fair-play find of standing plant"
+        },
+        {
+          "id": "craft-says-why",
+          "title": "craft names the real reason it cannot make an item and makes intermediates itself",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "diagnose craft failure; precise reasons"
         }
       ]
     },
@@ -934,7 +941,7 @@
           "title": "Trial: charter past power (electric drills, assembler, automated red science) with today's tools; list what blocks",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "electric-trial second run"
+          "note": "review fixes: idle status, poles goal, milestone case"
         }
       ]
     },

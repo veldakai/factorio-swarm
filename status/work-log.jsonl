@@ -417,3 +417,8 @@
 {"at":"2026-12-20T20:47:51.982Z","item":"play-map-report","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: scan budget, existing server, pick-map failure, wording, SIGINT"}
 {"at":"2026-12-20T20:50:05.589Z","item":"goal-freshness","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing goal freshness"}
 {"at":"2026-12-20T20:51:59.523Z","item":"goal-freshness","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: final margin, static invalid, seen-gone drop"}
+{"at":"2026-12-20T21:19:12.673Z","item":"power-resume","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: fair-play find of standing plant"}
+{"at":"2026-12-20T21:34:34.155Z","item":"electric-trial","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"port trial charters"}
+{"at":"2026-12-20T21:34:38.325Z","item":"craft-says-why","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"diagnose craft failure; precise reasons"}
+{"at":"2026-12-20T21:36:57.374Z","item":"electric-trial","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing charters port"}
+{"at":"2026-12-20T21:38:21.981Z","item":"electric-trial","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: idle status, poles goal, milestone case"}
