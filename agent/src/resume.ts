@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Memory, MemorySnapshot } from '../../rig/src/memory.ts';
+import type { LatchState } from './driver.ts';
 
 export const RESUME_FILE = 'memory.json';
 export const RESUME_VERSION = 1;
@@ -12,7 +13,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 /** The last task: its goal text, and its hand-over note once it finished. */
 export type Doing = { goal: string; note?: string; finished: boolean };
-export type Saved = { version: number; identity: string; tick: number; savedAt: number; facts: MemorySnapshot; doing?: Doing };
+export type Saved = { version: number; identity: string; tick: number; savedAt: number; facts: MemorySnapshot; doing?: Doing; /** What the driver had latched: goal verdicts, attempts and look turns of one charter name and version. */ latch?: LatchState };
 export type Loaded = { saved: Saved; awayTicks: number; facts: number };
 
 /** Looks that are big and cheap to redo are not kept. */
@@ -35,6 +36,7 @@ export function readResume(file: string, identity: string, nowTick: number, memo
     // seed, or an older autosave played on). Ticks run at most 60 per second; a game speed above 1 is not used in play sessions.
     const allowed = Math.max(0, nowWall - s.savedAt) / 1000 * 60 * 1.1 + 600;
     if (nowTick - s.tick > allowed) { warn(`resume: ${path.basename(file)} is from tick ${s.tick}, the game is at ${nowTick}, more than the time since the save allows, starting clean`); return undefined; }
+    if (s.latch !== undefined && !(s.latch && typeof s.latch === 'object' && typeof s.latch.charter === 'string' && Number.isFinite(s.latch.version) && s.latch.goals && typeof s.latch.goals === 'object')) delete s.latch; // a damaged latch is dropped, the facts stay
     const facts = memory.restore(s.facts);
     return { saved: s, awayTicks: nowTick - s.tick, facts };
   } catch (e) {
@@ -44,11 +46,18 @@ export function readResume(file: string, identity: string, nowTick: number, memo
 }
 
 /** The one line the first prompt after a resume starts with. */
-export function resumeLine(l: Loaded): string {
+/** How many goals the saved latch carries as done for this charter (0 for another name or version). */
+export function carriedDone(latch: LatchState | undefined, charter: { name: string; version: number } | undefined): number {
+  if (!latch || !charter || latch.charter !== charter.name || latch.version !== charter.version) return 0;
+  return Object.values(latch.goals).filter((e) => e && e.done).length;
+}
+
+export function resumeLine(l: Loaded, charter?: { name: string; version: number }): string {
   const secs = Math.round(l.awayTicks / 60);
   const d = l.saved.doing;
   const was = !d ? 'nothing recorded' : d.finished ? `last task finished: ${clip(d.goal, 160)}${d.note ? ` (your note: ${clip(d.note, 200)})` : ''}` : `you were working on: ${clip(d.goal, 200)}`;
-  return `You resumed after a restart (away ${secs} s of game time, ${l.facts} remembered facts kept, their ages as they were); ${was}.`;
+  const carried = carriedDone(l.saved.latch, charter);
+  return `You resumed after a restart (away ${secs} s of game time, ${l.facts} remembered facts kept, their ages as they were${carried ? `, ${carried} goals carried as done` : ''}); ${was}.`;
 }
 
 /** Writes the file atomically at most every few seconds while Memory changes, and at stop. */
@@ -56,13 +65,17 @@ export class ResumeKeeper {
   private doing: Doing | undefined;
   private savedVersion = -1;
   private doingDirty = false;
+  private latch: LatchState | undefined;
+  private latchJson = '';
   private lastTick: number | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private busy = false;
-  private o: { file: string; identity: string; memory: Memory; tick: () => Promise<number>; warn: (line: string) => void; everyMs?: number; doing?: Doing };
-  constructor(o: { file: string; identity: string; memory: Memory; tick: () => Promise<number>; warn: (line: string) => void; everyMs?: number; doing?: Doing }) {
+  private o: { file: string; identity: string; memory: Memory; tick: () => Promise<number>; warn: (line: string) => void; everyMs?: number; doing?: Doing; latch?: LatchState };
+  constructor(o: { file: string; identity: string; memory: Memory; tick: () => Promise<number>; warn: (line: string) => void; everyMs?: number; doing?: Doing; latch?: LatchState }) {
     this.o = o;
     this.doing = o.doing;
+    this.latch = o.latch;
+    this.latchJson = o.latch ? JSON.stringify(o.latch) : '';
   }
 
   start(): void {
@@ -72,6 +85,13 @@ export class ResumeKeeper {
 
   setDoing(d: Doing): void { this.doing = d; this.doingDirty = true; }
 
+  /** The driver's latched state (runCharter's onLatch): written with the next save when it changed. */
+  setLatch(s: LatchState): void {
+    const j = JSON.stringify(s);
+    if (j === this.latchJson) return;
+    this.latch = s; this.latchJson = j; this.doingDirty = true;
+  }
+
   async flush(force: boolean): Promise<void> {
     if (this.busy || (!force && this.o.memory.version === this.savedVersion && !this.doingDirty)) return;
     this.busy = true;
@@ -79,7 +99,7 @@ export class ResumeKeeper {
       const version = this.o.memory.version;
       try { this.lastTick = await Promise.race([this.o.tick(), new Promise<number>((_, no) => setTimeout(() => no(new Error('tick timeout')), 2000).unref())]); } catch { /* keep the last tick read */ }
       if (this.lastTick === undefined) return; // no tick has been read yet: nothing is saved (a file without a tick would pass for any game)
-      const saved: Saved = { version: RESUME_VERSION, identity: this.o.identity, tick: this.lastTick, savedAt: Date.now(), facts: this.o.memory.snapshot(bulky), ...(this.doing ? { doing: this.doing } : {}) };
+      const saved: Saved = { version: RESUME_VERSION, identity: this.o.identity, tick: this.lastTick, savedAt: Date.now(), facts: this.o.memory.snapshot(bulky), ...(this.doing ? { doing: this.doing } : {}), ...(this.latch ? { latch: this.latch } : {}) };
       const tmp = `${this.o.file}.tmp`;
       fs.mkdirSync(path.dirname(this.o.file), { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify(saved));

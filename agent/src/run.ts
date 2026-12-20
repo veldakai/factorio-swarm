@@ -17,7 +17,7 @@ import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
 import { loadCharter, rateChecks, type Charter } from './goals.ts';
-import { describeCharter, runCharter, type TaskHooks } from './driver.ts';
+import { describeCharter, runCharter, type LatchState, type TaskHooks } from './driver.ts';
 import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type PlanModel } from './planner.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { ConsoleLine } from '../../rig/src/senses.ts';
@@ -142,14 +142,16 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // Resume (--resume, on for --stay): what this agent knew in this same game comes back from runtime/agents/NAME/memory.json, with its original ticks.
   let keeper: ResumeKeeper | undefined;
   let resumeNote: string | undefined;
+  let seed: LatchState | undefined; // the goal progress of the run before, for runCharter
   const warnLine = d.warn ?? ((l: string) => console.error(l));
   if (a.resume && d.agentDir && conn.memory && conn.tick && conn.identity) {
     try {
       const id = `${await conn.identity()}${d.board ? `|${path.basename(d.board.dir)}` : ''}`; // server|seed always, the board name as an extra part
       const file = path.join(d.agentDir, RESUME_FILE);
       const got = readResume(file, id, await conn.tick(), conn.memory, warnLine);
-      if (got) resumeNote = resumeLine(got);
-      keeper = new ResumeKeeper({ file, identity: id, memory: conn.memory, tick: conn.tick, warn: warnLine, ...(d.saveEveryMs ? { everyMs: d.saveEveryMs } : {}), ...(got?.saved.doing ? { doing: got.saved.doing } : {}) });
+      if (got) resumeNote = resumeLine(got, charter);
+      if (got?.saved.latch) seed = got.saved.latch;
+      keeper = new ResumeKeeper({ file, identity: id, memory: conn.memory, tick: conn.tick, warn: warnLine, ...(d.saveEveryMs ? { everyMs: d.saveEveryMs } : {}), ...(got?.saved.doing ? { doing: got.saved.doing } : {}), ...(got?.saved.latch ? { latch: got.saved.latch } : {}) });
       keeper.start();
     } catch (e) { warnLine(`resume: off (${(e as Error).message.slice(0, 80)})`); }
   } else if (a.resume) warnLine('resume: off (the connection cannot tell the game, or no agent directory)');
@@ -195,7 +197,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
       const upkeep = makeUpkeep({ memory: view(conn.memory), tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()) });
-      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
+      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { seed, onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
         lookProduction: async (frames) => { for (const f of frames) await hands.looks.production(f, { refresh: true }); },
         where: async () => (await hands.self()).position,
         refuelRound: () => refuelRound(modelHands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag

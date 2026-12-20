@@ -21,6 +21,11 @@ const TEAM_POLL_MS = 5000;
 export const MAX_HELP_TURNS = 8;
 /** Times one stay-mode run reopens units found done on the board that do not hold now. */
 export const MAX_REOPENS = 20;
+/** What the driver keeps of one goal between evaluations: whether it latched done, why, when, and the model attempts and look turns spent on it. */
+export type LatchEntry = { done: boolean; reason: string; tick: number; attempts: number; lookTurns: number };
+/** The latched state of one charter run, saved by the resume keeper and handed back to a run of the same charter name and version. */
+export type LatchState = { charter: string; version: number; goals: Record<string, LatchEntry> };
+
 /** A stand-by model call at least this often (stay mode). */
 export const STAND_BY_MS = 5 * 60_000;
 
@@ -74,6 +79,10 @@ export type DriverOptions = {
   team?: Team;
   /** Whether an entity is one this agent placed (known list: the others are marked as not yours). */
   mine?: (name: string, position: Pos) => boolean;
+  /** Called with the latched state after every evaluation (a snapshot the caller may keep). */
+  onLatch?: (s: LatchState) => void;
+  /** The state a run of the same game left: goals of the same charter name and version that were latched done stay done, attempts and look turns carry on. */
+  seed?: LatchState;
   /** Waits in team mode, milliseconds; a test replaces them. */
   sleep?: (ms: number) => Promise<void>;
   /**
@@ -177,6 +186,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const since = new Map<string, number>();
   const looks = new Map<string, LookSample[]>(); // what each sustained working check saw, look by look
   const attempts = new Map<string, number>();
+  const latchTicks = new Map<string, number>(); // the tick each goal latched, kept for the saved state
   const reports = new Map<string, string>();
   const blockedBy = new Map<string, string>(); // the reason of the last blocked claim on a goal, cleared by any other attempt
   const doneCount = (r: Results) => nodes.filter((n) => r.get(n.g.id)?.status === 'done').length;
@@ -213,12 +223,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (v.status === 'done' && !latched.has(g.id)) {
         if (g.sustainMinutes !== undefined && g.check) v = { ...v, reason: `${v.reason} (held the full window once, at tick ${tick}: kept for the final check)` };
         latched.set(g.id, v);
+        latchTicks.set(g.id, tick);
         events.push({ tick, name: 'goal_done', data: { id: g.id } });
       }
       out.set(g.id, v);
       return v;
     };
     for (const g of charter.goals) settle(g);
+    emitLatch();
     if (!quiet) {
       // Progress reads the latch; the final evaluation reads the fresh verdict of every goal whose check can become untrue again.
       const fresh = reported(out);
@@ -261,6 +273,26 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   let teamWaitMs = 0, idleTurns = 0, helpTurns = 0;
   const lookTurns = new Map<string, number>(); // look turns per unknown goal id
+  /** The latched state as a snapshot, for the resume file. */
+  const latchState = (): LatchState => {
+    const goals: Record<string, LatchEntry> = {};
+    for (const n of nodes) {
+      const id = n.g.id, v = latched.get(id), a = attempts.get(id) ?? 0, l = lookTurns.get(id) ?? 0;
+      if (v || a || l) goals[id] = { done: !!v, reason: v?.reason ?? '', tick: latchTicks.get(id) ?? 0, attempts: a, lookTurns: l };
+    }
+    return { charter: charter.name, version: charter.version, goals };
+  };
+  const emitLatch = () => { try { o.onLatch?.(latchState()); } catch { /* the keeper must never stop the run */ } };
+  // A seed from the same charter name and version: what latched done stays done as it was (a final goal is still read fresh by reported() and the final sequence).
+  if (o.seed && o.seed.charter === charter.name && o.seed.version === charter.version) {
+    for (const n of nodes) {
+      const e = o.seed.goals[n.g.id];
+      if (!e) continue;
+      if (e.done && !latched.has(n.g.id)) { latched.set(n.g.id, { status: 'done', reason: e.reason }); latchTicks.set(n.g.id, e.tick); events.push({ tick: e.tick, name: 'goal_done', data: { id: n.g.id } }); }
+      if (e.attempts > 0) attempts.set(n.g.id, Math.min(e.attempts, maxAttempts - 1)); // a goal that used them all ended the run before the restart: it gets one more attempt, not none
+      if (e.lookTurns > 0) lookTurns.set(n.g.id, e.lookTurns);
+    }
+  }
   const refusedSources: { x: number; y: number }[] = []; // coal sources the final supply was refused at (by position): later final sequences skip them, not the others
   let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0, upkeepRounds = 0, watchRounds = 0;
   const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused

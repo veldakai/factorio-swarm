@@ -162,8 +162,13 @@ and 600 ticks; game speed above 1 is not used in play); a new map, an older save
 corrupt file is ignored with one log line. Facts keep their ticks, so an old look is stale as
 if the process had lived on. The first prompt says one line: resumed, game seconds away, what
 it was doing. On for session agents (`--stay`); `swarm agent run --resume` / `--no-resume`
-overrides. Not kept: goals the driver latched as done (they are re-judged from the looks that
-came back), the board and ownership records (already on disk), the plan.
+overrides. Goal progress is kept too: the driver's latched goals (done once: placed things, held
+windows), the tries used per goal and the look turns, for the same charter name and version
+(another version seeds nothing). The first prompt says how many goals are carried as done.
+Goals that can stop being true (fuel, working machines, output, rates) are still read fresh
+and re-checked at the final check. In team play the agent goes back to the unit the board
+shows as its own. A goal that used all its tries before the restart gets one more try. Not
+kept: the board and ownership records (already on disk), the plan.
 
 | --- | --- |
 | 1 | Refuses with one line when no session of that name runs, when it still starts, or when it was started by code from before reload existed (stop and start that one once) |

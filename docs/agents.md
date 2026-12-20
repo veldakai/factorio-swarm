@@ -97,9 +97,10 @@ Two consequences for the design:
 - **Agents remember.** What was looked at is kept with its age. An agent does not reopen
   its inventory every few seconds; it trusts a recent look and refreshes when the fact is
   stale or something changed it. Each kind of fact has a freshness window.
-- **Memory survives a restart** of the agent process in the same game (`--resume`, on for
+- **Memory and goal progress survive a restart** of the agent process in the same game (`--resume`, on for
   `--stay` runs; see "Reload" in [play.md](play.md)). The file keeps the original game ticks, so
-  freshness windows apply unchanged; a different map or an earlier tick is not resumed.
+  freshness windows apply unchanged; a different map or an earlier tick is not resumed. Latched goals
+  of the same charter name and version stay done; fuel-like goals are still read fresh.
 - **Memory travels between tasks.** Each task prompt of a charter run lists what the agent
   built and looked at (entity, position, what it feeds, age of the look; stale and nearest
   first, at most 12), and a goal that is unknown names the positions to look at. Only the
