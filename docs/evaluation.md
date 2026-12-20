@@ -461,6 +461,41 @@ The three most common reasons for failing or running slow (step numbers are mode
 | Slow start: the last required goal is held only after 55 to 99 thousand ticks (15 to 27 game minutes of 30) | 5 of 7 | 1473207 15 min, 1577936 16 min, but 1368478 25, 1787394 27; 7001 and 3777245 never finished the lab or automation |
 | `look_at` fails with "off screen" (3 to 16 times per run), `gather` times out (5 of 7 runs), `insert_into` is out of reach (4 of 7, first at step 8 on 1368478 and 1473207) | 7 of 7 | first `look_at` failures at steps 41 to 69; tool failure rate 1 to 12% of calls |
 
+**`ms-burner-city-2`, all 8 version-2 dev seeds in parallel (8 slots), run 2026-12-20 on commit f15fddc**, game 2.1.25, default map,
+Haiku 5.5 with playbook `burner-city`, 1800 s wall limit, one run each. The whole suite took 1913 s (32 min), cost 0.46 USD in total, and
+free memory fell from 27.3 GB to 10.9 GB (about 2 GB per slot with its server) while the 1-minute load average peaked at 57 on 18 cores. Nothing broke
+under parallelism: all 8 clients joined and answered (client ready: yes), no port clash, no infra error, nothing left running. "Required" are the 20 charter goals
+with a ground-truth twin. Final agreement now reads the agent's fresh final verdict (`swarm.verdict.GOAL`; a goal it did not look at again counts as unknown), so it is lower
+than in the older tables.
+
+| Seed | Class, trait | Pass | Required held at end (ever) | All 20 first held | Wall s | Ended | Calls | Cost USD | Final agreement | False done at end | Early done | Idle share | Longest stall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 7001 | hard, nearest tree 113 | yes | 19 (20) | 18.8 min | 1074 | complete | 93 | 0.036 | 95% | 1 | 11 | 24% | 22 s |
+| 1577936 | easy | no | 15 (16) | never | 1805 | limit | 167 | 0.070 | 70% | 1 | 6 | 38% | 39 s |
+| 1368478 | easy | no | 15 (17) | never | 1804 | limit | 160 | 0.066 | 30% | 0 | 3 | 35% | 45 s |
+| 111730 | typical, coal 84 tiles | no | 10 (13) | never | 1804 | limit | 127 | 0.051 | 65% | 0 | 2 | 21% | 47 s |
+| 1787394 | typical, enemy base 149 tiles | no | 16 (18) | never | 1803 | limit | 138 | 0.058 | 75% | 0 | 10 | 25% | 35 s |
+| 3777245 | typical | no | 14 (16) | never | 1803 | limit | 156 | 0.064 | 55% | 0 | 10 | 21% | 27 s |
+| 321188 | typical | no | 9 (11) | never | 964 | stuck (declared blocked) | 81 | 0.032 | 30% | 0 | 3 | 18% | 31 s |
+| 1473207 | hard | no | 17 (18) | never | 1803 | limit | 199 | 0.081 | 45% | 0 | 7 | 19% | 19 s |
+
+Median: 147 calls, 1803 s, 0.061 USD, final agreement 60%, false done 0, early done 6.5, idle share 22%, longest stall 33 s. **1 of 8 passed** (this morning, older
+code: 1 of 7 on the same seeds without 321188; the pass moved from 1577936 to 7001, so nothing improved that one run can show). Required goals held by the end:
+median 15 of 20 (this morning 4 of 7 runs held all 20 at some time; now 1 of 8).
+
+| Reason for a fail or a slow run | Seen | Where (step = model call) |
+| --- | --- | --- |
+| The late goals are not reached: `furnaces-working`, `drills-reserve`, `stone-bricks`, `lab-placed`, `automation-started` are the ones missing | 7 of 8 | 111730 and 321188 miss 7 and 9 goals; 1473207 and 1787394 only `furnaces-working` and `drills-reserve` |
+| Navigation and look failures eat calls: `walk_to` stuck on the agent's own machines or chests, `look_at` off screen or nothing there; tool failure rate 15 to 27% on 4 seeds | 8 of 8 | `look_at` off screen first at step 56 to 63 (all 7 seeds with a screen failure); 1368478 walk_to stuck from step 123; 321188 stuck at step 69 between an iron chest and a drill, then declared blocked at step 81 |
+| Final check never settles: the fresh final verdict is unknown for 5 to 14 of the 20 goals, and the run goes on to the wall limit | 7 of 8 | agreement 30% to 75% on the 7 limit runs |
+
+**Stage 1 gate thresholds from these numbers** (one run per seed, so a hint): not a pass rate (1 of 8 gives no basis; set it once the pass rate is at least 4 of 8), but
+tool failure rate at most 25% of calls on the median seed (observed median 20%), idle share at most 30% (22%), longest stall at most 60 s (33 s), false done at the end at most 1 per
+episode (0 to 1), cost at most 0.10 USD (0.032 to 0.081) and 220 model calls (81 to 199). Final agreement should not be gated until a goal the agent has not looked at again stops counting as unknown.
+
+Not verified: why the goals missing at the end were missing (the traces were not reviewed), whether the drop in agreement is the agent not re-looking or the fresh-verdict read, and
+the memory figures are whole-machine free memory samples every 20 s.
+
 **What the biters changed:** nothing measurable; no character died or was hurt and no enemy unit came within 50 tiles in
 any run (ground truth sampled every 3 s), the nearest base of the dev seeds is 149 to 290 tiles from spawn.
 
