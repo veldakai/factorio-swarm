@@ -249,6 +249,21 @@ test('power: far from water it uses the shore look, walks to the stand tile and 
   assert.ok(!rw.ok && /walking to the shore at .*no path/.test(rw.reason) && wf.st.placeCalls === 0, JSON.stringify(rw));
 });
 
+test('power: a shore search gets min(45 s, time left) and is not started with under 3 s left', async () => {
+  const spot = { position: P(1.5, 1.5), direction: 'south' as const, stand: P(1.5, -0.5) };
+  const budgets: number[] = [];
+  const ask = async (_n: any, ms: number) => { budgets.push(ms); return { ok: true as const, spots: [] as typeof spot[] }; };
+  await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 130, lookShore: ask });
+  await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 20, lookShore: ask });
+  await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 3, lookShore: ask, now: () => 0 }); // exactly 3 s left: started
+  assert.deepEqual(budgets, [45000, 20000, 3000]);
+  budgets.length = 0;
+  const r = await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 2.9, lookShore: ask, now: () => 0 });
+  assert.deepEqual(budgets, []);
+  assert.ok(!r.ok && /out of time after .* while looking for a shore\. Built: nothing/.test(r.reason), JSON.stringify(r));
+  void spot;
+});
+
 test('power: a slow walk ends before the cap in a partial result that says what is built and missing; a walk is given the time left', async () => {
   let clock = 0;
   const o = { water: false } as NonNullable<Parameters<typeof world>[0]>;

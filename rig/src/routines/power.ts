@@ -11,7 +11,7 @@ import * as senses from '../senses.ts';
 import { standCandidates } from '../shore.ts';
 import { dirOf, boxAt, canPlace, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
 
-export const POWER = { name: 'power', version: 2 } as const;
+export const POWER = { name: 'power', version: 3 } as const;
 
 export type PowerHands = Pick<Player, 'self' | 'view' | 'toWorld' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'window'>;
 export type PowerOptions = {
@@ -22,7 +22,7 @@ export type PowerOptions = {
   maxSeconds: number;
   now?: () => number;
   /** The shore look (what a player sees of the water near a point); used when no shore is on screen, to walk to the nearest. */
-  lookShore?: (near: Pos) => Promise<Result<{ spots: { position: Pos; direction: Dir; stand: Pos }[]; advice?: string }>>;
+  lookShore?: (near: Pos, maxMs: number) => Promise<Result<{ spots: { position: Pos; direction: Dir; stand: Pos }[]; advice?: string }>>;
   /** Tiles to walk from here to a tile, or null when there is no way on foot (the path planner). A shore with no way to its stand tile is never chosen. */
   reach?: (stand: Pos) => Promise<number | null>;
 };
@@ -40,6 +40,8 @@ const SPOTS_TRIED = 6;
 const POLES_ASKED = 4;
 /** Most walks to a shore seen with the look before giving up. */
 const SHORE_WALKS = 2;
+const SHORE_MAX_MS = 45000; // one shore search at most this long, and never longer than the time left
+const SHORE_MIN_MS = 3000; // a search is not started with less time left
 
 /** What to craft, in one line, when the bag lacks parts: every missing item with how many more, and to call again afterwards. */
 export function missingLine(need: Record<string, number>, have: (item: string) => number, poles: number): string | null {
@@ -242,8 +244,8 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     };
     let found = await seen();
     let noWay = '';
-    for (let walks = 0; !found.spots.length && o.lookShore && walks < SHORE_WALKS && left() > 0; walks++) {
-      const look = await o.lookShore(cons.position);
+    for (let walks = 0; !found.spots.length && o.lookShore && walks < SHORE_WALKS && left() >= SHORE_MIN_MS; walks++) {
+      const look = await o.lookShore(cons.position, Math.min(SHORE_MAX_MS, left()));
       if (!look.ok) { noWay = look.reason; break; }
       if (!look.spots.length) { noWay = look.advice ?? ''; break; }
       const w = await walk(look.spots[0].stand, 1.5);
@@ -251,7 +253,7 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       if (!w.ok) return fail(`walking to the shore at ${look.spots[0].stand.x},${look.spots[0].stand.y}: ${w.reason}`);
       found = await seen();
     }
-    if (left() <= 0) return outOfTime('looking for a shore');
+    if (left() <= 0 || (!found.spots.length && !noWay && o.lookShore && left() < SHORE_MIN_MS)) return outOfTime('looking for a shore');
     if (!found.spots.length) return fail(noWay ? `no water in view or charted near: ${noWay}` : found.water === 0 ? 'no water in view or charted near: walk toward water (look_map) and call setup_power again' : 'water in view but no free shore for a pump you can walk to');
 
     // 2. a layout that fits: pick the first spot (nearest the consumer) whose pump, boiler, engines are all green

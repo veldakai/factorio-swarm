@@ -10,7 +10,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | Routine | Version | Status |
 |---|---|---|
 | `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 and the amount-based time limit not run live yet |
-| `power` | 1 | working; live tests pass (see below) |
+| `power` | 3 | working; live tests pass (see below) |
 
 ## gather
 

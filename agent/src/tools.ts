@@ -632,8 +632,8 @@ export const setupPower: Tool = changing({
     const r = await powerRoutine(powerHands(h), {
       consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: POWER_MAX_SECONDS,
       // the nearest shore the agent can walk to, nearest the lab first; a spot with no way on foot is never offered
-      lookShore: async (near) => {
-        const s = await h.looks.shoreNearest({ near });
+      lookShore: async (near, maxMs) => {
+        const s = await h.looks.shoreNearest({ near, maxMs });
         if (!s.ok) return s;
         return { ok: true, spots: s.value.spots.filter((p) => p.walk !== null), advice: s.value.advice };
       },
