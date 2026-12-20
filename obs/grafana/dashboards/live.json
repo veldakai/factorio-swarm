@@ -776,7 +776,7 @@
       "id": 111,
       "type": "stat",
       "title": "Filler steps, seconds",
-      "description": "Coded work the driver does while a model call or a wait is running (swarm_agent_filler_steps_total, swarm_agent_filler_seconds_total), all runs of this agent.",
+      "description": "Coded work the driver does while a model call or a wait is running (swarm_agent_filler_steps_total, swarm_agent_filler_seconds_total), the last 6 hours.",
       "transparent": true,
       "datasource": {
         "type": "datasource",
@@ -795,7 +795,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(swarm_agent_filler_steps_total{agent=\"$agent\"})",
+          "expr": "sum(last_over_time(swarm_agent_filler_steps_total{agent=\"$agent\"}[6h]))",
           "instant": true,
           "range": false,
           "legendFormat": "steps"
@@ -806,7 +806,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(swarm_agent_filler_seconds_total{agent=\"$agent\"})",
+          "expr": "sum(last_over_time(swarm_agent_filler_seconds_total{agent=\"$agent\"}[6h]))",
           "instant": true,
           "range": false,
           "legendFormat": "seconds"
@@ -1009,7 +1009,7 @@
       "gridPos": {
         "x": 0,
         "y": 21,
-        "w": 8,
+        "w": 5,
         "h": 6
       },
       "targets": [
@@ -1070,9 +1070,9 @@
         "uid": "-- Mixed --"
       },
       "gridPos": {
-        "x": 8,
+        "x": 5,
         "y": 21,
-        "w": 6,
+        "w": 5,
         "h": 6
       },
       "targets": [
@@ -1163,9 +1163,9 @@
         "uid": "postgres"
       },
       "gridPos": {
-        "x": 14,
+        "x": 10,
         "y": 21,
-        "w": 10,
+        "w": 14,
         "h": 6
       },
       "description": "Per agent in the newest game (board_event): areas claimed, refused calls (claim refused or in conflict, action refused), tasks joined as a helper, requests asked and how many of them were met, requests answered. Help turns of the team driver are not logged on the board.",

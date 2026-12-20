@@ -1810,7 +1810,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Coded work done while a model call or wait runs (swarm_agent_filler_steps_total and swarm_agent_filler_seconds_total), all runs of the agent since the counters began.",
+      "description": "Coded work done while a model call or wait runs (swarm_agent_filler_steps_total and swarm_agent_filler_seconds_total): the last value of every series of the agent in 7 days, added up.",
       "targets": [
         {
           "refId": "A",
@@ -1818,7 +1818,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (agent) (swarm_agent_filler_steps_total)",
+          "expr": "sum by (agent) (last_over_time(swarm_agent_filler_steps_total[7d]))",
           "instant": true,
           "range": false,
           "legendFormat": "",
@@ -1830,7 +1830,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (agent) (swarm_agent_filler_seconds_total)",
+          "expr": "sum by (agent) (last_over_time(swarm_agent_filler_seconds_total[7d]))",
           "instant": true,
           "range": false,
           "legendFormat": "",

@@ -87,8 +87,8 @@ const longestStall = (o: Partial<StatOpts>) => stat({
   extra: { fieldConfig: { defaults: { unit: 's', decimals: 1, noValue: 'after the run', color: { mode: 'thresholds' }, thresholds: thresholds([[null, 'green'], [30, 'red']]), mappings: [] }, overrides: [] } },
 });
 const filler = (o: Partial<StatOpts>) => stat({
-  title: 'Filler steps, seconds', description: 'Coded work the driver does while a model call or a wait is running (swarm_agent_filler_steps_total, swarm_agent_filler_seconds_total), all runs of this agent.',
-  targets: [prom('sum(swarm_agent_filler_steps_total{agent="$agent"})', 'steps', 'A'), prom('sum(swarm_agent_filler_seconds_total{agent="$agent"})', 'seconds', 'B')],
+  title: 'Filler steps, seconds', description: 'Coded work the driver does while a model call or a wait is running (swarm_agent_filler_steps_total, swarm_agent_filler_seconds_total), the last 6 hours.',
+  targets: [prom('sum(last_over_time(swarm_agent_filler_steps_total{agent="$agent"}[6h]))', 'steps', 'A'), prom('sum(last_over_time(swarm_agent_filler_seconds_total{agent="$agent"}[6h]))', 'seconds', 'B')],
   mode: 'value_and_name', orientation: 'horizontal', noValue: '0', x: 0, y: 0, w: 4, h: 4, text: 24, ...o,
 });
 const spend = (o: Partial<StatOpts>) => stat({
@@ -163,7 +163,7 @@ export function liveDashboard(): Json {
   ];
   const t = y + 15; // below the card
   const d = base('swarm-live', 'Live', '5s', [agentVar(true)], [...card,
-    row('Play session and team', t), humanOnline({ x: 0, y: t + 1 }), requests({ x: 8, y: t + 1 }), teamTable({ x: 14, y: t + 1, w: 10, h: 6 }),
+    row('Play session and team', t), humanOnline({ x: 0, y: t + 1, w: 5 }), requests({ x: 5, y: t + 1, w: 5 }), teamTable({ x: 10, y: t + 1, w: 14, h: 6 }),
     row('Events across agents', t + 7), logs('Goals done, tasks, claims, what owners said, rules added', feedExpr, { x: 0, y: t + 8, w: 24, h: 10 }),
     row('Team board', t + 18), boardEvents({ x: 0, y: t + 19, w: 24, h: 8 })]);
   applyNav(d as never);

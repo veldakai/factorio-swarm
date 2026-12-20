@@ -1727,19 +1727,8 @@
                 }
               },
               {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "special",
-                    "options": {
-                      "match": "null",
-                      "result": {
-                        "text": "-",
-                        "index": 0
-                      }
-                    }
-                  }
-                ]
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -1772,19 +1761,8 @@
                 }
               },
               {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "special",
-                    "options": {
-                      "match": "null",
-                      "result": {
-                        "text": "-",
-                        "index": 0
-                      }
-                    }
-                  }
-                ]
+                "id": "noValue",
+                "value": "-"
               }
             ]
           }
