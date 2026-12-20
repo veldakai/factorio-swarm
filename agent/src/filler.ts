@@ -306,8 +306,8 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const wanted = new Set<string>([...c.focus.checks.flatMap((k) => (k.kind === 'state' && 'entity' in k ? entityNames(k) : []))]);
     const list: Machine[] = [...(c.focus.watch?.machines ?? [])];
     for (const h of facts(c.clock)) if (wanted.has(h.name)) list.push({ name: h.name, position: h.position });
-    return list.filter((m) => owned(m) && dist(m.position, c.me) > WALK_FAR && !((pausedUntil.get(`walk:${keyOf(m)}`) ?? 0) > c.tick))
-      .sort((a, b) => dist(a.position, c.me) - dist(b.position, c.me))[0];
+    const mine = list.filter((m) => owned(m) && !((pausedUntil.get(`walk:${keyOf(m)}`) ?? 0) > c.tick)).sort((a, b) => dist(a.position, c.me) - dist(b.position, c.me));
+    return mine.length && dist(mine[0].position, c.me) > WALK_FAR ? mine[0] : undefined; // already near known work: stay, never tour from machine to machine
   };
   const walk: Filler = {
     kind: 'walk', ready: (c) => used.walks < cap.walks && !!walkTarget(c),
@@ -369,7 +369,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
             let r: Awaited<ReturnType<Filler['run']>>;
             try { r = await f.run(ctx); } catch (e) { r = { ok: false, line: `${f.kind} failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}` }; hands.changed('inventory'); hands.changed('at'); }
             const ms = now() - a;
-            if (!r) { sp?.end(); continue; }
+            if (!r) { sp?.setAttributes({ 'swarm.filler': 'probe', 'swarm.visible': false }); sp?.end(); continue; } // nothing was due: a look at memory, not work the player could see
             used.steps++; used.ms += ms;
             if (!r.ok) pausedUntil.set(f.kind, tick + PAUSE_TICKS);
             step = { kind: f.kind, ok: r.ok, line: r.line, seconds: Math.round(ms / 100) / 10 };

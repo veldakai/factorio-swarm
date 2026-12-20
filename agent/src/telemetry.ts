@@ -144,6 +144,7 @@ export class Telemetry {
         { 'swarm.kind': 'tool', 'gen_ai.tool.name': tool, 'swarm.tool.ok': ok, ...(reason ? { 'swarm.tool.reason': cut(reason, 300) } : {}), 'swarm.tool.arguments': cut(str(a['swarm.tool.arguments']), 500), 'swarm.duration_ms': ms(r) });
     } else if (r.name === 'filler') { // wait_until's coded work (visible) and its idle chunks
       const kind = str(a['swarm.filler']);
+      if (kind === 'probe') return; // nothing was due
       const secs = (Number(BigInt(r.endTimeUnixNano) - BigInt(r.startTimeUnixNano)) / 1e9) || 0;
       this.count('swarm.agent.filler_steps', { agent, kind, ok: a['swarm.filler_ok'] !== false });
       this.count('swarm.agent.filler_seconds', { agent, kind, visible: a['swarm.visible'] === true }, secs);

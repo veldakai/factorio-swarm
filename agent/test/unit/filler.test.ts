@@ -114,6 +114,27 @@ test('filler order: fuel, watch, collect, gather, craft, walk, then idle; each s
   assert.ok(r.st.calls.includes('craft stone-furnace 2'));
 });
 
+test('walking goes only toward known work that is far from where the body stands, never from machine to machine', async () => {
+  const m = new Memory();
+  seeFurnace(m, furnace({ name: 'burner-mining-drill', type: 'mining-drill', contents: undefined, position: { x: 5, y: 0 } }));
+  seeFurnace(m, furnace({ name: 'burner-mining-drill', type: 'mining-drill', contents: undefined, position: { x: 200, y: 0 } }));
+  const r = rig({ memory: m, focus: { checks: [{ kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 2 }], upkeep: quiet } });
+  const out = await r.waiter.wait({ kind: 'seconds' }, 30);
+  assert.equal(out.steps.length, 0, 'one machine is within 15 tiles: no walk');
+  const far = new Memory();
+  seeFurnace(far, furnace({ name: 'burner-mining-drill', type: 'mining-drill', contents: undefined, position: { x: 200, y: 0 } }));
+  const r2 = rig({ memory: far, focus: { checks: [{ kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 2 }], upkeep: quiet } });
+  const o2 = await r2.waiter.wait({ kind: 'seconds' }, 30);
+  assert.deepEqual([...new Set(o2.steps.map((s) => s.kind))], ['walk']);
+});
+
+test('a filler that had nothing to do is a probe: its time is not visible work', async () => {
+  const r = rig({ focus: { checks: [], upkeep: quiet } });
+  await r.waiter.wait({ kind: 'seconds' }, 8);
+  const probes = r.st.spans.filter((s) => s.name === 'filler');
+  assert.ok(probes.length > 0 && probes.every((s) => s.attributes['swarm.visible'] === false), JSON.stringify(probes.map((s) => s.attributes)));
+});
+
 test('the wait ends the moment the condition holds, even in the middle of filler work', async () => {
   const m = new Memory();
   patch(m, 'coal', { x: 10, y: 0 });
