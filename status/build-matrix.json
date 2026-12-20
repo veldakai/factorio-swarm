@@ -643,9 +643,9 @@
         {
           "id": "refuel-fetch",
           "title": "refuel_round fetches coal from the team's coal chest itself when the bag is short",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: machines before chest keep, put-back in finally"
+          "note": "landed; reviewed with one fix round; live: three machines fuelled in 10 s from an empty bag, chest keeps 10 unless machines are dry"
         }
       ]
     },
