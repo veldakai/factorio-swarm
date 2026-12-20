@@ -144,7 +144,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         cursor: async () => (await h.self()).cursor?.name ?? null,
         walkTo: (p, reach, ms) => h.walkTo(p, reach, ms),
         takeFrom: (e, item) => h.takeFrom(e, item),
-        round: (r) => refuelRound(h as RefuelHands, { machines: r.machines, target: r.target, reserve: 0, maxSeconds: r.maxSeconds, ...(r.signal ? { signal: r.signal } : {}) }),
+        round: (r) => refuelRound(h as RefuelHands, { reserve: 0, ...r }),
         changed: (k) => h.looks.changed(k),
       };
       const upkeep = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHands, burn: burnOf(loadGameData()) });

@@ -5,7 +5,7 @@ import { Memory } from '../../src/memory.ts';
 import { refuelRound, rememberedBurners, shortWay, type RefuelHands } from '../../src/routines/refuel.ts';
 import type { Pos } from '../../src/senses.ts';
 
-type M = { name: string; type: string; position: Pos; fuel: number; status: string };
+type M = { name: string; type: string; position: Pos; fuel: number; status: string; plates?: number };
 const drill = (x: number, y: number, fuel = 0): M => ({ name: 'burner-mining-drill', type: 'mining-drill', position: { x, y }, fuel, status: fuel ? 'working' : 'no_fuel' });
 const furnace = (x: number, y: number, fuel = 0): M => ({ name: 'stone-furnace', type: 'furnace', position: { x, y }, fuel, status: 'working' });
 
@@ -28,6 +28,12 @@ function world(machines: M[], o: { coal?: number; me?: Pos; walkFails?: number[]
       return { ok: true, moved: n!, requested: n! };
     },
     releaseAll: async () => { log.push('release'); },
+    takeFrom: async (e: { position: Pos }, item: string) => {
+      const m = at(e.position)!;
+      log.push(`take ${m.position.x} ${item} ${m.plates}`);
+      const n = m.plates ?? 0; m.plates = 0; m.status = 'working';
+      return { ok: true, taken: { [item]: n } };
+    },
     looks: {
       memory,
       changed: (kind: string) => { log.push(`changed ${kind}`); memory.invalidate(kind); },
@@ -38,7 +44,7 @@ function world(machines: M[], o: { coal?: number; me?: Pos; walkFails?: number[]
         const m = at(t.position);
         if (o.lookFails?.[t.position.x]) return { ok: false, reason: o.lookFails[t.position.x] };
         if (!m) return { ok: false, reason: 'nothing there' };
-        const v = { name: m.name, type: m.type, position: m.position, status: m.status, ...(m.fuel ? { fuel: [{ name: 'coal', count: m.fuel }] } : {}) };
+        const v = { name: m.name, type: m.type, position: m.position, status: m.status, ...(m.fuel ? { fuel: [{ name: 'coal', count: m.fuel }] } : {}), ...(m.plates ? { contents: [{ name: 'iron-plate', count: m.plates }] } : {}) };
         memory.remember('at', `${m.name}@${m.position.x},${m.position.y}`, v, { tick: 100 + hovers, wall: 0 });
         return { ok: true, value: v, tick: 100 + hovers, ageTicks: 0, remembered: false };
       },
@@ -155,4 +161,27 @@ test('time runs out: the machines not reached are listed', async () => {
   const r = await refuelRound(w.hands, { maxSeconds: 5, now: () => (t += 3000) });
   assert.ok(r.machines.length < 3);
   assert.ok(r.unreachable.some((u) => u.reason === 'out of time'));
+});
+
+test('lookOnly: walks and hovers every machine, needs no coal, inserts nothing, reads no inventory', async () => {
+  const w = world([drill(10, 0, 5), furnace(30, 0)], { coal: 0 });
+  const r = await refuelRound(w.hands, { lookOnly: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.machines.map((m) => [m.x, m.added, m.had, m.status]), [[10, 0, 5, 'working'], [30, 0, 0, 'working']]);
+  assert.deepEqual(w.log.filter((l) => /^insert/.test(l)), []);
+});
+
+test('collect: a furnace whose output is above half a stack is emptied and looked at again; exactly half is left alone', async () => {
+  const full = { ...furnace(10, 0, 5), plates: 100, status: 'full_output' };
+  const half = { ...furnace(20, 0, 5), plates: 50 };
+  const over = { ...furnace(30, 0, 5), plates: 51 };
+  const w = world([full, half, over], { coal: 200 });
+  const r = await refuelRound(w.hands, { collect: { items: ['iron-plate'], above: 50 }, lookOnly: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.machines.map((m) => [m.x, m.took, m.status]), [[10, { 'iron-plate': 100 }, 'working'], [20, undefined, 'working'], [30, { 'iron-plate': 51 }, 'working']]);
+  assert.deepEqual(w.log.filter((l) => /^take/.test(l)), ['take 10 iron-plate 100', 'take 30 iron-plate 51']);
+  // not asked to collect: nothing is taken
+  const none = world([{ ...furnace(10, 0, 5), plates: 100 }]);
+  await refuelRound(none.hands, { lookOnly: true });
+  assert.deepEqual(none.log.filter((l) => /^take/.test(l)), []);
 });

@@ -9,7 +9,11 @@ import type { Hovered, Pos } from '../senses.ts';
 import type { GameData } from '../gamedata.ts';
 import type { Clock, Memory } from '../memory.ts';
 
-export const REFUEL = { name: 'refuel_round', version: 1 } as const;
+export const REFUEL = { name: 'refuel_round', version: 2 } as const;
+/** Items a furnace puts in its output slot (a stack is 100). */
+export const FURNACE_OUTPUTS = ['iron-plate', 'copper-plate', 'steel-plate', 'stone-brick'];
+/** Output above half a stack is taken out when a round is asked to collect. */
+export const HALF_STACK = 50;
 /** Machines that burn fuel, by entity name; a hovered machine that shows a fuel slot counts too. */
 export const BURNERS = ['burner-mining-drill', 'stone-furnace', 'steel-furnace', 'boiler', 'burner-inserter'];
 export const DEFAULT_TARGET = 20;
@@ -17,7 +21,7 @@ export const DEFAULT_RESERVE = 10;
 const REACH_WALK = 6; // closer than this and it does not walk
 const NON_BURNER_TYPES = new Set(['resource', 'tree', 'simple-entity']);
 
-export type RefuelHands = Pick<Player, 'self' | 'walkTo' | 'insertInto' | 'releaseAll'> & {
+export type RefuelHands = Pick<Player, 'self' | 'walkTo' | 'insertInto' | 'releaseAll'> & Partial<Pick<Player, 'takeFrom'>> & {
   looks: Pick<Looks, 'at' | 'inventory' | 'changed' | 'memory'>;
 };
 export type Machine = { name: string; position: Pos };
@@ -31,11 +35,15 @@ export type RefuelOptions = {
   /** Which machines; default every remembered burner machine. */
   machines?: Machine[];
   maxSeconds?: number;
+  /** Only walk and look: no fuel is needed or inserted, nothing is read from the inventory (a watch tour). */
+  lookOnly?: boolean;
+  /** Takes these items out of every visited machine that holds more than `above` of one (a furnace with a full output slot). Needs takeFrom in the hands. */
+  collect?: { items: string[]; above: number };
   /** Aborts the round between machines: what was done is reported, the rest is listed as not visited. */
   signal?: AbortSignal;
   now?: () => number;
 };
-export type Row = { name: string; x: number; y: number; had?: number; added: number; now?: number; status?: string; note?: string };
+export type Row = { name: string; x: number; y: number; had?: number; added: number; now?: number; status?: string; note?: string; /** Items taken out of the machine (collect). */ took?: Record<string, number> };
 type Summary = { item: string; target: number; reserve: number; carried: number; left: number; machines: Row[]; unreachable: { name: string; x: number; y: number; reason: string }[]; seconds: number; routine: string; version: number };
 export type RefuelResult = ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
 
@@ -153,10 +161,12 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
   try {
     todo = o.machines ?? rememberedBurners(mem);
     if (!todo.length) return fail('no burner machine remembered: look_at your drills and furnaces first, or name them');
-    const inv = await h.looks.inventory({ refresh: true });
-    if (!inv.ok) return fail(`inventory: ${inv.reason}`);
-    carried = left = inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0);
-    if (left - reserve <= 0) return fail(`you carry ${left} ${item} and ${reserve} of it stay in the bag: take some from your coal chest or gather first (nothing was visited)`);
+    if (!o.lookOnly) {
+      const inv = await h.looks.inventory({ refresh: true });
+      if (!inv.ok) return fail(`inventory: ${inv.reason}`);
+      carried = left = inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0);
+    }
+    if (!o.lookOnly && left - reserve <= 0) return fail(`you carry ${left} ${item} and ${reserve} of it stay in the bag: take some from your coal chest or gather first (nothing was visited)`);
     let me = (await h.self()).position;
     todo = shortWay(me, todo);
     for (let k = 0; k < todo.length; k++) {
@@ -169,16 +179,32 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
         if (!w.ok) { lost(`walk: ${w.reason}`); continue; }
         me = (await h.self()).position;
       }
-      const look = await h.looks.at({ name: m.name, position: m.position }, { refresh: true });
+      let look = await h.looks.at({ name: m.name, position: m.position }, { refresh: true });
       if (!look.ok) {
         if (/nothing there/.test(look.reason)) { forgetMachine(mem, m); lost('nothing there any more'); } else lost(`look: ${look.reason}`);
         continue;
       }
+      // A full output slot stops the machine: take the plates out (take_from is the hand a person uses), then look again.
+      let took: Record<string, number> | undefined;
+      if (o.collect && h.takeFrom) {
+        for (const it of o.collect.items) {
+          const n = (look.value.contents ?? []).filter((c) => c.name === it).reduce((s, c) => s + c.count, 0);
+          if (n <= o.collect.above) continue;
+          const t = await h.takeFrom({ name: m.name, position: look.value.position }, it);
+          h.looks.changed('inventory');
+          if (t.ok) { const got = t.taken[it] ?? 0; if (got > 0) { took = { ...took, [it]: got }; } }
+        }
+        if (took) {
+          const again = await h.looks.at({ name: m.name, position: m.position }, { refresh: true });
+          if (again.ok) look = again; else h.looks.changed('at');
+        }
+      }
       const had = fuelOf(look.value);
+      if (o.lookOnly) { rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}) })); continue; }
       // Scarce fuel is shared out over the machines still to visit (nearest-first would give all of it to the first ones and leave the last dry).
       const add = Math.min(target - had, left - reserve, Math.ceil((left - reserve) / (todo.length - k)));
       if (add <= 0) {
-        rows.push(row({ had, now: had, status: look.value.status, ...(target - had > 0 ? { note: 'kept the reserve' } : {}) }));
+        rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}), ...(target - had > 0 ? { note: 'kept the reserve' } : {}) }));
         continue;
       }
       const ins = await h.insertInto({ name: m.name, position: look.value.position }, item, add);
@@ -187,7 +213,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       left -= moved;
       const after = await h.looks.at({ name: m.name, position: m.position }, { refresh: true });
       if (!after.ok) h.looks.changed('at'); // could not read it again: every hover fact is doubtful now
-      rows.push(row({ had, added: moved, ...(after.ok ? { now: fuelOf(after.value), status: after.value.status } : {}), ...(ins.ok ? {} : { note: ins.reason }) }));
+      rows.push(row({ had, added: moved, ...(took ? { took } : {}), ...(after.ok ? { now: fuelOf(after.value), status: after.value.status } : {}), ...(ins.ok ? {} : { note: ins.reason }) }));
     }
     return { ok: true, ...summary() };
   } catch (e) {

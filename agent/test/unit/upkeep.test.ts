@@ -24,7 +24,7 @@ const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}
 
 function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number; cursor?: string } = {}) {
   const memory = new Memory();
-  const st = { tick: 1000, carried: o.carried ?? 20, gui: o.gui ?? false, cursor: (o.cursor ?? null) as string | null, clock: 0, calls: [] as string[], rounds: 0, targets: [] as number[], pos: { x: 0, y: 0 } };
+  const st = { tick: 1000, carried: o.carried ?? 20, gui: o.gui ?? false, cursor: (o.cursor ?? null) as string | null, clock: 0, calls: [] as string[], rounds: 0, targets: [] as number[], opts: [] as { machines: unknown[]; lookOnly?: boolean; collect?: unknown }[], pos: { x: 0, y: 0 } };
   const hands: UpkeepHands = {
     guiOpen: async () => st.gui,
     cursor: async () => st.cursor,
@@ -38,7 +38,7 @@ function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => Refuel
       return r;
     },
     round: async (r) => {
-      st.targets.push(r.target); st.calls.push(`round ${r.machines.map((m) => `${m.name}@${m.position.x}`).join(',')}`);
+      st.targets.push(r.target); st.opts.push(r); st.calls.push(`round ${r.machines.map((m) => `${m.name}@${m.position.x}`).join(',')}`);
       const res = o.round?.(++st.rounds) ?? { ok: true as const, item: 'coal', target: r.target, reserve: 0, carried: st.carried, left: st.carried - 15, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, had: 2, added: 15, now: 17 })), unreachable: [], seconds: 3, routine: 'refuel_round', version: 1 };
       if (res instanceof Error) throw res;
       return res;
@@ -383,4 +383,124 @@ test('loop: a hook that never settles after its abort ends the task without a mo
   assert.equal(out.kind, 'stopped');
   if (out.kind === 'stopped') { assert.equal(out.reason, 'timeout'); assert.match(out.detail, /did not settle/); }
   assert.equal(model.requests.length, 0);
+});
+
+// ---- supply (the final sequence), watch rounds, collection ----
+const rows = (n: number, status: string, took?: Record<string, number>) => Array.from({ length: n }, (_, i) => ({ name: 'stone-furnace', x: 30 + i * 4, y: 0, had: 5, added: 0, now: 5, status, ...(took && i === 0 ? { took } : {}) }));
+const round = (machines: ReturnType<typeof rows>, over: Partial<RefuelResult> = {}): RefuelResult => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 0, left: 0, machines, unreachable: [], seconds: 1, routine: 'refuel_round', version: 2, ...over } as RefuelResult);
+const furnaceAt = (x: number, over: Partial<Hovered> = {}) => hover({ name: 'stone-furnace', type: 'furnace', position: { x, y: 0 }, fuel: [{ name: 'coal', count: 30 }], ...over });
+const chestWithCoal = () => hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, contents: [{ name: 'coal', count: 60 }] });
+
+test('supply with an empty bag and a remembered chest holding coal: takes the coal first, then one round over every remembered machine', async () => {
+  const r = rig({ carried: 0 });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  see(r.memory, furnaceAt(30), 1000);
+  see(r.memory, chestWithCoal(), 1000);
+  r.memory.remember('placed', 'burner-mining-drill@50,0', { name: 'burner-mining-drill', position: { x: 50, y: 0 } }, { tick: 900, wall: 0 }); // placed, never looked at
+  const rep = await r.up.supply();
+  assert.deepEqual(r.st.calls.filter((c) => !/^changed/.test(c)), ['walk 40,0', 'take wooden-chest coal', 'round burner-mining-drill@10,stone-furnace@30,burner-mining-drill@50']);
+  assert.equal(r.st.opts[0].lookOnly, undefined); // it has coal now: a real round
+  assert.deepEqual(r.st.opts[0].collect, { items: ['iron-plate', 'copper-plate', 'steel-plate', 'stone-brick'], above: 50 });
+  assert.ok(rep.ran && rep.ok, JSON.stringify(rep));
+  assert.match(rep.line, /took 40 coal from the wooden-chest/);
+  assert.equal(r.up.rounds(), 0); // the final is not an upkeep round and not held back by the run cap
+});
+
+test('supply with no coal anywhere still tours the machines (look only) so the finals read fresh facts, and says so', async () => {
+  const r = rig({ carried: 0 });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  const rep = await r.up.supply();
+  assert.equal(r.st.opts[0].lookOnly, true);
+  assert.match(rep.line, /carried no coal, so it only looked/);
+  const none = rig();
+  assert.equal((await none.up.supply()).ran, false); // nothing remembered
+});
+
+test('supply goes on when the chest cannot be reached or emptied', async () => {
+  const r = rig({ carried: 0, take: () => ({ ok: false, reason: 'not in reach' }) });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  see(r.memory, chestWithCoal(), 1000);
+  const rep = await r.up.supply();
+  assert.match(rep.line, /could not take coal from the wooden-chest .* \(not in reach\)/);
+  assert.equal(r.st.opts[0].lookOnly, true);
+});
+
+const watchSpec = (xs: number[], sustain = 2) => ({ goal: 'furnaces-working', entity: 'stone-furnace', sustainMinutes: sustain, machines: xs.map((x) => ({ name: 'stone-furnace', position: { x, y: 0 } })) });
+
+test('watch round: one look-only tour of the named machines at most every 40 s, exactly the gap is allowed', async () => {
+  const r = rig({ round: () => round(rows(2, 'working')) });
+  for (const x of [30, 34]) see(r.memory, furnaceAt(x), 1000);
+  const rep = await r.up.step({ watch: watchSpec([30, 34]) });
+  assert.ok(rep?.ran && rep.ok && rep.watch, JSON.stringify(rep));
+  assert.equal(r.st.opts[0].lookOnly, true);
+  assert.deepEqual(r.st.opts[0].machines.length, 2);
+  assert.match(rep.line, /^Watch round .*looked at 2 stone-furnace: 2 working/);
+  r.st.tick += 2399;
+  assert.equal(await r.up.step({ watch: watchSpec([30, 34]) }), undefined);
+  r.st.tick += 1; // exactly 40 s
+  assert.ok((await r.up.step({ watch: watchSpec([30, 34]) }))?.watch);
+  assert.equal(r.up.watches(), 2);
+});
+
+test('watch round: only as many tours as the window needs while all work; a machine that is not working restarts the count; a run-wide cap', async () => {
+  const state = { status: 'working' };
+  const r = rig({ round: () => round(rows(1, state.status)) });
+  see(r.memory, furnaceAt(30), 1000);
+  const tour = async () => { r.st.tick += 2400; return (await r.up.step({ watch: watchSpec([30]) }))?.watch === true; };
+  // a 2 minute window needs 4 looks 40 s apart plus one: 4 tours here (ceil(120/40)+1)
+  assert.deepEqual([await tour(), await tour(), await tour(), await tour(), await tour()], [true, true, true, true, false]);
+  // another goal has its own count
+  r.st.tick += 2400;
+  assert.ok((await r.up.step({ watch: { ...watchSpec([30]), goal: 'other' } }))?.watch);
+  const capped = rig({ round: () => round(rows(1, 'no_fuel')) });
+  see(capped.memory, furnaceAt(30), 1000);
+  const cu = makeUpkeep({ memory: capped.memory, tick: async () => capped.st.tick, hands: rigHands(capped), burn, maxWatch: 2, now: () => capped.st.clock });
+  const seen: boolean[] = [];
+  for (let i = 0; i < 4; i++) { capped.st.tick += 2400; seen.push((await cu.step({ watch: watchSpec([30]) }))?.watch === true); }
+  assert.deepEqual(seen, [true, true, false, false]);
+});
+
+test('watch round: never with a window open or an item in the hand, and not an attempt then', async () => {
+  const r = rig({ gui: true, round: () => round(rows(1, 'working')) });
+  see(r.memory, furnaceAt(30), 1000);
+  assert.equal(await r.up.step({ watch: watchSpec([30]) }), undefined);
+  r.st.gui = false; r.st.cursor = 'iron-plate';
+  assert.equal(await r.up.step({ watch: watchSpec([30]) }), undefined);
+  r.st.cursor = null;
+  assert.ok((await r.up.step({ watch: watchSpec([30]) }))?.watch); // the same tick: the refusals did not use the gap
+  assert.equal((await rig().up.step({ watch: watchSpec([]) })), undefined); // nothing to look at
+});
+
+test('a watch round passes its own wall budget to the round', async () => {
+  const r = rig({ round: () => round(rows(1, 'working')) });
+  see(r.memory, furnaceAt(30), 1000);
+  const up = makeUpkeep({ memory: r.memory, tick: async () => r.st.tick, hands: rigHands(r), burn, maxSeconds: 45, now: () => 0 });
+  await up.step({ watch: watchSpec([30]) });
+  assert.equal((r.st.opts[0] as unknown as { maxSeconds: number }).maxSeconds, 45);
+});
+
+test('upkeep and a watch round both due: one tour does both, the fuel round with coal, and the line says what it took out', async () => {
+  const r = rig({ round: () => round(rows(2, 'working', { 'iron-plate': 100 })) });
+  see(r.memory, hover({ fuel: [{ name: 'coal', count: 1 }] }), 1000); // 24 s: low
+  see(r.memory, furnaceAt(30), 1000);
+  see(r.memory, furnaceAt(34), 1000);
+  const rep = await r.up.step({ watch: watchSpec([30, 34]) });
+  assert.equal(r.st.opts.length, 1);
+  assert.equal(r.st.opts[0].lookOnly, undefined);
+  assert.equal(r.st.opts[0].machines.length, 3);
+  assert.ok(rep?.watch && rep.ran);
+  assert.match(rep.line, /^Fuel upkeep and watch round/);
+  assert.match(rep.line, /took 100 iron-plate from the stone-furnace at 30, 0/);
+  assert.equal(r.up.rounds(), 1);
+  assert.equal(r.up.watches(), 1);
+});
+
+test('upkeep with no coal and a watch due: the watch tour still goes, look only, and the line says coal is missing', async () => {
+  const r = rig({ carried: 0, round: () => round(rows(1, 'working')) });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  see(r.memory, furnaceAt(30), 1000);
+  const rep = await r.up.step({ watch: watchSpec([30]) });
+  assert.equal(r.st.opts[0].lookOnly, true);
+  assert.match(rep!.line, /runs low but you carry no coal/);
+  assert.equal(r.up.rounds(), 0);
 });
