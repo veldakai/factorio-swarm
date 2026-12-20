@@ -32,12 +32,10 @@ export function desiredState(e: Env): Desired {
   const { layout, feeds, canvas: c } = e;
   const full: Rect = { x: 0, y: 0, w: c.w, h: c.h };
   const page = (name: string, url: string, w = c.w, h = c.h): DesiredInput => ({ name, kind: 'browser_source', settings: { url, width: w, height: h } });
-  const dash = feeds.filter((f) => f.kind === 'browser');
   const inputs: DesiredInput[] = [
-    ...feeds.map((f) => (f.kind === 'browser' ? page(feedInput(f.name), f.url ?? '', 1280, 720) : { name: feedInput(f.name), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name] ?? 0, show_cursor: false } })),
+    ...feeds.map((f) => (f.kind === 'browser' ? page(feedInput(f.name), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: feedInput(f.name), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name] ?? 0, show_cursor: false } })),
     page(OVERLAY, e.control + '/overlay'), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'),
   ];
-  void dash;
   const scenes = layout.scenes.map((name) => {
     if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }] };
     if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }] };

@@ -99,7 +99,7 @@ test('a scene left out of the layout is removed unless it is on air; the overlay
 });
 
 test('a browser page tile appears in Overview and Grid next to the games', () => {
-  const l = { pages: [{ name: 'dash', label: 'Live', url: 'http://127.0.0.1:3030/d/swarm-live' }] };
+  const l = { pages: [{ name: 'dash', label: 'Live', url: 'http://127.0.0.1:3030/d/swarm-live', w: 640, h: 360 }] };
   const d = desiredState(env(l));
   const ov = d.scenes.find((s) => s.name === 'Overview')!.items.filter((i) => i.source === 'feed:dash');
   assert.equal(ov.length, 1);

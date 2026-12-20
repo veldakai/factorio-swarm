@@ -17,8 +17,8 @@ export type Layout = {
   agents: { follow: string | null; names: string[]; hidden: string[] };
   /** Page of the Board scene (the Grafana live dashboard). */
   board: { url: string };
-  /** Pages shown as tiles beside the games (kind browser), for example the live dashboard in a narrow view. Empty by default. */
-  pages: { name: string; label: string; url: string }[];
+  /** Pages shown as tiles beside the games (kind browser), w and h: the size of the page as the browser draws it (smaller than the tile makes the text larger). Empty by default. */
+  pages: { name: string; label: string; url: string; w: number; h: number }[];
   /** Feed in the Focus scene (and the inset in Board): "owner" or an agent name. */
   focus: string;
   /** Focus scene: the other feeds as a small strip. */
@@ -82,19 +82,21 @@ function pageList(v: unknown): Layout['pages'] {
   if (!Array.isArray(v) || v.length > 2) throw new Error('layout: pages must be a list of at most two {name, label, url}');
   return v.map((p: any) => {
     if (!isStr(p?.name) || !NAME_RE.test(p.name) || p.name === 'owner' || !isStr(p.label) || p.label.length > 40 || !isStr(p.url) || !LOCAL.test(p.url)) throw new Error('layout: each page needs a name (a-z, 0-9, -), a label and an http address on this machine');
-    return { name: p.name, label: p.label, url: p.url };
+    const w = p.w ?? 640, h = p.h ?? 360;
+    if (![w, h].every((n) => Number.isInteger(n) && n >= 200 && n <= 3840)) throw new Error('layout: a page w and h are whole numbers from 200 to 3840');
+    return { name: p.name, label: p.label, url: p.url, w, h };
   });
 }
 
 export const layoutText = (l: Layout): string => JSON.stringify(l, null, 2) + '\n';
 
-export type Feed = { name: string; kind: 'owner' | 'agent' | 'browser'; label: string; url?: string };
+export type Feed = { name: string; kind: 'owner' | 'agent' | 'browser'; label: string; url?: string; w?: number; h?: number };
 
 /** The feeds in screen order: the owner first, then the agents (session, then added by name), at most MAX_AGENTS of them. */
 export function feedsOf(l: Layout, sessionAgents: string[]): Feed[] {
   const agents: string[] = [];
   for (const n of [...(l.agents.follow ? sessionAgents : []), ...l.agents.names]) if (!l.agents.hidden.includes(n) && !agents.includes(n)) agents.push(n);
-  return [...(l.owner.enabled ? [{ name: 'owner', kind: 'owner' as const, label: l.owner.label }] : []), ...agents.slice(0, MAX_AGENTS).map((n) => ({ name: n, kind: 'agent' as const, label: n })), ...l.pages.map((p) => ({ name: p.name, kind: 'browser' as const, label: p.label, url: p.url }))];
+  return [...(l.owner.enabled ? [{ name: 'owner', kind: 'owner' as const, label: l.owner.label }] : []), ...agents.slice(0, MAX_AGENTS).map((n) => ({ name: n, kind: 'agent' as const, label: n })), ...l.pages.map((p) => ({ name: p.name, kind: 'browser' as const, label: p.label, url: p.url, w: p.w, h: p.h }))];
 }
 
 /** The feed to focus: the wanted one, else the first. undefined with no feeds. */
