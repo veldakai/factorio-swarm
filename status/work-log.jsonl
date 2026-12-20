@@ -266,3 +266,4 @@
 {"at":"2026-12-20T01:19:34.268Z","item":"charter-v2","phase":"committed","commit":"3e43186"}
 {"at":"2026-12-20T07:20:54.262Z","item":"seed-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"default-settings seed study"}
 {"at":"2026-12-20T07:24:52.339Z","item":"work-isolation","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"worktrees, swarm land, main guard, work tree list"}
+{"at":"2026-12-20T07:25:47.928Z","item":"work-isolation","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing a1f6d11"}

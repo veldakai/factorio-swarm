@@ -499,7 +499,7 @@
           "title": "Work isolation: one worktree per builder, swarm land, main guard",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "worktrees, swarm land, main guard, work tree list"
+          "note": "reviewing a1f6d11"
         }
       ]
     },
