@@ -322,3 +322,4 @@
 {"at":"2026-12-20T12:51:00.336Z","item":"stream-control","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing stream control and client cleanup"}
 {"at":"2026-12-20T12:52:39.487Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: profile failure paths, no personal default, docs, mic check"}
 {"at":"2026-12-20T12:52:41.145Z","item":"client-disk","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: template validity, starting marker, kept eval logs"}
+{"at":"2026-12-20T13:04:24.801Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"capture source settings for windows on other Spaces"}

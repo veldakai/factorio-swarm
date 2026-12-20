@@ -648,7 +648,7 @@
           "title": "Stream control: OBS scenes, live commands and Stream Deck plugin for play sessions",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "review fixes: profile failure paths, no personal default, docs, mic check"
+          "note": "capture source settings for windows on other Spaces"
         }
       ]
     },
