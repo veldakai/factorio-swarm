@@ -176,6 +176,22 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     if (!(engines === 1 || engines === 2)) return fail('engines must be 1 or 2');
     if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
     const left = () => o.maxSeconds * 1000 - (now() - t0);
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, Math.min(ms, left()))));
+    let plan: Piece[] = []; // what is to be built, once the layout is chosen
+    let fuelled = false;
+    /** The time is up: say what stands, what is missing and what to do. A walk or a wait never runs past the time left. */
+    const outOfTime = (what: string): Promise<PowerResult> => {
+      const standing = (b: Piece) => placed.some((p) => p.name === b.name && near(p.position, b.position, 0.6));
+      const list = (xs: string[]) => (xs.length ? xs.join(', ') : 'nothing');
+      const missing = plan.length ? plan.filter((b) => !standing(b)).map((b) => b.name) : ['offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole'];
+      if (plan.length && !fuelled) missing.push('fuel in the boiler');
+      return fail(`out of time after ${Math.round((now() - t0) / 100) / 10} s while ${what}. Built: ${list(placed.map((p) => p.name))}. Missing: ${list(missing)}. Call setup_power again.`);
+    };
+    /** Walk with the time left as the limit (60 s at most). */
+    const walk = async (pos: Pos, tol: number): Promise<Result<{ position: Pos }>> => {
+      const ms = Math.min(60000, Math.floor(left()));
+      return ms > 0 ? h.walkTo(pos, tol, ms) : { ok: false, reason: 'timeout' };
+    };
     const me = await h.self();
     if (!me.reach) return fail('no character');
     const have = (item: string) => me.inventory.filter((i) => i.name === item).reduce((a, i) => a + i.count, 0) + (me.cursor?.name === item ? me.cursor.count : 0);
@@ -205,10 +221,12 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     for (let walks = 0; !found.spots.length && o.lookShore && walks < SHORE_WALKS && left() > 0; walks++) {
       const look = await o.lookShore((await h.self()).position);
       if (!look.ok || !look.spots.length) break;
-      const w = await h.walkTo(look.spots[0].stand, 1.5);
+      const w = await walk(look.spots[0].stand, 1.5);
+      if (!w.ok && left() <= 0) return outOfTime('walking to the shore');
       if (!w.ok) return fail(`walking to the shore at ${look.spots[0].stand.x},${look.spots[0].stand.y}: ${w.reason}`);
       found = await inView();
     }
+    if (left() <= 0) return outOfTime('looking for a shore');
     if (!found.spots.length) return fail(found.water === 0 ? 'no water in view or charted near: walk toward water (look_map) and call setup_power again' : 'water in view but no free shore for a pump');
 
     // 2. a layout that fits: pick the first spot (nearest the consumer) whose pump, boiler, engines are all green
@@ -216,6 +234,7 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     for (const spot of found.spots.slice(0, SPOTS_TRIED)) {
       for (const pipes of [0, 1, 2]) {
         for (const pieces of layouts(proto, spot, cons.position, engines, pipes).slice(0, 6)) {
+          if (left() <= 0) return outOfTime('looking for a layout');
           const g = await canPlace(h.bridge, h.name, pieces.filter((x) => x.name !== 'pipe').map((x) => x));
           if (g.every((x) => x.ok) && (pipes === 0 || have('pipe') >= pipes)) { chosen = { spot, pieces }; break; }
         }
@@ -232,15 +251,17 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     const supply = poleFor.supplyArea ?? 2.5;
     const poles = await polePath({ engines: engineBoxes, consumer: cons.box, keepOut: [pumpBox, ...boxes], supply },
       async (tiles) => (await canPlace(h.bridge, h.name, tiles.map((t) => ({ name: 'small-electric-pole', position: t, direction: 'north' as Dir })))).map((x) => x.ok));
+    if (left() <= 0) return outOfTime('planning the poles');
     if (!poles) return fail('no pole path from the engine to the consumer: blocked or too far');
     if (have('small-electric-pole') < poles.length) return fail(`missing small-electric-pole: have ${have('small-electric-pole')}, need ${poles.length}`);
 
     // 4. build, in the order the water flows; each piece is skipped when it already stands there
     const build: Piece[] = [{ name: 'offshore-pump', position: chosen.spot.position, direction: chosen.spot.direction }, ...chosen.pieces,
       ...poles.map((p) => ({ name: 'small-electric-pole', position: p, direction: 'north' as Dir }))];
+    plan = build;
     const entities: Record<string, Entity> = {};
     for (const piece of build) {
-      if (left() < 0) return fail('timeout');
+      if (left() <= 0) return outOfTime('building');
       const there = (await h.nearby(0.6, { center: piece.position, names: [piece.name], limit: 1 }))[0];
       let e = there;
       // Record first, verify second: whatever stands in the world is reported, also when it is not as planned.
@@ -271,13 +292,15 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     const walkNear = async (pos: Pos): Promise<string | null> => {
       const m = await h.self();
       if (!m.position || dist(m.position, pos) <= 8) return null;
-      const w = await h.walkTo(pos, 3);
+      const w = await walk(pos, 3);
       return w.ok ? null : `walking to ${pos.x},${pos.y}: ${w.reason}`;
     };
     const away = await walkNear(boiler.position);
-    if (away) return fail(away);
+    if (away) return left() <= 0 ? outOfTime('walking back to the boiler') : fail(away);
+    if (left() <= 0) return outOfTime('fuelling the boiler');
     const ins = await h.insertInto(boiler, fuel.item, fuel.count);
     if (!ins.ok) return fail(`fuel: ${ins.reason}`);
+    fuelled = true;
 
     // 6. look: boiler and engine where they stand, then the consumer twice (walking to it when it is away)
     const status = async (e: { name: string; position: Pos }): Promise<string | null> => {
@@ -288,7 +311,7 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       if (!s.ok) return null;
       return (await senses.hovered(h.bridge, h.name))?.status ?? null;
     };
-    await new Promise((r) => setTimeout(r, 1000));
+    await pause(1000);
     statuses.boiler = await status(boiler);
     statuses.engine = await status(entities['steam-engine1']);
     let lastOk = false;
@@ -297,8 +320,9 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       const powered = !!statuses[o.consumer.name] && !UNPOWERED.test(statuses[o.consumer.name]!);
       if (powered && lastOk) return { ok: true, ...summary() };
       lastOk = powered;
-      await new Promise((r) => setTimeout(r, powered ? 1500 : 1000));
+      await pause(powered ? 1500 : 1000);
     }
+    if (left() <= 0) return outOfTime(`checking power (engine ${statuses.engine}, boiler ${statuses.boiler}, ${o.consumer.name} ${statuses[o.consumer.name]}); everything is built and fuelled`);
     return fail(`the ${o.consumer.name} is not powered (engine ${statuses.engine}, boiler ${statuses.boiler}, ${o.consumer.name} ${statuses[o.consumer.name]})`);
   } catch (err) {
     return fail(`error: ${(err as Error).message}`);

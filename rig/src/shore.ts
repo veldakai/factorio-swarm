@@ -17,6 +17,13 @@ export const SHORE_SPOTS = 5; // most spots returned
 export const SPOT_GAP = 3; // tiles between two returned spots at least: neighbours are the same choice
 const STAND_FROM = [2, 3, 4]; // tiles inland of the pump to try for the standing tile
 
+/** The part of `box` inside `shown` (what the gesture showed), or null when nothing of it is inside. The read never reaches beyond what was shown. */
+export function clipBox(box: Box, shown: Box): Box | null {
+  const l = Math.max(box.left_top.x, shown.left_top.x), t = Math.max(box.left_top.y, shown.left_top.y);
+  const r = Math.min(box.right_bottom.x, shown.right_bottom.x), b = Math.min(box.right_bottom.y, shown.right_bottom.y);
+  return r > l && b > t ? { left_top: { x: l, y: t }, right_bottom: { x: r, y: b } } : null;
+}
+
 /** Tile centres inland of a spot (away from the water), nearest first: where the builder may stand. */
 export const standCandidates = (s: ShoreSpot): Pos[] => {
   const v = vec(s.direction);

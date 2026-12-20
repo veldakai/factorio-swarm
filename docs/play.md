@@ -42,7 +42,7 @@ About a minute later the agents are at work.
 | `--seed N` | random, printed | Map seed; the map has the game's default settings (biters on) |
 | `--bind local\|lan\|IPV4` | local | Who can reach the server (below) |
 | `--no-auto-pause` | pause when nobody is online | Keep the game running without you |
-| `--playbook NAME` (repeat) | burner-city | Playbooks every agent loads; give all you want, for example `--charter burner-city-3 --playbook burner-city --playbook burner-power` |
+| `--playbook NAME` (repeat) | burner-city | Playbooks every agent loads (the file `playbooks/NAME.md` must exist, else the start is refused naming it); give all you want, for example `--charter burner-city-3 --playbook burner-city --playbook burner-power` |
 | `--planner` | off | The planner (starter intent) sets the goals instead of the burner-city-2 charter |
 | `--agent-cap`, `--session-cap` | 1.00 per hour, 3.00 | USD limits per agent and for the session |
 | `--no-jev`, `--no-team` | on | Jev shadow mode, the shared team board |

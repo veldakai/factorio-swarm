@@ -446,8 +446,8 @@ export const mine: Tool = changing({
 export const DEADLINE_MARGIN_SECONDS = 30;
 /** The refuel round's own cap (rig/src/routines/refuel.ts: maxSeconds default 240). */
 const REFUEL_MAX_SECONDS = 240;
-/** The setup_power routine's own cap, passed below. */
-const POWER_MAX_SECONDS = 100;
+/** The setup_power routine's own cap, passed below. Worst case: two walks of 80 tiles to a shore with detours (about 40 s), up to 12 pieces at 3 s (36 s), the walk back to fuel and the status looks (25 s). */
+const POWER_MAX_SECONDS = 130;
 
 /** The gather tool; interrupted tells it when a chat line is waiting (agent/src/ears.ts waiting()). */
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
@@ -618,7 +618,7 @@ export const setupPower: Tool = changing({
     '(about 900 kW, power for about 15 labs) joined end to end, runs small electric poles to the building, fuels the boiler and checks that the building shows power. ' +
     'Needs in the inventory, crafted first: offshore-pump, boiler, steam-engine, small-electric-pole (4 or more), 10 coal. ' +
     'Returns what it placed (name, position, facing) and the status of boiler, engine and building. When something is missing it lists every item still to craft in one line: craft them, then call it again. ' +
-    'Other failures: "no water in view or charted near", "no layout fits", "no pole path".',
+    'Other failures: "no water in view or charted near", "no layout fits", "no pole path". When time runs out it says what is built and what is missing: call it again.',
   input_schema: schema({
     name: { type: 'string', description: 'Entity to power, for example "lab".' }, x, y,
   }),

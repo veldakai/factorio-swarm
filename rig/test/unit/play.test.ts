@@ -43,6 +43,7 @@ test('--playbook repeats and replaces the default list; the default session is u
   assert.deepEqual(o.playbooks, ['burner-city', 'burner-power']);
   assert.ok(agentArgs(o, 'mira', false).join(' ').includes('--playbook burner-city --playbook burner-power'));
   assert.throws(() => opts(['--playbook']), /--playbook needs a playbook name/);
+  assert.throws(() => opts(['--playbook', 'no-such-playbook']), /no-such-playbook: no such playbook, the file .*playbooks.no-such-playbook\.md does not exist/);
   assert.throws(() => opts(['--playbook', '../x']), /--playbook needs a playbook name/);
   assert.throws(() => opts(['--playbook', '--seed', '3']), /--playbook needs a playbook name/);
 });

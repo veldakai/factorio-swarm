@@ -93,7 +93,7 @@ Steam power for one building (a lab), from an offshore pump on a shore. Tool: `s
 | `consumer` | name and position of the building to power |
 | `engines` | 1 or 2 steam engines (the tool builds 1) |
 | `fuel` | item and count for the boiler, default 10 coal (the whole stack in the bag goes in) |
-| `maxSeconds` | time limit (the tool uses 100) |
+| `maxSeconds` | time limit for the whole call, walks and waits included (the tool uses 130) |
 | `lookShore` | the shore look (`look_shore`), given by the tool: used when no shore is on screen |
 
 Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (4 or more asked for, the path decides) and the fuel in the bag. Water: on screen, or charted within 40 tiles (the shore look, then it walks to the stand tile, at most twice). Already powered consumer: nothing is built, result ok.
@@ -112,6 +112,7 @@ long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{nam
 | `<item> stands at ..., not ...` | the game put an entity elsewhere than planned, so connections would not line up |
 | `<item> at x,y faces A, not B` | a built piece faces another way than planned (the pump takes its facing from the shore, a steam engine counts south as north and west as east) |
 | `the <consumer> is not powered (engine .., boiler .., ..)` | built but no power after the time limit |
+| `out of time after N s while WHAT. Built: .. Missing: .. Call setup_power again.` | the time limit came during a walk, the build or the checks; every walk and wait is given the time left, so the call ends near the limit. Placements stay. Calling again finds a powered consumer ok; parts already placed are not in the bag, so a half-built plant needs them crafted again |
 
 How it works: shore spots are the green pump ghosts along charted water in view, nearest the consumer first. For each, the
 boiler and engine positions come from the prototypes' fluid connections (pump output, boiler water side, boiler steam side,
@@ -132,7 +133,7 @@ facing from the shore and cannot be turned after it is built (the result says th
 ## look_shore
 
 A look, not a routine (`Looks.shore`, `rig/src/shore.ts`): where a pump fits within 24 tiles (up to 40) of a point, up to 5 spots, nearest first, never touching,
-each `{x, y, facing, stand_x, stand_y, distance}`. The gesture is the screen when the whole square is on it, else the map opened and panned there. Charted land only. Remembered for 10 s.
+each `{x, y, facing, stand_x, stand_y, distance}`. The gesture is the screen when the whole square is on it, else the map opened and panned there. Charted land only. The read is clipped to the rectangle the map showed (`clipBox`), never larger; when the map cannot fit the square the look fails. Remembered for 10 s.
 
 ## Hands outside routines
 
@@ -244,7 +245,7 @@ task's own time limit).
 |---|---|
 | `gather` | its `max_seconds` (at most 180, default 180) + 30 s |
 | `refuel_round` | 240 s + 30 s |
-| `setup_power` | 100 s + 30 s |
+| `setup_power` | 130 s + 30 s |
 | `wait_until` | its `max_seconds` (at most 60) + 60 s |
 
 Not safe to abandon: nothing can cancel a running routine, so a deadline that still fires stops the task (keys released).

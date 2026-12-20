@@ -76,6 +76,8 @@ export function parsePlayStart(rest: string[]): PlayOpts {
     if (rest[i] !== '--playbook') { others.push(rest[i]); continue; }
     const n = rest[++i];
     if (n === undefined || n.startsWith('-') || !validName(n)) throw new Error('--playbook needs a playbook name such as burner-power');
+    const file = path.join(ROOT, 'playbooks', n + '.md');
+    if (!fs.existsSync(file)) throw new Error(`--playbook ${n}: no such playbook, the file ${file} does not exist`);
     if (!named.includes(n)) named.push(n);
   }
   const a = parseArgs(others, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'protect-humans', 'dry-run', 'stream']);

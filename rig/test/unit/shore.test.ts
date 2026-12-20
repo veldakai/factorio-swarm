@@ -1,7 +1,7 @@
 // Unit: the choice of pump spots to offer (nearest first, a standing tile each, no touching neighbours) and the standing tiles.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseSpots, standCandidates, SPOT_GAP, SHORE_SPOTS } from '../../src/shore.ts';
+import { chooseSpots, clipBox, standCandidates, SPOT_GAP, SHORE_SPOTS } from '../../src/shore.ts';
 import type { ShoreSpot } from '../../src/build.ts';
 
 const spot = (x: number, y: number, direction: ShoreSpot['direction'] = 'south'): ShoreSpot => ({ position: { x, y }, direction });
@@ -38,4 +38,12 @@ test('at most SHORE_SPOTS (or the limit) come back; nothing in, nothing out', ()
   assert.equal(chooseSpots(many, yes, { x: 0, y: 0 }).length, SHORE_SPOTS);
   assert.equal(chooseSpots(many, yes, { x: 0, y: 0 }, 2).length, 2);
   assert.deepEqual(chooseSpots([], yes, { x: 0, y: 0 }), []);
+});
+
+test('clipBox: the read box never reaches beyond what the gesture showed', () => {
+  const B = (a: number, b: number, c: number, d: number) => ({ left_top: { x: a, y: b }, right_bottom: { x: c, y: d } });
+  assert.deepEqual(clipBox(B(-40, -40, 40, 40), B(-30, -20, 50, 20)), B(-30, -20, 40, 20)); // 80 box, smaller view
+  assert.deepEqual(clipBox(B(0, 0, 10, 10), B(-5, -5, 20, 20)), B(0, 0, 10, 10)); // inside: unchanged
+  assert.equal(clipBox(B(0, 0, 10, 10), B(10, 0, 20, 10)), null); // only touches: nothing shown
+  assert.equal(clipBox(B(0, 0, 10, 10), B(50, 50, 60, 60)), null);
 });

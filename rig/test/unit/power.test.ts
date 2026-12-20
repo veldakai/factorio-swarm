@@ -248,3 +248,37 @@ test('power: far from water it uses the shore look, walks to the stand tile and 
   const rw = await power(wf.hands, { consumer: lab, maxSeconds: 5, lookShore: async () => ({ ok: true, spots: [{ position: P(1.5, 1.5), direction: 'south', stand: P(1.5, -0.5) }] }) });
   assert.ok(!rw.ok && /walking to the shore at .*no path/.test(rw.reason) && wf.st.placeCalls === 0, JSON.stringify(rw));
 });
+
+test('power: a slow walk ends before the cap in a partial result that says what is built and missing; a walk is given the time left', async () => {
+  let clock = 0;
+  const o = { water: false } as NonNullable<Parameters<typeof world>[0]>;
+  const w = world(o);
+  const limits: number[] = [];
+  (w.hands as any).walkTo = async (to: any, _tol: number, timeoutMs: number) => { limits.push(timeoutMs); clock += 100_000; o.water = true; return { ok: true, position: to }; }; // a long way
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 100, now: () => clock, lookShore: async () => ({ ok: true, spots: [{ position: P(57.5, 29.5), direction: 'south', stand: P(57.5, 27.5) }] }) });
+  assert.deepEqual(limits, [60000]); // at most 60 s, never more than the time left
+  assert.ok(!r.ok && /out of time after 100 s while looking for a shore\. Built: nothing\. Missing: offshore-pump, boiler, steam-engine, small-electric-pole\. Call setup_power again\./.test(r.reason), JSON.stringify(r));
+  assert.equal(w.st.placeCalls, 0);
+  assert.ok(w.st.releases >= 1 && w.st.clears >= 1);
+  // the walk is cut off by its limit at the cap: the partial result, no further walk
+  let c2 = 0;
+  const w2 = world({ water: false });
+  const lim2: number[] = [];
+  (w2.hands as any).walkTo = async (_to: any, _t: number, ms: number) => { lim2.push(ms); c2 += 100_000; return { ok: false, reason: 'timeout' }; };
+  const r2 = await power(w2.hands, { consumer: lab, maxSeconds: 100, now: () => c2, lookShore: async () => ({ ok: true, spots: [{ position: P(1.5, 1.5), direction: 'south', stand: P(1.5, -0.5) }] }) });
+  assert.deepEqual(lim2, [60000]);
+  assert.ok(!r2.ok && /out of time after 100 s while walking to the shore/.test(r2.reason), JSON.stringify(r2));
+  // part built: the fuel walk runs out of time
+  let c3 = 0;
+  const w3 = world();
+  const pl = (w3.hands as any).place;
+  (w3.hands as any).place = async (...a: any[]) => { c3 += 1000; return pl(...a); };
+  (w3.hands as any).self = async () => ({ position: P(0, 0), reach: { build: 10, reach: 10, resource: 2.7 }, inventory: [{ name: 'offshore-pump', count: 1 }, { name: 'boiler', count: 1 }, { name: 'steam-engine', count: 1 }, { name: 'small-electric-pole', count: 8 }, { name: 'coal', count: 20 }], cursor: null });
+  (w3.hands as any).walkTo = async () => { c3 += 50_000; return { ok: true, position: P(0, 0) }; };
+  const r3 = await power(w3.hands, { consumer: lab, maxSeconds: 52, now: () => c3 });
+  assert.ok(!r3.ok && /out of time .* while (walking back to the boiler|fuelling the boiler)\. Built: offshore-pump, boiler, steam-engine, small-electric-pole(, small-electric-pole)*\. Missing: fuel in the boiler\. Call setup_power again\./.test(r3.reason), JSON.stringify(r3));
+  // fuelled, then the status looks run out of time
+  c3 = 0;
+  const r4 = await power(w3.hands, { consumer: lab, maxSeconds: 60, now: () => c3 });
+  assert.ok(!r4.ok && /out of time .* while checking power .*everything is built and fuelled\. Built: .*Call setup_power again\./.test(r4.reason), JSON.stringify(r4));
+});

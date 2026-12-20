@@ -11,7 +11,7 @@ import { MOUSE } from './keys.ts';
 import * as research from './research.ts';
 import * as recipes from './recipes.ts';
 import * as production from './production.ts';
-import { readShore, SHORE_RADIUS, type ShoreView } from './shore.ts';
+import { clipBox, readShore, SHORE_RADIUS, type ShoreView } from './shore.ts';
 
 /** What a look returns: the value, when it was seen, and whether it came from memory (no gesture made). */
 export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembered: boolean }>;
@@ -181,12 +181,15 @@ export class Looks {
     if (hit) return hit;
     const g = await this.gameView();
     if (!g.ok) return g;
-    const box: Box = { left_top: { x: near.x - r, y: near.y - r }, right_bottom: { x: near.x + r, y: near.y + r } };
+    let box: Box = { left_top: { x: near.x - r, y: near.y - r }, right_bottom: { x: near.x + r, y: near.y + r } };
     const rect = viewRect(this.p, await this.p.view());
     const onScreen = box.left_top.x >= rect.left_top.x && box.left_top.y >= rect.left_top.y && box.right_bottom.x <= rect.right_bottom.x && box.right_bottom.y <= rect.right_bottom.y;
     if (!onScreen) {
       const m = await this.map(box, { refresh: true });
-      if (!m.ok) return m;
+      if (!m.ok) return m; // the map failed to fit the box: the look fails, it does not read what was not shown
+      const part = clipBox(box, m.value.rect); // read only what the map showed
+      if (!part) return this.fresh('shore', key, { area: box, water: 0, spots: [] }, now);
+      box = part;
     }
     return this.fresh('shore', key, await readShore(this.p, box, near), now);
   }
