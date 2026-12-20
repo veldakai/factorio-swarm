@@ -32,12 +32,13 @@ export type PlayOpts = {
   charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number;
   /** Stream the session: clients in a capturable profile and the stream control server (docs/streaming.md). */ stream: boolean; /** Client profile with --stream: watch (cheap, default) or stream (full quality). */ streamProfile: 'watch' | 'stream';
   jev: boolean; team: boolean; /** Whose builds an agent may touch (--ownership); default norm. */ ownership: 'open' | 'norm' | 'strict'; /** Protect a human's surroundings on join (--protect-humans); default off. */ protectHumans: boolean; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
+  /** --pick-map: how many random seeds to try when the map is hard (operator only; never reaches an agent). */ pickMap?: number;
   /** Name of the environment variable that holds the game password for a non-local bind (else one is generated). */ passwordEnv?: string;
 };
 
-export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N] [--bind local|lan|IPV4]\n'
+export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N | --pick-map [N]] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play]  (new agent and supervisor code, same server, clients and map)';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play]  (new agent and supervisor code, same server, clients and map)\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -72,7 +73,13 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   // --playbook may repeat, so take those out before the one-value-per-flag parse.
   const named: string[] = [];
   const others: string[] = [];
+  let pickMap: number | undefined;
   for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '--pick-map') { // optional count: --pick-map [N]
+      const n = /^\d+$/.test(rest[i + 1] ?? '') ? Number(rest[++i]) : 3;
+      if (n < 1 || n > 6) throw new Error('--pick-map N: 1 to 6 tries (default 3)');
+      pickMap = n; continue;
+    }
     if (rest[i] !== '--playbook') { others.push(rest[i]); continue; }
     const n = rest[++i];
     if (n === undefined || n.startsWith('-') || !validName(n)) throw new Error('--playbook needs a playbook name such as burner-power');
@@ -94,6 +101,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   for (const o of owners) if (agents.some((n) => n.toLowerCase() === o.toLowerCase())) throw new Error(`the owner name ${o} is also an agent name`);
   const seed = flag(a, 'seed');
   if (seed !== undefined && !(/^\d+$/.test(seed) && Number(seed) <= 4294967295)) throw new Error('--seed must be a whole number, 0 to 4294967295');
+  if (pickMap !== undefined && seed !== undefined) throw new Error('--pick-map picks a random seed itself: it contradicts --seed (use one of them)');
   const planner = a.flags.planner === true;
   const charter = flag(a, 'charter') ?? (planner ? PLANNER_CHARTER : DEFAULT_CHARTER);
   if (!validName(charter)) throw new Error('--charter must be a charter name such as burner-city-2');
@@ -107,7 +115,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   return {
     name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
     charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP),
-    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, protectHumans: a.flags['protect-humans'] === true, playbooks: named.length ? named : PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}),
+    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, protectHumans: a.flags['protect-humans'] === true, playbooks: named.length ? named : PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}), ...(pickMap !== undefined ? { pickMap } : {}),
   };
 }
 
@@ -270,6 +278,7 @@ export type Session = {
   /** True once the supervisor watches and the agents run: only then can a reload hand it over. */ ready?: boolean;
   /** When the supervisor started each agent again after an exit (the hourly cap counts these); kept across a reload. */ restartHistory?: Record<string, number[]>;
   reload?: ReloadState; reloads?: number;
+  /** The map report of the start (lines for the owner; read only by swarm play status). */ map?: { line: string; verdict: string; kept?: string };
 };
 
 // ----- reload: replace the supervisor, keep the server, the clients and the map -----
@@ -671,6 +680,7 @@ export function statusLines(s: Session, live: Live): string[] {
   const l: string[] = [];
   l.push(`play session ${s.name}: ${up ? `running, supervisor pid ${s.supervisor}, up ${age((live.now ?? Date.now()) - Date.parse(s.startedAt))}` : 'NOT running (the supervisor is gone: run swarm play stop ' + s.name + ' to clean up)'}`);
   l.push(`server    ${s.server.name}  seed ${s.server.seed ?? '?'}  default map settings  port ${s.server.port}/udp  bound to ${s.server.bind.address}  autosave every 10 min`);
+  if (s.map) { l.push('map       ' + s.map.line); l.push('          ' + s.map.verdict + (s.map.kept ? ` (${s.map.kept})` : '')); }
   joinLines(s.server.bind, s.server.port, undefined, s.server.bind.mode !== 'local').forEach((j, i) => l.push((i === 0 ? 'join      ' : '          ') + j));
   l.push(`game      auto-pause ${s.server.autoPause ? 'on' : 'off'}; ${s.paused ? 'PAUSED now (no human online; the agents wait)' : 'running'}`);
   const names = new Set(s.agents.map((a) => a.name));

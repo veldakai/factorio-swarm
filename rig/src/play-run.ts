@@ -10,6 +10,7 @@ import { ROOT, RUNTIME, serverDir, readJson, writeJson } from './paths.ts';
 import { flag, isRunning, parseArgs, sleep, withTimeout } from './proc.ts';
 import { lockDir, takeLock } from './lock.ts';
 import { Rcon } from './rcon.ts';
+import { discardServer, mapLine, mapVerdict, pickMap, randomSeed, scanServer, verdictLine, type MapReport } from './play-map.ts';
 import { createServer, freePorts, loadServer, serverRunning, setAutoPause, setGamePassword, startServer, stopServer } from './server.ts';
 import { cleanAtStart, clientRunning, loadClient, startClient, stopClient } from './client.ts';
 import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/slots.ts';
@@ -37,6 +38,7 @@ const realStopDeps = (graceMs = 30_000): StopDeps => ({
 
 export async function playCommand(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub === 'start') return startSession(parsePlayStart(rest));
+  if (sub === 'map') { const m = await import('./play-map.ts'); return m.mapCommand(m.parseMapArgs(rest)); }
   const a = parseArgs(rest, ['check']);
   const name = flag(a, 'name') ?? 'play';
   if (a.pos.length) throw new Error(USAGE);
@@ -90,6 +92,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   if (adopting) delete process.env.FSWARM_TEST_HOLD_DONE;
   sayPlan('plan:');
   sayPlan(`  server ${o.name}: default map settings, seed ${o.seed ?? 'random (printed below)'}, bound to ${o.bind.address}, auto-pause ${o.autoPause ? 'on' : 'off'}, autosave on`);
+  sayPlan(`  map report: distances from the spawn to water, ores, trees and enemies, read right after the server is up, before any client joins${o.pickMap ? `; --pick-map: up to ${o.pickMap} random seeds, the first map that passes is kept` : ''}`);
   sayPlan(`  clients ${o.agents.join(', ')}: ${o.stream ? o.streamProfile : 'background'} profile, parked, never in front`);
   if (o.stream) sayPlan('  stream: control server on 127.0.0.1:4470 for OBS and the Stream Deck (docs/streaming.md); the layout follows this session');
   plan.forEach((p) => sayPlan('  ' + describeAgent(p)));
@@ -143,6 +146,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   try {
     if (!adopting) {
     // 1. the server
+    let mapReport: MapReport | undefined; let mapKept: string | undefined;
     const dir = serverDir(o.name);
     const marker = path.join(dir, 'play-session.json');
     if (fs.existsSync(path.join(dir, 'server.json'))) {
@@ -153,6 +157,21 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       else if (password) throw new Error('the running server has no game password: stop it first (a non-local bind needs one)');
       else if (readJson<{ auto_pause?: boolean }>(path.join(dir, 'server-settings.json'))?.auto_pause !== o.autoPause) throw new Error('the running server has the other auto-pause setting: stop it first');
       s.server.seed = info.seed;
+    } else if (o.pickMap) {
+      // --pick-map: each try is a fresh server (no client yet); a hard map is stopped and its save deleted before the next seed
+      const openFresh = async (seed: number): Promise<MapReport> => {
+        await createServer(o.name, { seed, autoPause: o.autoPause, gamePassword: password });
+        writeJson(marker, { by: 'swarm play', seed, created: s.startedAt });
+        s.server.seed = seed; s.server.created = true; persist();
+        const started = await startServer(o.name, o.bind.mode === 'local' ? false : o.bind.address);
+        s.server.startedByUs = true; s.server.port = started.port; persist();
+        return (await scanServer(o.name)).report;
+      };
+      const picked = await pickMap(o.pickMap, {
+        open: openFresh, seeds: randomSeed, say: (l) => say('map       ' + l),
+        close: async () => { await discardServer(o.name, 'play-session.json'); s.server.startedByUs = false; s.server.created = false; persist(); },
+      });
+      mapReport = picked.report; mapKept = picked.why;
     } else {
       const seed = o.seed ?? randomInt(1, 2 ** 31 - 1);
       await createServer(o.name, { seed, autoPause: o.autoPause, gamePassword: password });
@@ -163,6 +182,13 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     if (!serverRunning(info)) { info = await startServer(o.name, o.bind.mode === 'local' ? false : o.bind.address); s.server.startedByUs = true; }
     s.server.port = info.port;
     persist();
+    // the map report: operator RCON, read-only, before any client joins; kept in the session file for status, never given to an agent
+    if (!mapReport) { try { mapReport = (await scanServer(o.name)).report; } catch (e) { say(`map report failed (the start goes on): ${(e as Error).message.slice(0, 100)}`); } }
+    if (mapReport) {
+      const v = mapVerdict(mapReport);
+      s.map = { line: mapLine(mapReport), verdict: verdictLine(v, !!o.pickMap), ...(mapKept ? { kept: mapKept } : {}) };
+      say('map       ' + s.map.line); say('          ' + s.map.verdict); persist();
+    }
     say(`server ${o.name} is up, seed ${s.server.seed}, default map`);
     joinLines(o.bind, info.port, undefined, !!password).forEach((l) => say('JOIN  ' + l));
     if (password && !o.passwordEnv) console.log('GAME PASSWORD (shown once, not saved by this command): ' + password);

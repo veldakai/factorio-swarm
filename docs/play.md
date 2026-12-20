@@ -40,6 +40,7 @@ About a minute later the agents are at work.
 | `--password-env VAR` | generated | With `--bind lan`: the variable that holds the game password |
 | `--agents 2` or `ada,bo` | 2 (mira, kit) | How many (1 to 4) or their in-game names |
 | `--seed N` | random, printed | Map seed; the map has the game's default settings (biters on) |
+| `--pick-map [N]` | off | Try up to N random seeds (default 3, at most 6) and keep the first [map report](#map-report) that passes; contradicts `--seed` |
 | `--bind local\|lan\|IPV4` | local | Who can reach the server (below) |
 | `--no-auto-pause` | pause when nobody is online | Keep the game running without you |
 | `--playbook NAME` (repeat) | burner-city | Playbooks every agent loads (the file `playbooks/NAME.md` must exist, else the start is refused naming it); give all you want, for example `--charter burner-city-3 --playbook burner-city --playbook burner-power` |
@@ -63,6 +64,33 @@ command:
 ```sh
 ( set -a; . ../.envrc; set +a; unset CLAUDE_CONFIG_DIR; ./swarm play start --owner YOUR_NAME )
 ```
+
+## Map report
+
+Right after the server is up and before any client joins, the start reads the map by
+operator RCON (read-only; it charts 320 tiles round the spawn, 441 chunks, in about 1 s on
+a fresh server) and prints one line, also shown by `./swarm play status`:
+
+```
+map       water 62 tiles E, coal 35 NW, iron 48 N, copper 71 S, stone 90 W, trees 12; nearest enemy base 310 NE
+          map looks fine for the burner and power stages
+```
+
+A map is hard when water is over 150 tiles from the spawn, coal, iron, copper or stone is
+over 150, or an enemy base (spawner or worm) is under 120. "Not within 320" counts as too
+far. The verdict then names the reasons and says to start again or use `--seed N`.
+
+With `--pick-map` a hard map is stopped (before any client joined), its save deleted and
+the next random seed tried, each printed with its line. The first map that passes is kept.
+If none passes, the one with the fewest problems, then the nearest water, is made again
+from its seed and the output says so. A server that already exists is reused as it is:
+only the report is printed.
+
+`./swarm play map --seeds N,N,N` prints the same lines without a session: a throwaway
+server named `pm` per seed (about 3 s each), removed afterwards.
+
+The report lives in the session file under `runtime/play` and the start output. It is
+operator-only: no agent prompt, board, chat or file carries it.
 
 ## Join
 
