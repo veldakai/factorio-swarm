@@ -17,7 +17,7 @@ import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import {
   SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
-  restartDecision, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
+  restartDecision, restartTimers, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
   type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
 } from './play.ts';
 
@@ -117,8 +117,10 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   let streaming: { stop: () => Promise<void> } | undefined;
   let watch = newWatch(Date.now(), GRACE_MS);
   let stopping: Promise<void> | undefined;
+  const restarts = restartTimers(); // pending agent restarts: cleared by a hand-over and by shutdown
   const shutdown = (why: string): Promise<void> => (stopping ??= (async () => {
     note(s, ` stopping: ${why}`);
+    restarts.hold();
     clearInterval(timer);
     await streaming?.stop().catch(() => {});
     s.closed = await teardown(s, realStopDeps(30_000));
@@ -198,12 +200,12 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         s.restartHistory = Object.fromEntries(restartedAt);
         note(s, `${why}; restarting in ${d.delayMs / 1000} s (restart ${(a.restarts ?? 0) + 1})`);
         persist();
-        setTimeout(() => {
-          if (stopping || s.capReached) return;
+        restarts.schedule(p.name, d.delayMs, () => {
+          if (stopping || s.capReached || ceded || gate.handing) return;
           a.restarts = (a.restarts ?? 0) + 1;
           launch(p, true);
           persist();
-        }, d.delayMs);
+        });
       });
       say(`agent ${p.name}: ${again ? 'restarted' : 'started'} (pid ${child.pid}), log ${path.join(sessionDir(o.name), `agent-${p.name}.log`)}`);
     };
@@ -250,6 +252,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     const doHandover = async (): Promise<void> => {
       if (gate.handing || stopping) return;
       gate.begin();
+      const waiting = restarts.hold(); // a crashed agent waiting for its restart is not started by this supervisor while the new one takes over
       let child: ChildProcess | undefined;
       const req = readJson<{ cli?: string }>(path.join(sessionDir(o.name), 'reload-request.json'));
       const cli = req?.cli ?? path.join(ROOT, 'rig/src/cli.ts');
@@ -313,7 +316,9 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         say(`THIS TERMINAL NO LONGER CONTROLS THE SESSION (Ctrl-C here stops nothing). It continues under supervisor pid ${child!.pid}, log ${path.join(sessionDir(o.name), 'supervisor.log')}; stop with: ./swarm play stop --name ${o.name}`);
         process.exit(0);
       }
-      s.reload = { ...(s.reload ?? { startedAt: Date.now(), steps: [] }), state: 'failed', error: r.error };
+      restarts.release();
+      if (r.restored) for (const n of waiting) { const p = plan.find((x) => x.name === n), a = s.agents.find((x) => x.name === n); if (p && a && a.state === 'exited') launch(p, true); } // the put-back may not have reached the agents: start the ones still down, once
+      s.reload = { ...(s.reload ?? { startedAt: Date.now(), steps: [] }), state: 'failed', error: r.error, restored: r.restored };
       note(s, `reload failed: ${r.error.slice(0, 100)}; ${r.restored ? 'the old supervisor kept the session' : 'RESTORE INCOMPLETE: ' + r.restoreErrors.join('; ').slice(0, 120)}`);
       s.ready = true; persist();
       say(`reload failed, ${r.restored ? 'old state restored' : 'restore incomplete'}`);
@@ -449,7 +454,7 @@ async function reloadCommand(name: string): Promise<void> {
     lastSup = cur.supervisor;
     for (const st of cur.reload?.steps ?? []) { const k = st.at + st.text; if (!seen.has(k) && st.at >= t0 - 2000) { seen.add(k); out(st.text); } }
     if (cur.reload?.state === 'done' && cur.reload.startedAt >= t0 - 5000) { out(`done: supervisor pid ${s!.supervisor} -> ${cur.supervisor}, server and clients untouched`); return; }
-    if (cur.reload?.state === 'failed' && cur.reload.startedAt >= t0 - 5000) throw new Error(`reload failed: ${cur.reload.error}; the old supervisor (pid ${cur.supervisor}) keeps the session`);
+    if (cur.reload?.state === 'failed' && cur.reload.startedAt >= t0 - 5000) throw new Error(reloadFailureLine(name, cur.reload.error, cur.reload.restored, cur.supervisor));
   }
   throw new Error(`no end in 5 minutes: look at ./swarm play status --name ${name} (supervisor pid ${lastSup}) and runtime/play/${name}/supervisor.log`);
 }

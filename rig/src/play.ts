@@ -262,7 +262,13 @@ export type Session = {
 };
 
 // ----- reload: replace the supervisor, keep the server, the clients and the map -----
-export type ReloadState = { startedAt: number; steps: { at: number; text: string }[]; state: 'working' | 'done' | 'failed'; error?: string; /** pid of the new supervisor, written once it adopted the server and clients */ adoptedBy?: number; /** pid of the old supervisor, which takes the session back when the new one dies */ from?: number; /** when the agents were stopped (ms) */ stoppedAt?: number; /** when the new supervisor had the agents (and the stream control server) running again (ms) */ doneAt?: number };
+export type ReloadState = { startedAt: number; steps: { at: number; text: string }[]; state: 'working' | 'done' | 'failed'; error?: string; /** after a failure: whether the put-back was complete */ restored?: boolean; /** pid of the new supervisor, written once it adopted the server and clients */ adoptedBy?: number; /** pid of the old supervisor, which takes the session back when the new one dies */ from?: number; /** when the agents were stopped (ms) */ stoppedAt?: number; /** when the new supervisor had the agents (and the stream control server) running again (ms) */ doneAt?: number };
+/** The last line of a failed reload command: the true state of the session and what to do. */
+export function reloadFailureLine(name: string, error: string | undefined, restored: boolean | undefined, supervisor: number): string {
+  return restored === false
+    ? `reload failed: ${error}; NOT fully restored: the agents are stopped and the session is not playing. Run: ./swarm play stop --name ${name}, then start it again`
+    : `reload failed: ${error}; the old supervisor (pid ${supervisor}) keeps the session and the agents run again`;
+}
 export const ADOPT_WAIT_MS = 60_000;
 /** After adopting, the new supervisor starts the agents 3 s apart and the stream control server: the old one waits this long for "done". */
 export const DONE_WAIT_MS = 120_000;
@@ -383,6 +389,24 @@ export async function handover(d: HandoverDeps, o: { limitMs?: number; progressM
     await undo('watch', d.resumeWatch);
     return { ok: false, error, restored: restoreErrors.length === 0, restoreErrors };
   }
+}
+
+/**
+ * The pending agent restarts of a supervisor. A reload or a shutdown holds them: pending timers are cleared and a timer that fires
+ * while held launches nothing, so a crashed agent is never started by a supervisor that no longer owns the clients (never two on one client).
+ */
+export function restartTimers(): { schedule: (name: string, delayMs: number, fn: () => void) => void; hold: () => string[]; release: () => void; readonly held: boolean } {
+  const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  let held = false;
+  return {
+    schedule(name, delayMs, fn) {
+      clearTimeout(pending.get(name));
+      pending.set(name, setTimeout(() => { pending.delete(name); if (!held) fn(); }, delayMs));
+    },
+    hold() { held = true; const names = [...pending.keys()]; pending.forEach((t) => clearTimeout(t)); pending.clear(); return names; },
+    release() { held = false; },
+    get held() { return held; },
+  };
 }
 
 /** A stop request (SIGINT, SIGTERM) during a hand-over must not tear the session down under the new supervisor: it is noted, and honoured only if the hand-over falls back. */

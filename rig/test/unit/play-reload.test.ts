@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lockDir, takeLock } from '../../src/lock.ts';
 import {
-  addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, agentEnv, psAgentPids, reapAgents, reloadRefusal, restartDecision, signalGate, statusLines, stopAgents, stopFlow, strayAgentPids, supervisorsOf, teardown,
+  restartTimers, reloadFailureLine, addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, agentEnv, psAgentPids, reapAgents, reloadRefusal, restartDecision, signalGate, statusLines, stopAgents, stopFlow, strayAgentPids, supervisorsOf, teardown,
   type HandoverDeps, type StopFlowDeps, type ReapDeps, type Session, type StopDeps,
 } from '../../src/play.ts';
 
@@ -393,4 +393,52 @@ test('stop when nobody carries it out: the forced teardown is built from the fre
   assert.ok(at('SIGTERM 444') < at('client rl1') && at('client rl2') < at('server rl'), w.log.join(' | '));
   assert.deepEqual([...w.running].filter((p) => p !== 111 && p !== 222), [], 'supervisors and the agents of the fresh session are gone');
   assert.equal(w.cur.ended, 'swarm play stop');
+});
+
+test('a pending restart timer and a successful reload: the old supervisor launches nothing, also when the timer fires late', async () => {
+  const launched: string[] = [];
+  const r = restartTimers();
+  r.schedule('rl1', 30, () => launched.push('rl1')); // a crashed agent waiting for its restart
+  assert.deepEqual(r.hold(), ['rl1']); // the hand-over starts
+  r.schedule('rl2', 30, () => launched.push('rl2')); // a late schedule while held fires nothing either
+  await new Promise((res) => setTimeout(res, 120));
+  assert.deepEqual(launched, []);
+  assert.equal(r.held, true);
+});
+
+test('a pending restart timer and a fallback: the agent is started once, by the put-back', async () => {
+  const running = new Map<string, number>();
+  const launch = (n: string): void => { running.set(n, (running.get(n) ?? 0) + 1); };
+  const r = restartTimers();
+  r.schedule('rl1', 30, () => launch('rl1'));
+  const waiting = r.hold();
+  const startAgents = (): void => { launch('rl1'); launch('rl2'); }; // the put-back starts every agent
+  startAgents();
+  r.release(); // fallback done
+  await new Promise((res) => setTimeout(res, 120));
+  assert.equal(running.get('rl1'), 1); // the cleared timer did not start it a second time
+  assert.deepEqual(waiting, ['rl1']);
+});
+
+test('the same agent scheduled twice keeps one timer; a shutdown hold cancels it', async () => {
+  const launched: string[] = [];
+  const r = restartTimers();
+  r.schedule('rl1', 30, () => launched.push('a'));
+  r.schedule('rl1', 30, () => launched.push('b'));
+  await new Promise((res) => setTimeout(res, 100));
+  assert.deepEqual(launched, ['b']);
+  r.schedule('rl1', 30, () => launched.push('c'));
+  r.hold();
+  await new Promise((res) => setTimeout(res, 100));
+  assert.deepEqual(launched, ['b']);
+});
+
+test('the reload command says the true state after a failure: not restored means stopped agents and swarm play stop', () => {
+  const bad = reloadFailureLine('rl', 'save failed', false, 4242);
+  assert.match(bad, /NOT fully restored/);
+  assert.match(bad, /agents are stopped/);
+  assert.match(bad, /swarm play stop --name rl, then start it again/);
+  assert.doesNotMatch(bad, /keeps the session/);
+  const ok = reloadFailureLine('rl', 'save failed', true, 4242);
+  assert.match(ok, /old supervisor \(pid 4242\) keeps the session and the agents run again/);
 });
