@@ -88,12 +88,14 @@ from the board. Unit tests cover it; one live game per variant is measured below
 | --- | --- |
 | Units | A milestone whose children are all tasks; a group of bag goals is cut into one unit per goal. burner-city-2 has nine |
 | Build units | Placement goals (iron-line, coal-supply, copper-line): exclusive, open to all at once. The agent claims the unit as a board task, then an area |
-| Shared units | Fuel, working and chest-coal goals (running, coal-reserve): every agent works them at once, each for the machines it placed. Its count is cut to the number it placed (none placed: nothing to do) and judged from its own machines only. Done when every agent on the board said so |
+| Shared units | Fuel, working and chest-coal goals (running, coal-reserve): every agent works them at once. Each judges the charter's own counts over the machines it has looked at, whoever placed them (looking at a teammate's machine is always allowed); fuel upkeep and watch rounds still work only its own. A check with a target count of 0, or with no machine looked at, is unknown (it names the look), never done. Done when every agent on the board said so |
 | Exclusive units | Bag goals and the lab: one agent each, taken once every build unit is done |
 | No free agent waits | With nothing to take, an agent helps: a task that carries coal, ore or plates into a chest for the partner's part and closes board requests. At most 8 help tasks per run, then it waits (10 minutes at most) |
 | Requests | `board_request` ("need: 20 iron plates in your shared chest at X"): one short line, shown in the partner's prompt as data until `board_request_met`. At most 5 open per agent and 12 per run. A request never unlocks anything |
 | Prompt | Every task shows the whole team in one line (done, held and by whom, open), what this agent's part asks, and the partner's open requests |
 | Machines | Fuel upkeep, watch rounds and the model's `refuel_round` fuel machines running dry, the partner's too in norm and open mode; in strict they see only the agent's own. They never take from or remove another's build |
+| Unknown goals | A unit is not reported done to the board while any of its goals is unknown now (stale or missing look). With no open goal left but a goal unknown, the agent takes a look turn for it (the look the verdict names), up to 6 per run; only then does the run end stuck, naming the unknown goals |
+| Refused coal source | The final sequence's supply does not run again in the same run once its report shows a refusal; later final checks use the plain refuel round and tell the model not to retry that source |
 | Failure | A unit whose attempts run out is marked failed, not released. The run ends stuck when nothing can open any more |
 | Complete | Only when every unit is done, this agent's own fresh final verdicts all hold, and every other agent that worked a shared unit has a fresh (under 10 minutes) "done" verdict on the board for it. Otherwise the run ends `partial` and names the open goals and the missing verdicts; the first of two agents to finish is therefore partial until the other has reported. The checks are tried once, not looped on |
 

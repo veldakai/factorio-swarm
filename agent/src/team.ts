@@ -2,8 +2,9 @@
 // The charter is cut into units (a milestone whose children are all tasks; a group of bag goals is cut into one unit per goal).
 // Each unit is one board task "ID: title". Rules (stated once, here):
 //   1. Build units (only placement checks) are exclusive and open to all at once.
-//   2. Shared units (fuel, working, a chest's coal) are worked by every agent at once, each for the machines it placed: its check counts only
-//      those (a count is cut down to the number it placed, none placed means done). The unit is done when every agent on the board said so.
+//   2. Shared units (fuel, working, a chest's coal) are worked by every agent at once. Each checks the charter's own counts over the machines
+//      it has looked at, whoever placed them (looking at a teammate's machine is always allowed); a check that looked at none is unknown, never
+//      done. The unit is done when every agent on the board said so. A unit is never reported done while one of its goals is unknown.
 //   3. Exclusive units (bag goals, the lab) are taken one at a time by whoever is free once every build unit is done.
 //   4. An agent with no unit to take helps: it supplies the partner's unit (coal, ore, plates into a chest) and answers board requests. It
 //      helps the partner's machines only with additive acts (fuel, ingredients, deliveries into a chest); changing or taking from them needs a
@@ -22,7 +23,7 @@ export type Unit = { id: string; title: string; goal: Goal; mode: Mode };
 
 const PLACEMENT = new Set(['on_resource', 'seen_at_least', 'output_into']);
 const SHARED_IS = new Set(['has_fuel', 'working_count', 'holds_item']);
-const tasksOf = (g: Goal): Goal[] => (g.children?.length ? g.children.flatMap(tasksOf) : [g]);
+export const tasksOf = (g: Goal): Goal[] => (g.children?.length ? g.children.flatMap(tasksOf) : [g]);
 const isLab = (t: Goal) => t.check?.kind === 'state' && t.check.is === 'seen_at_least' && [t.check.entity].flat().includes('lab');
 const modeOf = (g: Goal): Mode => {
   const ts = tasksOf(g);
@@ -54,12 +55,8 @@ const placedFacts = (memory: Memory) => memory.keys('placed').map((k) => memory.
 /** How many machines of these names this agent placed. */
 export const ownCount = (memory: Memory, names: string[]): number => placedFacts(memory).filter((p) => names.includes(p.name)).length;
 
-/** A goal tree with its machine counts cut down to this agent's share: the number of that machine it placed (0 means nothing to do). */
-export function shareOf(goal: Goal, memory: Memory): Goal {
-  const c = goal.check;
-  if (c?.kind === 'state' && 'entity' in c && 'count' in c) return { ...goal, check: { ...c, count: Math.min(c.count, ownCount(memory, entityNames(c))) } as typeof c };
-  return goal.children ? { ...goal, children: goal.children.map((k) => shareOf(k, memory)) } : goal;
-}
+/** The leaf goals of a unit that are unknown in these verdicts (the unit is not done while there is one). */
+export const unknownIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filter((t) => !t.later && results.get(t.id)?.status === 'unknown');
 
 export type Turn =
   | { kind: 'work'; unit: Unit }
@@ -67,7 +64,7 @@ export type Turn =
   | { kind: 'wait'; reason: string }
   | { kind: 'end'; failed: string[] };
 
-export type TeamOptions = { board: Board; agent: string; charter: Charter; /** This agent's Memory: with it, shared goals are judged for its own machines. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode };
+export type TeamOptions = { board: Board; agent: string; charter: Charter; /** This agent's Memory: its own machines are the ones fuel upkeep and the watch rounds work. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode };
 
 export class Team {
   readonly agent: string;
@@ -91,15 +88,8 @@ export class Team {
     return this.units.some((u) => this.held.has(u.id) && containsId(u.goal, goalId));
   }
 
-  /** The goal of a unit as this agent works it: a shared unit is cut down to its own machines. */
-  goalOf(u: Unit): Goal {
-    return u.mode === 'shared' && this.memory ? shareOf(u.goal, this.memory) : u.goal;
-  }
-
-  /** The shared goals cut to this agent's share, to be judged against its own machines only (empty without a Memory). */
-  sharedGoals(): Goal[] {
-    return this.memory ? this.units.filter((u) => u.mode === 'shared').map((u) => shareOf(u.goal, this.memory!)) : [];
-  }
+  /** The goal of a unit as this agent works it: the charter's own counts, over every machine it has looked at. */
+  goalOf(u: Unit): Goal { return u.goal; }
 
   /** The machines this agent placed, as the hover facts show them. */
   ownMemory(): Memory | undefined { return this.memory ? ownView(this.memory) : undefined; }
@@ -108,7 +98,9 @@ export class Team {
    * What this agent does now. Marks a unit it finished as done (and gives back its claims), keeps the unit it holds, or takes the next
    * one it may; otherwise helps the partner, waits, or ends when nothing is left (failed lists the units that failed).
    */
-  async assign(results: Results): Promise<Turn> {
+  async assign(results: Results, fresh: Results = results): Promise<Turn> {
+    // A unit is done only when its goals hold and none is unknown now (fresh: the verdicts as they stand, not as latched).
+    const holds = (u: Unit) => results.get(u.id)?.status === 'done' && !unknownIn(u.goal, fresh).length;
     if (!this.posted) { for (const u of this.units) await this.board.ensureTask(unitText(u), 'team', u.mode === 'shared'); this.posted = true; }
     let tasks = await this.board.allTasks(this.agent);
     if (!this.adopted) { // a restarted run: units this agent finished or held before are its own again (its final checks are its to settle)
@@ -120,7 +112,7 @@ export class Team {
       const u = this.units.find((x) => t.goal === unitText(x));
       if (!u || this.sharedDone.has(u.id)) continue;
       this.held.add(u.id);
-      if (results.get(u.id)?.status === 'done') {
+      if (holds(u)) {
         await this.board.complete(t.id, this.agent, 'done', 'its goals hold');
         if (u.mode === 'shared') this.sharedDone.add(u.id);
         else for (const c of await this.board.myClaims(this.agent)) await this.board.release(this.agent, c.id);
@@ -128,7 +120,7 @@ export class Team {
     }
     tasks = await this.board.allTasks(this.agent);
     const state = (u: Unit) => tasks.find((t) => t.goal === unitText(u));
-    const done = (u: Unit) => state(u)?.state === 'done' || (u.mode !== 'shared' && results.get(u.id)?.status === 'done');
+    const done = (u: Unit) => state(u)?.state === 'done' || (u.mode !== 'shared' && holds(u));
     const buildsDone = this.units.filter((u) => u.mode === 'build').every((u) => done(u) || state(u)?.state === 'failed');
     const order: Mode[] = ['build', 'exclusive', 'shared'];
     for (const mode of order) {
@@ -210,7 +202,7 @@ export class Team {
     const lines = [`Team goals (you are ${this.agent}; the other agents work the same base): done: ${doneIds.join(', ') || 'none'}; held: ${held.join('; ') || 'none'}; open: ${open.join(', ') || 'none'}${failedIds.length ? `; failed: ${failedIds.join(', ')}` : ''}.`];
     if (!unit) return lines;
     lines.push(unit.mode === 'shared'
-      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. Your goal below is already cut to your own machines. ${this.mode === 'norm' ? "Fuel for a partner's machine is fine; mining or taking from it is a change of their build: leave it alone unless it clearly improves things, and say why." : this.mode === 'strict' ? "Do not fuel or touch the partner's machines (the game code refuses it)." : ''}`
+      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. The goal below counts the charter's numbers over every machine you have looked at, a partner's too (looking at them is always fine). ${this.mode === 'norm' ? "Fuel for a partner's machine is fine; mining or taking from it is a change of their build: leave it alone unless it clearly improves things, and say why." : this.mode === 'strict' ? "Do not fuel or touch the partner's machines (the game code refuses it)." : ''}`
       : unit.mode === 'build'
         ? `Your part: "${unit.id}". Claim the area you build in (board_claim_area) before placing anything. Do not build what a partner's part already covers.`
         : `Your part: "${unit.id}", yours alone for now. Take plates and ore from your own machines first; ask the partner with board_request for what only they can supply.`);

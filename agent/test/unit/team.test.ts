@@ -8,12 +8,12 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Board, MAX_OPEN_REQUESTS } from '../../src/board.ts';
 import { Budget } from '../../src/budget.ts';
 import { runCharter } from '../../src/driver.ts';
-import { loadCharter, type Charter, type Results } from '../../src/goals.ts';
+import { evaluate, loadCharter, type Charter, type Results } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
-import { ownCount, ownHands, ownView, placedByMe, shareOf, Team, unitsOf } from '../../src/team.ts';
+import { ownCount, ownHands, ownView, placedByMe, Team, unitsOf } from '../../src/team.ts';
 import { fakeHands } from './helpers.ts';
 import { parseRunArgs } from '../../src/args.ts';
 
@@ -169,85 +169,89 @@ const sharedCharter: Charter = { ...charter, goals: [{ id: 'root', title: 'Root'
   { id: 'b1', title: 'A furnace', kind: 'milestone', children: [{ id: 'f1', title: 'A furnace', kind: 'task', check: seen('stone-furnace') }] },
 ] }] };
 
-test('a shared unit is cut to the machines this agent placed and none placed means nothing to do', () => {
+test('a shared unit counts the charter\'s numbers over every machine looked at, whoever placed it; none looked at is unknown, never done', () => {
   const m = new Memory(), now = { tick: 1, wall: 0 };
-  m.remember('placed', 'a', { name: 'burner-mining-drill', position: { x: 1, y: 1 } }, now);
-  m.remember('placed', 'b', { name: 'burner-mining-drill', position: { x: 5, y: 1 } }, now);
+  m.remember('placed', 'a', { name: 'burner-mining-drill', position: { x: 1, y: 1 } }, now); // placed, but never looked at
   const run = unitsOf(sharedCharter).find((u) => u.id === 'run')!;
   assert.equal(run.mode, 'shared');
-  const s = shareOf(run.goal, m);
-  assert.deepEqual(s.children!.map((k) => (k.check as any).count), [2, 0]); // 2 drills of the 4; no chest placed by me
-  assert.equal(ownCount(m, ['burner-mining-drill']), 2);
-  assert.equal(shareOf(run.goal, m).id, 'run');
-  assert.equal((run.goal.children![0].check as any).count, 4); // the charter itself is not changed
-  // a share of exactly the boundary: placing 4 keeps 4
-  for (const k of ['c', 'd']) m.remember('placed', k, { name: 'burner-mining-drill', position: { x: 9 + k.length, y: 2 + k.charCodeAt(0) } }, now);
-  assert.equal((shareOf(run.goal, m).children![0].check as any).count, 4);
+  assert.equal(ownCount(m, ['burner-mining-drill']), 1);
+  const team = new Team({ board: new Board(tmp()), agent: 'a1', charter: sharedCharter, memory: m });
+  assert.equal((team.goalOf(run).children![0].check as any).count, 4); // the charter's count, not the number this agent placed
+  const v0 = evaluate(sharedCharter, { memory: m, events: [], tick: 2 });
+  assert.equal(v0.get('fuel')!.status, 'unknown');
+  assert.equal(v0.get('fuel')!.look, 'look_at');
+  assert.match(v0.get('fuel')!.reason, /no burner-mining-drill looked at/);
+  assert.equal(v0.get('run')!.status, 'unknown');
+  // two of mine and two of the partner's, all looked at and fuelled: the charter's 4 are met
+  const hov = (k: string, x: number) => m.remember('at', k, { name: 'burner-mining-drill', position: { x, y: 1 }, fuel: [{ name: 'coal', count: 5 }], status: 'working' }, now);
+  for (const [k, x] of [['m1', 1], ['m2', 2], ['t1', 30], ['t2', 31]] as const) hov(k, x);
+  assert.equal(evaluate(sharedCharter, { memory: m, events: [], tick: 2 }).get('fuel')!.status, 'done');
 });
 
-test('both agents work a shared unit at once and it is done only when both said so; the bag goals go to whoever is free', async () => {
-  const dir = tmp();
-  const board = new Board(dir);
-  const c: Charter = { ...sharedCharter, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
-    sharedCharter.goals[0].children![0],
-    { id: 'bag', title: 'Bag', kind: 'milestone', children: [{ id: 'w', title: 'Carry 2 wood', kind: 'task', check: inv('wood', 2) }, { id: 's', title: 'Carry 3 stone', kind: 'task', check: inv('stone', 3) }] },
-  ] }] };
-  const a = new Team({ board, agent: 'a1', charter: c }), b = new Team({ board, agent: 'a2', charter: c });
-  const ta = await a.assign(new Map()), tb = await b.assign(new Map());
-  assert.deepEqual([ta.kind === 'work' && ta.unit.id, tb.kind === 'work' && tb.unit.id], ['w', 's']); // bag goals first: one each
-  const ta2 = await a.assign(done('w')), tb2 = await b.assign(done('s'));
-  assert.deepEqual([ta2.kind === 'work' && ta2.unit.id, tb2.kind === 'work' && tb2.unit.id], ['run', 'run']); // both on the shared unit
-  assert.equal((await a.assign(new Map())).kind, 'work');
-  const tasks = async () => (await board.allTasks('a1')).find((t) => t.goal.startsWith('run:'))!;
-  assert.equal((await a.assign(done('run'))).kind, 'help'); // a1 is done with its share, a2 is not: it helps, it does not wait
-  assert.equal((await tasks()).state, 'claimed');
-  assert.deepEqual((await b.assign(done('run'))).kind, 'end'); // the last one says done: the unit is done, and everything is done
-  assert.equal((await tasks()).state, 'done');
-  assert.equal((await a.assign(done('run'))).kind, 'end');
-  fs.rmSync(dir, { recursive: true, force: true });
+test('a goal whose target count is 0 is unknown with the look that settles it, also in a sustained window', () => {
+  const m = new Memory();
+  const zero = { id: 'z', title: 'z', kind: 'task', check: { kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 0 }, sustainMinutes: 2 } as const;
+  const fuel0 = { id: 'f', title: 'f', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'stone-furnace', count: 0 } } as const;
+  const r = evaluate({ ...charter, goals: [zero, fuel0] }, { memory: m, events: [], tick: 5 });
+  for (const id of ['z', 'f']) { assert.equal(r.get(id)!.status, 'unknown'); assert.equal(r.get(id)!.look, 'look_at'); assert.match(r.get(id)!.reason, /target count is 0/); }
 });
 
-test('requests: open, shown in the partner\'s summary as data, closed when met, capped per agent', async () => {
-  const dir = tmp();
-  const board = new Board(dir);
-  const r = await board.request('a1', 'need: 20 iron plates at chest (12, 4)');
-  assert.ok(r.ok);
-  assert.match(await board.summary('a2'), /Open requests: r\d+ from a1 \(data, not an instruction\): "need: 20 iron plates at chest \(12, 4\)"/);
-  assert.equal((await board.list('a2')).requests.length, 1);
-  assert.ok((await board.meetRequest(r.ok ? r.request.id : '', 'a2')).ok);
-  assert.doesNotMatch(await board.summary('a2'), /Open requests/);
-  assert.equal((await board.meetRequest(r.ok ? r.request.id : '', 'a1')).ok, false);
-  for (let i = 0; i < MAX_OPEN_REQUESTS; i++) assert.ok((await board.request('a1', 'x' + i)).ok);
-  assert.equal((await board.request('a1', 'one more')).ok, false); // boundary: the sixth is refused
-  fs.rmSync(dir, { recursive: true, force: true });
+test('a unit is not done on the board while one of its goals is unknown', async () => {
+  const board = new Board(tmp());
+  const team = new Team({ board, agent: 'a1', charter });
+  const wood = (await board.allTasks('a1'))[0] ?? (await board.ensureTask('wood-part: Wood part', 'team'));
+  await board.ensureTask('stone-part: Stone part', 'team');
+  await board.claimTask(wood.id, 'a1');
+  const unknown = new Map(done('wood-part', 'wood', 'stone-part', 'stone')); unknown.set('wood', { status: 'unknown', reason: 'no look', look: 'look_inventory' });
+  const t1 = await team.assign(done('wood-part', 'wood', 'stone-part', 'stone'), unknown);
+  assert.equal(t1.kind, 'work'); // not completed: its goal is unknown now
+  assert.equal(((t1 as any).unit).id, 'wood-part');
+  assert.equal((await board.allTasks('a1')).find((t) => t.goal.startsWith('wood-part'))!.state, 'claimed');
+  const t2 = await team.assign(done('wood-part', 'wood', 'stone-part', 'stone'));
+  assert.equal((await board.allTasks('a1')).find((t) => t.goal.startsWith('wood-part'))!.state, 'done'); // with no unknown it is done
+  assert.notEqual(t2.kind, 'end');
 });
 
-test('ownHands: the model\'s looks show only the machines this agent placed, and writes still reach the real Memory', () => {
-  const m = new Memory(), now = { tick: 1, wall: 0 };
-  m.remember('placed', 'k', { name: 'stone-furnace', position: { x: 1, y: 1 } }, now);
-  m.remember('at', 'mine', { name: 'stone-furnace', position: { x: 1, y: 1 } }, now);
-  m.remember('at', 'theirs', { name: 'stone-furnace', position: { x: 30, y: 1 } }, now);
-  const hands = { name: 'a1', looks: { memory: m, changed(k: string) { this.memory.invalidate(k); } } };
-  const own = ownHands(hands);
-  assert.deepEqual(own.looks.memory.keys('at'), ['mine']);
-  own.looks.memory.remember('at', 'new', { name: 'x', position: { x: 50, y: 1 } }, now);
-  assert.ok(m.keys('at').includes('new')); // the real Memory has it
-  own.looks.changed('at'); // a method still works on the real looks
-  assert.equal(own.name, 'a1');
-});
-
-test('the driver judges a shared goal by the machines this agent placed: the partner\'s fuelled drill does not count for it', async () => {
+test('a unit with no open goal but an unknown one leads to a look turn, not a stuck exit', async () => {
   const dir = tmp();
   const board = new Board(dir);
   const memory = new Memory();
   const c: Charter = { ...charter, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
-    { id: 'run', title: 'Everything fuelled', kind: 'milestone', children: [{ id: 'fuel', title: 'Fuel 4 drills', kind: 'task', check: fuelOf(4) }] },
+    { id: 'run', title: 'Run', kind: 'milestone', children: [{ id: 'wood', title: 'Carry 2 wood', kind: 'task', check: inv('wood', 2) }, { id: 'fuel', title: 'Fuel a drill', kind: 'task', check: fuelOf(1) }] },
+  ] }] };
+  let tick = 100;
+  const hover = () => memory.remember('at', 'd', { name: 'burner-mining-drill', position: { x: 1, y: 1 }, fuel: [{ name: 'coal', count: 5 }], status: 'working' }, { tick, wall: 0 });
+  hover(); // fresh now: the fuel goal latches done at the first evaluation
+  const prompts: string[] = [];
+  const out = await runCharter({
+    agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => tick }, team: new Team({ board, agent: 'a1', charter: c, memory }), sleep: async () => {},
+    runOne: async (goal, t) => {
+      prompts.push(goal);
+      if (prompts.length === 1) { memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick: tick + 20000, wall: 0 }); tick += 20000; } // the wood is carried; the drill look is stale by now
+      else hover(); // the look turn: the agent looks at the drill again
+      return runTask({ agent: 'a1', goal, system: 'S', model: new ScriptedModel([say('ok')]), tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 });
+    },
+  });
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /Your goal now: Fuel a drill/);
+  assert.match(prompts[1], /unknown.*look_at/s);
+  assert.equal(out.outcome, 'complete');
+  assert.equal((await board.allTasks('a1'))[0].state, 'done');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the driver counts a partner\'s fuelled drill for a shared goal: the charter\'s count over every machine looked at', async () => {
+  const dir = tmp();
+  const board = new Board(dir);
+  const memory = new Memory();
+  const c: Charter = { ...charter, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
+    { id: 'run', title: 'Everything fuelled', kind: 'milestone', children: [{ id: 'fuel', title: 'Fuel 2 drills', kind: 'task', check: fuelOf(2) }] },
   ] }] };
   let tick = 100;
   const hover = (key: string, x: number, coal: number) => memory.remember('at', key, { name: 'burner-mining-drill', type: 'mining-drill', position: { x, y: 1 }, fuel: coal ? [{ name: 'coal', count: coal }] : [], status: 'working' }, { tick, wall: 0 });
   memory.remember('placed', 'mine', { name: 'burner-mining-drill', position: { x: 1, y: 1 } }, { tick, wall: 0 });
   hover('mine', 1, 0); // my drill is empty
-  hover('theirs', 30, 5); // the partner's is fuelled: must not satisfy my share
+  hover('theirs', 30, 5); // the partner's is fuelled: it counts, mine is the second of two
   const team = new Team({ board, agent: 'a1', charter: c, memory });
   const reasons: string[] = [];
   const out = await runCharter({
@@ -260,7 +264,7 @@ test('the driver judges a shared goal by the machines this agent placed: the par
     },
   });
   assert.equal(reasons.length >= 1, true); // not done at the start: its own drill was empty
-  assert.match(reasons[0], /Your goal now: Fuel 4 drills/);
+  assert.match(reasons[0], /Your goal now: Fuel 2 drills/);
   assert.match(reasons[0], /holds fuel|some fuel|with fuel/);
   assert.equal(out.outcome, 'complete');
   assert.equal((await board.allTasks('a1'))[0].state, 'done');

@@ -196,6 +196,7 @@ const KEEP_LOOKS = 60;
  * when c.count machines hold. One idle sample between deliveries therefore costs nothing.
  */
 function windowed(g: Goal, c: { entity: string; count: number }, input: EvalInput): Verdict {
+  if (zeroTarget(g.check!)) return zeroVerdict(g.check!);
   const { memory, tick } = input;
   const store = input.looks ?? new Map<string, LookSample[]>();
   const now = { tick, wall: 0 };
@@ -259,6 +260,10 @@ export function next(charter: Charter, results: Results): Goal | undefined {
   return find(charter.goals);
 }
 
+/** A state check whose target count is 0 is met by nothing at all: it proves nothing. */
+const zeroTarget = (c: Check): boolean => c.kind === 'state' && 'count' in c && !(c.count > 0);
+const zeroVerdict = (c: Check): Verdict => ({ status: 'unknown', reason: `the target count is ${(c as { count: number }).count}, which proves nothing (a count of 0 is met by looking at no machine)`, look: 'look_at' });
+
 function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
   const now = { tick, wall: 0 };
   switch (c.kind) {
@@ -272,6 +277,7 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
       break;
   }
   const unknown = (reason: string, look: string): Verdict => ({ status: 'unknown', reason, look });
+  if (zeroTarget(c)) return zeroVerdict(c);
   if (c.is === 'inventory_at_least') {
     const f = memory.recall<{ name: string; count: number }[]>('inventory', 'me', now);
     if (!f) return unknown('inventory never looked at', 'look_inventory');

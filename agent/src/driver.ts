@@ -11,7 +11,7 @@ import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep, WatchSpec } from './upkeep.ts';
-import type { Team, Unit } from './team.ts';
+import { unknownIn, type Team, type Unit } from './team.ts';
 import type { Focus } from './filler.ts';
 
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
@@ -25,6 +25,10 @@ export const MAX_REOPENS = 20;
 export const STAND_BY_MS = 5 * 60_000;
 
 export const MAX_ATTEMPTS = 3;
+/** Look turns per run for a team unit that has no open goal but is not done (a goal of it is unknown). */
+export const MAX_LOOK_TURNS = 6;
+/** What the final supply's report says when a source was refused: it is not tried again in the same run. */
+const SUPPLY_REFUSED = /refused|off limits|does not change or take/i;
 /** Blocked claims refused for contradicting Memory, per run. */
 export const MAX_REFUSALS = 3;
 /** Model attempts at the final check, each after the coded sequence (refuel round, production look, evaluate). */
@@ -202,9 +206,6 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const tick = await o.clock.tick();
     lastTick = tick;
     const raw = evaluate(charter, { memory, events, tick, since, looks });
-    // Shared goals (fuel, working) are judged for the machines this agent placed, with a count cut to its share.
-    const share = o.team?.sharedGoals() ?? [];
-    if (share.length) for (const [id, v] of evaluate({ ...charter, goals: share }, { memory: o.team!.ownMemory()!, events, tick, since, looks })) raw.set(id, v);
     live = raw;
     const out: Results = new Map();
     const settle = (g: Goal): Verdict => {
@@ -259,7 +260,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };  const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
   const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
 
-  let teamWaitMs = 0, idleTurns = 0, helpTurns = 0;
+  let teamWaitMs = 0, idleTurns = 0, helpTurns = 0, lookTurns = 0;
+  let supplyRefused = false; // the final supply met a refused source: later final sequences do not try it again
   let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0, upkeepRounds = 0, watchRounds = 0;
   const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused
   const claims: Claim[] = [];
@@ -328,6 +330,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     'Final check: every goal below was true once, but these are true only right now. Look at each one again now (hover each machine, open the chest), fix what is no longer true, and look again. The run is complete only when all of them hold at the same time.',
     ...finalsOpen().map((g) => `- ${g.title} (it counts when ${howChecked(g)}); now: ${live.get(g.id)?.reason ?? 'not looked at'}`),
     ...knownList,
+    ...(supplyRefused ? ['A coal source was refused earlier in this run: do not take from it again. Use another source, or finish with status blocked and say which coal source you lack.'] : []),
     ...(reports.get(FINAL) ? [`last attempt reported: ${reports.get(FINAL)}`] : []),
     'When you are done, or cannot go on, call finish_task with status done or blocked and a short reason. The task also ends by itself when everything holds after one of your looks.',
   ].join('\n');
@@ -365,10 +368,15 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': finalsOpen().length } });
     try {
       // The upkeep's supply is the one code path: coal from a remembered chest first, then the round. Without upkeep the plain round runs.
-      const supply = o.upkeep ? () => o.upkeep!.supply(o.signal ? { signal: o.signal } : {}) : o.refuelRound;
+      const supply = o.upkeep && !supplyRefused ? () => o.upkeep!.supply(o.signal ? { signal: o.signal } : {}) : o.refuelRound;
+      if (!supply && supplyRefused && finalsOpen().length) seq.setAttributes({ 'swarm.refuel': 'skipped: the coal source was refused earlier in this run, not tried again' });
       if (supply && finalsOpen().length && !killed) {
         ran = true;
-        try { seq.setAttributes({ 'swarm.refuel': JSON.stringify(await supply()).slice(0, 1500) }); } catch (e) { seq.setAttributes({ 'swarm.refuel': `failed: ${(e as Error).message}`.slice(0, 300) }); }
+        try {
+          const rep = JSON.stringify(await supply());
+          if (o.upkeep && !supplyRefused && SUPPLY_REFUSED.test(rep)) supplyRefused = true;
+          seq.setAttributes({ 'swarm.refuel': rep.slice(0, 1500) });
+        } catch (e) { seq.setAttributes({ 'swarm.refuel': `failed: ${(e as Error).message}`.slice(0, 300) }); }
       }
       const frames = rateFrames(charter);
       if (o.lookProduction && frames.length && !killed) { ran = true; try { await o.lookProduction(frames); } catch (e) { seq.setAttributes({ 'swarm.production_look': `failed: ${(e as Error).message}`.slice(0, 300) }); } }
@@ -410,9 +418,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (o.planner) await replan(o.planner.ownerChanged() ? 'owner_instruction' : 'tick');
       let goal: Goal | undefined;
       let unit: Unit | undefined;
+      let lookVerdict: Verdict | undefined; // the fresh verdict of a goal the latch calls done but a look must settle
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;
-        try { turn = await o.team.assign(results); } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
+        try { turn = await o.team.assign(results, reported(results)); } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'wait') {
           const t0 = Date.now();
           const w = o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': turn.reason } });
@@ -451,8 +460,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (turn.kind === 'work') {
           unit = turn.unit;
           goal = next({ ...charter, goals: [o.team.goalOf(unit)] }, results);
-          if (!goal) { if (++idleTurns > 3) return end('stuck', `team: unit ${unit.id} has no goal left but is not done`); continue; }
-          idleTurns = 0;
+          if (!goal) {
+            // No open goal but the unit is not done: a goal of it is unknown (its look is stale or missing). Look, as the unknown goal names.
+            const view = reported(results);
+            const unk = unknownIn(unit.goal, view);
+            if (unk.length && lookTurns < MAX_LOOK_TURNS) { lookTurns++; goal = unk[0]; lookVerdict = view.get(goal.id); }
+            else if (unk.length || ++idleTurns > 3) return end('stuck', `team: unit ${unit.id} has no goal left but is not done${unk.length ? ` (still unknown after ${lookTurns} look turns: ${unk.map((g) => `${g.id}: ${view.get(g.id)?.reason}`).join('; ').slice(0, 300)})` : ''}`);
+            else continue;
+          } else idleTurns = 0;
         }
       } else goal = next(charter, results);
       const final = !goal;
@@ -496,7 +511,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) || 'the last attempt ended without a report'}`);
       }
       const hint = final ? undefined : o.planner?.hint(goal.id);
-      const text = final ? finalText(await known()) : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, results.get(goal.id)), refuel: burnerGoal(goal) })
+      const text = final ? finalText(await known()) : goalText(charter, goal, lookVerdict ?? results.get(goal.id), reports.get(goal.id), outline(results), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, lookVerdict ?? results.get(goal.id)), refuel: burnerGoal(goal) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '');
       let stepNo = 0;
       /** The upkeep rung: before a model step, and as a filler of wait_until. The line is what the model is told. */
