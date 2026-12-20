@@ -486,8 +486,8 @@ median 15 of 20 (this morning 4 of 7 runs held all 20 at some time; now 1 of 8).
 | Reason for a fail or a slow run | Seen | Where (step = model call) |
 | --- | --- | --- |
 | The late goals are not reached: `furnaces-working`, `drills-reserve`, `stone-bricks`, `lab-placed`, `automation-started` are the ones missing | 7 of 8 | 111730 and 321188 miss 7 and 9 goals; 1473207 and 1787394 only `furnaces-working` and `drills-reserve` |
-| Navigation and look failures eat calls: `walk_to` stuck on the agent's own machines or chests, `look_at` off screen or nothing there; tool failure rate 15 to 27% on 4 seeds | 8 of 8 | `look_at` off screen first at step 56 to 63 (all 7 seeds with a screen failure); 1368478 walk_to stuck from step 123; 321188 stuck at step 69 between an iron chest and a drill, then declared blocked at step 81 |
-| Final check never settles: the fresh final verdict is unknown for 5 to 14 of the 20 goals, and the run goes on to the wall limit | 7 of 8 | agreement 30% to 75% on the 7 limit runs |
+| Navigation and look failures eat calls: `walk_to` stuck on the agent's own machines or chests, `look_at` off screen or nothing there; tool failure rate 15 to 27% on 4 seeds | 8 of 8 | `look_at` off screen first at step 56 to 63 on the 7 seeds that have it; 1368478 walk_to stuck from step 123; 321188 stuck at step 69 between an iron chest and a drill, then declared blocked at step 81 |
+| Final check never settles: the fresh final verdict is unknown for 5 to 14 of the 20 goals, and the run goes on to the wall limit | 6 of 8 (the limit runs) | agreement 30% to 75% on those runs |
 
 **Stage 1 gate thresholds from these numbers** (one run per seed, so a hint): not a pass rate (1 of 8 gives no basis; set it once the pass rate is at least 4 of 8), but
 tool failure rate at most 25% of calls on the median seed (observed median 20%), idle share at most 30% (22%), longest stall at most 60 s (33 s), false done at the end at most 1 per
