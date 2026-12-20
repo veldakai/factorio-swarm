@@ -30,13 +30,14 @@ export type Bind = { mode: 'local' | 'lan' | 'address'; address: string };
 export type PlayOpts = {
   name: string; owners: string[]; agents: string[]; seed?: number; bind: Bind; autoPause: boolean;
   charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number;
+  /** Stream the session: clients in a capturable profile and the stream control server (docs/streaming.md). */ stream: boolean; /** Client profile with --stream: watch (cheap, default) or stream (full quality). */ streamProfile: 'watch' | 'stream';
   jev: boolean; team: boolean; /** Whose builds an agent may touch (--ownership); default norm. */ ownership: 'open' | 'norm' | 'strict'; /** Protect a human's surroundings on join (--protect-humans); default off. */ protectHumans: boolean; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
   /** Name of the environment variable that holds the game password for a non-local bind (else one is generated). */ passwordEnv?: string;
 };
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -68,7 +69,7 @@ const dollars = (what: string, v: string | undefined, dflt: number): number => {
 
 /** Options of swarm play start. The owner is required and never guessed. */
 export function parsePlayStart(rest: string[]): PlayOpts {
-  const a = parseArgs(rest, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'protect-humans', 'dry-run']);
+  const a = parseArgs(rest, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'protect-humans', 'dry-run', 'stream']);
   if (a.pos.length) throw new Error(USAGE);
   const passwordEnv = flag(a, 'password-env');
   if (passwordEnv !== undefined && !/^[A-Z_][A-Z0-9_]*$/i.test(passwordEnv)) throw new Error('--password-env names an environment variable, such as PLAY_PASSWORD');
@@ -87,12 +88,15 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   if (!validName(charter)) throw new Error('--charter must be a charter name such as burner-city-2');
   const ownership = flag(a, 'ownership') ?? 'norm';
   if (ownership !== 'open' && ownership !== 'norm' && ownership !== 'strict') throw new Error('--ownership must be open, norm or strict');
+  const streamProfile = flag(a, 'stream-profile') ?? 'watch';
+  if (streamProfile !== 'watch' && streamProfile !== 'stream') throw new Error('--stream-profile must be watch or stream');
+  if (a.flags['stream'] !== true && flag(a, 'stream-profile') !== undefined) throw new Error('--stream-profile needs --stream');
   const maxSteps = Number(flag(a, 'max-steps') ?? 50);
   if (!Number.isInteger(maxSteps) || maxSteps < 1) throw new Error('--max-steps must be a whole number, 1 or more');
   return {
     name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
     charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP),
-    jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, protectHumans: a.flags['protect-humans'] === true, playbooks: PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}),
+    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, protectHumans: a.flags['protect-humans'] === true, playbooks: PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}),
   };
 }
 
@@ -194,7 +198,7 @@ export async function runChecks(o: PlayOpts, d: CheckDeps, preflight: (x: { avai
   const busy = o.agents.filter((n) => d.clientRunning(n));
   add('clients', busy.length === 0, busy.length ? `client ${busy.join(', ')} is already running: another session or test uses it (pick other names with --agents)` : `${o.agents.join(', ')} are free`);
   const why = preflight({ availableGb: d.availableGb(), load: d.load(), cores: d.cores, newClients: o.agents.length });
-  add('memory', why === undefined, why ?? `${d.availableGb().toFixed(1)} GB free for ${o.agents.length} background client(s) (about 1.8 GB each), load ${d.load().toFixed(1)} on ${d.cores} cores`);
+  add('memory', why === undefined, why ?? `${d.availableGb().toFixed(1)} GB free for ${o.agents.length} ${o.stream ? o.streamProfile : 'background'} client(s) (about ${o.stream && o.streamProfile === 'stream' ? '4.9' : '1.8'} GB each), load ${d.load().toFixed(1)} on ${d.cores} cores`);
   if (d.serverExists(o.name)) add('server', true, `server ${o.name} exists and is reused`);
   else {
     try { const p = await d.freePorts(); add('server', true, `new server ${o.name}: game port ${p.port}/udp and rcon ${p.rconPort}/tcp are free`); } catch (e) { add('server', false, (e as Error).message); }

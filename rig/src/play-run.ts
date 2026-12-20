@@ -81,7 +81,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   const plan = buildAgents(o, env);
   say('plan:');
   say(`  server ${o.name}: default map settings, seed ${o.seed ?? 'random (printed below)'}, bound to ${o.bind.address}, auto-pause ${o.autoPause ? 'on' : 'off'}, autosave on`);
-  say(`  clients ${o.agents.join(', ')}: background profile, parked, never in front`);
+  say(`  clients ${o.agents.join(', ')}: ${o.stream ? o.streamProfile : 'background'} profile, parked, never in front`);
+  if (o.stream) say('  stream: control server on 127.0.0.1:4470 for OBS and the Stream Deck (docs/streaming.md); the layout follows this session');
   plan.forEach((p) => say('  ' + describeAgent(p)));
   say(`  caps: $${o.agentCap.toFixed(2)} per agent per hour, $${o.sessionCap.toFixed(2)} for the session`);
   if (checks.some((c) => !c.ok)) throw new Error('not starting: fix the FAIL lines above (nothing was started)');
@@ -101,11 +102,13 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     jev: plan.some((p) => p.shadowJev), team: o.team, ownership: o.ownership, protectHumans: o.protectHumans, paused: false, humans: [], protections: {}, capReached: false, notes: [],
   };
   const children = new Map<string, ChildProcess>();
+  let streaming: { stop: () => Promise<void> } | undefined;
   let watch = newWatch(Date.now(), GRACE_MS);
   let stopping: Promise<void> | undefined;
   const shutdown = (why: string): Promise<void> => (stopping ??= (async () => {
     note(s, ` stopping: ${why}`);
     clearInterval(timer);
+    await streaming?.stop().catch(() => {});
     s.closed = await teardown(s, realStopDeps(30_000));
     s.closed.forEach(say);
     s.ended = why;
@@ -143,13 +146,13 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     if (password && !o.passwordEnv) console.log('GAME PASSWORD (shown once, not saved by this command): ' + password);
 
     // 2. the clients (one at a time, 5 s apart; each needs 2.5 GB free)
-    requireRoom(o.agents.length);
+    requireRoom(o.stream && o.streamProfile === 'stream' ? o.agents.length * 3 : o.agents.length); // a stream-profile client needs about 4.9 GB, a background one 1.8
     for (const n of o.agents) {
       await staggerClientStart();
       s.clients.push({ name: n, startedByUs: true });
       writeSession(s);
-      await startClient(n, `127.0.0.1:${info.port}`, { size: o.size, attached: false, profile: 'background', ...(password ? { password } : {}) });
-      say(`client ${n}: in game (background, parked)`);
+      await startClient(n, `127.0.0.1:${info.port}`, { size: o.size, attached: false, profile: o.stream ? o.streamProfile : 'background', ...(password ? { password } : {}) });
+      say(`client ${n}: in game (${o.stream ? o.streamProfile : 'background'}, parked)`);
     }
 
     // 3. the agents
@@ -166,6 +169,12 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       say(`agent ${p.name}: started (pid ${child.pid}), log ${path.join(sessionDir(o.name), `agent-${p.name}.log`)}`);
       writeSession(s);
       await sleep(AGENT_STAGGER_MS);
+    }
+    if (o.stream) {
+      const { startStream } = await import('./stream/run.ts');
+      const st = await startStream({ follow: o.name });
+      streaming = st;
+      say(st.reused ? `stream control already runs on port ${st.port}: its layout now follows this session` : `stream control on http://127.0.0.1:${st.port}: swarm stream status (OBS must be running; docs/streaming.md)`);
     }
     say(`watch: ${GRAFANA}/d/swarm-live   status: ./swarm play status --name ${o.name}   stop: Ctrl-C here or ./swarm play stop --name ${o.name}`);
     if (o.autoPause) say(`the game pauses (and the agents wait) while no human is online, after a ${GRACE_MS / 1000} s start-up grace`);
