@@ -526,7 +526,7 @@
           "title": "Two or three agents and a human on one map",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "reviewing team play and filler loop"
+          "note": "review fixes: refusal caps, eviction notice, area docs, record keyed by map, narrow hands type, planner team"
         },
         {
           "id": "roles-live",

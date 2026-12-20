@@ -296,3 +296,5 @@
 {"at":"2026-12-20T10:08:01.678Z","item":"seed-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"measure ms-burner-city-2 on 8 dev seeds in parallel"}
 {"at":"2026-12-20T10:18:28.177Z","item":"eval-dashboard","phase":"accepted","note":"Lead-checked, not reviewed: idle share, stall, team, Jev shadow panels; eval filters by map and seed set"}
 {"at":"2026-12-20T10:18:28.447Z","item":"eval-dashboard","phase":"committed","commit":"c80aa75"}
+{"at":"2026-12-20T10:37:36.596Z","item":"multi-agent-map","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review hands guard"}
+{"at":"2026-12-20T10:39:17.481Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: refusal caps, eviction notice, area docs, record keyed by map, narrow hands type, planner team"}
