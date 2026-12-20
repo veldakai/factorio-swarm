@@ -249,6 +249,33 @@ async function stopLoader(): Promise<string> {
   return killed ? 'loader killed' : 'loader stopped';
 }
 
+// The stream team tile (obs/tile-server.ts): a small page on 127.0.0.1:3031 that OBS shows; read-only over Loki and Prometheus.
+const TILE_PID = path.join(DATA_DIR, 'tile.pid');
+export const TILE_LOG = path.join(DATA_DIR, 'tile.log');
+const TILE_NEEDLE = 'obs/tile-server.ts';
+const tilePid = (): number | undefined => {
+  try {
+    const pid = Number(fs.readFileSync(TILE_PID, 'utf8'));
+    return isRunning(pid, TILE_NEEDLE) ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+};
+function startTile(): string {
+  const running = tilePid();
+  if (running) return `tile already running (pid ${running}, log ${TILE_LOG})`;
+  const pid = spawnDetached(process.execPath, [path.join(ROOT, TILE_NEEDLE)], { cwd: ROOT, outFile: TILE_LOG });
+  fs.writeFileSync(TILE_PID, String(pid));
+  return `tile started on http://127.0.0.1:3031/ (pid ${pid}, log ${TILE_LOG})`;
+}
+async function stopTile(): Promise<string> {
+  const pid = tilePid();
+  if (!pid) return 'tile not running';
+  await stopProcess(pid, TILE_NEEDLE, 'SIGTERM', 10_000);
+  fs.rmSync(TILE_PID, { force: true });
+  return 'tile stopped';
+}
+
 /** Called by the watching loader after each pass: a sign of life for swarm obs status. */
 export const loaderBeat = (): void => fs.writeFileSync(LOADER_BEAT, String(Date.now()));
 const loaderFresh = (): boolean => { try { return Date.now() - Number(fs.readFileSync(LOADER_BEAT, 'utf8')) < 60_000; } catch { return false; } };
@@ -268,6 +295,7 @@ export async function obsUp(): Promise<void> {
   console.log(done.length ? `migrations applied: ${done.join(', ')}` : 'migrations: up to date');
   await (await import('../../obs/check.ts')).configureOrg();
   console.log(startLoader());
+  console.log(startTile());
   console.log(urls().join('\n'));
 }
 
@@ -275,6 +303,7 @@ export async function obsDown(): Promise<void> {
   requirePodman();
   if (!exists('pod', POD)) return void console.log('stack not created');
   console.log(await stopLoader());
+  console.log(await stopTile());
   need(['pod', 'stop', '-t', '30', POD], 120_000);
   console.log('stack stopped, data kept');
 }
@@ -287,6 +316,7 @@ export async function obsStatus(): Promise<void> {
     const c = p.part === 'postgres' ? PG.name : LGTM.name;
     rows.push([p.part, state(c) === 'true' ? 'yes' : 'no', String(p.port), (await p.check()) ? 'yes' : 'no']);
   }
+  rows.push(['stream tile', tilePid() ? 'yes' : 'no', '3031', tilePid() ? 'yes' : 'no']);
   rows.push(['loader (watch)', loaderPid() ? 'yes' : 'no', '-', loaderPid() && loaderFresh() ? 'yes' : 'no']);
   const w = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   console.log(rows.map((r) => r.map((c, i) => c.padEnd(w[i])).join('  ').trimEnd()).join('\n'));
@@ -295,6 +325,7 @@ export async function obsStatus(): Promise<void> {
 export async function obsReset(): Promise<void> {
   requirePodman();
   await stopLoader();
+  await stopTile();
   if (exists('pod', POD)) need(['pod', 'rm', '-f', '-t', '10', POD], 120_000);
   for (const v of [LGTM.volume, PG.volume]) if (exists('volume', v)) need(['volume', 'rm', '-f', v]);
   console.log('stack and data volumes removed (credentials in runtime/obs/obs.env kept)');

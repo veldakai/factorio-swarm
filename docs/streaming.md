@@ -90,6 +90,40 @@ A mistake is reported in `status` and the last good layout stays. The commands a
 The live dashboard in a tile: `"pages":[{"name":"dash","label":"Live","url":"http://127.0.0.1:3030/d/swarm-stream-team/x?orgId=1&kiosk&_dash.hideTimePicker=true&_dash.hideVariables=true&_dash.hideLinks=true","w":640,"h":360}]`
 (readable at 640 x 360 in a Grid tile: checked on a screenshot of the scene). The existing wide pages are made for 1920 x 300 and 640 x 1080 ([observability.md](observability.md#stream)).
 
+### The team tile
+
+A page of our own that tells a viewer what each agent is doing and why, in words, without numbers. It is made for 640 x 360 (and
+scales: readable at 307 x 173, and full screen in the Board scene at 1920 x 1080 or 2560 x 1440). It does not use Grafana.
+
+```
+mira  coal supply                    14/35     role: the charter group of the goal
+Aim the coal drill so its output     ======    Now: the goal, as the agent was given it
+lands in the chest
+walking to the coal patch                      activity: the latest tool, in a few words
+kit finished: Place 2 stone furnaces           footer: the latest team event
+```
+
+| Line | Comes from | Pace |
+| --- | --- | --- |
+| Name, role | the charter group of the shown goal (`ROLE_OF_GROUP` in `obs/tile.ts`); `helper` for a help task | follows Now |
+| Now | the goal title of the task the agent is on | changes only after a goal held 10 s and 10 s after the last change; a goal that flips back sooner is not shown |
+| Activity | the latest tool or routine through one table (`activityOf`), for example `gather` becomes hand-mining coal | at most every 6 s; tools that say nothing new (closing a window) keep the text |
+| Progress | goals done of total, from the `swarm_agent_goals` gauge | as the agent evaluates |
+| Footer | a goal finished, a request met, help given to a partner, a human's build left alone | each stays 20 s, then the latest waiting; gone after 2 minutes |
+| Quiet card | stopped (run finished, or no event for 150 s), starting up (first 30 s without a goal) | dimmed |
+
+Measured on the recorded play of kit and mira (14:06 to 14:16) and of s1 and s2 (a 10 minute window, 2026-12-20): Now changed 0.1 to 0.2 times a
+minute (a goal lasts minutes), the activity 2.2 to 3.9 times a minute (against 7 to 10 tool calls a minute), the footer 0.2 to 0.6. Chat text, model
+words, costs, tokens and step counts are never on the tile; text is set with `textContent`, so game text cannot inject markup.
+
+`obs/tile-server.ts` serves it on `127.0.0.1:3031` (`/` the page, `/state.json` the data, `/state.json?at=ISO_TIME` the tile as it was then, also for the page: `/?at=...`).
+It keeps no state: each request replays the last 30 minutes of the agents' log lines from Loki and the gauge from Prometheus, so a restart changes
+nothing a viewer sees. `swarm obs up` starts it (`swarm obs status` lists it, `obs down` stops it). To show it, put it in the layout file as a page:
+`"pages":[{"name":"team","label":"Team","url":"http://127.0.0.1:3031/","w":640,"h":360}]`.
+
+Status: working on recorded runs (headless Chrome shots at 640 x 360, 307 x 173 and 1920 x 1080). Not verified: the OBS browser source itself, the footer lines
+for a human's build and for help given (the agent emits them since this change, no run since), and the `starting` card.
+
 ## Stream Deck keys (Stream Deck XL, 8 x 4)
 
 | Row | Keys left to right |
