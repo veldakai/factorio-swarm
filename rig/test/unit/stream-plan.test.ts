@@ -135,3 +135,40 @@ test('reconcile against a stateful fake: converges from empty, then a second run
     c.close();
   } finally { await obs.close(); }
 });
+
+test('capture sources: window capture by id with hidden windows shown (a window on another Space is not an on-screen window), no cursor', () => {
+  const d = desiredState(env());
+  for (const n of ['feed:owner', 'feed:mira', 'feed:kit']) {
+    const i = d.inputs.find((x) => x.name === n)!;
+    assert.equal(i.kind, 'screen_capture');
+    assert.deepEqual(i.settings, { type: 1, window: Number(i.settings.window), show_cursor: false, show_hidden_windows: true });
+  }
+  assert.equal(d.inputs.find((x) => x.name === 'feed:mira')!.settings.window, 12);
+});
+
+test('a source made without hidden windows is repaired by one SetInputSettings that changes only that setting', () => {
+  const have = observedFrom(desiredState(env()));
+  (have.inputs['feed:mira'].settings as Record<string, unknown>).show_hidden_windows = false;
+  const p = planFor(have, desiredState(env()));
+  assert.deepEqual(p.prepare, []);
+  assert.deepEqual(p.commit, [{ requestType: 'SetInputSettings', requestData: { inputName: 'feed:mira', inputSettings: { show_hidden_windows: true }, overlay: true } }]);
+});
+
+test('reconcile: OBS refusing to add the microphone to a scene does not stop the video feeds from being shown', async () => {
+  const m = sceneModel();
+  m.inputs.set('swarm-mic', { kind: 'coreaudio_input_capture', settings: {} });
+  const obs = await fakeObs((t, d) => {
+    if (t === 'CreateSceneItem' && d.sourceName === 'swarm-mic' && d.sceneName === 'Grid') throw { code: 600, comment: 'Failed to create the scene item.' };
+    return m.handler(t, d);
+  });
+  try {
+    const c = await ObsWs.connect({ url: obs.url }, 2000);
+    const r = await reconcile(c, desiredState({ ...env(), audio: ['swarm-mic'] }));
+    assert.ok(r.passes >= 1);
+    const grid = m.scenes.get('Grid')!;
+    assert.ok(grid.filter((x) => x.source.startsWith('feed:')).every((x) => x.enabled), 'feeds are enabled');
+    assert.ok(!grid.some((x) => x.source === 'swarm-mic'));
+    assert.ok(m.scenes.get('Overview')!.some((x) => x.source === 'swarm-mic'), 'the other scenes still have it');
+    c.close();
+  } finally { await obs.close(); }
+});

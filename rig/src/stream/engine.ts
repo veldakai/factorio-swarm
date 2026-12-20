@@ -26,6 +26,8 @@ export type EngineDeps = {
   control: string; now?: () => number; tickMs?: number;
   /** Reads the microphone's level from a second OBS connection (check only). */
   audioCheck?: () => Promise<AudioReport[]>;
+  /** How long a game window must have existed before its capture is made (a capture bound to a window that was just made stays black). Default 5000. */
+  settleMs?: number;
   /** Whether the Factorio Swarm profile folder is complete (check only). */
   profileComplete?: () => boolean;
 };
@@ -163,13 +165,23 @@ export class StreamEngine implements Engine {
     if (this.due('black', 4000)) await this.checkBlack();
   }
 
+  private winSeen = new Map<number, number>();
+
+  /** The window id of each feed, once that window has existed for settleMs; 0 until then. */
+  private settled(w: number): number {
+    if (!w) return 0;
+    const first = this.winSeen.get(w) ?? this.now();
+    this.winSeen.set(w, first);
+    return this.now() - first >= (this.deps.settleMs ?? 5000) ? w : 0;
+  }
+
   private windows(): Record<string, number> {
     const ok = capturable(this.winItems);
     const ours = new Set(this.clientWins.map((w) => w.window).filter(Boolean));
     const out: Record<string, number> = {};
     for (const f of this.feeds()) {
-      if (f.kind === 'agent') { const w = this.clientWins.find((x) => x.agent === f.name)?.window ?? 0; out[f.name] = ok.has(w) ? w : 0; }
-      else if (f.kind === 'owner') out[f.name] = this.ownerRunning ? ownerWindow(this.winItems, ours) : 0;
+      if (f.kind === 'agent') { const w = this.clientWins.find((x) => x.agent === f.name)?.window ?? 0; out[f.name] = this.settled(ok.has(w) ? w : 0); }
+      else if (f.kind === 'owner') out[f.name] = this.ownerRunning ? this.settled(ownerWindow(this.winItems, ours)) : 0;
     }
     return out;
   }

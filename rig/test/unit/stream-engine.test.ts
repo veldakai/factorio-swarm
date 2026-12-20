@@ -37,7 +37,7 @@ async function rig(over: { windows?: () => Record<string, number>; agents?: () =
   const engine = new StreamEngine({
     layoutPath, connect: () => ObsWs.connect({ url: obs.url }, 2000),
     clients: async () => Object.entries(wins()).map(([agent, window]) => ({ agent, running: true, profile: 'watch', window })),
-    ps: async () => '', play: () => { const agents = (over.agents ?? (() => ['mira', 'kit']))(); return { agents, alive: true, session: { paused: false, startedAt: new Date().toISOString(), agents: agents.map((name) => ({ name, state: 'running' })) } as any }; }, goal: () => 'Mine iron', control: 'http://127.0.0.1:4470', tickMs: 50,
+    ps: async () => '', play: () => { const agents = (over.agents ?? (() => ['mira', 'kit']))(); return { agents, alive: true, session: { paused: false, startedAt: new Date().toISOString(), agents: agents.map((name) => ({ name, state: 'running' })) } as any }; }, goal: () => 'Mine iron', control: 'http://127.0.0.1:4470', tickMs: 50, settleMs: 0,
   });
   engine.start();
   return { engine, m, obs, layoutPath, program: () => program, stop: async () => { engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
@@ -165,4 +165,14 @@ test('engine: check reports the microphone (present, muted, level) with the perm
     deps.audioCheck = async () => [{ input: 'swarm-mic', exists: false }];
     assert.match((await r.engine.run({ cmd: 'check' })).message, /swarm-mic missing/);
   } finally { await r.stop(); }
+});
+
+test('engine: a window is bound only after it has existed for settleMs (a capture bound to a brand new window stays black)', async () => {
+  let t = 1000;
+  const e = new StreamEngine({ layoutPath: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'settle-')), 'l.json'), connect: () => Promise.reject(new Error('no obs')), clients: async () => [{ agent: 'mira', running: true, profile: 'watch', window: 7 }], ps: async () => '', play: () => ({ agents: ['mira'], alive: true }), goal: () => undefined, control: 'http://127.0.0.1:4470', tickMs: 1e9, settleMs: 5000, now: () => t });
+  const win = () => (e as any).settled(7);
+  assert.equal(win(), 0);
+  t += 4999; assert.equal(win(), 0, 'just under the limit');
+  t += 1; assert.equal(win(), 7, 'exactly at the limit');
+  assert.equal((e as any).settled(0), 0);
 });

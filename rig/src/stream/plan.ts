@@ -33,7 +33,7 @@ export function desiredState(e: Env): Desired {
   const full: Rect = { x: 0, y: 0, w: c.w, h: c.h };
   const page = (name: string, url: string, w = c.w, h = c.h): DesiredInput => ({ name, kind: 'browser_source', settings: { url, width: w, height: h } });
   const inputs: DesiredInput[] = [
-    ...feeds.map((f) => (f.kind === 'browser' ? page(feedInput(f.name), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: feedInput(f.name), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name] ?? 0, show_cursor: false } })),
+    ...feeds.map((f) => (f.kind === 'browser' ? page(feedInput(f.name), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: feedInput(f.name), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name] ?? 0, show_cursor: false, show_hidden_windows: true } })), // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
     page(OVERLAY, e.control + '/overlay'), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'),
   ];
   const audio = (e.audio ?? []).map((source) => ({ source, rect: full, audio: true as const }));
@@ -129,15 +129,23 @@ export type ReconcileResult = { passes: number; requests: number };
 /** Brings OBS to `want`: observe, make what is missing (hidden), observe again, then one batch of every visible change. Up to three rounds. */
 export async function reconcile(c: ObsWs, wanted: Desired | ((have: Observed) => Desired), current = ''): Promise<ReconcileResult> {
   let requests = 0;
+  const refused = new Set<string>(); // shared audio sources OBS would not add to a scene (scene and source): left out there, so one of them cannot stop the video feeds
+  const without = (d: Desired): Desired => (refused.size ? { ...d, scenes: d.scenes.map((s) => ({ ...s, items: s.items.filter((i) => !refused.has(s.name + '\n' + i.source)) })) } : d);
   for (let pass = 1; pass <= 3; pass++) {
     const have = await observe(c);
-    const p = planFor(have, typeof wanted === 'function' ? wanted(have) : wanted, current);
+    const p = planFor(have, without(typeof wanted === 'function' ? wanted(have) : wanted), current);
     if (!p.prepare.length && !p.commit.length) return { passes: pass - 1, requests };
     for (const part of [p.prepare, p.commit]) {
       if (!part.length) continue;
       const res = await c.batch(part, { executionType: 'realtime' });
       requests += part.length;
-      const bad = res.find((r) => !r.ok);
+      let bad: { requestType: string; comment?: string; code?: number } | undefined;
+      res.forEach((r, i) => {
+        if (r.ok) return;
+        const q = part[i];
+        if (q?.requestType === 'CreateSceneItem' && /^swarm-(mic|desktop)$/.test(String(q.requestData?.sourceName))) refused.add(String(q.requestData!.sceneName) + '\n' + String(q.requestData!.sourceName));
+        else bad ??= r;
+      });
       if (bad) throw new Error(`OBS refused ${bad.requestType}: ${bad.comment ?? bad.code}`);
     }
   }

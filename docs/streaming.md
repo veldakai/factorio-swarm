@@ -5,9 +5,8 @@ or the `swarm stream` commands, while the stream runs. Nothing here starts or st
 replay buffer: those stay yours (the Elgato OBS plugin keys). The tool has no code that calls them.
 
 Status: layout, scenes, commands, labels, placeholders, mic copy, profile copy, resolution switch and Stream Deck plugin are built and
-tested (unit tests with a fake OBS; live against OBS 32.1.2). **A parked agent window is captured only while its macOS Space is the
-active one** (see Known limits), although the game keeps rendering: agent tiles go blank whenever you are in a full-screen app. Not
-verified: your own game feed, importing the Stream Deck profile, and a full session with a live stream.
+tested (unit tests with a fake OBS; live against OBS 32.1.2). Agent windows are captured live on and off the active macOS Space, and
+your own Steam game is captured (see Capture). Not verified: importing the Stream Deck profile, and a full session with a live stream.
 
 ## One-time setup
 
@@ -106,9 +105,15 @@ in that client and a restart or a bridge switch: not built.
 
 ## Capture, and what a feed costs
 
-Window capture (OBS macOS Screen Capture, window mode, by window id from the bridge) of a parked window, measured with OBS 32.1.2 at 30 fps canvas:
-a window below other windows and never active delivered a new frame at every OBS frame (30 distinct frames a second in a moving scene), whether in the watch
-or the stream profile. The background profile has no window (ordered out): nothing to capture.
+Window capture (OBS macOS Screen Capture, type Window, by window id from the bridge) of a parked window, measured with OBS 32.1.2: a window below other
+windows and never active delivered a new frame at every OBS frame (4 different screenshots in 4 a second apart), whether in the watch or the stream profile,
+**on or off the active Space**. The setting that makes it work is **Show hidden windows** (`show_hidden_windows`): a window that is not on the active Space
+is not an on-screen window, and without the setting OBS does not list it, so the capture stays black (measured off the active Space: black without, moving
+with; the older Window Capture source is black too). The tool sets it on every feed. The background profile has no window (ordered out): nothing to capture.
+
+Your own game: the tool finds your Steam Factorio window (a Factorio window OBS lists that is none of ours, while a Factorio process outside `runtime/` runs).
+Measured on a Retina display, windowed, in the main menu: window 3024 x 1898 px (1512 x 949 points) against a 1920 x 1080 canvas, so the picture is scaled
+down (to 0.63 in a full-screen Focus) and letterboxed, as its shape is 1.59 : 1 against 1.78 : 1. Overview and Focus owner both showed the animated menu.
 
 | Client profile | Memory | CPU | Game fps | Capture | Picture |
 | --- | --- | --- | --- | --- | --- |
@@ -125,11 +130,11 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 
 ## Known limits
 
-- **Spaces.** Measured (OBS 32.1.2, two `watch` clients, 2.1.25): with the agent windows fully covered by other windows on the active Space, the feeds
-  are live (two screenshots a second apart differ). With your display on a full-screen Space (a full-screen browser), the windows are not on the
-  active Space and the feeds are blank (identical empty screenshots for 3 minutes), while the game presents 64 frames a second and gets no
-  occlusion event: the game renders, macOS window capture gives no picture. `check` says black. Not fixed; another desktop Space was not tried.
-- Your own game feed is a Factorio window that is none of our clients', and only if a Factorio process outside `runtime/` runs. Not tried (your game was not running).
+- **Your own game, off the active Space.** Steam's Factorio stops drawing when its window is not on screen, so its tile freezes on the last frame
+  while you work in another Space or full-screen app (measured: 45 s, identical screenshots, while the agent tiles kept moving). It moves again when you
+  return. The picture does not go black. Nothing is done to your window: no input, no focus change, no tool bound to it.
+- **A restarted agent client** is captured again only once its window has existed for 5 s: a capture bound to a window that was just made stays black.
+  The tile shows the placeholder card for those seconds.
 - OBS Studio Mode is not handled: scene switches go to the program output directly.
 - The Stream Deck profile import and the plugin install are by double-click and were not run here (the Stream Deck app is yours). The plugin runs in the
   Node 20 that the app installs and was run there for its keys module; its socket protocol is tested against a fake Stream Deck.
