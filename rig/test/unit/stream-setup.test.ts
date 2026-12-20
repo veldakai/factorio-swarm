@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ObsWs } from '../../src/stream/obsws.ts';
+import { PROFILE, copyAudio, copyProfile, parseAudioDefs, setResolution, outputsActive } from '../../src/stream/setup.ts';
+import { fakeObs } from './fake-obs.ts';
+
+const collection = {
+  AuxAudioDevice1: { name: 'Mic/Aux', id: 'coreaudio_input_capture', settings: { device_id: 'USB Mic' }, volume: 0.8, muted: false, monitoring_type: 2, sync: 20_000_000, balance: 0.5,
+    filters: [{ name: 'Gain', id: 'gain_filter', versioned_id: 'gain_filter', settings: { db: 3 }, enabled: true }, { name: 'Noise Suppression', id: 'noise_suppress_filter', versioned_id: 'noise_suppress_filter_v2', settings: { method: 'rnnoise' }, enabled: true }, { name: 'Gate', id: 'noise_gate_filter', versioned_id: 'noise_gate_filter', settings: {}, enabled: false }] },
+  DesktopAudioDevice1: { name: 'Desktop Audio', id: 'coreaudio_output_capture', settings: { device_id: 'loop' }, volume: 1, muted: false, monitoring_type: 0, sync: 0 },
+};
+
+test('audio definitions: device, volume, monitoring, sync and every filter in order, with the versioned filter kind', () => {
+  const [mic, desk] = parseAudioDefs(collection);
+  assert.equal(mic.role, 'mic'); assert.equal(mic.monitoring, 2); assert.equal(mic.sync, 20_000_000);
+  assert.deepEqual(mic.filters.map((f) => [f.name, f.kind, f.enabled]), [['Gain', 'gain_filter', true], ['Noise Suppression', 'noise_suppress_filter_v2', true], ['Gate', 'noise_gate_filter', false]]);
+  assert.equal(desk.role, 'desktop'); assert.deepEqual(desk.filters, []);
+  assert.deepEqual(parseAudioDefs({}), []);
+});
+
+test('copyAudio makes the inputs with filters, volume, monitoring and sync, and never starts or stops an output', async () => {
+  const obs = await fakeObs((t) => {
+    if (t === 'GetInputList') return { inputs: [] };
+    if (t === 'GetSourceFilterList') return { filters: [] };
+    if (/Status$/.test(t)) { if (t === 'GetReplayBufferStatus') throw { code: 604, comment: 'Replay buffer is not available.' }; return { outputActive: false }; }
+    return {};
+  });
+  try {
+    const c = await ObsWs.connect({ url: obs.url }, 2000);
+    const lines = await copyAudio(c, parseAudioDefs(collection), 'Overview');
+    assert.match(lines[0], /swarm-mic: coreaudio_input_capture, volume 0.8, 3 filter/);
+    const kinds = obs.requests.map((r) => r.type);
+    assert.deepEqual(kinds.filter((k) => k === 'CreateSourceFilter').length, 3);
+    assert.ok(obs.requests.some((r) => r.type === 'SetInputAudioMonitorType' && r.data.monitorType === 'OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT'));
+    assert.ok(obs.requests.some((r) => r.type === 'SetInputAudioSyncOffset' && r.data.inputAudioSyncOffset === 20));
+    assert.ok(obs.requests.some((r) => r.type === 'SetSourceFilterEnabled' && r.data.filterName === 'Gate' && r.data.filterEnabled === false));
+    assert.ok(kinds.every((k) => !/^(Start|Stop|Toggle)/.test(k) && !/StreamServiceSettings|SetProfileParameter/.test(k)), 'no output or service request was sent');
+    c.close();
+  } finally { await obs.close(); }
+});
+
+test('with an output live nothing is changed: audio and resolution refuse', async () => {
+  const obs = await fakeObs((t) => (t === 'GetRecordStatus' ? { outputActive: true } : t === 'GetProfileList' ? { currentProfileName: PROFILE, profiles: [PROFILE] } : { outputActive: false }));
+  try {
+    const c = await ObsWs.connect({ url: obs.url }, 2000);
+    assert.equal((await outputsActive(c)).record, true);
+    await assert.rejects(copyAudio(c, parseAudioDefs(collection), 'Overview'), /output running \(record\)/);
+    await assert.rejects(setResolution(c, '1440p'), /output running/);
+    assert.ok(obs.requests.every((r) => /^Get/.test(r.type)), 'only reads were sent');
+    c.close();
+  } finally { await obs.close(); }
+});
+
+test('the resolution is only changed in the Factorio Swarm profile', async () => {
+  let current = 'Veldak';
+  const obs = await fakeObs((t) => (t === 'GetProfileList' ? { currentProfileName: current, profiles: [current] } : t === 'GetVideoSettings' ? { fpsNumerator: 30, fpsDenominator: 1 } : { outputActive: false }));
+  try {
+    const c = await ObsWs.connect({ url: obs.url }, 2000);
+    await assert.rejects(setResolution(c, '1440p'), /only ever changed in the Factorio Swarm profile/);
+    current = PROFILE;
+    assert.match(await setResolution(c, '1440p'), /2560x1440 at 30 fps/);
+    const set = obs.requests.find((r) => r.type === 'SetVideoSettings')!;
+    assert.deepEqual(set.data, { baseWidth: 2560, baseHeight: 1440, outputWidth: 2560, outputHeight: 1440, fpsNumerator: 30, fpsDenominator: 1 });
+    c.close();
+  } finally { await obs.close(); }
+});
+
+test('copyProfile copies a profile folder once, renames it in basic.ini and leaves the source untouched', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'obshome-'));
+  try {
+    const src = path.join(home, 'basic/profiles/Mine');
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'basic.ini'), '[General]\nName=Mine\n\n[Video]\nBaseCX=1920\nName=keep\n');
+    fs.writeFileSync(path.join(src, 'service.json'), '{"x":1}');
+    assert.equal(copyProfile('Mine', home), true);
+    const dst = path.join(home, 'basic/profiles', PROFILE);
+    assert.equal(fs.readFileSync(path.join(dst, 'basic.ini'), 'utf8'), `[General]\nName=${PROFILE}\n\n[Video]\nBaseCX=1920\nName=keep\n`);
+    assert.equal(fs.readFileSync(path.join(dst, 'service.json'), 'utf8'), '{"x":1}');
+    assert.equal(fs.readFileSync(path.join(src, 'basic.ini'), 'utf8').includes('Name=Mine'), true);
+    assert.equal(copyProfile('Mine', home), false, 'a second call changes nothing');
+    assert.throws(() => copyProfile('Nope', fs.mkdtempSync(path.join(os.tmpdir(), 'obshome2-'))), /no OBS profile named Nope/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

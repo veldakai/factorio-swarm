@@ -76,7 +76,9 @@ export function startControl(engine: Engine, port = DEFAULT_PORT): Promise<Contr
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(res, 400, { ok: false, message: 'not JSON' }); }
         let command: Command;
         try { command = parseCommand(body?.cmd, body?.arg); } catch (e) { return send(res, 400, { ok: false, message: (e as Error).message }); }
-        const r = await Promise.race([engine.run(command), new Promise<CommandResult>((resolve) => setTimeout(() => resolve({ ok: false, message: 'the command took longer than 10 s' }), 10_000))]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<CommandResult>((resolve) => { timer = setTimeout(() => resolve({ ok: false, message: 'the command took longer than 10 s' }), 10_000); });
+        const r = await Promise.race([engine.run(command), late]).finally(() => clearTimeout(timer));
         return send(res, r.ok ? 200 : 409, r);
       }
       return send(res, 405, { ok: false, message: 'method not allowed' });

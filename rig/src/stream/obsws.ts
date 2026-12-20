@@ -40,8 +40,9 @@ export type ObsEvent = { eventType: string; eventData?: Record<string, any> };
 export type BatchRequest = { requestType: string; requestData?: Record<string, unknown> };
 export type BatchResult = { requestType: string; ok: boolean; code: number; comment?: string; data?: any };
 
-/** General | Config | Scenes | Inputs | Outputs(read of status only comes by request) */
+/** General | Config | Scenes | Inputs. INPUT_METERS (volume meters, many events per second) is asked for only by the audio check. */
 const EVENTS = 1 | 2 | 4 | 8;
+export const INPUT_METERS = 1 << 16;
 
 export class ObsWs {
   private ws: WebSocket;
@@ -59,7 +60,7 @@ export class ObsWs {
   }
 
   /** Opens the socket and identifies. Rejects with a short reason (never the password) after timeoutMs. */
-  static connect(conn: ObsConnection, timeoutMs = 4000): Promise<ObsWs> {
+  static connect(conn: ObsConnection, timeoutMs = 4000, events = EVENTS): Promise<ObsWs> {
     return new Promise((resolve, reject) => {
       let done = false;
       const ws = new WebSocket(conn.url);
@@ -71,7 +72,7 @@ export class ObsWs {
         let j: any;
         try { j = JSON.parse(String(m.data)); } catch { return fail('OBS sent something that is not JSON'); }
         if (j.op === 0) {
-          const identify: Record<string, unknown> = { rpcVersion: 1, eventSubscriptions: EVENTS };
+          const identify: Record<string, unknown> = { rpcVersion: 1, eventSubscriptions: events };
           if (j.d?.authentication) {
             if (!conn.password) return fail('OBS needs a websocket password: set OBS_WEBSOCKET_PASSWORD, or turn the OBS websocket server on');
             identify.authentication = authString(conn.password, j.d.authentication.salt, j.d.authentication.challenge);
