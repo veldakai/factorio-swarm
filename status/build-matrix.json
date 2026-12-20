@@ -302,9 +302,9 @@
         {
           "id": "focus-steal",
           "title": "Client start and stop never take keyboard focus from the operator",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "bring message-box suppression (0f54164) into one bridge build with all-Spaces parking"
+          "note": "Background launch and crash-box suppression deployed; bridge change passed player 6/6, gui 3/3, not code-reviewed"
         },
         {
           "id": "client-disk",
@@ -646,9 +646,9 @@
         {
           "id": "stream-control",
           "title": "Stream control: OBS scenes, live commands and Stream Deck plugin for play sessions",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "capture source settings for windows on other Spaces"
+          "note": "Reviewed with fixes. Agent feeds live off the active Space with hidden windows shown; owner feed binds. Stream Deck import and mic level untested"
         }
       ]
     },
