@@ -71,6 +71,56 @@ const goals = (o: Partial<StatOpts>) => stat({
   extra: { options: { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false }, textMode: 'value_and_name', colorMode: 'background_solid', graphMode: 'none', justifyMode: 'center', orientation: o.orientation ?? 'vertical', wideLayout: true, showPercentChange: false, text: { valueSize: o.text ?? 28, titleSize: 16 } } },
   ...o,
 });
+const STAMP = 'last_over_time'; // a gauge of a finished run stays readable for 6 hours: the flow numbers are written once, when the run ends
+const thresholds = (steps: [number | null, string][]): Json => ({ mode: 'absolute', steps: steps.map(([value, color]) => ({ value, color })) });
+/** Idle share of the agent's latest run (docs/agents.md, flow): green under 25 percent, amber to 40, red above. */
+const idleShare = (o: Partial<StatOpts>): Json => ({
+  id: id(), type: 'gauge', title: 'Idle share', transparent: true, datasource: MIXED, gridPos: { x: 0, y: 0, w: 4, h: 4, ...o },
+  description: 'Share of the latest run spent waiting (model, wait, nothing to do) instead of acting. Written once when the run ends (swarm_agent_idle_share), so it shows after the run. Green under 25 percent, amber to 40, red above.',
+  targets: [prom(`max(${STAMP}(swarm_agent_idle_share{agent="$agent"}[6h]))`, 'idle share')],
+  options: { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false }, showThresholdLabels: false, showThresholdMarkers: true, orientation: 'auto' },
+  fieldConfig: { defaults: { unit: 'percentunit', min: 0, max: 1, decimals: 0, noValue: 'after the run', color: { mode: 'thresholds' }, thresholds: thresholds([[null, 'green'], [0.25, 'orange'], [0.4, 'red']]) }, overrides: [] },
+});
+const longestStall = (o: Partial<StatOpts>) => stat({
+  title: 'Longest stall', description: 'The longest stretch of the latest run with nothing visible happening (swarm_agent_longest_stall_seconds). Red above 30 seconds. Written when the run ends.',
+  targets: [prom(`max(${STAMP}(swarm_agent_longest_stall_seconds{agent="$agent"}[6h]))`, 'longest stall')], noValue: 'after the run', colorMode: 'value', decimals: 1, x: 0, y: 0, w: 4, h: 4, text: 28, ...o,
+  extra: { fieldConfig: { defaults: { unit: 's', decimals: 1, noValue: 'after the run', color: { mode: 'thresholds' }, thresholds: thresholds([[null, 'green'], [30, 'red']]), mappings: [] }, overrides: [] } },
+});
+const filler = (o: Partial<StatOpts>) => stat({
+  title: 'Filler steps, seconds', description: 'Coded work the driver does while a model call or a wait is running (swarm_agent_filler_steps_total, swarm_agent_filler_seconds_total), all runs of this agent.',
+  targets: [prom('sum(swarm_agent_filler_steps_total{agent="$agent"})', 'steps', 'A'), prom('sum(swarm_agent_filler_seconds_total{agent="$agent"})', 'seconds', 'B')],
+  mode: 'value_and_name', orientation: 'horizontal', noValue: '0', x: 0, y: 0, w: 4, h: 4, text: 24, ...o,
+});
+const spend = (o: Partial<StatOpts>) => stat({
+  title: 'Spend this hour, cap', description: 'Dollars this agent spent in the last hour (swarm_agent_cost_usd_total) against its hourly cap from the play session. No cap shown when the agent runs outside swarm play.',
+  targets: [prom('sum(increase(swarm_agent_cost_usd_total{agent="$agent"}[1h]))', 'this hour $', 'A'),
+    pg("select agent_cap as \"cap $ per hour\" from swarm.play_session where alive and position(',' || '$agent' || ',' in ',' || agents || ',') > 0 order by started_at desc limit 1", 'B')],
+  mode: 'value_and_name', orientation: 'horizontal', noValue: '0', x: 0, y: 0, w: 5, h: 4, text: 22, decimals: 2, ...o,
+});
+const heard = (o: Partial<StatOpts>) => stat({
+  title: 'Last chat heard', description: 'What the chat reflex made of the last line the agent heard (heard: lines in Loki). The chat replies the agent says are not emitted yet.',
+  targets: [loki(pick('$agent') + ' | swarm_kind="heard" | line_format "{{ trimPrefix \\"heard: \\" __line__ }}"', 1)], fields: LINE, noValue: 'nothing heard yet', x: 0, y: 0, w: 7, h: 4, text: 16, ...o,
+});
+
+// Team and play session (docs/team.md, docs/play.md). The newest game's board log is the one shown.
+const LATEST_GAME = "game = (select game from swarm.board_event order by at desc limit 1)";
+const teamTable = (o: Partial<StatOpts>): Json => ({
+  id: id(), type: 'table', title: 'Team: claims, refused calls, requests', transparent: true, datasource: PG, gridPos: { x: 0, y: 0, w: 10, h: 6, ...o },
+  description: 'Per agent in the newest game (board_event): areas claimed, refused calls (claim refused or in conflict, action refused), tasks joined as a helper, requests asked and how many of them were met, requests answered. Help turns of the team driver are not logged on the board.',
+  targets: [pg(`with e as (select * from swarm.board_event where ${LATEST_GAME}) select agent, count(*) filter (where kind = 'claim_area') as claims, count(*) filter (where kind in ('claim_refused', 'claim_conflict', 'violation_refused')) as refused, count(*) filter (where kind = 'task_joined') as joined, count(*) filter (where kind = 'request_open') as asked, (select count(*) from e m where m.kind = 'request_met' and m.detail::jsonb ->> 'from' = e.agent) as asked_met, count(*) filter (where kind = 'request_met') as answered from e where agent is not null group by agent order by agent`, 'A')],
+  fieldConfig: { defaults: { noValue: 'No board events yet', custom: { align: 'auto', cellOptions: { type: 'auto' } } }, overrides: [] }, options: { showHeader: true, cellHeight: 'sm' },
+});
+const requests = (o: Partial<StatOpts>) => stat({
+  title: 'Board requests', description: 'Requests one agent put on the board in the newest game: still open, and met.',
+  targets: [pg(`select count(*) filter (where kind = 'request_open') - count(*) filter (where kind = 'request_met') as open, count(*) filter (where kind = 'request_met') as met from swarm.board_event where ${LATEST_GAME}`, 'A')],
+  mode: 'value_and_name', orientation: 'horizontal', noValue: '0', x: 0, y: 0, w: 6, h: 6, text: 32, ...o,
+  overrides: [{ matcher: { id: 'byName', options: 'open' }, properties: [{ id: 'color', value: { mode: 'fixed', fixedColor: 'orange' } }] }, { matcher: { id: 'byName', options: 'met' }, properties: [{ id: 'color', value: { mode: 'fixed', fixedColor: 'green' } }] }],
+});
+const humanOnline = (o: Partial<StatOpts>) => stat({
+  title: 'Human online', description: 'From the play supervisor (session.json, humans): who is in the game now. The game pauses and the agents wait when nobody is. No tile data means no swarm play session is running.',
+  targets: [pg("select case when humans <> '' then humans else 'nobody' end as \"human\", case when paused then 'paused' else 'running' end as \"game\", case when cap_reached then 'cap reached' else 'spending' end as \"spend\" from swarm.play_session where alive order by started_at desc limit 1", 'A')],
+  mode: 'value_and_name', orientation: 'vertical', noValue: 'no play session', x: 0, y: 0, w: 8, h: 6, text: 24, ...o,
+});
 const logs = (title: string, expr: string, o: Partial<StatOpts>): Json => ({
   id: id(), type: 'logs', title, transparent: true, datasource: LOKI, gridPos: { x: 0, y: 0, w: 24, h: 6, ...o }, targets: [loki(expr, 100)],
   options: { showTime: true, wrapLogMessage: true, sortOrder: 'Descending', enableLogDetails: false, dedupStrategy: 'none', prettifyLogMessage: false, showLabels: false, showCommonLabels: false, enableInfiniteScrolling: false },
@@ -105,9 +155,17 @@ export function liveDashboard(): Json {
     logs('Last tool calls', pick('$agent') + toolLine, { x: 0, y: y + 4, w: 10, h: 6 }),
     doneWhen({ x: 10, y: y + 4, w: 8, h: 6, text: 16 }),
     goals({ x: 18, y: y + 4, w: 6, h: 6 }),
+    idleShare({ x: 0, y: y + 10, w: 4, h: 5 }),
+    longestStall({ x: 4, y: y + 10, w: 4, h: 5 }),
+    filler({ x: 8, y: y + 10, w: 4, h: 5 }),
+    spend({ x: 12, y: y + 10, w: 5, h: 5 }),
+    heard({ x: 17, y: y + 10, w: 7, h: 5 }),
   ];
-  const d = base('swarm-live', 'Live', '5s', [agentVar(true)], [...card, row('Events across agents', y + 10), logs('Goals done, tasks, claims, what owners said, rules added', feedExpr, { x: 0, y: y + 11, w: 24, h: 10 }),
-    row('Team board', y + 21), boardEvents({ x: 0, y: y + 22, w: 24, h: 8 })]);
+  const t = y + 15; // below the card
+  const d = base('swarm-live', 'Live', '5s', [agentVar(true)], [...card,
+    row('Play session and team', t), humanOnline({ x: 0, y: t + 1 }), requests({ x: 8, y: t + 1 }), teamTable({ x: 14, y: t + 1, w: 10, h: 6 }),
+    row('Events across agents', t + 7), logs('Goals done, tasks, claims, what owners said, rules added', feedExpr, { x: 0, y: t + 8, w: 24, h: 10 }),
+    row('Team board', t + 18), boardEvents({ x: 0, y: t + 19, w: 24, h: 8 })]);
   applyNav(d as never);
   return d;
 }

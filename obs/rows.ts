@@ -25,9 +25,19 @@ export const TABLES = {
   env_status: spec('env_status', 'kind name port rcon_port pid connect running bridge last_seen profile cpu_pct memory_mb fps', 'kind name'),
   goal_result: spec('goal_result', 'trace_id goal_id status reason', 'trace_id goal_id'),
   board_event: spec('board_event', 'game n at kind agent detail', 'game n'),
-  eval_episode: spec('eval_episode', 'id suite level case_id case_version case_hash seed slot verdict pass reason ticks wall_ms model_calls cost_usd attempts passes git_commit dirty started_at seed_set trace_id via_gate tool_calls tool_failures belief_agreement final_agreement false_done early_done early_done_lead_s time_to_know_ticks variant playbooks', 'id'),
+  eval_episode: spec('eval_episode', 'id suite level case_id case_version case_hash seed slot verdict pass reason ticks wall_ms model_calls cost_usd attempts passes git_commit dirty started_at seed_set trace_id via_gate tool_calls tool_failures belief_agreement final_agreement false_done early_done early_done_lead_s time_to_know_ticks variant playbooks map_profile seed_set_version', 'id'),
+  run_flow: spec('run_flow', 'trace_id run agent at idle_share idle_seconds run_seconds longest_stall_seconds wait_seconds model_wait_seconds filler_seconds', 'trace_id'),
+  shadow_ask: spec('shadow_ask', 'agent at reflex version agree primary_model jev_model primary_ms jev_ms primary_confidence jev_confidence jev_error', 'agent at reflex'),
+  play_session: spec('play_session', 'name server started_at agents agent_cap session_cap humans paused cap_reached team jev alive ended updated_at', 'name'),
   eval_goal: spec('eval_goal', 'episode_id goal leaf truth_first_tick agent_first_done_tick agent_final truth_final', 'episode_id goal'),
 } as const;
+
+// Until the runner writes the map profile and the seed-set version into each episode, they follow from when it ran:
+// default game settings became the standard at commit abb8e6b (2026-12-20 07:28:01 UTC) and seed set version 2 at d97d750 (07:39:44 UTC).
+export const DEFAULT_MAPS_FROM = Date.parse('2026-12-20T07:28:01Z');
+export const SEED_SET_V2_FROM = Date.parse('2026-12-20T07:39:44Z');
+const mapProfileOf = (e: Record<string, any>): string | null => (typeof (e.map ?? e.mapProfile) === 'string' ? (e.map ?? e.mapProfile) : Number.isFinite(Date.parse(e.startedAt)) ? (Date.parse(e.startedAt) < DEFAULT_MAPS_FROM ? 'peaceful' : 'default') : null);
+const seedSetVersionOf = (e: Record<string, any>): number | null => (Number.isFinite(e.seedSetVersion) ? e.seedSetVersion : Number.isFinite(Date.parse(e.startedAt)) ? (Date.parse(e.startedAt) < SEED_SET_V2_FROM ? 1 : 2) : null);
 
 /** Episode lines of an evaluation results file (runtime/eval/results/SUITE.jsonl) as eval_episode rows; other and malformed lines are skipped. */
 export function evalRows(text: string): Row[] {
@@ -41,6 +51,7 @@ export function evalRows(text: string): Row[] {
       verdict: e.verdict, pass: e.pass === true, reason: e.reason || null, ticks: e.ticks ?? null, wall_ms: e.wallMs ?? null, model_calls: e.modelCalls ?? null,
       cost_usd: e.costUsd ?? null, attempts: e.attempts ?? null, passes: e.passes ?? null, git_commit: e.commit ?? null, dirty: e.dirty ?? null, started_at: e.startedAt, seed_set: e.seedSet ?? null, trace_id: e.traceId ?? null,
       via_gate: typeof e.viaGate === 'boolean' ? e.viaGate : null, tool_calls: e.toolCalls ?? null, tool_failures: e.toolFailures ?? null, belief_agreement: e.beliefAgreement ?? null, final_agreement: e.finalAgreement ?? null, false_done: e.earlyDone === undefined ? null : (e.falseDone ?? null), /* rows before the split counted every moment */ early_done: e.earlyDone ?? null, early_done_lead_s: e.earlyDoneLeadS ?? null, time_to_know_ticks: e.timeToKnowTicks ?? null, variant: e.variant ?? null, playbooks: Array.isArray(e.playbooks) ? e.playbooks.join(',') : null,
+      map_profile: mapProfileOf(e), seed_set_version: seedSetVersionOf(e),
     });
   }
   return out;
@@ -173,11 +184,20 @@ const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const int = (v: unknown): number | null => { const n = num(v); return n === null ? null : Math.round(n); };
 
-export function traceRows(spans: SpanLine[]): Record<'agent_run' | 'agent_step' | 'model_call' | 'tool_call' | 'goal_result', Row[]> {
-  const out = { agent_run: [] as Row[], agent_step: [] as Row[], model_call: [] as Row[], tool_call: [] as Row[], goal_result: [] as Row[] };
+export function traceRows(spans: SpanLine[]): Record<'agent_run' | 'agent_step' | 'model_call' | 'tool_call' | 'goal_result' | 'run_flow', Row[]> {
+  const out = { run_flow: [] as Row[], agent_run: [] as Row[], agent_step: [] as Row[], model_call: [] as Row[], tool_call: [] as Row[], goal_result: [] as Row[] };
   const byTrace = new Map<string, SpanLine[]>();
   for (const s of spans) byTrace.set(s.traceId, [...(byTrace.get(s.traceId) ?? []), s]);
   for (const [traceId, ss] of byTrace) {
+    const flow = ss.find((s) => s.name === 'flow'); // written once at the end of a run (agent/src/flow.ts emitFlow)
+    if (flow) {
+      const f = flow.attributes ?? {};
+      out.run_flow.push({
+        trace_id: traceId, run: str(flow.resource?.['swarm.run']), agent: str(flow.resource?.['swarm.agent']), at: iso(ms(flow.endTimeUnixNano)),
+        idle_share: num(f['swarm.idle_share']), idle_seconds: num(f['swarm.idle_seconds']), run_seconds: num(f['swarm.run_seconds']), longest_stall_seconds: num(f['swarm.longest_stall_seconds']),
+        wait_seconds: num(f['swarm.wait_seconds']), model_wait_seconds: num(f['swarm.model_wait_seconds']), filler_seconds: num(f['swarm.filler_seconds']),
+      });
+    }
     const parentOf = new Map(ss.map((s) => [s.spanId, s]));
     const stepOf = (s: SpanLine): string | null => { const p = s.parentSpanId ? parentOf.get(s.parentSpanId) : undefined; return p && /^step \d+$/.test(p.name) ? p.spanId : null; };
     // The root span is written last (children first). Until it exists the run is still going: load what is known as 'running'.
@@ -222,6 +242,34 @@ export function traceRows(spans: SpanLine[]): Record<'agent_run' | 'agent_step' 
     }
   }
   return out;
+}
+
+/** Lines of an agent's shadow.jsonl (agent/src/jev.ts ShadowRecord) as shadow_ask rows; no input text is kept. A bad line is skipped. */
+export function shadowRows(agent: string, text: string): Row[] {
+  const out: Row[] = [];
+  for (const line of text.split('\n')) {
+    let e: Record<string, any>;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!e || typeof e.at !== 'string' || typeof e.reflex !== 'string' || !Number.isFinite(Date.parse(e.at))) continue;
+    const side = (s: any) => (s && typeof s === 'object' ? s : {});
+    const p = side(e.primary), j = side(e.jev);
+    out.push({
+      agent, at: new Date(e.at).toISOString(), reflex: e.reflex, version: num(e.version), agree: typeof e.agree === 'boolean' ? e.agree : null,
+      primary_model: str(p.model), jev_model: str(j.model), primary_ms: num(p.ms), jev_ms: num(j.ms), primary_confidence: num(p.confidence), jev_confidence: num(j.confidence), jev_error: str(j.error),
+    });
+  }
+  return out;
+}
+
+/** A play session file (runtime/play/NAME/session.json) as one play_session row. alive: the supervisor process is still there (decided by the caller). */
+export function playSessionRow(s: Record<string, any>, alive: boolean, updatedAtMs: number): Row | null {
+  if (!s || typeof s.name !== 'string') return null;
+  const humans: string[] = Array.isArray(s.humans) ? s.humans.filter((h: unknown) => typeof h === 'string') : [];
+  const agents: string[] = Array.isArray(s.agents) ? s.agents.map((a: any) => a?.name).filter((n: unknown) => typeof n === 'string') : [];
+  return {
+    name: s.name, server: str(s.server?.name), started_at: typeof s.startedAt === 'string' ? s.startedAt : null, agents: agents.join(','), agent_cap: num(s.agentCap), session_cap: num(s.sessionCap),
+    humans: humans.join(','), paused: s.paused === true, cap_reached: s.capReached === true, team: s.team === true, jev: s.jev === true, alive, ended: typeof s.ended === 'string' ? s.ended : null, updated_at: iso(updatedAtMs),
+  };
 }
 
 /** The lines of a game's team board log (runtime/games/GAME/events.jsonl) as board_event rows; a line that is not an event is skipped. */

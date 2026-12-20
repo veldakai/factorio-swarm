@@ -61,7 +61,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select count(*) filter (where verdict = 'pass')::float / nullif(count(*) filter (where verdict <> 'infra'), 0) as pass_rate from (select * from swarm.eval_case_latest l where case_version = (select max(m.case_version) from swarm.eval_case_latest m where m.case_id = l.case_id)) x"
+          "rawSql": "select count(*) filter (where verdict = 'pass')::float / nullif(count(*) filter (where verdict <> 'infra'), 0) as pass_rate from (select * from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc) l where case_version = (select max(m.case_version) from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc) m where m.case_id = l.case_id)) x"
         }
       ],
       "fieldConfig": {
@@ -131,7 +131,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select count(distinct (case_id, case_version)) as cases from swarm.eval_case_latest"
+          "rawSql": "select count(distinct (case_id, case_version)) as cases from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc)"
         }
       ],
       "fieldConfig": {
@@ -188,7 +188,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select count(*) as flaky from (select * from swarm.eval_case_latest l where case_version = (select max(m.case_version) from swarm.eval_case_latest m where m.case_id = l.case_id)) x where verdict = 'flaky'"
+          "rawSql": "select count(*) as flaky from (select * from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc) l where case_version = (select max(m.case_version) from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc) m where m.case_id = l.case_id)) x where verdict = 'flaky'"
         }
       ],
       "fieldConfig": {
@@ -250,7 +250,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select count(*) filter (where verdict = 'infra')::float / nullif(count(*), 0) as infra from swarm.eval_episode"
+          "rawSql": "select count(*) filter (where verdict = 'infra')::float / nullif(count(*), 0) as infra from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode"
         }
       ],
       "fieldConfig": {
@@ -346,7 +346,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Result files with at least one held-out seed. Held-out seeds run only under swarm eval gate."
+      "description": "Result files with at least one held-out seed. Held-out seeds run only under swarm eval gate. All seed-set versions and maps: held-out use and spend are counted over the whole history."
     },
     {
       "id": 6,
@@ -406,7 +406,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Model cost of episodes in the selected range. Levels 1 and free level 2 cost nothing."
+      "description": "Model cost of episodes in the selected range. Levels 1 and free level 2 cost nothing. All seed-set versions and maps: held-out use and spend are counted over the whole history."
     },
     {
       "id": 7,
@@ -432,7 +432,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "select $__timeGroupAlias(started_at, '10m'), level as metric, avg(case when verdict = 'pass' then 1.0 else 0.0 end) as pass_rate from swarm.eval_episode where $__timeFilter(started_at) and verdict <> 'infra' group by 1, 2 order by 1"
+          "rawSql": "select $__timeGroupAlias(started_at, '10m'), level as metric, avg(case when verdict = 'pass' then 1.0 else 0.0 end) as pass_rate from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where $__timeFilter(started_at) and verdict <> 'infra' group by 1, 2 order by 1"
         }
       ],
       "fieldConfig": {
@@ -488,7 +488,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select git_commit as commit, count(*) filter (where verdict = 'pass')::float / nullif(count(*) filter (where verdict <> 'infra'), 0) as pass_rate, count(*) as episodes, count(*) filter (where verdict = 'pass') as pass, count(*) filter (where verdict = 'fail') as fail, count(*) filter (where verdict = 'flaky') as flaky, count(*) filter (where verdict = 'infra') as infra, bool_or(dirty) as dirty_tree, min(started_at) as first_run from swarm.eval_episode where $__timeFilter(started_at) group by git_commit order by min(started_at) desc limit 15"
+          "rawSql": "select git_commit as commit, count(*) filter (where verdict = 'pass')::float / nullif(count(*) filter (where verdict <> 'infra'), 0) as pass_rate, count(*) as episodes, count(*) filter (where verdict = 'pass') as pass, count(*) filter (where verdict = 'fail') as fail, count(*) filter (where verdict = 'flaky') as flaky, count(*) filter (where verdict = 'infra') as infra, bool_or(dirty) as dirty_tree, min(started_at) as first_run from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where $__timeFilter(started_at) group by git_commit order by min(started_at) desc limit 15"
         }
       ],
       "fieldConfig": {
@@ -754,7 +754,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select level, case_id || ' v' || case_version as \"case\", case when seed_set = 'heldout' then 'held-out ' || dense_rank() over (partition by seed_set order by seed) else coalesce(seed::text, '-') end as seed, case verdict when 'pass' then 1 when 'fail' then 2 when 'flaky' then 3 else 4 end as v from swarm.eval_case_latest order by level, case_id, case_version, seed"
+          "rawSql": "select level, case_id || ' v' || case_version as \"case\", case when seed_set = 'heldout' then 'held-out ' || dense_rank() over (partition by seed_set order by seed) else coalesce(seed::text, '-') end as seed, case verdict when 'pass' then 1 when 'fail' then 2 when 'flaky' then 3 else 4 end as v from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc) order by level, case_id, case_version, seed"
         }
       ],
       "fieldConfig": {
@@ -878,7 +878,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select case_id || ' v' || case_version as \"case\", case when bool_or(seed_set = 'heldout') then 'held-out' else coalesce(seed::text, '-') end as seed, count(*) filter (where verdict = 'flaky') as flaky, (select l.verdict from swarm.eval_case_latest l where l.case_id = e.case_id and l.case_version = e.case_version and l.seed is not distinct from e.seed) as latest, (array_agg(reason order by started_at desc) filter (where verdict = 'flaky'))[1] as reason, (array_agg(trace_id order by started_at desc) filter (where verdict = 'flaky'))[1] as trace_id from swarm.eval_episode e group by e.case_id, e.case_version, e.seed having count(*) filter (where verdict = 'flaky') > 0 order by max(started_at) filter (where verdict = 'flaky') desc limit 30"
+          "rawSql": "select case_id || ' v' || case_version as \"case\", case when bool_or(seed_set = 'heldout') then 'held-out' else coalesce(seed::text, '-') end as seed, count(*) filter (where verdict = 'flaky') as flaky, (select l.verdict from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc) l where l.case_id = e.case_id and l.case_version = e.case_version and l.seed is not distinct from e.seed) as latest, (array_agg(reason order by started_at desc) filter (where verdict = 'flaky'))[1] as reason, (array_agg(trace_id order by started_at desc) filter (where verdict = 'flaky'))[1] as trace_id from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') e group by e.case_id, e.case_version, e.seed having count(*) filter (where verdict = 'flaky') > 0 order by max(started_at) filter (where verdict = 'flaky') desc limit 30"
         }
       ],
       "fieldConfig": {
@@ -1041,7 +1041,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "with lat as (select * from (select * from swarm.eval_case_latest l where case_version = (select max(m.case_version) from swarm.eval_case_latest m where m.case_id = l.case_id)) x), bc as (select * from lat where case_id = 'ms-burner-city'), fr as (select * from lat where level in ('action', 'behaviour') and coalesce(cost_usd, 0) = 0 and coalesce(model_calls, 0) = 0), fa as (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where final_agreement is not null order by case_id, case_version, seed, started_at desc), fd as (select * from fa where false_done is not null or early_done is not null), ttk as (select * from fa where time_to_know_ticks is not null), opx as (select * from swarm.eval_episode where level = 'behaviour' and (coalesce(cost_usd, 0) > 0 or coalesce(model_calls, 0) > 0)), g as (\nselect 1 as o, 'ms-burner-city on held-out seeds' as test, 'at least 3 of 4' as threshold, (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) end from bc where seed_set = 'heldout') as measured, (select case when count(*) = 0 then null when count(*) filter (where pass) >= 3 then 'pass' when count(*) filter (where not pass) > 1 then 'fail' else 'open' end from bc where seed_set = 'heldout') as status, 'guess' as basis\nunion all select 2, 'ms-burner-city on dev seeds', '4 of 4', (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) end from bc where seed_set = 'dev'), (select case when count(*) = 0 then null when count(*) filter (where pass) >= 4 then 'pass' when count(*) filter (where not pass) > 0 then 'fail' else 'open' end from bc where seed_set = 'dev'), 'guess'\nunion all select 3, 'ms-burner-city median wall time', 'at most 8 min', (select round((percentile_cont(0.5) within group (order by wall_ms) / 60000)::numeric, 1) || ' min' from bc where wall_ms is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by wall_ms) <= 480000 then 'pass' else 'fail' end from bc where wall_ms is not null), 'guess'\nunion all select 4, 'ms-burner-city median cost', 'at most 0.40 USD', (select round((percentile_cont(0.5) within group (order by cost_usd))::numeric, 2) || ' USD' from bc where cost_usd is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by cost_usd) <= 0.4 then 'pass' else 'fail' end from bc where cost_usd is not null), 'guess'\nunion all select 5, 'ms-burner-city median model calls', 'at most 60', (select (percentile_cont(0.5) within group (order by model_calls))::int::text from bc where model_calls is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by model_calls) <= 60 then 'pass' else 'fail' end from bc where model_calls is not null), 'guess'\nunion all select 6, 'level 1 and free level 2', '100% pass, no flaky case', (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) || ' pass, ' || count(*) filter (where verdict = 'flaky') || ' flaky' end from fr), (select case when count(*) = 0 then null when count(*) filter (where pass) = count(*) then 'pass' else 'fail' end from fr), 'rule'\nunion all select 7, 'operator level 2', 'at least 80% over 3 repeats', (select case when count(*) > 0 then round(100.0 * sum(passes) / nullif(sum(attempts), 0)) || '% of ' || sum(attempts) || ' runs' end from opx), (select case when count(*) = 0 then null when sum(passes) >= 0.8 * sum(attempts) then 'pass' else 'fail' end from opx), 'guess'\nunion all select 8, 'tool failure rate', 'at most 15%', null, null, 'guess'\nunion all select 9, 'final agreement (level 3)', 'at least 95%, unknown counts as disagreement', (select case when count(*) > 0 then 'lowest ' || round(100 * min(final_agreement)) || '% of ' || count(*) || ' runs' end from fa), (select case when count(*) = 0 then null when min(final_agreement) >= 0.95 then 'pass' else 'fail' end from fa), 'guess'\nunion all select 9.1, 'false done (level 3)', 'zero', (select case when count(*) > 0 then 'most ' || max(false_done) || ' in ' || count(*) || ' runs' end from fd), (select case when count(*) = 0 then null when count(*) filter (where false_done is null) > 0 or max(false_done) > 0 then 'fail' else 'pass' end from fd), 'rule'\nunion all select 9.2, 'time to know (level 3)', 'reported, no threshold', (select 'median ' || round((percentile_cont(0.5) within group (order by time_to_know_ticks) / 60)::numeric) || ' s of ' || count(*) || ' runs' from ttk having count(*) > 0), (select case when count(*) > 0 then 'reported' end from ttk), 'rule'\nunion all select 10, 'idle share', 'reported, no threshold', null, null, 'rule'\nunion all select 11, 'fair play, desync', 'zero', null, null, 'rule'\nunion all select 12, 'infra errors', 'at most 5% of episodes', (select case when count(*) > 0 then round(100.0 * count(*) filter (where verdict = 'infra') / count(*), 1) || '% of ' || count(*) end from swarm.eval_episode), (select case when count(*) = 0 then null when count(*) filter (where verdict = 'infra') <= 0.05 * count(*) then 'pass' else 'fail' end from swarm.eval_episode), 'guess'\nunion all select 13, 'owner session', 'owner accepts after 30 min beside one agent', null, null, 'rule')\nselect test, threshold, coalesce(measured, 'no data') as measured, coalesce(status, 'no data') as status, basis from g order by o"
+          "rawSql": "with lat as (select * from (select * from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc) l where case_version = (select max(m.case_version) from (select distinct on (case_id, case_version, seed) * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver' order by case_id, case_version, seed, started_at desc) m where m.case_id = l.case_id)) x), bc as (select * from lat where case_id = 'ms-burner-city'), fr as (select * from lat where level in ('action', 'behaviour') and coalesce(cost_usd, 0) = 0 and coalesce(model_calls, 0) = 0), fa as (select distinct on (case_id, case_version, seed) * from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where final_agreement is not null order by case_id, case_version, seed, started_at desc), fd as (select * from fa where false_done is not null or early_done is not null), ttk as (select * from fa where time_to_know_ticks is not null), opx as (select * from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where level = 'behaviour' and (coalesce(cost_usd, 0) > 0 or coalesce(model_calls, 0) > 0)), idl as (select distinct on (e.case_id, e.case_version, e.seed) f.idle_share, f.longest_stall_seconds from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') e join swarm.agent_run r on r.trace_id = e.trace_id join swarm.run_flow f on f.run = r.run and f.agent = r.agent where e.level = 'milestone' order by e.case_id, e.case_version, e.seed, e.started_at desc), g as (\nselect 1 as o, 'ms-burner-city on held-out seeds' as test, 'at least 3 of 4' as threshold, (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) end from bc where seed_set = 'heldout') as measured, (select case when count(*) = 0 then null when count(*) filter (where pass) >= 3 then 'pass' when count(*) filter (where not pass) > 1 then 'fail' else 'open' end from bc where seed_set = 'heldout') as status, 'guess' as basis\nunion all select 2, 'ms-burner-city on dev seeds', '4 of 4', (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) end from bc where seed_set = 'dev'), (select case when count(*) = 0 then null when count(*) filter (where pass) >= 4 then 'pass' when count(*) filter (where not pass) > 0 then 'fail' else 'open' end from bc where seed_set = 'dev'), 'guess'\nunion all select 3, 'ms-burner-city median wall time', 'at most 8 min', (select round((percentile_cont(0.5) within group (order by wall_ms) / 60000)::numeric, 1) || ' min' from bc where wall_ms is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by wall_ms) <= 480000 then 'pass' else 'fail' end from bc where wall_ms is not null), 'guess'\nunion all select 4, 'ms-burner-city median cost', 'at most 0.40 USD', (select round((percentile_cont(0.5) within group (order by cost_usd))::numeric, 2) || ' USD' from bc where cost_usd is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by cost_usd) <= 0.4 then 'pass' else 'fail' end from bc where cost_usd is not null), 'guess'\nunion all select 5, 'ms-burner-city median model calls', 'at most 60', (select (percentile_cont(0.5) within group (order by model_calls))::int::text from bc where model_calls is not null), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by model_calls) <= 60 then 'pass' else 'fail' end from bc where model_calls is not null), 'guess'\nunion all select 6, 'level 1 and free level 2', '100% pass, no flaky case', (select case when count(*) > 0 then count(*) filter (where pass) || ' of ' || count(*) || ' pass, ' || count(*) filter (where verdict = 'flaky') || ' flaky' end from fr), (select case when count(*) = 0 then null when count(*) filter (where pass) = count(*) then 'pass' else 'fail' end from fr), 'rule'\nunion all select 7, 'operator level 2', 'at least 80% over 3 repeats', (select case when count(*) > 0 then round(100.0 * sum(passes) / nullif(sum(attempts), 0)) || '% of ' || sum(attempts) || ' runs' end from opx), (select case when count(*) = 0 then null when sum(passes) >= 0.8 * sum(attempts) then 'pass' else 'fail' end from opx), 'guess'\nunion all select 8, 'tool failure rate', 'at most 15%', null, null, 'guess'\nunion all select 9, 'final agreement (level 3)', 'at least 95%, unknown counts as disagreement', (select case when count(*) > 0 then 'lowest ' || round(100 * min(final_agreement)) || '% of ' || count(*) || ' runs' end from fa), (select case when count(*) = 0 then null when min(final_agreement) >= 0.95 then 'pass' else 'fail' end from fa), 'guess'\nunion all select 9.1, 'false done (level 3)', 'zero', (select case when count(*) > 0 then 'most ' || max(false_done) || ' in ' || count(*) || ' runs' end from fd), (select case when count(*) = 0 then null when count(*) filter (where false_done is null) > 0 or max(false_done) > 0 then 'fail' else 'pass' end from fd), 'rule'\nunion all select 9.2, 'time to know (level 3)', 'reported, no threshold', (select 'median ' || round((percentile_cont(0.5) within group (order by time_to_know_ticks) / 60)::numeric) || ' s of ' || count(*) || ' runs' from ttk having count(*) > 0), (select case when count(*) > 0 then 'reported' end from ttk), 'rule'\nunion all select 10, 'idle share (stage 1)', 'median at most 25% (provisional)', (select 'median ' || round(100 * percentile_cont(0.5) within group (order by idle_share)) || '% of ' || count(*) || ' runs, highest ' || round(100 * max(idle_share)) || '%' from idl having count(*) > 0), (select case when count(*) = 0 then null when percentile_cont(0.5) within group (order by idle_share) <= 0.25 then 'pass' else 'fail' end from idl), 'guess'\nunion all select 11, 'fair play, desync', 'zero', null, null, 'rule'\nunion all select 12, 'infra errors', 'at most 5% of episodes', (select case when count(*) > 0 then round(100.0 * count(*) filter (where verdict = 'infra') / count(*), 1) || '% of ' || count(*) end from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode), (select case when count(*) = 0 then null when count(*) filter (where verdict = 'infra') <= 0.05 * count(*) then 'pass' else 'fail' end from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode), 'guess'\nunion all select 13, 'owner session', 'owner accepts after 30 min beside one agent', null, null, 'rule')\nselect test, threshold, coalesce(measured, 'no data') as measured, coalesce(status, 'no data') as status, basis from g order by o"
         }
       ],
       "fieldConfig": {
@@ -1249,7 +1249,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "description": "Result files (suites), episodes and distinct seeds per seed set. For heldout, suites is the number of gate uses; the set is replaced after three."
+      "description": "Result files (suites), episodes and distinct seeds per seed set. For heldout, suites is the number of gate uses; the set is replaced after three. All seed-set versions and maps: held-out use and spend are counted over the whole history."
     },
     {
       "id": 13,
@@ -1359,7 +1359,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "description": "Episodes on held-out seeds, which only swarm eval gate runs. Seed numbers and traces are hidden on purpose: reviewers get scores, not traces."
+      "description": "Episodes on held-out seeds, which only swarm eval gate runs. Seed numbers and traces are hidden on purpose: reviewers get scores, not traces. All seed-set versions and maps: held-out use and spend are counted over the whole history."
     },
     {
       "id": 14,
@@ -1385,7 +1385,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "with e as (select *, row_number() over (partition by case_id, case_version order by started_at desc) as rn from swarm.eval_episode where verdict <> 'infra' and wall_ms is not null and $__timeFilter(started_at)) select case_id || ' v' || case_version as \"case\", count(*) as runs, round((percentile_cont(0.5) within group (order by wall_ms) / 1000)::numeric, 1) as median_wall_s, round((max(wall_ms) filter (where rn = 1) / 1000.0)::numeric, 1) as last_wall_s, (percentile_cont(0.5) within group (order by ticks))::int as median_ticks, max(ticks) filter (where rn = 1) as last_ticks, case when count(*) >= 4 then avg(wall_ms) filter (where rn <= 3) / nullif(avg(wall_ms) filter (where rn > 3), 0) - 1 end as wall_trend from e group by case_id, case_version order by case_id"
+          "rawSql": "with e as (select *, row_number() over (partition by case_id, case_version order by started_at desc) as rn from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where verdict <> 'infra' and wall_ms is not null and $__timeFilter(started_at)) select case_id || ' v' || case_version as \"case\", count(*) as runs, round((percentile_cont(0.5) within group (order by wall_ms) / 1000)::numeric, 1) as median_wall_s, round((max(wall_ms) filter (where rn = 1) / 1000.0)::numeric, 1) as last_wall_s, (percentile_cont(0.5) within group (order by ticks))::int as median_ticks, max(ticks) filter (where rn = 1) as last_ticks, case when count(*) >= 4 then avg(wall_ms) filter (where rn <= 3) / nullif(avg(wall_ms) filter (where rn > 3), 0) - 1 end as wall_trend from e group by case_id, case_version order by case_id"
         }
       ],
       "fieldConfig": {
@@ -1532,7 +1532,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "select $__timeGroupAlias(started_at, '10m'), level as metric, avg(wall_ms) / 1000.0 as wall_s from swarm.eval_episode where $__timeFilter(started_at) and verdict <> 'infra' and wall_ms is not null group by 1, 2 order by 1"
+          "rawSql": "select $__timeGroupAlias(started_at, '10m'), level as metric, avg(wall_ms) / 1000.0 as wall_s from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where $__timeFilter(started_at) and verdict <> 'infra' and wall_ms is not null group by 1, 2 order by 1"
         }
       ],
       "fieldConfig": {
@@ -1586,7 +1586,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select started_at as time, case_id || ' v' || case_version as \"case\", case when seed_set = 'heldout' then 'held-out ' || dense_rank() over (partition by seed_set order by seed) else coalesce(seed::text, '-') end as seed, level, verdict, model_calls, round(cost_usd::numeric, 3) as cost_usd, ticks, round(wall_ms / 1000.0) as wall_s, trace_id from swarm.eval_episode where (coalesce(model_calls, 0) > 0 or coalesce(cost_usd, 0) > 0) and $__timeFilter(started_at) order by 1 desc limit 50"
+          "rawSql": "select started_at as time, case_id || ' v' || case_version as \"case\", case when seed_set = 'heldout' then 'held-out ' || dense_rank() over (partition by seed_set order by seed) else coalesce(seed::text, '-') end as seed, level, verdict, git_commit as commit, model_calls, round(cost_usd::numeric, 3) as cost_usd, ticks, round(wall_ms / 1000.0) as wall_s, (select round(100 * f.idle_share) from swarm.agent_run r join swarm.run_flow f on f.run = r.run and f.agent = r.agent where r.trace_id = eval_episode.trace_id limit 1) as idle_pct, (select f.longest_stall_seconds from swarm.agent_run r join swarm.run_flow f on f.run = r.run and f.agent = r.agent where r.trace_id = eval_episode.trace_id limit 1) as longest_stall_s, trace_id from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where (coalesce(model_calls, 0) > 0 or coalesce(cost_usd, 0) > 0) and $__timeFilter(started_at) order by 1 desc limit 50"
         }
       ],
       "fieldConfig": {
@@ -1693,6 +1693,70 @@
                 "value": "-"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "idle_pct"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "value": null,
+                      "color": "green"
+                    },
+                    {
+                      "value": 25,
+                      "color": "orange"
+                    },
+                    {
+                      "value": 40,
+                      "color": "red"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "longest_stall_s"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "value": null,
+                      "color": "green"
+                    },
+                    {
+                      "value": 30,
+                      "color": "red"
+                    }
+                  ]
+                }
+              }
+            ]
           }
         ]
       },
@@ -1700,7 +1764,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "description": "Episodes that made model calls or cost money (operator brains at levels 2 to 4). trace_id links to the trace in Tempo when the runner recorded one."
+      "description": "One row per episode that called a model: verdict, commit, cost, and the run's idle share (percent; green under 25, amber to 40, red above) and longest stall in seconds (red above 30). Idle share and stall exist for runs from 2026-12-20 on and show empty before."
     },
     {
       "id": 17,
@@ -1727,7 +1791,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "select started_at as time, case_id as metric, final_agreement as value from swarm.eval_episode where final_agreement is not null and $__timeFilter(started_at) order by 1"
+          "rawSql": "select started_at as time, case_id as metric, final_agreement as value from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where final_agreement is not null and $__timeFilter(started_at) order by 1"
         },
         {
           "refId": "B",
@@ -1738,7 +1802,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "select started_at as time, 'run-wide share (reference)' as metric, belief_agreement as value from swarm.eval_episode where belief_agreement is not null and $__timeFilter(started_at) order by 1"
+          "rawSql": "select started_at as time, 'run-wide share (reference)' as metric, belief_agreement as value from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where belief_agreement is not null and $__timeFilter(started_at) order by 1"
         }
       ],
       "fieldConfig": {
@@ -1854,7 +1918,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "select started_at as time, case_id || ' (zero)' as metric, false_done as value from swarm.eval_episode where false_done is not null and false_done = 0 and $__timeFilter(started_at) order by 1"
+          "rawSql": "select started_at as time, case_id || ' (zero)' as metric, false_done as value from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where false_done is not null and false_done = 0 and $__timeFilter(started_at) order by 1"
         },
         {
           "refId": "B",
@@ -1865,7 +1929,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "select started_at as time, case_id || ' (above zero)' as metric, false_done as value from swarm.eval_episode where false_done is not null and false_done > 0 and $__timeFilter(started_at) order by 1"
+          "rawSql": "select started_at as time, case_id || ' (above zero)' as metric, false_done as value from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where false_done is not null and false_done > 0 and $__timeFilter(started_at) order by 1"
         }
       ],
       "fieldConfig": {
@@ -1956,7 +2020,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "select started_at as time, case_id as metric, time_to_know_ticks / 60.0 as value from swarm.eval_episode where time_to_know_ticks is not null and $__timeFilter(started_at) order by 1"
+          "rawSql": "select started_at as time, case_id as metric, time_to_know_ticks / 60.0 as value from (select * from swarm.eval_episode where coalesce(map_profile, 'unknown') like '$mapprofile' and coalesce(seed_set_version::text, 'unknown') like '$setver') eval_episode where time_to_know_ticks is not null and $__timeFilter(started_at) order by 1"
         }
       ],
       "fieldConfig": {
@@ -1995,7 +2059,56 @@
     "swarm"
   ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "mapprofile",
+        "label": "Map",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "postgres"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false,
+        "hide": 0,
+        "description": "Map profile of the episodes shown. Default settings is the current series; peaceful-map rows are from before 2026-12-20 07:28 UTC (or declared by the case).",
+        "query": {
+          "rawSql": "select txt as __text, val as __value from (select case when m = 'default' then 'default (current)' else m end as txt, m as val, (m <> 'default')::int as o from (select distinct coalesce(map_profile, 'unknown') as m from swarm.eval_episode union select 'default') x union all select 'all', '%', 9) t order by o, val",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true
+        },
+        "definition": "mapprofile",
+        "current": {},
+        "options": []
+      },
+      {
+        "name": "setver",
+        "label": "Seed set",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "postgres"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "includeAll": false,
+        "multi": false,
+        "hide": 0,
+        "description": "Version of eval/seeds.json the episodes ran on. The newest version is the default.",
+        "query": {
+          "rawSql": "select txt as __text, val as __value from (select case when v = (select max(seed_set_version) from swarm.eval_episode) then 'version ' || v || ' (current)' else 'version ' || v end as txt, v::text as val, -v as o from (select distinct seed_set_version as v from swarm.eval_episode where seed_set_version is not null) x union all select 'all', '%', 9) t order by o, val",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true
+        },
+        "definition": "setver",
+        "current": {},
+        "options": []
+      }
+    ]
   },
   "time": {
     "from": "now-24h",

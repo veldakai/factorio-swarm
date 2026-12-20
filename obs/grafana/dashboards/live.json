@@ -627,19 +627,593 @@
     },
     {
       "id": 109,
-      "type": "row",
-      "title": "Events across agents",
-      "collapsed": false,
+      "type": "gauge",
+      "title": "Idle share",
+      "transparent": true,
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
       "gridPos": {
         "x": 0,
         "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "description": "Share of the latest run spent waiting (model, wait, nothing to do) instead of acting. Written once when the run ends (swarm_agent_idle_share), so it shows after the run. Green under 25 percent, amber to 40, red above.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(last_over_time(swarm_agent_idle_share{agent=\"$agent\"}[6h]))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "idle share"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true,
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 0,
+          "noValue": "after the run",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.25,
+                "color": "orange"
+              },
+              {
+                "value": 0.4,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 110,
+      "type": "stat",
+      "title": "Longest stall",
+      "description": "The longest stretch of the latest run with nothing visible happening (swarm_agent_longest_stall_seconds). Red above 30 seconds. Written when the run ends.",
+      "transparent": true,
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(last_over_time(swarm_agent_longest_stall_seconds{agent=\"$agent\"}[6h]))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "longest stall"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "firstNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 28,
+          "titleSize": 14
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1,
+          "noValue": "after the run",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 30,
+                "color": "red"
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 111,
+      "type": "stat",
+      "title": "Filler steps, seconds",
+      "description": "Coded work the driver does while a model call or a wait is running (swarm_agent_filler_steps_total, swarm_agent_filler_seconds_total), all runs of this agent.",
+      "transparent": true,
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(swarm_agent_filler_steps_total{agent=\"$agent\"})",
+          "instant": true,
+          "range": false,
+          "legendFormat": "steps"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(swarm_agent_filler_seconds_total{agent=\"$agent\"})",
+          "instant": true,
+          "range": false,
+          "legendFormat": "seconds"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "firstNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "horizontal",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 24,
+          "titleSize": 14
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "mappings": [],
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 112,
+      "type": "stat",
+      "title": "Spend this hour, cap",
+      "description": "Dollars this agent spent in the last hour (swarm_agent_cost_usd_total) against its hourly cap from the play session. No cap shown when the agent runs outside swarm play.",
+      "transparent": true,
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 5,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(swarm_agent_cost_usd_total{agent=\"$agent\"}[1h]))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "this hour $"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select agent_cap as \"cap $ per hour\" from swarm.play_session where alive and position(',' || '$agent' || ',' in ',' || agents || ',') > 0 order by started_at desc limit 1"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "firstNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "horizontal",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 22,
+          "titleSize": 14
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "mappings": [],
+          "unit": "none",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 113,
+      "type": "stat",
+      "title": "Last chat heard",
+      "description": "What the chat reflex made of the last line the agent heard (heard: lines in Loki). The chat replies the agent says are not emitted yet.",
+      "transparent": true,
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 17,
+        "y": 15,
+        "w": 7,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"factorio-swarm-agent\"} | swarm_agent=\"$agent\" | swarm_kind=\"heard\" | line_format \"{{ trimPrefix \\\"heard: \\\" __line__ }}\"",
+          "queryType": "range",
+          "maxLines": 1,
+          "direction": "backward"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "firstNotNull"
+          ],
+          "fields": "/^Line$/",
+          "values": false
+        },
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 16,
+          "titleSize": 14
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "nothing heard yet",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "mappings": [],
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 114,
+      "type": "row",
+      "title": "Play session and team",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 20,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 110,
+      "id": 115,
+      "type": "stat",
+      "title": "Human online",
+      "description": "From the play supervisor (session.json, humans): who is in the game now. The game pauses and the agents wait when nobody is. No tile data means no swarm play session is running.",
+      "transparent": true,
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 8,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select case when humans <> '' then humans else 'nobody' end as \"human\", case when paused then 'paused' else 'running' end as \"game\", case when cap_reached then 'cap reached' else 'spending' end as \"spend\" from swarm.play_session where alive order by started_at desc limit 1"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "firstNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "vertical",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 24,
+          "titleSize": 14
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "no play session",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "mappings": [],
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 116,
+      "type": "stat",
+      "title": "Board requests",
+      "description": "Requests one agent put on the board in the newest game: still open, and met.",
+      "transparent": true,
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 21,
+        "w": 6,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*) filter (where kind = 'request_open') - count(*) filter (where kind = 'request_met') as open, count(*) filter (where kind = 'request_met') as met from swarm.board_event where game = (select game from swarm.board_event order by at desc limit 1)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "firstNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "horizontal",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 32,
+          "titleSize": 14
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "mappings": [],
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "open"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "met"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 117,
+      "type": "table",
+      "title": "Team: claims, refused calls, requests",
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 21,
+        "w": 10,
+        "h": 6
+      },
+      "description": "Per agent in the newest game (board_event): areas claimed, refused calls (claim refused or in conflict, action refused), tasks joined as a helper, requests asked and how many of them were met, requests answered. Help turns of the team driver are not logged on the board.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with e as (select * from swarm.board_event where game = (select game from swarm.board_event order by at desc limit 1)) select agent, count(*) filter (where kind = 'claim_area') as claims, count(*) filter (where kind in ('claim_refused', 'claim_conflict', 'violation_refused')) as refused, count(*) filter (where kind = 'task_joined') as joined, count(*) filter (where kind = 'request_open') as asked, (select count(*) from e m where m.kind = 'request_met' and m.detail::jsonb ->> 'from' = e.agent) as asked_met, count(*) filter (where kind = 'request_met') as answered from e where agent is not null group by agent order by agent"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No board events yet",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 118,
+      "type": "row",
+      "title": "Events across agents",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 119,
       "type": "logs",
       "title": "Goals done, tasks, claims, what owners said, rules added",
       "transparent": true,
@@ -649,7 +1223,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 28,
         "w": 24,
         "h": 10
       },
@@ -679,20 +1253,20 @@
       }
     },
     {
-      "id": 111,
+      "id": 120,
       "type": "row",
       "title": "Team board",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 38,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 112,
+      "id": 121,
       "type": "table",
       "title": "Board events",
       "transparent": true,
@@ -702,7 +1276,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 39,
         "w": 24,
         "h": 8
       },

@@ -172,12 +172,12 @@ page and sit after the variables. To add a dashboard, add it to `TABS` and run
 | Dashboard | URL | Refresh | Answers |
 | --- | --- | --- | --- |
 | Swarm (home) | http://127.0.0.1:3030/d/swarm-home | 15 s | progress, current stage and goal, items in flow, blocked items with notes, servers and agent clients (profile, CPU, memory, fps, budget), the Machine row, cost, commits, latest events |
-| Live | /d/swarm-live | 5 s | one card per running agent: model, goal, last words, last tool calls, goal tiles, steps and cost; the feed of goals, claims, chat heard and rules, the team board events ([Stream](#stream)) |
+| Live | /d/swarm-live | 5 s | one card per running agent: model, goal, last words, last tool calls, goal tiles, steps and cost, idle share (green under 25 percent, amber to 40, red above), longest stall (red above 30 s), filler steps and seconds, spend this hour against the play cap, last chat heard; then play session (human online, game paused, cap reached), the team (requests open and met, claims, refused calls, joined tasks per agent), the feed of goals, claims, chat heard and rules, the team board events ([Stream](#stream)) |
 | Build matrix | /d/swarm-matrix | 15 s | every track by stage with done/total, blocked items with notes, every item of the current stage, all items with state, phase and note |
 | Development flow | /d/swarm-flow | 15 s | done by stage and track, items being worked on (brief, build, review, fix, blocked: title, agent, model, time in phase, time left, cost, note), phase timeline (items active in the range, newest first, at most 30, coloured by phase name), rounds, events, commits |
 | Cost | /d/swarm-cost | 30 s | session, today and total cost, lead share, cost per accepted item and per commit (with and without the lead), running totals by role, model and kind, per item, per session |
-| Game agents | /d/swarm-agents | 30 s | servers and agent clients, the Machine row, runs (model, steps, cost, outcome, tool failure share, link to the trace in Tempo), cost by model, tool failure rate by tool and by reason, model calls, goal results, GUI layout fallbacks (zero is good) |
-| Evaluation | /d/swarm-eval | 30 s | pass rate by level over time and by commit, latest verdict per case and seed, flaky list, wall time and ticks per case with trend, cost and model calls, held-out gate runs and gate uses per seed set, final agreement, false done and time to know per case, the stage 1 gate rows with measured value or "no data" |
+| Game agents | /d/swarm-agents | 30 s | servers and agent clients, the Machine row, runs (model, steps, cost, outcome, tool failure share, link to the trace in Tempo), cost by model, tool failure rate by tool and by reason, model calls, goal results, GUI layout fallbacks (zero is good), idle share and longest stall by agent, filler by agent, the Jev shadow (agreement rate, median latency of both sides; "no data" until an agent ran with `--shadow-jev`) |
+| Evaluation | /d/swarm-eval | 30 s | filters Map and Seed set (default: default settings, newest seed-set version; "all" shows everything); pass rate by level over time and by commit, latest verdict per case and seed, flaky list, wall time and ticks per case with trend, cost and model calls, held-out gate runs and gate uses per seed set, final agreement, false done and time to know per case, per episode commit, cost, idle share and longest stall, the stage 1 gate rows with measured value or "no data" (idle share: median of the latest run per case and seed at most 25 percent, labelled provisional) |
 | Item | /d/swarm-item?var-item=ID | 30 s | one item: phases, runs, commits, events (linked from tables) |
 
 Other pages as an OBS browser source, 1920x1080, no chrome around the panels (the stream pages have their own URLs, see [Stream](#stream)):
@@ -280,11 +280,17 @@ The **Evaluation** page reads `eval_episode` and the view `eval_case_latest` (ro
 `runtime/eval/results`, see [evaluation.md](evaluation.md)). Counts of latest results use the
 newest version of each case. Seeds of the held-out set are shown as "held-out N", never as
 numbers, and held-out episodes show no trace. The gate panel computes the stage 1 rows of the
-gate table in SQL; a row with nothing to measure says "no data" (tool failure rate, idle share,
+gate table in SQL; a row with nothing to measure says "no data" (tool failure rate,
 fair play and the owner session today). Level 3 belief is three panels of per-episode points:
 final agreement against the 0.95 line (the old run-wide share as a faint reference), false done
 (red above zero) and median time to know in seconds; the gate rows take the latest episode of each
-case and seed. A trace link appears when an
+case and seed. The page has two filters, Map and
+Seed set (version of `eval/seeds.json`), set to default settings and the newest version; "all" mixes
+them. Held-out gate runs, gate uses and spend ignore the filters (history). The runner does not yet
+write the map profile or the seed-set version into the result file, so the loader derives them from
+the start time (peaceful and version 1 before 2026-12-20 07:28 and 07:39 UTC) and takes the fields
+`map` and `seedSetVersion` once they exist. Idle share and longest stall per episode come from the
+`flow` span of the run that the episode's trace id belongs to; runs before 2026-12-20 have none. A trace link appears when an
 episode carries a `trace_id` (the runner does not write one yet).
 
 ## Tables (schema swarm)
@@ -300,6 +306,9 @@ episode carries a `trace_id` (the runner does not write one yet).
 | env_status | kind, name | server and client files, pid check, bridge ping (swarm status); profile, cpu_pct, memory_mb, fps of running clients, memory of running servers, kind machine for free memory |
 | eval_episode | id | runtime/eval/results/*.jsonl (one row per case result) |
 | agent_run, agent_step, model_call, tool_call, goal_result | span or trace ids | runtime/traces/RUN/AGENT.jsonl |
+| run_flow | trace_id | the `flow` span at the end of a run (runtime/traces): idle share, longest stall, filler seconds; join to agent_run on run and agent |
+| shadow_ask | agent, at, reflex | runtime/agents/NAME/shadow.jsonl and `.1` (Jev shadow): agreement and both latencies, never the question or answers |
+| play_session | name | runtime/play/NAME/session.json: agents, caps, humans online, paused, supervisor alive |
 | loader_sent | kind, key | written by the loader |
 
 **Pruning.** item, stage, track and commit follow their source exactly: a row that is gone

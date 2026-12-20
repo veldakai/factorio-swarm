@@ -9,7 +9,8 @@ import { isPhaseLine, readLog, workLogPath } from '../rig/src/work.ts';
 import { loadSession, transcriptsDir } from '../rig/src/usage.ts';
 import { psqlScript } from '../rig/src/obs.ts';
 import { GIT_LOG_ARGS, TABLES, commitRows, evalGoalRows, evalRows, logRows, matrixRows, parseGitLog, parseSpans, sessionRows, traceRows } from './rows.ts';
-import { boardRows } from './rows.ts';
+import { boardRows, playSessionRow, shadowRows } from './rows.ts';
+import { sessionAlive, type Session } from '../rig/src/play.ts';
 import { pruneAllSql, pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
 import { SERVICE, deliver, devMetrics, feedEvents, finishedPhaseSeconds, unsent } from './events.ts';
 import { sendLog, sendMetrics } from './otlp.ts';
@@ -55,6 +56,30 @@ function boardEvents(): Row[] {
   });
 }
 
+/** The Jev shadow logs of every agent (runtime/agents/NAME/shadow.jsonl and the rotated .1): history stays, the key is agent, time and reflex. */
+function shadowAsks(): Row[] {
+  const dir = path.join(RUNTIME, 'agents');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).flatMap((a) => ['shadow.jsonl.1', 'shadow.jsonl'].flatMap((f) => {
+    const p = path.join(dir, a, f);
+    return fs.existsSync(p) ? shadowRows(a, fs.readFileSync(p, 'utf8')) : [];
+  }));
+}
+
+/** The play sessions under runtime/play (one session.json each); a file that does not parse is skipped. */
+function playSessions(): Row[] {
+  const dir = path.join(RUNTIME, 'play');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).flatMap((n) => {
+    const p = path.join(dir, n, 'session.json');
+    try {
+      const s = JSON.parse(fs.readFileSync(p, 'utf8')) as Session;
+      const r = playSessionRow(s as never, sessionAlive(s), fs.statSync(p).mtimeMs);
+      return r ? [r] : [];
+    } catch { return []; }
+  });
+}
+
 export async function loadOnce(): Promise<LoadResult> {
   const t0 = Date.now();
   const warnings: string[] = [];
@@ -74,7 +99,7 @@ export async function loadOnce(): Promise<LoadResult> {
     }
   } else warnings.push(`no transcripts at ${dir}`);
 
-  const traces: Record<string, Row[]> = { agent_run: [], agent_step: [], model_call: [], tool_call: [], goal_result: [] };
+  const traces: Record<string, Row[]> = { agent_run: [], agent_step: [], model_call: [], tool_call: [], goal_result: [], run_flow: [] };
   for (const f of traceFiles()) {
     const r = traceRows(parseSpans(fs.readFileSync(f, 'utf8')));
     for (const k of Object.keys(traces)) traces[k].push(...(r as Record<string, Row[]>)[k]);
@@ -91,7 +116,7 @@ export async function loadOnce(): Promise<LoadResult> {
   const all: [keyof typeof TABLES, Row[]][] = [
     ['stage', m.stage], ['track', m.track], ['item', m.item], ['phase_event', l.phase_event], ['spend_line', l.spend_line], ['commit', commits],
     ['session', sessions.session], ['run', sessions.run], ['run_usage', sessions.run_usage],
-    ['env_status', env ?? []], ['agent_run', traces.agent_run], ['agent_step', traces.agent_step], ['model_call', traces.model_call], ['tool_call', traces.tool_call], ['goal_result', traces.goal_result],
+    ['env_status', env ?? []], ['agent_run', traces.agent_run], ['agent_step', traces.agent_step], ['model_call', traces.model_call], ['tool_call', traces.tool_call], ['goal_result', traces.goal_result], ['run_flow', traces.run_flow], ['shadow_ask', shadowAsks()], ['play_session', playSessions()],
     ['eval_episode', evals], ['eval_goal', evalGoals],
   ];
   const stmts = all.map(([t, rows]) => upsertSql(TABLES[t], rows)).filter(Boolean);

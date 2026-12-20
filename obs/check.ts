@@ -65,7 +65,7 @@ export async function configureOrg(): Promise<void> {
   if (r.status !== 200) throw new Error(`org preferences: ${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
 }
 
-export async function checkPanels(vars: Record<string, string> = { item: 'registry', agent: 'e21' }): Promise<{ total: number; failures: string[] }> {
+export async function checkPanels(vars: Record<string, string> = { item: 'registry', agent: 'e21', mapprofile: 'default', setver: '2' }): Promise<{ total: number; failures: string[] }> {
   const failures: string[] = [];
   let total = 0;
   for (const d of readDashboards()) {
