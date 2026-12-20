@@ -132,6 +132,25 @@ Not verified: two engines in a live game, a layout with pipes in a live game, se
 facing from the shore and cannot be turned after it is built (the result says the facing it got), and a steam engine has two ways only
 (asking south builds north, west builds east; both measured). `rotate` on either still fails.
 
+## Where the hands stand for a click
+
+`place` and every click on an entity in reach (open, insert, take, rotate) first take the few steps that put the target
+inside the part of the screen a click can use (`Player.standForClick`, `standPoint` in `rig/src/player.ts`). Measured on
+2.1.25 at window 1280 x 720, zoom 1.5, GUI scale 1.25: the view shows 7.5 tiles above and below the character and
+13.3 to each side, so a target 8 tiles up or down is in reach but off screen.
+
+| Rule | Value |
+|---|---|
+| Distance | within build or normal reach minus 1.5 tiles |
+| Edges | one tile in from the top and left edge |
+| Bottom band (hotbar) | 62 points (a click there hits the GUI), plus half a tile |
+| Right band (minimap, shortcut bar, hover panel) | 160 points, plus half a tile |
+
+The bands scale with the GUI scale; the tile size comes from the view sense each time. The result of a step is a
+nearest-spot move, not a new plan. `hover` fails with `off screen (under the hotbar or the side panel)` for a point in a band,
+`off screen` outside the window, `out of reach` and `not placed (blocked ...)` as before. Not checked: obstacles on the spot
+chosen (the walk plans around them, but a spot in water ends the walk short).
+
 ## look_shore
 
 A look, not a routine (`Looks.shoreNearest`, `rig/src/shore.ts`). No arguments: where is the nearest shore a pump fits and the agent can walk to.

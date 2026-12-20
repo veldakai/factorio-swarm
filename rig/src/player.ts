@@ -62,6 +62,61 @@ export const GUI_LAYOUTS: Record<string, { inventory: Pos; recipes: Pos; search:
   },
 };
 
+
+// ---------- where to stand for a click ----------
+// The camera is centred on the character, so a target's screen spot depends only on its offset from the character.
+// The world is clickable inside the window minus one tile at every edge, the hotbar band at the bottom and the
+// panel column at the right (minimap, shortcut bar, hover panel). Measured on 2.1.25, window 1280 x 720 points,
+// GUI scale 1.25 (zoom 1.5: 7.5 tiles above and below the character, 13.3 to each side); both bands scale with the GUI scale.
+const GUI_BOTTOM_PT = 62, GUI_RIGHT_PT = 160, GUI_SCALE_MEASURED = 1.25;
+/** Spare distance kept when choosing a stand-off spot, so a walk that ends a little short still lands inside the box. */
+const STAND_SLACK = 0.3;
+/** Reach distance kept in hand: stand-off spots are chosen within reach minus this, like the walk before a build. */
+const REACH_MARGIN = 1.5;
+
+/** The offsets from the character (tiles) at which a target can be clicked. */
+export interface ClickBox { minX: number; maxX: number; minY: number; maxY: number }
+
+/** True when a window point lies under the hotbar band or the right panel column (a click there hits the GUI). */
+export function inGuiBand(p: Pos, win: { w: number; h: number }, guiScale: number): boolean {
+  const s = guiScale / GUI_SCALE_MEASURED;
+  return p.y > win.h - GUI_BOTTOM_PT * s || p.x > win.w - GUI_RIGHT_PT * s;
+}
+
+export function clickBox(win: { w: number; h: number }, ptsPerTile: number, guiScale: number): ClickBox {
+  const k = ptsPerTile, s = guiScale / GUI_SCALE_MEASURED;
+  return {
+    minX: -(win.w / 2 - k) / k, maxX: (win.w / 2 - GUI_RIGHT_PT * s - k / 2) / k,
+    minY: -(win.h / 2 - k) / k, maxY: (win.h / 2 - GUI_BOTTOM_PT * s - k / 2) / k,
+  };
+}
+
+/** Whether a target at this offset from the character is within reach and inside the box. */
+export function clickable(offset: Pos, box: ClickBox, reach: number): boolean {
+  return Math.hypot(offset.x, offset.y) <= reach - REACH_MARGIN && offset.x >= box.minX && offset.x <= box.maxX && offset.y >= box.minY && offset.y <= box.maxY;
+}
+
+/**
+ * Null when standing at `from` already allows the click; else the nearest spot that does (a few steps, not a re-plan):
+ * inside the target's click box and within reach, both a little tighter than needed so the walk can end short.
+ */
+export function standPoint(from: Pos, target: Pos, box: ClickBox, reach: number): Pos | null {
+  if (clickable({ x: target.x - from.x, y: target.y - from.y }, box, reach)) return null;
+  const R = reach - REACH_MARGIN - STAND_SLACK;
+  // The spots the target is clickable from: the box mirrored about the target, cut by the reach circle. Alternating
+  // projections onto the two convex sets (the target itself is in both) end on the nearest point of the cut.
+  const lo = { x: target.x - box.maxX + STAND_SLACK, y: target.y - box.maxY + STAND_SLACK };
+  const hi = { x: target.x - box.minX - STAND_SLACK, y: target.y - box.minY - STAND_SLACK };
+  let s = { x: from.x, y: from.y };
+  for (let i = 0; i < 30; i++) {
+    s = { x: Math.min(hi.x, Math.max(lo.x, s.x)), y: Math.min(hi.y, Math.max(lo.y, s.y)) };
+    const d = Math.hypot(s.x - target.x, s.y - target.y);
+    if (d <= R) break;
+    s = { x: target.x + ((s.x - target.x) * R) / d, y: target.y + ((s.y - target.y) * R) / d };
+  }
+  return s;
+}
+
 export class Player {
   readonly bridge: Bridge;
   readonly name: string;
@@ -390,12 +445,26 @@ export class Player {
 
   // ---------- pointing ----------
 
+  /**
+   * Walks the few steps (if any) after which a click on `target` is within `reach` and inside the clickable part of
+   * the screen (see clickBox). Reasons: the walk's own.
+   */
+  async standForClick(target: Pos, reach: number): Promise<Result<{ moved: boolean }>> {
+    const [v, me] = await Promise.all([this.view(), this.self()]);
+    if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view' };
+    const to = standPoint(v.position, target, clickBox(this.window, this.ptsPerTile(v), me.scale), reach);
+    if (!to) return { ok: true, moved: false };
+    const w = await this.walkTo(to, STAND_SLACK, 15000);
+    return w.ok ? { ok: true, moved: true } : w;
+  }
+
   /** Moves the cursor onto a world position (must be on screen in game view); returns what is selected. */
   async hover(world: Pos): Promise<Result<{ screen: Pos; selected: SelfState['selected'] }>> {
     const v = await this.view();
     if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view' };
     const screen = this.toScreen(world, v);
     if (!this.onScreen(screen)) return { ok: false, reason: 'off screen', screen };
+    if (inGuiBand(screen, this.window, (await this.self()).scale)) return { ok: false, reason: 'off screen (under the hotbar or the side panel)', screen };
     await this.moveMouse(screen);
     // The game picks the entity under the cursor about 4 to 5 ticks after the mouse moved (measured on 2.1.25), so
     // wait for 6 ticks by the game's own clock, not by the wall clock: a slow client needs longer.
@@ -614,10 +683,12 @@ export class Player {
     const want = info.rot ? opts.direction : undefined;
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: 'no character' };
-    if (dist(me.position, pos) > me.reach.build - 1.5) {
+    if (dist(me.position, pos) > me.reach.build - REACH_MARGIN) {
       const w = await this.walkTo(pos, me.reach.build - 2);
       if (!w.ok) return w;
     }
+    const st = await this.standForClick(pos, me.reach.build);
+    if (!st.ok) return st;
     // A stack picked fresh starts facing north (measured); one already in the hand keeps what this Player turned it to.
     let known: Dir | null = !me.cursor || me.cursor.name !== item ? 'north' : this.hand?.item === item ? this.hand.dir : null;
     const pick = await this.pickItem(item);
@@ -772,7 +843,14 @@ export class Player {
     const [found] = await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1, reach: true });
     if (!found) return { ok: false, reason: 'not found' };
     if (!found.reachable) return { ok: false, reason: 'out of reach', distance: found.dist };
-    return { ok: true, entity: found };
+    // In reach but maybe off screen or under the hotbar: take the few steps that make the click possible.
+    const st = await this.standForClick(found.position, me.reach.reach);
+    if (!st.ok) return st;
+    if (!st.moved) return { ok: true, entity: found };
+    const [again] = await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1, reach: true });
+    if (!again) return { ok: false, reason: 'not found' };
+    if (!again.reachable) return { ok: false, reason: 'out of reach', distance: again.dist };
+    return { ok: true, entity: again };
   }
 
   /** Left-clicks an entity in reach to open its GUI; verified: the opened GUI is that entity. */
