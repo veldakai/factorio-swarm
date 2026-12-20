@@ -664,9 +664,9 @@
         {
           "id": "fresh-after-act",
           "title": "A tool that changes a machine leaves a fresh look of it (what the player just saw), not a stale one",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: scoped invalidation of at looks"
+          "note": "landed: tools record a fresh look after acting; chest takes, gather, filler, craft no longer void every machine look; reviewed with one fix round; live 4 of 4 on first part"
         }
       ]
     },
