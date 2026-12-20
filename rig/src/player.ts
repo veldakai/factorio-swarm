@@ -1083,7 +1083,6 @@ export class Player {
   }
 }
 
-/** " (blocked by: 3 x stone-furnace, water)" for what lies within r tiles of at, or "" when nothing is known there. */
 /**
  * A built entity faces `want` as far as a player can tell: an offshore pump takes its facing from the shore (R on the cursor does not
  * turn it, nor can it be turned once built), and a steam engine has two ways only (south is north, west is east).
@@ -1093,6 +1092,7 @@ export function facingAccepted(entity: string, got: Dir, want: Dir): boolean {
   return entity === 'steam-engine' && turnsFor(got, want) % 2 === 0; // measured: R on its cursor and on the built engine toggles north/east only
 }
 
+/** " (blocked by: 3 x stone-furnace, water)" for what lies within r tiles of at, or "" when nothing is known there. */
 export function describeBlock(obs: { boxes: number[][]; water: number[][]; names?: string[] } | null, at: Pos, r: number, where: string): string {
   if (!obs) return '';
   const count = new Map<string, number>();

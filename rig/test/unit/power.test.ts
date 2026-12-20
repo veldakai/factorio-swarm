@@ -276,9 +276,12 @@ test('power: a slow walk ends before the cap in a partial result that says what 
   (w3.hands as any).self = async () => ({ position: P(0, 0), reach: { build: 10, reach: 10, resource: 2.7 }, inventory: [{ name: 'offshore-pump', count: 1 }, { name: 'boiler', count: 1 }, { name: 'steam-engine', count: 1 }, { name: 'small-electric-pole', count: 8 }, { name: 'coal', count: 20 }], cursor: null });
   (w3.hands as any).walkTo = async () => { c3 += 50_000; return { ok: true, position: P(0, 0) }; };
   const r3 = await power(w3.hands, { consumer: lab, maxSeconds: 52, now: () => c3 });
-  assert.ok(!r3.ok && /out of time .* while (walking back to the boiler|fuelling the boiler)\. Built: offshore-pump, boiler, steam-engine, small-electric-pole(, small-electric-pole)*\. Missing: fuel in the boiler\. Call setup_power again\./.test(r3.reason), JSON.stringify(r3));
+  assert.ok(!r3.ok && /out of time .* while (walking back to the boiler|fuelling the boiler)\. Built: offshore-pump at [-\d.,]+, boiler at .*Remaining: fuel in the boiler\. Finish by hand: .*Do not call setup_power again\./.test(r3.reason), JSON.stringify(r3));
+  assert.ok(!/setup_power again\b(?<!Do not call setup_power again)/.test(r3.reason.replace('Do not call setup_power again', '')), r3.reason);
   // fuelled, then the status looks run out of time
   c3 = 0;
   const r4 = await power(w3.hands, { consumer: lab, maxSeconds: 60, now: () => c3 });
-  assert.ok(!r4.ok && /out of time .* while checking power .*everything is built and fuelled\. Built: .*Call setup_power again\./.test(r4.reason), JSON.stringify(r4));
+  assert.ok(!r4.ok && /out of time .* while checking power .*everything is built and fuelled\. Built: .*Remaining: nothing\. Finish by hand: .*Do not call setup_power again\./.test(r4.reason), JSON.stringify(r4));
+  // once a piece is placed no result tells the model to call setup_power again; before any piece it does (r1 above)
+  assert.ok(!/(?<!not )call setup_power again/i.test(r3.reason + r4.reason));
 });

@@ -34,7 +34,7 @@ automation is already researched, pick the next one the screen offers; that is n
 
 | Sign | Next move |
 | --- | --- |
-| missing ITEM, still to craft | craft that list, call setup_power again |
-| no water in view or charted near | `look_map` toward water, walk there, call again |
+| missing ITEM, or no water in view (nothing placed yet) | craft the list, or `look_map` toward water and walk there; call setup_power again |
+| Built: .. Remaining: .. (a part is placed) | never call setup_power again: finish by hand (By hand above) |
 | lab says no power | hover each pole and the engine: add a pole at the gap |
 | no layout fits | walk 20 tiles along the shore, call again |

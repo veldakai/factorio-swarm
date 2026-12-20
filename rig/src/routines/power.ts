@@ -165,10 +165,20 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
   const placed: Placed[] = [];
   const statuses: Record<string, string | null> = {};
   const summary = (): Summary => ({ routine: POWER.name, version: POWER.version, seconds: Math.round((now() - t0) / 100) / 10, placed, statuses });
+  let plan: Piece[] = []; // what is to be built, once the layout is chosen
+  let fuelled = false;
   const fail = async (reason: string): Promise<PowerResult> => {
     await h.releaseAll().catch(() => {});
     await h.clearCursor().catch(() => {});
-    return { ok: false, reason, ...summary() };
+    return { ok: false, reason: placed.length ? `${reason}. ${handFinish()}` : reason, ...summary() };
+  };
+  /** After a piece is placed a retry cannot work (the bag no longer holds it, the spot is taken): list it and send the player to finish by hand. */
+  const handFinish = (): string => {
+    const standing = (b: Piece) => placed.some((p) => p.name === b.name && near(p.position, b.position, 0.6));
+    const missing = plan.filter((b) => !standing(b)).map((b) => `${b.name} at ${b.position.x},${b.position.y}`);
+    if (!fuelled) missing.push('fuel in the boiler');
+    const built = placed.map((p) => `${p.name} at ${p.position.x},${p.position.y}`).join(', ');
+    return `Built: ${built}. Remaining: ${missing.length ? missing.join(', ') : 'nothing'}. Finish by hand: place the missing pieces next to the built ones, insert coal into the boiler, look at the lab. Do not call setup_power again.`;
   };
   try {
     const engines = o.engines ?? 1;
@@ -177,15 +187,11 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
     const left = () => o.maxSeconds * 1000 - (now() - t0);
     const pause = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, Math.min(ms, left()))));
-    let plan: Piece[] = []; // what is to be built, once the layout is chosen
-    let fuelled = false;
     /** The time is up: say what stands, what is missing and what to do. A walk or a wait never runs past the time left. */
     const outOfTime = (what: string): Promise<PowerResult> => {
-      const standing = (b: Piece) => placed.some((p) => p.name === b.name && near(p.position, b.position, 0.6));
-      const list = (xs: string[]) => (xs.length ? xs.join(', ') : 'nothing');
-      const missing = plan.length ? plan.filter((b) => !standing(b)).map((b) => b.name) : ['offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole'];
-      if (plan.length && !fuelled) missing.push('fuel in the boiler');
-      return fail(`out of time after ${Math.round((now() - t0) / 100) / 10} s while ${what}. Built: ${list(placed.map((p) => p.name))}. Missing: ${list(missing)}. Call setup_power again.`);
+      const head = `out of time after ${Math.round((now() - t0) / 100) / 10} s while ${what}`;
+      // nothing placed: a retry starts clean; otherwise fail() adds what stands and the by-hand finish
+      return fail(placed.length ? head : `${head}. Built: nothing. Missing: offshore-pump, boiler, steam-engine, small-electric-pole. Call setup_power again.`);
     };
     /** Walk with the time left as the limit (60 s at most). */
     const walk = async (pos: Pos, tol: number): Promise<Result<{ position: Pos }>> => {
