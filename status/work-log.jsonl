@@ -312,3 +312,6 @@
 {"at":"2026-12-20T11:22:52.252Z","item":"focus-steal","phase":"build","agent":"bridge-engineer","model":"claude-opus-5-5","note":"measure focus changes over a client's life, then stop launches activating"}
 {"at":"2026-12-20T11:34:25.677Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"urgent: hide() proxy breaks the real Player (this = proxy)"}
 {"at":"2026-12-20T11:52:52.852Z","item":"multi-agent-map","phase":"committed","commit":"84e83c6"}
+{"at":"2026-12-20T12:21:21.821Z","item":"client-disk","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"shared atlas cache and client folder cleaning"}
+{"at":"2026-12-20T12:21:21.928Z","item":"no-backup","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"remove push to backup remote from land"}
+{"at":"2026-12-20T12:21:28.828Z","item":"stream-control","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"building stream control (OBS websocket client, layout, control server, Stream Deck plugin)"}
