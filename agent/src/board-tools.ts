@@ -44,6 +44,8 @@ const UNKNOWN_SIZE = 3;
 const NEAR_HUMAN_TILES = 30;
 const MESSAGE_CHARS = 200;
 export const BOARD_TOOLS = ['board_list', 'board_claim_task', 'board_claim_area', 'board_release', 'board_done', 'board_message', 'board_request', 'board_request_met', 'board_share', 'board_plan', 'board_plan_edit', 'board_plan_remove'];
+/** The same message or request is not sent again within this many game ticks (5 minutes). */
+export const REPEAT_TICKS = 5 * 60 * 60;
 /** Board requests one agent may post in one run (a run that restarts starts the count again). */
 export const MAX_REQUESTS_PER_RUN = 12;
 
@@ -150,6 +152,17 @@ const quoted = (m: Msg) => `message ${m.id} from ${m.from} (another player's wor
 /** The board tools for one agent. gameTick supplies the tick stamped on messages; with own, the agent can mark a chest it placed as shared. */
 export function boardTools(board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): Tool[] {
   let posted = 0;
+  const sent: { key: string; at: number }[] = []; // this agent's last three messages and requests
+  /** Whether the same words (numbers ignored) went out in the last three sends within REPEAT_TICKS; otherwise notes this one. */
+  const repeated = async (text: string): Promise<string | undefined> => {
+    let at = Date.now() * 0.06; // wall milliseconds as ticks, when the game tick cannot be read
+    try { if (gameTick) at = await gameTick(); } catch { /* wall clock */ }
+    const key = text.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+    const hit = sent.find((s) => s.key === key && at - s.at <= REPEAT_TICKS);
+    if (hit) return `You already said this ${Math.max(0, Math.round((at - hit.at) / 60))} game seconds ago and nothing has changed since, so it was not sent again. Do something that changes it instead: deliver what you hold into a chest, work on another part, or wait for a board event or chat line.`;
+    sent.push({ key, at }); if (sent.length > 3) sent.shift();
+    return undefined;
+  };
   return [
     {
       name: 'board_list',
@@ -202,6 +215,8 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       input_schema: obj({ text: str('What you need and where to put it.') }),
       async run(_h, i) {
         if (posted >= MAX_REQUESTS_PER_RUN) return { ok: false, reason: `you posted ${MAX_REQUESTS_PER_RUN} requests in this run: no more; work with what you have` };
+        const again = await repeated(String(i.text));
+        if (again) return { ok: false, reason: again };
         const r = await board.request(agent, tagPlaces(String(i.text)));
         if (r.ok) posted++;
         return r.ok ? { ok: true, request: r.request } : r;
@@ -251,6 +266,9 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       description: 'Tell another agent (or all) something about the shared work, briefly: where you are, what you need. Humans do not read the board: use chat for them.',
       input_schema: obj({ to: str('Agent name, or "all".'), text: str('The message.') }),
       async run(_h, i) {
+        if (String(i.to) === agent) return { ok: false, reason: `board_message to yourself (${agent}) is not sent: name your teammate, or "all"` };
+        const again = await repeated(String(i.text));
+        if (again) return { ok: false, reason: again };
         let tick: number | null = null;
         try { tick = gameTick ? await gameTick() : null; } catch { /* the tick is a nicety */ }
         const m = await board.message(agent, String(i.to), tagPlaces(String(i.text)), tick);

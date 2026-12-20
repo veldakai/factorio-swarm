@@ -277,7 +277,7 @@ test('R6: board requests are capped per run (at the boundary), and the setup of 
   const board = new Board(dir);
   const req = boardTools(board, 'a1').find((t) => t.name === 'board_request')!;
   for (let i = 0; i < MAX_REQUESTS_PER_RUN; i++) {
-    const out = (await req.run(fakeHands().hands, { text: `need ${i}` })) as any;
+    const out = (await req.run(fakeHands().hands, { text: `need ${'abcdefghijklmnopqrstuvwxyz'[i]}` })) as any;
     assert.equal(out.ok, true, `request ${i + 1} of ${MAX_REQUESTS_PER_RUN}`);
     await board.meetRequest(out.request.id, 'a1'); // closing them does not reset the run's count
   }

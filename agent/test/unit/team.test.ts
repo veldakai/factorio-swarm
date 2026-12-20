@@ -438,3 +438,124 @@ test('Team.reopen puts a done unit whose goal is open back to open; a failed uni
   assert.equal(parseRunArgs(['a1', '--charter', 'c']).stay, undefined);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// ---- helper role: identity, no repeats, useful work ----
+const helperCharter: Charter = { ...charter, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
+  { id: 'run', title: 'Everything fuelled', kind: 'milestone', children: [{ id: 'fuel', title: 'Fuel 2 drills', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 2 } }] },
+] }] };
+const unitRun = () => unitsOf(helperCharter)[0]!;
+
+test('helper: the help prompt names the agent and its partner, first line', async () => {
+  const dir = tmp(); const board = new Board(dir);
+  const a = new Team({ board, agent: 'mira', charter: helperCharter }), b = new Team({ board, agent: 'kit', charter: helperCharter });
+  await a.assign(new Map()); await b.assign(new Map());
+  const h = await a.helpTurn(unitRun(), 'kit', done('run', 'fuel'));
+  assert.equal(h.kind, 'model');
+  if (h.kind === 'model') {
+    assert.equal(h.text.split('\n')[0], 'You are mira, one of the players on this team; your teammate is kit.');
+    assert.match(h.text, /Your partner kit works "run: /);
+    assert.doesNotMatch(h.text, /partner mira/);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('helper: an own finished shared unit is not offered as the partner\'s; with the partner on it, the partner is named', async () => {
+  const dir = tmp(); const board = new Board(dir);
+  const a = new Team({ board, agent: 'mira', charter: helperCharter }), b = new Team({ board, agent: 'kit', charter: helperCharter });
+  await board.allTasks('kit'); // kit is on the board but not on the unit
+  assert.equal((await a.assign(new Map())).kind, 'work');
+  const t = await a.assign(done('run', 'fuel')); // mira says done; kit has not worked it
+  assert.notEqual(t.kind, 'help');
+  await b.assign(new Map()); // kit joins the unit
+  const t2 = await a.assign(done('run', 'fuel'));
+  assert.equal(t2.kind, 'help');
+  assert.equal(t2.kind === 'help' && t2.partner, 'kit');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('helper: no model call for an unchanged help turn; a new request makes one', async () => {
+  const dir = tmp(); const board = new Board(dir);
+  const a = new Team({ board, agent: 'mira', charter: helperCharter }), b = new Team({ board, agent: 'kit', charter: helperCharter });
+  await a.assign(new Map()); await b.assign(new Map());
+  const all = done('run', 'fuel');
+  assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'model'); // first: one general task
+  assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'idle');
+  assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'idle');
+  await board.request('kit', 'need: 20 iron plates in your chest');
+  const h = await a.helpTurn(unitRun(), 'kit', all);
+  assert.equal(h.kind === 'model' && h.job, 'requests');
+  assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'idle'); // the same request, nothing new
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('helper: with a unit unknown, exactly one of two agents takes the re-check', async () => {
+  const dir = tmp(); const board = new Board(dir);
+  const a = new Team({ board, agent: 'mira', charter: helperCharter }), b = new Team({ board, agent: 'kit', charter: helperCharter });
+  await a.assign(new Map()); await b.assign(new Map());
+  const unknown: Results = new Map([['run', { status: 'done', reason: 'x' }], ['fuel', { status: 'unknown', reason: 'no drill looked at', look: 'look_at' }]]);
+  const ha = await a.helpTurn(unitRun(), 'kit', unknown), hb = await b.helpTurn(unitRun(), 'mira', unknown);
+  const jobs = [ha, hb].map((h) => (h.kind === 'model' ? h.job : 'idle'));
+  assert.equal(jobs.filter((j) => j === 'recheck').length, 1);
+  const taker = ha.kind === 'model' && ha.job === 'recheck' ? ha : hb;
+  assert.match((taker as { text: string }).text, /Re-check unit "run".*fuel: no drill looked at/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('helper: carrying plates, it delivers them (before the filler)', async () => {
+  const dir = tmp(); const board = new Board(dir); const memory = new Memory();
+  memory.remember('inventory', 'me', [{ name: 'iron-plate', count: 20 }, { name: 'wood', count: 3 }], { tick: 1, wall: 0 });
+  const a = new Team({ board, agent: 'mira', charter: helperCharter, memory }), b = new Team({ board, agent: 'kit', charter: helperCharter });
+  await a.assign(new Map()); await b.assign(new Map());
+  const h = await a.helpTurn(unitRun(), 'kit', new Map([['run', { status: 'done', reason: 'x' }]]));
+  assert.equal(h.kind === 'model' && h.job, 'deliver');
+  assert.match((h as { text: string }).text, /carry 20 iron-plate/);
+  assert.doesNotMatch((h as { text: string }).text, /wood/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('helper: the stuck clock does not run while the filler acts; it runs when nothing is done', async () => {
+  const dir = tmp(); const board = new Board(dir); const memory = new Memory();
+  const tracer = createTracer({ sink: () => {} });
+  const team = new Team({ board, agent: 'a1', charter });
+  await board.ensureTask('wood-part: Wood part', 'team');
+  const stone = await board.ensureTask('stone-part: Stone part', 'team');
+  await board.claimTask(stone.id, 'a2');
+  let tick = 100, sleeps = 0; const prompts: string[] = [];
+  const model = new ScriptedModel([say('ok'), say('ok'), say('ok'), say('ok'), say('ok'), say('ok')]);
+  const hands = fakeHands().hands;
+  const out = await runCharter({
+    agent: 'a1', charter, memory, events: [], tracer, clock: { tick: async () => (tick += 10) }, team,
+    sleep: async () => { if (++sleeps === 3) await board.complete(stone.id, 'a2', 'done', 'stone'); },
+    runOne: async (goal, t) => { prompts.push(goal); memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick, wall: 0 }); return runTask({ agent: 'a1', goal, system: 'S', model, tools: defaultTools(), hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 }); },
+  });
+  assert.equal(out.outcome, 'complete');
+  const help = prompts.filter((p) => /You have no part of your own/.test(p));
+  assert.equal(help.length, 3); // three filler tasks, then idle: only the idle iterations slept
+  assert.ok(help.every((p) => p.startsWith('You are a1, one of the players on this team; your teammate is a2.')));
+  assert.equal(sleeps, 3);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- the board tools: no message to oneself, no repeats ----
+import { boardTools, REPEAT_TICKS } from '../../src/board-tools.ts';
+test('board_message: refused to oneself; the same words (numbers ignored) are not sent again within 5 game minutes; the last three only; the boundary is exact', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rep-')); const board = new Board(dir);
+  let tick = 1000;
+  const tools = boardTools(board, 'mira', async () => tick);
+  const msg = tools.find((t) => t.name === 'board_message')!, req = tools.find((t) => t.name === 'board_request')!;
+  const send = async (text: string, to = 'kit') => (await msg.run(fakeHands().hands, { to, text })) as { ok: boolean; reason?: string };
+  const self = await send('hello', 'mira');
+  assert.equal(self.ok, false); assert.match(self.reason!, /to yourself/);
+  assert.equal((await send('I hold 69 iron, 86 copper, tell me where to put them')).ok, true);
+  tick += 600;
+  const again = await send('I hold 70 iron, 87 copper, tell me where to put them');
+  assert.equal(again.ok, false); assert.match(again.reason!, /already said this.*nothing has changed/);
+  assert.equal(((await req.run(fakeHands().hands, { text: 'i hold 5 iron 6 copper tell me where to put them' })) as { ok: boolean }).ok, false); // requests share the memory
+  tick = 1000 + REPEAT_TICKS; // exactly 5 minutes: still a repeat
+  assert.equal((await send('I hold 1 iron, 2 copper, tell me where to put them')).ok, false);
+  tick = 1000 + REPEAT_TICKS + 1;
+  assert.equal((await send('I hold 1 iron, 2 copper, tell me where to put them')).ok, true);
+  for (const w of ['alpha', 'bravo', 'charlie']) assert.equal((await send(w)).ok, true); // three others push it out of the last three
+  assert.equal((await send('I hold 3 iron, 4 copper, tell me where to put them')).ok, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

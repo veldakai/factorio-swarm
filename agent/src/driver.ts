@@ -473,22 +473,24 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         }
         if (turn.kind === 'end' && turn.failed.length) return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
         if (turn.kind === 'help') {
-          if (helpTurns >= MAX_HELP_TURNS) { // no more help this run: wait like an agent with nothing to do
+          const ht = await o.team.helpTurn(turn.unit, turn.partner, reported(results), MAX_HELP_TURNS);
+          if (ht.kind === 'idle') { // nothing is asked and nothing to do: no model call; the stuck clock runs only now
             teamWaitMs += TEAM_POLL_MS;
             if (teamWaitMs > MAX_TEAM_WAIT_MS) return end('stuck', `team: nothing to take for ${Math.round(MAX_TEAM_WAIT_MS / 60000)} minutes (helping ${turn.unit.id})`);
             await (o.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(TEAM_POLL_MS);
             continue;
           }
           helpTurns++;
-          const hs = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_unit': turn.unit.id, 'swarm.team_help_turn': helpTurns } });
+          const hs = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_unit': turn.unit.id, 'swarm.team_help_job': ht.job, 'swarm.team_help_turn': helpTurns } });
           let stepH = 0;
           inflight = 0;
           o.filler?.setFocus(undefined); // helping the partner: no goal of mine to fill a wait with
-          const out = await o.runOne(await o.team.helpText(turn.unit), tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
+          const out = await o.runOne(ht.text, tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
             if (!o.upkeep || killed) return;
             try { return (await o.upkeep.step({ boundary: stepH++ === 0, ...(signal ? { signal } : {}) }))?.line; } catch { return undefined; }
           } });
           hs.end();
+          try { await ht.done?.(); } catch { /* the mark lapses by itself */ }
           costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps;
           if (killed) return await killedResult;
           if (out.kind === 'stopped' && out.reason !== 'max_steps') return end('stopped', `${out.reason}: ${out.detail}`, out.reason);
@@ -550,8 +552,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${reports.get(goal.id) || 'the last attempt ended without a report'}`);
       }
       const hint = final ? undefined : o.planner?.hint(goal.id);
-      const text = final ? finalText(await known()) : goalText(charter, goal, lookVerdict ?? results.get(goal.id), reports.get(goal.id), outline(results), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, lookVerdict ?? results.get(goal.id)), refuel: burnerGoal(goal) })
-        + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '');
+      const idLine = o.team ? `${await o.team.identityLine()}\n` : ''; // every prompt of a team agent starts with who it is
+      const text = idLine + (final ? finalText(await known()) : goalText(charter, goal, lookVerdict ?? results.get(goal.id), reports.get(goal.id), outline(results), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, lookVerdict ?? results.get(goal.id)), refuel: burnerGoal(goal) })
+        + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : ''));
       let stepNo = 0;
       /** The upkeep rung: before a model step, and as a filler of wait_until. The line is what the model is told. */
       const upkeepNow = async (boundary: boolean, signal: AbortSignal | undefined, withWatch: boolean): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> => {

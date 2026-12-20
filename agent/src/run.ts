@@ -117,7 +117,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
   const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
   const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
-  const systemNow = () => { const w = book ? withRules(base, book) : base; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
+  const systemNow = () => { const w = `You are ${a.agent}, one of the players on this team.\n\n${book ? withRules(base, book) : base}`; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
   const charter = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined; // before anything is touched
   if (a.team && !d.board) throw new Error('--team needs the board: set FSWARM_BOARD=SERVER'); // before anything is touched
   const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;

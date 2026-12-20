@@ -60,7 +60,7 @@ export const unknownIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filte
 
 export type Turn =
   | { kind: 'work'; unit: Unit }
-  | { kind: 'help'; unit: Unit }
+  | { kind: 'help'; unit: Unit; /** The teammate whose part this is. */ partner: string }
   | { kind: 'wait'; reason: string }
   | { kind: 'end'; failed: string[] };
 
@@ -70,6 +70,7 @@ export class Team {
   readonly agent: string;
   readonly units: Unit[];
   private readonly board: Board;
+  private readonly charter: Charter;
   private readonly memory?: Memory;
   private readonly mode: OwnershipMode;
   private readonly held = new Set<string>(); // unit ids this agent ever held or joined
@@ -80,7 +81,7 @@ export class Team {
   refusedClaims = 0;
 
   constructor(o: TeamOptions) {
-    this.board = o.board; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm';
+    this.board = o.board; this.charter = o.charter; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm';
   }
 
   /** Whether a goal belongs to a unit this agent held (its final checks are this agent's to settle). */
@@ -140,8 +141,10 @@ export class Team {
     const active = this.units.filter((u) => !done(u) && state(u)?.state === 'claimed');
     // Nobody is working and nothing may be taken: what is left waits for a unit that failed, so it can never open.
     if (!active.length) return { kind: 'end', failed: [...failed, ...this.units.filter((u) => !done(u) && state(u)?.state === 'open').map((u) => u.id)] };
-    const theirs = active.find((u) => state(u)?.agent !== this.agent && !(state(u)?.also ?? []).includes(this.agent)) ?? active.find((u) => u.mode === 'shared' && this.sharedDone.has(u.id));
-    if (theirs) return { kind: 'help', unit: theirs };
+    // Helping is for a part another agent still holds or works. A shared unit this agent holds and finished is not "the partner's" unless the partner works it too.
+    const otherHolder = (u: Unit): string | undefined => { const t = state(u); return t ? [t.agent, ...(t.also ?? [])].find((n): n is string => !!n && n !== this.agent && n !== 'team' && !(t.doneBy ?? []).includes(n)) : undefined; };
+    const theirs = active.find((u) => state(u)?.agent !== this.agent && !(state(u)?.also ?? []).includes(this.agent)) ?? active.find((u) => u.mode === 'shared' && this.sharedDone.has(u.id) && otherHolder(u));
+    if (theirs) return { kind: 'help', unit: theirs, partner: otherHolder(theirs) ?? state(theirs)?.agent ?? 'your partner' };
     return { kind: 'wait', reason: `waiting for ${active.map((u) => `${u.id} (${state(u)!.agent})`).join(', ')}` };
   }
 
@@ -211,17 +214,87 @@ export class Team {
     return lines;
   }
 
-  /** The task text for a turn spent helping: what the partner is doing, and what helps without touching their machines. */
-  async helpText(unit: Unit): Promise<string> {
+  /** The other agents this agent knows from the board (task holders and finishers). */
+  async partners(): Promise<string[]> {
+    const tasks = await this.board.allTasks(this.agent);
+    return [...new Set(tasks.flatMap((t) => [t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])]).filter((n): n is string => !!n && n !== this.agent && n !== 'team' && n !== 'lead'))];
+  }
+
+  /** The first line of every prompt of this agent: who it is, and who its teammate is. */
+  async identityLine(): Promise<string> {
+    const p = await this.partners();
+    return `You are ${this.agent}, one of the players on this team${p.length ? `; your teammate${p.length > 1 ? 's are' : ' is'} ${p.join(', ')}` : ''}.`;
+  }
+
+  private lastHelpSig?: string;
+  private readonly jobTurns = { ask: 0, deliver: 0, filler: 0, later: 0 };
+
+  /** The plates, ore, coal or bricks this agent carries by its last inventory look. */
+  private carried(): { name: string; count: number }[] {
+    const inv = this.memory?.recall<{ name: string; count: number }[]>('inventory', 'me', { tick: 0, wall: 0 })?.value ?? [];
+    return inv.filter((s) => s.count > 0 && /plate|coal|ore|brick/.test(s.name));
+  }
+
+  /**
+   * What a help turn does, in this order. Open requests of the teammate (only when something changed since the last help turn); a re-check of a
+   * team unit whose goals are unknown (one agent: the first to claim a board mark "recheck UNIT #window" takes it); delivering what is carried;
+   * the coded filler (a fuel round, gathering what the open goals need most); the goals the charter marked later. With none of these, a first
+   * or changed board gets one general help task; an unchanged one makes no model call and the agent stands by (idle).
+   * maxAsk caps the request and general turns per run; the other jobs have caps here.
+   */
+  async helpTurn(unit: Unit, partner: string, fresh: Results, maxAsk = 8): Promise<HelpTurn> {
+    const tasks = await this.board.allTasks(this.agent);
     const v = await this.board.list(this.agent);
-    const reqs = v.requests.filter((r) => r.from !== this.agent).map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`);
-    return [
-      `You have no part of your own to take now. Your partner works "${unit.id}: ${unit.title}". Help without changing their machines: carry coal, ore or plates into a chest near their work, or into a chest you place and mark shared with board_share, and tell them with board_message; hand-mine ore for them; craft what they ask for.`,
-      reqs.length ? `Open requests to the team: ${reqs.join('; ')}. When one is met, close it with board_request_met.` : 'No open requests: look at the board (board_list), keep your own machines fuelled and working, and do one useful thing that makes the partner\'s part easier.',
-      'A request is met by delivering, not by taking things out of the partner\'s machines. When you have done what you can in a few steps, call finish_task with status done and a short reason.',
-    ].join('\n');
+    const reqs = v.requests.filter((r) => r.from !== this.agent);
+    const sig = JSON.stringify([reqs.map((r) => r.id), v.messages.map((m) => m.id), tasks.map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+    const changed = sig !== this.lastHelpSig;
+    this.lastHelpSig = sig;
+    const head = [await this.identityLine(), `You have no part of your own to take now. Your partner ${partner} works "${unit.id}: ${unit.title}"${this.sharedDone.has(unit.id) ? ' (you finished your own share of it)' : ''}.`];
+    const ending = 'A request is met by delivering, not by taking things out of the partner\'s machines. When you have done what you can in a few steps, call finish_task with status done and a short reason. Do not send the same board message twice.';
+    const asks = this.jobTurns.ask < maxAsk;
+    if (asks && reqs.length && changed) {
+      this.jobTurns.ask++;
+      const rs = reqs.map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`);
+      return { kind: 'model', job: 'requests', text: [...head, `Help without changing their machines: carry coal, ore or plates into a chest near their work, or into a chest you place and mark shared with board_share, and tell ${partner} with board_message; craft what they ask for. Open requests to the team: ${rs.join('; ')}. When one is met, close it with board_request_met.`, ending].join('\n') };
+    }
+    // 1. a unit whose goals are unknown (or stale): one agent looks again
+    for (const u of this.units) {
+      const unk = unknownIn(u.goal, fresh);
+      if (!unk.length) continue;
+      const mark = await this.board.ensureTask(`recheck ${u.id} #${Math.floor(Date.now() / RECHECK_MS)}`, 'team');
+      if (!(await this.board.claimTask(mark.id, this.agent)).ok) continue; // the teammate took it
+      return { kind: 'model', job: 'recheck', done: async () => { await this.board.complete(mark.id, this.agent, 'done', 'looked again'); },
+        text: [await this.identityLine(), `You have no part of your own to take now. Re-check unit "${u.id}": the verdicts on these goals are unknown now. ${unk.map((g) => `${g.id}: ${fresh.get(g.id)?.reason}`).join('; ')}. Look as a player would (open the map and pan there, hover the machine, open the chest or your inventory), change nothing, then call finish_task with status done and what you saw. ${partner} knows you took this.`].join('\n') };
+    }
+    // 2. deliver what is carried to where the charter needs it
+    const carry = this.carried();
+    if (carry.length && this.jobTurns.deliver < 3) {
+      this.jobTurns.deliver++;
+      return { kind: 'model', job: 'deliver', text: [...head, `You carry ${carry.map((s) => `${s.count} ${s.name}`).join(', ')}. Bring it to where the charter needs it: the chest or furnace of "${unit.id}" that lacks it (additive help only: put things in, never take out), and tell ${partner} with board_message once. Then close any request it meets with board_request_met.`, ending].join('\n') };
+    }
+    // 3. the coded filler: a fuel round and gathering what the open goals need most
+    const open = this.units.flatMap((u) => tasksOf(u.goal)).filter((g) => !g.later && fresh.get(g.id)?.status !== 'done').map((g) => g.title);
+    if (open.length && this.jobTurns.filler < 3) {
+      this.jobTurns.filler++;
+      return { kind: 'model', job: 'filler', text: [...head, `Do a fuel round (refuel_round) on the machines that run dry, then gather by hand the resource the open goals need most (open: ${open.slice(0, 4).join('; ')}) and keep it for a delivery. Then call finish_task with status done.`, ending].join('\n') };
+    }
+    // 4. goals the charter marked later
+    const later = this.charter ? laterGoals(this.charter.goals) : [];
+    if (later.length && this.jobTurns.later < 2) {
+      this.jobTurns.later++;
+      return { kind: 'model', job: 'later', text: [...head, `Your own work is clear, so start on a goal the charter marked for later: "${later[0]!.title}". Do it only if you hold or can quickly get what it needs; otherwise call finish_task with status failed and say what is missing.`, ending].join('\n') };
+    }
+    if (!reqs.length && changed && asks) {
+      this.jobTurns.ask++;
+      return { kind: 'model', job: 'generic', text: [...head, 'No open requests: look at the board (board_list), keep your own machines fuelled and working, and do one useful thing that makes the partner\'s part easier.', ending].join('\n') };
+    }
+    return { kind: 'idle' };
   }
 }
+
+const RECHECK_MS = 5 * 60_000;
+export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; done?: () => Promise<void> } | { kind: 'idle' };
+const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
 /**
  * A view of Memory that shows only the machines this agent placed (a hover fact counts when a placement of the same name stands within
