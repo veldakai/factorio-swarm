@@ -27,7 +27,7 @@ for (const name of ['burner-city-3', 'electric-start-1']) {
     const out = await runCharter({ agent: 'a1', charter: mini, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => st.tick }, limits: { maxAttempts: 1, maxFinalAttempts: 1 },
       runOne: async (_g: string, _t: unknown, hooks: TaskHooks) => {
         for (const t of [100, 900]) { st.tick = t; still(); see(part('lab', 9, { status: 'working' })); await hooks.afterTool('look_at'); } // 800 ticks: over 12 s
-        st.tick = 1000; still(); see(part('lab', 9, { status: 'no_research_in_queue' })); // research ended: the lab idles
+        st.tick = 1000; still(); see(part('lab', 9, { status: 'no_research_in_progress' })); // research ended: the lab idles
         memory.remember('technologies', 'me', { current: null, queue: [], researched: ['automation'] }, { tick: st.tick, wall: 0 });
         await hooks.afterTool('look_at');
         return done();

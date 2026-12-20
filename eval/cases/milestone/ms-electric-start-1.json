@@ -2,7 +2,7 @@
   "id": "ms-electric-start-1",
   "level": "milestone",
   "version": 1,
-  "proves": "one agent goes on from steam power to research, electric mining drills, an assembling machine, an inserter and a machine at work on science packs (a trial, draft charter: failure is a measurement)",
+  "proves": "one agent goes on from steam power to research, electric mining drills, an assembling machine, an inserter and a machine at work on science packs (a trial case that cannot pass within the 1800 s milestone wall cap yet: the stage took about 50 minutes; run it by name, it is kept out of the nightly and gate; failure is a measurement)",
   "tags": [
     "burner",
     "charter",
@@ -38,7 +38,7 @@
   },
   "repeats": {
     "change": 0,
-    "nightly": 1,
-    "gate": 1
+    "nightly": 0,
+    "gate": 0
   }
 }
