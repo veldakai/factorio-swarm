@@ -465,9 +465,9 @@
         {
           "id": "seed-study",
           "title": "Seed study: burner city on four seeds, findings",
-          "state": "done",
-          "changed": "2026-12-19",
-          "note": "Four dev seeds on Sonnet and Haiku; findings fed into hands, charter v2 and playbook"
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "default-settings seed study"
         }
       ]
     },
@@ -493,6 +493,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Reviewed; owner-only rules and quoting fixed. Cases are builder-written, not real chat; Jev is a stub"
+        },
+        {
+          "id": "work-isolation",
+          "title": "Work isolation: one worktree per builder, swarm land, main guard",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "worktrees, swarm land, main guard, work tree list"
         }
       ]
     },
