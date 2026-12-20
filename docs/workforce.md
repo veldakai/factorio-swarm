@@ -67,6 +67,33 @@ commits table of the dashboard move with the work.
 
 Doc-only edits and one-line changes skip step 3.
 
+## How a builder works: tree, commit, land
+
+Every builder works in its own git worktree on its own branch and never commits to main.
+Working: yes (tested in temporary repositories; the guard is not yet set in the real checkout).
+
+| Step | Command |
+| --- | --- |
+| Get a tree | `git worktree add .claude/worktrees/NAME -b NAME` (under the main checkout, so node_modules is found) |
+| Work and commit | in the tree, by explicit path, on the branch |
+| Land | `swarm land` inside the tree; `--dry-run` shows what would happen |
+| See all trees | `swarm work tree list` (branch, commits not landed, uncommitted files, age; warns after a day idle) |
+| Guard | `swarm guard` reports, `swarm guard set` sets core.hooksPath to `githooks/` in the main checkout |
+
+`swarm land` refuses with uncommitted changes, rebases onto main (on a conflict it aborts and
+names the files), runs `tsc --noEmit` and `npm test` on the result, takes a landing lock, fast-forwards
+main without touching uncommitted files there (it refuses and names files the branch also changes),
+commits the two status files, and pushes main to the `backup` remote when it exists.
+
+| Shared by all trees (main checkout) | From the tree |
+| --- | --- |
+| `runtime/` (servers, clients, bridge, traces, eval results), `node_modules` | source, charters, playbooks, eval cases, tests |
+| `status/build-matrix.json`, `status/work-log.jsonl`, read and written under a lock | |
+
+A game run in a tree therefore uses the tree's code on the shared runtime. The guard hook
+refuses a commit in the main checkout unless it comes from `swarm land` or the lead sets
+`FSWARM_LEAD_OVERRIDE=1`.
+
 ## The council
 
 Used only where a wrong call is expensive: the structure of the agent design, a playbook

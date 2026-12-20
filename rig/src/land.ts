@@ -1,0 +1,189 @@
+// Work isolation: `swarm land` (rebase a worktree branch onto main, check it, fast-forward main), the guard that keeps
+// commits out of the main checkout, and `swarm work tree list`. Every git call has a timeout.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { mainCheckout } from './paths.ts';
+import { lockDir, takeLock } from './lock.ts';
+
+/** The live status files: always read and written in the main checkout, committed by the landing command only. */
+export const STATUS_FILES = ['status/build-matrix.json', 'status/work-log.jsonl'];
+export const BACKUP_REMOTE = 'backup';
+const GIT_MS = 60_000;
+
+export type Out = { ok: boolean; out: string };
+/** Runs a command with a timeout; ok is exit status 0. stderr is merged into out. */
+export function run(cmd: string, args: string[], cwd: string, opts: { env?: Record<string, string>; timeoutMs?: number } = {}): Out {
+  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: opts.timeoutMs ?? GIT_MS, maxBuffer: 64 << 20, env: { ...process.env, GIT_EDITOR: 'true', GIT_TERMINAL_PROMPT: '0', ...opts.env } });
+  const timedOut = r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT';
+  return { ok: r.status === 0 && !r.error, out: ((r.stdout ?? '') + (r.stderr ?? '')).trimEnd() + (timedOut ? `\n(timed out after ${(opts.timeoutMs ?? GIT_MS) / 1000} s)` : '') };
+}
+const git = (cwd: string, args: string[], opts?: { env?: Record<string, string>; timeoutMs?: number }): Out => run('git', args, cwd, opts);
+const lines = (s: string): string[] => s.split('\n').map((l) => l.trim()).filter(Boolean);
+const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return p; } };
+
+/** Paths with uncommitted changes (tracked or untracked) in a checkout. */
+export function dirtyFiles(dir: string): string[] {
+  const r = git(dir, ['status', '--porcelain', '-z', '--no-renames']);
+  if (!r.ok) throw new Error(`git status failed in ${dir}: ${r.out}`);
+  return r.out.split('\0').filter((e) => e.length > 3).map((e) => e.slice(3));
+}
+
+export type Check = { cmd: string; args: string[] };
+/** The checks every landing passes: types, then unit tests. node_modules is the main checkout's. */
+export function defaultChecks(main: string): Check[] {
+  const tsc = path.join(main, 'node_modules/.bin/tsc');
+  return [fs.existsSync(tsc) ? { cmd: tsc, args: ['--noEmit', '-p', '.'] } : { cmd: 'npx', args: ['tsc', '--noEmit', '-p', '.'] }, { cmd: 'npm', args: ['test'] }];
+}
+
+export type LandResult = { ok: boolean; reason?: string; files?: string[]; range?: string; commits?: string[]; pushed?: boolean | null; notes: string[] };
+
+export type LandOpts = {
+  cwd: string; dryRun?: boolean; checks?: Check[]; checkTimeoutMs?: number; remote?: string; lockWaitMs?: number;
+  log?: (line: string) => void;
+};
+
+/** Lands the branch checked out in the worktree cwd on main. Never throws for an expected refusal: ok false and a reason. */
+export async function land(o: LandOpts): Promise<LandResult> {
+  const log = o.log ?? (() => {});
+  const notes: string[] = [];
+  const refuse = (reason: string, files?: string[]): LandResult => ({ ok: false, reason, files, notes });
+  const top = git(o.cwd, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) return refuse(`${o.cwd} is not in a git repository`);
+  const tree = real(top.out);
+  const main = real(mainCheckout(tree));
+  if (tree === main) return refuse('this is the main checkout: run swarm land inside a worktree (git worktree add ../NAME -b BRANCH)');
+  const branch = git(tree, ['symbolic-ref', '--short', 'HEAD']);
+  if (!branch.ok) return refuse('the worktree has no branch checked out (detached HEAD)');
+  const mainBranch = git(main, ['symbolic-ref', '--short', 'HEAD']);
+  if (!mainBranch.ok) return refuse('the main checkout has no branch checked out (detached HEAD)');
+  const b = branch.out, m = mainBranch.out;
+  const remote = o.remote ?? BACKUP_REMOTE;
+  const checkMs = o.checkTimeoutMs ?? 10 * 60_000;
+
+  const preflight = (): LandResult | null => {
+    const dirty = dirtyFiles(tree);
+    if (dirty.length) return refuse(`uncommitted changes in the worktree: commit them first`, dirty);
+    const changed = lines(git(tree, ['diff', '--name-only', `${m}...${b}`]).out);
+    const status = changed.filter((f) => STATUS_FILES.includes(f));
+    if (status.length) return refuse('the branch changes the live status files, which are shared and never branched: restore them (git checkout main -- ...) and commit', status);
+    return null;
+  };
+  const overlap = (): LandResult | null => {
+    const changed = new Set(lines(git(tree, ['diff', '--name-only', `${m}...${b}`]).out));
+    const hit = dirtyFiles(main).filter((f) => changed.has(f));
+    return hit.length ? refuse('the main checkout has uncommitted changes to files the branch changes: the lead must commit or move them', hit) : null;
+  };
+
+  if (o.dryRun) {
+    const bad = preflight() ?? overlap();
+    if (bad) return bad;
+    const ahead = Number(git(tree, ['rev-list', '--count', `${m}..${b}`]).out);
+    const mt = git(tree, ['merge-tree', '--write-tree', '--name-only', m, b]);
+    if (!mt.ok) return refuse('rebasing onto ' + m + ' would conflict', mt.out.split('\n\n')[0].split('\n').slice(1));
+    notes.push(`dry run: ${b} has ${ahead} commit(s) ahead of ${m}; it would rebase cleanly. Not run: checks (${(o.checks ?? defaultChecks(main)).map((c) => path.basename(c.cmd) + ' ' + c.args.join(' ')).join('; ')}), fast-forward, status commit, push`);
+    return { ok: true, notes };
+  }
+
+  let release: () => void;
+  try { release = await takeLock(lockDir('land', 'main'), { what: 'another landing', timeoutMs: o.lockWaitMs ?? 15 * 60_000 }); } catch (e) { return refuse((e as Error).message); }
+  try {
+    const bad = preflight();
+    if (bad) return bad;
+    if (Number(git(tree, ['rev-list', '--count', `${m}..${b}`]).out) === 0) return refuse(`nothing to land: ${b} has no commits ahead of ${m}`);
+
+    log(`rebasing ${b} onto ${m}`);
+    const rb = git(tree, ['rebase', m]);
+    if (!rb.ok) {
+      const conflicts = lines(git(tree, ['diff', '--name-only', '--diff-filter=U']).out);
+      git(tree, ['rebase', '--abort']);
+      return refuse(`rebase onto ${m} conflicts; the rebase is aborted and ${b} is unchanged: rebase it yourself and resolve`, conflicts.length ? conflicts : lines(rb.out).slice(-5));
+    }
+    const early = overlap();
+    if (early) return early;
+
+    for (const c of o.checks ?? defaultChecks(main)) {
+      const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
+      log(`running ${label}`);
+      const r = run(c.cmd, c.args, tree, { timeoutMs: checkMs, env: { PATH: `${path.join(main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+      if (!r.ok) return refuse(`${label} failed on the rebased branch; main is untouched (${b} is rebased)\n${r.out.split('\n').slice(-25).join('\n')}`);
+    }
+
+    const late = overlap();
+    if (late) return late;
+    const before = git(main, ['rev-parse', 'HEAD']).out;
+    const ff = git(main, ['merge', '--ff-only', b]);
+    if (!ff.ok) return refuse(`fast-forward of ${m} failed: ${ff.out}`);
+
+    // The live status files are committed on main together with what lands.
+    const statusLock = await takeLock(lockDir('status', 'live'), { what: 'status files', timeoutMs: 30_000 });
+    try {
+      const changed = lines(git(main, ['status', '--porcelain', '--', ...STATUS_FILES]).out);
+      if (changed.length) {
+        const add = git(main, ['add', '--', ...STATUS_FILES]);
+        const msg = `Status: live matrix and work log at landing of ${b}`;
+        const cm = add.ok ? git(main, ['commit', '-m', msg, '--', ...STATUS_FILES], { env: { FSWARM_LAND: '1' } }) : add;
+        notes.push(cm.ok ? 'committed the status files on ' + m : `could not commit the status files: ${cm.out}`);
+      }
+    } finally { statusLock(); }
+
+    let pushed: boolean | null = null;
+    if (lines(git(main, ['remote']).out).includes(remote)) {
+      const p = git(main, ['push', remote, m], { timeoutMs: GIT_MS });
+      pushed = p.ok;
+      notes.push(p.ok ? `pushed ${m} to ${remote}` : `push to ${remote} failed (main is landed): ${p.out.split('\n').slice(-3).join(' | ')}`);
+    } else notes.push(`no remote named ${remote}: not pushed`);
+
+    const end = git(main, ['rev-parse', 'HEAD']).out;
+    return { ok: true, range: `${before.slice(0, 7)}..${end.slice(0, 7)}`, commits: lines(git(main, ['log', '--oneline', `${before}..${end}`]).out), pushed, notes };
+  } finally { release(); }
+}
+
+/** The core.hooksPath guard: the versioned githooks directory of the main checkout. */
+export type GuardState = { set: boolean; hooksPath: string | null; hook: boolean; message: string };
+export function guardStatus(main: string): GuardState {
+  const want = path.join(main, 'githooks');
+  const cfg = git(main, ['config', '--get', 'core.hooksPath']);
+  const hooksPath = cfg.ok ? cfg.out : null;
+  const set = hooksPath !== null && real(path.resolve(main, hooksPath)) === real(want);
+  let hook = false;
+  try { fs.accessSync(path.join(want, 'pre-commit'), fs.constants.X_OK); hook = true; } catch { /* missing or not executable */ }
+  const message = set && hook ? `guard is ON: core.hooksPath = ${hooksPath}; commits in the main checkout need swarm land or FSWARM_LEAD_OVERRIDE=1`
+    : set ? `guard is set but ${want}/pre-commit is missing or not executable`
+    : `guard is OFF: core.hooksPath is ${hooksPath ?? 'not set'}; run: swarm guard set`;
+  return { set, hooksPath, hook, message };
+}
+/** Sets core.hooksPath to the main checkout's githooks directory (an absolute path: worktrees share the setting). */
+export function guardSet(main: string): GuardState {
+  const r = git(main, ['config', 'core.hooksPath', path.join(main, 'githooks')]);
+  if (!r.ok) throw new Error(`git config failed: ${r.out}`);
+  return guardStatus(main);
+}
+
+export type TreeRow = { path: string; branch: string; isMain: boolean; ahead: number | null; uncommitted: number; lastCommitMs: number; idleMs: number };
+/** Every worktree with its unlanded work. idleMs counts from the latest of: last commit, newest uncommitted file, creation. */
+export function listTrees(cwd: string, now = Date.now()): TreeRow[] {
+  const main = real(mainCheckout(real(git(cwd, ['rev-parse', '--show-toplevel']).out || cwd)));
+  const mainBranch = git(main, ['symbolic-ref', '--short', 'HEAD']).out || 'main';
+  const porcelain = git(main, ['worktree', 'list', '--porcelain']);
+  if (!porcelain.ok) throw new Error(`git worktree list failed: ${porcelain.out}`);
+  const rows: TreeRow[] = [];
+  for (const block of porcelain.out.split(/\n\n+/)) {
+    const wt = /^worktree (.+)$/m.exec(block)?.[1];
+    if (!wt || /^bare$/m.test(block)) continue;
+    const br = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
+    const isMain = real(wt) === main;
+    const dirty = fs.existsSync(wt) ? dirtyFiles(wt) : [];
+    const ct = Number(git(wt, ['log', '-1', '--format=%ct']).out) * 1000 || 0;
+    let touched = ct;
+    for (const f of dirty) { try { touched = Math.max(touched, fs.statSync(path.join(wt, f)).mtimeMs); } catch { /* deleted file */ } }
+    if (!isMain) { try { touched = Math.max(touched, fs.statSync(path.join(wt, '.git')).mtimeMs); } catch { /* none */ } }
+    rows.push({ path: wt, branch: br ?? '(detached)', isMain, ahead: isMain || !br ? null : Number(git(main, ['rev-list', '--count', `${mainBranch}..${br}`]).out), uncommitted: dirty.length, lastCommitMs: ct, idleMs: Math.max(0, now - touched) });
+  }
+  return rows;
+}
+export const IDLE_WARN_MS = 24 * 3600_000;
+/** The warning lines for worktrees untouched for a day. */
+export function idleWarnings(rows: TreeRow[]): string[] {
+  return rows.filter((r) => !r.isMain && r.idleMs >= IDLE_WARN_MS).map((r) => `warning: ${path.basename(r.path)} (${r.branch}) untouched for ${Math.floor(r.idleMs / 3600_000)}h with ${r.ahead ?? 0} unlanded commit(s) and ${r.uncommitted} uncommitted file(s): land it or remove it (git worktree remove)`);
+}

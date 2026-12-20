@@ -2,7 +2,7 @@
 // what it has cost and when it will probably be done. Pure functions over parsed lines plus a clock.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from './paths.ts';
+import { STATUS_DIR } from './paths.ts';
 import type { State } from './matrix.ts';
 import { sumRows, sumTokens, type Attribution, type Tokens } from './usage.ts';
 
@@ -64,7 +64,7 @@ export type Summary = {
 };
 
 /** The work log file; FSWARM_WORKLOG overrides it (used by tests and demos). */
-export const workLogPath = () => process.env.FSWARM_WORKLOG ?? path.join(ROOT, 'status/work-log.jsonl');
+export const workLogPath = () => process.env.FSWARM_WORKLOG ?? path.join(STATUS_DIR, 'work-log.jsonl');
 
 export const isPhase = (s: string): s is Phase => (PHASES as readonly string[]).includes(s);
 export const isRole = (s: string): s is Role => (ROLES as readonly string[]).includes(s);

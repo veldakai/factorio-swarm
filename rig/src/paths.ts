@@ -2,9 +2,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
+/** This checkout: source files, charters, playbooks, eval cases and tests come from here (a worktree runs its own code). */
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export const RUNTIME = path.join(ROOT, 'runtime');
+
+/** The main checkout of the repository that dir belongs to: the parent of git's common dir. In the main checkout itself,
+ *  and when git cannot say, it is dir. */
+export function mainCheckout(dir: string): string {
+  const r = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: dir, encoding: 'utf8', timeout: 5000 });
+  const common = r.status === 0 ? r.stdout.trim() : '';
+  return common && path.basename(common) === '.git' ? path.dirname(common) : dir;
+}
+
+/** The main checkout: the game runtime, live status files and node_modules are shared and live only here. */
+export const MAIN_ROOT = mainCheckout(ROOT);
+export const RUNTIME = path.join(MAIN_ROOT, 'runtime');
+/** status/build-matrix.json and status/work-log.jsonl: one live copy, always in the main checkout. */
+export const STATUS_DIR = path.join(MAIN_ROOT, 'status');
 export const APP = path.join(RUNTIME, 'factorio.app');
 export const BIN = path.join(APP, 'Contents/MacOS/factorio');
 export const DYLIB = path.join(RUNTIME, 'bridge/libfswarm-bridge.dylib');

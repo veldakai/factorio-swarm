@@ -1,0 +1,14 @@
+#!/bin/sh
+# Guard on the main checkout (installed by: swarm guard set). Commits go to a worktree branch and reach main with swarm land.
+[ "$FSWARM_LAND" = 1 ] && exit 0
+[ -n "$FSWARM_LEAD_OVERRIDE" ] && exit 0
+gitdir=$(git rev-parse --absolute-git-dir) || exit 0
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 0
+[ "$gitdir" != "$common" ] && exit 0 # a linked worktree: commits belong there
+cat >&2 <<'EOF'
+swarm: commit refused: this is the main checkout, and commits to main come only from "swarm land".
+  Work in your own worktree:   git worktree add ../NAME -b NAME   (or .claude/worktrees/NAME)
+  Commit there, then run:      swarm land        (rebases, checks, fast-forwards main)
+  Lead only, deliberate:       FSWARM_LEAD_OVERRIDE=1 git commit ...
+EOF
+exit 1

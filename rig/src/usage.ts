@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ROOT } from './paths.ts';
+import { MAIN_ROOT } from './paths.ts';
 
 /** Tokens of one model call, by billing kind. input is the uncached part only. */
 export type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -117,7 +117,7 @@ export type Session = { dir: string; id: string; runs: Run[] };
 export function transcriptsDir(): string {
   if (process.env.FSWARM_TRANSCRIPTS) return process.env.FSWARM_TRANSCRIPTS;
   const config = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude');
-  return path.join(config, 'projects', ROOT.replace(/[^A-Za-z0-9]/g, '-'));
+  return path.join(config, 'projects', MAIN_ROOT.replace(/[^A-Za-z0-9]/g, '-'));
 }
 
 /**

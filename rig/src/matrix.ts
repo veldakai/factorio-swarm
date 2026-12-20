@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { ROOT } from './paths.ts';
+import { STATUS_DIR } from './paths.ts';
+import { lockDir, takeLock } from './lock.ts';
 
 export const STATES = ['todo', 'doing', 'done', 'blocked'] as const;
 export type State = (typeof STATES)[number];
@@ -17,7 +18,7 @@ export type Matrix = {
 };
 
 /** The matrix file; FSWARM_MATRIX overrides it (used by tests and demos). */
-export const matrixPath = () => process.env.FSWARM_MATRIX ?? path.join(ROOT, 'status/build-matrix.json');
+export const matrixPath = () => process.env.FSWARM_MATRIX ?? path.join(STATUS_DIR, 'build-matrix.json');
 
 export const isState = (s: string): s is State => (STATES as readonly string[]).includes(s);
 
@@ -44,6 +45,12 @@ export function parseMatrix(text: string): Matrix {
     }
   }
   return m;
+}
+
+/** Runs fn holding the lock on the two live status files (matrix and work log), so two commands never interleave a read and a write. */
+export async function withStatusLock<T>(fn: () => T): Promise<T> {
+  const release = await takeLock(lockDir('status', 'live'), { what: 'status files', timeoutMs: 30_000 });
+  try { return fn(); } finally { release(); }
 }
 
 export const readMatrix = (file = matrixPath()): Matrix => parseMatrix(fs.readFileSync(file, 'utf8'));

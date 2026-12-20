@@ -157,6 +157,9 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm client call <agent> '<json>'` | Raw bridge request, for debugging |
 | `swarm status` | Servers, clients, whether each is running and reachable |
 | `swarm obs up` / `load` / `check` | The Grafana dashboard and its stores (see [observability.md](observability.md)) |
+| `swarm land [--dry-run]` | In a worktree: rebase on main, `tsc` and `npm test`, fast-forward main, commit the status files, push to `backup` ([workforce.md](workforce.md)) |
+| `swarm guard [status\|set]` | Report or set the pre-commit guard of the main checkout |
+| `swarm work tree list` | Worktrees with unlanded commits, uncommitted files and idle time |
 | `swarm matrix set <item-id> <state> [--note "text"]` / `swarm matrix list [--state S]` | Update or list items of the build matrix |
 
 Everything lives under `runtime/`:

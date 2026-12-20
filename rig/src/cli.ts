@@ -2,12 +2,12 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP, ROOT, DYLIB, clientDir, requireName, testRootWarning } from './paths.ts';
+import { APP, ROOT, DYLIB, MAIN_ROOT, clientDir, requireName, testRootWarning } from './paths.ts';
 import { flag, parseArgs, isRunning } from './proc.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
 import { bridgeRequest, clientStatus, loadClient, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
-import { addItem, isState, listItems, readMatrix, setItemState, writeMatrix } from './matrix.ts';
-import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
+import { addItem, isState, listItems, readMatrix, setItemState, withStatusLock, writeMatrix } from './matrix.ts';
+import { guardSet, guardStatus, idleWarnings, land, listTrees } from './land.ts';import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
 import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
 
 const HELP = `swarm - operator CLI for factorio-swarm
@@ -39,6 +39,10 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm status
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...
                                          one model-driven task in the agent's running client (needs credentials)
+  swarm land [--dry-run]                 run inside a worktree: rebase onto main, tsc + npm test, fast-forward main,
+                                         commit the status files, push to backup (docs/workforce.md)
+  swarm guard [status|set]               report / set the pre-commit guard of the main checkout (core.hooksPath)
+  swarm work tree list                   worktrees: branch, commits not landed, uncommitted files, age; warns when idle a day
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
   swarm matrix list [--state <state>]
   swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]
@@ -281,6 +285,38 @@ function work(sub: string | undefined, rest: string[]): void {
   } else throw new Error('usage: swarm work phase|spend|link|usage|list');
 }
 
+/** swarm work tree list */
+function workTree(rest: string[]): void {
+  if (rest[0] !== 'list') throw new Error('usage: swarm work tree list');
+  const rows = listTrees(process.cwd());
+  const age = (ms: number): string => (ms ? mins(Date.now() - ms) : '-');
+  console.log(table([['WORKTREE', 'BRANCH', 'AHEAD', 'UNCOMMITTED', 'LAST COMMIT', 'IDLE'],
+    ...rows.map((r) => [r.isMain ? r.path + ' (main)' : r.path, r.branch, r.ahead === null ? '-' : String(r.ahead), String(r.uncommitted), age(r.lastCommitMs), mins(r.idleMs)])]));
+  for (const w of idleWarnings(rows)) console.log(w);
+}
+
+/** swarm land [--dry-run] */
+async function landCmd(rest: string[]): Promise<void> {
+  const a = parseArgs(rest, ['dry-run']);
+  if (a.pos.length) throw new Error('usage: swarm land [--dry-run]');
+  const r = await land({ cwd: process.cwd(), dryRun: a.flags['dry-run'] === true, log: (l) => console.log(`swarm land: ${l}`) });
+  for (const n of r.notes) console.log(`swarm land: ${n}`);
+  if (!r.ok) {
+    console.error(`swarm land: refused: ${r.reason}`);
+    for (const f of r.files ?? []) console.error(`  ${f}`);
+    process.exit(1);
+  }
+  if (r.range) console.log(`swarm land: landed ${r.range}\n${(r.commits ?? []).map((c) => '  ' + c).join('\n')}`);
+}
+
+/** swarm guard [status|set] */
+function guardCmd(sub: string | undefined): void {
+  const g = sub === 'set' ? guardSet(MAIN_ROOT) : sub === undefined || sub === 'status' ? guardStatus(MAIN_ROOT) : null;
+  if (!g) throw new Error('usage: swarm guard [status|set]');
+  console.log(g.message);
+  if (sub !== 'set' && !g.set) process.exitCode = 1;
+}
+
 async function agentCmd(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub !== 'run') throw new Error('usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...');
   const { runAgentCommand } = await import('../../agent/src/run.ts');
@@ -311,8 +347,11 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'server') await server(sub, rest);
   else if (cmd === 'client') await client(sub, rest);
   else if (cmd === 'status') await status();
-  else if (cmd === 'matrix') matrix(sub, rest);
-  else if (cmd === 'work') work(sub, rest);
+  else if (cmd === 'matrix') await withStatusLock(() => matrix(sub, rest));
+  else if (cmd === 'work' && sub === 'tree') workTree(rest);
+  else if (cmd === 'work') await withStatusLock(() => work(sub, rest));
+  else if (cmd === 'land') await landCmd(sub ? [sub, ...rest] : rest);
+  else if (cmd === 'guard') guardCmd(sub);
   else if (cmd === 'agent') await agentCmd(sub, rest);
   else if (cmd === 'reflex') await reflexCmd(sub, rest);
   else if (cmd === 'calc') (await import('./calccmd.ts')).calcCommand(argv.slice(1));
