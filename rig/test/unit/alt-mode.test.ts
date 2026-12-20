@@ -11,7 +11,7 @@ function fake(start: boolean, works = true, readThrows = false) {
   const bridge = { raw: async (r: Req) => {
     sent.push(r);
     if (r.op === 'lua') { if (readThrows) throw new Error('socket closed'); return { ok: true, result: JSON.stringify({ on }) }; }
-    if (r.op === 'seq') for (const s of r.steps) if (s.op === 'key' && s.key === 'Left Alt' && s.down === true) { presses++; if (works) on = !on; }
+    if (r.op === 'seq') for (const s of r.steps) if (s.op === 'key' && s.key === 'Left Option' && s.down === true) { presses++; if (works) on = !on; }
     return { ok: true };
   }, close() {} };
   return { p: new Player(bridge as any, 't'), sent, presses: () => presses, on: () => on };

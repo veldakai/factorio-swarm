@@ -18,7 +18,7 @@ export const KEYS = {
   'clear-cursor': 'Q',
   'drop-cursor': 'Z',
   'pick-items': 'F',
-  'show-info': 'Left Alt', // alt mode
+  'show-info': 'Left Option', // alt mode (default Left Alt; SDL names that key "Left Option" on macOS, "Left Alt" is unknown to the bridge)
   'production-statistics': 'P',
   'shoot-enemy': 'C',
   'focus-search': 'F', // with Left Ctrl
