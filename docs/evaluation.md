@@ -422,6 +422,39 @@ all four passed.
 0.09 USD, 108224 ticks and 17 of 20 goals held by truth (`furnaces-working`, `lab-placed` and `automation-started` never
 held); final agreement 80%, false done 6, median time to know 489 ticks, tool failure rate 5.5%.
 
+**`ms-burner-city-2` (charter v2, version 2 of the case), Haiku 5.5, playbook `burner-city`, default settings (biters on), 7 of the 8 version-2 dev seeds, one run each.**
+Measured 2026-12-20, game 2.1.25, two slots, 1800 s wall limit. Seed 321188 was not run (the run was stopped before its
+episode, see below). Commit is the one the runner's process started on (the code loaded then); other builders landed code
+on main meanwhile. "Required" counts the 20 charter goals with a ground-truth twin; the other 6 leaf goals (power, lab
+working, automation done) are stretch goals with no twin.
+
+| Seed | Class, trait | Pass | Required held by truth | Last required held (game min) | Wall s | Calls | Cost USD | Final agreement | False done at end | Died / attacked / enemy units within 50 | Commit |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1577936 | easy | yes | 20 | 16.0 | 1747 | 166 | 0.071 | 95% | 1 | no / no / 0 | ac57c17 |
+| 1368478 | easy | no (wall) | 20 | 25.3 | 1804 | 186 | 0.077 | 95% | 1 | no / no / 0 | d97d750 |
+| 111730 | typical, coal 84 tiles | no (wall) | 20 | 20.9 | 1805 | 144 | 0.058 | 90% | 2 | no / no / 0 | d97d750 |
+| 1787394 | typical, nearest enemy base 149 tiles | no (wall) | 20 | 27.5 | 1804 | 162 | 0.071 | 85% | 3 | no / no / 0 | d97d750 |
+| 3777245 | typical | no | 17 (no bricks, lab, automation) | 19.9 | 1803 | 133 | 0.061 | 80% | 2 | no / no / 0 | d97d750 |
+| 1473207 | hard | no (wall) | 20 | 15.3 | 1803 | 163 | 0.070 | 95% | 1 | no / no / 0 | d97d750 |
+| 7001 | hard, nearest tree 113 tiles | no | 18 (no lab, automation) | 30.1 | 1805 | 132 | 0.054 | 85% | 1 | no / no / 0 | d97d750 |
+
+Median over the 7: 163 calls, 1804 s, 0.070 USD, final agreement 90%, false done 1; 1 of 7 passed. Total 0.46 USD.
+Compared with the peaceful baseline above (2 of 4 passed): nothing changed that the biters explain.
+
+The three most common reasons for failing or running slow (step numbers are model calls in the agent's trace):
+
+| Reason | Seen | Where |
+| --- | --- | --- |
+| All required goals held but the run never ends: the agent does not finish its final check (3 to 11 goals still open at its last evaluation) and runs into the wall limit | 4 of 7 runs failed only on the wall (1368478, 111730, 1787394, 1473207); the pass 1577936 ended on "final-check not done after 2 attempts" | required goals held by step 131 (1473207), 156 (1787394), 103 (1577936); the runs then used 32, 6 and 63 further calls |
+| Slow start: the last required goal is held only after 55 to 99 thousand ticks (15 to 27 game minutes of 30) | 5 of 7 | 1473207 15 min, 1577936 16 min, but 1368478 25, 1787394 27; 7001 and 3777245 never finished the lab or automation |
+| `look_at` fails with "off screen" (3 to 16 times per run), `gather` times out (5 of 7 runs), `insert_into` is out of reach (4 of 7, first at step 8 on 1368478 and 1473207) | 7 of 7 | first `look_at` failures at steps 41 to 69; tool failure rate 1 to 12% of calls |
+
+**What the biters changed:** nothing measurable; no character died or was hurt and no enemy unit came within 50 tiles in
+any run (ground truth sampled every 3 s), the nearest base of the dev seeds is 149 to 290 tiles from spawn.
+
+Not verified: seed 321188; the pass rate against the earlier peaceful runs on the same seeds is one run each; the
+stone-brick and lab shortfalls on 3777245 and 7001 were not traced to a cause.
+
 **Stage 1 thresholds given this variance:** for `burner-city` v1 on Haiku, keep 8 min and 60 model calls on the median of four
 seeds (observed 5.5 min, 41 calls; worst run 9 min, 49 calls) and cut the cost row from 0.40 to 0.03 USD (observed median 0.012,
 worst 0.015); the Sonnet-era 0.40 USD would let a run cost 30 times what it does. The v2 row cannot be set from one run that
