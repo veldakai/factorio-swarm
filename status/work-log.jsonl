@@ -308,3 +308,4 @@
 {"at":"2026-12-20T10:56:59.899Z","item":"multi-agent-map","phase":"committed","commit":"a5024ec"}
 {"at":"2026-12-20T10:57:21.417Z","item":"multi-agent-map","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing ownership modes"}
 {"at":"2026-12-20T10:58:57.914Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"norm review fixes: reason length, chat throttle, playbook wording, mode prompts, coded skip, plans cap"}
+{"at":"2026-12-20T11:03:08.313Z","item":"multi-agent-map","phase":"committed","commit":"cfaffcf"}
