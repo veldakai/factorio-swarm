@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { overlayPage } from '../../src/stream/overlay.ts';
 import { DEFAULT_LAYOUT, feedsOf, parseLayout, stepFocus, tilesFor, type Canvas, type Feed, type Rect, type Tile, displayLabel } from '../../src/stream/layout.ts';
 
 const CANVASES: Canvas[] = [{ w: 1920, h: 1080 }, { w: 1280, h: 720 }];
@@ -116,4 +117,24 @@ test('labels: human- and computer- prefixes, owner name from the session, settab
   assert.deepEqual(parseLayout('{}').labelPrefix, { human: 'human', computer: 'computer' });
   assert.throws(() => parseLayout(JSON.stringify({ labelPrefix: { human: 'x'.repeat(30) } })), /labelPrefix/);
   assert.throws(() => parseLayout('{"labelPrefix":{"human":5}}'), /labelPrefix.human/);
+});
+
+test('labelScale and labelOpacity: defaults, clamping, bad values fall back with a note, boundaries', () => {
+  const d = parseLayout('{}');
+  assert.equal(d.labelScale, 0.75); assert.equal(d.labelOpacity, 0.8);
+  const n: string[] = [];
+  const c = parseLayout('{"labelScale":9,"labelOpacity":0.1}', n);
+  assert.equal(c.labelScale, 1.5); assert.equal(c.labelOpacity, 0.3); assert.deepEqual(n, []);
+  assert.equal(parseLayout('{"labelScale":0.4,"labelOpacity":1}').labelScale, 0.4, 'exactly at the lower bound');
+  assert.equal(parseLayout('{"labelScale":0.1}').labelScale, 0.4);
+  const b = parseLayout('{"labelScale":"big","labelOpacity":null}', n);
+  assert.equal(b.labelScale, 0.75); assert.equal(b.labelOpacity, 0.8);
+  assert.equal(n.length, 2); assert.match(n[0], /labelScale/); assert.match(n[1], /labelOpacity/);
+});
+
+test('overlay page: label font and opacity use the state values, with a floor on the font size', () => {
+  const p = overlayPage();
+  assert.match(p, /o\.labelScale/); assert.match(p, /o\.labelOpacity/);
+  assert.match(p, /Math\.max\(LABEL_MIN_PX,/); assert.match(p, /const LABEL_MIN_PX=10;/);
+  assert.match(p, /class="lab" style="opacity:/);
 });

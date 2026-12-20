@@ -25,6 +25,10 @@ export type Layout = {
   strip: boolean;
   /** Name labels and status lines on the tiles. */
   labels: boolean;
+  /** Label size relative to the tile-based default, 0.4 to 1.5. */
+  labelScale: number;
+  /** Opacity of the whole label box, 0.3 to 1. */
+  labelOpacity: number;
   /** The words before a name on a label: "human-wellczech", "computer-mira" (empty: no prefix). */
   labelPrefix: { human: string; computer: string };
   /** Scenes that exist in OBS (a scene left out is removed). */
@@ -41,6 +45,8 @@ export const DEFAULT_LAYOUT: Layout = {
   focus: 'owner',
   strip: true,
   labels: true,
+  labelScale: 0.75,
+  labelOpacity: 0.8,
   labelPrefix: { human: 'human', computer: 'computer' },
   scenes: [...SCENES],
 };
@@ -53,12 +59,17 @@ const names = (v: unknown, what: string): string[] => {
 };
 
 /** Validates a layout file's text. Unknown keys are ignored; missing ones take the default. Throws one clear sentence. */
-export function parseLayout(text: string): Layout {
+export function parseLayout(text: string, notes: string[] = []): Layout {
   let j: any;
   try { j = JSON.parse(text); } catch (e) { throw new Error(`layout: not valid JSON (${(e as Error).message.slice(0, 80)})`); }
   if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('layout: the file must hold one JSON object');
   const d = DEFAULT_LAYOUT;
   const bool = (v: unknown, dflt: boolean, what: string): boolean => { if (v === undefined) return dflt; if (typeof v !== 'boolean') throw new Error(`layout: ${what} must be true or false`); return v; };
+  const num = (v: unknown, dflt: number, lo: number, hi: number, what: string): number => {
+    if (v === undefined) return dflt;
+    if (typeof v !== 'number' || !Number.isFinite(v)) { notes.push(`layout: ${what} must be a number from ${lo} to ${hi}; using ${dflt}`); return dflt; }
+    return Math.min(hi, Math.max(lo, v));
+  };
   const follow = j.agents?.follow === undefined ? d.agents.follow : j.agents.follow;
   if (follow !== null && !(isStr(follow) && NAME_RE.test(follow))) throw new Error('layout: agents.follow must be a play session name or null');
   const focus = j.focus ?? d.focus;
@@ -76,7 +87,7 @@ export function parseLayout(text: string): Layout {
     version: 1, collection,
     owner: { enabled: bool(j.owner?.enabled, d.owner.enabled, 'owner.enabled'), label },
     agents: { follow, names: names(j.agents?.names, 'agents.names'), hidden: names(j.agents?.hidden, 'agents.hidden') },
-    board: { url }, pages: pageList(j.pages), focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), labelPrefix: { human: pre(j.labelPrefix?.human, d.labelPrefix.human, 'human'), computer: pre(j.labelPrefix?.computer, d.labelPrefix.computer, 'computer') }, scenes: [...new Set(scenes as string[])],
+    board: { url }, pages: pageList(j.pages), focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), labelScale: num(j.labelScale, d.labelScale, 0.4, 1.5, 'labelScale'), labelOpacity: num(j.labelOpacity, d.labelOpacity, 0.3, 1, 'labelOpacity'), labelPrefix: { human: pre(j.labelPrefix?.human, d.labelPrefix.human, 'human'), computer: pre(j.labelPrefix?.computer, d.labelPrefix.computer, 'computer') }, scenes: [...new Set(scenes as string[])],
   };
 }
 

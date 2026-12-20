@@ -183,7 +183,7 @@ const crc = (b: Buffer) => { let c = ~0; for (const x of b) { c ^= x; for (let k
 const pngChunk = (type: string, body: Buffer) => { const h = Buffer.alloc(8); h.writeUInt32BE(body.length, 0); h.write(type, 4, 'latin1'); const t = Buffer.concat([h.subarray(4), body]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(t), 0); return Buffer.concat([h, body, c]); };
 const solidPng = (v: number) => { const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(4, 0); ihdr.writeUInt32BE(4, 4); ihdr[8] = 8; ihdr[9] = 2; const raw = Buffer.concat(Array.from({ length: 4 }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(12, v)]))); return 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]).toString('base64'); };
 const BLACK = solidPng(0), LIT = solidPng(200);
-const fast = { healAfterMs: 100, healBackoffMs: 150, blackEveryMs: 40, log: () => {} };
+const fast = { autoHeal: true, healAfterMs: 100, healBackoffMs: 150, blackEveryMs: 40, log: () => {} };
 const creates = (r: { obs: { requests: { type: string; data?: any }[] } }, n: string) => r.obs.requests.filter((x) => x.type === 'CreateInput' && x.data.inputName === n).length;
 
 test('engine: a feed that stays black is healed by recreating its capture, once per backoff, at most 3 times per window, and says so', async () => {
@@ -246,5 +246,43 @@ test('engine: overlay labels read human-OWNER and computer-NAME (prefixes from t
     assert.deepEqual(tiles.map((t) => t.label), ['human-wellczech', 'bot-mira', 'bot-kit']);
     assert.deepEqual(r.engine.state().feeds.map((f) => f.label), ['You', 'mira', 'kit']);
     assert.match(tiles[1].line, /Mine iron/, 'the status line stays');
+  } finally { await r.stop(); }
+});
+
+test('engine: a black feed only shows the placeholder (no auto heal by default); rebind recreates one capture on request and twice is harmless', async () => {
+  const r = await rig({ shot: (i) => (i === 'feed:mira' ? BLACK : LIT), engine: { ...fast, autoHeal: false, tickMs: 20 } });
+  try {
+    await until('built', () => creates(r, 'feed:mira') === 1);
+    assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
+    await until('black', () => r.engine.state().feeds.find((f) => f.name === 'mira')!.state === 'black', 8000);
+    await new Promise((x) => setTimeout(x, 600));
+    assert.equal(creates(r, 'feed:mira'), 1, 'no automatic recreate');
+    assert.equal(r.obs.requests.filter((x) => x.type === 'RemoveInput').length, 0);
+    assert.ok((await r.engine.run({ cmd: 'rebind', arg: 'mira' })).ok);
+    assert.equal(creates(r, 'feed:mira'), 2);
+    assert.equal(creates(r, 'feed:kit'), 1, 'other feeds are left alone');
+    assert.ok((await r.engine.run({ cmd: 'rebind', arg: 'mira' })).ok);
+    assert.equal(creates(r, 'feed:mira'), 3);
+    assert.equal((await r.engine.run({ cmd: 'rebind', arg: 'nobody' })).ok, false);
+  } finally { await r.stop(); }
+});
+
+test('engine: the first bind of a window waits 12 s by default', () => {
+  let t = 1000;
+  const e = new StreamEngine({ layoutPath: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dflt-')), 'l.json'), connect: () => Promise.reject(new Error('no obs')), clients: async () => [], ps: async () => '', play: () => ({ agents: [], alive: true }), goal: () => undefined, control: 'http://127.0.0.1:4470', tickMs: 1e9, now: () => t });
+  assert.equal((e as any).settled(7), 0);
+  t += 11_999; assert.equal((e as any).settled(7), 0);
+  t += 1; assert.equal((e as any).settled(7), 7);
+});
+
+test('engine: the state carries labelScale and labelOpacity from the layout file, and check notes a bad value', async () => {
+  const r = await rig({ layout: { labelScale: 0.5, labelOpacity: 0.6 } });
+  try {
+    await until('state', () => r.engine.state().overlay.labelScale === 0.5);
+    assert.equal(r.engine.state().overlay.labelOpacity, 0.6);
+    fs.writeFileSync(r.layoutPath, JSON.stringify({ ...DEFAULT_LAYOUT, labelScale: 'big', labelOpacity: 9 }));
+    await until('reloaded', () => r.engine.state().overlay.labelScale === 0.75);
+    assert.equal(r.engine.state().overlay.labelOpacity, 1, 'clamped');
+    assert.match((await r.engine.run({ cmd: 'status' })).message, /labelScale must be a number/);
   } finally { await r.stop(); }
 });

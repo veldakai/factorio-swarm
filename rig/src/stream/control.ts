@@ -10,7 +10,7 @@ export type ArgKind = 'none' | 'onoff' | 'focus' | 'name';
 /** Every command the server will run, and the kind of argument it takes. */
 export const COMMANDS: Record<string, ArgKind> = {
   status: 'none', check: 'none', apply: 'none', overview: 'none', grid: 'none', board: 'none', starting: 'none', brb: 'none',
-  focus: 'focus', add: 'name', remove: 'name', strip: 'onoff', labels: 'onoff',
+  focus: 'focus', add: 'name', remove: 'name', rebind: 'name', strip: 'onoff', labels: 'onoff',
 };
 export type Command = { cmd: string; arg?: string };
 

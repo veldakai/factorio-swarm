@@ -15,6 +15,7 @@ export const USAGE = `usage: swarm stream serve [--follow SESSION | --no-follow]
        swarm stream overview | grid | board | starting | brb   put a scene on air
        swarm stream focus NAME|owner|next|prev                 one game full screen
        swarm stream add NAME | remove NAME                     show or hide an agent
+       swarm stream rebind NAME                                recreate one game capture (the picture stays black)
        swarm stream strip on|off | labels on|off               the small strip in Focus, name labels
        swarm stream obs [--from PROFILE_FOLDER]   start OBS in the background straight into the Factorio Swarm profile and collection (made first if missing)
        swarm stream setup [--from PROFILE_FOLDER] [--audio-from COLLECTION]   as obs, then no global audio, the microphone copied from the collection you used last

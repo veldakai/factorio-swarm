@@ -64,6 +64,7 @@ All return in well under a second (3 to 70 ms measured) and are safe while live.
 | `swarm stream overview \| grid \| board \| starting \| brb` | Put that scene on air |
 | `swarm stream focus NAME\|owner\|next\|prev` | Focus scene with that game full screen |
 | `swarm stream add NAME \| remove NAME` | Show or hide an agent (at most four) |
+| `swarm stream rebind NAME` | Recreate one game feed's capture (when its picture stays black) |
 | `swarm stream strip on\|off`, `labels on\|off` | The Focus strip, the name labels |
 | `swarm stream apply` | Make OBS match the layout now (also switches to the collection when nothing is live) |
 | `swarm stream obs` | Start OBS in the background in our profile and collection (see setup) |
@@ -85,6 +86,7 @@ A mistake is reported in `status` and the last good layout stays. The commands a
 | `pages` | Up to two browser tiles: `name`, `label`, `url` (this machine only), `w`, `h` (page size; smaller than the tile makes text larger) |
 | `board.url` | The Board scene's page |
 | `focus`, `strip`, `labels` | Focus feed, strip on or off, labels on or off |
+| `labelScale`, `labelOpacity` | Label size (default 0.75, 0.4 to 1.5) and opacity of the whole label (default 0.8, 0.3 to 1); followed live within seconds; a bad value is clamped or replaced by the default and `check` says so |
 | `scenes` | Which of the six scenes exist |
 
 The live dashboard in a tile: `"pages":[{"name":"dash","label":"Live","url":"http://127.0.0.1:3030/d/swarm-stream-team/x?orgId=1&kiosk&_dash.hideTimePicker=true&_dash.hideVariables=true&_dash.hideLinks=true","w":640,"h":360}]`
@@ -183,8 +185,8 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 - **Your own game, off the active Space.** Steam's Factorio stops drawing when its window is not on screen, so its tile freezes on the last frame
   while you work in another Space or full-screen app (measured: 45 s, identical screenshots, while the agent tiles kept moving). It moves again when you
   return. The picture does not go black. Nothing is done to your window: no input, no focus change, no tool bound to it.
-- **A restarted agent client** is captured again only once its window has existed for 5 s: a capture bound to a window that was just made stays black.
-  The tile shows the placeholder card for those seconds. A feed still black 8 s after that, while its client has a window, is healed: the engine recreates
+- **A restarted agent client** is captured again only once its window has existed for 12 s: a capture bound to a window that was just made stays black.
+  The tile shows the placeholder card while the feed reads black. Nothing is recreated by itself (the engine setting `autoHeal` is off): `swarm stream rebind NAME` recreates one feed's capture on request. With `autoHeal` a feed black for 8 s is healed: the engine recreates
   its capture (logged on stderr; 3 times per window at most, with a growing wait). `swarm stream check` shows "capture healed N times". `remove` of a feed OBS no longer has is done, not an error.
 - The overlay page reads `/state` by polling and its address changes with every start of the control server, so OBS loads it again after a restart.
 - OBS Studio Mode is not handled: scene switches go to the program output directly.

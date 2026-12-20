@@ -19,7 +19,7 @@ export type State = {
   obs: { connected: boolean; version?: string; profile?: string; collection?: string; canvas?: Canvas; onAir?: string; live?: string; warn?: string };
   layout: { focus: string; strip: boolean; labels: boolean; owner: boolean; follow: string | null };
   scenes: string[]; feeds: FeedInfo[]; slots: (string | null)[]; error?: string;
-  overlay: { canvas: Canvas; labels: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number } }[] };
+  overlay: { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number } }[] };
 };
 
 export type EngineDeps = {
@@ -28,8 +28,10 @@ export type EngineDeps = {
   control: string; now?: () => number; tickMs?: number;
   /** Reads the microphone's level from a second OBS connection (check only). */
   audioCheck?: () => Promise<AudioReport[]>;
-  /** How long a game window must have existed before its capture is made (a capture bound to a window that was just made stays black). Default 5000. */
+  /** How long a game window must have existed before its capture is made (a capture bound to a window that was just made stays black). Default 12000. */
   settleMs?: number;
+  /** Recreate a capture that stays black by itself. Default false: a black reading only shows the placeholder; `rebind NAME` recreates one capture on request. */
+  autoHeal?: boolean;
   /** How often the feeds' pictures are looked at. Default 4000. */
   blackEveryMs?: number;
   /** How long a feed must stay black, while its client has a capturable window, before its capture is recreated. Default 8000. */
@@ -66,6 +68,7 @@ export class StreamEngine implements Engine {
   private black = new Map<string, number>();
   private blackNow = new Set<string>();
   private blackSince = new Map<string, number>();
+  private layoutNote: string | undefined;
   private bound = new Map<string, number>();
   /** Per feed: the window the heals were counted for, how many, and when the last one was. At most 3 per window. */
   private heals = new Map<string, { win: number; count: number; last: number }>();
@@ -96,7 +99,7 @@ export class StreamEngine implements Engine {
     if (!st) { if (first || this.layoutStamp !== -1) { this.saveLayout(this.layout); this.layoutStamp = -1; } return; }
     if (st.mtimeMs === this.layoutStamp) return;
     this.layoutStamp = st.mtimeMs;
-    try { this.layout = parseLayout(fs.readFileSync(this.deps.layoutPath, 'utf8')); this.layoutError = undefined; this.force = true; } catch (e) { this.layoutError = (e as Error).message; }
+    try { const notes: string[] = []; this.layout = parseLayout(fs.readFileSync(this.deps.layoutPath, 'utf8'), notes); this.layoutNote = notes[0]; this.layoutError = undefined; this.force = true; } catch (e) { this.layoutError = (e as Error).message; }
   }
   private saveLayout(l: Layout): void {
     this.layout = l;
@@ -187,7 +190,7 @@ export class StreamEngine implements Engine {
     if (!w) return 0;
     const first = this.winSeen.get(w) ?? this.now();
     this.winSeen.set(w, first);
-    return this.now() - first >= (this.deps.settleMs ?? 5000) ? w : 0;
+    return this.now() - first >= (this.deps.settleMs ?? 12_000) ? w : 0;
   }
 
   private windows(): Record<string, number> {
@@ -242,7 +245,7 @@ export class StreamEngine implements Engine {
         if (n >= 2) this.blackNow.add(f.name); else this.blackNow.delete(f.name);
         if (!dark) this.blackSince.delete(f.name);
         else if (!this.blackSince.has(f.name)) this.blackSince.set(f.name, this.now());
-        else if (this.now() - this.blackSince.get(f.name)! >= (this.deps.healAfterMs ?? 8000)) await this.heal(f.name, wins[f.name]);
+        else if (this.deps.autoHeal && this.now() - this.blackSince.get(f.name)! >= (this.deps.healAfterMs ?? 8000)) await this.heal(f.name, wins[f.name]);
       } catch { /* not readable now */ }
     }
   }
@@ -282,7 +285,7 @@ export class StreamEngine implements Engine {
       obs: { connected: !!this.obs && !this.obs.closed, ...(this.version ? { version: this.version } : {}), ...(this.profile ? { profile: this.profile } : {}), ...(this.collection ? { collection: this.collection } : {}), canvas: this.canvas, ...(this.onAir ? { onAir: this.onAir } : {}), ...(this.live ? { live: this.live } : {}), ...(this.warn || this.layoutError || this.lastError ? { warn: this.warn || this.layoutError || this.lastError } : {}) },
       layout: { focus: focusFeed(this.feeds(), this.layout.focus)?.name ?? this.layout.focus, strip: this.layout.strip, labels: this.layout.labels, owner: this.layout.owner.enabled, follow: this.layout.agents.follow },
       scenes: this.layout.scenes, feeds, slots: [0, 1, 2, 3].map((i) => agents[i] ?? null),
-      overlay: { canvas: this.canvas, labels: this.layout.labels, tiles },
+      overlay: { canvas: this.canvas, labels: this.layout.labels, labelScale: this.layout.labelScale, labelOpacity: this.layout.labelOpacity, tiles },
     };
   }
 
@@ -352,6 +355,16 @@ export class StreamEngine implements Engine {
       if (this.obs) await this.reconcileNow();
       return { ok: true, message: `added ${a}${this.windows()[a] ? '' : ' (its game window is not there yet: a placeholder shows until it is)'}` };
     }
+    if (cmd === 'rebind') {
+      const a = arg!;
+      if (!this.feeds().some((f) => f.kind !== 'browser' && f.name === a)) return { ok: false, message: `${a} is not a game feed that is shown` };
+      if (!this.windows()[a]) return { ok: false, message: `${a} has no game window yet (the placeholder shows; try again when it is there)` };
+      const o = this.need();
+      try { await o.request('RemoveInput', { inputName: feedInput(a) }); } catch (e) { if ((e as { code?: number }).code !== 600) throw e; }
+      this.black.delete(a); this.blackNow.delete(a); this.blackSince.delete(a);
+      await this.reconcileNow();
+      return { ok: true, message: `rebound the capture of ${a}` };
+    }
     if (cmd === 'remove') {
       const a = arg!;
       const shown = this.feeds().some((f) => f.kind === 'agent' && f.name === a);
@@ -372,6 +385,7 @@ export class StreamEngine implements Engine {
   private statusText(): string {
     const s = this.state();
     const lines = [`OBS ${s.obs.connected ? `${this.version}, profile ${s.obs.profile}, collection ${s.obs.collection}, canvas ${s.obs.canvas?.w}x${s.obs.canvas?.h}, on air: ${s.obs.onAir ?? '?'}` : 'not connected'}${s.obs.live ? `  LIVE OUTPUT: ${s.obs.live}` : ''}`];
+    if (this.layoutNote) lines.push('note     ' + this.layoutNote);
     lines.push(`layout   focus ${s.layout.focus}, strip ${s.layout.strip ? 'on' : 'off'}, labels ${s.layout.labels ? 'on' : 'off'}, follows play session ${s.layout.follow ?? '(none)'}`);
     for (const f of s.feeds) lines.push(`feed     ${f.name.padEnd(8)} ${f.state.padEnd(6)} ${f.kind === 'agent' ? 'slot ' + f.slot + '  ' : ''}${f.line}${this.healNote(f.name)}`);
     if (s.obs.warn) lines.push('note     ' + s.obs.warn);
