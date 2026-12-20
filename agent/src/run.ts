@@ -241,6 +241,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
     signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), shadowEnv: process.env, agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
+      await p.closeGui().catch(() => undefined); // a run that was killed or crashed can leave a GUI open, which covers the view and fails the hover probe of ready()
       const up = await p.ready(); // a client that has just joined has no character for about 30 s
       if (!up.ok) { p.close(); throw new Error(up.reason); }
       const looks = new Looks(p);
