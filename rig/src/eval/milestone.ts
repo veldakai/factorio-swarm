@@ -52,7 +52,7 @@ export function readTrace(text: string): { modelCalls: number; costUsd: number; 
 /** Settings the agent process never sees: RCON, and the test-only roots of servers and locks. */
 export const AGENT_ENV_BLOCKED = /^(FSWARM_RCON|FSWARM_SERVERS_ROOT$|FSWARM_LOCKS_ROOT$)/;
 
-const RELEASE = [...['W', 'A', 'S', 'D', 'E', 'Left Ctrl', 'Left Shift', 'Left Alt'].map((key) => ({ op: 'key', key, down: false })), ...[1, 2, 3].map((button) => ({ op: 'mouse_button', button, down: false }))];
+const RELEASE = [...['W', 'A', 'S', 'D', 'E', 'Left Ctrl', 'Left Shift', 'Left Option'].map((key) => ({ op: 'key', key, down: false })), ...[1, 2, 3].map((button) => ({ op: 'mouse_button', button, down: false }))];
 
 /** The newest trace file of this agent written since `since` (ms). */
 function findTrace(agent: string, since: number): string | undefined {
