@@ -156,6 +156,7 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm client window <agent> --front \| --back \| --attach \| --detach [--frame x,y,w,h]` | Show, park, hand over or move the window |
 | `swarm client call <agent> '<json>'` | Raw bridge request, for debugging |
 | `swarm status` | Servers, clients, whether each is running and reachable |
+| `swarm flow TRACE [--json]` | From a recorded run (run id, run directory or agent trace file): idle share by cause, model latency, longest stalls, actions per minute and the kinds of operator decision ([agents.md](agents.md#flow)); reads files only |
 | `swarm obs up` / `load` / `check` | The Grafana dashboard and its stores (see [observability.md](observability.md)) |
 | `swarm land [--dry-run]` | In a worktree: rebase on main, `tsc` and `npm test`, fast-forward main, commit the status files, push to `backup` ([workforce.md](workforce.md)) |
 | `swarm guard [status\|set]` | Report or set the pre-commit guard of the main checkout |

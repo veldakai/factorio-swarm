@@ -129,6 +129,17 @@ misses are lines a person would also find ambiguous ("hmm", "ok") and mostly com
 escalated. The cases are the author's, not from real play: expect lower numbers on real
 chat until a few hundred real lines are labelled.
 
+## Decision reflexes from recorded runs (version 1 each)
+
+`next-tool`, `look-next`, `get-next` and `after-failure` ask what the operator does next, from
+a summary of the situation. Each has 60 cases (20 tune, 40 held) built from 52 recorded
+burner-city-2 runs by `agent/src/flow-cases.ts`: the label is the operator's own choice, kept
+only when its calls worked. Measured 2026-12-20, one run over all 60: Jev 33 to 45%, Haiku 32 to
+47%, about the same as always answering the most common label; Jev answers in 0.15 s against
+0.5 to 0.6 s at 60% of the cost. Not wired into any run; table and reading in
+[agents.md](agents.md#flow). The cases hold game state only (goal text, tool results, item
+names, coordinates).
+
 ## interpret-rule (version 1)
 
 Turns an instruction or pattern line into a short imperative rule with a scope. Used by the

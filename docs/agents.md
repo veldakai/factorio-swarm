@@ -304,6 +304,133 @@ agents change a routine, reflex definition or playbook on a branch; the evaluati
 levels above decide whether it merges. On our own servers the operator side may read
 ground truth over RCON to score; agents never can.
 
+## Flow
+
+An agent should move through the game like a veteran: always doing something, asking a model only
+when a real choice is open. Status: measured on recorded runs with `swarm flow`; the design below
+is **not built**. Numbers are the four ms-burner-city-2 traces of 2026-12-20 (Haiku 5.5 operator,
+about 30 minutes each, run ids 20261220-001436, -001437, -003820, -004436; game time equals wall
+time, 60 ticks per second); "guess" marks a target nobody has shown to be reachable.
+
+### Where the time goes
+
+Idle means the character does nothing visible: a model call is pending, an explicit `wait`, or
+harness time between spans. Walking, mining, hand-crafting (queue time from the recipe, a lower
+bound), GUI gestures, looks and the coded fuel round all count as active. A routine's own time
+is active: `gather` mines at hand speed (2 s per ore), `refuel_round` walks, so no routine
+waits internally. Waiting for a model answer costs little because the operator is quick; the
+explicit `wait` is what stops the hands.
+
+| Measured, per run | Four runs | Target (guess) |
+| --- | --- | --- |
+| Idle share | 44 to 46% (mean 45%) | at most 20%, later 10% |
+| of which explicit `wait` | 32 to 34% (13 to 15 waits of 10 to 60 s; 28 of 56 are 60 s) | none longer than 10 s |
+| of which waiting for the operator model | 11 to 13% | below 5% (hidden by filler work) |
+| Model call latency, median, p95, max | 1.2 s, 2.5 to 3.6 s, 4.8 to 11.5 s | no change needed |
+| Game seconds per model call | 10 to 14 | 10 to 14 |
+| Longest stall (idle in a row) | 62 s, 62 s, 122 s, 122 s (one or two 60 s waits and the calls around them) | 15 s |
+| Time until the operator is next asked anything, at a random moment | median 13 to 19 s, p95 65 to 80 s | p95 at most 5 s |
+| After a failed tool: time to the next tool, median, p95 | 1.4 to 3.9 s, 2.1 to 48 s | 1 s, 5 s |
+| Actions per minute (looks excluded) | 3.2 to 5.0 (looks 3.5 to 4.3) | 10 (guess from play) |
+
+The time until the operator is next asked is also the time a chat line waits for a decision: a
+reflex (0.2 s) can classify the line at once, but nothing acts on it before the running `wait`
+or routine ends. No chat appears in these traces, so the chat reaction time is this number plus
+the reflex, not measured directly. The idle share of [evaluation.md](evaluation.md) counts a
+`wait` as a running tool and so reads about 12% for the same runs; its gate of 10% needs a
+decision on which definition is meant. Two runs of 2026-12-20 morning (-073811, -074017) were
+still being written when read: idle 27% and 34% with waits of 13% each; not in the table.
+
+### What the operator decides
+
+Each operator call is sorted by rules from its shape (not by a model): `wait` if it calls
+`wait`; `after_failure` if the step before had a failed tool; `look` if every call is a
+look; `plan` if it acts at the first step of a task, chains three kinds of tool or argues for a
+new approach; `next_obvious` if every position it uses was in what it had just seen or done;
+`pick` for the rest. 544 calls; one labeller (the author) agreed with the rules on 36 of 40
+random calls, and the four disagreements were all between `next_obvious` and `pick`, so
+treat the split of those two as plus or minus 10 points; their sum (52%) is firm.
+
+| Kind | Share of calls | Model seconds per run | The decision |
+| --- | --- | --- | --- |
+| next_obvious | 30% | 67 | place, insert, take, walk to what it just saw |
+| look | 29% | 46 | verify: hover or open what it just acted on |
+| pick | 22% | 45 | which resource, recipe or spot |
+| wait | 10% | 23 | wait for smelting, crafting or drills |
+| after_failure | 7% | 13 | 15 retries, 23 other ways |
+| plan, done | 1% each | 3 | a real change of approach; ending a task |
+
+98% of calls are small decisions; real plan changes are about one in a hundred. Together all
+operator calls take 12% of game time, so even a free, instant operator would lower idle from 45%
+to about 33%.
+
+### Jev against Haiku on these decisions
+
+Four reflexes (`next-tool`, `look-next`, `get-next`, `after-failure`; definitions in
+`reflexes/`, cases in `reflexes/cases/`), 60 cases each, built by `swarm flow` code from 52
+recorded burner-city-2 runs: the input is the goal, the last tool results, the bag and the
+known patches; the label is what the operator then did, kept only when all its calls worked.
+No relabelling by hindsight. Wording not tuned: one run over all 60 cases, threshold 0.7.
+Measured 2026-12-20; plus or minus 6 points is noise at this size.
+
+| Reflex (kind) | Most common answer | Jev accuracy | Haiku accuracy | Jev confident, right | Haiku confident, right | p50 Jev, Haiku | Cost per 1000 Jev, Haiku |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| next-tool (next_obvious) | 33% | 33% | 32% | 30%, 44% | 33%, 35% | 155, 512 ms | 0.037, 0.062 USD |
+| look-next (look) | 35% | 45% | 33% | 78%, 45% | 82%, 35% | 156, 561 ms | 0.035, 0.056 USD |
+| get-next (pick) | 30% | 40% | 35% | 67%, 50% | 58%, 40% | 153, 636 ms | 0.039, 0.063 USD |
+| after-failure (after_failure) | 47% | 43% | 47% | 53%, 66% | 48%, 62% | 154, 604 ms | 0.036, 0.059 USD |
+
+Reading: neither model beats "always the most common answer" by more than noise, so neither can
+take these decisions from a summary. Jev matches Haiku at about a quarter of the latency and
+60% of the cost. The label is weak (the operator's choice is not the only good one) and the goal
+text is the one the task started with, so the test is harsh; but it also says that these
+decisions need the operator's full context, or a code rule, not a typed guess.
+The chat-line reflex (96% on held-out lines, [reflexes.md](reflexes.md)) is where Jev already
+works. Not measured: "keep waiting or do something", "is the agent stuck", "refuel now or later".
+
+### Proposed design
+
+**Decisions moving down, in order of time saved per run (measured seconds, then the guess)**
+
+| # | Decision | Today | Moves to | Saves per run |
+| --- | --- | --- | --- | --- |
+| 1 | Waiting for smelting, drills, crafting | 570 s idle in `wait` | Code: `wait` becomes a filler loop with a condition and a cap of 10 s idle | up to 570 s; guess half is usable work |
+| 2 | Verify what was just done (look 29%) | 46 s of model calls, a step each | Code: the routine that acts also performs the paired look and reports it | 46 s and a third of the steps |
+| 3 | Next obvious action (30%) | 67 s | Code: chains such as place, fuel, look; take plates, craft | 67 s, and fewer steps |
+| 4 | After a failed tool (7%) | 13 s, up to 48 s | Code table from reason to remedy ("carry 0 coal": fetch coal) | 13 s; p95 stall gone |
+| 5 | Chat line classification | operator reads it | Reflex on Jev, interrupt at the next slice | reaction from 65 s p95 to a few seconds |
+| 6 | Pick | 45 s | stays with the operator; retry Jev once the goal text is fresh | not claimed |
+
+Jev is not the lever here: it saves at most 10 points of idle in the best case, and only where
+it is accurate, which these tests do not show.
+
+**Hands busy while a model thinks.** The operator call becomes a pending promise; the loop runs
+safe filler slices until it resolves.
+
+| Part | Rule |
+| --- | --- |
+| Filler queue, in order | Fuel round when a machine is under 60 s of fuel (exists as upkeep); collect output from remembered furnaces and chests on the way; gather the resource the open goals need most (coal first), in slices of at most 10 s; walk toward the next remembered work site; hand-craft intermediates from the bag |
+| Slice | At most 10 s, ends with no key held, no GUI open, nothing on the cursor |
+| Interrupt | The pending answer, a chat line the reflex marks as for me, or a fuel alarm. The running slice finishes (at most 10 s), then the operator's calls run |
+| Hand-over note | The next prompt gets a line like the upkeep one: what the filler did, what the bag holds, where the character stands |
+| Cap | Filler seconds and gathered items per task; no filler while a GUI the operator opened is the point of its next call |
+
+What can go wrong: the hands are one resource, so two actors must share one lock around the
+input ops and never overlap; the operator's answer was written for the world it saw, and the
+filler moved the character, emptied a chest or spent the coal it meant to burn (the note and
+the memory invalidation of everything the filler touched are the guard, and an operator call
+that places or inserts starts with its own walk); filler can fight an instruction from a
+human (interrupt rule); filler gathering competes with a goal's carry counts; a bug in a slice
+stalls the hands, so every slice has a timeout and a test with a sense that throws.
+
+**Cheapest experiment.** Step 1 only, no concurrency: make the `wait` tool run filler slices
+for its seconds (refuel, gather the most needed resource, then stand) and cap idle waiting at
+10 s. Run the four ms-burner-city-2 seeds of this study twice, before and after, and read
+`swarm flow`. Expected, guess: idle share from 45% to 15 to 25%, waits no longer than 10 s,
+longest stall under 20 s; goals finished earlier by 10 to 20% of the 30 minutes (the extra mined
+coal and ore). If idle does not fall by at least 15 points, the filler is not running as
+designed. The asynchronous operator call (another 10 points) comes second.
+
 ## Runtime choices
 
 - TypeScript, same as the rig. Claude through the official Anthropic SDK.
