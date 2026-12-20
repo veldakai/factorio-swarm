@@ -22,7 +22,7 @@ import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type
 import type { Memory } from '../../rig/src/memory.ts';
 import type { ConsoleLine } from '../../rig/src/senses.ts';
 import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
-import { shadowLog, withJevShadow } from './jev.ts';
+import { JEV_KEY_VARS, jevConfigured, shadowLog, withJevShadow } from './jev.ts';
 import { Rulebook, withRules } from './rulebook.ts';
 import { Ears } from './ears.ts';
 import { Board } from './board.ts';
@@ -65,7 +65,7 @@ export type Connection = { hands: Hands; close(): void; memory?: Memory; tick?: 
 export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry;
   /** Where the owner rulebook and the low-confidence log are kept; with the reflex provider and a connection that can hear, the agent listens to chat. */
   agentDir?: string; reflexProvider?: ReflexProvider;
-  /** The environment to look for a Jev key in. When given and a key is there, Jev is asked beside the reflex provider and only logged (shadow.jsonl); tests leave it out. */
+  /** The environment to look for a Jev key in, used only with --shadow-jev (Jev is then asked beside the reflex provider and only logged to shadow.jsonl). */
   shadowEnv?: Record<string, string | undefined>;
   /** Names of the other agents (their chat is never a rule or a request). */
   agentNames?: string[]; warn?: (line: string) => void;
@@ -94,6 +94,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const startedMs = Date.now();
   const dir = d.playbooksDir ?? PLAYBOOKS_DIR;
   const loaded = [...new Set(a.playbooks ?? [])].map((n) => loadPlaybook(n, dir)); // before anything is touched
+  if (a.shadowJev && !jevConfigured(d.shadowEnv ?? process.env)) throw new Error(`--shadow-jev needs a Jev key: set one of ${JEV_KEY_VARS.join(', ')}`); // before anything is touched
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
   const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
   const withBook = book ? withRules(base, book) : base; // the rules known at the start; new ones arrive as chat notes
@@ -107,7 +108,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const conn = await d.connect();
   let discard = false;
   const ears = book && conn.heard
-    ? new Ears({ heard: conn.heard, say: (t) => conn.hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: d.shadowEnv ? withJevShadow(d.reflexProvider!, { env: d.shadowEnv, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ heard: conn.heard, say: (t) => conn.hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);

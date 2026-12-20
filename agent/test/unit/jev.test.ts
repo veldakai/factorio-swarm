@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ask, loadReflex, type ReflexProvider, type ReflexReply, type ReflexRequest } from '../../src/reflex.ts';
+import fs from 'node:fs';
 import { buildJevBody, JevProvider, ShadowProvider, withJevShadow, type FetchFn, type ShadowRecord } from '../../src/jev.ts';
 import { ModelError } from '../../src/model.ts';
 import { costUsd } from '../../src/budget.ts';
@@ -231,10 +232,29 @@ test('shadow: a throwing log never breaks anything; a span carries agreement, la
   assert.equal(typeof spans[0]['swarm.shadow.jev_ms'], 'number'); assert.equal(spans[0].ended, true);
 });
 
-test('shadow is off unless a Jev key is present, and the provider id stays the primary one', () => {
+test('shadow is off unless asked for with a key present; a key alone sends nothing', async () => {
   const prim = new Prim(async () => haiku());
-  assert.equal(withJevShadow(prim, { env: {}, log: () => {} }), prim);
-  assert.equal(withJevShadow(prim, { env: { JEV_API_KEY: '' }, log: () => {} }), prim);
-  const on = withJevShadow(prim, { env, log: () => {} });
+  assert.equal(withJevShadow(prim, { enabled: true, env: {}, log: () => {} }), prim);
+  assert.equal(withJevShadow(prim, { enabled: true, env: { JEV_API_KEY: '' }, log: () => {} }), prim);
+  const { f, calls } = fake([res(200, answer('instruction', 0.9, 'me', 0.9))]);
+  const noFlag = withJevShadow(prim, { enabled: false, env, fetch: f, log: () => {} });
+  assert.equal(noFlag, prim);
+  await ask(def, input, { provider: noFlag });
+  await settle();
+  assert.equal(calls.length, 0, 'a key without the flag must send no request');
+  const on = withJevShadow(prim, { enabled: true, env, log: () => {} });
   assert.ok(on instanceof ShadowProvider); assert.equal(on.id, 'claude-haiku-5-5');
+});
+
+test('the case set holds no name from the deny list (real handles of people)', () => {
+  const deny = fs.readFileSync(new URL('../../../reflexes/cases/denylist.txt', import.meta.url), 'utf8').split('\n').map((l) => l.trim().toLowerCase()).filter(Boolean);
+  assert.ok(deny.length >= 2);
+  const text = fs.readFileSync(new URL('../../../reflexes/cases/chat-line.jsonl', import.meta.url), 'utf8').toLowerCase();
+  for (const w of deny) assert.ok(!new RegExp(`\\\\b${w}`).test(text), `the case set contains "${w}"`);
+});
+
+test('--shadow-jev is parsed and is off by default', async () => {
+  const { parseRunArgs } = await import('../../src/args.ts');
+  assert.equal(parseRunArgs(['a1', '--goal', 'x']).shadowJev, undefined);
+  assert.equal(parseRunArgs(['a1', '--goal', 'x', '--shadow-jev']).shadowJev, true);
 });

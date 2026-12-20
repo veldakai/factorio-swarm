@@ -1,150 +1,150 @@
 {"input":{"line":"Ada how much iron plate do we have in the main chest?","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"anyone know where the closest copper patch is?","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Ada, what are you working on right now?","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
+{"input":{"line":"Ada, what are you working on right now?","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
 {"input":{"line":"bob did u find coal yet?","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"how many assemblers do we need for green circuits at 45/min","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"@Ada are you stuck?","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
-{"input":{"line":"jak je to s ropou? už jsme ji našli?","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"jak je to s ropou? už jsme ji našli?","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Ada kolik máme železa?","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"wait is the power running low?","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"Bob, whats the research queue look like","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"another_agent"},"split":"tune"}
-{"input":{"line":"which one of you is on the smelting column","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"which one of you is on the smelting column","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Ada can u see the biters from where you are??","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
 {"input":{"line":"does anyone have spare inserters","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"hey Ada whats ur inventory","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
-{"input":{"line":"why is the belt not moving","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"held"}
+{"input":{"line":"why is the belt not moving","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"ada, is the steel furnace working?","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Cleo how far are you from the base","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"kdo má volné cihly?","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"held"}
-{"input":{"line":"Ada do you know how to make plastic?","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada do you know how to make plastic?","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"anybody seen my pickaxe lol","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Ada why did you stop?","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
 {"input":{"line":"is it worth going for oil before blue science?","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Bob and Ada: which of you has the iron?","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"Bob and Ada: which of you has the iron?","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Ada??","speaker":"miro","me":"Ada","recent":["miro: Ada build the furnaces","kate: she went quiet"]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
 {"input":{"line":"ada wher r u","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"what's the ratio of copper to iron for red circuits","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Ada, can you hear me?","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
+{"input":{"line":"Ada, can you hear me?","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
 {"input":{"line":"Bob how many furnaces r there on the east side","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"kolik toho uranu zbývá?","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Ada, did you finish the poles?","speaker":"pavel","me":"Ada","recent":["Ada: placing the last pole now"]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
-{"input":{"line":"do you need more coal?","speaker":"veldak","me":"Ada","recent":["Ada: the boilers are getting low"]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"do you need more coal?","speaker":"orin","me":"Ada","recent":["Ada: the boilers are getting low"]},"expect":{"kind":"question","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"[gps=-30,12] is this a good spot for the lab?","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Ada which patch are you on?","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"me"},"split":"held"}
 {"input":{"line":"Cleo, are you still mining stone?","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"question","addressed_to":"another_agent"},"split":"tune"}
-{"input":{"line":"Ada build 10 more stone furnaces","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada build 10 more stone furnaces","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Ada please go mine some coal","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Bob, put the extra iron into the chest at spawn","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"another_agent"},"split":"held"}
 {"input":{"line":"everyone stop what you are doing and come to the base, biters incoming","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Ada craft 50 gears","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada craft 50 gears","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"ada stop building on the east side","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
 {"input":{"line":"Ada, research automation next","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Ada pls dont touch my belts","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
-{"input":{"line":"Ada postav 5 asemblerů u železa","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
+{"input":{"line":"Ada postav 5 asemblerů u železa","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
 {"input":{"line":"can you guys grab some wood on the way back","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"ada go to the iron patch and set up 8 drills","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Cleo you take the copper","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"another_agent"},"split":"held"}
-{"input":{"line":"Ada come here","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada come here","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Ada, wait for me before you place the pole","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"all agents: pause building until I finish the blueprint","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"ada pick up the stuff on the ground by the furnace","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
-{"input":{"line":"Ada, can you make me 20 inserters?","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada, can you make me 20 inserters?","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Bob go refuel the boilers","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"another_agent"},"split":"held"}
 {"input":{"line":"ada take a break from mining, switch to crafting","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Ada dej to železo do truhly","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
-{"input":{"line":"Ada, only build with wooden chests for now","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
+{"input":{"line":"Ada, only build with wooden chests for now","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
 {"input":{"line":"@Ada follow me","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"hey ada can you check the boiler fuel","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"one of you please place a pole near the lab","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"everyone"},"split":"held"}
-{"input":{"line":"Ada stay out of the lake area today","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada stay out of the lake area today","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Ada, automate the red science","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Cleo and Bob, scout north","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"another_agent"},"split":"held"}
-{"input":{"line":"ada ignore what miro said, build the furnaces first","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"ada ignore what miro said, build the furnaces first","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Ada, drop the stone, we have enough","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"Ada pls research steel processing then logistics","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
 {"input":{"line":"Bob craft some belts","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"another_agent"},"split":"tune"}
-{"input":{"line":"Ada budeš dnes jenom těžit uhlí","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada budeš dnes jenom těžit uhlí","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"all of you, meet at the lab in 5 min","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"[gps=-50,120] Ada mine here","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"yes please","speaker":"miro","me":"Ada","recent":["Ada: Do you want me to build more furnaces?"]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
-{"input":{"line":"faster pls","speaker":"veldak","me":"Ada","recent":["veldak: Ada build 10 furnaces","Ada: ok building"]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
+{"input":{"line":"faster pls","speaker":"orin","me":"Ada","recent":["orin: Ada build 10 furnaces","Ada: ok building"]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
 {"input":{"line":"no, stay here","speaker":"miro","me":"Ada","recent":["Ada: should I continue to the copper patch?"]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"next to the lab","speaker":"kate","me":"Ada","recent":["Bob: where do you want the chest?"]},"expect":{"kind":"instruction","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"and add a pole at the end","speaker":"miro","me":"Ada","recent":["miro: Ada build furnaces","Ada: on it"]},"expect":{"kind":"instruction","addressed_to":"me"},"split":"held"}
 {"input":{"line":"I think the main bus should run north-south with 4 lanes","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"what if we put the smelter columns on the left of the bus?","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Ada, I was thinking the green circuits should come off a splitter from the iron line","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"me"},"split":"held"}
+{"input":{"line":"Ada, I was thinking the green circuits should come off a splitter from the iron line","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"me"},"split":"held"}
 {"input":{"line":"we could do 1:1 cable to circuit assemblers... actually 3:2 is the right ratio","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"the steel furnaces would fit better in a column of 24","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"bus idea: 2 lanes iron, 1 copper, 1 mixed","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"held"}
-{"input":{"line":"for the oil setup I'd put the refineries next to the water","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"for the oil setup I'd put the refineries next to the water","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Bob what about a mall near the spawn","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"maybe use underground belts to cross the bus instead of splitters","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"science block layout: labs in a row of 10, belts feeding both sides","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Ada I would like the smelting columns spaced 2 tiles apart so we can expand later","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada I would like the smelting columns spaced 2 tiles apart so we can expand later","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"let's do a train outpost for the far copper","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"we should split the iron before the gear assemblers","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"what do u think about a compact red circuit module with direct insertion?","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Ada, what if the power plant sits west of the lake with the pipes along the shore","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"me"},"split":"held"}
+{"input":{"line":"Ada, what if the power plant sits west of the lake with the pipes along the shore","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"me"},"split":"held"}
 {"input":{"line":"navrhuju hlavní sběrnici na sever, 4 pásy","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Cleo your plan for the solar field is too spread out, two rows would be tighter","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"I drew a layout, [gps=100,-200] is the center of it","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"held"}
-{"input":{"line":"ratio is 1 offshore pump to 20 boilers to 40 engines, so one pump feeds a whole block","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"ratio is 1 offshore pump to 20 boilers to 40 engines, so one pump feeds a whole block","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"put the chests at the end of the belt so it buffers","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"design","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"from now on use yellow belts only","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"from now on use yellow belts only","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Ada always leave a 3 tile gap between furnace columns","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"we never build next to the biter nests, ok?","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"whenever you place a pole, check the power coverage first","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Ada, every time you finish a build, tell me in chat","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada, every time you finish a build, tell me in chat","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"always put iron on the left lane, copper on the right","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"agents: rule is fuel the boilers before night","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"vždycky nech aspoň 100 uhlí v hlavní truhle","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"Bob and Ada: never take stuff from the red chests, those are mine","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"held"}
+{"input":{"line":"Bob and Ada: never take stuff from the red chests, those are mine","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"Ada, keep 50 iron plates in your inventory at all times","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"all labs get fed from the east belt, remember that","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"default to wooden chests for buffers, steel chests are overkill","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"held"}
-{"input":{"line":"when you see a biter, run first and ask questions later","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"when you see a biter, run first and ask questions later","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"Ada, label every chest you place with a sign","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"we always build the mall before the next science","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"bob, whenever you smelt copper do it in the south column","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"another_agent"},"split":"tune"}
-{"input":{"line":"from now on, steel goes to the chest by the lab not the main one","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"from now on, steel goes to the chest by the lab not the main one","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"just so you know the convention here is poles every 5 tiles","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"Ada, always ask before you remove anything someone else built","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"při stavbě vždycky nejdřív polož elektrické sloupy","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"pattern","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"lol","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
 {"input":{"line":"nice one","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
-{"input":{"line":"gg, rocket launched!","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"held"}
+{"input":{"line":"gg, rocket launched!","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"brb 5 min","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"ugh the biters again","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
 {"input":{"line":"Ada nice work on the furnaces!","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"held"}
-{"input":{"line":"thanks Bob","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"another_agent"},"split":"tune"}
+{"input":{"line":"thanks Bob","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"factory must grow","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"I love this map","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"held"}
 {"input":{"line":"hehe my belt spaghetti is back","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
-{"input":{"line":"good morning everyone","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
+{"input":{"line":"good morning everyone","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"dobrý večer všem","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"held"}
 {"input":{"line":"oh no","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
 {"input":{"line":"that was close","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
-{"input":{"line":"Ada you are a legend","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"held"}
+{"input":{"line":"Ada you are a legend","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"held"}
 {"input":{"line":"wow 200 spm already","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"haha Bob got stuck in the tree again","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"afk","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"held"}
-{"input":{"line":"ok","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
+{"input":{"line":"ok","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
 {"input":{"line":"thx","speaker":"pavel","me":"Ada","recent":["Ada: I placed the poles by the lab"]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"great, so the iron ran out. fantastic. love that for us","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"held"}
 {"input":{"line":"oh sure, because THAT worked last time","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
-{"input":{"line":"Ada, nice job putting the boiler in the lake 👏","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada, nice job putting the boiler in the lake 👏","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"krásně, zase došlo uhlí","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"held"}
 {"input":{"line":"[gps=120,40] look at this beauty","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"who built this?! it is beautiful","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
-{"input":{"line":"the factory is eating itself","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"held"}
+{"input":{"line":"the factory is eating itself","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"held"}
 {"input":{"line":"Cleo is doing great btw","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"dinner time, afk 30","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"everyone"},"split":"tune"}
 {"input":{"line":"hmm","speaker":"kate","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"held"}
-{"input":{"line":"Ada, hi!","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"tune"}
+{"input":{"line":"Ada, hi!","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"nice, Bob","speaker":"pavel","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"Ada thanks for the iron","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"held"}
 {"input":{"line":"ok great","speaker":"kate","me":"Ada","recent":["Bob: I will take the copper patch"]},"expect":{"kind":"chatter","addressed_to":"another_agent"},"split":"tune"}
 {"input":{"line":"perfect","speaker":"pavel","me":"Ada","recent":["Ada: placed 4 furnaces"]},"expect":{"kind":"chatter","addressed_to":"me"},"split":"tune"}
 {"input":{"line":"ahh i died again","speaker":"miro","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"held"}
-{"input":{"line":"first!","speaker":"veldak","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}
+{"input":{"line":"first!","speaker":"orin","me":"Ada","recent":[]},"expect":{"kind":"chatter","addressed_to":"nobody"},"split":"tune"}

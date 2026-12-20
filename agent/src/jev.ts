@@ -203,9 +203,12 @@ export class ShadowProvider implements ReflexProvider {
   }
 }
 
-/** The provider to give the agent: the primary alone, or with Jev in shadow when a Jev key is in the environment. */
-export function withJevShadow(primary: ReflexProvider, o: { env?: Env; log: (r: ShadowRecord) => void; tracer?: Tracer; price?: ShadowOptions['price']; fetch?: FetchFn; timeoutMs?: number }): ReflexProvider {
+/**
+ * The provider to give the agent: the primary alone, or with Jev in shadow. Shadow sends real chat lines to an outside vendor,
+ * so a key in the environment is never enough: it needs enabled (the --shadow-jev flag) and a key.
+ */
+export function withJevShadow(primary: ReflexProvider, o: { enabled: boolean; env?: Env; log: (r: ShadowRecord) => void; tracer?: Tracer; price?: ShadowOptions['price']; fetch?: FetchFn; timeoutMs?: number }): ReflexProvider {
   const env = o.env ?? process.env;
-  if (!jevConfigured(env)) return primary;
+  if (!o.enabled || !jevConfigured(env)) return primary;
   return new ShadowProvider(primary, new JevProvider({ env, fetch: o.fetch, timeoutMs: o.timeoutMs ?? 3000, retryDelayMs: 200 }), { log: o.log, tracer: o.tracer, price: o.price, timeoutMs: o.timeoutMs });
 }

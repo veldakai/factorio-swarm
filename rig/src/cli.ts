@@ -319,7 +319,7 @@ function guardCmd(sub: string | undefined): void {
 }
 
 async function agentCmd(sub: string | undefined, rest: string[]): Promise<void> {
-  if (sub !== 'run') throw new Error('usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...');
+  if (sub !== 'run') throw new Error('usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--shadow-jev]');
   const { runAgentCommand } = await import('../../agent/src/run.ts');
   await runAgentCommand(rest);
 }

@@ -4,18 +4,20 @@ import { DEFAULT_MODEL } from './defaults.ts';
 
 /** Exactly one of goal (one task) and charter (a run driven by charters/NAME.json). */
 export type RunArgs = { agent: string; goal?: string; charter?: string; model: string; capUsdPerHour: number; maxSteps: number; playbooks?: string[]; /** Players whose chat may become rules (--owner NAME, repeatable). */ owners?: string[];
-  /** Rung 5: the planner owns the goal tree (--planner). */ planner?: boolean };
+  /** Rung 5: the planner owns the goal tree (--planner). */ planner?: boolean;
+  /** Ask Jev beside the reflex provider and log it (--shadow-jev). Sends real chat lines to an outside vendor, so only on request. */ shadowJev?: boolean };
 
 export const DEFAULT_CAP_USD_PER_HOUR = 1;
 export const DEFAULT_MAX_STEPS = 50;
 
-const USAGE = 'usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--planner]';
+const USAGE = 'usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--planner] [--shadow-jev]';
 
 export function parseRunArgs(argv: string[]): RunArgs {
   // parseArgs keeps one value per flag; --playbook may repeat, so take those out first.
   const playbooks: string[] = [];
   const owners: string[] = [];
   let planner = false;
+  let shadowJev = false;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--playbook') {
@@ -25,6 +27,7 @@ export function parseRunArgs(argv: string[]): RunArgs {
       if (i + 1 >= argv.length) throw new Error('--owner needs a player name');
       owners.push(argv[++i]);
     } else if (argv[i] === '--planner') planner = true;
+    else if (argv[i] === '--shadow-jev') shadowJev = true;
     else rest.push(argv[i]);
   }
   const a = parseArgs(rest);
@@ -38,5 +41,5 @@ export function parseRunArgs(argv: string[]): RunArgs {
   const maxSteps = Number(flag(a, 'max-steps') ?? DEFAULT_MAX_STEPS);
   if (!Number.isFinite(cap) || cap < 0) throw new Error('--cap must be dollars per hour, 0 or more');
   if (!Number.isInteger(maxSteps) || maxSteps < 1) throw new Error('--max-steps must be a whole number, 1 or more');
-  return { agent, ...(goal ? { goal } : { charter }), model: flag(a, 'model') ?? DEFAULT_MODEL, capUsdPerHour: cap, maxSteps, ...(playbooks.length ? { playbooks } : {}), ...(owners.length ? { owners } : {}), ...(planner ? { planner } : {}) };
+  return { agent, ...(goal ? { goal } : { charter }), model: flag(a, 'model') ?? DEFAULT_MODEL, capUsdPerHour: cap, maxSteps, ...(playbooks.length ? { playbooks } : {}), ...(owners.length ? { owners } : {}), ...(planner ? { planner } : {}), ...(shadowJev ? { shadowJev } : {}) };
 }
