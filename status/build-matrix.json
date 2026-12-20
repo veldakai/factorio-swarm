@@ -646,9 +646,9 @@
         {
           "id": "stream-control",
           "title": "Stream control: OBS scenes, live commands and Stream Deck plugin for play sessions",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-20",
-          "note": "per-app audio, no global capture"
+          "note": "layer order in stream plan, alt mode on agent clients"
         }
       ]
     },
