@@ -152,7 +152,17 @@ Puts changed agent and supervisor code into a running session. The server and th
 clients are not touched, so you stay connected (and streamed) and the map and the agents'
 files are kept. Status: working. Seen live (two agents, no stream, no human, a local server): two normal reloads, two reloads where the new supervisor was killed after it had started an agent, and `swarm play stop` afterwards.
 
-| Step | What happens |
+**What the agents keep.** A restarted agent (reload or crash) carries on in the same game. Each
+agent writes its memory of the world to `runtime/agents/NAME/memory.json` within a few seconds
+of a change and at a clean stop: looks with their game tick, placements, ore patches, and the
+last task with its note. On start it loads the file only when it is the same game (server name
+and map seed equal) and the game tick has not gone backwards; a new map, an older save or a
+corrupt file is ignored with one log line. Facts keep their ticks, so an old look is stale as
+if the process had lived on. The first prompt says one line: resumed, game seconds away, what
+it was doing. On for session agents (`--stay`); `swarm agent run --resume` / `--no-resume`
+overrides. Not kept: goals the driver latched as done (they are re-judged from the looks that
+came back), the board and ownership records (already on disk), the plan.
+
 | --- | --- |
 | 1 | Refuses with one line when no session of that name runs, when it still starts, or when it was started by code from before reload existed (stop and start that one once) |
 | 2 | Checks that the code on disk loads and that the server and every client run. Nothing is touched if not |

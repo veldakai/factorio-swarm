@@ -1,0 +1,98 @@
+// Resume: the agent's Memory (looks with their ticks, placements, patches) and what it was doing are kept in a small file
+// under runtime/agents/NAME/, so a process restarted in the same game (swarm play reload, a crash) carries on. Loaded
+// facts keep their original ticks: an old look is stale exactly as if the process had lived on. Nothing is invented.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Memory, MemorySnapshot } from '../../rig/src/memory.ts';
+
+export const RESUME_FILE = 'memory.json';
+export const RESUME_VERSION = 1;
+const SAVE_EVERY_MS = 5000;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** The last task: its goal text, and its hand-over note once it finished. */
+export type Doing = { goal: string; note?: string; finished: boolean };
+export type Saved = { version: number; identity: string; tick: number; savedAt: number; facts: MemorySnapshot; doing?: Doing };
+export type Loaded = { saved: Saved; awayTicks: number; facts: number };
+
+/** Looks that are big and cheap to redo are not kept. */
+const bulky = (_kind: string, key: string) => key === 'history';
+
+/**
+ * The file's content when it belongs to this game: same identity (the server name and the map seed) and a game tick that has not gone
+ * backwards (a new map under the same name, or an older save, has an earlier tick than the file). Anything else gives undefined and one
+ * warning; a corrupt or foreign file never throws.
+ */
+export function readResume(file: string, identity: string, nowTick: number, memory: Memory, warn: (line: string) => void): Loaded | undefined {
+  let raw: string;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch { return undefined; } // no file: a first start
+  try {
+    const s = JSON.parse(raw) as Saved;
+    if (!s || typeof s !== 'object' || s.version !== RESUME_VERSION || typeof s.identity !== 'string' || !Number.isFinite(s.tick) || !s.facts || typeof s.facts !== 'object') throw new Error('not a resume file');
+    if (s.identity !== identity) { warn(`resume: ${path.basename(file)} is from another game (${clip(s.identity, 60)}), starting clean`); return undefined; }
+    if (s.tick > nowTick) { warn(`resume: ${path.basename(file)} is from tick ${s.tick}, the game is at ${nowTick} (a new map or an older save), starting clean`); return undefined; }
+    const facts = memory.restore(s.facts);
+    return { saved: s, awayTicks: nowTick - s.tick, facts };
+  } catch (e) {
+    warn(`resume: ${path.basename(file)} ignored (${clip((e as Error).message, 80)}), starting clean`);
+    return undefined;
+  }
+}
+
+/** The one line the first prompt after a resume starts with. */
+export function resumeLine(l: Loaded): string {
+  const secs = Math.round(l.awayTicks / 60);
+  const d = l.saved.doing;
+  const was = !d ? 'nothing recorded' : d.finished ? `last task finished: ${clip(d.goal, 160)}${d.note ? ` (your note: ${clip(d.note, 200)})` : ''}` : `you were working on: ${clip(d.goal, 200)}`;
+  return `You resumed after a restart (away ${secs} s of game time, ${l.facts} remembered facts kept, their ages as they were); ${was}.`;
+}
+
+/** Writes the file atomically at most every few seconds while Memory changes, and at stop. */
+export class ResumeKeeper {
+  private doing: Doing | undefined;
+  private savedVersion = -1;
+  private doingDirty = false;
+  private lastTick = 0;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private busy = false;
+  private o: { file: string; identity: string; memory: Memory; tick: () => Promise<number>; warn: (line: string) => void; everyMs?: number; doing?: Doing };
+  constructor(o: { file: string; identity: string; memory: Memory; tick: () => Promise<number>; warn: (line: string) => void; everyMs?: number; doing?: Doing }) {
+    this.o = o;
+    this.doing = o.doing;
+  }
+
+  start(): void {
+    this.timer = setInterval(() => { void this.flush(false); }, this.o.everyMs ?? SAVE_EVERY_MS);
+    this.timer.unref?.();
+  }
+
+  setDoing(d: Doing): void { this.doing = d; this.doingDirty = true; }
+
+  async flush(force: boolean): Promise<void> {
+    if (this.busy || (!force && this.o.memory.version === this.savedVersion && !this.doingDirty)) return;
+    this.busy = true;
+    try {
+      const version = this.o.memory.version;
+      try { this.lastTick = await Promise.race([this.o.tick(), new Promise<number>((_, no) => setTimeout(() => no(new Error('tick timeout')), 2000).unref())]); } catch { /* keep the last tick read */ }
+      const saved: Saved = { version: RESUME_VERSION, identity: this.o.identity, tick: this.lastTick, savedAt: Date.now(), facts: this.o.memory.snapshot(bulky), ...(this.doing ? { doing: this.doing } : {}) };
+      const tmp = `${this.o.file}.tmp`;
+      fs.mkdirSync(path.dirname(this.o.file), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify(saved));
+      fs.renameSync(tmp, this.o.file);
+      this.savedVersion = version;
+      this.doingDirty = false;
+    } catch (e) {
+      this.o.warn(`resume: could not save (${clip((e as Error).message, 80)})`);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Stops the timer and writes the last state. */
+  async stop(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+    this.busy = false;
+    await this.flush(true);
+  }
+}

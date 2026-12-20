@@ -24,10 +24,14 @@ export const WINDOWS: Record<string, number> = {
 const DEFAULT_WINDOW = 600;
 
 type Fact = { value: unknown; tick: number; wall: number; invalid: boolean };
+/** The facts as plain data, for a file: kind, then key. Ticks and wall times are the original ones. */
+export type MemorySnapshot = Record<string, Record<string, { value: unknown; tick: number; wall: number; invalid: boolean }>>;
 
 export class Memory {
   private facts = new Map<string, Map<string, Fact>>();
   private windows: Record<string, number>;
+  /** Counts every change (remember, invalidate, forget): a saver writes only when it moved. */
+  version = 0;
 
   constructor(windows: Record<string, number> = WINDOWS) {
     this.windows = windows;
@@ -41,6 +45,7 @@ export class Memory {
     let m = this.facts.get(kind);
     if (!m) this.facts.set(kind, (m = new Map()));
     m.set(key, { value, tick: now.tick, wall: now.wall, invalid: false });
+    this.version++;
   }
 
   /** The remembered value with its age, or undefined when never seen. Stale = older than the window, or invalidated. */
@@ -58,15 +63,48 @@ export class Memory {
   invalidate(kind: string, key?: string): void {
     const m = this.facts.get(kind);
     if (!m) return;
+    this.version++;
     if (key !== undefined) { const f = m.get(key); if (f) f.invalid = true; return; }
     for (const f of m.values()) f.invalid = true;
   }
 
   /** Drops facts for good: one key, one kind, or everything. */
   forget(kind?: string, key?: string): void {
+    this.version++;
     if (kind === undefined) this.facts.clear();
     else if (key === undefined) this.facts.delete(kind);
     else this.facts.get(kind)?.delete(key);
+  }
+
+  /** Every fact as plain data. `skip` leaves out bulky ones (kind, key). */
+  snapshot(skip?: (kind: string, key: string) => boolean): MemorySnapshot {
+    const out: MemorySnapshot = {};
+    for (const [kind, m] of this.facts) {
+      for (const [key, f] of m) {
+        if (skip?.(kind, key)) continue;
+        (out[kind] ??= {})[key] = { value: f.value, tick: f.tick, wall: f.wall, invalid: f.invalid };
+      }
+    }
+    return out;
+  }
+
+  /** Loads facts from a snapshot with their original ticks (freshness rules apply unchanged). Malformed entries are skipped; returns how many were loaded. */
+  restore(snap: unknown): number {
+    if (!snap || typeof snap !== 'object' || Array.isArray(snap)) return 0;
+    let n = 0;
+    for (const [kind, keys] of Object.entries(snap as Record<string, unknown>)) {
+      if (!keys || typeof keys !== 'object' || Array.isArray(keys)) continue;
+      for (const [key, f] of Object.entries(keys as Record<string, unknown>)) {
+        const x = f as { value?: unknown; tick?: unknown; wall?: unknown; invalid?: unknown } | null;
+        if (!x || typeof x !== 'object' || !('value' in x) || !Number.isFinite(x.tick) || !Number.isFinite(x.wall)) continue;
+        let m = this.facts.get(kind);
+        if (!m) this.facts.set(kind, (m = new Map()));
+        m.set(key, { value: x.value, tick: x.tick as number, wall: x.wall as number, invalid: x.invalid === true });
+        n++;
+      }
+    }
+    this.version++;
+    return n;
   }
 
   keys(kind: string): string[] {

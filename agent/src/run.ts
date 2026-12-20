@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Player } from '../../rig/src/player.ts';
-import { onlinePlayers, tick } from '../../rig/src/senses.ts';
+import { onlinePlayers, query, tick } from '../../rig/src/senses.ts';
 import { Looks } from '../../rig/src/looks.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
@@ -36,6 +36,7 @@ import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
 import { emitFlow } from './flow.ts';
+import { readResume, resumeLine, ResumeKeeper, RESUME_FILE } from './resume.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -75,7 +76,9 @@ export type Connection = { hands: FullHands; close(): void; memory?: Memory; tic
   /** Console lines after a tick (Player.heard). Without it the agent does not listen to chat. */
   heard?: (sinceTick: number) => Promise<ConsoleLine[]>;
   /** The names of the players connected (the player list). Without it no chat notice is posted: nobody is known to read it. */
-  online?: () => Promise<string[]> };
+  online?: () => Promise<string[]>;
+  /** What names this game apart from another with the same server name: the map seed. Without it nothing is resumed. */
+  identity?: () => Promise<string> };
 export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry;
   /** Where the owner rulebook and the low-confidence log are kept; with the reflex provider and a connection that can hear, the agent listens to chat. */
   agentDir?: string; reflexProvider?: ReflexProvider;
@@ -88,7 +91,9 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
   /** The planner's model (--planner); the real one when absent. */
   planModel?: PlanModel;
   /** SIGINT or SIGTERM of the process: a charter run writes its last evaluate span and ends as stopped (interrupted). */
-  signal?: AbortSignal };
+  signal?: AbortSignal;
+  /** How often a changed memory is written to disk while resume is on (default 5 s). */
+  saveEveryMs?: number };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -134,6 +139,20 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, mode, charter: charter as Charter, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined;
   const modelHands = strict ? ownHands(hands as unknown as { looks: { memory: Memory } } & typeof hands, mine) as typeof hands : hands; // the model's tools see only the machines this agent placed
   let discard = false;
+  // Resume (--resume, on for --stay): what this agent knew in this same game comes back from runtime/agents/NAME/memory.json, with its original ticks.
+  let keeper: ResumeKeeper | undefined;
+  let resumeNote: string | undefined;
+  const warnLine = d.warn ?? ((l: string) => console.error(l));
+  if (a.resume && d.agentDir && conn.memory && conn.tick && conn.identity) {
+    try {
+      const id = `${d.board ? path.basename(d.board.dir) : ''}|${await conn.identity()}`;
+      const file = path.join(d.agentDir, RESUME_FILE);
+      const got = readResume(file, id, await conn.tick(), conn.memory, warnLine);
+      if (got) resumeNote = resumeLine(got);
+      keeper = new ResumeKeeper({ file, identity: id, memory: conn.memory, tick: conn.tick, warn: warnLine, ...(d.saveEveryMs ? { everyMs: d.saveEveryMs } : {}), ...(got?.saved.doing ? { doing: got.saved.doing } : {}) });
+      keeper.start();
+    } catch (e) { warnLine(`resume: off (${(e as Error).message.slice(0, 80)})`); }
+  } else if (a.resume) warnLine('resume: off (the connection cannot tell the game, or no agent directory)');
   const ears = book && conn.heard
     ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
@@ -146,7 +165,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
  ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}) });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick, own) : undefined;
-    const one = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
+    const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
+      const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once
+      keeper?.setDoing({ goal: goal.split('\n')[0], finished: false });
+      const out = await task(first ? `${first}\n\n${goal}` : goal, t, hooks);
+      if (out.kind === 'done') keeper?.setDoing({ goal: goal.split('\n')[0], finished: true, note: out.text });
+      return out;
+    };
+    const task = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: modelHands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
@@ -188,6 +214,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   } finally {
     // A killed run may have a primitive in flight that holds a key: let go before the connection closes.
     if (d.signal?.aborted) await Promise.race([hands.releaseAll(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+    await keeper?.stop(); // the last state, also after a signal (before the connection closes: the tick is read once more)
     conn.close();
     if (tele) await tele.close(discard); // already closed on the normal paths
   }
@@ -245,7 +272,8 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
       const up = await p.ready(); // a client that has just joined has no character for about 30 s
       if (!up.ok) { p.close(); throw new Error(up.reason); }
       const looks = new Looks(p);
-      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge) };
+      return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+        identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `seed ${s}`; } };
     },
   });
   process.off('SIGTERM', onTerm); process.off('SIGINT', onInt);
