@@ -678,9 +678,9 @@
         {
           "id": "place-on-screen",
           "title": "place walks until the target is on screen as well as in reach (poles failed off screen half the time)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "standForClick: candidates, re-check, named failure; band measurement"
+          "note": "landed: click stand-off keeps the target on screen, clear of the real hotbar and minimap rectangles, with fallback sides; live 14 of 14; reviewed with one fix round"
         },
         {
           "id": "power-resume",
