@@ -86,7 +86,7 @@ that selects exactly the target. A tree completely covered by others stays unsel
 
 ## power
 
-Steam power for one building (a lab), from an offshore pump on a shore. Tool: `setup_power`. Working: one call from 30 tiles away ends with a working engine (below). It continues what stands: call it again after a partial result or a restart.
+Steam power for one building (a lab), from an offshore pump on a shore. Tool: `setup_power`. Working: one call from 30 tiles away ends with a working engine (below). It continues what stands: call it again after a partial result or a restart. The plant is read only from the screen (a read hitting its limit counts only what the screen shows); the narrow probes that are not screen-bounded are the lab lookup at the lab's own remembered position and the placement probes at shore spots and along the pole path to the lab, which match the green or red ghost a player sees while holding the item.
 
 | Parameter | Meaning |
 |---|---|

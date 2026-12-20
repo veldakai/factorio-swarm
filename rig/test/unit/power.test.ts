@@ -95,7 +95,8 @@ function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows
     nearby: async (r: number, q: any) => {
       if (o.nearbyThrows && ++st.nearbyCalls >= o.nearbyThrows) throw new Error('No manual crafter');
       st.radii.push(r);
-      return entities.filter((e) => q.names.includes(e.name) && Math.hypot(e.position.x - q.center.x, e.position.y - q.center.y) < r + 0.1).slice(0, q.limit ?? 200);
+      const d = (e: any) => Math.hypot(e.position.x - q.center.x, e.position.y - q.center.y);
+      return entities.filter((e) => q.names.includes(e.name) && d(e) < r + 0.1).sort((a, b) => d(a) - d(b)).slice(0, q.limit ?? 200); // nearest first, as the sense
     },
     place: async (name: string, position: any, opts: any) => {
       st.placeCalls++;
@@ -451,6 +452,22 @@ test('power: more than 150 poles near the lab do not hide the pump; a read that 
   const m = world({ stand: [pumpAt, boilerAt], have: KIT, poles: many });
   const rm = await power(m.hands, { consumer: lab, maxSeconds: 5 });
   assert.ok(!rm.ok && /hit its limit of 300 poles and pipes/.test(rm.reason) && m.st.placeCalls === 0, JSON.stringify(rm));
+});
+
+test('power: 50 entities in the off-screen corners neither trigger the limit nor hide the pump on screen', async () => {
+  // the view is 80 x 45 tiles round (50, 28): x 10..90, y 5.5..50.5; the circle round it reaches x 1..99 and y -4..60
+  const corners: { name: string; x: number; y: number; dir: number }[] = [];
+  for (let i = 0; i < 60; i++) corners.push({ name: 'boiler', x: i < 30 ? 2 + (i % 5) * 0.7 : 96 + (i % 5) * 0.7, y: i % 2 ? -3 : 58, dir: 0 }); // 60 boilers (the limit is 50) in the corners, outside the box
+  const w = world({ stand: [...corners, pumpAt, boilerAt], have: { 'steam-engine': 1, 'small-electric-pole': 8, coal: 20 }, poweredAfter: true });
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 20 });
+  assert.ok(r.ok && !r.placed.some((x) => x.name === 'offshore-pump' || x.name === 'boiler'), JSON.stringify(r));
+  assert.deepEqual((r.standing ?? []).map((x) => x.name), ['offshore-pump', 'boiler']);
+  const w2 = world({ stand: [...corners, pumpAt, boilerAt], have: KIT });
+  const asked: number[] = [];
+  const inner = w2.hands.nearby;
+  (w2.hands as any).nearby = async (rad: number, q: any) => { if (q.limit > 1) asked.push(q.limit); return inner(rad, q); };
+  await power(w2.hands, { consumer: lab, maxSeconds: 5 });
+  assert.ok(asked.length > 0 && asked.every((l) => l > 300), 'the sense is asked for more than the in-box limit: ' + asked);
 });
 
 test('power: a pump with no layout falls through to the next, then a fresh shore; a failure names each pump and why', async () => {

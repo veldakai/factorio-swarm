@@ -279,13 +279,17 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       const box: Box = { left_top: a, right_bottom: c };
       const radius = Math.hypot(c.x - a.x, c.y - a.y) / 2 + 1;
       const mid = sq(box);
-      const mains = await h.nearby(radius, { center: mid, names: ['offshore-pump', 'boiler', 'steam-engine'], limit: MAIN_LIMIT, resources: false });
-      if (mains.length >= MAIN_LIMIT) return { ok: false, reason: 'the look at the screen hit its limit of ' + MAIN_LIMIT + ' pumps, boilers and engines, so it may have missed some: move to a quieter place and call setup_power again' };
-      const small = await h.nearby(radius, { center: mid, names: ['small-electric-pole', 'pipe'], limit: SMALL_LIMIT, resources: false });
-      if (small.length >= SMALL_LIMIT) return { ok: false, reason: 'the look at the screen hit its limit of ' + SMALL_LIMIT + ' poles and pipes, so it may have missed some: move to a quieter place and call setup_power again' };
+      // The circle round the screen centre reaches past the screen corners. Ask for more than the circle can hold (one entity
+      // per tile at most), so off-screen entities cannot crowd screen ones out of the nearest-first result; keep what is on
+      // screen, and only then check the limit: a read is cut short only when the screen itself holds that many.
+      const ask = Math.ceil(Math.PI * radius * radius);
       const on = (e: Entity) => inBox(box, e.position);
-      return { ok: true, read: { box, pumps: mains.filter((e) => e.name === 'offshore-pump' && on(e)), parts: [...mains, ...small.filter((e) => e.name === 'pipe')].filter((e) => e.name !== 'offshore-pump' && on(e)),
-        poles: small.filter((e) => e.name === 'small-electric-pole' && on(e)).map((e) => e.position) } };
+      const mains = (await h.nearby(radius, { center: mid, names: ['offshore-pump', 'boiler', 'steam-engine'], limit: ask, resources: false })).filter(on);
+      if (mains.length >= MAIN_LIMIT) return { ok: false, reason: 'the look at the screen hit its limit of ' + MAIN_LIMIT + ' pumps, boilers and engines, so it may have missed some: move to a quieter place and call setup_power again' };
+      const small = (await h.nearby(radius, { center: mid, names: ['small-electric-pole', 'pipe'], limit: ask, resources: false })).filter(on);
+      if (small.length >= SMALL_LIMIT) return { ok: false, reason: 'the look at the screen hit its limit of ' + SMALL_LIMIT + ' poles and pipes, so it may have missed some: move to a quieter place and call setup_power again' };
+      return { ok: true, read: { box, pumps: mains.filter((e) => e.name === 'offshore-pump'), parts: [...mains, ...small.filter((e) => e.name === 'pipe')].filter((e) => e.name !== 'offshore-pump'),
+        poles: small.filter((e) => e.name === 'small-electric-pole').map((e) => e.position) } };
     };
 
     /** Hand-crafts what the bag lacks of these (the game queues the parts they need itself), waiting for the queue within CRAFT_MS and the time left. */
