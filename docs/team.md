@@ -30,6 +30,8 @@ Whenever a board is present (with or without `--team`, and always in a play sess
 | Sharing | The only way to use another's things is a chest its owner marked shared (`board_share`, for a chest the agent placed). A board request never unlocks the partner's machines: it is met by putting things into a shared chest. A human cannot mark a chest shared today (the chat rules have no such rule): not built |
 | Caps | At most 12 board requests per agent per run (a restart counts again) |
 
+Measured once (server `dev-o`, seed 8811, default map settings, two Haiku 5.5 `--team` agents, 6 minutes each, 0.07 USD in all): a human-style furnace and chest inside a protected area and the same pair outside it. Afterwards the chests held their 100 coal, the furnaces' plates only grew, nothing stood in the area but the fixture. Refusals counted from `events.jsonl`: 2 not yours (take_from a furnace with no record), 1 inside the human area (take_from). Natural things in the area were not compared against a baseline.
+
 Not covered: the raw input ops (`seq`, `call`) that routines use; an entity a human built and an agent never saw is protected by the rule above even outside any area, but an agent that finds an unrecorded entity of its own from before the record existed cannot use it.
 
 ## Rules
