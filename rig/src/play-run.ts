@@ -16,7 +16,7 @@ import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/
 import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import {
-  USAGE, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
+  ADOPT_WAIT_MS, SAVE_WAIT_MS, USAGE, addReloadStep, adopt, adoptRefusal, handover, reloadRefusal, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
   type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
 } from './play.ts';
@@ -37,11 +37,13 @@ const realStopDeps = (graceMs = 30_000): StopDeps => ({
 
 export async function playCommand(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub === 'start') return startSession(parsePlayStart(rest));
-  const a = parseArgs(rest);
+  const a = parseArgs(rest, ['check']);
   const name = flag(a, 'name') ?? 'play';
   if (a.pos.length) throw new Error(USAGE);
   if (sub === 'status') return statusCommand(name);
   if (sub === 'stop') return stopCommand(name);
+  if (sub === 'reload') return reloadCommand(name);
+  if (sub === 'adopt') return adoptCommand(name, rest.includes('--check')); // internal: started by the old supervisor
   throw new Error(USAGE);
 }
 
@@ -72,35 +74,42 @@ function seedAgents(o: PlayOpts, newMap: boolean): void {
   }
 }
 
-export async function startSession(o: PlayOpts, env: Record<string, string | undefined> = process.env): Promise<void> {
+export async function startSession(o: PlayOpts, env: Record<string, string | undefined> = process.env, adopted?: Session): Promise<void> {
+  const adopting = adopted !== undefined; // a reload: the server and the clients run already and are not touched
   const secrets = secretValues(env);
+  if (adopting) { const pw = readJson<{ game_password?: string }>(path.join(serverDir(o.name), 'server-settings.json'))?.game_password; if (pw) secrets.push(pw); }
   const say = (l: string) => console.log(scrub(l, secrets));
+  const sayPlan = adopting ? () => {} : say;
   const deps = realCheckDeps(env, () => availableGb(spawnSync('vm_stat', { encoding: 'utf8', timeout: 5000 }).stdout ?? ''), freePorts, (n) => { try { return clientRunning(loadClient(n)); } catch { return false; } });
-  const checks = await runChecks(o, deps, preflight);
+  const checks = adopting ? [] : await runChecks(o, deps, preflight);
   formatChecks(checks).forEach(say);
   const plan = buildAgents(o, env);
-  say('plan:');
-  say(`  server ${o.name}: default map settings, seed ${o.seed ?? 'random (printed below)'}, bound to ${o.bind.address}, auto-pause ${o.autoPause ? 'on' : 'off'}, autosave on`);
-  say(`  clients ${o.agents.join(', ')}: ${o.stream ? o.streamProfile : 'background'} profile, parked, never in front`);
-  if (o.stream) say('  stream: control server on 127.0.0.1:4470 for OBS and the Stream Deck (docs/streaming.md); the layout follows this session');
-  plan.forEach((p) => say('  ' + describeAgent(p)));
-  say(`  caps: $${o.agentCap.toFixed(2)} per agent per hour, $${o.sessionCap.toFixed(2)} for the session`);
+  sayPlan('plan:');
+  sayPlan(`  server ${o.name}: default map settings, seed ${o.seed ?? 'random (printed below)'}, bound to ${o.bind.address}, auto-pause ${o.autoPause ? 'on' : 'off'}, autosave on`);
+  sayPlan(`  clients ${o.agents.join(', ')}: ${o.stream ? o.streamProfile : 'background'} profile, parked, never in front`);
+  if (o.stream) sayPlan('  stream: control server on 127.0.0.1:4470 for OBS and the Stream Deck (docs/streaming.md); the layout follows this session');
+  plan.forEach((p) => sayPlan('  ' + describeAgent(p)));
+  sayPlan(`  caps: $${o.agentCap.toFixed(2)} per agent per hour, $${o.sessionCap.toFixed(2)} for the session`);
   if (checks.some((c) => !c.ok)) throw new Error('not starting: fix the FAIL lines above (nothing was started)');
-  const password = resolvePassword(o, env); // a non-local bind never goes without one; before anything is touched
-  if (!o.dryRun) cleanAtStart(say);
+  const password = adopting ? '' : resolvePassword(o, env); // a non-local bind never goes without one; before anything is touched
+  if (!o.dryRun && !adopting) cleanAtStart(say);
   if (o.dryRun) { say(o.bind.mode === 'local' ? 'dry run: nothing was started' : 'dry run: nothing was started (a game password would be ' + (o.passwordEnv ? 'read from ' + o.passwordEnv : 'generated') + ')'); return; }
   if (password) secrets.push(password);
 
-  const release = await takeLock(lockDir('play', o.name), { what: `play session ${o.name}`, timeoutMs: 2000 });
-  const stale = readSession(o.name);
+  let release = await takeLock(lockDir('play', o.name), { what: `play session ${o.name}`, timeoutMs: adopting ? 20_000 : 2000 });
+  const stale = adopting ? undefined : readSession(o.name);
   if (stale && !sessionAlive(stale) && !stale.ended) { say('a session of this name ended without cleaning up: closing what it left'); (await teardown(stale, realStopDeps(5000))).forEach(say); }
 
-  const s: Session = {
+  const s: Session = adopting ? adopt(adopted!, process.pid) : {
     name: o.name, supervisor: process.pid, startedAt: new Date().toISOString(), owners: o.owners,
     server: { name: o.name, port: 0, bind: o.bind, autoPause: o.autoPause, startedByUs: false, created: false },
     clients: [], agents: o.agents.map((name) => ({ name, state: 'starting' as const })), agentCap: o.agentCap, sessionCap: o.sessionCap, model: o.model, charter: o.charter,
-    jev: plan.some((p) => p.shadowJev), team: o.team, ownership: o.ownership, protectHumans: o.protectHumans, paused: false, humans: [], protections: {}, capReached: false, notes: [],
+    jev: plan.some((p) => p.shadowJev), team: o.team, ownership: o.ownership, protectHumans: o.protectHumans, paused: false, humans: [], protections: {}, capReached: false, notes: [], opts: o, restartHistory: {},
   };
+  let ceded = false; // after the new supervisor took over the file, the old one writes nothing
+  const persist = (): void => { if (!ceded) writeSession(s); };
+  let reloadHook: () => void = () => say('reload ignored: the session is still starting');
+  let handing = false;
   const children = new Map<string, ChildProcess>();
   let streaming: { stop: () => Promise<void> } | undefined;
   let watch = newWatch(Date.now(), GRACE_MS);
@@ -112,14 +121,17 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     s.closed = await teardown(s, realStopDeps(30_000));
     s.closed.forEach(say);
     s.ended = why;
-    writeSession(s);
+    s.ready = false;
+    persist();
     release();
   })());
   let timer: ReturnType<typeof setInterval> = setInterval(() => {}, 1 << 30);
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { say(`${sig}: stopping the session`); void shutdown(sig).finally(() => process.exit(0)); });
-  writeSession(s);
+  process.on('SIGUSR2', () => reloadHook());
+  persist();
 
   try {
+    if (!adopting) {
     // 1. the server
     const dir = serverDir(o.name);
     const marker = path.join(dir, 'play-session.json');
@@ -140,7 +152,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     let info = loadServer(o.name);
     if (!serverRunning(info)) { info = await startServer(o.name, o.bind.mode === 'local' ? false : o.bind.address); s.server.startedByUs = true; }
     s.server.port = info.port;
-    writeSession(s);
+    persist();
     say(`server ${o.name} is up, seed ${s.server.seed}, default map`);
     joinLines(o.bind, info.port, undefined, !!password).forEach((l) => say('JOIN  ' + l));
     if (password && !o.passwordEnv) console.log('GAME PASSWORD (shown once, not saved by this command): ' + password);
@@ -150,15 +162,16 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     for (const n of o.agents) {
       await staggerClientStart();
       s.clients.push({ name: n, startedByUs: true });
-      writeSession(s);
+      persist();
       await startClient(n, `127.0.0.1:${info.port}`, { size: o.size, attached: false, profile: o.stream ? o.streamProfile : 'background', ...(password ? { password } : {}) });
       say(`client ${n}: in game (${o.stream ? o.streamProfile : 'background'}, parked)`);
     }
 
+    }
     // 3. the agents
-    seedAgents(o, s.server.created);
+    if (!adopting) seedAgents(o, s.server.created);
     fs.mkdirSync(sessionDir(o.name), { recursive: true });
-    const restartedAt = new Map<string, number[]>();
+    const restartedAt = new Map<string, number[]>(Object.entries(s.restartHistory ?? {}));
     const launch = (p: (typeof plan)[number], again = false): void => {
       const log = fs.createWriteStream(path.join(sessionDir(o.name), `agent-${p.name}.log`), { flags: 'a' });
       const child = spawn(process.execPath, p.argv, { cwd: ROOT, env: p.env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -172,45 +185,117 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         a.state = stoppedByUs ? 'stopped' : 'exited'; a.exit = sig ?? `code ${code}`; log.end();
         const why = `agent ${p.name} exited (${a.exit})${lastSummary ? ': ' + lastSummary : ''}`;
         const d = restartDecision(restartedAt.get(p.name) ?? [], Date.now(), { stopping: !!stopping, capReached: s.capReached, stoppedByUs });
-        if (!d.restart) { if (!stoppedByUs && !stopping) note(s, `${why}; not restarted: ${d.why}`); writeSession(s); return; }
+        if (!d.restart) { if (!stoppedByUs && !stopping) note(s, `${why}; not restarted: ${d.why}`); persist(); return; }
         restartedAt.set(p.name, d.history);
+        s.restartHistory = Object.fromEntries(restartedAt);
         note(s, `${why}; restarting in ${d.delayMs / 1000} s (restart ${(a.restarts ?? 0) + 1})`);
-        writeSession(s);
+        persist();
         setTimeout(() => {
           if (stopping || s.capReached) return;
           a.restarts = (a.restarts ?? 0) + 1;
           launch(p, true);
-          writeSession(s);
+          persist();
         }, d.delayMs);
       });
       say(`agent ${p.name}: ${again ? 'restarted' : 'started'} (pid ${child.pid}), log ${path.join(sessionDir(o.name), `agent-${p.name}.log`)}`);
     };
-    for (const p of plan) {
-      launch(p);
-      writeSession(s);
-      await sleep(AGENT_STAGGER_MS);
-    }
-    if (o.stream) {
+    const startAgents = async (): Promise<void> => {
+      for (const p of plan) {
+        launch(p);
+        const a = s.agents.find((x) => x.name === p.name)!;
+        if (adopting && s.paused && a.pid) { try { process.kill(a.pid, 'SIGSTOP'); } catch { /* gone */ } } // the game is paused: the agents wait with it
+        if (adopting && s.reload?.stoppedAt) { const l = `agent ${p.name}: running again, away ${((Date.now() - s.reload.stoppedAt) / 1000).toFixed(1)} s`; addReloadStep(s, l); say(l); }
+        persist();
+        await sleep(AGENT_STAGGER_MS);
+      }
+    };
+    await startAgents();
+    // The stream control server lives in this process. A reload stops it and the new supervisor starts it again; OBS is left as it is (no OBS call here).
+    const beginStream = async (withObs: boolean): Promise<void> => {
       const { startStream } = await import('./stream/run.ts');
-      try { say((await (await import('./stream/launch.ts')).startObs()).split('\n').join('; ')); } catch (e) { say(`OBS not started: ${(e as Error).message} (swarm stream obs)`); }
+      if (withObs) { try { say((await (await import('./stream/launch.ts')).startObs()).split('\n').join('; ')); } catch (e) { say(`OBS not started: ${(e as Error).message} (swarm stream obs)`); } }
       const st = await startStream({ follow: o.name });
       streaming = st;
       say(st.reused ? `stream control already runs on port ${st.port}: its layout now follows this session` : `stream control on http://127.0.0.1:${st.port}: swarm stream status (OBS must be running; docs/streaming.md)`);
-    }
+    };
+    if (o.stream) { try { await beginStream(!adopting); } catch (e) { if (!adopting) throw e; addReloadStep(s, `stream control server did not start: ${(e as Error).message.slice(0, 100)}`); note(s, 'stream control server did not start after the reload: swarm stream serve'); } }
     say(`watch: ${GRAFANA}/d/swarm-live   status: ./swarm play status --name ${o.name}   stop: Ctrl-C here or ./swarm play stop --name ${o.name}`);
     if (o.autoPause) say(`the game pauses (and the agents wait) while no human is online, after a ${GRACE_MS / 1000} s start-up grace`);
 
     // 4. watch (the start-up grace counts from here, not from the start of the server and clients)
     watch = newWatch(Date.now(), GRACE_MS);
+    watch.paused = s.paused; // a reload keeps a paused game paused, and the areas it already protects
+    for (const n of Object.keys(s.protections)) { watch.haveClaim[n] = true; watch.protectedAt[n] = Date.now(); }
     const board = o.team ? new Board(path.join(RUNTIME, 'games', o.name), { knownAgents: () => o.agents }) : undefined;
     const since = Date.parse(s.startedAt);
     let busy = false;
-    await new Promise<void>((resolve) => {
+    let resolveWatch: () => void = () => {};
+    const startTimer = (): void => {
       timer = setInterval(() => {
         if (busy || stopping) return;
         busy = true;
-        void tick().catch((e) => note(s, `watch: ${(e as Error).message.slice(0, 120)}`)).finally(() => { busy = false; writeSession(s); if (stopping) resolve(); });
+        void tick().catch((e) => note(s, `watch: ${(e as Error).message.slice(0, 120)}`)).finally(() => { busy = false; persist(); if (stopping) resolveWatch(); });
       }, TICK_MS);
+    };
+
+    // The old supervisor's side of swarm play reload (SIGUSR2 from the command): hand the session to a new process, or put everything back.
+    const doHandover = async (): Promise<void> => {
+      if (handing || stopping) return;
+      handing = true;
+      let child: ChildProcess | undefined;
+      const req = readJson<{ cli?: string }>(path.join(sessionDir(o.name), 'reload-request.json'));
+      const cli = req?.cli ?? path.join(ROOT, 'rig/src/cli.ts');
+      s.ready = false;
+      s.reload = { startedAt: Date.now(), steps: [], state: 'working' };
+      const step = (text: string): void => { addReloadStep(s, text); say(text); persist(); };
+      const r = await handover({
+        step,
+        pauseWatch: async () => { clearInterval(timer); const end = Date.now() + 15_000; while (busy && Date.now() < end) await sleep(100); if (busy) throw new Error('a watch step did not finish in 15 s'); },
+        resumeWatch: () => startTimer(),
+        stopAgents: async () => { const lines = await stopAgents(s, realStopDeps(GRACE_MS)); s.reload!.stoppedAt = Date.now(); return lines; },
+        startAgents: async () => { for (const p of plan) { launch(p, true); persist(); await sleep(AGENT_STAGGER_MS); } },
+        save: () => saveGame(o.name),
+        stopStream: async () => { await streaming?.stop(); streaming = undefined; },
+        startStream: async () => { if (o.stream) await beginStream(false); },
+        spawnNew: async () => {
+          release(); // the new supervisor takes the lock of the session
+          const out = fs.openSync(path.join(sessionDir(o.name), 'supervisor.log'), 'a');
+          child = spawn(process.execPath, [cli, 'play', 'adopt', '--name', o.name], { cwd: path.resolve(path.dirname(cli), '../..'), env: process.env, detached: true, stdio: ['ignore', out, out] });
+          child.unref();
+          ceded = true; // from here the new supervisor owns session.json
+        },
+        awaitAdopted: async () => {
+          const end = Date.now() + ADOPT_WAIT_MS;
+          while (Date.now() < end) {
+            await sleep(300);
+            const cur = readSession(o.name);
+            if (cur?.reload?.adoptedBy === child!.pid) return;
+            if (child!.exitCode !== null || child!.signalCode !== null) throw new Error(`the new supervisor exited (${child!.exitCode ?? child!.signalCode}); see ${path.join(sessionDir(o.name), 'supervisor.log')}`);
+          }
+          throw new Error(`the new supervisor did not adopt within ${ADOPT_WAIT_MS / 1000} s`);
+        },
+        abandonNew: async () => {
+          if (child && child.exitCode === null && child.signalCode === null) { try { process.kill(child.pid!, 'SIGKILL'); } catch { /* gone */ } await sleep(500); }
+          const left = readSession(o.name); // agents the new supervisor may already have started
+          const mine = new Set([...children.values()].map((c) => c.pid));
+          for (const a of left?.agents ?? []) if (a.pid && !mine.has(a.pid) && isRunning(a.pid, `agent run ${a.name}`)) { try { process.kill(a.pid, 'SIGTERM'); } catch { /* gone */ } }
+          ceded = false;
+          release = await takeLock(lockDir('play', o.name), { what: `play session ${o.name}`, timeoutMs: 5000 });
+        },
+      });
+      if (r.ok) { say('handed over: this supervisor exits, the new one keeps the session'); process.exit(0); }
+      s.reload = { ...(s.reload ?? { startedAt: Date.now(), steps: [] }), state: 'failed', error: r.error };
+      note(s, `reload failed: ${r.error.slice(0, 100)}; ${r.restored ? 'the old supervisor kept the session' : 'RESTORE INCOMPLETE: ' + r.restoreErrors.join('; ').slice(0, 120)}`);
+      s.ready = true; handing = false; persist();
+      say(`reload failed, ${r.restored ? 'old state restored' : 'restore incomplete'}`);
+    };
+    reloadHook = () => { void doHandover().catch((e) => { note(s, `reload: ${(e as Error).message.slice(0, 100)}`); handing = false; s.ready = true; persist(); }); };
+    s.ready = true;
+    if (adopting && s.reload) { s.reload.state = 'done'; addReloadStep(s, 'session running again under the new supervisor'); }
+    persist();
+    await new Promise<void>((resolve) => {
+      resolveWatch = resolve;
+      startTimer();
       void stopping?.then(resolve);
       process.once('SIGINT', () => resolve());
       process.once('SIGTERM', () => resolve());
@@ -268,6 +353,66 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     await shutdown(`start failed: ${(e as Error).message.slice(0, 160)}`);
     throw e;
   }
+}
+
+/** The new supervisor (started by the old one): checks that the server and the clients still run, then takes the session over. */
+async function adoptCommand(name: string, check: boolean): Promise<void> {
+  const s = readSession(name);
+  const why = adoptRefusal(s, { serverRunning: (n) => { try { return serverRunning(loadServer(n)); } catch { return false; } }, clientRunning: (n) => { try { return clientRunning(loadClient(n)); } catch { return false; } } });
+  if (why) throw new Error(`not adopting: ${why}`);
+  if (check) { console.log('adopt check ok: the options, the server and the clients are there'); return; }
+  console.log(`adopting session ${name}`);
+  await startSession(s!.opts!, process.env, s);
+}
+
+/** The game saved and the file written: some save file newer than before, no temporary file left, size steady. */
+async function saveGame(name: string): Promise<string> {
+  const dir = path.join(serverDir(name), 'saves');
+  const files = (): { f: string; m: number; size: number }[] => fs.readdirSync(dir).filter((f) => f.endsWith('.zip')).map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs, size: fs.statSync(path.join(dir, f)).size }));
+  const newest = (): number => Math.max(0, ...files().filter((x) => !x.f.includes('.tmp.')).map((x) => x.m));
+  const before = newest();
+  const t0 = Date.now();
+  await withRcon(name, (r) => withTimeout(r.lua('game.server_save() rcon.print("ok")'), 15_000, 'rcon save'));
+  let last = -1;
+  while (Date.now() - t0 < SAVE_WAIT_MS) {
+    await sleep(500);
+    const fl = files();
+    if (newest() > before && !fl.some((x) => x.f.includes('.tmp.'))) {
+      const top = fl.filter((x) => x.m === newest())[0];
+      if (top.size === last) return `saved ${top.f} (${(top.size / 1e6).toFixed(1)} MB) in ${((Date.now() - t0) / 1000).toFixed(1)} s`;
+      last = top.size;
+    }
+  }
+  throw new Error(`the save file was not written within ${SAVE_WAIT_MS / 1000} s`);
+}
+
+/** swarm play reload: asks the running supervisor to hand the session to a new process with the code on disk, and prints each step. */
+async function reloadCommand(name: string): Promise<void> {
+  const t0 = Date.now();
+  const out = (l: string): void => console.log(`[+${((Date.now() - t0) / 1000).toFixed(1)}s] ${l}`);
+  const s = readSession(name);
+  const refused = reloadRefusal(s, name);
+  if (refused) throw new Error(refused);
+  out(`session ${name}: supervisor pid ${s!.supervisor}; checking that the code on disk loads and the server and clients are there`);
+  const here = path.join(ROOT, 'rig/src/cli.ts');
+  const chk = spawnSync(process.execPath, [here, 'play', 'adopt', '--name', name, '--check'], { cwd: ROOT, encoding: 'utf8', timeout: 40_000 });
+  if (chk.status !== 0) throw new Error(`not reloading, nothing was touched: ${((chk.stderr || chk.stdout || 'the check did not finish') + '').trim().split('\n').slice(-3).join(' | ')}`);
+  fs.mkdirSync(sessionDir(name), { recursive: true });
+  writeJson(path.join(sessionDir(name), 'reload-request.json'), { cli: here, at: new Date().toISOString() });
+  process.kill(s!.supervisor, 'SIGUSR2');
+  const seen = new Set<string>();
+  const end = Date.now() + 5 * 60_000;
+  let lastSup = s!.supervisor;
+  while (Date.now() < end) {
+    await sleep(300);
+    const cur = readSession(name);
+    if (!cur) continue;
+    lastSup = cur.supervisor;
+    for (const st of cur.reload?.steps ?? []) { const k = st.at + st.text; if (!seen.has(k) && st.at >= t0 - 2000) { seen.add(k); out(st.text); } }
+    if (cur.reload?.state === 'done' && cur.reload.startedAt >= t0 - 5000) { out(`done: supervisor pid ${s!.supervisor} -> ${cur.supervisor}, server and clients untouched`); return; }
+    if (cur.reload?.state === 'failed' && cur.reload.startedAt >= t0 - 5000) throw new Error(`reload failed: ${cur.reload.error}; the old supervisor (pid ${cur.supervisor}) keeps the session`);
+  }
+  throw new Error(`no end in 5 minutes: look at ./swarm play status --name ${name} (supervisor pid ${lastSup}) and runtime/play/${name}/supervisor.log`);
 }
 
 async function statusCommand(name: string): Promise<void> {

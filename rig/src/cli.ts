@@ -45,7 +45,7 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm status
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...
                                          one model-driven task in the agent's running client (needs credentials)
-  swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N] [--bind local|lan] [--no-auto-pause] [--dry-run] [--stream] | status | stop
+  swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N] [--bind local|lan] [--no-auto-pause] [--dry-run] [--stream] | status | stop | reload
                                          a play session: a server on the default map, AI agents and you (docs/play.md)
   swarm stream serve | status | check | apply | overview | grid | board | focus NAME | add NAME | remove NAME | setup | audio | resolution 1080p|1440p | plugin
                                          OBS scenes and Stream Deck control for a streamed play session (docs/streaming.md)

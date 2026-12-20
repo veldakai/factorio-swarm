@@ -37,7 +37,7 @@ export type PlayOpts = {
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play]  (new agent and supervisor code, same server, clients and map)';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -255,7 +255,92 @@ export type Session = {
   clients: { name: string; startedByUs: boolean }[]; agents: SessionAgent[];
   agentCap: number; sessionCap: number; model: string; charter: string; jev: boolean; team: boolean; ownership?: string; protectHumans?: boolean;
   paused: boolean; humans: string[]; protections: Record<string, { id: string; rect: Rect }>; capReached: boolean; notes: string[]; ended?: string; closed?: string[];
+  /** The options of the start, so a reload can run the same session again (no secret in it: the password comes from the server settings). */ opts?: PlayOpts;
+  /** True once the supervisor watches and the agents run: only then can a reload hand it over. */ ready?: boolean;
+  /** When the supervisor started each agent again after an exit (the hourly cap counts these); kept across a reload. */ restartHistory?: Record<string, number[]>;
+  reload?: ReloadState; reloads?: number;
 };
+
+// ----- reload: replace the supervisor, keep the server, the clients and the map -----
+export type ReloadState = { startedAt: number; steps: { at: number; text: string }[]; state: 'working' | 'done' | 'failed'; error?: string; /** pid of the new supervisor, written once it adopted the server and clients */ adoptedBy?: number; /** when the agents were stopped (ms) */ stoppedAt?: number };
+export const ADOPT_WAIT_MS = 60_000;
+export const SAVE_WAIT_MS = 60_000;
+
+/** Why a reload cannot start (a line for the owner), or undefined. A session started before reload existed has no options in its file and no signal handler: signalling it would kill it. */
+export function reloadRefusal(s: Session | undefined, name: string): string | undefined {
+  if (!s) return `no play session named ${name}: nothing to reload (start one: ./swarm play start --owner YOUR_NAME)`;
+  if (!sessionAlive(s)) return `play session ${name} is not running (its supervisor is gone): run swarm play stop --name ${name} first`;
+  if (!s.opts) return `play session ${name} was started by code that cannot be reloaded: stop it and start it again once`;
+  if (!s.ready) return `play session ${name} is still starting (or handing over): try again in a moment`;
+  if (s.reload?.state === 'working') return `play session ${name} is already reloading`;
+  return undefined;
+}
+
+/** Whether a new supervisor may take over: its server and every client must still run. Refusing here changes nothing. */
+export function adoptRefusal(s: Session | undefined, d: { serverRunning: (name: string) => boolean; clientRunning: (name: string) => boolean }): string | undefined {
+  if (!s) return 'no session file';
+  if (!s.opts) return 'the session file has no options';
+  if (!d.serverRunning(s.server.name)) return `server ${s.server.name} is not running: nothing to adopt`;
+  const gone = s.clients.filter((c) => !d.clientRunning(c.name)).map((c) => c.name);
+  if (gone.length) return `client ${gone.join(', ')} is not running: nothing to adopt`;
+  return undefined;
+}
+
+export function addReloadStep(s: Session, text: string, now = Date.now()): void {
+  s.reload ??= { startedAt: now, steps: [], state: 'working' };
+  s.reload.steps.push({ at: now, text });
+}
+
+/** The state a new supervisor continues from: same session, new pid, restart counters and hour history kept, a 'reloaded' note. Agents show as stopped until it starts them. */
+export function adopt(s: Session, pid: number, now = Date.now()): Session {
+  const next: Session = { ...s, supervisor: pid, ready: false, reloads: (s.reloads ?? 0) + 1, agents: s.agents.map((a) => ({ ...a, state: 'stopped' as const })) };
+  next.reload = { ...(s.reload ?? { startedAt: now, steps: [], state: 'working' as const }), adoptedBy: pid, state: 'working' };
+  addReloadStep(next, `new supervisor (pid ${pid}) adopted server ${s.server.name} and client${s.clients.length === 1 ? '' : 's'} ${s.clients.map((c) => c.name).join(', ')}`, now);
+  note(next, `reloaded (reload ${next.reloads}, supervisor pid ${pid})`);
+  return next;
+}
+
+export type HandoverDeps = {
+  step: (text: string) => void;
+  pauseWatch: () => Promise<void>; resumeWatch: () => void;
+  stopAgents: () => Promise<string[]>; startAgents: () => Promise<void>;
+  save: () => Promise<string>;
+  stopStream: () => Promise<void>; startStream: () => Promise<void>;
+  spawnNew: () => Promise<void>; awaitAdopted: () => Promise<void>; abandonNew: () => Promise<void>;
+};
+export type HandoverResult = { ok: true } | { ok: false; error: string; restored: boolean; restoreErrors: string[] };
+
+/**
+ * The old supervisor's side of a reload, in order: pause the watch, stop the agents, save, stop the stream server, start the new
+ * supervisor and wait until it adopted. A failure at any step puts back what was done (reverse order), so the old state keeps running.
+ * Nothing here touches the server or the clients.
+ */
+export async function handover(d: HandoverDeps): Promise<HandoverResult> {
+  const tried: string[] = []; // a step that failed half way is put back too (some agents may be stopped, the spawn may have happened)
+  const run = async (key: string, text: string, fn: () => Promise<unknown>): Promise<void> => { d.step(text); tried.push(key); await fn(); };
+  try {
+    await run('watch', 'pausing the watch', d.pauseWatch);
+    await run('agents', 'stopping the agents at a safe point', async () => { (await d.stopAgents()).forEach((l) => d.step(l)); });
+    await run('save', 'saving the game', async () => { d.step(await d.save()); });
+    await run('stream', 'stopping the stream control server (if this supervisor runs it)', d.stopStream);
+    await run('new', 'starting the new supervisor', d.spawnNew);
+    await run('adopted', 'waiting until the new supervisor adopted the server and clients', d.awaitAdopted);
+    return { ok: true };
+  } catch (e) {
+    const error = (e as Error).message;
+    d.step(`reload failed: ${error}: putting the old state back`);
+    const restoreErrors: string[] = [];
+    const undo = async (key: string, fn: () => Promise<unknown> | void): Promise<void> => {
+      if (!tried.includes(key)) return;
+      try { await fn(); } catch (x) { restoreErrors.push(`${key}: ${(x as Error).message}`); }
+    };
+    await undo('new', d.abandonNew); // also when it failed half way: the spawn may have happened
+    await undo('stream', d.startStream);
+    await undo('agents', d.startAgents);
+    await undo('watch', d.resumeWatch);
+    return { ok: false, error, restored: restoreErrors.length === 0, restoreErrors };
+  }
+}
 
 export const sessionDir = (name: string): string => path.join(RUNTIME, 'play', name);
 export const sessionPath = (name: string): string => path.join(sessionDir(name), 'session.json');
@@ -276,9 +361,11 @@ export type StopDeps = {
   stopClient: (name: string) => Promise<string>; stopServer: (name: string) => Promise<string>; graceMs: number;
 };
 
-export async function teardown(s: Session, d: StopDeps): Promise<string[]> {
+/** Stops the agent processes: continue (a paused one takes no signal), terminate, wait the grace time, then kill. Marks each stopped first, so the supervisor does not count the exit as a crash. */
+export async function stopAgents(s: Session, d: StopDeps): Promise<string[]> {
   const lines: string[] = [];
   const mine = s.agents.filter((a) => a.pid && d.alive(a.pid, a.name));
+  for (const a of mine) a.state = 'stopped'; // before the signal: the exit handler must see it was on purpose
   for (const a of mine) { try { d.signal(a.pid!, 'SIGCONT'); d.signal(a.pid!, 'SIGTERM'); } catch { /* gone */ } } // a stopped process takes no signal until continued
   const end = Date.now() + d.graceMs;
   while (mine.some((a) => d.alive(a.pid!, a.name)) && Date.now() < end) await d.sleep(300);
@@ -286,6 +373,11 @@ export async function teardown(s: Session, d: StopDeps): Promise<string[]> {
     if (d.alive(a.pid!, a.name)) { try { d.signal(a.pid!, 'SIGKILL'); } catch { /* gone */ } lines.push(`agent ${a.name}: killed after ${Math.round(d.graceMs / 1000)} s`); } else lines.push(`agent ${a.name}: stopped`);
     a.state = 'stopped';
   }
+  return lines;
+}
+
+export async function teardown(s: Session, d: StopDeps): Promise<string[]> {
+  const lines = await stopAgents(s, d);
   for (const c of s.clients.filter((x) => x.startedByUs)) { try { lines.push(`client ${c.name}: ${await d.stopClient(c.name)}`); } catch (e) { lines.push(`client ${c.name}: ${(e as Error).message}`); } }
   if (s.server.startedByUs) { try { lines.push(`server ${s.server.name}: ${await d.stopServer(s.server.name)}`); } catch (e) { lines.push(`server ${s.server.name}: ${(e as Error).message}`); } }
   else lines.push(`server ${s.server.name}: left running (this session did not start it)`);
