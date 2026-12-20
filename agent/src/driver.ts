@@ -6,7 +6,7 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
-import { entityNames, evaluate, latchOf, lookAgeSeconds, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
+import { entityNames, evaluate, goalLatch, lookAgeSeconds, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
@@ -181,7 +181,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const blockedBy = new Map<string, string>(); // the reason of the last blocked claim on a goal, cleared by any other attempt
   const doneCount = (r: Results) => nodes.filter((n) => r.get(n.g.id)?.status === 'done').length;
   // Checks that are true only now (fuel, working, where a drill drops) are read again, with fresh looks, before the run is complete.
-  const finalsOf = () => nodes.filter((n) => !n.later && n.g.check && latchOf(n.g.check) === 'final' && (!o.team || o.team.owns(n.g.id))).map((n) => n.g);
+  const finalsOf = () => nodes.filter((n) => !n.later && n.g.check && goalLatch(n.g) === 'final' && (!o.team || o.team.owns(n.g.id))).map((n) => n.g);
   let finals = finalsOf();
 
   const span = o.tracer.startSpan('charter', { attributes: {
@@ -211,6 +211,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       let v = latched.get(g.id) ?? raw.get(g.id)!;
       if (!latched.has(g.id) && !g.check && kids.length && kids.every((k) => k.status === 'done')) v = { status: 'done', reason: `all ${kids.length} done` };
       if (v.status === 'done' && !latched.has(g.id)) {
+        if (g.sustainMinutes !== undefined && g.check) v = { ...v, reason: `${v.reason} (held the full window once, at tick ${tick}: kept for the final check)` };
         latched.set(g.id, v);
         events.push({ tick, name: 'goal_done', data: { id: g.id } });
       }
@@ -238,7 +239,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const visit = (g: Goal): Verdict => {
       const kids = (g.children ?? []).map(visit);
       let v = r.get(g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' };
-      if (g.check && latchOf(g.check) === 'final') v = live.get(g.id) ?? v;
+      if (g.check && goalLatch(g) === 'final') v = live.get(g.id) ?? v;
       else if (!g.check && v.status === 'done' && kids.some((k) => k.status !== 'done')) {
         const l = live.get(g.id);
         v = l && l.status !== 'done' ? l : { status: 'not_done', reason: `${kids.filter((k) => k.status !== 'done').length} of ${kids.length} parts not done now` };

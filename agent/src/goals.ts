@@ -146,6 +146,12 @@ export function latchOf(c: Check): 'latched' | 'final' {
   return 'latched';
 }
 
+/** latchOf for a goal: a sustained goal that held its window once is an achievement ("the base ran for two minutes"), kept like a latched one. */
+export function goalLatch(g: Goal): 'latched' | 'final' {
+  if (!g.check) return 'latched';
+  return g.sustainMinutes !== undefined ? 'latched' : latchOf(g.check);
+}
+
 /** Every node's verdict, by id. A parent with its own check uses it; without one it rolls up its children. */
 export function evaluate(charter: Charter, input: EvalInput): Results {
   const out: Results = new Map();

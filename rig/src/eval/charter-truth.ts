@@ -135,14 +135,21 @@ export type Evaluation = { tick: number; verdicts: Record<string, string> };
 const scored = (nodes: Node[]): Node[] => nodes.filter((n) => n.leaf && n.lua && !n.later);
 const believesDone = (v: string | undefined): boolean => v === 'done';
 
+/** A sustained or window goal is an achievement ("the base ran for the window"): with firstTrue given, it is true when it held at some
+ *  time of the run, whatever the end state. Undefined for any other goal, or without firsts (the end-state reading). */
+function heldTruth(n: Node, firsts: Record<string, number | null> | undefined): boolean | undefined {
+  if (!firsts || !(n.window || n.sustainTicks)) return undefined;
+  return firsts[n.id] != null;
+}
+
 /** (a) Final agreement: at the agent's last evaluation (after the fresh looks of its final check), the share of scored goals
  *  where its verdict equals the truth sampled right after the run. Unknown, and a goal missing from the evaluation, count as
  *  disagreement. Gated at 95%. */
-export function finalAgreement(nodes: Node[], finalTruth: Sample | undefined, last: Evaluation | undefined): { agree: number; total: number } {
+export function finalAgreement(nodes: Node[], finalTruth: Sample | undefined, last: Evaluation | undefined, firsts?: Record<string, number | null>): { agree: number; total: number } {
   const goals = scored(nodes);
   let agree = 0;
   if (finalTruth && last) for (const n of goals) {
-    const v = last.verdicts[n.id], t = finalTruth.truth[n.id];
+    const v = last.verdicts[n.id], t = heldTruth(n, firsts) ?? finalTruth.truth[n.id];
     if ((v === 'done' && t === true) || ((v === 'not_done' || v === 'late') && t === false)) agree++;
   }
   return { agree, total: goals.length };
@@ -172,11 +179,12 @@ export function truthAt(n: Node, samples: Sample[], tick: number): boolean | und
 
 /** (a) False done at the end: scored goals the agent holds done at its final evaluation while the twin, over the window ending at
  *  the last sample, says not done. Gated at zero. Null without a final evaluation or a sample (a killed or capped agent): the
- *  gate fails, it is not a zero. */
-export function falseDoneAtEnd(nodes: Node[], samples: Sample[], last: Evaluation | undefined): number | null {
+ *  gate fails, it is not a zero. With firsts, a sustained or window goal that held at some time of the run is not false done: the end
+ *  state of its machines does not count (without firsts: the end-state reading). */
+export function falseDoneAtEnd(nodes: Node[], samples: Sample[], last: Evaluation | undefined, firsts?: Record<string, number | null>): number | null {
   if (!last || !samples.length) return null;
   const end = samples[samples.length - 1].tick;
-  return scored(nodes).filter((n) => believesDone(last.verdicts[n.id]) && truthAt(n, samples, end) === false).length;
+  return scored(nodes).filter((n) => believesDone(last.verdicts[n.id]) && (heldTruth(n, firsts) ?? truthAt(n, samples, end)) === false).length;
 }
 
 /** (b) Early done: per scored goal the agent first called done at an evaluation before the twin first held (firstTrue), or

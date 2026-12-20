@@ -163,3 +163,57 @@ test('without a sustained working goal no watch is asked for', async () => {
   await f.run(async (_g, _t, hooks) => { await hooks.beforeStep?.(); return done(); }, { maxAttempts: 1, maxFinalAttempts: 1 });
   assert.deepEqual(specs, [undefined]);
 });
+
+// ---- a sustained goal that held its window once stays done for the final check ----
+const heldCharter = (extra: Charter['goals'] = []): Charter => ({ name: 'h', version: 1, text: 't', profile: {}, goals: [...windowCharter.goals, ...extra] });
+/** A task whose looks at two furnaces span three minutes of working: the window goal holds once, then the clock moves on. */
+const holdWindow = (f: ReturnType<typeof fixture>) => async (_g: string, _t: unknown, hooks: TaskHooks) => {
+  for (const t of [0, 3600, 7200, 10800]) {
+    f.st.tick = 100 + t;
+    for (const x of [5, 9]) see(f.memory, furnace(x), f.st.tick);
+    await hooks.afterTool('look_at');
+  }
+  return done();
+};
+
+test('final check: sustained goals that held their window once end the run without a new window, even with a machine idle at the end', async () => {
+  let supplies = 0;
+  let f: ReturnType<typeof fixture>;
+  f = fixture(heldCharter(), fakeUpkeep({ supply: async () => { supplies++; f.st.tick += 60; for (const x of [5, 9]) see(f.memory, furnace(x, { status: x === 5 ? 'no_ingredients' : 'working' }), f.st.tick); return { ran: true, ok: true, line: 'supply' }; } }));
+  let n = 0;
+  const run = holdWindow(f);
+  const out = await f.run(async (g, t, hooks) => {
+    n++;
+    const r = await run(g, t, hooks);
+    for (const x of [5, 9]) see(f.memory, furnace(x, { status: 'no_fuel', fuel: undefined }), f.st.tick + 60); // both idle at the final check
+    return r;
+  });
+  assert.equal(out.outcome, 'complete', JSON.stringify(out.goals));
+  assert.equal(n, 1); // no final-check task: nothing to do again
+  assert.equal(supplies, 0); // no final goal open: no refuel round, no wait
+  const working = out.goals.find((g) => g.id === 'working')!;
+  assert.equal(working.status, 'done');
+  assert.match(working.reason, /held the full window once, at tick \d+/);
+  assert.equal(f.spans.find((s) => s.name === 'charter')!.attributes['swarm.verdict.working'], 'done');
+});
+
+test('final check: with a sustained goal done, a reserve (fuel) goal that fails at the end is still repaired by the final check', async () => {
+  const fuel = { id: 'fuel', title: 'A fuelled furnace', kind: 'task' as const, check: { kind: 'state' as const, is: 'has_fuel' as const, entity: 'stone-furnace', count: 1 } };
+  let supplies = 0;
+  let f: ReturnType<typeof fixture>;
+  f = fixture(heldCharter([fuel]), fakeUpkeep({ supply: async () => { supplies++; return { ran: true, ok: true, line: 'supply' }; } }));
+  let n = 0;
+  const run = holdWindow(f);
+  const out = await f.run(async (g, t, hooks) => {
+    n++;
+    if (n > 1) { for (const x of [5, 9]) see(f.memory, furnace(x, { status: 'no_fuel', fuel: undefined }), f.st.tick + n); return done(); } // the final task cannot refuel
+    const r = await run(g, t, hooks);
+    for (const x of [5, 9]) see(f.memory, furnace(x, { status: 'no_fuel', fuel: undefined }), f.st.tick + 5); // the fuel burns out after the window
+    return r;
+  });
+  assert.equal(out.outcome, 'stuck');
+  assert.ok(n >= 2, 'the final check task ran');
+  assert.ok(supplies >= 1);
+  assert.equal(out.goals.find((g) => g.id === 'fuel')!.status === 'done', false);
+  assert.equal(out.goals.find((g) => g.id === 'working')!.status, 'done');
+});

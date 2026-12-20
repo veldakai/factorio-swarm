@@ -136,6 +136,10 @@ Charters differ a lot: a speedrun of one achievement, an any-percent win, a base
 only needs to sustain 60 SPM and win, a million-SPM train megabase with everything
 legendary. The structure stays the same; the tree and the standards change.
 
+A goal with `sustainMinutes` is an achievement: once it has held its full window, it stays
+done for the final check (recorded with the tick it held) and is not asked for a new window.
+Lasting end states (fuel, items held, research queued) are looked at again in the final check.
+
 **The charter travels down the ladder** as a short run profile: speed or scale, build
 standards, preferences (trains, quality), what counts as acceptable debt. Lower rungs
 use it to choose between variants of a routine. A speedrun places the fastest thing that

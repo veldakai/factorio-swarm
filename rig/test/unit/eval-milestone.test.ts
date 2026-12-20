@@ -339,3 +339,25 @@ test('final unknown counts goals the last evaluation left unknown or did not men
   assert.deepEqual(finalUnknown(nodes, { tick: 1, verdicts: { g0: 'done', g1: 'unknown', g2: 'not_done' } }), { unknown: 2, total: 4 });
   assert.deepEqual(finalUnknown(nodes, undefined), { unknown: 4, total: 4 });
 });
+
+test('truth score: a sustained or window goal that held mid-run counts at the end (held once); the end-state reading stays available', () => {
+  const win: Node = { id: 'w', leaf: true, lua: 'x', later: false, window: { entity: 'stone-furnace', count: 1, ticks: 1200 } };
+  const sus: Node = { id: 's', leaf: true, lua: 'x', later: false, sustainTicks: 1200 };
+  const plain: Node = { id: 'p', leaf: true, lua: 'x', later: false };
+  const nodes = [win, sus, plain];
+  const samples: Sample[] = [0, 600, 1200, 1800, 2400].map((tick) => ({ tick, truth: { w: tick >= 1200 && tick < 2400, s: tick < 2400, p: true } }));
+  const end = samples[samples.length - 1]; // at the end both sustained twins are false
+  const last = { tick: 2500, verdicts: { w: 'done', s: 'done', p: 'done' } };
+  const firsts = firstTrue(nodes, samples);
+  assert.equal(firsts.w, 1200); assert.equal(firsts.s, 1200);
+  assert.deepEqual(finalAgreement(nodes, end, last, firsts), { agree: 3, total: 3 });
+  assert.equal(falseDoneAtEnd(nodes, samples, last, firsts), 0);
+  // the end-state reading (no firsts) is unchanged
+  assert.deepEqual(finalAgreement(nodes, end, last), { agree: 1, total: 3 });
+  assert.equal(falseDoneAtEnd(nodes, samples, last), 2);
+  // a sustained goal that never held is still false done
+  const never = firstTrue(nodes, samples.map((s) => ({ ...s, truth: { ...s.truth, s: false, w: false } })));
+  assert.equal(falseDoneAtEnd(nodes, samples.map((s) => ({ ...s, truth: { ...s.truth, s: false, w: false } })), last, never), 2);
+  // a plain goal that is false at the end is still false done
+  assert.equal(falseDoneAtEnd([plain], [{ tick: 0, truth: { p: false } }], { tick: 1, verdicts: { p: 'done' } }, { p: null }), 1);
+});
