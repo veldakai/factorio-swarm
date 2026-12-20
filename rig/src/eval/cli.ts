@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { flag, parseArgs } from '../proc.ts';
 import { loadCases } from './schema.ts';
 import { runSuite, summary } from './run.ts';
-import { SCREEN_FILE, SEEDS_FILE, chooseSets, readSeedSets, requireNotHeldOut, screen, type ScreenRow } from './seeds.ts';
+import { SCREEN_FILE, SEEDS_FILE, TRAIT_TEXT, chooseSets, readSeedSets, requireNotHeldOut, screen, type ScreenRow } from './seeds.ts';
 import { runGate } from './gate.ts';
 import { runAb } from './ab.ts';
 import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './saves.ts';
@@ -11,7 +11,7 @@ import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './s
 const USAGE = `usage: swarm eval check
        swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N] [--slot ev1[,ev2]] [--keep]
        swarm eval ab --case ID --playbook NAME --budget USD [--seed N[,N]] [--slot ev1[,ev2]]
-       swarm eval seeds screen --from N --count 20 [--step 104729] | choose [--force] | list
+       swarm eval seeds screen --from N --count 60 [--step 104729] [--map default|peaceful] | choose [--force] | list
        swarm eval saves build NAME [--seeds N,N] | check
        swarm eval gate stage-1 [--slot ev1] [--seed N]`;
 
@@ -26,21 +26,24 @@ async function seedsCommand(sub: string | undefined, rest: string[]): Promise<vo
   if (sub === 'screen') {
     const from = int(flag(a, 'from'), 'from'), count = int(flag(a, 'count'), 'count');
     if (from === undefined || count === undefined || count < 1) throw new Error(USAGE);
-    const rows = await screen(from, count, console.log, int(flag(a, 'step'), 'step'));
+    const map = flag(a, 'map') ?? 'default';
+    if (map !== 'default' && map !== 'peaceful') throw new Error('--map must be default or peaceful');
+    const rows = await screen(from, count, console.log, int(flag(a, 'step'), 'step'), map);
     console.log(`${rows.filter((r) => r.valid).length} of ${rows.length} valid; written to ${SCREEN_FILE}. Next: swarm eval seeds choose`);
   } else if (sub === 'choose') {
     if (fs.existsSync(SEEDS_FILE) && a.flags.force !== true) throw new Error('eval/seeds.json exists: held-out numbers are written once (replace the set after three gates with --force, which raises the version)');
     const screened = JSON.parse(fs.readFileSync(SCREEN_FILE, 'utf8')) as { from: number; count: number; rows: ScreenRow[] };
     const old = readSeedSets();
-    const sets = chooseSets(screened.rows);
-    const out = { version: (old?.version ?? 0) + 1, screenedFrom: screened.from, screenedCount: screened.count, at: new Date().toISOString(), ...sets };
+    const sets = chooseSets(screened.rows, { dev: old?.dev.map((c) => c.seed) ?? [], heldout: old?.heldout.map((c) => c.seed) ?? [] });
+    const out = { version: (old?.version ?? 0) + 1, screenedFrom: screened.from, screenedCount: screened.count, at: new Date().toISOString(), dev: sets.dev, heldout: sets.heldout, ...(sets.missing.length ? { missingTraits: sets.missing } : {}) };
+    if (sets.missing.length) console.log(`no screened seed has: ${sets.missing.map((t) => TRAIT_TEXT[t]).join('; ')}`);
     fs.writeFileSync(SEEDS_FILE, JSON.stringify(out, null, 2) + '\n');
     console.log(`written ${SEEDS_FILE} (version ${out.version})`);
     await seedsCommand('list', []);
   } else if (sub === 'list') {
     const s = readSeedSets();
     if (!s) { console.log('no seeds chosen yet (swarm eval seeds screen, then choose)'); return; }
-    console.log(`dev:     ${s.dev.map((c) => `${c.seed} (${c.class}, score ${c.score})`).join(', ')}`);
+    for (const c of s.dev) console.log(`dev     ${c.seed} ${c.class} score ${c.score}: ${c.why ?? ''}`);
     console.log(`heldout: ${s.heldout.map((c) => c.class).join(', ')} (numbers are not printed here; they are in eval/seeds.json for the gate)`);
   } else throw new Error(USAGE);
 }

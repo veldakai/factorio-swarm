@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, RUNTIME } from '../paths.ts';
 import { sleep, withTimeout } from '../proc.ts';
-import { openSlot, type Slot } from './slots.ts';
+import { openSlot, type MapProfile, type Slot } from './slots.ts';
 import { readSeedSets, requireNotHeldOut, seedSetOf } from './seeds.ts';
 import { CALLS, loadCases, type ActionCase, type BehaviourCase, type Check, type Loaded, type MilestoneCase } from './schema.ts';
 import { AGENT_ENV_BLOCKED, addSpend, attemptMilestone, checkBudget, type GoalRow } from './milestone.ts';
+import type { Threat } from './threat.ts';
 import { runBrain } from './brains.ts';
 import { resolveHandle, resolvePos, luaPos, type Ctx } from './ctx.ts';
 import { fixtureImpls } from './fixtures.ts';
@@ -23,7 +24,7 @@ export type Episode = {
   verdict: Verdict; pass: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number;
   attempts: number; passes: number; seedSet: string; viaGate: boolean;
   /** Level 3 only. */
-  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (a) at the final evaluation, gated at 0 */ falseDone?: number | null; /** (b) declared done before truth first held, reported */ earlyDone?: number; earlyDoneLeadS?: number | null; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
+  toolCalls?: number; toolFailures?: number; beliefAgreement?: number | null; /** (a) gated at 0.95 */ finalAgreement?: number | null; /** (a) at the final evaluation, gated at 0 */ falseDone?: number | null; /** (b) declared done before truth first held, reported */ earlyDone?: number; earlyDoneLeadS?: number | null; /** (c) median ticks, reported */ timeToKnowTicks?: number | null; variant?: string; playbooks?: string[]; goals?: GoalRow[]; traceId?: string | null; outcome?: string; /** the default map's enemies, ground truth sampled by the runner: deaths, hurt at all, most enemy units within 50 tiles */ threat?: Threat; commit: string; dirty: boolean; startedAt: string; checks: CheckResult[];
 };
 
 export const resultsDir = (): string => process.env.FSWARM_EVAL_RESULTS ?? path.join(RUNTIME, 'eval/results');
@@ -169,10 +170,10 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   const cases = loadCases().map((l) => l).filter((l): l is Loaded & { case: ActionCase | BehaviourCase | MilestoneCase } => l.case.level === o.level && (!o.caseId || l.case.id === o.caseId));
   if (!cases.length) throw new Error(o.caseId ? `no ${o.level} case ${o.caseId}` : `no ${o.level} cases`);
   // seed -> the cases that run on it (undefined: the slot's own seed)
-  const bySeed = new Map<string, { seed: number | undefined; save: string; list: Loaded[] }>();
+  const bySeed = new Map<string, { seed: number | undefined; save: string; map: MapProfile; list: Loaded[] }>();
   for (const l of cases) for (const s of seedsFor(l.case as ActionCase | BehaviourCase | MilestoneCase, o.seeds ?? (o.seed !== undefined ? [o.seed] : undefined))) {
-    const save = l.case.world.save, key = `${s}|${save}`;
-    bySeed.set(key, { seed: s, save, list: [...(bySeed.get(key)?.list ?? []), l] });
+    const save = l.case.world.save, map: MapProfile = l.case.world.map ?? 'default', key = `${s}|${save}|${map}`;
+    bySeed.set(key, { seed: s, save, map, list: [...(bySeed.get(key)?.list ?? []), l] });
   }
   for (const { seed: s } of bySeed.values()) if (s !== undefined) requireNotHeldOut(s, o.viaGate === true);
   const suite = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + `-${o.level}-${o.slots.join('+')}${o.variant ? '-' + o.variant : ''}`;
@@ -191,12 +192,12 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   }
   const worker = async (slotName: string) => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      const { seed, save, list } = job;
+      const { seed, save, map, list } = job;
       if (o.level === 'milestone') {
         for (const { case: mc, hash } of list as { case: MilestoneCase; hash: string }[]) {
           const expect = mc.limits.expectUsd ?? mc.limits.usd;
           if (spent + expect > o.budget!) { log(`SKIP  ${mc.id} seed ${seed}: spent ${spent.toFixed(4)} USD plus the estimate ${expect} is over --budget ${o.budget}`); continue; }
-          const slot = await openSlot({ slot: slotName, seed, save, keep: o.keep, viaGate: o.viaGate, pristine: true });
+          const slot = await openSlot({ slot: slotName, seed, save, map, keep: o.keep, viaGate: o.viaGate, pristine: true });
           try {
             const startedAt = new Date().toISOString();
             const r = await attemptMilestone(slot, o.playbooks ? { ...mc, agents: [{ ...mc.agents[0], playbooks: o.playbooks }] } : mc, log);
@@ -207,18 +208,18 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
             const ep: Episode = {
               kind: 'episode', id: `${suite}:${mc.id}:${slot.seed}`, suite, level: 'milestone', case: mc.id, version: mc.version, hash, seed: slot.seed, slot: slotName, verdict, pass: r.pass,
               reason: r.reason, ticks: r.ticks, wallMs: r.wallMs, modelCalls: r.modelCalls, costUsd: r.costUsd, attempts: 1, passes: r.pass ? 1 : 0, seedSet: seedSetOf(slot.seed), viaGate: o.viaGate === true,
-              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, finalAgreement: r.finalTotal ? r.finalAgree / r.finalTotal : null, falseDone: r.falseDone, earlyDone: r.earlyDone, earlyDoneLeadS: r.earlyLeadS, timeToKnowTicks: r.timeToKnow, playbooks: o.playbooks ?? mc.agents[0].playbooks, ...(o.variant ? { variant: o.variant } : {}), goals: r.goals, traceId: r.traceId, outcome: r.outcome,
+              commit, dirty, startedAt, checks, toolCalls: r.toolCalls, toolFailures: r.toolFailures, beliefAgreement: r.beliefTotal ? r.beliefAgree / r.beliefTotal : null, finalAgreement: r.finalTotal ? r.finalAgree / r.finalTotal : null, falseDone: r.falseDone, earlyDone: r.earlyDone, earlyDoneLeadS: r.earlyLeadS, timeToKnowTicks: r.timeToKnow, playbooks: o.playbooks ?? mc.agents[0].playbooks, ...(o.variant ? { variant: o.variant } : {}), goals: r.goals, traceId: r.traceId, outcome: r.outcome, threat: r.threat,
             };
             episodes.push(ep);
             fs.appendFileSync(file, JSON.stringify(ep) + '\n');
-            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'}  false done ${r.falseDone ?? 'null'}  early done ${r.earlyDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
+            log(`${verdict.toUpperCase().padEnd(5)} ${mc.id} v${mc.version} seed ${slot.seed}  ${r.ticks} ticks ${(r.wallMs / 1000).toFixed(0)} s  ${r.modelCalls} calls ${r.costUsd.toFixed(4)}  tool failures ${r.toolFailures}/${r.toolCalls}  final agreement ${ep.finalAgreement == null ? '-' : (ep.finalAgreement * 100).toFixed(0) + '%'}  threat: died ${r.threat?.deaths ?? '-'} attacked ${r.threat?.attacked ?? '-'} units within 50 ${r.threat?.maxNear50 ?? '-'}  false done ${r.falseDone ?? 'null'}  early done ${r.earlyDone}  time to know ${r.timeToKnow ?? '-'} ticks${r.pass ? '' : '  ' + r.reason}`);
           } finally {
             await slot.close();
           }
         }
         continue;
       }
-      const slot = await openSlot({ slot: slotName, seed, save, keep: o.keep, viaGate: o.viaGate });
+      const slot = await openSlot({ slot: slotName, seed, save, map, keep: o.keep, viaGate: o.viaGate });
       try {
         for (const { case: c, hash } of list as { case: ActionCase | BehaviourCase; hash: string }[]) {
           const startedAt = new Date().toISOString();

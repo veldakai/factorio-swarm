@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { staleReason, scriptHash, type Entry } from '../../src/eval/saves.ts';
 
-const entry = (over: Partial<Entry> = {}): Entry => ({ name: 'burner-start', version: 1, parent: 'fresh', game: '2.1.25', mods: 'base', script: scriptHash('burner-start'), seeds: { '5': 'sha256:x' }, kit: {}, ...over });
+const entry = (over: Partial<Entry> = {}): Entry => ({ name: 'burner-start', version: 1, parent: 'fresh', game: '2.1.25', map: 'default', mods: 'base', script: scriptHash('burner-start'), seeds: { '5': 'sha256:x' }, kit: {}, ...over });
 
 test('stale reasons say what changed', () => {
   assert.match(staleReason('nope', 5, [], '2.1.25')!, /no builder/);
@@ -12,6 +12,10 @@ test('stale reasons say what changed', () => {
   assert.match(staleReason('burner-start', 5, [entry({ script: 'sha256:old' })], '2.1.25')!, /builder of burner-start changed/);
   assert.match(staleReason('burner-start', 6, [entry()], '2.1.25')!, /not built for seed 6/);
   assert.match(staleReason('burner-start', 5, [entry()], '2.1.25')!, /zip .* missing|does not match/);
+});
+
+test('a save built on the old peaceful map is stale', () => {
+  assert.match(staleReason('burner-start', 5, [entry({ map: undefined })], '2.1.25')!, /peaceful map/);
 });
 
 test('the manifest in git is fresh for the game and builder on disk, for every seed it lists (zips may be absent on a clean checkout)', async () => {

@@ -50,3 +50,15 @@ test('every fixture, truth and call in the tables has an implementation and the 
   assert.deepEqual(Object.keys(truthImpls).sort(), Object.keys(TRUTHS).sort());
   for (const [name, c] of Object.entries(CALLS)) assert.deepEqual([...c.order].sort(), [...Object.keys({ ...c.required, ...c.optional })].sort(), name);
 });
+
+test('world.map: default or peaceful; peaceful only at the hand levels and only with a reason', () => {
+  assert.deepEqual(problems((c) => (c.world.map = 'default')), []);
+  assert.deepEqual(problems((c) => { c.world.map = 'peaceful'; c.world.mapReason = 'the fixture leaves the character standing still for a minute'; }), []);
+  assert.match(problems((c) => (c.world.map = 'peaceful')).join(), /needs world.mapReason/);
+  assert.match(problems((c) => { c.world.map = 'peaceful'; c.world.mapReason = 'short'; }).join(), /needs world.mapReason/);
+  assert.match(problems((c) => (c.world.map = 'hard')).join(), /must be "default" or "peaceful"/);
+  assert.match(problems((c) => (c.world.mapReason = 'a reason with no peaceful map')).join(), /only goes with/);
+  const ms = (mutate: (c: any) => void) => { const c: any = JSON.parse(JSON.stringify(loadCases().find((l) => l.case.level === 'milestone')!.case)); mutate(c); return validateCase(c, c.id, 'milestone'); };
+  assert.deepEqual(ms(() => {}), []);
+  assert.match(ms((c) => { c.world.map = 'peaceful'; c.world.mapReason = 'a long enough reason here'; }).join(), /not allowed at level milestone/);
+});

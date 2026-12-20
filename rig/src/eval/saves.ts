@@ -7,7 +7,6 @@ import { APP, ROOT, RUNTIME, readJson, serverDir } from '../paths.ts';
 import { sleep, waitFor, withTimeout } from '../proc.ts';
 import { Rcon } from '../rcon.ts';
 import { createServer, startServer, stopServer } from '../server.ts';
-import { MAP_GEN, MAP_SETTINGS } from './slots.ts';
 import { readSeedSets, requireNotHeldOut } from './seeds.ts';
 import { onShutdown } from './shutdown.ts';
 import * as burnerStart from './saves/burner-start.ts';
@@ -21,7 +20,8 @@ export const BUILDERS: Record<string, Builder> = {
   'burner-start': { ...burnerStart, file: path.join(here, 'saves/burner-start.ts') },
 };
 
-export type Entry = { name: string; version: number; parent: string; game: string; mods: string; script: string; seeds: Record<string, string>; kit: Record<string, number> };
+/** map: the profile the seeds were built on (slots.ts); a save made on the old peaceful map has none and is stale. */
+export type Entry = { name: string; version: number; parent: string; game: string; map?: 'default'; mods: string; script: string; seeds: Record<string, string>; kit: Record<string, number> };
 const sha = (b: Buffer | string): string => 'sha256:' + createHash('sha256').update(b).digest('hex').slice(0, 16);
 
 export const readManifest = (file = MANIFEST): Entry[] => readJson<Entry[]>(file) ?? [];
@@ -35,6 +35,7 @@ export function staleReason(name: string, seed: number, manifest = readManifest(
   const e = manifest.find((m) => m.name === name);
   if (!e) return `save ${name} was never built`;
   if (e.game !== game) return `save ${name} was built on game ${e.game}, this is ${game}`;
+  if (e.map !== 'default') return `save ${name} was built on the peaceful map, evaluation servers use the default map`;
   if (e.script !== scriptHash(name)) return `the builder of ${name} changed since the save was built`;
   if (e.parent !== 'fresh' && BUILDERS[e.parent]) { const p = staleReason(e.parent, seed, manifest, game); if (p) return `its parent is stale: ${p}`; }
   const want = e.seeds[String(seed)];
@@ -61,7 +62,7 @@ async function buildOne(name: string, seed: number, log: (s: string) => void): P
   const b = BUILDERS[name];
   const sname = 'evbuild';
   fs.rmSync(serverDir(sname), { recursive: true, force: true });
-  await createServer(sname, { seed, mapGenSettings: MAP_GEN, mapSettings: MAP_SETTINGS, autoPause: false });
+  await createServer(sname, { seed, autoPause: false }); // the default map
   const mods = modsOf(serverDir(sname));
   const unregister = onShutdown(async () => { await stopServer(sname).catch(() => {}); fs.rmSync(serverDir(sname), { recursive: true, force: true }); });
   try {
@@ -104,8 +105,8 @@ export async function buildSave(name: string, seeds: number[] | undefined, log: 
   const manifest = readManifest();
   const old = manifest.find((m) => m.name === name);
   const script = scriptHash(name), game = gameVersion();
-  const same = old && old.script === script && old.game === game;
-  const entry: Entry = { name, version: same ? old.version : (old?.version ?? 0) + 1, parent: BUILDERS[name].parent, game, mods: old?.mods ?? '', script, seeds: same ? { ...old.seeds } : {}, kit: BUILDERS[name].kit };
+  const same = old && old.script === script && old.game === game && old.map === 'default';
+  const entry: Entry = { name, version: same && old.map === 'default' ? old.version : (old?.version ?? 0) + 1, parent: BUILDERS[name].parent, game, map: 'default', mods: old?.mods ?? '', script, seeds: same ? { ...old.seeds } : {}, kit: BUILDERS[name].kit };
   for (const seed of list) {
     const r = await buildOne(name, seed, log);
     entry.mods = r.mods;

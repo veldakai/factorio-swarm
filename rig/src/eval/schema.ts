@@ -53,7 +53,7 @@ export type Step = { fx: string; [k: string]: unknown };
 export type Check = { truth: string; within?: number; [k: string]: unknown };
 export type ActionCase = {
   id: string; level: 'action'; version: number; proves: string; tags: string[]; from?: string;
-  world: { save: 'lab'; anchor: 'spawn' | { nearest: string } };
+  world: { save: 'lab'; anchor: 'spawn' | { nearest: string }; map?: 'default' | 'peaceful'; mapReason?: string };
   setup: Step[]; act: { call: string; args: Record<string, unknown> }; expect: Check[];
   limits: { wallSeconds: number }; repeats: { change: number; nightly: number; gate: number };
 };
@@ -61,14 +61,14 @@ export type ScriptStep = { say: string } | { calls: [string, Record<string, unkn
 export type Brain = { kind: 'routine'; routine: string; args?: Record<string, unknown> } | { kind: 'scripted'; script: ScriptStep[] };
 export type BehaviourCase = {
   id: string; level: 'behaviour'; version: number; proves: string; tags: string[]; from?: string;
-  world: { save: string; seeds: 'dev' | number[]; anchor: 'spawn' | { nearest: string } };
+  world: { save: string; seeds: 'dev' | number[]; anchor: 'spawn' | { nearest: string }; map?: 'default' | 'peaceful'; mapReason?: string };
   setup: Step[]; brain: Brain; expect: Check[]; limits: { wallSeconds: number; steps?: number; usd?: number }; repeats: { change: number; nightly: number; gate: number };
 };
 /** A milestone case: one agent runs a charter from a fresh map or a save, on each seed. expectUsd is what the cost guard
  *  counts before the run (default limits.usd); limits.usd is the hard cap handed to the agent. */
 export type MilestoneCase = {
   id: string; level: 'milestone'; version: number; proves: string; tags: string[]; from?: string; charter: string;
-  world: { save: string; seeds: 'dev' | number[] };
+  world: { save: string; seeds: 'dev' | number[]; map?: 'default' | 'peaceful'; mapReason?: string };
   agents: { model: string; playbooks: string[]; capPerHour?: number; stepsPerTask: number }[];
   limits: { wallSeconds: number; usd: number; expectUsd?: number }; score?: Record<string, unknown>; repeats: { change: number; nightly: number; gate: number };
 };
@@ -97,6 +97,15 @@ function checkArgs(where: string, spec: Spec, o: Record<string, unknown>, skip: 
 }
 
 /** Every problem in one parsed case file; an empty list means valid. `fileId` is the file name without .json. */
+/** world.map is "default" (also when absent) or "peaceful": hand levels only, and only with a reason. Levels 3 and 4 always use default. */
+function validateMap(w: unknown, level: Level, errs: string[]): void {
+  if (!isObj(w) || w.map === undefined) { if (isObj(w) && w.mapReason !== undefined) errs.push('world.mapReason only goes with world.map "peaceful"'); return; }
+  if (w.map !== 'default' && w.map !== 'peaceful') { errs.push('world.map must be "default" or "peaceful"'); return; }
+  if (w.map === 'default') { if (w.mapReason !== undefined) errs.push('world.mapReason only goes with world.map "peaceful"'); return; }
+  if (level !== 'action' && level !== 'behaviour') errs.push(`world.map "peaceful" is not allowed at level ${level}: milestone and run cases use the default map`);
+  if (typeof w.mapReason !== 'string' || w.mapReason.trim().length < 10) errs.push('world.map "peaceful" needs world.mapReason: why the fixture needs a character that cannot be attacked');
+}
+
 export function validateCase(raw: unknown, fileId: string, dirLevel?: string): string[] {
   const errs: string[] = [];
   if (!isObj(raw)) return ['not a JSON object'];
@@ -111,6 +120,7 @@ export function validateCase(raw: unknown, fileId: string, dirLevel?: string): s
   if (!Number.isInteger(raw.version) || (raw.version as number) < 1) errs.push('version must be a whole number, 1 or more');
   if (typeof raw.proves !== 'string' || !raw.proves) errs.push('proves must be one sentence');
   if (!Array.isArray(raw.tags) || !raw.tags.length || !raw.tags.every((t) => typeof t === 'string')) errs.push('tags must be a non-empty list of strings');
+  validateMap(raw.world, level, errs);
   if (level === 'action') validateAction(raw, errs);
   else if (level === 'behaviour') validateBehaviour(raw, errs);
   else if (level === 'milestone') validateMilestone(raw, errs);

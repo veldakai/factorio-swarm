@@ -19,6 +19,16 @@ export const MAP_GEN = path.join(ROOT, 'eval/maps/eval-gen.json');
 export const MAP_SETTINGS = path.join(ROOT, 'eval/maps/eval-settings.json');
 export const MIN_FREE_GB = 6;
 
+/** The map a server is made with. default: the game's own settings (no map files), the standard for every level 3 and 4 run
+ *  and for development. peaceful: eval/maps files (peaceful mode, no enemy bases, expansion off), only for a hand-level case
+ *  whose fixture needs a character that cannot be attacked; the case file asks for it and says why. */
+export type MapProfile = 'default' | 'peaceful';
+export const mapFiles = (map: MapProfile): { mapGenSettings?: string; mapSettings?: string } => (map === 'peaceful' ? { mapGenSettings: MAP_GEN, mapSettings: MAP_SETTINGS } : {});
+/** The slot marker of a server made before profiles existed has no map: those were all peaceful. */
+export const profileOf = (made: { map?: MapProfile } | undefined): MapProfile => made?.map ?? 'peaceful';
+/** Whether what the running game reports (expansion enabled, peaceful mode) is the profile's. */
+export const mapMatches = (map: MapProfile, expansion: unknown, peaceful: unknown): boolean => (map === 'peaceful' ? expansion === false && peaceful === true : expansion === true && peaceful === false);
+
 /** Slot ev1 plays as client e11, ev2 as e21, and so on (the evaluation plan's names). */
 export function slotNames(slot: string): { server: string; client: string } {
   const m = /^ev([1-9])$/.exec(slot);
@@ -63,9 +73,10 @@ export type Slot = {
 };
 
 /** Brings the slot up (or reuses it). `keep` leaves what this call started running when it closes. */
-export async function openSlot(opts: { slot: string; seed?: number; save?: string; keep?: boolean; viaGate?: boolean; pristine?: boolean }): Promise<Slot> {
+export async function openSlot(opts: { slot: string; seed?: number; save?: string; keep?: boolean; viaGate?: boolean; pristine?: boolean; map?: MapProfile }): Promise<Slot> {
   if (opts.seed !== undefined) requireNotHeldOut(opts.seed, opts.viaGate === true);
   const { server: sname, client } = slotNames(opts.slot);
+  const map: MapProfile = opts.map ?? 'default';
   const releases: (() => void)[] = [];
   const started = { server: false, client: false };
   let player: Player | undefined;
@@ -93,10 +104,11 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     if (wantSave) requireFreshSave(wantSave, opts.seed!); // before anything is touched
     // A slot server made by this runner (it has the marker) is rebuilt when it is stopped and has another seed or save, and
     // for every milestone-save episode, which starts from the pristine save.
-    const made = readJson<{ seed?: number; save?: string }>(marker);
+    const made = readJson<{ seed?: number; save?: string; map?: MapProfile }>(marker);
     if (made && opts.seed !== undefined) {
+      const curMap = profileOf(made);
       const cur = readJson<ServerInfo>(path.join(serverDir(sname), 'server.json'));
-      const differs = cur?.seed !== opts.seed || (made.save ?? undefined) !== wantSave || wantSave !== undefined || opts.pristine === true;
+      const differs = cur?.seed !== opts.seed || curMap !== map || (made.save ?? undefined) !== wantSave || wantSave !== undefined || opts.pristine === true;
       if (cur && differs) {
         if (serverRunning(cur)) { if (wantSave || opts.pristine) throw new Error(`slot ${opts.slot} is running: stop it, a milestone-save episode starts from the pristine save`); }
         else {
@@ -107,13 +119,13 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     }
     if (!fs.existsSync(path.join(serverDir(sname), 'server.json'))) {
       if (opts.seed === undefined) throw new Error(`server ${sname} does not exist: give --seed N to create it`);
-      await createServer(sname, { seed: opts.seed, mapGenSettings: MAP_GEN, mapSettings: MAP_SETTINGS, autoPause: false });
+      await createServer(sname, { seed: opts.seed, ...mapFiles(map), autoPause: false });
       if (wantSave) { // the save replaces the fresh map: the newest zip in saves/ is what the server loads
         const saves = path.join(serverDir(sname), 'saves');
         for (const f of fs.readdirSync(saves)) fs.rmSync(path.join(saves, f), { force: true });
         fs.copyFileSync(zipPath(wantSave, opts.seed), path.join(saves, `${sname}.zip`));
       }
-      fs.writeFileSync(marker, JSON.stringify({ seed: opts.seed, save: wantSave ?? null, by: 'swarm eval' }) + '\n');
+      fs.writeFileSync(marker, JSON.stringify({ seed: opts.seed, save: wantSave ?? null, map, by: 'swarm eval' }) + '\n');
     }
     let info = loadServer(sname);
     if (info.seed !== undefined) requireNotHeldOut(info.seed, opts.viaGate === true); // a run without --seed reuses the slot's server
@@ -134,7 +146,7 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     const lua = luaChannel(rcon, client);
     await waitFor(`player ${client} on the server`, async () => (await lua('return P ~= nil and P.connected and P.character ~= nil').catch(() => false)) === true, 30_000);
     const maps = await lua('return {game.map_settings.enemy_expansion.enabled, P.surface.map_gen_settings.peaceful_mode}');
-    if (maps?.[0] !== false || maps?.[1] !== true) throw new Error(`server ${sname} was not made with the evaluation map settings (expansion off, peaceful): ${JSON.stringify(maps)}`);
+    if (!mapMatches(map, maps?.[0], maps?.[1])) throw new Error(`server ${sname} was not made with the ${map} map (expansion enabled, peaceful mode): ${JSON.stringify(maps)}; stop it and remove runtime/servers/${sname}`);
     player = await Player.connect(sockPath(client), client);
     const rc = rcon;
     const slot: Slot = {
