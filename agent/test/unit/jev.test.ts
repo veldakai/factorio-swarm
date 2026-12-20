@@ -259,16 +259,19 @@ test('no name from the deny list appears in docs, reflexes, eval, charters or pl
   const deny = fs.readFileSync(path.join(root, 'reflexes/cases/denylist.txt'), 'utf8').split('\n').map((l) => l.trim().toLowerCase()).filter(Boolean);
   assert.ok(deny.length >= 2);
   const hits: string[] = [];
+  let code = false; // the stream code and its folders are scanned too, source files included
   const walk = (p: string) => {
     for (const e of fs.readdirSync(p, { withFileTypes: true })) {
       const f = path.join(p, e.name);
       if (e.isDirectory()) { if (e.name !== 'node_modules') walk(f); continue; }
-      if (f.endsWith('denylist.txt') || !/\.(md|json|jsonl|txt)$/.test(e.name)) continue;
+      if (f.endsWith('denylist.txt') || !/\.(md|json|jsonl|txt)$/.test(e.name) && !(code && /\.(ts|js|html)$/.test(e.name))) continue;
       const text = fs.readFileSync(f, 'utf8').toLowerCase();
       for (const w of deny) if (new RegExp(`\\b${w}`).test(text)) hits.push(`${path.relative(root, f)}: ${w}`);
     }
   };
   for (const d of ['docs', 'reflexes', 'eval', 'charters', 'playbooks']) if (fs.existsSync(path.join(root, d))) walk(path.join(root, d));
+  code = true;
+  for (const d of ['rig/src/stream', 'rig/test/unit', 'stream']) if (fs.existsSync(path.join(root, d))) walk(path.join(root, d));
   assert.deepEqual(hits, []);
 });
 

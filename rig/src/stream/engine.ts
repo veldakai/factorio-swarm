@@ -7,7 +7,7 @@ import { DEFAULT_LAYOUT, feedsOf, focusFeed, layoutText, parseLayout, stepFocus,
 import { desiredState, feedInput, reconcile, type Desired } from './plan.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
 import { decodePng, dataUriBytes, isBlack } from './png.ts';
-import { anyOutput, ensureCollection, outputsActive, PROFILE, MIC, DESKTOP } from './setup.ts';
+import { anyOutput, ensureCollection, outputsActive, PROFILE, MIC, DESKTOP, type AudioReport } from './setup.ts';
 import type { Command, CommandResult, Engine } from './control.ts';
 
 export type FeedState = 'live' | 'down' | 'black';
@@ -24,6 +24,10 @@ export type EngineDeps = {
   layoutPath: string; connect: () => Promise<ObsWs>; clients: () => Promise<ClientWindow[]>; ps: () => Promise<string>;
   play: (name: string | null) => PlaySession; goal: (agent: string, sinceMs: number) => string | undefined;
   control: string; now?: () => number; tickMs?: number;
+  /** Reads the microphone's level from a second OBS connection (check only). */
+  audioCheck?: () => Promise<AudioReport[]>;
+  /** Whether the Factorio Swarm profile folder is complete (check only). */
+  profileComplete?: () => boolean;
 };
 
 const SCENE_OF: Record<string, string> = { overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back' };
@@ -318,6 +322,18 @@ export class StreamEngine implements Engine {
     return lines.join('\n');
   }
 
+  /** The microphone: present, muted or not, and whether a level was seen within 2 s. */
+  private async micLine(): Promise<string> {
+    const hint = 'check the macOS microphone permission for OBS (System Settings, Privacy and Security, Microphone) and the device\'s own mute';
+    if (!this.deps.audioCheck) return 'mic      not checked';
+    try {
+      const m = (await this.deps.audioCheck()).find((r) => r.input === MIC);
+      if (!m?.exists) return `mic      ${MIC} missing (swarm stream audio)`;
+      const seen = m.peakDb !== null && m.peakDb !== undefined && m.peakDb > -90;
+      return `mic      ${MIC} present, ${m.muted ? 'MUTED in OBS' : 'not muted'}, level ${seen ? 'seen (' + m.peakDb + ' dB)' : m.peakDb === null ? 'no meter events within 2 s' : 'none within 2 s (silence)'}${seen && !m.muted ? '' : ': ' + hint}`;
+    } catch (e) { return `mic      not checked: ${(e as Error).message}`; }
+  }
+
   private async check(): Promise<CommandResult> {
     const c = this.need();
     this.at.black = 0;
@@ -327,7 +343,9 @@ export class StreamEngine implements Engine {
     lines.push(`game     owner's own game ${this.ownerRunning ? 'running' : 'not running'}`);
     const inputs = ((await c.request('GetInputList')).inputs as { inputName: string }[]).map((i) => i.inputName);
     lines.push(`audio    ${[MIC, DESKTOP].map((n) => `${n} ${inputs.includes(n) ? 'present' : 'missing (swarm stream audio)'}`).join(', ')}`);
-    lines.push(`profile  ${PROFILE === this.profile ? 'Factorio Swarm' : `${this.profile} (swarm stream setup makes the Factorio Swarm profile)`}`);
+    const incomplete = this.deps.profileComplete?.() === false;
+    lines.push(`profile  ${incomplete ? 'Factorio Swarm profile is INCOMPLETE (a setup failed half way): run swarm stream setup again, from the profile you want copied' : PROFILE === this.profile ? 'Factorio Swarm' : `${this.profile} (swarm stream setup makes the Factorio Swarm profile)`}`);
+    lines.push(await this.micLine());
     return { ok: true, message: lines.join('\n'), data: this.state() };
   }
 }

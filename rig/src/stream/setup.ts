@@ -115,40 +115,62 @@ export async function audioCheck(conn: ObsConnection, ms = 2500): Promise<AudioR
   } finally { c.close(); }
 }
 
-/** Puts a copy of the profile folder `from` into the Factorio_Swarm profile folder that OBS made, named Factorio Swarm in its basic.ini. */
+const DONE = '.swarm-profile-complete';
+const profileDir = (home: string) => path.join(home, 'basic/profiles', PROFILE.replace(/ /g, '_')); // OBS names the folder of a profile like this
+
+/** The Factorio Swarm profile is complete once a copy finished (a marker written last) or it holds service.json and basic.ini. A half-made one is not. */
+export function profileComplete(home = OBS_HOME): boolean {
+  const d = profileDir(home);
+  return fs.existsSync(path.join(d, DONE)) || (fs.existsSync(path.join(d, 'service.json')) && fs.existsSync(path.join(d, 'basic.ini')));
+}
+
+/** Puts a copy of the profile folder `from` into the Factorio_Swarm profile folder that OBS made, named Factorio Swarm in its basic.ini. The completion marker is written last. */
 export function copyProfile(from: string, home = OBS_HOME): void {
-  const dir = path.join(home, 'basic/profiles');
-  const src = path.join(dir, from), dst = path.join(dir, PROFILE.replace(/ /g, '_')); // OBS names the folder of a profile like this
+  const src = path.join(home, 'basic/profiles', from), dst = profileDir(home);
+  if (from === PROFILE) throw new Error(`cannot copy the ${PROFILE} profile onto itself: name another with --from`);
   if (!fs.existsSync(src)) throw new Error(`no OBS profile named ${from} to copy`);
   fs.mkdirSync(dst, { recursive: true });
+  fs.rmSync(path.join(dst, DONE), { force: true });
   execFileSync('cp', ['-R', src + '/.', dst], { timeout: 10_000 }); // a copy by the operating system: this tool never reads the files
   execFileSync('sed', ['-i', '', `/^\\[General\\]$/,/^\\[/ s/^Name=.*/Name=${PROFILE}/`, path.join(dst, 'basic.ini')], { timeout: 5000 });
+  fs.writeFileSync(path.join(dst, DONE), 'copied\n');
 }
 
 /**
  * Switches to the Factorio Swarm profile, when no output is live. OBS lists profiles only when it makes or loads them, so a new one is
- * made by OBS itself (CreateProfile), left, filled with a copy of `from` on disk while it is not current, and then switched to:
- * OBS loads the copy, service and encoder settings included, and the stream key is never read here.
+ * made by OBS itself (CreateProfile), left, filled with a copy of `from` (default: the profile that is current) on disk while it is not
+ * current, and then switched to: OBS loads the copy, service and encoder settings included, and the stream key is never read here.
+ * A half-made profile from an earlier failure is repaired the same way. On any failure the owner's previous profile is made current again.
  */
-export async function ensureProfile(c: ObsWs, from: string): Promise<string> {
+export async function ensureProfile(c: ObsWs, from?: string, home = OBS_HOME): Promise<string> {
   const cur = (await c.request('GetProfileList')) as { currentProfileName: string; profiles: string[] };
-  if (cur.currentProfileName === PROFILE) return `profile ${PROFILE} is current`;
+  const prev = cur.currentProfileName;
+  const complete = profileComplete(home);
+  if (prev === PROFILE && complete) return `profile ${PROFILE} is current`;
   await requireQuiet(c, 'switching the OBS profile');
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const made = !cur.profiles.includes(PROFILE);
-  if (made) {
-    if (!cur.profiles.includes(from)) throw new Error(`no OBS profile named ${from} to copy`);
-    await c.request('CreateProfile', { profileName: PROFILE }, 8000);
-    await wait(800);
-    await c.request('SetCurrentProfile', { profileName: cur.currentProfileName }, 8000); // OBS writes the new profile's defaults and leaves it
-    await wait(800);
-    copyProfile(from);
+  const listed = cur.profiles.includes(PROFILE);
+  const repaired = !complete;
+  try {
+    if (repaired) {
+      const src = from ?? (prev !== PROFILE ? prev : undefined);
+      if (!src) throw new Error(`the ${PROFILE} profile is incomplete: say which profile to copy with --from`);
+      if (!cur.profiles.includes(src)) throw new Error(`no OBS profile named ${src} to copy`);
+      if (src === PROFILE) throw new Error(`cannot copy the ${PROFILE} profile onto itself: name another with --from`);
+      if (!listed) { await c.request('CreateProfile', { profileName: PROFILE }, 8000); await wait(800); }
+      await c.request('SetCurrentProfile', { profileName: prev !== PROFILE ? prev : src }, 8000); // OBS writes the profile it leaves and must not be on it
+      await wait(800);
+      copyProfile(src, home);
+    }
+    await c.request('SetCurrentProfile', { profileName: PROFILE }, 8000);
+    await wait(1500);
+    const after = (await c.request('GetProfileList')).currentProfileName;
+    if (after !== PROFILE) throw new Error(`OBS did not switch to the ${PROFILE} profile (it is on ${after})`);
+    return `${repaired ? (listed ? 'repaired' : 'made') : 'switched to'} profile ${PROFILE}${repaired ? ` as a copy of ${from ?? prev}` : ''}`;
+  } catch (e) {
+    if (prev !== PROFILE) await c.request('SetCurrentProfile', { profileName: prev }, 8000).catch(() => {}); // leave the owner on their own profile
+    throw e;
   }
-  await c.request('SetCurrentProfile', { profileName: PROFILE }, 8000);
-  await wait(1500);
-  const after = (await c.request('GetProfileList')).currentProfileName;
-  if (after !== PROFILE) throw new Error(`OBS did not switch to the ${PROFILE} profile (it is on ${after})`);
-  return `${made ? 'made' : 'switched to'} profile ${PROFILE}${made ? ` as a copy of ${from}` : ''}`;
 }
 
 /** Switches to the layout's scene collection (making it when it is new), when no output is live. */
@@ -156,12 +178,17 @@ export async function ensureCollection(c: ObsWs, name: string): Promise<string> 
   const l = (await c.request('GetSceneCollectionList')) as { currentSceneCollectionName: string; sceneCollections: string[] };
   if (l.currentSceneCollectionName === name) return `collection ${name} is current`;
   await requireQuiet(c, 'switching the OBS scene collection');
-  await c.request(l.sceneCollections.includes(name) ? 'SetCurrentSceneCollection' : 'CreateSceneCollection', { sceneCollectionName: name }, 8000);
-  for (let i = 0; i < 20; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    if ((await c.request('GetSceneCollectionList')).currentSceneCollectionName === name) return `${l.sceneCollections.includes(name) ? 'switched to' : 'made'} collection ${name}`;
+  try {
+    await c.request(l.sceneCollections.includes(name) ? 'SetCurrentSceneCollection' : 'CreateSceneCollection', { sceneCollectionName: name }, 8000);
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      if ((await c.request('GetSceneCollectionList')).currentSceneCollectionName === name) return `${l.sceneCollections.includes(name) ? 'switched to' : 'made'} collection ${name}`;
+    }
+    throw new Error(`OBS did not switch to the scene collection ${name}`);
+  } catch (e) {
+    await c.request('SetCurrentSceneCollection', { sceneCollectionName: l.currentSceneCollectionName }, 8000).catch(() => {}); // leave the owner on their own collection
+    throw e;
   }
-  throw new Error(`OBS did not switch to the scene collection ${name}`);
 }
 
 /** Base and output size of the current profile, 1080p or 1440p. Only in the Factorio Swarm profile, only with no output live. */

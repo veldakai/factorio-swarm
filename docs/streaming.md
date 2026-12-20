@@ -14,13 +14,16 @@ in a full-screen app. Not verified: your own game feed, importing the Stream Dec
 | Step | Do |
 | --- | --- |
 | 1. OBS | Start OBS. Its websocket server must be on (it is: port 4455, password set). The tool reads the password from `OBS_WEBSOCKET_PASSWORD`, else from OBS's own config file, at run time; it never prints or stores it |
-| 2. Profile, collection, audio | `./swarm stream setup`. Makes the OBS profile **Factorio Swarm** as a copy of your profile your usual profile (`--from NAME` picks another), the scene collection **Factorio Swarm**, and copies your microphone and desktop audio. Refuses while anything is live. Your own profiles and collections are not changed |
+| 2. Profile, collection, audio | In OBS, select the profile and scene collection you stream with today, then run `./swarm stream setup`. It makes the OBS profile **Factorio Swarm** as a copy of the current profile (`--from NAME` picks another), the scene collection **Factorio Swarm**, and copies the microphone and desktop audio from the current collection (`--audio-from NAME`). Refuses while anything is live. If it fails half way it puts OBS back on your profile and collection; the next run repairs the half-made profile |
 | 3. Stream Deck | `./swarm stream plugin`, then double-click `runtime/stream/com.factorio-swarm.stream.streamDeckPlugin` (installs the plugin) and `runtime/stream/Factorio-Swarm.streamDeckProfile` (imports a profile for the Stream Deck XL with the keys laid out). Or drag the keys into your own profile: the action is called *Stream key*, its setting chooses the role |
 | 4. Screen recording | OBS needs macOS Screen Recording permission (System Settings, Privacy and Security). It has it if OBS ever captured a window |
 
-Why a profile: video size and output encoder live in the OBS profile and cannot change while live, so the resolution switch below needs one
-of its own. OBS has no request to duplicate a profile, so OBS makes an empty one and the tool then copies the files of your usual profile into its
-folder with the operating system's `cp`; the tool never reads the stream key file. Service and encoder settings carry over.
+Why a profile: video size and output encoder live in the OBS profile and cannot change while live, so the resolution switch below needs one of its own. OBS has no request
+to duplicate a profile, so OBS makes an empty one and the tool then copies the files of your profile into its folder with the operating system's `cp`; the tool never reads
+the stream key file. Service and encoder settings carry over. OBS re-saves the profile and collection it leaves when the tool switches, but no setting of yours is changed.
+
+**Recovery.** To start over: quit OBS, delete the folder `basic/profiles/Factorio_Swarm` and the file `basic/scenes/Factorio_Swarm.json` under
+`~/Library/Application Support/obs-studio`, start OBS and run `./swarm stream setup` again. `./swarm stream check` says when the profile is incomplete.
 
 ## Start a streamed session
 
@@ -54,7 +57,7 @@ All return in well under a second (3 to 70 ms measured) and are safe while live.
 | Command | Does |
 | --- | --- |
 | `swarm stream status` | OBS, canvas, scene on air, each feed's state (live, down, black) and its line |
-| `swarm stream check` | The same, plus which agent clients are in a capturable profile, the audio inputs and the profile |
+| `swarm stream check` | The same, plus which agent clients are in a capturable profile, the profile (and whether it is incomplete) and the microphone: present, muted or not, level seen within 2 s. No level: check the macOS microphone permission for OBS and the device's own mute |
 | `swarm stream overview \| grid \| board \| starting \| brb` | Put that scene on air |
 | `swarm stream focus NAME\|owner\|next\|prev` | Focus scene with that game full screen |
 | `swarm stream add NAME \| remove NAME` | Show or hide an agent (at most four) |

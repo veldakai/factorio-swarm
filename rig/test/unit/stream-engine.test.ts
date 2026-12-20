@@ -142,3 +142,27 @@ test('engine: without OBS commands fail with a reason and the state says so; it 
   } finally { e.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
   void url;
 });
+
+test('engine: check reports the microphone (present, muted, level) with the permission hint, and an incomplete profile', async () => {
+  const r = await rig();
+  try {
+    await until('connected', () => r.engine.state().obs.connected);
+    const deps = (r.engine as any).deps;
+    deps.profileComplete = () => false;
+    deps.audioCheck = async () => [{ input: 'swarm-mic', exists: true, muted: false, volumeDb: 0, peakDb: -100, filters: 3 }];
+    let m = (await r.engine.run({ cmd: 'check' })).message;
+    assert.match(m, /mic\s+swarm-mic present, not muted, level none within 2 s \(silence\): check the macOS microphone permission for OBS.*device's own mute/);
+    assert.match(m, /Factorio Swarm profile is INCOMPLETE/);
+    deps.profileComplete = () => true;
+    deps.audioCheck = async () => [{ input: 'swarm-mic', exists: true, muted: true, volumeDb: 0, peakDb: -20, filters: 3 }];
+    m = (await r.engine.run({ cmd: 'check' })).message;
+    assert.match(m, /MUTED in OBS, level seen \(-20 dB\): check/);
+    deps.audioCheck = async () => [{ input: 'swarm-mic', exists: true, muted: false, volumeDb: 0, peakDb: -20, filters: 3 }];
+    assert.match((await r.engine.run({ cmd: 'check' })).message, /not muted, level seen \(-20 dB\)\n?/);
+    assert.doesNotMatch((await r.engine.run({ cmd: 'check' })).message, /permission/);
+    deps.audioCheck = async () => [{ input: 'swarm-mic', exists: true, muted: false, peakDb: null }];
+    assert.match((await r.engine.run({ cmd: 'check' })).message, /no meter events within 2 s: check/);
+    deps.audioCheck = async () => [{ input: 'swarm-mic', exists: false }];
+    assert.match((await r.engine.run({ cmd: 'check' })).message, /swarm-mic missing/);
+  } finally { await r.stop(); }
+});
