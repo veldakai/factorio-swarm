@@ -268,25 +268,6 @@ export class StreamEngine implements Engine {
   /** The OBS input that shows this feed now. */
   private inputOf(name: string): string { const w = this.windows()[name] ?? 0; return feedInput(name, w, this.gen(name, w)); }
 
-  /** Restarts one capture without removing it. OBS's screen capture restarts when its window setting changes, so the setting goes to
-   *  another known window and back. Measured 2026-12-20: this brings a black capture back within a second, while removing and
-   *  recreating an input of the same name leaves a dead source that stays black and cannot be added to a scene. */
-  private kick(name: string, win: number): Promise<boolean> {
-    const go = async (): Promise<boolean> => {
-      const o = this.obs;
-      if (!o) return false;
-      const other = Object.values(this.windows()).find((w) => w && w !== win); // another game feed only: never some other window of the desktop
-      if (!other) return false;
-      await o.request('SetInputSettings', { inputName: this.inputOf(name), inputSettings: { window: other }, overlay: true });
-      await new Promise((r) => setTimeout(r, this.deps.kickDwellMs ?? 1500));
-      await o.request('SetInputSettings', { inputName: this.inputOf(name), inputSettings: { window: win }, overlay: true });
-      return true;
-    };
-    const run = this.chain.then(go, go);
-    this.chain = run.then(() => undefined, () => undefined);
-    return run;
-  }
-
   // ----- state -----
   private feedInfos(): FeedInfo[] {
     const wins = this.windows();
