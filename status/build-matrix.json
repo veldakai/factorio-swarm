@@ -573,7 +573,7 @@
           "title": "Agents keep what they know across a restart or reload",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "latch carry-over in resume"
+          "note": "latch seed sig check"
         },
         {
           "id": "power-trial",
@@ -743,7 +743,7 @@
           "title": "swarm trace: tool failures, board events and goal timeline of a recorded run",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "swarm trace query command"
+          "note": "fix test fixture missing from clean checkout"
         }
       ]
     },
@@ -783,6 +783,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "landed; reviewed, one fix round; effect to be confirmed in session lab2"
+        },
+        {
+          "id": "helper-role",
+          "title": "Helper turns: the agent knows who it is, no repeated offers, useful work when nothing is asked",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "review fixes: chat wake, idle clock, recheck cap, repeat key"
         }
       ]
     },

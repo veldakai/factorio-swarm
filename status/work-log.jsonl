@@ -364,3 +364,9 @@
 {"at":"2026-12-20T17:46:05.493Z","item":"trace-query","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"swarm trace query command"}
 {"at":"2026-12-20T17:46:06.833Z","item":"agent-resume","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"latch carry-over in resume"}
 {"at":"2026-12-20T17:47:37.200Z","item":"power-trial","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"trial: burner to power and lab, charter 3, one episode"}
+{"at":"2026-12-20T17:57:52.338Z","item":"agent-resume","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review resume latch"}
+{"at":"2026-12-20T17:57:52.974Z","item":"helper-role","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"helper role: identity, no repeats, useful work"}
+{"at":"2026-12-20T17:59:30.590Z","item":"agent-resume","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"latch seed sig check"}
+{"at":"2026-12-20T18:04:31.740Z","item":"helper-role","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing helper-role"}
+{"at":"2026-12-20T18:04:50.706Z","item":"trace-query","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"fix test fixture missing from clean checkout"}
+{"at":"2026-12-20T18:05:46.210Z","item":"helper-role","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: chat wake, idle clock, recheck cap, repeat key"}
