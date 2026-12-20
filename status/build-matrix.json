@@ -444,9 +444,9 @@
         {
           "id": "case-runner",
           "title": "Runner for action and behaviour cases (levels 1-2)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "false-done split, ready probe, hermetic ports test"
+          "note": "Lead-checked, not reviewed: false done split (end gated, early reported), ready() survives the opening cutscene, hermetic port test, verify phase"
         },
         {
           "id": "milestone-saves",

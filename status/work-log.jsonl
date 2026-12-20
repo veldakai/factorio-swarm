@@ -253,3 +253,5 @@
 {"at":"2026-12-19T23:23:00.962Z","item":"planner","phase":"committed","commit":"4c91bc7"}
 {"at":"2026-12-19T23:23:03.676Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"fuel upkeep rung, no-trees playbook, killed-task cost"}
 {"at":"2026-12-19T23:23:03.973Z","item":"case-runner","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"false-done split, ready probe, hermetic ports test"}
+{"at":"2026-12-19T23:34:55.812Z","item":"case-runner","phase":"accepted","note":"Lead-checked, not reviewed: false done split (end gated, early reported), ready() survives the opening cutscene, hermetic port test, verify phase"}
+{"at":"2026-12-19T23:34:55.892Z","item":"case-runner","phase":"committed","commit":"858aba9"}
