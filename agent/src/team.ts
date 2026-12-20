@@ -193,14 +193,14 @@ export class Team {
    * Stay mode: failed units go back to claimed by this agent (a retry), unless somebody took them meanwhile. onlyOwn: only units this agent failed.
    * Returns the ids it took back; a unit the partner holds is left (the caller helps).
    */
-  async retryFailed(unitIds: string[], onlyOwn: boolean): Promise<string[]> {
+  async retryFailed(unitIds: string[], onlyOwn: boolean, why = 'tried again'): Promise<string[]> {
     const tasks = await this.board.allTasks(this.agent);
     const out: string[] = [];
     for (const u of this.units) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (!t || t.state !== 'failed' || !unitIds.includes(u.id)) continue;
       if (!onlyOwn && this.tookOver.has(u.id) && t.agent !== this.agent) continue; // a partner's failed unit is taken over once per process: two agents cannot reopen it for each other without end
-      if ((await this.board.retryFailed(t.id, this.agent, 'tried again', onlyOwn)).ok) { out.push(u.id); this.held.add(u.id); this.sharedDone.delete(u.id); if (t.agent !== this.agent) this.tookOver.add(u.id); }
+      if ((await this.board.retryFailed(t.id, this.agent, why, onlyOwn)).ok) { out.push(u.id); this.held.add(u.id); this.sharedDone.delete(u.id); if (t.agent !== this.agent) this.tookOver.add(u.id); }
     }
     return out;
   }

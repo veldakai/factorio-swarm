@@ -35,8 +35,11 @@ export const latchMatches = (s: LatchState | undefined, c: { name: string; versi
 
 /** A stand-by model call at least this often (stay mode). */
 export const STAND_BY_MS = 5 * 60_000;
-/** Stay mode: a stuck unit is tried again after this many game ticks (5 minutes), or at once on a chat line or a board change. */
-export const STUCK_RETRY_TICKS = 5 * 3600;
+/** Stay mode: a stuck unit is tried again after this many game ticks (2 minutes), or earlier when the board, the research or the bag changed. */
+export const STUCK_RETRY_TICKS = 2 * 3600;
+/** Stay mode: a blocked unit is retried for a changed condition at most this often (30 game seconds), and at most MAX_PARK_ROUNDS times without a goal getting done. */
+export const PARK_RETRY_TICKS = 1800;
+export const MAX_PARK_ROUNDS = 6;
 /** Stay mode: at most one early retry (chat, board) per this many game ticks (2 minutes). */
 export const EARLY_RETRY_TICKS = 2 * 3600;
 /** Stay mode, the model does not answer: waits before the next try (the last one repeats), and how long without a successful call before the run ends. */
@@ -477,6 +480,33 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const stuckRounds = new Map<string, number>(); // rounds per set of stuck goals, until one of the goals gets done
   const stuckDone = new Map<string, number>(); // goals done when the set was last tried
   const stuckSaid = new Set<string>();
+  /** Stay mode, team: units that ended blocked or failed. They are released on the board with the reason and the agent goes on to other work; serviceParked takes them back when due. */
+  type Parked = { ids: string[]; titles: string; why: string; world: string; sigs: { inbox: string; state: string } | undefined; tick: number | undefined; wall: number };
+  const parked = new Map<string, Parked>();
+  const MIN = (ticks: number) => ticks / 60 * 1000;
+  /** What the agent knows that could end a block: the research on the screen or the HUD, the item names in the bag, and the verdicts of the goals. */
+  const worldSig = (ids: string[]): string => {
+    const now = { tick: 0, wall: 0 };
+    const inv = memory.recall<{ name: string; count: number }[]>('inventory', 'me', now)?.value ?? [];
+    const tech = memory.recall<{ current: { name: string } | null; researched?: string[] }>('technologies', 'me', now)?.value;
+    const hud = memory.recall<{ name: string } | null>('research', 'me', now)?.value;
+    return JSON.stringify([inv.filter((s) => s.count > 0).map((s) => s.name).sort(), tech?.researched?.length ?? 0, tech?.current?.name ?? '', hud?.name ?? '', ids.map((i) => results.get(i)?.status ?? '')]);
+  };
+  /** One line for the trace: what a wait is for (the blocked units and why, the research under way). */
+  const waitNote = (): string => {
+    if (!parked.size) return '';
+    const hud = memory.recall<{ name: string; progress?: number } | null>('research', 'me', { tick: 0, wall: 0 })?.value;
+    return `; blocked: ${[...parked].map(([id, p]) => `${id} (${p.why.replace(/\s+/g, ' ').slice(0, 80)})`).join(', ')}${hud ? `; research ${hud.name} at ${Math.round((hud.progress ?? 0) * 100)}%` : ''}; retry within ${STUCK_RETRY_TICKS / 3600} minutes or when the board, the research or the bag changes`;
+  };
+  /** Counts one round on a set of stuck goals; a goal done since the last count starts over. */
+  const countRound = (key: string): number => {
+    const doneNow = doneCount(results);
+    if ((stuckDone.get(key) ?? doneNow) < doneNow) { stuckRounds.set(key, 0); stuckSaid.clear(); }
+    stuckDone.set(key, doneNow);
+    const round = (stuckRounds.get(key) ?? 0) + 1;
+    stuckRounds.set(key, round);
+    return round;
+  };
   const gameTick = async (): Promise<number | undefined> => { try { return await o.clock.tick(); } catch { return undefined; } };
   /** One line in game chat (directly, no model turn, so no human line is swallowed) and on the board. */
   const sayLine = async (line: string): Promise<void> => {
@@ -490,9 +520,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     await sayLine(line);
   };
   /**
-   * Stay mode: the run would end stuck on these goals. Says it once, does upkeep, and returns when a retry is due: 5 game minutes (until the
-   * rounds are used up), a board request or message for this agent (until the rounds are used up), or a state change of the stuck unit or of a
-   * unit it waits for; at most one such early retry per EARLY_RETRY_TICKS. A chat line is answered at once by its own model turn whatever the
+   * Stay mode: the run would end stuck on these goals. Says it once, does upkeep, and returns when a retry is due: 2 game minutes (until the
+   * rounds are used up), a board request or message for this agent (until the rounds are used up), a state change of the stuck unit or of a
+   * unit it waits for, or a change of the research or the bag (MAX_PARK_ROUNDS); at most one such early retry per EARLY_RETRY_TICKS. A chat line is answered at once by its own model turn whatever the
    * limit; it gives the rounds back, and the goals are retried only when that turn did more than answer. After MAX_STUCK_ROUNDS rounds without a
    * goal getting done it says so once and then returns only for a state change, which counts as a round and does not give the rounds back (only
    * a chat line does). The caller resets the counters of the goals.
@@ -506,42 +536,82 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const markEarly = async (): Promise<void> => { const t = await gameTick(); lastEarly = { ...(t !== undefined ? { tick: t } : {}), wall: Date.now() }; };
   const stuckStay = async (ids: string[], titles: string, why: string): Promise<void> => {
     const key = [...ids].sort().join(',');
-    const doneNow = doneCount(results);
-    if ((stuckDone.get(key) ?? doneNow) < doneNow) { stuckRounds.set(key, 0); stuckSaid.clear(); }
-    stuckDone.set(key, doneNow);
-    const round = (stuckRounds.get(key) ?? 0) + 1;
-    stuckRounds.set(key, round);
+    const round = countRound(key);
     const retired = round >= MAX_STUCK_ROUNDS;
     if (retired) await tellOnce(`${key}|retired`, `${o.agent}: I stopped retrying ${titles} on my own after ${MAX_STUCK_ROUNDS} rounds; tell me in chat or change the board and I look again.`.slice(0, 250));
     else await tellOnce(key, `${o.agent}: I am stuck on ${titles} (${why.replace(/\s+/g, ' ').slice(0, 110)}), looking again in a few minutes.`.slice(0, 250));
     const sig0 = await o.team?.wakeSigs(ids).catch(() => undefined);
+    const world0 = worldSig(ids);
     const t0 = await gameTick(), w0 = Date.now();
-    for (;;) {
-      if (killed) return;
-      try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
-      if (await o.stay?.chatWaiting?.().catch(() => false)) { // a human line always gets its model turn at once: the 2-minute limit is for board and state events only
-        const out = await standCall('You are stuck on part of the charter. A player said something in chat (it is in this prompt): answer it, and do what it asks if you can. Then call finish_task with status done and a short reason.', 'stuck_chat');
-        stuckRounds.set(key, 0); stuckSaid.delete(`${key}|retired`); // a person asked again: three more rounds, and the stop is said again
-        if (out.steps > 1) { await markEarly(); return; } // it did something besides answering (a step beyond finish_task): the stuck goals get a fresh start. A chat turn is not a round and spends no look turns
+    let lastWorld = t0 ?? 0, endedBy = 'killed';
+    // A wait for game time: one span names what it is for, so a reviewer reads "waiting for research automation" and not a bare wait.
+    const ws = o.tracer.startSpan('stuck_wait', { parent: span, attributes: { 'swarm.wait_reason': `waiting, nothing else to do: ${why.replace(/\s+/g, ' ').slice(0, 160)}${waitNote()}`.slice(0, 500), 'swarm.wait_for': key, 'swarm.stuck_round': round } });
+    try {
+      for (;;) {
+        if (killed) return;
+        try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
+        if (await o.stay?.chatWaiting?.().catch(() => false)) { // a human line always gets its model turn at once: the 2-minute limit is for board and state events only
+          const out = await standCall('You are stuck on part of the charter. A player said something in chat (it is in this prompt): answer it, and do what it asks if you can. Then call finish_task with status done and a short reason.', 'stuck_chat');
+          stuckRounds.set(key, 0); stuckSaid.delete(`${key}|retired`); // a person asked again: three more rounds, and the stop is said again
+          if (out.steps > 1) { await markEarly(); endedBy = 'chat'; return; } // it did something besides answering (a step beyond finish_task): the stuck goals get a fresh start. A chat turn is not a round and spends no look turns
+        }
+        if (o.team && sig0) {
+          const now = await o.team.wakeSigs(ids).catch(() => sig0);
+          if ((now.state !== sig0.state || (!retired && now.inbox !== sig0.inbox)) && await earlyOk()) { await markEarly(); endedBy = 'board'; return; }
+        }
+        // The research finished or the missing item reached the bag (what the agent already knows): retry, at most once per PARK_RETRY_TICKS and MAX_PARK_ROUNDS times.
+        if (round < MAX_PARK_ROUNDS && worldSig(ids) !== world0) {
+          const t = await gameTick();
+          if (t !== undefined ? t - lastWorld >= PARK_RETRY_TICKS : Date.now() - w0 >= MIN(PARK_RETRY_TICKS)) { endedBy = 'world'; return; }
+        }
+        if (!retired) { const t = await gameTick(); if (t !== undefined && t0 !== undefined ? t - t0 >= STUCK_RETRY_TICKS : Date.now() - w0 >= MIN(STUCK_RETRY_TICKS)) { endedBy = 'timer'; return; } }
+        await pause(Math.min(o.stay?.waitMs ?? TEAM_POLL_MS, 30_000));
       }
-      if (o.team && sig0) {
-        const now = await o.team.wakeSigs(ids).catch(() => sig0);
-        if ((now.state !== sig0.state || (!retired && now.inbox !== sig0.inbox)) && await earlyOk()) { await markEarly(); return; }
-      }
-      if (!retired) { const t = await gameTick(); if (t !== undefined && t0 !== undefined ? t - t0 >= STUCK_RETRY_TICKS : Date.now() - w0 >= 5 * 60_000) return; }
-      await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
-    }
+    } finally { ws.setAttributes({ 'swarm.wait_ended_by': endedBy, 'swarm.wait_ms': Date.now() - w0 }); ws.end(); }
   };
   /**
-   * Stay mode: the attempts on a unit ran out. The unit is failed on the board as in any run (its claims go back, the partner is not blocked by it
-   * and may help), the agent says it is stuck, and after the wait it takes the unit back unless the partner did.
+   * Stay mode, team: the unit ended blocked or failed. It is failed on the board with the reason (the partner sees why and may help; its claims
+   * go back), the stuck line is said once, and the agent goes on at once: assign() gives it another unit, a help turn or, when nothing is left,
+   * the wait of stuckStay. serviceParked takes the unit back when its condition may have changed.
    */
   const stuckOnUnit = async (unit: Unit | undefined, ids: string[], titles: string, why: string): Promise<void> => {
-    if (o.team && unit) { try { await o.team.fail(unit, `${ids.join(', ')}: ${why}`.slice(0, 200)); } catch { /* the board line stays */ } }
-    await stuckStay(ids, titles, why);
-    if (o.team && unit && !killed) {
-      const back = await o.team.retryFailed([unit.id], true).catch(() => [] as string[]);
-      if (back.length) o.tracer.startSpan('team_retry', { parent: span, attributes: { 'swarm.team_retried': back.join(',') } }).end();
+    if (!(o.team && unit)) { await stuckStay(ids, titles, why); return; }
+    try { await o.team.fail(unit, `${ids.join(', ')}: ${why}`.slice(0, 200)); } catch { /* the board line stays */ }
+    const sigs = await o.team.wakeSigs(ids).catch(() => undefined);
+    parked.set(unit.id, { ids, titles, why, world: worldSig(ids), sigs, tick: await gameTick(), wall: Date.now() });
+    o.tracer.startSpan('team_park', { parent: span, attributes: { 'swarm.park_unit': unit.id, 'swarm.park_reason': why.replace(/\s+/g, ' ').slice(0, 300), 'swarm.parked': parked.size } }).end();
+    await tellOnce(unit.id, `${o.agent}: I am stuck on ${titles} (${why.replace(/\s+/g, ' ').slice(0, 110)}), looking again in a few minutes.`.slice(0, 250));
+  };
+  /**
+   * Before every team turn: a parked unit is taken back when its condition may have changed (the board or the inbox moved, the research or the
+   * bag changed: at most once per PARK_RETRY_TICKS and MAX_PARK_ROUNDS rounds without a goal getting done) or STUCK_RETRY_TICKS passed with nothing
+   * changed (MAX_STUCK_ROUNDS rounds, then it stays parked). A retry with nothing changed gets one attempt, not a full set.
+   */
+  const serviceParked = async (): Promise<void> => {
+    if (!o.team || killed || !parked.size) return;
+    const t = await gameTick();
+    for (const [uid, p] of [...parked]) {
+      const ageMs = t !== undefined && p.tick !== undefined ? MIN(t - p.tick) : Date.now() - p.wall;
+      const sigs = await o.team.wakeSigs(p.ids).catch(() => undefined);
+      const moved = worldSig(p.ids) !== p.world ? 'the research or the bag changed' : sigs && p.sigs && (sigs.state !== p.sigs.state || sigs.inbox !== p.sigs.inbox) ? 'the board changed' : '';
+      const aged = ageMs >= MIN(STUCK_RETRY_TICKS);
+      const rounds = stuckRounds.get(uid) ?? 0;
+      if (!moved && !aged) continue;
+      if (moved ? rounds >= MAX_PARK_ROUNDS || ageMs < MIN(PARK_RETRY_TICKS) : rounds >= MAX_STUCK_ROUNDS) {
+        if (!moved && rounds >= MAX_STUCK_ROUNDS) await tellOnce(`${uid}|retired`, `${o.agent}: I stopped retrying ${p.titles} on my own after ${MAX_STUCK_ROUNDS} rounds; tell me in chat or change the board and I look again.`.slice(0, 250));
+        continue;
+      }
+      countRound(uid);
+      parked.delete(uid);
+      const why = moved || `${STUCK_RETRY_TICKS / 3600} minutes passed`;
+      const back = await o.team.retryFailed([uid], true, `retry: ${why}`).catch(() => [] as string[]);
+      if (!back.length) continue; // the partner took it, or it is not failed any more
+      const u = o.team.units.find((x) => x.id === uid);
+      for (const g of u ? tasksOf(u.goal) : []) {
+        if (moved) { attempts.delete(g.id); reports.delete(g.id); blockedBy.delete(g.id); lookTurns.delete(g.id); }
+        else { attempts.set(g.id, Math.max(0, maxAttempts - 1)); lookTurns.set(g.id, MAX_LOOK_TURNS - 1); }
+      }
+      o.tracer.startSpan('team_retry', { parent: span, attributes: { 'swarm.team_retried': back.join(','), 'swarm.retry_reason': why, 'swarm.stuck_round': rounds + 1 } }).end();
     }
   };
   /** The failed units of the board: after the wait this agent takes them back (also the partner's, nothing else is left), with fresh counters. */
@@ -549,6 +619,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (!o.team || killed) return;
     const back = await o.team.retryFailed(ids, false).catch(() => [] as string[]);
     for (const id of back) {
+      parked.delete(id);
       const u = o.team.units.find((x) => x.id === id);
       for (const g of u ? tasksOf(u.goal) : []) { attempts.delete(g.id); reports.delete(g.id); blockedBy.delete(g.id); lookTurns.delete(g.id); }
     }
@@ -605,11 +676,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       let lookVerdict: Verdict | undefined; // the fresh verdict of a goal the latch calls done but a look must settle
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;
+        try { await serviceParked(); } catch { /* the next turn tries again */ }
         try { turn = await o.team.assign(results, reported(results)); } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'wait') {
           if (await wakeTurn('wait')) { results = await check(); continue; }
           const t0 = Date.now();
-          const w = o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': turn.reason } });
+          const w = o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': `${turn.reason}${waitNote()}`.slice(0, 500) } });
           teamWaitMs += TEAM_POLL_MS;
           w.setAttributes({ 'swarm.team_wait_ms_total': teamWaitMs });
           if (teamWaitMs > MAX_TEAM_WAIT_MS) { w.end(); return end('stuck', `team: nothing to take for ${Math.round(MAX_TEAM_WAIT_MS / 60000)} minutes (${turn.reason})`); }
@@ -619,7 +691,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           continue;
         }
         if (turn.kind === 'end' && turn.failed.length) {
-          if (o.stay && !killed) { await stuckStay(turn.failed, `the failed unit${turn.failed.length > 1 ? 's' : ''} ${turn.failed.join(', ')}`, 'its attempts ran out'); await retryFailedUnits(turn.failed); results = await check(); continue; }
+          if (o.stay && !killed) { // nothing else is open or held: wait in short slices (stuckStay), and take the failed units back when due
+            const titles = turn.failed.map((id) => parked.get(id)?.titles).filter(Boolean).join('; ') || `the failed unit${turn.failed.length > 1 ? 's' : ''} ${turn.failed.join(', ')}`;
+            await stuckStay(turn.failed, titles, turn.failed.map((id) => parked.get(id)?.why).filter(Boolean).join('; ') || 'its attempts ran out');
+            await retryFailedUnits(turn.failed); results = await check(); continue;
+          }
           return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
         }
         if (turn.kind === 'help') {
@@ -630,6 +706,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
             if (await wakeTurn('help')) { results = await check(); continue; }
             teamWaitMs += TEAM_POLL_MS;
             if (teamWaitMs > MAX_TEAM_WAIT_MS) return end('stuck', `team: nothing to take for ${Math.round(MAX_TEAM_WAIT_MS / 60000)} minutes (helping ${turn.unit.id})`);
+            if (parked.size) o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': `nothing to help ${turn.partner} with${waitNote()}`.slice(0, 500), 'swarm.team_wait_ms_total': teamWaitMs } }).end();
             await (o.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(TEAM_POLL_MS);
             continue;
           }
@@ -807,6 +884,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           blockedBy.set(goal.id, claim.reason);
           reports.set(goal.id, `you declared this blocked: ${claim.reason.slice(0, REPORT_CHARS)}`);
           if (goal.id !== FINAL) await replan('task_blocked', goal.id);
+          if (o.stay && o.team && unit && goal.id !== FINAL && !killed) { // a blocked unit is released with the reason at once; the agent does other work and retries it when something changed
+            await stuckOnUnit(unit, [goal.id], goal.title, claim.reason);
+            attempts.delete(goal.id); reports.delete(goal.id); blockedBy.delete(goal.id);
+            results = await check();
+          }
           continue;
         }
         reports.set(goal.id, v.status === 'done' ? claim.reason.slice(0, REPORT_CHARS)
