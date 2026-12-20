@@ -171,9 +171,8 @@ export class Looks {
   }
 
   /**
-   * Where an offshore pump fits along a shore near `near`, with the facing it takes and a tile to stand on. Near the character, on
-   * screen: a glance at the game view (only what is on screen). Elsewhere: opens the map and pans to the area, as look_map does
-   * (charted land only). Remembered like any look, for a short while: building near the water makes it stale.
+   * Where an offshore pump fits along a shore near `near`, with the facing it takes and a tile to stand on. The area is a square of side 2 x radius around the point. All on
+   * screen: a glance at the game view. Otherwise opens the map and pans to the area, as look_map does (charted land only). Remembered like any look, for a short while: building near the water makes it stale.
    */
   async shore(near: Pos, opts: { refresh?: boolean; radius?: number } = {}): Promise<Seen<ShoreView>> {
     const r = Math.max(4, Math.min(opts.radius ?? SHORE_RADIUS, 40));
@@ -184,14 +183,12 @@ export class Looks {
     if (!g.ok) return g;
     const box: Box = { left_top: { x: near.x - r, y: near.y - r }, right_bottom: { x: near.x + r, y: near.y + r } };
     const rect = viewRect(this.p, await this.p.view());
-    const onScreen = near.x > rect.left_top.x + 3 && near.x < rect.right_bottom.x - 3 && near.y > rect.left_top.y + 3 && near.y < rect.right_bottom.y - 3;
-    let area = box;
-    if (onScreen) area = { left_top: { x: Math.max(box.left_top.x, rect.left_top.x), y: Math.max(box.left_top.y, rect.left_top.y) }, right_bottom: { x: Math.min(box.right_bottom.x, rect.right_bottom.x), y: Math.min(box.right_bottom.y, rect.right_bottom.y) } };
-    else {
+    const onScreen = box.left_top.x >= rect.left_top.x && box.left_top.y >= rect.left_top.y && box.right_bottom.x <= rect.right_bottom.x && box.right_bottom.y <= rect.right_bottom.y;
+    if (!onScreen) {
       const m = await this.map(box, { refresh: true });
       if (!m.ok) return m;
     }
-    return this.fresh('shore', key, await readShore(this.p, area, near), now);
+    return this.fresh('shore', key, await readShore(this.p, box, near), now);
   }
 
   /**

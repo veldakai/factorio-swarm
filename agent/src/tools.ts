@@ -533,16 +533,20 @@ export const layBeltTool: Tool = changing({
 export const setupPower: Tool = changing({
   name: 'setup_power',
   description:
-    'Give a building electric power from steam, as a player would: finds a shore in view, builds an offshore pump, a boiler and one steam engine (about 900 kW, power for about 15 labs) joined end to end, ' +
-    'runs small electric poles to the building, fuels the boiler and checks that the building shows power. Needs in the inventory: offshore-pump, boiler, steam-engine, ' +
-    'small-electric-pole (a few), 10 coal (it all goes into the boiler). Water must be in view: walk toward a lake first. ' +
-    'Returns what it placed and the status of boiler, engine and building. Fails with "missing ITEM: have N, need M", "no water in view", "no layout fits" or "no pole path".',
+    'Give a building (your lab, at x, y) electric power from steam, as a player would: finds a shore (walks to the nearest charted one when none is on screen), builds an offshore pump, a boiler and one steam engine ' +
+    '(about 900 kW, power for about 15 labs) joined end to end, runs small electric poles to the building, fuels the boiler and checks that the building shows power. ' +
+    'Needs in the inventory, crafted first: offshore-pump, boiler, steam-engine, small-electric-pole (4 or more), 10 coal. ' +
+    'Returns what it placed (name, position, facing) and the status of boiler, engine and building. When something is missing it lists every item still to craft in one line: craft them, then call it again. ' +
+    'Other failures: "no water in view or charted near", "no layout fits", "no pole path".',
   input_schema: schema({
     name: { type: 'string', description: 'Entity to power, for example "lab".' }, x, y,
   }),
   routine: { name: POWER.name, version: POWER.version },
   async run(h, i) {
-    const r = await powerRoutine(powerHands(h), { consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: 100 });
+    const r = await powerRoutine(powerHands(h), {
+      consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: 100,
+      lookShore: async (near) => { const s = await h.looks.shore(near, { radius: 40 }); return s.ok ? { ok: true, spots: s.value.spots } : s; },
+    });
     return { ...r, placed: r.placed.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction })) };
   },
 }, ['inventory', 'around', 'at', 'shore']); // walks and builds; the lab's status is an "at" fact; a pump now stands on the shore

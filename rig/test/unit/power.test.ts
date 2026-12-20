@@ -1,7 +1,7 @@
 // Unit: the power routine's layout and pole planning, and the routine against a fake player and fake bridge (no game).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layouts, polePath, covers, power, type PowerHands } from '../../src/routines/power.ts';
+import { layouts, polePath, covers, power, missingLine, facingProblem, type PowerHands } from '../../src/routines/power.ts';
 import { DIR_NUM, type Proto } from '../../src/build.ts';
 
 const P = (x: number, y: number) => ({ x, y });
@@ -182,4 +182,69 @@ test('power: every stage that fails reports what stands in the world, as it real
   assert.ok(!rd.ok && /fuel:/.test(rd.reason), JSON.stringify(rd));
   assert.deepEqual(rd.placed.map((x) => x.name).slice(0, 3), ['offshore-pump', 'boiler', 'steam-engine']);
   assert.ok(rd.placed.length >= 4 && rd.placed.every((x) => !x.state));
+});
+
+test('missingLine: every missing item with how many to craft, in one line, and to call again; poles asked for at 4', () => {
+  const bag = (b: Record<string, number>) => (item: string) => b[item] ?? 0;
+  const need = { 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, coal: 10 };
+  const line = missingLine(need, bag({ 'offshore-pump': 1, coal: 4, 'small-electric-pole': 1 }), 1)!;
+  assert.ok(!line.includes('\n'));
+  assert.ok(line.startsWith('missing boiler: have 0, need 1.'), line);
+  assert.ok(line.includes('boiler x1, steam-engine x1, coal x6, small-electric-pole x3'), line);
+  assert.ok(line.endsWith('Then call setup_power again.'), line);
+  assert.equal(missingLine(need, bag({ 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, coal: 10, 'small-electric-pole': 1 }), 1), null, 'one pole is enough to start');
+  assert.match(missingLine(need, bag({ 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, coal: 10 }), 0)!, /^missing small-electric-pole: have 0, need at least 1\. .*small-electric-pole x4/);
+  assert.equal(missingLine(need, bag({ 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, coal: 10, 'small-electric-pole': 4 }), 4), null);
+  assert.match(missingLine(need, bag({ 'offshore-pump': 1, boiler: 1, 'steam-engine': 1, coal: 9, 'small-electric-pole': 4 }), 4)!, /missing coal: have 9, need 10\. Still to craft or collect: coal x1\./);
+});
+
+test('facingProblem: the pump keeps the shore facing, the engine counts south as north, a boiler must match, poles have none', () => {
+  assert.equal(facingProblem('offshore-pump', 'south', 8), null);
+  assert.match(facingProblem('offshore-pump', 'south', 0)!, /took the facing north from the shore, not south/);
+  assert.equal(facingProblem('steam-engine', 'south', 0), null);
+  assert.equal(facingProblem('steam-engine', 'west', 4), null);
+  assert.match(facingProblem('steam-engine', 'north', 4)!, /faces east, not north/);
+  assert.equal(facingProblem('boiler', 'east', 4), null);
+  assert.match(facingProblem('boiler', 'east', 12)!, /faces west, not east/);
+  assert.equal(facingProblem('small-electric-pole', 'north', 8), null);
+});
+
+test('power: an engine is placed facing north or east only; the pump gets the shore facing', async () => {
+  {
+    const w = world();
+    const calls: [string, string | undefined][] = [];
+    const orig = (w.hands as any).place;
+    (w.hands as any).place = (n: string, p: any, o: any) => { calls.push([n, o?.direction]); return orig(n, p, o); };
+    const r = await power(w.hands, { consumer: lab, maxSeconds: 5 });
+    assert.ok(r.placed.length >= 3, JSON.stringify(r));
+    for (const [n, d] of calls) if (n === 'steam-engine') assert.ok(d === 'north' || d === 'east', 'engine asked ' + d);
+    assert.equal(calls.find(([n]) => n === 'offshore-pump')![1], 'south');
+  }
+});
+
+test('power: far from water it uses the shore look, walks to the stand tile and builds; the look is asked at most twice', async () => {
+  const o = { water: false } as NonNullable<Parameters<typeof world>[0]>;
+  const w = world(o);
+  const walked: any[] = [];
+  (w.hands as any).walkTo = async (to: any) => { walked.push(to); o.water = true; return { ok: true, position: to }; };
+  const asked: any[] = [];
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 5, lookShore: async (near) => { asked.push(near); return { ok: true, spots: [{ position: P(57.5, 29.5), direction: 'south', stand: P(57.5, 27.5) }] }; } });
+  assert.equal(asked.length, 1);
+  assert.deepEqual(walked, [P(57.5, 27.5)]);
+  assert.ok(r.placed.length >= 3 && r.placed[0].name === 'offshore-pump', JSON.stringify(r));
+  // the walk never brings water into view: two looks, then the reason
+  const dry = world({ water: false });
+  let n = 0;
+  const rd = await power(dry.hands, { consumer: lab, maxSeconds: 5, lookShore: async () => { n++; return { ok: true, spots: [{ position: P(1.5, 1.5), direction: 'south', stand: P(1.5, -0.5) }] }; } });
+  assert.equal(n, 2);
+  assert.ok(!rd.ok && /no water in view or charted near/.test(rd.reason) && dry.st.placeCalls === 0, JSON.stringify(rd));
+  // the look finds nothing: the reason, one look
+  let m = 0;
+  const rn = await power(world({ water: false }).hands, { consumer: lab, maxSeconds: 5, lookShore: async () => { m++; return { ok: true, spots: [] }; } });
+  assert.ok(!rn.ok && m === 1);
+  // the walk fails: its reason, nothing placed
+  const wf = world({ water: false });
+  (wf.hands as any).walkTo = async () => ({ ok: false, reason: 'no path (water)' });
+  const rw = await power(wf.hands, { consumer: lab, maxSeconds: 5, lookShore: async () => ({ ok: true, spots: [{ position: P(1.5, 1.5), direction: 'south', stand: P(1.5, -0.5) }] }) });
+  assert.ok(!rw.ok && /walking to the shore at .*no path/.test(rw.reason) && wf.st.placeCalls === 0, JSON.stringify(rw));
 });

@@ -5,12 +5,12 @@
 // character. Post (ok): the consumer's status is not "no power" on two looks 1.5 s apart (sustained for that long, not
 // for ever: the fuel runs out). A consumer that is already powered is left alone (ok, nothing placed). Every failure
 // comes back as {ok: false, reason, placed}, never a throw; entities already placed stay and the hand is empty.
-import type { Player } from '../player.ts';
+import { facingAccepted, type Player, type Result } from '../player.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
 import * as senses from '../senses.ts';
 import { dirOf, boxAt, canPlace, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
 
-export const POWER = { name: 'power', version: 1 } as const;
+export const POWER = { name: 'power', version: 2 } as const;
 
 export type PowerHands = Pick<Player, 'self' | 'view' | 'toWorld' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'window'>;
 export type PowerOptions = {
@@ -20,6 +20,8 @@ export type PowerOptions = {
   fuel?: { item: string; count: number };
   maxSeconds: number;
   now?: () => number;
+  /** The shore look (what a player sees of the water near a point); used when no shore is on screen, to walk to the nearest. */
+  lookShore?: (near: Pos) => Promise<Result<{ spots: { position: Pos; direction: Dir; stand: Pos }[] }>>;
 };
 export type Piece = { name: string; position: Pos; direction: Dir };
 /** What stands in the world: where and facing which way it really is, and `state` when it is not as planned. */
@@ -31,6 +33,31 @@ export type PowerResult = ({ ok: true } & Summary) | ({ ok: false; reason: strin
 const UNPOWERED = /no_power|low_power|no_fuel/;
 const POLE_WIRE = 7.4; // tiles between two poles (the pole reaches 7.5)
 const SPOTS_TRIED = 6;
+/** Poles asked for when the bag has fewer: the line to a lab usually needs about this many. */
+const POLES_ASKED = 4;
+/** Most walks to a shore seen with the look before giving up. */
+const SHORE_WALKS = 2;
+
+/** What to craft, in one line, when the bag lacks parts: every missing item with how many more, and to call again afterwards. */
+export function missingLine(need: Record<string, number>, have: (item: string) => number, poles: number): string | null {
+  const missing = Object.entries(need).filter(([item, n]) => have(item) < n);
+  const short: [string, number][] = missing.map(([item, n]) => [item, n - have(item)]);
+  if (poles < POLES_ASKED && (short.length || poles < 1)) short.push(['small-electric-pole', POLES_ASKED - poles]); // one pole is enough to start: the exact count is checked once the path is known
+  if (!short.length) return null;
+  const head = missing.length ? `missing ${missing[0][0]}: have ${have(missing[0][0])}, need ${missing[0][1]}. ` : 'missing small-electric-pole: have 0, need at least 1. ';
+  return `${head}Still to craft or collect: ${short.map(([item, n]) => `${item} x${n}`).join(', ')}. Then call setup_power again.`;
+}
+
+/** A piece's built facing against the planned one: null when it is right (see facingAccepted), else what is wrong. Poles and pipes have none. */
+export function facingProblem(name: string, want: Dir, built: number): string | null {
+  if (name === 'small-electric-pole' || name === 'pipe') return null;
+  const got = dirOf(built);
+  if (!got) return `faces ${built}, not ${want}`;
+  if (name === 'offshore-pump') return got === want ? null : `the pump took the facing ${got} from the shore, not ${want}`;
+  return facingAccepted(name, got, want) ? null : `faces ${got}, not ${want}`;
+}
+/** A steam engine has two ways only: south is north, west is east. */
+const engineFacing = (d: Dir): Dir => (d === 'south' ? 'north' : d === 'west' ? 'east' : d);
 const sq = (b: Box) => ({ x: (b.left_top.x + b.right_bottom.x) / 2, y: (b.left_top.y + b.right_bottom.y) / 2 });
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const near = (a: Pos, b: Pos, eps = 0.6) => dist(a, b) <= eps;
@@ -162,17 +189,27 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       const st = (await senses.hovered(h.bridge, h.name))?.status ?? null;
       if (st && !UNPOWERED.test(st)) { statuses[o.consumer.name] = st; return { ok: true, ...summary() }; }
     }
-    for (const [item, n] of Object.entries(need)) if (have(item) < n) return fail(`missing ${item}: have ${have(item)}, need ${n}`);
-    if (have('small-electric-pole') < 1) return fail('missing small-electric-pole: have 0, need at least 1');
+    const lack = missingLine(need, have, have('small-electric-pole'));
+    if (lack) return fail(lack);
     const P = await protos(h.bridge, ['offshore-pump', 'boiler', 'steam-engine', 'small-electric-pole']);
     if (!P['offshore-pump'] || !P.boiler || !P['steam-engine'] || !poleFor) return fail('this game has no steam power prototypes');
     const proto = { pump: P['offshore-pump'], boiler: P.boiler, engine: P['steam-engine'] };
 
-    // 1. a shore in view
-    const v = await h.view();
-    const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
-    const found = await shoreSpots(h.bridge, h.name, { left_top: a, right_bottom: c }, cons.position, 24);
-    if (!found.spots.length) return fail(found.water === 0 ? 'no water in view: walk toward water and look again' : 'water in view but no free shore for a pump');
+    // 1. a shore in view; when there is none, look for one near here (the shore look) and walk to it
+    const inView = async () => {
+      const v = await h.view();
+      const a = h.toWorld({ x: 0, y: 0 }, v), c = h.toWorld({ x: h.window.w, y: h.window.h }, v);
+      return shoreSpots(h.bridge, h.name, { left_top: a, right_bottom: c }, cons.position, 24);
+    };
+    let found = await inView();
+    for (let walks = 0; !found.spots.length && o.lookShore && walks < SHORE_WALKS && left() > 0; walks++) {
+      const look = await o.lookShore((await h.self()).position);
+      if (!look.ok || !look.spots.length) break;
+      const w = await h.walkTo(look.spots[0].stand, 1.5);
+      if (!w.ok) return fail(`walking to the shore at ${look.spots[0].stand.x},${look.spots[0].stand.y}: ${w.reason}`);
+      found = await inView();
+    }
+    if (!found.spots.length) return fail(found.water === 0 ? 'no water in view or charted near: walk toward water (look_map) and call setup_power again' : 'water in view but no free shore for a pump');
 
     // 2. a layout that fits: pick the first spot (nearest the consumer) whose pump, boiler, engines are all green
     let chosen: { spot: ShoreSpot; pieces: Piece[] } | null = null;
@@ -212,7 +249,7 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
         entities[piece.name + (piece.name === 'steam-engine' ? placed.filter((q) => q.name === piece.name).length : '')] = en;
       };
       if (!e) {
-        const r = await h.place(piece.name, piece.position, { direction: piece.direction });
+        const r = await h.place(piece.name, piece.position, { direction: piece.name === 'steam-engine' ? engineFacing(piece.direction) : piece.direction });
         if (!r.ok) {
           const left = (r as { entity?: Entity }).entity; // placed, but the turn failed
           if (left) record(left, r.reason);
@@ -224,26 +261,38 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
         record(e, 'not where planned');
         return fail(`${piece.name} stands at ${e.position.x},${e.position.y}, not ${piece.position.x},${piece.position.y}: its connections do not line up`);
       }
-      record(e);
+      const bad = facingProblem(piece.name, piece.direction, e.direction);
+      record(e, bad ?? undefined);
+      if (bad) return fail(`${piece.name} at ${e.position.x},${e.position.y} ${bad}: its connections do not line up`);
     }
 
-    // 5. fuel
+    // 5. fuel: back to the boiler when the poles led away from it
     const boiler = entities.boiler;
+    const walkNear = async (pos: Pos): Promise<string | null> => {
+      const m = await h.self();
+      if (!m.position || dist(m.position, pos) <= 8) return null;
+      const w = await h.walkTo(pos, 3);
+      return w.ok ? null : `walking to ${pos.x},${pos.y}: ${w.reason}`;
+    };
+    const away = await walkNear(boiler.position);
+    if (away) return fail(away);
     const ins = await h.insertInto(boiler, fuel.item, fuel.count);
     if (!ins.ok) return fail(`fuel: ${ins.reason}`);
 
-    // 6. look: engine, boiler, then the consumer twice
+    // 6. look: boiler and engine where they stand, then the consumer twice (walking to it when it is away)
     const status = async (e: { name: string; position: Pos }): Promise<string | null> => {
       const g = await h.closeGui();
       if (!g.ok) return null;
+      if (await walkNear(e.position)) return null;
       const s = await h.select(e);
       if (!s.ok) return null;
       return (await senses.hovered(h.bridge, h.name))?.status ?? null;
     };
+    await new Promise((r) => setTimeout(r, 1000));
+    statuses.boiler = await status(boiler);
+    statuses.engine = await status(entities['steam-engine1']);
     let lastOk = false;
     while (left() > 0) {
-      statuses.boiler = await status(boiler);
-      statuses.engine = await status(entities['steam-engine1']);
       statuses[o.consumer.name] = await status(cons);
       const powered = !!statuses[o.consumer.name] && !UNPOWERED.test(statuses[o.consumer.name]!);
       if (powered && lastOk) return { ok: true, ...summary() };
