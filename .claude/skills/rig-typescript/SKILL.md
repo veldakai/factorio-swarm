@@ -34,6 +34,9 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - Then record, commit and report as the delivery skill says.
 
 ## Rules that came out of reviews
+- Unit tests with fake hands do not prove the agent can play. A change to how tools, routines or the driver reach the game (agent/src hands, guards, tools, driver, loop; rig/src/player.ts, bridge.ts, senses.ts) needs one live smoke before landing: a scripted behaviour case or a short agent run, with walk and look succeeding. A wrapper around the real Player gets a test that drives the real Player class through it.
+- When a policy or wording changes, grep playbooks, charters, reflexes and prompts for the old wording.
+- Do not add a restriction on what game agents may do unless behaviour was observed that needs it: prefer recording what happens. The owner decides such rules from facts.
 - Code that sends a secret to a URL refuses anything but https, sets redirect to error, and never puts the secret in an error, log, trace or test fixture. Nothing leaves the machine unless a flag asked for it: a key in the environment alone sends nothing.
 - An environment switch tests for a value (= 1), not for non-empty, and is documented where the other variables are.
 - Never send a real person's name or handle to an outside service: fixtures use invented names.
