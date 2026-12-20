@@ -652,7 +652,7 @@ export const craft: Tool = changing({
   name: 'craft',
   description:
     'Hand-craft an item from your inventory (opens the character screen, searches the recipe and clicks it). Crafting continues in the background; ' +
-    'use look_crafting and look_inventory to see when it is finished. A failure says why: the technology a recipe needs, or what is short counting the intermediates the game crafts for you (an inserter needs a circuit, a gear and a plate: plates are counted), or why the queue did not take it.',
+    'use look_crafting and look_inventory to see when it is finished. A failure says why: the technology a recipe needs, or what is short counting the intermediates the game crafts for you (an inserter needs a circuit, a gear and a plate: plates are counted), or why the queue did not take it (a wrong item the click queued is cancelled in the queue for you, or named when it could not be).',
   input_schema: schema({ recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' }, count: bounded({ type: 'integer', description: 'How many. Default 1.' }, 1, 100) }, ['recipe']),
   run: async (h, i) => {
     const r = await h.craft(i.recipe as string, i.count as number | undefined);

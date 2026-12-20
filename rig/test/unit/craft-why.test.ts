@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadGameData } from '../../src/gamedata.ts';
-import { shortfall, missingText, intermediatesToCraft } from '../../src/craft-why.ts';
+import { shortfall, missingText, gridIndexes, queueNames, wrongGain } from '../../src/craft-why.ts';
 import { Player } from '../../src/player.ts';
 
 const data = loadGameData();
@@ -34,12 +34,6 @@ test('a direct ingredient is named without the intermediates (wood for a pole)',
   assert.equal(missingText('small-electric-pole', 1, s), 'missing for 1 small electric pole: 1 wood (have 0, need 1)');
 });
 
-test('intermediates to craft first come in ingredient order, only what the bag lacks', () => {
-  const todo = intermediatesToCraft(data.recipes, 'inserter', 2, bag({ 'iron-plate': 9, 'electronic-circuit': 1 }), HAND);
-  assert.deepEqual(todo, [['electronic-circuit', 1], ['iron-gear-wheel', 2]]);
-  assert.deepEqual(intermediatesToCraft(data.recipes, 'inserter', 1, bag({ 'electronic-circuit': 1, 'iron-gear-wheel': 1 }), HAND), []);
-});
-
 // ---------- the primitive, with a fake bridge ----------
 
 type Info = Record<string, unknown>;
@@ -59,7 +53,7 @@ function fake(infos: Record<string, Info>, inv: { name: string; count: number }[
     return { ok: false, error: 'unknown op gui' }; // no widget tree: the measured table is used
   } };
   const p = new Player(bridge as any, 't') as any;
-  p.self = async () => { if (++reads % 3 === 0) queue.splice(0, queue.length, ...queue.filter((q) => q.recipe === 'inserter')); return { scale: 1.25, opened: 'controller', inventory: inv, crafting: queue }; };
+  p.self = async () => { ++reads; return { scale: 1.25, opened: 'controller', inventory: inv, crafting: queue.map((q) => ({ ...q })) }; };
   p.openInventory = async () => ({ ok: true });
   p.closeGui = async () => ({ ok: true });
   p.type = async () => {};
@@ -108,28 +102,165 @@ test('a recipe the search does not list is named, with no click on a cell', asyn
   assert.equal(clicks.length, 0);
 });
 
-test('when the click does not queue it, the missing intermediates are crafted first, in order, then the item', async () => {
-  const state = { circuitsMade: false };
-  const infos = {
-    inserter: info({}),
-    'electronic-circuit': info({ label: 'electronic circuit', peers: [['electronic-circuit', 'intermediate']] }),
-    'iron-gear-wheel': info({ label: 'iron gear wheel', peers: [['iron-gear-wheel', 'intermediate']] }),
-  };
-  const order: string[] = [];
-  const f = fake(infos, [{ name: 'iron-plate', count: 20 }, { name: 'copper-plate', count: 20 }], (recipe) => {
-    if (recipe !== 'inserter') { order.push(recipe); if (recipe === 'iron-gear-wheel') state.circuitsMade = true; return true; }
-    order.push('inserter-click');
-    return state.circuitsMade; // the top recipe is refused until the intermediates were made
-  });
-  const r = await f.p.craft('inserter', 1) as any;
-  assert.equal(r.ok, true);
-  assert.deepEqual(r.madeFirst, ['electronic-circuit x1', 'iron-gear-wheel x1']);
-  assert.deepEqual(order, ['inserter-click', 'electronic-circuit', 'iron-gear-wheel', 'inserter-click']);
-});
-
-test('when even that fails the answer says the queue did not take it', async () => {
+test('when the click queues nothing the answer says the queue did not take it', async () => {
   const f = fake({ inserter: info({}) }, [{ name: 'iron-plate', count: 20 }, { name: 'electronic-circuit', count: 1 }, { name: 'iron-gear-wheel', count: 1 }], () => false);
   const r = await f.p.craft('inserter', 1) as any;
   assert.equal(r.reason, 'click did not queue the recipe');
   assert.match(r.why, /^the craft queue did not take inserter: I clicked its cell in the crafting list \(cell 2 of 3\)/);
+});
+
+// ---------- the cell: real recipe names, a fake panel with a widget tree ----------
+
+const label = (r: string) => r.replace(/-/g, ' ');
+/** What the search lists: every recipe of the game data whose name contains the label (as the CRAFTABLE query matches). */
+const matches = (recipe: string) => Object.keys(data.recipes).filter((n) => n.replace(/-/g, ' ').includes(label(recipe))).sort();
+
+test('names that are prefixes of others or share a search, from the real recipe data', () => {
+  const m = (r: string) => matches(r);
+  assert.ok(m('pipe').includes('pipe') && m('pipe').includes('pipe-to-ground'));
+  assert.ok(m('transport-belt').includes('transport-belt') && m('transport-belt').includes('fast-transport-belt'));
+  assert.ok(!m('transport-belt').includes('underground-belt') && !m('transport-belt').includes('splitter'));
+  assert.ok(m('inserter').includes('burner-inserter') && m('inserter').includes('inserter') && m('inserter').includes('long-handed-inserter'));
+  assert.ok(m('iron-chest').includes('iron-chest') && m('small-electric-pole').includes('small-electric-pole'));
+  assert.ok(m('electronic-circuit').includes('electronic-circuit') && m('lab').includes('lab') && m('boiler').includes('boiler'));
+  assert.ok(m('iron-gear-wheel').includes('iron-gear-wheel'));
+});
+
+const COLS = 10;
+type Fake2 = { p: Player; clicks: { x: number; y: number }[]; queue: { recipe: string; count: number }[]; order: string[] };
+/**
+ * A panel with a widget tree: the search bar, one RecipeSlot per peer in the grid (each subgroup starts a row), one CraftingQueueSlot per
+ * queue entry. A click on a recipe cell queues `queues(cellRecipe)`; a click on a queue entry removes one of it unless `stuck`.
+ */
+function fake2(recipe: string, peers: [string, string][], opts: { queues?: (r: string) => string | null; stuck?: boolean; noTree?: boolean; shift?: number; cells?: number } = {}): Fake2 {
+  const queue: { recipe: string; count: number }[] = [];
+  const clicks: { x: number; y: number }[] = [];
+  const order: string[] = [];
+  const grid = gridIndexes(peers, COLS);
+  const cell = (k: number) => ({ x: 600 + (grid[k]! % COLS) * 25, y: 270 + Math.floor(grid[k]! / COLS) * 25 });
+  const slot = (i: number) => ({ x: 100 + i * 30, y: 690 });
+  let pxPerPt = 1;
+  const bridge = { raw: async (r: any) => {
+    if (r.op === 'lua') {
+      order.push('lua');
+      const info = { known: true, enabled: true, craftable: 5, label: label(recipe), cats: hand, hand: true, peers, tab: 0, landing: 0 };
+      return { ok: true, result: JSON.stringify(info) };
+    }
+    if (r.op === 'gui' && !opts.noTree) {
+      const w: unknown[][] = [['N4agui6WindowE', 0, 0, 3000, 2000, 0, 0, -1, null], ['9SearchBar', 10 * pxPerPt, 10 * pxPerPt, 100 * pxPerPt, 20 * pxPerPt, 1, 0, 0, null]];
+      const n = opts.cells ?? peers.length;
+      for (let k = 0; k < n; k++) { const c = cell(k); w.push(['10RecipeSlot', c.x * pxPerPt, c.y * pxPerPt, 25 * pxPerPt, 25 * pxPerPt, 2, grid[k]! + (opts.shift ?? 0), 0, null]); }
+      queue.forEach((_, i) => { const s = slot(i); w.push(['17CraftingQueueSlot', s.x * pxPerPt, s.y * pxPerPt, 25 * pxPerPt, 25 * pxPerPt, 2, i, 0, null]); });
+      return { ok: true, fields: ['class', 'x', 'y', 'w', 'h', 'depth', 'index', 'parent', 'toggled'], widgets: w };
+    }
+    return { ok: false, error: 'unknown op gui' };
+  } };
+  const p = new Player(bridge as any, 't') as any;
+  pxPerPt = p.window.pxPerPt;
+  p.self = async () => ({ scale: 1.25, opened: 'controller', inventory: [{ name: 'iron-plate', count: 50 }], crafting: queue.map((q) => ({ ...q })) });
+  p.openInventory = async () => { order.push('open'); return { ok: true }; };
+  p.closeGui = async () => ({ ok: true });
+  p.type = async () => {};
+  p.click = async (pt: { x: number; y: number }) => {
+    clicks.push(pt);
+    const k = peers.findIndex((_, i) => Math.abs(cell(i).x + 12.5 - pt.x) < 1 && Math.abs(cell(i).y + 12.5 - pt.y) < 1);
+    if (k >= 0) {
+      const q = opts.queues ? opts.queues(peers[k]![0]) : peers[k]![0];
+      if (q) { const e = queue.find((x) => x.recipe === q); if (e) e.count++; else queue.push({ recipe: q, count: 1 }); }
+      return;
+    }
+    const s = queue.findIndex((_, i) => Math.abs(slot(i).x + 12.5 - pt.x) < 1 && Math.abs(slot(i).y + 12.5 - pt.y) < 1);
+    if (s >= 0 && !opts.stuck && --queue[s]!.count <= 0) queue.splice(s, 1);
+  };
+  return { p: p as Player, clicks, queue, order };
+}
+const panelOrder = (recipe: string): [string, string][] => matches(recipe).map((n) => [n, n.includes('pipe') ? 'pipes' : 'sub'] as [string, string]);
+
+for (const name of ['pipe', 'transport-belt', 'inserter', 'small-electric-pole', 'iron-chest', 'electronic-circuit', 'boiler', 'lab', 'iron-gear-wheel']) {
+  test(`the cell of ${name} is the one clicked, the others are not`, async () => {
+    const peers = panelOrder(name);
+    const f = fake2(name, peers);
+    const r = await f.p.craft(name, 1) as any;
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(f.queue, [{ recipe: name, count: 1 }]);
+    assert.equal(f.clicks.length, 2); // the search, the cell
+  });
+}
+
+test('the cell count differs from the expected recipes: nothing is clicked on a cell', async () => {
+  const peers = panelOrder('pipe');
+  const f = fake2('pipe', peers, { cells: peers.length - 1 });
+  const r = await f.p.craft('pipe', 1) as any;
+  assert.equal(r.reason, 'crafting list differs');
+  assert.equal(f.clicks.length, 1);
+  assert.deepEqual(f.queue, []);
+});
+
+test('a cell at another grid place than the order predicts: crafting list differs, nothing is clicked', async () => {
+  const peers = panelOrder('inserter');
+  const f = fake2('inserter', peers, { shift: 1 });
+  const r = await f.p.craft('inserter', 1) as any;
+  assert.equal(r.reason, 'crafting list differs');
+  assert.equal(f.clicks.length, 1);
+});
+
+test('grid places: a subgroup starts a row, a full row wraps (boundary at the column count)', () => {
+  assert.deepEqual(gridIndexes([['a', 'x'], ['b', 'x'], ['c', 'y']], 10), [0, 1, 10]);
+  const ten = Array.from({ length: 11 }, (_, i) => [`r${i}`, 'x'] as [string, string]);
+  const g = gridIndexes(ten, 10);
+  assert.equal(g[9], 9);
+  assert.equal(g[10], 10);
+  assert.deepEqual(gridIndexes([], 10), []);
+});
+
+test('the recipe facts are read after the character screen is open', async () => {
+  const f = fake2('pipe', panelOrder('pipe'));
+  await f.p.craft('pipe', 1);
+  assert.deepEqual(f.order.slice(0, 2), ['open', 'lua']);
+});
+
+test('queue names: the recipe and its ingredients, not the neighbour with the same search', () => {
+  const a = queueNames(data.recipes, 'inserter');
+  assert.ok(a.has('inserter') && a.has('electronic-circuit') && a.has('iron-gear-wheel') && a.has('copper-cable'));
+  assert.ok(!a.has('burner-inserter'));
+  const q = (recipe: string, count: number) => ({ recipe, count });
+  assert.deepEqual(wrongGain([], [q('burner-inserter', 1), q('iron-gear-wheel', 1)], a), [{ recipe: 'burner-inserter', gained: 1 }]);
+  assert.deepEqual(wrongGain([q('burner-inserter', 1)], [q('burner-inserter', 1)], a), []); // an older entry is not a gain
+  assert.deepEqual(wrongGain([q('burner-inserter', 1)], [q('burner-inserter', 2)], a), [{ recipe: 'burner-inserter', gained: 1 }]);
+});
+
+test('a wrong item queued is cancelled in the queue and the answer says so', async () => {
+  const peers = panelOrder('inserter');
+  const f = fake2('inserter', peers, { queues: (r) => (r === 'inserter' ? 'burner-inserter' : r) }); // the click on inserter's cell queues the neighbour
+  const r = await f.p.craft('inserter', 1) as any;
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'wrong recipe queued');
+  assert.match(r.why, /queued burner-inserter instead of inserter; I cancelled it/);
+  assert.deepEqual(f.queue, []);
+  assert.equal(r.queued, 0);
+});
+
+test('a wrong item that cannot be cancelled is named: cancel it', async () => {
+  const f = fake2('inserter', panelOrder('inserter'), { queues: () => 'burner-inserter', stuck: true });
+  const r = await f.p.craft('inserter', 1) as any;
+  assert.equal(r.reason, 'wrong recipe queued');
+  assert.equal(r.why, 'queued burner-inserter by mistake: cancel it in the crafting queue (bottom left)');
+  assert.deepEqual(f.queue, [{ recipe: 'burner-inserter', count: 1 }]);
+});
+
+test('with no widget tree a wrong item is named, not clicked blind', async () => {
+  const f = fake2('inserter', panelOrder('inserter'), { queues: () => 'burner-inserter', noTree: true });
+  const click = (f.p as any).click;
+  (f.p as any).click = async (pt: { x: number; y: number }) => { await click(pt); if (pt.y !== 208) f.queue.push({ recipe: 'burner-inserter', count: 1 }); }; // the table's cell is somewhere else than the fake's grid
+  const r = await f.p.craft('inserter', 1) as any;
+  assert.match(r.why, /^queued burner-inserter by mistake: cancel it/);
+  assert.equal(f.clicks.length, 2); // search and cell only
+});
+
+test('a crafted intermediate in the queue is not a wrong click', async () => {
+  const f = fake2('inserter', panelOrder('inserter'));
+  const click = (f.p as any).click;
+  (f.p as any).click = async (pt: { x: number; y: number }) => { await click(pt); if (f.queue.length === 1) f.queue.unshift({ recipe: 'iron-gear-wheel', count: 1 }); };
+  const r = await f.p.craft('inserter', 1) as any;
+  assert.equal(r.ok, true);
 });

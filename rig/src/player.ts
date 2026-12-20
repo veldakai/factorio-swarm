@@ -10,7 +10,7 @@ import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
 import { readTree, type Rect } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
-import { shortfall, missingText, missingFix, intermediatesToCraft } from './craft-why.ts';
+import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
 
 /** Set inside neutralState and releaseAll: the only input a halted Player still sends (an abandoned tool runs outside it). */
@@ -68,11 +68,13 @@ for n, rc in pairs(F.recipes) do
   end
 end
 local function before(a, b) return a ~= b and a < b end
-local function rank(g) local k = 0 for _, go in pairs(groups) do if go < groups[g] then k = k + 1 end end return k end
+-- tabs and rows are ordered by their order string, then by name (the game's tie-break)
+local function rank(g) local k = 0 for n, go in pairs(groups) do if go < groups[g] or (go == groups[g] and n < g) then k = k + 1 end end return k end
 local land
-for _, m in ipairs(match) do if land == nil or m.go < land.go then land = m end end
+for _, m in ipairs(match) do if land == nil or m.go < land.go or (m.go == land.go and m.g < land.g) then land = m end end
 table.sort(match, function(x, y)
   if x.so ~= y.so then return x.so < y.so end
+  if x.sn ~= y.sn then return x.sn < y.sn end
   if x.o ~= y.o then return x.o < y.o end
   return x.n < y.n
 end)
@@ -83,8 +85,6 @@ o.tab = rank(pr.group.name)
 o.landing = land and rank(land.g) or o.tab
 return helpers.table_to_json(o)`;
 
-/** Time cap for one craft call including the intermediates it makes first. */
-const CRAFT_CAP_MS = 30_000;
 const sum = (items: { name: string; count: number }[]) => {
   const m = new Map<string, number>();
   for (const i of items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
@@ -944,21 +944,26 @@ export class Player {
   }
 
   /**
-   * Hand-crafts `count` of a recipe the way a player does: character screen, search by name, click the recipe's own cell (the search lists
-   * every recipe with that word, burner-inserter before inserter, so the cell is picked by the order the panel draws them). The game crafts
-   * the intermediates itself. A failure says why from what the panel and the bag show: a recipe not listed is not available (the unlocking
-   * technology is named), a short bag is counted through the intermediates. `reason` is the short code, `why` the sentence, `fix` what would
-   * change the outcome, `bag` the bag as it was.
+   * Hand-crafts `count` of a recipe the way a player does: character screen (the crafting panel is then on screen and the recipe
+   * facts are read), search by name, click the recipe's own cell (the search lists every recipe with that word, burner-inserter before
+   * inserter), then look at the crafting queue at the bottom left: an item that is not this recipe or one of its ingredients is
+   * cancelled by clicking its queue entry. The game crafts the intermediates itself. A failure says why from what the panel and the
+   * bag show: a recipe not listed is not available (the unlocking technology is named), a short bag is counted through the
+   * intermediates. `reason` is the short code, `why` the sentence, `fix` what would change the outcome, `bag` the bag as it was.
    */
-  async craft(recipe: string, count = 1): Promise<Result<{ queued: number; madeFirst?: string[] }>> {
-    const r = await this.craftOnce(recipe, count, 0);
+  async craft(recipe: string, count = 1): Promise<Result<{ queued: number }>> {
+    const L = await this.layout();
+    const o = await this.openInventory();
+    if (!o.ok) return o;
+    let r: Result<{ queued: number }>;
+    try { r = await this.craftOpen(recipe, count, L); } finally { await this.closeGui(); }
     if (r.ok) return r;
     const bag = [...sum((await this.self().catch(() => ({ inventory: [] }))).inventory)].sort().map(([k, v]) => `${k}:${v}`).join(',');
     return { ...r, bag };
   }
 
-  private async craftOnce(recipe: string, count: number, depth: number): Promise<Result<{ queued: number; madeFirst?: string[] }>> {
-    const t0 = Date.now();
+  /** The craft with the character screen open. */
+  private async craftOpen(recipe: string, count: number, L: (typeof GUI_LAYOUTS)[string] | null): Promise<Result<{ queued: number }>> {
     const info = await senses.query(this.bridge, CRAFTABLE, { player: this.name, recipe });
     if (!info.known) return { ok: false, reason: 'unknown recipe', why: `unknown recipe ${recipe}: no recipe of that name exists (names are like iron-gear-wheel)` };
     const bag = sum((await this.self()).inventory);
@@ -970,6 +975,7 @@ export class Player {
       return { ok: false, reason: 'recipe not researched', why: `${recipe} is not available yet: ${need}`, fix: open.length ? `research ${open[0]} first` : 'craft something else' };
     }
     if (!info.hand) return { ok: false, reason: 'not hand-craftable', why: `${recipe} cannot be crafted by hand: a machine makes it (a furnace or assembling machine)`, fix: 'build the machine that makes it' };
+    let allowed: Set<string> | null = null; // the recipe and what the game crafts for it: anything else in the queue is a wrong click
     if (info.craftable < count) {
       let why = `missing ingredients for ${count} ${recipe}`, fix = 'get the missing ingredients first, or craft fewer';
       try {
@@ -979,50 +985,57 @@ export class Player {
       } catch { /* no game data: the plain sentence stays */ }
       return { ok: false, reason: 'missing ingredients', craftable: info.craftable, why, fix };
     }
-    const L = await this.layout();
-    const o = await this.openInventory();
-    if (!o.ok) return o;
+    try { allowed = queueNames(loadGameData().recipes, recipe); } catch { /* no game data: wrong clicks cannot be told */ }
     const cell = await this.findCraftCell(recipe, info, L);
-    if (!cell.ok) { await this.closeGui(); return cell; }
-    const queued = () => this.self().then((s) => s.crafting.filter((q) => q.recipe === recipe).reduce((a, q) => a + q.count, 0));
-    const madeFirst: string[] = [];
+    if (!cell.ok) return cell;
+    const queue = () => this.self().then((s) => s.crafting);
     let n = 0; // clicks that visibly queued one (the queue shrinks as items finish, so count per click)
     for (let i = 0; i < count; i++) {
-      const before = await queued();
+      const before = await queue();
       await this.click(cell.at);
-      const r = await this.until(queued, (q) => q > before, 800);
+      const r = await this.until(queue, (q) => queuedOf(q, recipe) > queuedOf(before, recipe) || (!!allowed && wrongGain(before, q, allowed).length > 0), 800);
+      const wrong = allowed ? wrongGain(before, r.value ?? before, allowed) : [];
+      if (wrong.length) return { ...(await this.undoWrong(recipe, wrong)), queued: n };
       if (r.held) { n++; continue; }
       if (i > 0) continue;
-      // the first click did not queue it: craft the missing intermediates ourselves, in order, within the time cap, then once more
-      const now = sum((await this.self()).inventory);
-      const todo = depth === 0 && Date.now() - t0 < CRAFT_CAP_MS ? intermediatesToCraft(loadGameData().recipes, recipe, count, now, hand) : [];
-      if (todo.length) {
-        await this.closeGui();
-        for (const [item, k] of todo) {
-          if (Date.now() - t0 > CRAFT_CAP_MS) break;
-          const m = await this.craftOnce(item, k, depth + 1);
-          if (m.ok) {
-            madeFirst.push(`${item} x${k}`);
-            await this.until(() => this.self(), (s) => !s.crafting.some((q) => q.recipe === item), Math.max(0, CRAFT_CAP_MS - (Date.now() - t0)), 300);
-          }
-        }
-        if (madeFirst.length) {
-          const again = await this.craftOnce(recipe, count, depth + 1);
-          return again.ok ? { ...again, madeFirst } : { ...again, madeFirst, why: `${again.why ?? again.reason} (crafted first: ${madeFirst.join(', ')})` };
-        }
-      }
-      const q = (await this.self()).crafting.map((e) => `${e.recipe} x${e.count}`).join(', ') || 'empty';
-      await this.closeGui();
+      const q = (await queue()).map((e) => `${e.recipe} x${e.count}`).join(', ') || 'empty';
       return { ok: false, reason: 'click did not queue the recipe', why: `the craft queue did not take ${recipe}: I clicked its cell in the crafting list (${cell.where}) and the queue stayed ${q}`, fix: 'look at the crafting queue and the inventory, then do something else' };
     }
-    await this.closeGui();
-    return madeFirst.length ? { ok: true, queued: n, madeFirst } : { ok: true, queued: n };
+    return { ok: true, queued: n };
+  }
+
+  /** A click queued something else: click its entry in the queue (bottom left) until it is gone; say what happened either way. */
+  private async undoWrong(recipe: string, wrong: { recipe: string; gained: number }[]): Promise<{ ok: false; reason: string; why: string; fix: string }> {
+    const left: string[] = [];
+    for (const w of wrong) {
+      const base = ((await this.self()).crafting.find((e) => e.recipe === w.recipe)?.count ?? w.gained) - w.gained;
+      for (let k = 0; k < w.gained + 1; k++) {
+        const q = (await this.self()).crafting;
+        const at = q.findIndex((e) => e.recipe === w.recipe);
+        if (at < 0 || q[at]!.count <= base) break;
+        const tree = await readTree(this.bridge, this.window.pxPerPt).catch(() => null);
+        const slots = (tree?.widgets ?? []).filter((x) => x.cls === 'CraftingQueueSlot' && x.clip).sort((a, b) => a.rect.x - b.rect.x);
+        const s = slots.length === q.length ? slots[at] : undefined;
+        if (!s) break; // the queue cannot be read on screen: no blind click
+        const was = q[at]!.count;
+        await this.click({ x: s.rect.x + s.rect.w / 2, y: s.rect.y + s.rect.h / 2 });
+        await this.until(() => this.self().then((x) => x.crafting.find((e) => e.recipe === w.recipe)?.count ?? 0), (c) => c < was, 800);
+      }
+      const now = (await this.self()).crafting.find((e) => e.recipe === w.recipe)?.count ?? 0;
+      if (now > base) left.push(w.recipe);
+    }
+    const names = wrong.map((w) => w.recipe).join(', ');
+    return left.length
+      ? { ok: false, reason: 'wrong recipe queued', why: `queued ${left.join(', ')} by mistake: cancel it in the crafting queue (bottom left)`, fix: `click its entry in the crafting queue to cancel it, then look at the crafting screen` }
+      : { ok: false, reason: 'wrong recipe queued', why: `the click queued ${names} instead of ${recipe}; I cancelled it in the crafting queue`, fix: 'look at the crafting screen' };
   }
 
   /**
-   * Opens the search, types the recipe's words and finds the cell of this very recipe among the ones the panel lists, in the order
-   * the panel draws them. The panel is read from the widget tree; the measured table is the fallback. The tab is switched when the
-   * search landed on another one.
+   * Opens the search, types the recipe's words and finds the cell of this very recipe among the ones the panel lists. The widget tree
+   * gives a cell's rectangle and its place in the grid, not a name, so the recipe is found by its place in the panel's order (order
+   * string, subgroup, recipe order, name) and checked twice: the number of cells equals the recipes the search should list, and the
+   * cell's grid index equals the one the order predicts. When either differs nothing is clicked. The measured table is the fallback
+   * when no tree can be read. The tab is switched when the search landed on another one.
    */
   private async findCraftCell(recipe: string, info: any, L: (typeof GUI_LAYOUTS)[string] | null): Promise<Result<{ at: Pos; where: string }>> {
     const peers: [string, string][] = Array.isArray(info.peers) ? info.peers : [];
@@ -1043,21 +1056,17 @@ export class Player {
       if (tab) { await this.click({ x: tab.rect.x + tab.rect.w / 2, y: tab.rect.y + tab.rect.h / 2 }); await pause(250); tree = await readTree(this.bridge, this.window.pxPerPt).catch(() => null); }
     }
     const where = `cell ${index + 1} of ${peers.length}`;
+    const grid = gridIndexes(peers, L?.recipeCols ?? 10);
     if (tree) {
       const cells = tree.widgets.filter((w) => w.cls === 'RecipeSlot' && w.clip && w.clip.w >= w.rect.w / 2 && w.clip.h >= w.rect.h / 2);
-      const c = cells.length === peers.length ? cells[index] : undefined;
+      const c = cells.length === peers.length && cells[index]!.index === grid[index] ? cells[index] : undefined;
       if (c) return { ok: true, at: { x: c.rect.x + c.rect.w / 2, y: c.rect.y + c.rect.h / 2 }, where };
-      if (cells.length) return { ok: false, reason: 'crafting list differs', why: `the crafting list shows ${cells.length} recipes for "${info.label}" but ${peers.length} were expected (${peers.map(([n]) => n).join(', ')})`, fix: 'look at the crafting screen' };
+      if (cells.length) return { ok: false, reason: 'crafting list differs', why: `the crafting list shows ${cells.length} recipes (grid places ${cells.map((x) => x.index).join(',')}) for "${info.label}" but ${peers.length} were expected (${peers.map(([n]) => n).join(', ')}; grid places ${grid.join(',')})`, fix: 'look at the crafting screen' };
     }
     if (!L) return { ok: false, reason: 'no GUI layout for this window size and scale' };
     // table fallback: the grid in the panel's order, each subgroup starting a new row
-    let row = 0, col = 0, last = '';
-    for (let k = 0; k <= index; k++) {
-      if (peers[k]![1] !== last) { if (k > 0) { row++; } col = 0; last = peers[k]![1]; }
-      else if (col >= L.recipeCols) { row++; col = 0; }
-      if (k < index) col++;
-    }
-    return { ok: true, at: { x: L.recipes.x + (col + 0.5) * L.slot, y: L.recipes.y + (row + 0.5) * L.slot }, where };
+    const at = grid[index]!;
+    return { ok: true, at: { x: L.recipes.x + (at % L.recipeCols + 0.5) * L.slot, y: L.recipes.y + (Math.floor(at / L.recipeCols) + 0.5) * L.slot }, where };
   }
 
   // ---------- machines and containers ----------

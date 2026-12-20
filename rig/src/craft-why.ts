@@ -57,17 +57,41 @@ export function missingFix(s: Shortfall): string {
   return s.short.length ? `get ${s.short.map((n) => `${n.short} more ${pretty(n.item)}`).join(' and ')} first, or craft fewer` : 'look at the inventory, then craft fewer';
 }
 
-/** The recipe's direct ingredients the bag cannot cover that the hand can craft, in the order to craft them: [item, how many crafts]. */
-export function intermediatesToCraft(recipes: Record<string, Recipe>, recipe: string, count: number, bag: Map<string, number>, hand: Set<string>): [string, number][] {
-  const top = recipes[recipe];
-  if (!top) return [];
-  const out: [string, number][] = [];
-  for (const ing of top.ingredients) {
-    const lack = ing.amount * count - (bag.get(ing.name) ?? 0);
-    const r = recipes[ing.name];
-    if (lack > 0 && r && !ing.fluid && r.categories.some((c) => hand.has(c)) && !r.ingredients.some((i) => i.fluid)) {
-      out.push([ing.name, Math.ceil(lack / (r.results.find((p) => p.name === ing.name)?.amount || 1))]);
-    }
+/** Where each listed recipe sits in the panel's grid (the widget's index in its table): every subgroup starts a new row, `cols` cells to a row. */
+export function gridIndexes(peers: [string, string][], cols: number): number[] {
+  const out: number[] = [];
+  let row = 0, col = 0, last = '';
+  peers.forEach(([, sub], k) => {
+    if (k > 0 && sub !== last) { row++; col = 0; } else if (col >= cols) { row++; col = 0; }
+    last = sub;
+    out.push(row * cols + col);
+    col++;
+  });
+  return out;
+}
+
+/** The recipe and everything the game may queue for it by itself (its ingredients, and theirs): any other queue entry after a craft click is a wrong click. */
+export function queueNames(recipes: Record<string, Recipe>, recipe: string): Set<string> {
+  const out = new Set<string>([recipe]);
+  const walk = (name: string, depth: number) => {
+    const r = recipes[name];
+    if (!r || depth > 8) return;
+    for (const i of r.ingredients) if (!out.has(i.name)) { out.add(i.name); walk(i.name, depth + 1); }
+  };
+  walk(recipe, 0);
+  return out;
+}
+
+type Entry = { recipe: string; count: number };
+/** How many of a recipe the queue holds. */
+export const queuedOf = (q: Entry[], recipe: string): number => q.filter((e) => e.recipe === recipe).reduce((a, e) => a + e.count, 0);
+
+/** Recipes that gained in the queue between two looks and are not allowed: what a wrong click queued. */
+export function wrongGain(before: Entry[], after: Entry[], allowed: Set<string>): { recipe: string; gained: number }[] {
+  const out: { recipe: string; gained: number }[] = [];
+  for (const r of new Set(after.map((e) => e.recipe))) {
+    const gained = queuedOf(after, r) - queuedOf(before, r);
+    if (!allowed.has(r) && gained > 0) out.push({ recipe: r, gained });
   }
   return out;
 }

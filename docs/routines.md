@@ -361,17 +361,25 @@ The `place` tool (live-tested on server `po`: own character on a drill's drop ti
 
 ## craft: hand crafting says why
 
-Working (live: 3 inserters from 20 iron and 20 copper plates in about 8 s, game 2.1.25). The `craft` tool opens the
-character screen, searches the recipe's name and clicks the recipe's own cell. The search lists every recipe with that
-word, so the cell is picked by the order the panel draws them (`burner-inserter` comes before `inserter`); the panel is read
-from the widget tree, the measured table is the fallback. The game crafts the intermediates (circuits, gears, cables) itself.
+Working (live: 3 inserters from 20 iron and 20 copper plates in about 8 s; 1 each of pipe, transport belt, inserter, small
+electric pole, gear, circuit, chest, boiler and lab made exactly that item; game 2.1.25). The `craft` tool opens the
+character screen, reads the recipe facts (the panel is on screen), searches the recipe's name and clicks the recipe's own
+cell. The search lists every recipe with that word, so the cell is picked by the order the panel draws them (order string,
+subgroup, recipe order, name; `burner-inserter` comes before `inserter`). A cell widget carries no recipe name, so two checks
+guard the pick: the number of cells equals the recipes the search should list, and the cell's place in the grid equals the
+predicted one; when either differs nothing is clicked (`crafting list differs`). The measured table is the fallback when the
+widget tree cannot be read. The game crafts the intermediates (circuits, gears, cables) itself. After every click the crafting
+queue (bottom left) is read: an entry that is neither the recipe nor one of its ingredients is a wrong click and is cancelled by
+clicking its queue entry.
 
 | Failure answer | When |
 |---|---|
 | `X is not available yet: it needs the technology T researched` | the recipe is not shown in the panel (the unlocking technology comes from the game's prototypes, as the research screen shows it) |
 | `X cannot be crafted by hand: a machine makes it` | the hand's categories do not include it (bricks, plates) |
 | `missing for 3 inserter: 2 copper plate (have 1, need 3 counting the electronic circuit, ...)` | the bag is short once the intermediates the bag lacks are expanded into their ingredients (recipes from `data/gamedata.json`) |
-| `the craft queue did not take X: ...` | the click queued nothing; the missing intermediates are crafted first, in order, within 30 s, then the item once more (the result lists `madeFirst`) |
+| `the craft queue did not take X: ...` | the click queued nothing |
+| `the click queued Y instead of X; I cancelled it in the crafting queue` | a wrong cell was clicked; the entry is cancelled and the craft stops |
+| `queued Y by mistake: cancel it in the crafting queue (bottom left)` | the wrong entry could not be cancelled (queue not readable on screen, or still there): cancel it yourself |
 
 The same failure of the same craft with an unchanged inventory, a second time, adds one line: do not repeat it, and what would
 change the outcome. The memory is the tool's own, one per agent run; it is not the claim-refusal memory of the guarded hands.
