@@ -131,12 +131,31 @@ export class Player {
   self(): Promise<SelfState> {
     return senses.self(this.bridge, this.name);
   }
+  /** Alt mode (recipe icons and so on) is switched on by ready() so viewers can read the factory. Set false to leave the view as it is. */
+  altMode = true;
+  /**
+   * Turns alt mode on the way a player does: reads the state, taps the "show-info" key when it is off, reads again.
+   * At most 2 presses, never throws (a failure only leaves the view as it was). Returns the state last read.
+   */
+  async ensureAltMode(): Promise<boolean> {
+    let on = false;
+    try {
+      on = await senses.altMode(this.bridge, this.name);
+      for (let tries = 0; !on && tries < 2; tries++) {
+        await this.tap('show-info');
+        await new Promise((r) => setTimeout(r, 250)); // the game applies the toggle on its next tick
+        on = await senses.altMode(this.bridge, this.name);
+      }
+    } catch { /* a view without alt mode is not worth failing a run */ }
+    return on;
+  }
   /** Waits until the character exists and the game view shows (a fresh client needs about 30 s). Call before the first step. */
   async ready(timeoutMs = 90_000): Promise<senses.Ready> {
     const t0 = Date.now();
     const r = await senses.ready(this.bridge, this.name, timeoutMs);
     if (!r.ok) return r;
     const h = await this.hoverWarm(Math.max(5000, timeoutMs - (Date.now() - t0)));
+    if (h.ok && this.altMode) await this.ensureAltMode();
     return h.ok ? { ok: true, waitedMs: Date.now() - t0 } : { ok: false, reason: h.reason, waitedMs: Date.now() - t0 };
   }
 

@@ -104,6 +104,12 @@ export async function self(b: Bridge, player: string): Promise<SelfState> {
   return s;
 }
 
+/** Whether alt mode (the detailed entity info overlay) is on in this player's own view. Reads only. */
+export async function altMode(b: Bridge, player: string): Promise<boolean> {
+  const r = await query(b, `local P = game.get_player(A.player)\nreturn helpers.table_to_json({on = P.game_view_settings.show_entity_info == true})`, { player });
+  return r.on === true;
+}
+
 export type Ready = { ok: true; waitedMs: number } | { ok: false; reason: string; waitedMs: number };
 
 /**

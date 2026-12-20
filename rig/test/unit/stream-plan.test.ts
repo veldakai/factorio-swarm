@@ -172,3 +172,40 @@ test('reconcile: OBS refusing to add the microphone to a scene does not stop the
     c.close();
   } finally { await obs.close(); }
 });
+
+test('layer order: in every focus choice the focused feed lies below every strip tile, the overlay on top; nothing emitted when right', () => {
+  for (const n of [2, 3, 4]) {
+    const agents = ['mira', 'kit', 'ada', 'bo'].slice(0, n);
+    const windows: Record<string, number> = { owner: 11, mira: 12, kit: 13, ada: 14, bo: 15 };
+    for (const focus of ['owner', ...agents]) {
+      const d = desiredState(env({ focus }, agents, windows));
+      const items = d.scenes.find((s) => s.name === 'Focus')!.items.map((i) => i.source);
+      const main = items.indexOf('feed:' + focus);
+      for (const s of items.filter((x) => x.startsWith('feed:') && x !== 'feed:' + focus)) assert.ok(main < items.indexOf(s), focus + ' below ' + s);
+      assert.ok(items.indexOf('swarm-overlay') > Math.max(...items.filter((x) => x.startsWith('feed:')).map((x) => items.indexOf(x))));
+      assert.deepEqual(planFor(observedFrom(d), d).commit, []);
+    }
+  }
+});
+
+test('layer order: OBS holds the old feed order, the plan reorders inside the commit batch with valid requests', async () => {
+  const { requestProblem } = await import('../../src/stream/guard.ts');
+  const d = desiredState(env({ focus: 'kit' }));
+  const have = observedFrom(d);
+  const focus = have.scenes.Focus;
+  const kit = focus.find((x) => x.source === 'feed:kit')!, owner = focus.find((x) => x.source === 'feed:owner')!;
+  [kit.index, owner.index] = [owner.index, kit.index]; // focused feed drawn above the owner tile
+  const p = planFor(have, d);
+  assert.equal(p.needsRefresh, false);
+  assert.ok(p.commit.length > 0 && types(p.commit).every((t) => t === 'SetSceneItemIndex'));
+  for (const r of p.commit) assert.equal(requestProblem(r.requestType, r.requestData), undefined);
+});
+
+test('layer order: Board has the page below the inset, Overview and Grid keep the largest feed lowest', () => {
+  const b = desiredState(env({ focus: 'mira' })).scenes.find((s) => s.name === 'Board')!.items.map((i) => i.source);
+  assert.ok(b.indexOf('swarm-board') < b.indexOf('feed:mira') && b.indexOf('feed:mira') < b.indexOf('swarm-overlay'));
+  const o = desiredState(env()).scenes.find((s) => s.name === 'Overview')!;
+  const area = (r: { w: number; h: number } | null) => (r ? r.w * r.h : 0);
+  const a = o.items.filter((i) => i.source.startsWith('feed:')).map((i) => area(i.rect));
+  assert.deepEqual(a, [...a].sort((x, y) => y - x));
+});

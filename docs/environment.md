@@ -315,6 +315,7 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
 
   Not done: underground belts, splitters, pipes laid as a route (pipes appear only as 0 to 2 straight pieces between pump and boiler), power poles around obstacles beyond a greedy path, a pump when no shore is charted in view.
 - **Hands reliability (live tests `hands-reliability`).**
+  - Alt mode: `ready()` also reads `show_entity_info` (read-only) and, when it is off, taps `show-info` (Left Alt), at most twice, never failing the run. `player.altMode = false` leaves the view alone. It is on for every agent client so viewers can read the factory.
   - Ready: a client has no character for about 30 s after joining. `Player.ready()` waits for
     it (timeout, reason); `swarm agent run` and the live fixtures call it first. Senses return
     `health: null, reach: null` meanwhile and no longer throw "No manual crafter".

@@ -45,6 +45,8 @@ appears or goes without a command. `./swarm stream serve` runs only the control 
 | Board | The Grafana live dashboard full screen with the focused game as an inset |
 | Starting soon, Be right back | Plain cards |
 
+Layer order in every scene, bottom to top: the board page, feeds from the largest rectangle to the smallest (so the full-canvas focused feed is under the strip tiles), the overlay, audio. The plan sets the order in the same batch as the transforms, only when it differs.
+
 Every tile has a name label and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
 (a restarted client, a game not running) shows a card with its name, and rebinds by itself when the window returns. All sizes are computed
 from the canvas of the OBS profile, so they follow the resolution. A browser **page** (for example the narrow stream dashboard) can be a tile

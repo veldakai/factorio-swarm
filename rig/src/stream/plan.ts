@@ -46,7 +46,11 @@ export function desiredState(e: Env): Desired {
     if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...audio] };
     if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }, ...audio] };
     const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip });
-    return { name, items: [...(name === 'Board' ? [{ source: BOARD, rect: full }] : []), ...tiles.map((t) => ({ source: feedInput(t.feed), rect: heard(t.rect, feeds.find((f) => f.name === t.feed)?.kind), crop: feeds.find((f) => f.name === t.feed)?.kind === 'browser' ? 0 : e.titleCrop })), { source: OVERLAY, rect: full }, ...audio] };
+    // Layer order, bottom to top: the board page, then the feeds from the largest rectangle to the smallest (the focused or main feed under
+    // the strip tiles; hidden feeds lowest), then the overlay, then audio. OBS draws item index 0 at the bottom. A stable sort keeps feed order among equals.
+    const area = (r: Rect | null) => (r ? r.w * r.h : 0);
+    const layered = tiles.map((t) => ({ ...t, rect: heard(t.rect, feeds.find((f) => f.name === t.feed)?.kind) })).sort((a, b) => area(b.rect) - area(a.rect));
+    return { name, items: [...(name === 'Board' ? [{ source: BOARD, rect: full }] : []), ...layered.map((t) => ({ source: feedInput(t.feed), rect: t.rect, crop: feeds.find((f) => f.name === t.feed)?.kind === 'browser' ? 0 : e.titleCrop })), { source: OVERLAY, rect: full }, ...audio] };
   });
   const has = (n: string) => layout.scenes.includes(n);
   const kept = (e.audio ?? []).map((name) => ({ name, kind: '', settings: {}, keep: true }));
