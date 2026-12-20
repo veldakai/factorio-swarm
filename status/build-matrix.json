@@ -481,7 +481,7 @@
           "title": "Seed study: burner city on four seeds, findings",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "measure ms-burner-city-2 on 8 dev seeds in parallel"
+          "note": "load in episode rows, load-aware scheduler, ceiling search, clean rerun"
         }
       ]
     },
@@ -524,9 +524,9 @@
         {
           "id": "multi-agent-map",
           "title": "Two or three agents and a human on one map",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-20",
-          "note": "Reviewed twice. Team with board: all goals at 704 s vs solo 1405 s. Ownership enforced at the hands; human area on join. Untested with a real human; planner mode has no team units"
+          "note": "tsc clean, 762 tests"
         },
         {
           "id": "roles-live",

@@ -301,3 +301,6 @@
 {"at":"2026-12-20T10:44:46.135Z","item":"multi-agent-map","phase":"accepted","note":"Reviewed twice. Team with board: all goals at 704 s vs solo 1405 s. Ownership enforced at the hands; human area on join. Untested with a real human; planner mode has no team units"}
 {"at":"2026-12-20T10:44:46.247Z","item":"multi-agent-map","phase":"committed","commit":"21cefd5"}
 {"at":"2026-12-20T10:44:46.362Z","item":"flow-study","phase":"committed","commit":"2b0505b"}
+{"at":"2026-12-20T10:48:47.398Z","item":"seed-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"load in episode rows, load-aware scheduler, ceiling search, clean rerun"}
+{"at":"2026-12-20T10:49:17.008Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"ownership modes open/norm/strict, reasons, touch events, plan lines"}
+{"at":"2026-12-20T10:56:35.780Z","item":"multi-agent-map","phase":"verify","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"tsc clean, 762 tests"}
