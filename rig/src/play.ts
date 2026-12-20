@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { APP, DYLIB, ROOT, RUNTIME, readJson, requireName, serverDir, validName } from './paths.ts';
+import { APP, DYLIB, ROOT, RUNTIME, readJson, requireName, serverDir, validName, writeJson } from './paths.ts';
 import { randomBytes } from 'node:crypto';
 import { isRunning, parseArgs, flag } from './proc.ts';
 import { AGENT_ENV_BLOCKED } from './eval/milestone.ts';
@@ -119,7 +119,7 @@ export function agentArgs(o: PlayOpts, name: string, shadowJev: boolean): string
 export function agentEnv(o: PlayOpts, base: Record<string, string | undefined>, jevVar: string | undefined): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
-    if (v === undefined || AGENT_ENV_BLOCKED.test(k) || k === 'ANTHROPIC_PROFILE' || k === 'FSWARM_BOARD') continue;
+    if (v === undefined || AGENT_ENV_BLOCKED.test(k) || k === 'ANTHROPIC_PROFILE' || k === 'FSWARM_BOARD' || k === 'FSWARM_TEST_HOLD_DONE') continue;
     if (JEV_KEY_VARS.includes(k) && !(o.jev && k === jevVar)) continue;
     env[k] = v;
   }
@@ -262,7 +262,7 @@ export type Session = {
 };
 
 // ----- reload: replace the supervisor, keep the server, the clients and the map -----
-export type ReloadState = { startedAt: number; steps: { at: number; text: string }[]; state: 'working' | 'done' | 'failed'; error?: string; /** pid of the new supervisor, written once it adopted the server and clients */ adoptedBy?: number; /** when the agents were stopped (ms) */ stoppedAt?: number; /** when the new supervisor had the agents (and the stream control server) running again (ms) */ doneAt?: number };
+export type ReloadState = { startedAt: number; steps: { at: number; text: string }[]; state: 'working' | 'done' | 'failed'; error?: string; /** pid of the new supervisor, written once it adopted the server and clients */ adoptedBy?: number; /** pid of the old supervisor, which takes the session back when the new one dies */ from?: number; /** when the agents were stopped (ms) */ stoppedAt?: number; /** when the new supervisor had the agents (and the stream control server) running again (ms) */ doneAt?: number };
 export const ADOPT_WAIT_MS = 60_000;
 /** After adopting, the new supervisor starts the agents 3 s apart and the stream control server: the old one waits this long for "done". */
 export const DONE_WAIT_MS = 120_000;
@@ -296,7 +296,7 @@ export function addReloadStep(s: Session, text: string, now = Date.now()): void 
 /** The state a new supervisor continues from: same session, new pid, restart counters and hour history kept, a 'reloaded' note. Agents show as stopped until it starts them. */
 export function adopt(s: Session, pid: number, now = Date.now()): Session {
   const next: Session = { ...s, supervisor: pid, ready: false, reloads: (s.reloads ?? 0) + 1, agents: s.agents.map((a) => ({ ...a, state: 'stopped' as const })) };
-  next.reload = { ...(s.reload ?? { startedAt: now, steps: [], state: 'working' as const }), adoptedBy: pid, state: 'working' };
+  next.reload = { ...(s.reload ?? { startedAt: now, steps: [], state: 'working' as const }), adoptedBy: pid, from: s.supervisor, state: 'working' };
   addReloadStep(next, `new supervisor (pid ${pid}) adopted server ${s.server.name} and client${s.clients.length === 1 ? '' : 's'} ${s.clients.map((c) => c.name).join(', ')}`, now);
   note(next, `reloaded (reload ${next.reloads}, supervisor pid ${pid})`);
   return next;
@@ -315,6 +315,8 @@ export type HandoverResult = { ok: true } | { ok: false; error: string; restored
 /** The whole reload, up to the put-back, gives up after this long. */
 export const RELOAD_LIMIT_MS = 180_000;
 export const PROGRESS_MS = 10_000;
+/** After the limit, the put-back waits this long for a cut-off step to end. */
+export const SETTLE_MS = 30_000;
 /** The longest each step may take on its own (ms); the whole reload limit cuts it further. */
 export const STEP_MAX_MS: Record<string, number> = { watch: 15_000, agents: 36_000, save: 75_000, stream: 15_000, new: 5000, adopted: ADOPT_WAIT_MS, done: DONE_WAIT_MS };
 
@@ -324,8 +326,9 @@ export const STEP_MAX_MS: Record<string, number> = { watch: 15_000, agents: 36_0
  * puts back what was done (reverse order), so the old state keeps running. A wait prints a line every progressMs saying what it
  * waits for. Nothing here touches the server or the clients.
  */
-export async function handover(d: HandoverDeps, o: { limitMs?: number; progressMs?: number; maxMs?: Record<string, number> } = {}): Promise<HandoverResult> {
-  const limitMs = o.limitMs ?? RELOAD_LIMIT_MS, progressMs = o.progressMs ?? PROGRESS_MS, maxMs = o.maxMs ?? STEP_MAX_MS;
+export async function handover(d: HandoverDeps, o: { limitMs?: number; progressMs?: number; maxMs?: Record<string, number>; settleMs?: number } = {}): Promise<HandoverResult> {
+  const limitMs = o.limitMs ?? RELOAD_LIMIT_MS, progressMs = o.progressMs ?? PROGRESS_MS, maxMs = o.maxMs ?? STEP_MAX_MS, settleMs = o.settleMs ?? SETTLE_MS;
+  const abandoned: { key: string; work: Promise<unknown>; done: boolean }[] = []; // steps the limit cut off: they may still be running
   const t0 = Date.now();
   const left = (): number => Math.max(0, limitMs - (Date.now() - t0));
   const tried: string[] = []; // a step that failed half way is put back too (some agents may be stopped, the spawn may have happened)
@@ -339,7 +342,9 @@ export async function handover(d: HandoverDeps, o: { limitMs?: number; progressM
     try {
       tick = setInterval(() => d.step(`still waiting for ${what}: ${Math.round((Date.now() - s0) / 1000)} s so far, at most ${Math.max(0, Math.round((own - (Date.now() - s0)) / 1000))} s more (the whole reload gives up in ${Math.round(left() / 1000)} s)`), progressMs);
       const work = fn(own);
-      work.catch(() => {}); // a step that outlives the limit must not leave an unhandled rejection
+      const rec = { key, work, done: false };
+      work.then(() => { rec.done = true; }, () => { rec.done = true; }); // a step that outlives the limit must not leave an unhandled rejection
+      abandoned.push(rec);
       await Promise.race([work, new Promise<never>((_, rej) => { timeout = setTimeout(() => rej(new Error(`the reload took longer than ${limitMs / 1000} s (while waiting for ${what})`)), left()); })]);
     } finally { clearInterval(tick); clearTimeout(timeout); }
   };
@@ -356,13 +361,23 @@ export async function handover(d: HandoverDeps, o: { limitMs?: number; progressM
     const error = (e as Error).message;
     d.step(`reload failed: ${error}: putting the old state back`);
     const restoreErrors: string[] = [];
+    // a step the limit cut off is not cancelled: the put-back waits for it to end (or for settleMs), or it could start agents while it still stops them
+    const running = abandoned.filter((a) => !a.done);
+    if (running.length) {
+      d.step(`waiting for ${running.map((a) => a.key).join(', ')} to end before putting back (at most ${Math.round(settleMs / 1000)} s)`);
+      let t: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.all(running.map((a) => a.work.catch(() => {}))), new Promise<void>((r) => { t = setTimeout(r, settleMs); })]);
+      clearTimeout(t);
+    }
+    const unsettled = abandoned.filter((a) => !a.done).map((a) => a.key);
+    if (unsettled.length) restoreErrors.push(`${unsettled.join(', ')} did not end within ${Math.round(settleMs / 1000)} s`);
     const undo = async (key: string, fn: () => Promise<unknown> | void): Promise<void> => {
       if (!tried.includes(key)) return;
       try { await fn(); } catch (x) { restoreErrors.push(`${key}: ${(x as Error).message}`); }
     };
     await undo('new', d.abandonNew); // also when it failed half way: the spawn may have happened
-    const strays = restoreErrors.length > 0; // an agent of the new supervisor may still be alive: starting the old ones would put two on one client
-    if (strays) d.step('not starting the old agents: a stray agent of the new supervisor is still alive; run swarm play stop and start again');
+    const strays = restoreErrors.length > 0; // a step still running or an agent of the new supervisor still alive: starting the old ones would put two on one client
+    if (strays) d.step('not starting the old agents: a step or a stray agent of the new supervisor may still be alive; run swarm play stop and start again');
     await undo('stream', d.startStream);
     if (!strays) await undo('agents', d.startAgents);
     await undo('watch', d.resumeWatch);
@@ -385,17 +400,29 @@ export function signalGate(name: string, say: (l: string) => void, stop: (sig: s
   };
 }
 
-/** The pids of the agent processes of NAME in a `ps -axo pid=,command=` listing (the command line holds "agent run NAME"). */
-export function psAgentPids(ps: string, name: string): number[] {
-  const re = new RegExp(`^\\s*(\\d+)\\s.*\\bagent run ${name.replace(/[^A-Za-z0-9_-]/g, '')}( |$)`, 'm');
+/** The argument that tells which supervisor started an agent process (the agent command ignores it; `ps` shows it, the environment it does not): the proof an orphan belongs to that supervisor. */
+export const SUPERVISOR_ARG = '--supervisor';
+/**
+ * The agent processes of NAME that the supervisor SUP started, in a `ps -axwwo pid=,ppid=,command=` listing. Not any process whose
+ * command line holds "agent run NAME" (that could be a manual run or another checkout): its parent must be SUP, or it must be an orphan
+ * (parent 1) that carries SUP's mark in its arguments or whose pid the session file lists.
+ */
+export function psAgentPids(ps: string, name: string, sup: number, listed: Set<number> = new Set()): number[] {
+  const re = new RegExp(`\\bagent run ${name.replace(/[^A-Za-z0-9_-]/g, '')}( |$)`);
   const out: number[] = [];
-  for (const line of ps.split('\n')) { const m = re.exec(line); if (m) out.push(Number(m[1])); }
+  for (const line of ps.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (!m || !re.test(m[3])) continue;
+    const pid = Number(m[1]), ppid = Number(m[2]);
+    const words = m[3].split(' '), at = words.indexOf(SUPERVISOR_ARG);
+    if (ppid === sup || (ppid === 1 && (listed.has(pid) || (at >= 0 && words[at + 1] === String(sup))))) out.push(pid);
+  }
   return out;
 }
-/** Agents of NAME the new supervisor may have started: the pids in the session file as it wrote them plus the process match (it may have died before it wrote them). */
-export function strayAgentPids(s: Session | undefined, name: string, ps: string, mine: Set<number | undefined>): number[] {
+/** Agents of NAME the new supervisor (pid SUP) may have started: the pids in the session file as it wrote them plus its processes in the list (it may have died before it wrote them). */
+export function strayAgentPids(s: Session | undefined, name: string, ps: string, mine: Set<number | undefined>, sup: number): number[] {
   const fromFile = (s?.agents ?? []).filter((a) => a.name === name && a.pid).map((a) => a.pid!);
-  return [...new Set([...fromFile, ...psAgentPids(ps, name)])].filter((p) => !mine.has(p));
+  return [...new Set([...fromFile, ...psAgentPids(ps, name, sup, new Set(fromFile))])].filter((p) => !mine.has(p));
 }
 
 export type ReapDeps = {
@@ -437,6 +464,65 @@ export function writeSession(s: Session): void {
 /** True when the supervisor process of the session is still there. */
 export const sessionAlive = (s: Session): boolean => isRunning(s.supervisor, 'cli.ts') && !s.ended;
 export const note = (s: Session, line: string): void => { s.notes = [...s.notes, `${new Date().toISOString().slice(11, 19)} ${line}`].slice(-8); };
+
+// ----- stop: also while a reload hands the session over -----
+export const stopRequestPath = (name: string): string => path.join(sessionDir(name), 'stop-request.json');
+/** Records that swarm play stop was run: the supervisor in charge when a hand-over ends carries it out (a signal alone may reach the wrong one). A file of its own: the supervisors rewrite the whole session file. */
+export function writeStopRequest(name: string, now = Date.now()): void { fs.mkdirSync(sessionDir(name), { recursive: true }); writeJson(stopRequestPath(name), { at: now }); }
+export const clearStopRequest = (name: string): void => { try { fs.rmSync(stopRequestPath(name), { force: true }); } catch { /* none */ } };
+/** A stop request made since this session started (an old one of an earlier session does not count). */
+export function stopRequested(name: string, startedAt: string): boolean {
+  const r = readJson<{ at?: number }>(stopRequestPath(name));
+  return !!r?.at && r.at >= Date.parse(startedAt);
+}
+
+export type StopFlowDeps = {
+  read: () => Session | undefined; write: (s: Session) => void; request: () => void; clear: () => void;
+  alive: (pid: number) => boolean; signal: (pid: number, sig: NodeJS.Signals) => void; sleep: (ms: number) => Promise<void>; now: () => number;
+  /** The forced teardown, built from the session as it is read at that moment: agents, clients, server. */
+  forced: (s: Session) => Promise<string[]>; say: (l: string) => void;
+  waitMs?: number; reloadWaitMs?: number;
+};
+/** The supervisors that may be in charge: the one in the file, and during a reload the old one that takes the session back when the new one dies. */
+export function supervisorsOf(s: Session, alive: (pid: number) => boolean): number[] {
+  return [...new Set([s.supervisor, ...(s.reload?.state === 'working' && s.reload.from ? [s.reload.from] : [])])].filter(alive);
+}
+/**
+ * swarm play stop. Records the request, then in every turn reads the session again and signals the supervisor that is current (one
+ * may take over from the other during a reload): whoever is in charge when the hand-over ends carries the stop out. Only when none
+ * does within the wait, it kills the supervisors and stops agents, clients and server from the fresh session, in that order.
+ */
+export async function stopFlow(d: StopFlowDeps): Promise<void> {
+  let s = d.read();
+  if (!s) { d.say('no play session of that name: nothing to stop'); return; }
+  const name = s.name;
+  const done = (lines: string[]): void => { lines.forEach((l) => d.say(l)); d.say(`session ${name} stopped`); d.clear(); };
+  if (s.ended) { done(s.closed ?? ['stopped']); return; }
+  if (!supervisorsOf(s, d.alive).length) { // a supervisor that died without cleaning up
+    const lines = await d.forced(s);
+    s.ended = 'swarm play stop'; s.closed = lines; d.write(s); done(lines); return;
+  }
+  d.request();
+  const signalled = new Set<number>();
+  const t0 = d.now();
+  let reloading = false;
+  for (;;) {
+    s = d.read() ?? s;
+    if (s.ended || !supervisorsOf(s, d.alive).length) break;
+    if (s.reload?.state === 'working') reloading = true;
+    for (const pid of supervisorsOf(s, d.alive)) if (!signalled.has(pid)) { signalled.add(pid); try { d.signal(pid, 'SIGTERM'); } catch { /* gone */ } }
+    if (d.now() - t0 > (reloading ? (d.reloadWaitMs ?? 270_000) : (d.waitMs ?? 120_000))) break;
+    await d.sleep(500);
+  }
+  const after = d.read() ?? s;
+  if (after.ended) { done(after.closed ?? ['stopped']); return; }
+  d.say(`the supervisor did not finish in ${Math.round((d.now() - t0) / 1000)} s (or ended without cleaning up): killing it and closing what it started`);
+  for (const pid of supervisorsOf(after, d.alive)) { try { d.signal(pid, 'SIGKILL'); } catch { /* gone */ } }
+  await d.sleep(300);
+  const fresh = d.read() ?? after; // the supervisors are gone: nothing writes the file now
+  const lines = await d.forced(fresh);
+  fresh.ended = 'swarm play stop'; fresh.closed = lines; d.write(fresh); done(lines);
+}
 
 // ----- teardown: stops what this session started, by name, and nothing else -----
 export type StopDeps = {

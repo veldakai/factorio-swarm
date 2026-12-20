@@ -16,7 +16,7 @@ import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/
 import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import {
-  SAVE_WAIT_MS, USAGE, addReloadStep, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
+  SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
   type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
 } from './play.ts';
@@ -84,6 +84,10 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   const checks = adopting ? [] : await runChecks(o, deps, preflight);
   formatChecks(checks).forEach(say);
   const plan = buildAgents(o, env);
+  for (const p of plan) p.argv.push(SUPERVISOR_ARG, String(process.pid)); // an orphaned agent of a dead supervisor is recognised by this (reload fallback)
+  // test-only hold of the done report: only in the session named rl, once (the supervisor that holds it removes the variable, so nothing it starts inherits it)
+  const holdDone = adopting && o.name === 'rl' && env.FSWARM_TEST_HOLD_DONE === '1';
+  if (adopting) delete process.env.FSWARM_TEST_HOLD_DONE;
   sayPlan('plan:');
   sayPlan(`  server ${o.name}: default map settings, seed ${o.seed ?? 'random (printed below)'}, bound to ${o.bind.address}, auto-pause ${o.autoPause ? 'on' : 'off'}, autosave on`);
   sayPlan(`  clients ${o.agents.join(', ')}: ${o.stream ? o.streamProfile : 'background'} profile, parked, never in front`);
@@ -128,7 +132,10 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   // a stop request while a reload hands the session over would tear the server down under the new supervisor: it waits for the outcome
   const gate = signalGate(o.name, say, (sig) => { say(`${sig}: stopping the session`); void shutdown(sig).finally(() => process.exit(0)); });
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => gate.onSignal(sig));
+  if (adopting) gate.begin(); // a stop signal while this supervisor takes over waits until it is ready
   process.on('SIGUSR2', () => reloadHook());
+  if (!adopting) clearStopRequest(o.name);
+  const stopAsked = (): boolean => stopRequested(o.name, s.startedAt);
   persist();
 
   try {
@@ -261,7 +268,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         spawnNew: async () => {
           release(); // the new supervisor takes the lock of the session
           const out = fs.openSync(path.join(sessionDir(o.name), 'supervisor.log'), 'a');
-          child = spawn(process.execPath, [cli, 'play', 'adopt', '--name', o.name], { cwd: path.resolve(path.dirname(cli), '../..'), env: process.env, detached: true, stdio: ['ignore', out, out] });
+          const nextEnv = (): NodeJS.ProcessEnv => { const e = { ...process.env }; if (o.name !== 'rl') delete e.FSWARM_TEST_HOLD_DONE; return e; }; // the hold is for the session rl only
+          child = spawn(process.execPath, [cli, 'play', 'adopt', '--name', o.name], { cwd: path.resolve(path.dirname(cli), '../..'), env: nextEnv(), detached: true, stdio: ['ignore', out, out] });
           child.unref();
           ceded = true; // from here the new supervisor owns session.json
         },
@@ -291,9 +299,10 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
           ceded = false; // the new supervisor is dead: this one writes the session file again (the steps below reach the reload command)
           const left = readSession(o.name);
           const mine = new Set([...children.values()].map((c) => c.pid));
-          const ps = (): string => spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', timeout: 5000 }).stdout ?? '';
+          const newSup = child?.pid ?? 0;
+          const ps = (): string => spawnSync('ps', ['-axww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8', timeout: 5000 }).stdout ?? '';
           try {
-            (await reapAgents(o.agents, { pids: (n) => strayAgentPids(left, n, ps(), mine), alive: (pid, n) => isRunning(pid, `agent run ${n}`), signal: (pid, sig) => process.kill(pid, sig), sleep, graceMs: GRACE_MS + 5000, say: step })).forEach(step);
+            (await reapAgents(o.agents, { pids: (n) => strayAgentPids(left, n, ps(), mine, newSup), alive: (pid, n) => isRunning(pid, `agent run ${n}`), signal: (pid, sig) => process.kill(pid, sig), sleep, graceMs: GRACE_MS + 5000, say: step })).forEach(step);
           } finally { // the lock comes back also when a stray agent would not die (the error then stops the old agents from starting)
             release = await takeLock(lockDir('play', o.name), { what: `play session ${o.name}`, timeoutMs: 5000 });
           }
@@ -311,13 +320,15 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       gate.fellBack(); // a stop asked for during the hand-over is honoured now
     };
     reloadHook = () => { void doHandover().catch((e) => { note(s, `reload: ${(e as Error).message.slice(0, 100)}`); s.ready = true; persist(); gate.fellBack(); }); };
-    if (adopting && env.FSWARM_TEST_HOLD_DONE === '1') { say('test hold: waiting 25 s before reporting done'); await sleep(25_000); } // test-only: a window to fail the reload by hand (docs/play.md)
+    if (holdDone) { say('test hold: waiting 25 s before reporting done'); await sleep(25_000); } // test-only: a window to fail the reload by hand (docs/play.md)
     s.ready = true;
     if (adopting && s.reload) { s.reload.state = 'done'; s.reload.doneAt = Date.now(); addReloadStep(s, 'session running again under the new supervisor'); }
     persist();
     await new Promise<void>((resolve) => {
       resolveWatch = resolve;
       startTimer();
+      if (adopting) gate.fellBack(); // a stop signal that came during the take-over is carried out now
+      if (stopAsked()) void shutdown('swarm play stop').finally(() => process.exit(0));
       void stopping?.then(resolve);
       for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { if (!gate.handing) resolve(); });
     });
@@ -325,6 +336,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     return;
 
     async function tick(): Promise<void> {
+      if (stopAsked()) { await shutdown('swarm play stop'); return; } // asked for while a reload handed the session over
       if (!serverRunning(loadServer(o.name))) { await shutdown('the server stopped'); return; }
       const spent = sessionSpend(o.agents, since);
       if (spent >= o.sessionCap && !s.capReached) {
@@ -456,20 +468,9 @@ async function statusCommand(name: string): Promise<void> {
 }
 
 async function stopCommand(name: string): Promise<void> {
-  const s = readSession(name);
-  if (!s) { console.log(`no play session named ${name}: nothing to stop`); return; }
-  if (sessionAlive(s)) {
-    process.kill(s.supervisor, 'SIGTERM');
-    const end = Date.now() + 120_000;
-    while (Date.now() < end && sessionAlive(readSession(name) ?? s)) await sleep(500);
-    const after = readSession(name);
-    if (after && !sessionAlive(after)) { (after.closed ?? ['stopped']).forEach((l) => console.log(l)); console.log(`session ${name} stopped`); return; }
-    console.log('the supervisor did not finish in 120 s: killing it and closing what it started');
-    try { process.kill(s.supervisor, 'SIGKILL'); } catch { /* gone */ }
-  }
-  const lines = await teardown(s, realStopDeps(15_000));
-  s.ended = 'swarm play stop'; s.closed = lines;
-  writeSession(s);
-  lines.forEach((l) => console.log(l));
-  console.log(`session ${name} stopped`);
+  await stopFlow({
+    read: () => readSession(name), write: writeSession, request: () => writeStopRequest(name), clear: () => clearStopRequest(name),
+    alive: (pid) => isRunning(pid, 'cli.ts'), signal: (pid, sig) => process.kill(pid, sig), sleep, now: Date.now, say: (l) => console.log(l),
+    forced: (s) => teardown(s, realStopDeps(15_000)), // supervisors are killed before this: agents, clients, server follow in that order
+  });
 }

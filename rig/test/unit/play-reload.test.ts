@@ -9,8 +9,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lockDir, takeLock } from '../../src/lock.ts';
 import {
-  addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, psAgentPids, reapAgents, reloadRefusal, restartDecision, signalGate, statusLines, stopAgents, strayAgentPids,
-  type HandoverDeps, type ReapDeps, type Session, type StopDeps,
+  addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, agentEnv, psAgentPids, reapAgents, reloadRefusal, restartDecision, signalGate, statusLines, stopAgents, stopFlow, strayAgentPids, supervisorsOf, teardown,
+  type HandoverDeps, type StopFlowDeps, type ReapDeps, type Session, type StopDeps,
 } from '../../src/play.ts';
 
 const base = (more: Partial<Session> = {}): Session => ({
@@ -241,14 +241,33 @@ test('a stray that survives SIGKILL: the old agents are not started, the failure
   assert.ok(hlog.includes('resume'), 'the watch still resumes');
 });
 
-test('stray pids: from the session file as the new supervisor wrote it and from the process list when it died before persisting; not the old supervisor\'s own, not rl10', () => {
-  const ps = ['  100 /usr/bin/node /x/rig/src/cli.ts play start --name rl', '  501 node /x/rig/src/cli.ts agent run rl1 --model m', ' 502 node cli.ts agent run rl10 --x', '  503 node cli.ts agent run rl2', '  504 node cli.ts agent run rl2 --a'].join('\n');
-  assert.deepEqual(psAgentPids(ps, 'rl1'), [501]);
-  assert.deepEqual(psAgentPids(ps, 'rl2'), [503, 504]);
-  const s = base({ agents: [{ name: 'rl1', pid: 777, state: 'running' }, { name: 'rl2', state: 'running' }] }); // rl2 has no pid: the new supervisor died before persisting
-  assert.deepEqual(strayAgentPids(s, 'rl1', ps, new Set()), [777, 501]);
-  assert.deepEqual(strayAgentPids(s, 'rl2', ps, new Set([504])), [503]);
-  assert.deepEqual(strayAgentPids(undefined, 'rl1', '', new Set()), []);
+test('stray pids: only children of the dead new supervisor, or its orphans (listed in the file or marked); a manual or foreign run of the same name is not touched, not rl10', () => {
+  const SUP = 900;
+  const ps = [
+    '  100  1 /usr/bin/node /x/rig/src/cli.ts play start --name rl',
+    '  501 900 node /x/rig/src/cli.ts agent run rl1 --model m',        // child of the new supervisor
+    '  502 900 node cli.ts agent run rl10 --x',                          // other name
+    '  503   1 node cli.ts agent run rl2 --supervisor 900',    // orphan carrying the mark
+    '  504   1 node cli.ts agent run rl2 --a FOO=1',                     // orphan of nobody we know: a manual run whose parent died
+    '  505 777 node /other/checkout/rig/src/cli.ts agent run rl1 --model m', // a manual run from a shell
+    '  506   1 node cli.ts agent run rl1 --supervisor 901',    // orphan of another supervisor (another session)
+    '  507   1 node cli.ts agent run rl1 --x',                           // orphan listed in the session file
+  ].join('\n');
+  assert.deepEqual(psAgentPids(ps, 'rl1', SUP), [501]);
+  assert.deepEqual(psAgentPids(ps, 'rl1', SUP, new Set([507])), [501, 507]);
+  assert.deepEqual(psAgentPids(ps, 'rl2', SUP), [503]);
+  const s = base({ agents: [{ name: 'rl1', pid: 777, state: 'running' }, { name: 'rl2', state: 'running' }] });
+  assert.deepEqual(strayAgentPids(s, 'rl1', ps, new Set(), SUP), [777, 501]);
+  assert.deepEqual(strayAgentPids(s, 'rl2', ps, new Set([503]), SUP), []);
+  assert.deepEqual(strayAgentPids(undefined, 'rl1', '', new Set(), SUP), []);
+  assert.ok(!strayAgentPids(undefined, 'rl1', ps, new Set(), SUP).includes(505), 'a manual agent run rl1 is not ours');
+});
+
+test('the agents and the next supervisor do not inherit the test hold; the hold names its session', () => {
+  const o = parsePlayStart(['--owner', 'Alexa', '--name', 'rl', '--agents', 'rl1']);
+  const env = agentEnv(o, { FSWARM_TEST_HOLD_DONE: '1', PATH: '/bin' }, undefined);
+  assert.equal(env.FSWARM_TEST_HOLD_DONE, undefined);
+  assert.equal(env.PATH, '/bin');
 });
 
 test('SIGINT or SIGTERM during the hand-over does not stop the session: one line, and the stop is honoured only after a fallback', () => {
@@ -272,7 +291,7 @@ test('the whole reload has a limit: a wait that never ends is cut, the fallback 
   const steps: string[] = [];
   d.step = (x) => steps.push(x);
   let given = 0;
-  d.awaitAdopted = async (maxMs) => { given = maxMs; await new Promise(() => {}); }; // never returns
+  d.awaitAdopted = async (maxMs) => { given = maxMs; await new Promise((r) => setTimeout(r, 900)); }; // outlives the limit, ends on its own a little later
   const t0 = Date.now();
   const r = await handover(d, { limitMs: 600, progressMs: 100, maxMs: { adopted: 60_000 } });
   assert.equal(r.ok, false);
@@ -281,4 +300,97 @@ test('the whole reload has a limit: a wait that never ends is cut, the fallback 
   assert.ok(given <= 600, 'the wait is told the time that is left, not its own full limit');
   assert.ok(steps.filter((x) => /^still waiting for the new supervisor to adopt the server and clients: \d+ s so far, at most \d+ s more/.test(x)).length >= 3, 'a progress line about every progressMs');
   assert.deepEqual(log.slice(-4), ['abandonNew', 'startStream', 'startAgents', 'resume']);
+});
+
+test('a step the limit cut off is waited for before the put-back starts agents: no agent starts while a slow stop is still running', async () => {
+  const { d, log } = fake();
+  d.stopAgents = async () => { log.push('stopAgents-begin'); await new Promise((r) => setTimeout(r, 400)); log.push('stopAgents-end'); return []; };
+  const r = await handover(d, { limitMs: 150, settleMs: 3000 });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.restored, true);
+  assert.ok(log.indexOf('stopAgents-end') >= 0 && log.indexOf('stopAgents-end') < log.indexOf('startAgents'), log.join(','));
+  assert.ok(log.includes('startAgents'));
+});
+
+test('a cut-off step that never ends: the put-back gives up waiting after its own timeout and does not start the old agents', async () => {
+  const { d, log } = fake();
+  const steps: string[] = [];
+  d.step = (x) => steps.push(x);
+  d.stopAgents = async () => { await new Promise(() => {}); return []; };
+  const t0 = Date.now();
+  const r = await handover(d, { limitMs: 100, settleMs: 300 });
+  assert.ok(Date.now() - t0 < 1500);
+  assert.equal(r.ok, false);
+  if (!r.ok) { assert.equal(r.restored, false); assert.match(r.restoreErrors.join(' '), /agents did not end within/); }
+  assert.ok(!log.includes('startAgents'), 'two agents on one client must not happen');
+  assert.ok(log.includes('resume'));
+});
+
+// ----- swarm play stop during a reload: a faked session whose supervisor pid changes during the wait -----
+type World = { cur: Session; running: Set<number>; sigs: string[]; log: string[]; request: boolean; forced: Session[]; d: StopFlowDeps; clock: { t: number; n: number } };
+function world(script: (w: World, n: number) => void, more: Partial<StopFlowDeps> = {}): World {
+  const running = new Set([100, 111, 222]);
+  const w = { cur: base({ supervisor: 100, ready: false, reload: { startedAt: 1, steps: [], state: 'working' } }), running, sigs: [] as string[], log: [] as string[], request: false, forced: [] as Session[], clock: { t: 0, n: 0 } } as World;
+  w.d = {
+    read: () => structuredClone(w.cur), write: (s) => { w.cur = s; }, request: () => { w.request = true; w.log.push('request'); }, clear: () => { w.request = false; w.log.push('clear'); },
+    alive: (pid) => w.running.has(pid), signal: (pid, sig) => { w.sigs.push(sig + ' ' + pid); w.log.push(sig + ' ' + pid); if (sig === 'SIGKILL') w.running.delete(pid); },
+    sleep: async () => { w.clock.t += 500; w.clock.n++; script(w, w.clock.n); }, now: () => w.clock.t, say: () => {},
+    forced: async (s) => {
+      w.forced.push(s);
+      return teardown(s, { alive: (pid) => w.running.has(pid), signal: (pid, sig) => { if (sig !== 'SIGCONT') { w.log.push(sig + ' ' + pid); w.running.delete(pid); } }, sleep: async () => {}, graceMs: 1,
+        stopClient: async (n) => { w.log.push('client ' + n); return 'stopped'; }, stopServer: async (n) => { w.log.push('server ' + n); return 'stopped'; } });
+    },
+    waitMs: 5000, reloadWaitMs: 10_000, ...more,
+  };
+  return w;
+}
+/** The supervisor in charge carries the stop out: it ends the session and its agents. */
+const carryOut = (w: World, sup: number): void => { w.running.delete(sup); for (const a of w.cur.agents) if (a.pid) w.running.delete(a.pid); w.cur.ended = 'swarm play stop'; w.cur.closed = ['agent rl1: stopped', 'server rl: stopped']; };
+const handedTo200 = (w: World): void => { w.cur = { ...w.cur, supervisor: 200, agents: [{ name: 'rl1', pid: 333, state: 'running' }, { name: 'rl2', pid: 444, state: 'running' }], reload: { ...w.cur.reload!, adoptedBy: 200, from: 100 } }; w.running.add(200); w.running.add(333); w.running.add(444); };
+
+test('stop during a reload that succeeds: the new supervisor is signalled and carries the stop out; nothing is torn down from the stale snapshot', async () => {
+  const w = world((w, n) => {
+    if (n === 2) handedTo200(w);
+    if (n === 3) { w.running.delete(100); w.running.delete(111); w.running.delete(222); w.cur.ready = true; w.cur.reload!.state = 'done'; }
+    if (n === 4 && w.request) carryOut(w, 200);
+  });
+  const lines: string[] = [];
+  w.d.say = (l) => lines.push(l);
+  await stopFlow(w.d);
+  assert.ok(w.sigs.includes('SIGTERM 100') && w.sigs.includes('SIGTERM 200'), w.sigs.join(','));
+  assert.ok(!w.sigs.some((x) => x.startsWith('SIGKILL')), 'no force');
+  assert.equal(w.forced.length, 0, 'no teardown from a snapshot');
+  assert.deepEqual([...w.running], [], 'nothing is left running');
+  assert.equal(w.request, false);
+  assert.equal(lines.at(-1), 'session rl stopped');
+  assert.ok(w.clock.t < 5000);
+});
+
+test('stop during a reload that falls back: the old supervisor, back in charge, carries the stop out', async () => {
+  const w = world((w, n) => {
+    if (n === 2) handedTo200(w);
+    if (n === 3) { w.running.delete(200); w.running.delete(333); w.running.delete(444); } // the new one died: the file still names it
+    if (n === 4) { w.cur = { ...w.cur, supervisor: 100, ready: true, agents: base().agents, reload: { ...w.cur.reload!, state: 'failed', error: 'x' } }; }
+    if (n === 5 && w.request) carryOut(w, 100);
+  });
+  await stopFlow(w.d);
+  assert.deepEqual(supervisorsOf(w.cur, (p) => w.running.has(p)), [], 'ended');
+  assert.ok(!w.sigs.some((x) => x.startsWith('SIGKILL')), 'the dead new supervisor in the file did not make the command give up: ' + w.sigs.join(','));
+  assert.equal(w.forced.length, 0);
+  assert.deepEqual([...w.running], []);
+  assert.equal(w.cur.ended, 'swarm play stop');
+});
+
+test('stop when nobody carries it out: the forced teardown is built from the fresh session, supervisors first, then agents, clients, server', async () => {
+  const w = world((w, n) => { if (n === 2) handedTo200(w); });
+  await stopFlow(w.d);
+  assert.equal(w.forced.length, 1);
+  assert.equal(w.forced[0].supervisor, 200, 'the fresh session, not the one read first');
+  assert.deepEqual(w.forced[0].agents.map((a) => a.pid), [333, 444]);
+  const at = (x: string): number => w.log.indexOf(x);
+  assert.ok(at('SIGKILL 200') >= 0 && at('SIGKILL 100') >= 0);
+  assert.ok(Math.max(at('SIGKILL 200'), at('SIGKILL 100')) < at('SIGTERM 333'), 'supervisors before agents');
+  assert.ok(at('SIGTERM 444') < at('client rl1') && at('client rl2') < at('server rl'), w.log.join(' | '));
+  assert.deepEqual([...w.running].filter((p) => p !== 111 && p !== 222), [], 'supervisors and the agents of the fresh session are gone');
+  assert.equal(w.cur.ended, 'swarm play stop');
 });

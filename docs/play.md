@@ -181,10 +181,16 @@ happened. The server and the clients are never stopped by a failed adoption.
 40 s, the stream control server a few seconds, the agents 3 s apart: about 230 s with two
 agents, plus up to 40 s of the check before it (the command waits 5 min after that).
 
-**Ctrl-C or SIGTERM during a reload** (also `swarm play stop` from another shell) does not tear
-anything down. The old supervisor prints `reload in progress: stop with swarm play stop --name
-NAME when it has finished`. If the reload then falls back, the stop is honoured after the
-fallback. If it succeeds, the new supervisor keeps running: stop it with `swarm play stop`.
+**Ctrl-C or SIGTERM during a reload** does not tear anything down at once. The old supervisor
+prints `reload in progress: stop with swarm play stop --name NAME when it has finished`, and the
+stop is carried out when the hand-over ends: by the old supervisor after a fallback, by the new
+one once it is ready.
+
+**`swarm play stop` during a reload** records the request (`runtime/play/NAME/stop-request.json`),
+then in every turn reads the session file again and signals the supervisor that is current. Whoever
+is in charge when the hand-over ends stops the session itself (agents, clients, server). Only if
+none does within 120 s (270 s while a reload runs) the command kills the supervisors and stops
+agents, clients and server from the fresh session file, in that order.
 
 **The first terminal.** After a successful reload the terminal that ran `swarm play start`
 returns to the shell and Ctrl-C there stops nothing. Its last line says so: the session
@@ -196,15 +202,19 @@ with `./swarm play stop --name NAME`. `./swarm play status` shows a line
 put-back order; a crash after adopting; the lock taken back from a killed new supervisor (a real
 process); a stray agent that outlives SIGTERM (the old agents start after it is gone), one that
 never dies (SIGKILL, then start), one that survives SIGKILL (no old agents started); strays found
-by session file and by process match; SIGINT/SIGTERM during the hand-over; the 180 s limit and
+by session file and by process (only children or orphans of the dead new supervisor that carry its `--supervisor PID` argument, never a
+manual `agent run` of the same name); a step cut off by the limit is waited for before the old agents
+start; `swarm play stop` during a reload that succeeds, that falls back, and that nobody answers; SIGINT/SIGTERM during the hand-over; the 180 s limit and
 the progress lines. **Seen live:** a normal reload (server and client pids unchanged, agents back)
 and the new supervisor killed with SIGKILL after it had started an agent: the stray agent took
 20 s to stop, the old supervisor started its agents after that, never more than one process per
 agent, server and clients keep their pids. **Not seen live:** the 180 s limit, a stray that needs
 SIGKILL, a signal during a real hand-over, a failure at the save step, `--stream`.
 
-`FSWARM_TEST_HOLD_DONE=1` in the environment of the first supervisor makes every new supervisor
-wait 25 s before it reports done (a window to kill it by hand). Test only.
+`FSWARM_TEST_HOLD_DONE=1` in the environment of `swarm play start --name rl` makes the first new
+supervisor wait 25 s before it reports done (a window to kill it by hand or to run `swarm play
+stop`). It works only for the session named `rl` and is removed from what the agents and later
+supervisors inherit. Test only.
 
 Not done: a line in game chat before the reload, restarting clients for a bridge change,
 what the agents remember across the restart. A paused game stays paused. With `--stream`
