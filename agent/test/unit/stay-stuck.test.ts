@@ -20,6 +20,8 @@ const charterOf = (n: number): Charter => ({ name: 'reserve', version: 1, text: 
     { id: 'fuel', title: 'Drills with 5 coal', kind: 'task', check: fuelOf(n) },
   ] }] }] });
 const OK = { kind: 'done', steps: 1, costUsd: 0, text: 'ok' } as any;
+/** A chat turn that did something besides answering (steps beyond finish_task). */
+const ACT = { kind: 'done', steps: 3, costUsd: 0, text: 'ok' } as any;
 /** A game where wood is carried (a done goal of the seed) and n drills were looked at long ago. */
 function world(n: number) {
   const memory = new Memory();
@@ -76,7 +78,7 @@ test('stay: a stuck unit says one chat line and one board line, keeps running, r
     stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => chat, say: async (l) => { said.push(l); if (/stopped retrying/.test(l)) chat = true; } },
     runOne: async (goal) => {
       prompts.push(goal); turnTicks.push(w.state.tick);
-      if (/You are stuck on part of the charter/.test(goal)) { chat = false; turnTicks.pop(); return OK; }
+      if (/You are stuck on part of the charter/.test(goal)) { chat = false; turnTicks.pop(); return ACT; }
       if (turnTicks.length > 4 * MAX_STUCK_ROUNDS) ac.abort(new Error('test over')); // the first look turn of the round the chat line asked for
       return OK; // the agent never looks: the drills stay stale
     } });
@@ -102,7 +104,7 @@ test('stay: an addressed chat line retries at once, before the 5 minutes are ove
   const ac = new AbortController();
   const out = await runCharter({ ...base(c, w, new Board(dir)), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
     stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => chat, say: async () => { chat = true; } },
-    runOne: async (goal) => { if (/You are stuck on part/.test(goal)) { chat = false; return OK; } if (++turns > MAX_LOOK_TURNS) ac.abort(new Error('over')); return OK; } });
+    runOne: async (goal) => { if (/You are stuck on part/.test(goal)) { chat = false; return ACT; } if (++turns > MAX_LOOK_TURNS) ac.abort(new Error('over')); return OK; } });
   assert.equal(out.outcome, 'stopped');
   assert.equal(turns, MAX_LOOK_TURNS + 1); // the second round began without the clock moving
   fs.rmSync(dir, { recursive: true, force: true });
@@ -213,7 +215,7 @@ test('stay: after a human asks again and 3 more rounds fail, the stopped-retryin
   await runCharter({ ...base(c, w, new Board(dir)), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
     sleep: async () => { w.state.tick += 3600; if (said.filter((l) => /stopped retrying/.test(l)).length >= 2) ac.abort(new Error('over')); },
     stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => chat, say: async (l) => { said.push(l); if (/stopped retrying/.test(l) && !asked++) chat = true; } },
-    runOne: async (goal) => { if (/stuck on part/.test(goal)) chat = false; return OK; } });
+    runOne: async (goal) => { if (/stuck on part/.test(goal)) { chat = false; return ACT; } return OK; } });
   assert.equal(said.filter((l) => /stopped retrying/.test(l)).length, 2);
   assert.equal(said.filter((l) => /I am stuck on/.test(l)).length, 1, 'the first line is not repeated');
   fs.rmSync(dir, { recursive: true, force: true });
@@ -278,5 +280,79 @@ test('a look turn for a goal naming several stale machines is not used up by loo
   const lookLine = (p: string) => p.split('\n').find((l) => l.startsWith('Look at these'))!;
   for (let i = 0; i < 6; i++) assert.match(lookLine(prompts[0]!), new RegExp(`burner-mining-drill at ${10 + i * 3}, `)); // the first turn names all six
   assert.doesNotMatch(lookLine(prompts[5]!), /at 10, /); // the last names only what is left
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+
+test('stay: a chat line 10 s after an early retry is answered on the next poll, not after the 2-minute limit', async () => {
+  const dir = tmp(), c = charterOf(2), w = world(2), board = new Board(dir);
+  let chat = false, sleeps = 0, goalTurns = 0, earlyAt = -1, setAt = -1, answeredAt = -1;
+  const ac = new AbortController();
+  await runCharter({ ...base(c, w, board), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    sleep: async () => {
+      w.state.tick += 600; sleeps++;
+      if (sleeps === 1) await board.message('a2', 'all', 'hello'); // the early retry
+      if (goalTurns >= 2 * MAX_LOOK_TURNS && setAt < 0) { setAt = w.state.tick; chat = true; } // 10 s into the wait that follows it
+    },
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => chat, say: async () => {} },
+    runOne: async (goal) => {
+      if (/stuck on part/.test(goal)) { answeredAt = w.state.tick; chat = false; ac.abort(new Error('over')); return OK; }
+      if (++goalTurns === MAX_LOOK_TURNS + 1) earlyAt = w.state.tick;
+      return OK;
+    } });
+  assert.ok(earlyAt > 0 && setAt > earlyAt && setAt - earlyAt < 7200, `the line came ${setAt - earlyAt} ticks after the early retry`);
+  assert.ok(answeredAt >= setAt && answeredAt - setAt <= 600, `answered ${answeredAt - setAt} ticks after the line`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stay: five chat lines 20 s apart are each answered; chat turns are not rounds and spend no look turns', async () => {
+  const dir = tmp(), c = charterOf(2), w = world(2);
+  let chat = false, chats = 0, goalTurns = 0, setN = 0;
+  const said: string[] = [];
+  const ac = new AbortController();
+  await runCharter({ ...base(c, w, new Board(dir)), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    sleep: async () => { w.state.tick += 1200; if (!chat && setN < 5) { setN++; chat = true; } if (chats === 5) ac.abort(new Error('over')); },
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => chat, say: async (l) => { said.push(l); } },
+    runOne: async (goal) => { if (/stuck on part/.test(goal)) { chats++; chat = false; return OK; } goalTurns++; return OK; } });
+  assert.equal(chats, 5);
+  assert.equal(goalTurns, MAX_LOOK_TURNS, 'only the first round: no chat line started another one, and none spent a look turn');
+  assert.equal(said.length, 1, 'the stuck line once');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stay: board events after the agent retired are rounds that do not give the rounds back: the stop is said once', async () => {
+  const dir = tmp(), c = charterOf(2), w = world(2), board = new Board(dir);
+  let sleeps = 0;
+  const said: string[] = [];
+  const ac = new AbortController();
+  await runCharter({ ...base(c, w, board), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    sleep: async () => {
+      w.state.tick += 3600; sleeps++;
+      if (said.some((l) => /stopped retrying/.test(l)) && sleeps % 5 === 0) await board.request('a2', `help ${sleeps}`);
+      if (sleeps > 100) ac.abort(new Error('over'));
+    },
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async (l) => { said.push(l); } },
+    runOne: async () => OK });
+  assert.equal(said.filter((l) => /stopped retrying/.test(l)).length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const oneHopeless = (): Charter => ({ name: 'one-hopeless', version: 1, text: 'x', profile: {}, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
+  { id: 'furn', title: 'Furnace part', kind: 'milestone', children: [{ id: 'furnace', title: 'A furnace', kind: 'task', check: seen('stone-furnace') }] }] }] });
+test('stay: two agents on one board, a unit that can never be done: model calls are bounded over one hour (and none in the second half)', async () => {
+  const dir = tmp(), board = new Board(dir), c = oneHopeless();
+  const state = { tick: 100 };
+  const calls: Record<string, number[]> = { a1: [], a2: [] };
+  const ac = new AbortController();
+  const hour = 3600 * 60;
+  const run = (agent: string) => runCharter({ agent, charter: c, memory: new Memory(), events: [] as any[], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => state.tick }, signal: ac.signal,
+    team: new Team({ board, agent, charter: c, memory: new Memory() }),
+    sleep: async () => { await new Promise((r) => setImmediate(r)); if (agent === 'a1') state.tick += 300; if (state.tick > 100 + hour) ac.abort(new Error('one hour')); },
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async () => {} },
+    runOne: async () => { calls[agent]!.push(state.tick); return OK; } });
+  await Promise.all([run('a1'), run('a2')]);
+  const all = [...calls.a1!, ...calls.a2!];  assert.ok(state.tick > 100 + hour, 'an hour of fake time passed');
+  assert.ok(all.length <= 20, `${all.length} model calls in an hour (a1 ${calls.a1!.length}, a2 ${calls.a2!.length})`);
+  assert.equal(all.filter((t) => t > 100 + hour / 2).length, 0, 'the second half hour has no model call');
   fs.rmSync(dir, { recursive: true, force: true });
 });

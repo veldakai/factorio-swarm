@@ -187,6 +187,8 @@ export class Team {
     return out;
   }
 
+  /** Failed units of a partner this agent took over already (once per unit per process). */
+  private tookOver = new Set<string>();
   /**
    * Stay mode: failed units go back to claimed by this agent (a retry), unless somebody took them meanwhile. onlyOwn: only units this agent failed.
    * Returns the ids it took back; a unit the partner holds is left (the caller helps).
@@ -197,7 +199,8 @@ export class Team {
     for (const u of this.units) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (!t || t.state !== 'failed' || !unitIds.includes(u.id)) continue;
-      if ((await this.board.retryFailed(t.id, this.agent, 'tried again', onlyOwn)).ok) { out.push(u.id); this.held.add(u.id); this.sharedDone.delete(u.id); }
+      if (!onlyOwn && this.tookOver.has(u.id) && t.agent !== this.agent) continue; // a partner's failed unit is taken over once per process: two agents cannot reopen it for each other without end
+      if ((await this.board.retryFailed(t.id, this.agent, 'tried again', onlyOwn)).ok) { out.push(u.id); this.held.add(u.id); this.sharedDone.delete(u.id); if (t.agent !== this.agent) this.tookOver.add(u.id); }
     }
     return out;
   }

@@ -143,17 +143,21 @@ not hold. When every goal holds, the agent stands by: fuel upkeep, and one model
 a chat line arrives. A run that would end stuck or failed does not end: the agent says once in game chat (typed directly, no model
 turn) and on the board what it is stuck on (for example "mira: I am stuck on Drills with 8 coal each (...),
 looking again in a few minutes."), keeps doing upkeep, and tries again with fresh counters after 5 game minutes.
-Early retries, at most one per 2 game minutes: a chat line for this agent or everyone; a board request or message
+A chat line for this agent or everyone always gets its own model turn at once (it may tell the agent to do
+something else); that turn is not a retry round and spends no look turns, and the stuck goals are retried only if it
+did more than answer. Early retries of the stuck goals, at most one per 2 game minutes: a board request or message
 for this agent (until the rounds are used up); a state change of the stuck unit or of a unit it waits for. After 3
 rounds on the same goals without a goal getting done it stops retrying on its own, says so once, and retries only
-on a chat line or a state change. When a person asks again, three more rounds follow and the stop is said again.
+on a state change, which counts as a round and does not give the rounds back. A chat line gives three more rounds and
+the stop is said again. An agent takes over a unit its partner failed at most once per unit per process (a restart
+forgets it). Worst case for a hopeless unit with two agents: about 15 model calls in the first 10 minutes, then none.
 Without `--stay` stuck still ends the run.
 
 If the model does not answer (a provider error or a timeout of a model call; not a bad key, billing, the spend
 cap or a tool timeout), the process stays: it says "mira: my model is not answering, I keep the base fuelled and
 try again", keeps upkeep going, and asks again after 30 s, 60 s, 120 s, then every 120 s. When it answers it says
 "mira: my model answers again, back to work." After 15 minutes without a successful call the process ends and the
-supervisor restarts it. These waits are not attempts. If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
+supervisor restarts it. These waits are not attempts. Known gap: each failed call counts as an offer of a waiting chat line, and the chat reader drops a line after 3 failed offers (about 3 minutes of downtime). If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
 40, 80 s), at most 5 times per agent per hour, logging the exit summary line; `play status` shows
 "restarted N times". It does not restart on session stop or at the spend cap.
 

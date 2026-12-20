@@ -462,7 +462,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     await standCall('Every goal of the charter holds. Stay in the game: answer anything the owner said in chat (it is in this prompt), keep your machines fuelled and working, and do one useful thing for the base or your partner. Then call finish_task with status done and a short reason.', 'stand_by');
   };
   /** One model turn of a stay-mode wait (the chat is in the prompt). */
-  const standCall = async (text: string, spanName: string): Promise<void> => {
+  const standCall = async (text: string, spanName: string): Promise<Outcome> => {
     const ss = o.tracer.startSpan(spanName, { parent: span });
     inflight = 0;
     o.filler?.setFocus(undefined);
@@ -470,6 +470,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     ss.end();
     costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps; lastModelAt = Date.now();
     if (out.kind === 'stopped' && out.reason !== 'max_steps') await pause(o.stay?.waitMs ?? TEAM_POLL_MS); // the budget stopped the call at once: the chat stays unheard, so do not spin
+    return out;
   };
 
   // Stay mode: a run that would end stuck says so once (chat and board) and waits as a stand-by agent does, then tries again.
@@ -490,10 +491,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /**
    * Stay mode: the run would end stuck on these goals. Says it once, does upkeep, and returns when a retry is due: 5 game minutes (until the
-   * rounds are used up), a chat line for this agent or everyone (answered by one model turn, which gives the rounds back), a board request or
-   * message for this agent (until the rounds are used up), or a state change of the stuck unit or of a unit it waits for. At most one early
-   * retry per EARLY_RETRY_TICKS. After MAX_STUCK_ROUNDS rounds without a goal getting done it says so once and then returns only for a chat
-   * line or a state change. The caller resets the counters of the goals.
+   * rounds are used up), a board request or message for this agent (until the rounds are used up), or a state change of the stuck unit or of a
+   * unit it waits for; at most one such early retry per EARLY_RETRY_TICKS. A chat line is answered at once by its own model turn whatever the
+   * limit; it gives the rounds back, and the goals are retried only when that turn did more than answer. After MAX_STUCK_ROUNDS rounds without a
+   * goal getting done it says so once and then returns only for a state change, which counts as a round and does not give the rounds back (only
+   * a chat line does). The caller resets the counters of the goals.
    */
   let lastEarly: { tick?: number; wall: number } | undefined;
   const earlyOk = async (): Promise<boolean> => {
@@ -517,11 +519,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (;;) {
       if (killed) return;
       try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
-      if ((await o.stay?.chatWaiting?.().catch(() => false)) && await earlyOk()) {
-        await markEarly();
-        await standCall('You are stuck on part of the charter. A player said something in chat (it is in this prompt): answer it, and do what it asks if you can. Then call finish_task with status done and a short reason.', 'stuck_chat');
+      if (await o.stay?.chatWaiting?.().catch(() => false)) { // a human line always gets its model turn at once: the 2-minute limit is for board and state events only
+        const out = await standCall('You are stuck on part of the charter. A player said something in chat (it is in this prompt): answer it, and do what it asks if you can. Then call finish_task with status done and a short reason.', 'stuck_chat');
         stuckRounds.set(key, 0); stuckSaid.delete(`${key}|retired`); // a person asked again: three more rounds, and the stop is said again
-        return;
+        if (out.steps > 1) { await markEarly(); return; } // it did something besides answering (a step beyond finish_task): the stuck goals get a fresh start. A chat turn is not a round and spends no look turns
       }
       if (o.team && sig0) {
         const now = await o.team.wakeSigs(ids).catch(() => sig0);
@@ -555,7 +556,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /**
    * Stay mode, a model call stopped on a provider error or a model-call timeout: waits (upkeep keeps running, no model call) with a backoff of
-   * 30 s, 60 s, 120 s, then 120 s again, and says so in chat once. Returns false when 15 minutes passed without a successful call: the run ends as today.
+   * 30 s, 60 s, 120 s, then 120 s again, and says so in chat once. The retry is the real task call (there is no probe call), so it offers a waiting
+   * chat line to the Ears poll and a failure counts toward its drop after 3 offers; fixing that needs a change in ears.ts (not done here). Returns false when 15 minutes passed without a successful call: the run ends as today.
    */
   const modelWait = async (): Promise<boolean> => {
     if (!down) { down = { wall: Date.now(), ms: 0, step: 0 }; await sayLine(`${o.agent}: my model is not answering, I keep the base fuelled and try again`); }
