@@ -148,6 +148,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   };
   /** What a round took out of furnaces, for the line. */
   const collected = (r: RefuelResult): string[] => r.machines.filter((m) => m.took).map((m) => `took ${Object.entries(m.took!).map(([n, c]) => `${c} ${n}`).join(' and ')} from the ${m.name} at ${m.x}, ${m.y}`);
+  /** What the round saw of each machine it fuelled, after the fuel went in (the look it recorded): the claim and the goal check read the same numbers. */
+  const after = (r: RefuelResult): string[] => { const f = r.machines.filter((m) => m.added > 0 && m.now !== undefined); return f.length ? [`after fuelling: ${f.map((m) => `${m.name} at ${m.x}, ${m.y} holds ${m.now} fuel${m.status ? `, ${m.status}` : ''}`).join('; ')}`] : []; };
   const COLLECT = { items: FURNACE_OUTPUTS, above: HALF_STACK };
   const unreach = (r: RefuelResult) => (r.unreachable.length ? [`could not reach ${r.unreachable.map((u) => `${u.name} at ${u.x}, ${u.y}: ${u.reason}`).join(', ')}`] : []);
 
@@ -247,7 +249,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const seen = new Map<string, number>();
     for (const m of r.machines) seen.set(m.status ?? 'unknown', (seen.get(m.status ?? 'unknown') ?? 0) + 1);
     const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}`;
-    const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost];
+    const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost];
     const why = [...(fuelRun ? [`${names(low)} was low`] : noCoal ? [`${names(low)} runs low but you carry no coal`] : []), ...(watch.length ? [looked] : [])];
     const line = r.ok
       ? `${label} (done for you, it walked): ${[...why, ...bits].join('; ')}${fuelRun ? `; the bag now holds about ${r.left} coal` : ''}${where ? `; you stand at ${at(where)}` : ''}.`
@@ -276,7 +278,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       return { ran: true, ok: false, line: `Final supply failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { took }, ...(refused.length ? { refused } : {}) };
     }
     const added = r.machines.reduce((s, m) => s + m.added, 0);
-    const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r)];
+    const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`, ...after(r)] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r)];
     return { ran: true, ok: r.ok, line: `Final supply${r.ok ? '' : ` failed: ${r.reason}`}: ${bits.join('; ')}`, detail: { took, added, carried, machines: r.machines.length, unreachable: r.unreachable.length }, ...(refused.length ? { refused } : {}) };
   };
   return { step, supply, rounds: () => rounds, notes: () => notes, watches: () => watchRuns };

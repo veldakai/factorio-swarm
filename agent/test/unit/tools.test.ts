@@ -442,3 +442,80 @@ test('the walk is limited to 150 tiles, exactly at the boundary', async () => {
   await run('take_from', b.hands, { name: 'stone-furnace', x: 151, y: 2 }); // 149.96 tiles: still walked
   assert.ok(b.calls.some((c) => c[0] === 'walkTo'));
 });
+
+
+// ---------- fresh after act: the look the tool makes after the change is the machine's fresh look ----------
+
+const DRILL_AT = { x: 10, y: 4 };
+const keyOf = (name: string, p: { x: number; y: number }) => `${name}@${p.x},${p.y}`;
+const drillFact = (fuel: number, extra: object = {}) => ({ name: 'burner-mining-drill', type: 'mining-drill', position: DRILL_AT, status: 'working', fuel: [{ name: 'coal', count: fuel }], ...extra });
+const FAR = { name: 'stone-furnace', type: 'furnace', position: { x: 80, y: 4 }, status: 'working', fuel: [{ name: 'coal', count: 9 }] };
+
+/** A drill holding 5 coal that a tool fuels to 20; the hover reads what it holds when it is made. */
+function drillWorld(tool: string) {
+  const st = { fuel: 5 };
+  const changeIt = async () => { st.fuel = 20; return { ok: true }; };
+  const over: Record<string, any> = { insertInto: async () => { st.fuel = 20; return { ok: true, moved: 15, requested: 15 }; }, takeFrom: changeIt, pickFromSlot: changeIt, putInSlot: changeIt };
+  const calls0: any[] = [];
+  const { hands, calls, memory } = fakeHands(
+    { ...over, self: async () => ({ tick: 3000, position: { x: 10, y: 6 } }), opened: async () => ({ name: 'burner-mining-drill', type: 'mining-drill', position: DRILL_AT, status: 'working', recipe: null, progress: null,
+        inventories: { fuel: { size: 1, items: [{ slot: 1, name: 'coal', count: st.fuel }] } } }) },
+    { feedLab: changeIt as any, at: async (t: any) => { // the hover: reads the machine as it is now and remembers it, as Looks.at does
+      const v = drillFact(st.fuel); memory.remember('at', keyOf(v.name, v.position), v, { tick: 3000, wall: 0 }); calls0.push('hover'); return { ok: true, value: v, tick: 3000, ageTicks: 0, remembered: false }; } });
+  memory.remember('at', keyOf('burner-mining-drill', DRILL_AT), drillFact(5, { drop_target: { name: 'stone-furnace', position: { x: 10, y: 2 } } }), { tick: 1000, wall: 0 });
+  memory.remember('at', keyOf(FAR.name, FAR.position), FAR, { tick: 1000, wall: 0 });
+  const input: Record<string, any> = {
+    insert_into: { name: 'burner-mining-drill', x: 10, y: 4, item: 'coal', count: 15 }, take_from: { name: 'burner-mining-drill', x: 10, y: 4, reason: '' },
+    pick_from_slot: { name: 'burner-mining-drill', x: 10, y: 4, role: 'fuel', slot: 1, reason: '' }, put_in_slot: { name: 'burner-mining-drill', x: 10, y: 4, role: 'fuel', slot: 1, item: 'coal' },
+    feed_lab: { name: 'burner-mining-drill', x: 10, y: 4, pack: 'coal' },
+  };
+  return { hands, calls, calls0, memory, st, input: input[tool], now: { tick: 3100, wall: 0 } };
+}
+
+for (const [tool, how] of [['insert_into', 'hover'], ['take_from', 'hover'], ['feed_lab', 'hover'], ['pick_from_slot', 'window'], ['put_in_slot', 'window']] as const) {
+  test(`${tool}: afterwards the machine's fact is fresh at the current tick and holds the values after the change; other machines' facts stay fresh`, async () => {
+    const w = drillWorld(tool);
+    const r = await run(tool, w.hands, w.input);
+    assert.equal(r.ok, true);
+    const f = w.memory.recall<any>('at', keyOf('burner-mining-drill', DRILL_AT), w.now)!;
+    assert.equal(f.stale, false);
+    assert.equal(f.tick, 3000);
+    assert.deepEqual(f.value.fuel, [{ name: 'coal', count: 20 }], 'after the change, not the 5 before it');
+    assert.deepEqual(r.now_in_it.fuel, [{ name: 'coal', count: 20 }]);
+    assert.equal(w.memory.recall('at', keyOf(FAR.name, FAR.position), w.now)!.stale, false, "another machine's look is not voided");
+    // the order is act, then look: nothing was recorded for the target between the change and the look
+    const names = w.calls.map((c) => c[0]);
+    const act = ({ insert_into: 'insertInto', take_from: 'takeFrom', feed_lab: 'looks.feedLab', pick_from_slot: 'pickFromSlot', put_in_slot: 'putInSlot' } as Record<string, string>)[tool];
+    const look = how === 'hover' ? 'looks.at' : 'opened';
+    assert.ok(names.lastIndexOf(look) > names.indexOf(act), 'the look comes after the act');
+    if (how === 'window') {
+      assert.ok(!names.includes('looks.at') && !names.includes('closeGui'), 'the open window is read, not closed or hovered');
+      assert.deepEqual(f.value.drop_target, { name: 'stone-furnace', position: { x: 10, y: 2 } }, 'what a drill drops on does not change by moving items');
+    }
+  });
+}
+
+test('a failed tool records no look, and the look of the changed machine stays stale', async () => {
+  for (const tool of ['insert_into', 'put_in_slot']) {
+    const w = drillWorld(tool);
+    const bad = fakeHands({ insertInto: async () => ({ ok: false, reason: 'not in inventory' }), putInSlot: async () => ({ ok: false, reason: 'hand is empty' }) });
+    bad.memory.remember('at', keyOf('burner-mining-drill', DRILL_AT), drillFact(5), { tick: 1000, wall: 0 });
+    const r = await run(tool, bad.hands, w.input);
+    assert.equal(r.ok, false);
+    assert.equal(bad.memory.recall('at', keyOf('burner-mining-drill', DRILL_AT), w.now)!.stale, true, tool);
+    assert.ok(!bad.calls.some((c) => c[0] === 'looks.at' || c[0] === 'opened'), tool);
+  }
+});
+
+test('a window of another machine is not recorded as the target; a look that throws leaves the fact stale and the result ok', async () => {
+  const w = drillWorld('put_in_slot');
+  const other = fakeHands({ opened: async () => ({ name: 'wooden-chest', type: 'container', position: { x: 3, y: 3 }, status: 'normal', recipe: null, progress: null, inventories: {} }) });
+  other.memory.remember('at', keyOf('burner-mining-drill', DRILL_AT), drillFact(5), { tick: 1000, wall: 0 });
+  assert.equal((await run('put_in_slot', other.hands, w.input)).ok, true);
+  assert.equal(other.memory.recall('at', keyOf('burner-mining-drill', DRILL_AT), w.now)!.stale, true);
+  const t = fakeHands({}, { at: async () => { throw new Error('character is nil'); } });
+  t.memory.remember('at', keyOf('burner-mining-drill', DRILL_AT), drillFact(5), { tick: 1000, wall: 0 });
+  const r = await run('insert_into', t.hands, w.input);
+  assert.equal(r.ok, true);
+  assert.equal(t.memory.recall('at', keyOf('burner-mining-drill', DRILL_AT), w.now)!.stale, true);
+});

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../src/memory.ts';
-import { refuelRound, rememberedBurners, shortWay, COAL_CHEST_KEEP, type CoalHands, type FetchOptions, type RefuelHands } from '../../src/routines/refuel.ts';
+import { refuelRound, takeCoalFromChests, rememberedBurners, shortWay, COAL_CHEST_KEEP, type CoalHands, type FetchOptions, type RefuelHands } from '../../src/routines/refuel.ts';
 import type { Pos } from '../../src/senses.ts';
 
 type M = { name: string; type: string; position: Pos; fuel: number; status: string; plates?: number };
@@ -380,4 +380,34 @@ test('fetch: a chat line arriving right after the take does not skip the put-bac
   assert.equal(r.ok && r.interrupted, 'chat');
   assert.equal(chest.held, COAL_CHEST_KEEP);
   assert.ok(calls.indexOf('putback 15 10') > calls.findIndex((c) => c.startsWith('take')));
+});
+
+
+test('a chest take, taken or refused, voids only that chest\'s look: the looks at machines elsewhere stay fresh', async () => {
+  for (const refuse of [undefined, 'refused: take_from the wooden-chest at 15, 0: it is not yours (placed by nova)']) {
+    const w = world([drill(10, 0, 5), furnace(60, 0, 8)], { coal: 0 });
+    seen(w);
+    chestAt(w, 15, 40);
+    const chest = { held: 40, ...(refuse ? { refuse } : {}) };
+    const hands: CoalHands = { ...fetchHands(w, chest), changed: (k) => w.memory.invalidate(k) }; // as the real hands: the invalidation reaches Memory
+    await takeCoalFromChests(hands, w.memory, { now: { tick: 50, wall: 0 }, need: 20, left: () => 60000 });
+    const stale = (key: string) => w.memory.recall('at', key, { tick: 50, wall: 0 })!.stale;
+    assert.equal(stale('burner-mining-drill@10,0'), false, `the drill's look, ${refuse ? 'refused' : 'taken'}`);
+    assert.equal(stale('stone-furnace@60,0'), false, "the far furnace's look");
+    assert.equal(stale('wooden-chest@15,0'), true, "the chest's own look");
+  }
+});
+
+test('a round over the named machines leaves the look of a machine it did not visit fresh, and the fuelled ones hold the values after the fuel', async () => {
+  const w = world([drill(10, 0, 5), drill(12, 0, 5), furnace(60, 0, 8)], { coal: 100 });
+  seen(w);
+  const r = await refuelRound(w.hands, { target: 20, reserve: 0, machines: [{ name: 'burner-mining-drill', position: { x: 10, y: 0 } }, { name: 'burner-mining-drill', position: { x: 12, y: 0 } }] });
+  assert.equal(r.ok, true);
+  const f = (key: string) => w.memory.recall<any>('at', key, { tick: 150, wall: 0 })!;
+  for (const k of ['burner-mining-drill@10,0', 'burner-mining-drill@12,0']) {
+    assert.equal(f(k).stale, false, k);
+    assert.equal(f(k).value.fuel[0].count, 20, `${k} holds what the world holds after the fuel`);
+  }
+  assert.equal(f('stone-furnace@60,0').stale, false);
+  assert.deepEqual(r.machines.map((m) => m.now), [20, 20]);
 });

@@ -898,23 +898,56 @@ export function forgettingPickUp(tool: Tool): Tool {
 }
 
 /**
- * insert_into: after a transfer that worked, hover the machine again (the gesture of looking at what it holds now) and remember
- * that, instead of leaving only a stale fact. The hover can fail (off screen); then the fact stays stale.
+ * A tool that changes one machine ends by reading what the player sees of it and remembers that as the fresh look, in this order: act,
+ * look, record. Never a look taken before the change. "hover": the hover gesture again (insert_into, take_from, feed_lab). "window": the
+ * window the tool left open is read, not closed (pick_from_slot and put_in_slot leave a stack in the hand and the window open for the next
+ * click); the fields are the ones the hover shows, from what the window shows. A look that fails leaves the fact stale. Only after a success.
  */
-export function freshAfterInsert(tool: Tool): Tool {
+export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
+  const added = how === 'hover' ? ' Afterwards it hovers the machine, so the answer also says what it holds now.' : ' Afterwards it reads the open window, so the answer also says what the machine holds now.';
   return {
     ...tool,
-    description: `${tool.description} Afterwards it hovers the machine, so the answer also says what it holds now.`,
+    description: `${tool.description}${added}`,
     async run(h, i) {
       const r = await tool.run(h, i);
       if (!r.ok) return r;
       try {
-        const l = await h.looks.at({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, { refresh: true });
-        if (l.ok) { const v = hoveredOut(l.value); return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}) } }; }
-      } catch { /* the transfer worked; the fact stays stale */ }
+        const v = how === 'hover' ? await hoverAfter(h, i) : await windowAfter(h, i);
+        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}) } };
+      } catch { /* the change was made; the fact stays stale */ }
       return r;
     },
   };
+}
+
+type Hands_ = Parameters<Tool['run']>[0];
+const asTarget = (i: Record<string, unknown>) => ({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
+
+async function hoverAfter(h: Hands_, i: Record<string, unknown>): Promise<ReturnType<typeof hoveredOut> | undefined> {
+  const l = await h.looks.at(asTarget(i), { refresh: true }); // remembers the fresh look itself, after the change
+  return l.ok ? hoveredOut(l.value) : undefined;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const sumByName = (slots: { name: string; count: number }[]): Item[] => {
+  const m = new Map<string, number>();
+  for (const s of slots) m.set(s.name, (m.get(s.name) ?? 0) + s.count);
+  return [...m].map(([name, count]) => ({ name, count }));
+};
+
+/** What the open window of the target shows, in the hover's fields (fuel; contents = everything else together), recorded as the fresh look. */
+async function windowAfter(h: Hands_, i: Record<string, unknown>): Promise<ReturnType<typeof hoveredOut> | undefined> {
+  const t = asTarget(i);
+  const o = await h.opened();
+  if (!o || o.name !== t.name || Math.hypot(o.position.x - t.position.x, o.position.y - t.position.y) > 0.5) return undefined;
+  const fuel = sumByName(o.inventories.fuel?.items ?? []);
+  const contents = sumByName(['contents', 'input', 'output'].flatMap((role) => o.inventories[role]?.items ?? []));
+  const key = `${o.name}@${r2(o.position.x)},${r2(o.position.y)}`;
+  const old = h.looks.memory.recall<Hovered>('at', key, { tick: 0, wall: 0 })?.value; // fixed things (what a drill drops on) do not change by moving items
+  const v: Hovered = { ...(old?.drop_target ? { drop_target: old.drop_target } : {}), ...(old?.mining_target ? { mining_target: old.mining_target } : {}),
+    name: o.name, type: o.type, position: o.position, status: o.status, ...(contents.length ? { contents } : {}), ...(fuel.length ? { fuel } : {}) };
+  h.looks.memory.remember('at', key, v, { tick: (await h.self()).tick, wall: Date.now() });
+  return hoveredOut(v);
 }
 
 /**
@@ -1040,8 +1073,8 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
-    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterInsert(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS))), withReason(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS))), withReason(walkingFirst(pickFromSlot, REACH_WHYS)), walkingFirst(putInSlot, REACH_WHYS), refuelRoundWith(opts.interrupted),
-    lookTechnologies, startResearch, withReason(setRecipe), feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
+    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window'), refuelRoundWith(opts.interrupted),
+    lookTechnologies, startResearch, withReason(setRecipe), freshAfterAct(keepingOtherLooks(feedLab), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,
   );
 }

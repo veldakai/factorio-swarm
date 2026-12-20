@@ -103,6 +103,15 @@ function forgetMachine(mem: Looks['memory'], m: Machine): void {
   }
 }
 
+/** One machine's hover facts are doubtful (a transfer touched it, or its re-read failed); every other machine's look stays as true as it was. */
+function staleMachine(mem: Looks['memory'] | Memory, m: { name: string; position: Pos }): void {
+  const now = { tick: 0, wall: 0 };
+  for (const key of mem.keys('at')) {
+    const v = mem.recall<{ name?: string; position?: Pos }>('at', key, now)?.value;
+    if (v?.name === m.name && v.position && dist(v.position, m.position) < 0.5) mem.invalidate('at', key);
+  }
+}
+
 /** The burner machines Memory knows, once each (a hover fact wins over a placement). */
 export function rememberedBurners(memory: Looks['memory'], now = { tick: 0, wall: 0 }): Machine[] {
   const out: Machine[] = [];
@@ -241,19 +250,19 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     const w = dist(here, c.position) > 6 ? await h.walkTo(c.position, 3.5, Math.max(1000, o.left() - 3000)) : { ok: true as const };
     if (!w.ok) { took.push(`could not walk to ${where} (${w.reason})`); continue; }
     const t = await h.takeFrom({ name: c.name, position: c.position }, 'coal');
-    h.changed('inventory'); h.changed('at');
+    h.changed('inventory'); staleMachine(memory, c); // a take changes the bag and this chest, no other machine's look
     if (t.ok) {
       const got = t.taken.coal ?? 0;
       const back = h.putBack ? Math.min(keep, urgent ? Math.max(0, carried + got - urgent) : got) : 0;
       let put: { ok: boolean; reason?: string } | undefined;
-      try { h.changed('inventory'); h.changed('at'); } finally { // no interrupt check between the take and the put-back
+      try { h.changed('inventory'); staleMachine(memory, c); } finally { // no interrupt check between the take and the put-back
         if (back > 0) put = await h.putBack!({ name: c.name, position: c.position }, 'coal', back).catch((e) => ({ ok: false, reason: String(e?.message ?? e) }));
       }
       if (put && !put.ok) {
         stranded.push({ chest: c.position, coal: back });
-        for (const k of memory.keys('at')) { const v = memory.recall<Hovered>('at', k, o.now)?.value; if (v && v.name === c.name && dist(v.position, c.position) < 0.5) memory.invalidate('at', k); }
+        staleMachine(memory, c);
       }
-      h.changed('inventory'); h.changed('at');
+      h.changed('inventory'); staleMachine(memory, c);
       await h.look?.({ name: c.name, position: c.position }).catch(() => {}); // after the put-back: what is left, so the goals read the real count
       took.push(`took ${put?.ok ? got - back : got} coal from ${where}${put?.ok ? `, left ${back} in it` : put ? ` (could not put ${back} back: ${put.reason}; ${back} coal that belongs in the chest at ${r0(c.position)} is still in the bag)` : ''}`);
     } else {
@@ -366,7 +375,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
         }
         if (took) {
           const again = await h.looks.at({ name: m.name, position: m.position }, { refresh: true });
-          if (again.ok) look = again; else h.looks.changed('at');
+          if (again.ok) look = again; else staleMachine(mem, m); // this machine only
         }
       }
       const had = fuelOf(look.value);
@@ -382,7 +391,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       const moved = ins.ok ? ins.moved : 0;
       left -= moved;
       const after = await h.looks.at({ name: m.name, position: m.position }, { refresh: true });
-      if (!after.ok) h.looks.changed('at'); // could not read it again: every hover fact is doubtful now
+      if (!after.ok) staleMachine(mem, m); // could not read it again after the fuel went in: this machine's fact is doubtful, the others are not
       rows.push(row({ had, added: moved, ...(took ? { took } : {}), ...(after.ok ? { now: fuelOf(after.value), status: after.value.status } : {}), ...(ins.ok ? {} : { note: ins.reason }) }));
     }
     return { ok: true, ...(chatted ? { interrupted: 'chat' as const } : {}), ...summary() };

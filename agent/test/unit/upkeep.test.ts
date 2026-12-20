@@ -678,3 +678,14 @@ test('fuel-keep: a later look at a skipped machine lifts the skip', async () => 
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), r.st.tick - 10); // someone looked at it since
   assert.ok((await r.up.step())?.ran);
 });
+
+
+test('the line says what the round saw of each fuelled machine after the fuel went in, and nothing for one it did not fuel', async () => {
+  const r = rig({ round: () => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 40, left: 10, machines: [
+    { name: 'burner-mining-drill', x: 10, y: 10, had: 1, added: 19, now: 20, status: 'working' }, { name: 'stone-furnace', x: 30, y: 0, had: 12, added: 0, now: 12, status: 'working' }], unreachable: [], seconds: 3, routine: 'refuel_round', version: 1 }) });
+  see(r.memory, hover({ fuel: [{ name: 'coal', count: 1 }] }), 1000);
+  see(r.memory, hover({ name: 'stone-furnace', type: 'furnace', position: { x: 30, y: 0 }, fuel: [{ name: 'coal', count: 12 }] }), 1000);
+  const rep = (await r.up.step())!;
+  assert.match(rep.line, /after fuelling: burner-mining-drill at 10, 10 holds 20 fuel, working;/);
+  assert.ok(!/stone-furnace at 30, 0 holds/.test(rep.line));
+});
