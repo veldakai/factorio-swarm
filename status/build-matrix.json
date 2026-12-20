@@ -646,7 +646,7 @@
         {
           "id": "stream-control",
           "title": "Stream control: OBS scenes, live commands and Stream Deck plugin for play sessions",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
           "note": "per-app audio, no global capture"
         }

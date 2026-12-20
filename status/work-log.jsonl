@@ -326,3 +326,4 @@
 {"at":"2026-12-20T13:25:46.749Z","item":"stream-control","phase":"accepted","note":"Reviewed with fixes. Agent feeds live off the active Space with hidden windows shown; owner feed binds. Stream Deck import and mic level untested"}
 {"at":"2026-12-20T13:25:46.835Z","item":"stream-control","phase":"committed","commit":"28f60e6"}
 {"at":"2026-12-20T13:35:09.459Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"per-app audio, no global capture"}
+{"at":"2026-12-20T13:52:38.876Z","item":"stream-control","phase":"committed","commit":"e732fb2"}
