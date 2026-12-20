@@ -1,50 +1,156 @@
 {
-  "version": 1,
+  "version": 2,
   "screenedFrom": 7001,
-  "screenedCount": 20,
-  "at": "2026-12-19T17:06:59.324Z",
+  "screenedCount": 180,
+  "at": "2026-12-20T07:37:39.330Z",
   "dev": [
     {
       "seed": 1577936,
       "class": "easy",
-      "score": 259
+      "score": 254,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "easy, no tree within 40 tiles; kept from the earlier set"
+    },
+    {
+      "seed": 1368478,
+      "class": "easy",
+      "score": 263,
+      "traits": [],
+      "why": "easy; fills the easy quota"
     },
     {
       "seed": 111730,
       "class": "typical",
-      "score": 294
+      "score": 295,
+      "traits": [
+        "no-trees",
+        "far-coal"
+      ],
+      "why": "typical, no tree within 40 tiles, coal farther than 80 tiles; kept from the earlier set"
     },
     {
       "seed": 1787394,
       "class": "typical",
-      "score": 302
+      "score": 295,
+      "traits": [
+        "no-trees",
+        "enemy-near"
+      ],
+      "why": "typical, no tree within 40 tiles, enemy base within 150 tiles; kept from the earlier set"
+    },
+    {
+      "seed": 321188,
+      "class": "typical",
+      "score": 301,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "typical, no tree within 40 tiles; fills the typical quota"
+    },
+    {
+      "seed": 3777245,
+      "class": "typical",
+      "score": 305,
+      "traits": [],
+      "why": "typical; fills the typical quota"
+    },
+    {
+      "seed": 1473207,
+      "class": "hard",
+      "score": 315,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "hard, no tree within 40 tiles; fills the hard quota"
     },
     {
       "seed": 7001,
       "class": "hard",
-      "score": 404
+      "score": 397,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "hard, no tree within 40 tiles; kept from the earlier set"
     }
   ],
   "heldout": [
     {
-      "seed": 1054291,
+      "seed": 1263749,
       "class": "easy",
-      "score": 265
+      "score": 279,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "easy, no tree within 40 tiles; kept from the earlier set"
     },
     {
-      "seed": 1263749,
-      "class": "typical",
-      "score": 289
+      "seed": 1054291,
+      "class": "easy",
+      "score": 280,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "easy, no tree within 40 tiles; kept from the earlier set"
     },
     {
       "seed": 1996852,
       "class": "typical",
-      "score": 300
+      "score": 295,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "typical, no tree within 40 tiles; kept from the earlier set"
+    },
+    {
+      "seed": 15925809,
+      "class": "typical",
+      "score": 300,
+      "traits": [
+        "no-trees",
+        "far-coal"
+      ],
+      "why": "typical, no tree within 40 tiles, coal farther than 80 tiles; the heldout set's start with \"coal farther than 80 tiles\""
+    },
+    {
+      "seed": 425917,
+      "class": "typical",
+      "score": 302,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "typical, no tree within 40 tiles; fills the typical quota"
+    },
+    {
+      "seed": 9432611,
+      "class": "typical",
+      "score": 312,
+      "traits": [],
+      "why": "typical; fills the typical quota"
     },
     {
       "seed": 949562,
       "class": "hard",
-      "score": 328
+      "score": 323,
+      "traits": [
+        "no-trees"
+      ],
+      "why": "hard, no tree within 40 tiles; kept from the earlier set"
+    },
+    {
+      "seed": 7756947,
+      "class": "hard",
+      "score": 324,
+      "traits": [
+        "no-trees",
+        "enemy-near"
+      ],
+      "why": "hard, no tree within 40 tiles, enemy base within 150 tiles; the heldout set's start with \"enemy base within 150 tiles\""
     }
+  ],
+  "missingTraits": [
+    "water-near",
+    "water-far"
   ]
 }

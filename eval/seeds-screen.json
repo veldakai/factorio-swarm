@@ -1,8 +1,9 @@
 {
   "from": 7001,
-  "count": 20,
+  "count": 180,
   "step": 104729,
   "game": "2.1.25",
+  "map": "default",
   "rows": [
     {
       "seed": 7001,
@@ -14,11 +15,49 @@
       "copper": 83,
       "coal": 37,
       "stone": 61,
-      "water": 51,
+      "water": 44,
       "tree": 113,
       "cliffs": 0,
-      "score": 404,
-      "valid": true
+      "score": 397,
+      "valid": true,
+      "enemy": 251,
+      "waterShare": 0.027,
+      "patches": {
+        "iron": {
+          "tiles": 482,
+          "amount": 314572
+        },
+        "copper": {
+          "tiles": 370,
+          "amount": 243247
+        },
+        "coal": {
+          "tiles": 319,
+          "amount": 241352
+        },
+        "stone": {
+          "tiles": 217,
+          "amount": 191550
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 44,
+          "y": -39
+        },
+        "copper": {
+          "x": 79,
+          "y": 28
+        },
+        "coal": {
+          "x": 35,
+          "y": 15
+        },
+        "stone": {
+          "x": 19,
+          "y": -58
+        }
+      }
     },
     {
       "seed": 111730,
@@ -30,11 +69,49 @@
       "copper": 49,
       "coal": 84,
       "stone": 35,
-      "water": 51,
+      "water": 52,
       "tree": 42,
       "cliffs": 0,
-      "score": 294,
-      "valid": true
+      "score": 295,
+      "valid": true,
+      "enemy": 167,
+      "waterShare": 0.028,
+      "patches": {
+        "iron": {
+          "tiles": 570,
+          "amount": 273866
+        },
+        "copper": {
+          "tiles": 412,
+          "amount": 269270
+        },
+        "coal": {
+          "tiles": 314,
+          "amount": 215472
+        },
+        "stone": {
+          "tiles": 306,
+          "amount": 295040
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -17,
+          "y": -27
+        },
+        "copper": {
+          "x": 0,
+          "y": 49
+        },
+        "coal": {
+          "x": 63,
+          "y": -56
+        },
+        "stone": {
+          "x": 15,
+          "y": -31
+        }
+      }
     },
     {
       "seed": 216459,
@@ -46,11 +123,49 @@
       "copper": 31,
       "coal": 52,
       "stone": 52,
-      "water": 51,
+      "water": 46,
       "tree": 56,
       "cliffs": 0,
-      "score": 283,
-      "valid": true
+      "score": 278,
+      "valid": true,
+      "enemy": 216,
+      "waterShare": 0.041,
+      "patches": {
+        "iron": {
+          "tiles": 506,
+          "amount": 301602
+        },
+        "copper": {
+          "tiles": 412,
+          "amount": 419293
+        },
+        "coal": {
+          "tiles": 325,
+          "amount": 282499
+        },
+        "stone": {
+          "tiles": 276,
+          "amount": 222186
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 40,
+          "y": -9
+        },
+        "copper": {
+          "x": 7,
+          "y": 31
+        },
+        "coal": {
+          "x": 18,
+          "y": 49
+        },
+        "stone": {
+          "x": -50,
+          "y": 13
+        }
+      }
     },
     {
       "seed": 321188,
@@ -62,11 +177,49 @@
       "copper": 49,
       "coal": 68,
       "stone": 38,
-      "water": 51,
+      "water": 48,
       "tree": 45,
       "cliffs": 0,
-      "score": 304,
-      "valid": true
+      "score": 301,
+      "valid": true,
+      "enemy": 175,
+      "waterShare": 0.027,
+      "patches": {
+        "iron": {
+          "tiles": 532,
+          "amount": 368558
+        },
+        "copper": {
+          "tiles": 494,
+          "amount": 478027
+        },
+        "coal": {
+          "tiles": 266,
+          "amount": 239062
+        },
+        "stone": {
+          "tiles": 217,
+          "amount": 134164
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 31,
+          "y": -43
+        },
+        "copper": {
+          "x": 49,
+          "y": 8
+        },
+        "coal": {
+          "x": 14,
+          "y": 67
+        },
+        "stone": {
+          "x": 2,
+          "y": -37
+        }
+      }
     },
     {
       "seed": 425917,
@@ -78,11 +231,49 @@
       "copper": 49,
       "coal": 67,
       "stone": 37,
-      "water": 51,
+      "water": 48,
       "tree": 53,
       "cliffs": 0,
-      "score": 305,
-      "valid": true
+      "score": 302,
+      "valid": true,
+      "enemy": 250,
+      "waterShare": 0.046,
+      "patches": {
+        "iron": {
+          "tiles": 567,
+          "amount": 285883
+        },
+        "copper": {
+          "tiles": 431,
+          "amount": 249620
+        },
+        "coal": {
+          "tiles": 432,
+          "amount": 428171
+        },
+        "stone": {
+          "tiles": 233,
+          "amount": 200105
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -46,
+          "y": 14
+        },
+        "copper": {
+          "x": 45,
+          "y": -21
+        },
+        "coal": {
+          "x": 49,
+          "y": 46
+        },
+        "stone": {
+          "x": 36,
+          "y": 9
+        }
+      }
     },
     {
       "seed": 530646,
@@ -94,11 +285,49 @@
       "copper": 33,
       "coal": 53,
       "stone": 43,
-      "water": 51,
+      "water": 59,
       "tree": 46,
       "cliffs": 0,
-      "score": 267,
-      "valid": true
+      "score": 275,
+      "valid": true,
+      "enemy": 276,
+      "waterShare": 0.014,
+      "patches": {
+        "iron": {
+          "tiles": 717,
+          "amount": 444776
+        },
+        "copper": {
+          "tiles": 338,
+          "amount": 233546
+        },
+        "coal": {
+          "tiles": 353,
+          "amount": 348310
+        },
+        "stone": {
+          "tiles": 183,
+          "amount": 107944
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 0,
+          "y": 41
+        },
+        "copper": {
+          "x": -31,
+          "y": -8
+        },
+        "coal": {
+          "x": 23,
+          "y": 49
+        },
+        "stone": {
+          "x": 41,
+          "y": 15
+        }
+      }
     },
     {
       "seed": 635375,
@@ -110,11 +339,49 @@
       "copper": 58,
       "coal": 41,
       "stone": 36,
-      "water": 51,
+      "water": 46,
       "tree": 51,
       "cliffs": 0,
-      "score": 289,
-      "valid": true
+      "score": 284,
+      "valid": true,
+      "enemy": 200,
+      "waterShare": 0.035,
+      "patches": {
+        "iron": {
+          "tiles": 477,
+          "amount": 260787
+        },
+        "copper": {
+          "tiles": 341,
+          "amount": 268315
+        },
+        "coal": {
+          "tiles": 370,
+          "amount": 386950
+        },
+        "stone": {
+          "tiles": 202,
+          "amount": 113228
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -45,
+          "y": -24
+        },
+        "copper": {
+          "x": -36,
+          "y": -45
+        },
+        "coal": {
+          "x": 0,
+          "y": -40
+        },
+        "stone": {
+          "x": -33,
+          "y": -12
+        }
+      }
     },
     {
       "seed": 740104,
@@ -126,11 +393,49 @@
       "copper": 54,
       "coal": 47,
       "stone": 69,
-      "water": 51,
+      "water": 46,
       "tree": 59,
       "cliffs": 0,
-      "score": 313,
-      "valid": true
+      "score": 308,
+      "valid": true,
+      "enemy": 191,
+      "waterShare": 0.063,
+      "patches": {
+        "iron": {
+          "tiles": 541,
+          "amount": 308692
+        },
+        "copper": {
+          "tiles": 473,
+          "amount": 423776
+        },
+        "coal": {
+          "tiles": 264,
+          "amount": 275810
+        },
+        "stone": {
+          "tiles": 196,
+          "amount": 115633
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -15,
+          "y": -29
+        },
+        "copper": {
+          "x": 32,
+          "y": -43
+        },
+        "coal": {
+          "x": 38,
+          "y": -28
+        },
+        "stone": {
+          "x": 69,
+          "y": -5
+        }
+      }
     },
     {
       "seed": 844833,
@@ -142,11 +447,49 @@
       "copper": 52,
       "coal": 65,
       "stone": 48,
-      "water": 51,
+      "water": 44,
       "tree": 50,
       "cliffs": 0,
-      "score": 304,
-      "valid": true
+      "score": 297,
+      "valid": true,
+      "enemy": 154,
+      "waterShare": 0.027,
+      "patches": {
+        "iron": {
+          "tiles": 534,
+          "amount": 261995
+        },
+        "copper": {
+          "tiles": 406,
+          "amount": 297170
+        },
+        "coal": {
+          "tiles": 326,
+          "amount": 288475
+        },
+        "stone": {
+          "tiles": 245,
+          "amount": 196390
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -34,
+          "y": 16
+        },
+        "copper": {
+          "x": -16,
+          "y": 50
+        },
+        "coal": {
+          "x": -63,
+          "y": -11
+        },
+        "stone": {
+          "x": -21,
+          "y": -42
+        }
+      }
     },
     {
       "seed": 949562,
@@ -158,11 +501,49 @@
       "copper": 69,
       "coal": 56,
       "stone": 36,
-      "water": 51,
+      "water": 46,
       "tree": 52,
       "cliffs": 0,
-      "score": 328,
-      "valid": true
+      "score": 323,
+      "valid": true,
+      "enemy": 169,
+      "waterShare": 0.066,
+      "patches": {
+        "iron": {
+          "tiles": 535,
+          "amount": 247132
+        },
+        "copper": {
+          "tiles": 417,
+          "amount": 343561
+        },
+        "coal": {
+          "tiles": 314,
+          "amount": 249023
+        },
+        "stone": {
+          "tiles": 263,
+          "amount": 245215
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 61,
+          "y": -20
+        },
+        "copper": {
+          "x": -37,
+          "y": -57
+        },
+        "coal": {
+          "x": -46,
+          "y": 31
+        },
+        "stone": {
+          "x": 28,
+          "y": -22
+        }
+      }
     },
     {
       "seed": 1054291,
@@ -174,11 +555,49 @@
       "copper": 45,
       "coal": 36,
       "stone": 63,
-      "water": 51,
+      "water": 66,
       "tree": 46,
       "cliffs": 0,
-      "score": 265,
-      "valid": true
+      "score": 280,
+      "valid": true,
+      "enemy": 152,
+      "waterShare": 0.009,
+      "patches": {
+        "iron": {
+          "tiles": 547,
+          "amount": 277913
+        },
+        "copper": {
+          "tiles": 404,
+          "amount": 392435
+        },
+        "coal": {
+          "tiles": 397,
+          "amount": 439485
+        },
+        "stone": {
+          "tiles": 149,
+          "amount": 99906
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 19,
+          "y": -15
+        },
+        "copper": {
+          "x": 20,
+          "y": -40
+        },
+        "coal": {
+          "x": 35,
+          "y": -8
+        },
+        "stone": {
+          "x": -6,
+          "y": -62
+        }
+      }
     },
     {
       "seed": 1159020,
@@ -190,11 +609,49 @@
       "copper": 40,
       "coal": 56,
       "stone": 41,
-      "water": 51,
+      "water": 52,
       "tree": 45,
       "cliffs": 0,
-      "score": 272,
-      "valid": true
+      "score": 273,
+      "valid": true,
+      "enemy": 211,
+      "waterShare": 0.011,
+      "patches": {
+        "iron": {
+          "tiles": 714,
+          "amount": 437166
+        },
+        "copper": {
+          "tiles": 445,
+          "amount": 265033
+        },
+        "coal": {
+          "tiles": 328,
+          "amount": 260761
+        },
+        "stone": {
+          "tiles": 215,
+          "amount": 166429
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 39,
+          "y": 4
+        },
+        "copper": {
+          "x": -1,
+          "y": -39
+        },
+        "coal": {
+          "x": -46,
+          "y": -30
+        },
+        "stone": {
+          "x": -32,
+          "y": -25
+        }
+      }
     },
     {
       "seed": 1263749,
@@ -206,11 +663,49 @@
       "copper": 59,
       "coal": 46,
       "stone": 51,
-      "water": 51,
+      "water": 41,
       "tree": 54,
       "cliffs": 0,
-      "score": 289,
-      "valid": true
+      "score": 279,
+      "valid": true,
+      "enemy": 157,
+      "waterShare": 0.068,
+      "patches": {
+        "iron": {
+          "tiles": 502,
+          "amount": 317559
+        },
+        "copper": {
+          "tiles": 334,
+          "amount": 253241
+        },
+        "coal": {
+          "tiles": 315,
+          "amount": 324831
+        },
+        "stone": {
+          "tiles": 253,
+          "amount": 160334
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 22,
+          "y": -17
+        },
+        "copper": {
+          "x": 41,
+          "y": 44
+        },
+        "coal": {
+          "x": 43,
+          "y": -17
+        },
+        "stone": {
+          "x": 6,
+          "y": 51
+        }
+      }
     },
     {
       "seed": 1368478,
@@ -222,11 +717,49 @@
       "copper": 31,
       "coal": 41,
       "stone": 45,
-      "water": 51,
+      "water": 38,
       "tree": 40,
       "cliffs": 0,
-      "score": 276,
-      "valid": true
+      "score": 263,
+      "valid": true,
+      "enemy": 195,
+      "waterShare": 0.06,
+      "patches": {
+        "iron": {
+          "tiles": 542,
+          "amount": 329117
+        },
+        "copper": {
+          "tiles": 464,
+          "amount": 436032
+        },
+        "coal": {
+          "tiles": 318,
+          "amount": 265210
+        },
+        "stone": {
+          "tiles": 194,
+          "amount": 154367
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 30,
+          "y": 62
+        },
+        "copper": {
+          "x": 13,
+          "y": 29
+        },
+        "coal": {
+          "x": -34,
+          "y": 23
+        },
+        "stone": {
+          "x": 45,
+          "y": 3
+        }
+      }
     },
     {
       "seed": 1473207,
@@ -238,11 +771,49 @@
       "copper": 33,
       "coal": 35,
       "stone": 76,
-      "water": 51,
+      "water": 48,
       "tree": 44,
       "cliffs": 0,
-      "score": 318,
-      "valid": true
+      "score": 315,
+      "valid": true,
+      "enemy": 186,
+      "waterShare": 0.042,
+      "patches": {
+        "iron": {
+          "tiles": 594,
+          "amount": 326902
+        },
+        "copper": {
+          "tiles": 507,
+          "amount": 409239
+        },
+        "coal": {
+          "tiles": 339,
+          "amount": 338953
+        },
+        "stone": {
+          "tiles": 158,
+          "amount": 79161
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 30,
+          "y": 74
+        },
+        "copper": {
+          "x": 10,
+          "y": 32
+        },
+        "coal": {
+          "x": 35,
+          "y": -4
+        },
+        "stone": {
+          "x": -23,
+          "y": 73
+        }
+      }
     },
     {
       "seed": 1577936,
@@ -254,11 +825,49 @@
       "copper": 44,
       "coal": 49,
       "stone": 32,
-      "water": 51,
+      "water": 46,
       "tree": 53,
       "cliffs": 0,
-      "score": 259,
-      "valid": true
+      "score": 254,
+      "valid": true,
+      "enemy": 158,
+      "waterShare": 0.074,
+      "patches": {
+        "iron": {
+          "tiles": 557,
+          "amount": 364289
+        },
+        "copper": {
+          "tiles": 488,
+          "amount": 487158
+        },
+        "coal": {
+          "tiles": 443,
+          "amount": 450662
+        },
+        "stone": {
+          "tiles": 211,
+          "amount": 144813
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -9,
+          "y": 29
+        },
+        "copper": {
+          "x": 0,
+          "y": 44
+        },
+        "coal": {
+          "x": 44,
+          "y": 22
+        },
+        "stone": {
+          "x": 32,
+          "y": -1
+        }
+      }
     },
     {
       "seed": 1682665,
@@ -270,11 +879,49 @@
       "copper": 37,
       "coal": 41,
       "stone": 71,
-      "water": 51,
+      "water": 36,
       "tree": 55,
       "cliffs": 0,
-      "score": 314,
-      "valid": true
+      "score": 299,
+      "valid": true,
+      "enemy": 213,
+      "waterShare": 0.049,
+      "patches": {
+        "iron": {
+          "tiles": 484,
+          "amount": 347484
+        },
+        "copper": {
+          "tiles": 490,
+          "amount": 371593
+        },
+        "coal": {
+          "tiles": 349,
+          "amount": 267032
+        },
+        "stone": {
+          "tiles": 178,
+          "amount": 139002
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -35,
+          "y": -47
+        },
+        "copper": {
+          "x": -27,
+          "y": 25
+        },
+        "coal": {
+          "x": 41,
+          "y": -1
+        },
+        "stone": {
+          "x": -23,
+          "y": 67
+        }
+      }
     },
     {
       "seed": 1787394,
@@ -286,11 +933,49 @@
       "copper": 66,
       "coal": 40,
       "stone": 34,
-      "water": 51,
+      "water": 44,
       "tree": 73,
       "cliffs": 0,
-      "score": 302,
-      "valid": true
+      "score": 295,
+      "valid": true,
+      "enemy": 149,
+      "waterShare": 0.031,
+      "patches": {
+        "iron": {
+          "tiles": 490,
+          "amount": 349367
+        },
+        "copper": {
+          "tiles": 307,
+          "amount": 174168
+        },
+        "coal": {
+          "tiles": 273,
+          "amount": 192198
+        },
+        "stone": {
+          "tiles": 203,
+          "amount": 139525
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -14,
+          "y": -35
+        },
+        "copper": {
+          "x": 65,
+          "y": -11
+        },
+        "coal": {
+          "x": 38,
+          "y": -14
+        },
+        "stone": {
+          "x": -32,
+          "y": -9
+        }
+      }
     },
     {
       "seed": 1892123,
@@ -302,11 +987,49 @@
       "copper": 68,
       "coal": 35,
       "stone": 54,
-      "water": 51,
+      "water": 44,
       "tree": 51,
       "cliffs": 0,
-      "score": 285,
-      "valid": true
+      "score": 278,
+      "valid": true,
+      "enemy": 224,
+      "waterShare": 0.049,
+      "patches": {
+        "iron": {
+          "tiles": 548,
+          "amount": 365411
+        },
+        "copper": {
+          "tiles": 308,
+          "amount": 233927
+        },
+        "coal": {
+          "tiles": 320,
+          "amount": 255765
+        },
+        "stone": {
+          "tiles": 213,
+          "amount": 136257
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -3,
+          "y": -25
+        },
+        "copper": {
+          "x": -53,
+          "y": -41
+        },
+        "coal": {
+          "x": -5,
+          "y": 35
+        },
+        "stone": {
+          "x": -18,
+          "y": -50
+        }
+      }
     },
     {
       "seed": 1996852,
@@ -318,11 +1041,8689 @@
       "copper": 55,
       "coal": 41,
       "stone": 52,
+      "water": 46,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 295,
+      "valid": true,
+      "enemy": 179,
+      "waterShare": 0.05,
+      "patches": {
+        "iron": {
+          "tiles": 589,
+          "amount": 373968
+        },
+        "copper": {
+          "tiles": 317,
+          "amount": 254118
+        },
+        "coal": {
+          "tiles": 326,
+          "amount": 261331
+        },
+        "stone": {
+          "tiles": 264,
+          "amount": 207390
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 43,
+          "y": -21
+        },
+        "copper": {
+          "x": -36,
+          "y": 41
+        },
+        "coal": {
+          "x": -19,
+          "y": -35
+        },
+        "stone": {
+          "x": 20,
+          "y": -48
+        }
+      }
+    },
+    {
+      "seed": 2101581,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 37,
+      "copper": 48,
+      "coal": 101,
+      "stone": 45,
+      "water": 41,
+      "tree": 49,
+      "cliffs": 0,
+      "score": 321,
+      "valid": true,
+      "enemy": 256,
+      "waterShare": 0.085,
+      "patches": {
+        "iron": {
+          "tiles": 584,
+          "amount": 374897
+        },
+        "copper": {
+          "tiles": 360,
+          "amount": 195176
+        },
+        "coal": {
+          "tiles": 433,
+          "amount": 464071
+        },
+        "stone": {
+          "tiles": 203,
+          "amount": 142203
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -30,
+          "y": 22
+        },
+        "copper": {
+          "x": 44,
+          "y": -20
+        },
+        "coal": {
+          "x": -86,
+          "y": 52
+        },
+        "stone": {
+          "x": -33,
+          "y": -30
+        }
+      }
+    },
+    {
+      "seed": 2206310,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 26,
+      "copper": 81,
+      "coal": 48,
+      "stone": 45,
+      "water": 46,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 297,
+      "valid": true,
+      "enemy": 249,
+      "waterShare": 0.035,
+      "patches": {
+        "iron": {
+          "tiles": 587,
+          "amount": 298137
+        },
+        "copper": {
+          "tiles": 401,
+          "amount": 344422
+        },
+        "coal": {
+          "tiles": 449,
+          "amount": 517674
+        },
+        "stone": {
+          "tiles": 169,
+          "amount": 108135
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -5,
+          "y": -25
+        },
+        "copper": {
+          "x": 74,
+          "y": 35
+        },
+        "coal": {
+          "x": 15,
+          "y": -45
+        },
+        "stone": {
+          "x": 27,
+          "y": -36
+        }
+      }
+    },
+    {
+      "seed": 2311039,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 34,
+      "copper": 35,
+      "coal": 40,
+      "stone": 42,
+      "water": 48,
+      "tree": 62,
+      "cliffs": 0,
+      "score": 261,
+      "valid": true,
+      "enemy": 212,
+      "waterShare": 0.034,
+      "patches": {
+        "iron": {
+          "tiles": 566,
+          "amount": 373047
+        },
+        "copper": {
+          "tiles": 320,
+          "amount": 216523
+        },
+        "coal": {
+          "tiles": 336,
+          "amount": 316962
+        },
+        "stone": {
+          "tiles": 256,
+          "amount": 205171
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -32,
+          "y": 12
+        },
+        "copper": {
+          "x": -34,
+          "y": 2
+        },
+        "coal": {
+          "x": 19,
+          "y": 36
+        },
+        "stone": {
+          "x": 35,
+          "y": -24
+        }
+      }
+    },
+    {
+      "seed": 2415768,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 81,
+      "copper": 73,
+      "coal": 35,
+      "stone": 56,
+      "water": 52,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 348,
+      "valid": true,
+      "enemy": 188,
+      "waterShare": 0.02,
+      "patches": {
+        "iron": {
+          "tiles": 556,
+          "amount": 290410
+        },
+        "copper": {
+          "tiles": 299,
+          "amount": 281490
+        },
+        "coal": {
+          "tiles": 391,
+          "amount": 354087
+        },
+        "stone": {
+          "tiles": 215,
+          "amount": 188493
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -70,
+          "y": -40
+        },
+        "copper": {
+          "x": -70,
+          "y": 19
+        },
+        "coal": {
+          "x": -6,
+          "y": -34
+        },
+        "stone": {
+          "x": -45,
+          "y": -32
+        }
+      }
+    },
+    {
+      "seed": 2520497,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 68,
+      "copper": 72,
+      "coal": 57,
+      "stone": 47,
+      "water": 38,
+      "tree": 43,
+      "cliffs": 0,
+      "score": 325,
+      "valid": true,
+      "enemy": 190,
+      "waterShare": 0.063,
+      "patches": {
+        "iron": {
+          "tiles": 401,
+          "amount": 247388
+        },
+        "copper": {
+          "tiles": 321,
+          "amount": 267769
+        },
+        "coal": {
+          "tiles": 321,
+          "amount": 290030
+        },
+        "stone": {
+          "tiles": 254,
+          "amount": 216380
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 39,
+          "y": 57
+        },
+        "copper": {
+          "x": 21,
+          "y": 69
+        },
+        "coal": {
+          "x": 57,
+          "y": 0
+        },
+        "stone": {
+          "x": 31,
+          "y": 36
+        }
+      }
+    },
+    {
+      "seed": 2625226,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 56,
+      "copper": 69,
+      "coal": 89,
+      "stone": 41,
+      "water": 46,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 351,
+      "valid": true,
+      "enemy": 160,
+      "waterShare": 0.059,
+      "patches": {
+        "iron": {
+          "tiles": 567,
+          "amount": 421171
+        },
+        "copper": {
+          "tiles": 308,
+          "amount": 204676
+        },
+        "coal": {
+          "tiles": 254,
+          "amount": 186425
+        },
+        "stone": {
+          "tiles": 171,
+          "amount": 121913
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 56,
+          "y": -10
+        },
+        "copper": {
+          "x": -28,
+          "y": 63
+        },
+        "coal": {
+          "x": -16,
+          "y": 88
+        },
+        "stone": {
+          "x": -38,
+          "y": 15
+        }
+      }
+    },
+    {
+      "seed": 2729955,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 37,
+      "copper": 34,
+      "coal": 61,
+      "stone": 44,
+      "water": 46,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 273,
+      "valid": true,
+      "enemy": 198,
+      "waterShare": 0.078,
+      "patches": {
+        "iron": {
+          "tiles": 481,
+          "amount": 295207
+        },
+        "copper": {
+          "tiles": 349,
+          "amount": 250830
+        },
+        "coal": {
+          "tiles": 403,
+          "amount": 411819
+        },
+        "stone": {
+          "tiles": 158,
+          "amount": 85368
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 35,
+          "y": 13
+        },
+        "copper": {
+          "x": -7,
+          "y": 34
+        },
+        "coal": {
+          "x": -59,
+          "y": -12
+        },
+        "stone": {
+          "x": -43,
+          "y": -5
+        }
+      }
+    },
+    {
+      "seed": 2834684,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 29,
+      "copper": 42,
+      "coal": 36,
+      "stone": 67,
+      "water": 44,
+      "tree": 67,
+      "cliffs": 0,
+      "score": 285,
+      "valid": true,
+      "enemy": 154,
+      "waterShare": 0.024,
+      "patches": {
+        "iron": {
+          "tiles": 684,
+          "amount": 436524
+        },
+        "copper": {
+          "tiles": 271,
+          "amount": 165949
+        },
+        "coal": {
+          "tiles": 445,
+          "amount": 455799
+        },
+        "stone": {
+          "tiles": 245,
+          "amount": 225007
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -25,
+          "y": 14
+        },
+        "copper": {
+          "x": 39,
+          "y": -16
+        },
+        "coal": {
+          "x": -32,
+          "y": -16
+        },
+        "stone": {
+          "x": -28,
+          "y": -60
+        }
+      }
+    },
+    {
+      "seed": 2939413,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 24,
+      "copper": 51,
+      "coal": 65,
+      "stone": 35,
+      "water": 48,
+      "tree": 62,
+      "cliffs": 0,
+      "score": 285,
+      "valid": true,
+      "enemy": 151,
+      "waterShare": 0.027,
+      "patches": {
+        "iron": {
+          "tiles": 507,
+          "amount": 305429
+        },
+        "copper": {
+          "tiles": 302,
+          "amount": 203553
+        },
+        "coal": {
+          "tiles": 327,
+          "amount": 221620
+        },
+        "stone": {
+          "tiles": 189,
+          "amount": 128508
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -5,
+          "y": -23
+        },
+        "copper": {
+          "x": -3,
+          "y": 51
+        },
+        "coal": {
+          "x": 55,
+          "y": -34
+        },
+        "stone": {
+          "x": 12,
+          "y": 34
+        }
+      }
+    },
+    {
+      "seed": 3044142,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 54,
+      "coal": 34,
+      "stone": 50,
+      "water": 48,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 280,
+      "valid": true,
+      "enemy": 242,
+      "waterShare": 0.035,
+      "patches": {
+        "iron": {
+          "tiles": 535,
+          "amount": 279639
+        },
+        "copper": {
+          "tiles": 479,
+          "amount": 424238
+        },
+        "coal": {
+          "tiles": 377,
+          "amount": 381432
+        },
+        "stone": {
+          "tiles": 134,
+          "amount": 66492
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -17,
+          "y": 34
+        },
+        "copper": {
+          "x": 15,
+          "y": 52
+        },
+        "coal": {
+          "x": -33,
+          "y": 8
+        },
+        "stone": {
+          "x": -49,
+          "y": 2
+        }
+      }
+    },
+    {
+      "seed": 3148871,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 50,
+      "copper": 66,
+      "coal": 45,
+      "stone": 53,
+      "water": 56,
+      "tree": 66,
+      "cliffs": 0,
+      "score": 336,
+      "valid": true,
+      "enemy": 175,
+      "waterShare": 0.046,
+      "patches": {
+        "iron": {
+          "tiles": 495,
+          "amount": 219404
+        },
+        "copper": {
+          "tiles": 424,
+          "amount": 332684
+        },
+        "coal": {
+          "tiles": 409,
+          "amount": 358752
+        },
+        "stone": {
+          "tiles": 143,
+          "amount": 69409
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -49,
+          "y": -1
+        },
+        "copper": {
+          "x": -44,
+          "y": -48
+        },
+        "coal": {
+          "x": 6,
+          "y": -44
+        },
+        "stone": {
+          "x": -41,
+          "y": -32
+        }
+      }
+    },
+    {
+      "seed": 3253600,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 26,
+      "copper": 43,
+      "coal": 41,
+      "stone": 63,
+      "water": 38,
+      "tree": 46,
+      "cliffs": 0,
+      "score": 257,
+      "valid": true,
+      "enemy": 152,
+      "waterShare": 0.066,
+      "patches": {
+        "iron": {
+          "tiles": 425,
+          "amount": 198327
+        },
+        "copper": {
+          "tiles": 504,
+          "amount": 443430
+        },
+        "coal": {
+          "tiles": 343,
+          "amount": 302775
+        },
+        "stone": {
+          "tiles": 226,
+          "amount": 154142
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 3,
+          "y": -25
+        },
+        "copper": {
+          "x": 40,
+          "y": 18
+        },
+        "coal": {
+          "x": 31,
+          "y": 28
+        },
+        "stone": {
+          "x": 13,
+          "y": -61
+        }
+      }
+    },
+    {
+      "seed": 3358329,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 53,
+      "copper": 45,
+      "coal": 72,
+      "stone": 34,
+      "water": 36,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 296,
+      "valid": true,
+      "enemy": 186,
+      "waterShare": 0.047,
+      "patches": {
+        "iron": {
+          "tiles": 554,
+          "amount": 291685
+        },
+        "copper": {
+          "tiles": 454,
+          "amount": 388834
+        },
+        "coal": {
+          "tiles": 392,
+          "amount": 377410
+        },
+        "stone": {
+          "tiles": 196,
+          "amount": 134055
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 3,
+          "y": -52
+        },
+        "copper": {
+          "x": 35,
+          "y": -29
+        },
+        "coal": {
+          "x": -30,
+          "y": -65
+        },
+        "stone": {
+          "x": 17,
+          "y": -29
+        }
+      }
+    },
+    {
+      "seed": 3463058,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 98,
+      "copper": 30,
+      "coal": 52,
+      "stone": 41,
+      "water": 46,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 323,
+      "valid": true,
+      "enemy": 196,
+      "waterShare": 0.066,
+      "patches": {
+        "iron": {
+          "tiles": 383,
+          "amount": 171128
+        },
+        "copper": {
+          "tiles": 534,
+          "amount": 463961
+        },
+        "coal": {
+          "tiles": 229,
+          "amount": 186450
+        },
+        "stone": {
+          "tiles": 120,
+          "amount": 56748
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -59,
+          "y": -77
+        },
+        "copper": {
+          "x": -14,
+          "y": -26
+        },
+        "coal": {
+          "x": -39,
+          "y": 35
+        },
+        "stone": {
+          "x": -28,
+          "y": 30
+        }
+      }
+    },
+    {
+      "seed": 3567787,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 27,
+      "coal": 53,
+      "stone": 41,
+      "water": 52,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 253,
+      "valid": true,
+      "enemy": 212,
+      "waterShare": 0.023,
+      "patches": {
+        "iron": {
+          "tiles": 426,
+          "amount": 290489
+        },
+        "copper": {
+          "tiles": 440,
+          "amount": 392558
+        },
+        "coal": {
+          "tiles": 283,
+          "amount": 179185
+        },
+        "stone": {
+          "tiles": 157,
+          "amount": 124294
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 31,
+          "y": -9
+        },
+        "copper": {
+          "x": 22,
+          "y": -16
+        },
+        "coal": {
+          "x": 50,
+          "y": 19
+        },
+        "stone": {
+          "x": 41,
+          "y": 5
+        }
+      }
+    },
+    {
+      "seed": 3672516,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 49,
+      "copper": 47,
+      "coal": 62,
+      "stone": 81,
+      "water": 46,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 335,
+      "valid": true,
+      "enemy": 290,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 504,
+          "amount": 257833
+        },
+        "copper": {
+          "tiles": 424,
+          "amount": 349219
+        },
+        "coal": {
+          "tiles": 330,
+          "amount": 295235
+        },
+        "stone": {
+          "tiles": 220,
+          "amount": 152340
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 14,
+          "y": -47
+        },
+        "copper": {
+          "x": 14,
+          "y": 45
+        },
+        "coal": {
+          "x": -5,
+          "y": 62
+        },
+        "stone": {
+          "x": 19,
+          "y": -78
+        }
+      }
+    },
+    {
+      "seed": 3777245,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 51,
+      "copper": 65,
+      "coal": 68,
+      "stone": 35,
+      "water": 46,
+      "tree": 40,
+      "cliffs": 0,
+      "score": 305,
+      "valid": true,
+      "enemy": 151,
+      "waterShare": 0.063,
+      "patches": {
+        "iron": {
+          "tiles": 573,
+          "amount": 348284
+        },
+        "copper": {
+          "tiles": 427,
+          "amount": 341183
+        },
+        "coal": {
+          "tiles": 365,
+          "amount": 268372
+        },
+        "stone": {
+          "tiles": 190,
+          "amount": 82895
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -8,
+          "y": 51
+        },
+        "copper": {
+          "x": 55,
+          "y": 36
+        },
+        "coal": {
+          "x": -66,
+          "y": 15
+        },
+        "stone": {
+          "x": -34,
+          "y": -6
+        }
+      }
+    },
+    {
+      "seed": 3881974,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 62,
+      "copper": 39,
+      "coal": 70,
+      "stone": 34,
+      "water": 44,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 302,
+      "valid": true,
+      "enemy": 179,
+      "waterShare": 0.037,
+      "patches": {
+        "iron": {
+          "tiles": 481,
+          "amount": 257435
+        },
+        "copper": {
+          "tiles": 425,
+          "amount": 368757
+        },
+        "coal": {
+          "tiles": 316,
+          "amount": 216095
+        },
+        "stone": {
+          "tiles": 232,
+          "amount": 193808
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -26,
+          "y": -55
+        },
+        "copper": {
+          "x": -38,
+          "y": 6
+        },
+        "coal": {
+          "x": 16,
+          "y": 69
+        },
+        "stone": {
+          "x": -33,
+          "y": -1
+        }
+      }
+    },
+    {
+      "seed": 3986703,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 46,
+      "copper": 35,
+      "coal": 69,
+      "stone": 56,
+      "water": 41,
+      "tree": 49,
+      "cliffs": 0,
+      "score": 296,
+      "valid": true,
+      "enemy": 186,
+      "waterShare": 0.079,
+      "patches": {
+        "iron": {
+          "tiles": 518,
+          "amount": 321146
+        },
+        "copper": {
+          "tiles": 469,
+          "amount": 383203
+        },
+        "coal": {
+          "tiles": 315,
+          "amount": 228099
+        },
+        "stone": {
+          "tiles": 258,
+          "amount": 192484
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 26,
+          "y": 39
+        },
+        "copper": {
+          "x": 31,
+          "y": -17
+        },
+        "coal": {
+          "x": 69,
+          "y": -5
+        },
+        "stone": {
+          "x": 49,
+          "y": -27
+        }
+      }
+    },
+    {
+      "seed": 4091432,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 37,
+      "copper": 32,
+      "coal": 46,
+      "stone": 45,
+      "water": 38,
+      "tree": 84,
+      "cliffs": 0,
+      "score": 282,
+      "valid": true,
+      "enemy": 261,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 625,
+          "amount": 382631
+        },
+        "copper": {
+          "tiles": 340,
+          "amount": 267928
+        },
+        "coal": {
+          "tiles": 424,
+          "amount": 399147
+        },
+        "stone": {
+          "tiles": 257,
+          "amount": 195873
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -33,
+          "y": 15
+        },
+        "copper": {
+          "x": -31,
+          "y": -6
+        },
+        "coal": {
+          "x": 0,
+          "y": -45
+        },
+        "stone": {
+          "x": 33,
+          "y": -30
+        }
+      }
+    },
+    {
+      "seed": 4196161,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 65,
+      "copper": 49,
+      "coal": 41,
+      "stone": 42,
+      "water": 44,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 294,
+      "valid": true,
+      "enemy": 165,
+      "waterShare": 0.032,
+      "patches": {
+        "iron": {
+          "tiles": 543,
+          "amount": 250557
+        },
+        "copper": {
+          "tiles": 448,
+          "amount": 343038
+        },
+        "coal": {
+          "tiles": 324,
+          "amount": 343969
+        },
+        "stone": {
+          "tiles": 238,
+          "amount": 181517
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -2,
+          "y": 65
+        },
+        "copper": {
+          "x": -48,
+          "y": -5
+        },
+        "coal": {
+          "x": 8,
+          "y": 41
+        },
+        "stone": {
+          "x": -8,
+          "y": -41
+        }
+      }
+    },
+    {
+      "seed": 4300890,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 69,
+      "copper": 62,
+      "coal": 71,
+      "stone": 41,
+      "water": 41,
+      "tree": 52,
+      "cliffs": 0,
+      "score": 336,
+      "valid": true,
+      "enemy": 172,
+      "waterShare": 0.065,
+      "patches": {
+        "iron": {
+          "tiles": 370,
+          "amount": 190867
+        },
+        "copper": {
+          "tiles": 295,
+          "amount": 195687
+        },
+        "coal": {
+          "tiles": 407,
+          "amount": 407050
+        },
+        "stone": {
+          "tiles": 279,
+          "amount": 245177
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 68,
+          "y": 17
+        },
+        "copper": {
+          "x": 53,
+          "y": 34
+        },
+        "coal": {
+          "x": 30,
+          "y": -64
+        },
+        "stone": {
+          "x": 12,
+          "y": -39
+        }
+      }
+    },
+    {
+      "seed": 4405619,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 39,
+      "copper": 46,
+      "coal": 41,
+      "stone": 76,
+      "water": 44,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 294,
+      "valid": true,
+      "enemy": 195,
+      "waterShare": 0.026,
+      "patches": {
+        "iron": {
+          "tiles": 558,
+          "amount": 264652
+        },
+        "copper": {
+          "tiles": 390,
+          "amount": 314234
+        },
+        "coal": {
+          "tiles": 352,
+          "amount": 331454
+        },
+        "stone": {
+          "tiles": 184,
+          "amount": 125697
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 0,
+          "y": -38
+        },
+        "copper": {
+          "x": 45,
+          "y": 11
+        },
+        "coal": {
+          "x": -40,
+          "y": 7
+        },
+        "stone": {
+          "x": 63,
+          "y": -43
+        }
+      }
+    },
+    {
+      "seed": 4510348,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 62,
+      "copper": 38,
+      "coal": 60,
+      "stone": 43,
+      "water": 48,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 302,
+      "valid": true,
+      "enemy": 193,
+      "waterShare": 0.041,
+      "patches": {
+        "iron": {
+          "tiles": 417,
+          "amount": 170735
+        },
+        "copper": {
+          "tiles": 459,
+          "amount": 361325
+        },
+        "coal": {
+          "tiles": 242,
+          "amount": 255721
+        },
+        "stone": {
+          "tiles": 256,
+          "amount": 198774
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 5,
+          "y": -61
+        },
+        "copper": {
+          "x": 35,
+          "y": 17
+        },
+        "coal": {
+          "x": -57,
+          "y": -15
+        },
+        "stone": {
+          "x": -42,
+          "y": 6
+        }
+      }
+    },
+    {
+      "seed": 4615077,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 54,
+      "coal": 55,
+      "stone": 93,
+      "water": 46,
+      "tree": 67,
+      "cliffs": 0,
+      "score": 347,
+      "valid": true,
+      "enemy": 191,
+      "waterShare": 0.043,
+      "patches": {
+        "iron": {
+          "tiles": 521,
+          "amount": 328856
+        },
+        "copper": {
+          "tiles": 402,
+          "amount": 384159
+        },
+        "coal": {
+          "tiles": 167,
+          "amount": 80253
+        },
+        "stone": {
+          "tiles": 200,
+          "amount": 157117
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 11,
+          "y": 31
+        },
+        "copper": {
+          "x": -53,
+          "y": -5
+        },
+        "coal": {
+          "x": 46,
+          "y": 31
+        },
+        "stone": {
+          "x": 31,
+          "y": 88
+        }
+      }
+    },
+    {
+      "seed": 4719806,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 41,
+      "copper": 48,
+      "coal": 30,
+      "stone": 54,
+      "water": 46,
+      "tree": 41,
+      "cliffs": 0,
+      "score": 260,
+      "valid": true,
+      "enemy": 210,
+      "waterShare": 0.051,
+      "patches": {
+        "iron": {
+          "tiles": 609,
+          "amount": 462541
+        },
+        "copper": {
+          "tiles": 472,
+          "amount": 344718
+        },
+        "coal": {
+          "tiles": 365,
+          "amount": 328736
+        },
+        "stone": {
+          "tiles": 298,
+          "amount": 228913
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 34,
+          "y": -23
+        },
+        "copper": {
+          "x": 11,
+          "y": 47
+        },
+        "coal": {
+          "x": 22,
+          "y": 22
+        },
+        "stone": {
+          "x": 54,
+          "y": 2
+        }
+      }
+    },
+    {
+      "seed": 4824535,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 74,
+      "copper": 69,
+      "coal": 37,
+      "stone": 32,
+      "water": 40,
+      "tree": 103,
+      "cliffs": 0,
+      "score": 355,
+      "valid": true,
+      "enemy": 151,
+      "waterShare": 0.101,
+      "patches": {
+        "iron": {
+          "tiles": 489,
+          "amount": 232169
+        },
+        "copper": {
+          "tiles": 408,
+          "amount": 249198
+        },
+        "coal": {
+          "tiles": 341,
+          "amount": 326481
+        },
+        "stone": {
+          "tiles": 261,
+          "amount": 234866
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 63,
+          "y": -40
+        },
+        "copper": {
+          "x": -60,
+          "y": 34
+        },
+        "coal": {
+          "x": 29,
+          "y": 24
+        },
+        "stone": {
+          "x": -31,
+          "y": 7
+        }
+      }
+    },
+    {
+      "seed": 4929264,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 73,
+      "copper": 47,
+      "coal": 63,
+      "stone": 30,
+      "water": 48,
+      "tree": 44,
+      "cliffs": 0,
+      "score": 305,
+      "valid": true,
+      "enemy": 260,
+      "waterShare": 0.063,
+      "patches": {
+        "iron": {
+          "tiles": 548,
+          "amount": 234670
+        },
+        "copper": {
+          "tiles": 396,
+          "amount": 300550
+        },
+        "coal": {
+          "tiles": 260,
+          "amount": 190567
+        },
+        "stone": {
+          "tiles": 293,
+          "amount": 222324
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 58,
+          "y": 46
+        },
+        "copper": {
+          "x": -13,
+          "y": 46
+        },
+        "coal": {
+          "x": -48,
+          "y": 41
+        },
+        "stone": {
+          "x": -26,
+          "y": 14
+        }
+      }
+    },
+    {
+      "seed": 5033993,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 30,
+      "copper": 66,
+      "coal": 47,
+      "stone": 40,
+      "water": 48,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 282,
+      "valid": true,
+      "enemy": 205,
+      "waterShare": 0.078,
+      "patches": {
+        "iron": {
+          "tiles": 680,
+          "amount": 487071
+        },
+        "copper": {
+          "tiles": 374,
+          "amount": 298988
+        },
+        "coal": {
+          "tiles": 390,
+          "amount": 356639
+        },
+        "stone": {
+          "tiles": 161,
+          "amount": 118750
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 19,
+          "y": -23
+        },
+        "copper": {
+          "x": 66,
+          "y": 10
+        },
+        "coal": {
+          "x": 47,
+          "y": 0
+        },
+        "stone": {
+          "x": 39,
+          "y": 13
+        }
+      }
+    },
+    {
+      "seed": 5138722,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 71,
+      "coal": 80,
+      "stone": 46,
       "water": 51,
+      "tree": 55,
+      "cliffs": 0,
+      "score": 335,
+      "valid": true,
+      "enemy": 171,
+      "waterShare": 0.034,
+      "patches": {
+        "iron": {
+          "tiles": 592,
+          "amount": 376715
+        },
+        "copper": {
+          "tiles": 453,
+          "amount": 345972
+        },
+        "coal": {
+          "tiles": 307,
+          "amount": 289498
+        },
+        "stone": {
+          "tiles": 250,
+          "amount": 195372
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 31,
+          "y": -10
+        },
+        "copper": {
+          "x": -70,
+          "y": -1
+        },
+        "coal": {
+          "x": 70,
+          "y": -40
+        },
+        "stone": {
+          "x": -45,
+          "y": 5
+        }
+      }
+    },
+    {
+      "seed": 5243451,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 33,
+      "copper": 84,
+      "coal": 66,
+      "stone": 34,
+      "water": 52,
+      "tree": 57,
+      "cliffs": 0,
+      "score": 326,
+      "valid": true,
+      "enemy": 193,
+      "waterShare": 0.034,
+      "patches": {
+        "iron": {
+          "tiles": 579,
+          "amount": 371983
+        },
+        "copper": {
+          "tiles": 344,
+          "amount": 245294
+        },
+        "coal": {
+          "tiles": 270,
+          "amount": 173898
+        },
+        "stone": {
+          "tiles": 307,
+          "amount": 246212
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -7,
+          "y": -32
+        },
+        "copper": {
+          "x": -14,
+          "y": 83
+        },
+        "coal": {
+          "x": 15,
+          "y": -64
+        },
+        "stone": {
+          "x": -11,
+          "y": 32
+        }
+      }
+    },
+    {
+      "seed": 5348180,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 33,
+      "copper": 65,
+      "coal": 30,
+      "stone": 32,
+      "water": 46,
+      "tree": 46,
+      "cliffs": 0,
+      "score": 252,
+      "valid": true,
+      "enemy": 156,
+      "waterShare": 0.047,
+      "patches": {
+        "iron": {
+          "tiles": 506,
+          "amount": 381058
+        },
+        "copper": {
+          "tiles": 390,
+          "amount": 295546
+        },
+        "coal": {
+          "tiles": 473,
+          "amount": 533789
+        },
+        "stone": {
+          "tiles": 224,
+          "amount": 138406
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 12,
+          "y": -30
+        },
+        "copper": {
+          "x": 35,
+          "y": -54
+        },
+        "coal": {
+          "x": -29,
+          "y": 7
+        },
+        "stone": {
+          "x": -30,
+          "y": -10
+        }
+      }
+    },
+    {
+      "seed": 5452909,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 40,
+      "copper": 61,
+      "coal": 32,
+      "stone": 55,
+      "water": 57,
+      "tree": 46,
+      "cliffs": 0,
+      "score": 291,
+      "valid": true,
+      "enemy": 313,
+      "waterShare": 0.037,
+      "patches": {
+        "iron": {
+          "tiles": 440,
+          "amount": 324228
+        },
+        "copper": {
+          "tiles": 352,
+          "amount": 314429
+        },
+        "coal": {
+          "tiles": 441,
+          "amount": 502091
+        },
+        "stone": {
+          "tiles": 167,
+          "amount": 58767
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -38,
+          "y": -11
+        },
+        "copper": {
+          "x": 6,
+          "y": -60
+        },
+        "coal": {
+          "x": 0,
+          "y": -31
+        },
+        "stone": {
+          "x": -28,
+          "y": -47
+        }
+      }
+    },
+    {
+      "seed": 5557638,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 43,
+      "copper": 37,
+      "coal": 74,
+      "stone": 36,
+      "water": 41,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 282,
+      "valid": true,
+      "enemy": 182,
+      "waterShare": 0.061,
+      "patches": {
+        "iron": {
+          "tiles": 606,
+          "amount": 365709
+        },
+        "copper": {
+          "tiles": 394,
+          "amount": 253855
+        },
+        "coal": {
+          "tiles": 379,
+          "amount": 322691
+        },
+        "stone": {
+          "tiles": 245,
+          "amount": 145562
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 34,
+          "y": 27
+        },
+        "copper": {
+          "x": 36,
+          "y": -10
+        },
+        "coal": {
+          "x": -16,
+          "y": -72
+        },
+        "stone": {
+          "x": -28,
+          "y": -22
+        }
+      }
+    },
+    {
+      "seed": 5662367,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 79,
+      "copper": 54,
+      "coal": 45,
+      "stone": 38,
+      "water": 41,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 307,
+      "valid": true,
+      "enemy": 210,
+      "waterShare": 0.05,
+      "patches": {
+        "iron": {
+          "tiles": 456,
+          "amount": 257238
+        },
+        "copper": {
+          "tiles": 443,
+          "amount": 301123
+        },
+        "coal": {
+          "tiles": 318,
+          "amount": 243288
+        },
+        "stone": {
+          "tiles": 289,
+          "amount": 243366
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 60,
+          "y": -52
+        },
+        "copper": {
+          "x": 35,
+          "y": -41
+        },
+        "coal": {
+          "x": -29,
+          "y": 34
+        },
+        "stone": {
+          "x": -35,
+          "y": 15
+        }
+      }
+    },
+    {
+      "seed": 5767096,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 74,
+      "copper": 59,
+      "coal": 60,
+      "stone": 34,
+      "water": 52,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 327,
+      "valid": true,
+      "enemy": 203,
+      "waterShare": 0.024,
+      "patches": {
+        "iron": {
+          "tiles": 593,
+          "amount": 347781
+        },
+        "copper": {
+          "tiles": 401,
+          "amount": 305473
+        },
+        "coal": {
+          "tiles": 371,
+          "amount": 396148
+        },
+        "stone": {
+          "tiles": 159,
+          "amount": 85041
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 71,
+          "y": 23
+        },
+        "copper": {
+          "x": -15,
+          "y": -56
+        },
+        "coal": {
+          "x": 38,
+          "y": 47
+        },
+        "stone": {
+          "x": 34,
+          "y": -7
+        }
+      }
+    },
+    {
+      "seed": 5871825,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 37,
+      "copper": 55,
+      "coal": 46,
+      "stone": 76,
+      "water": 46,
+      "tree": 57,
+      "cliffs": 0,
+      "score": 317,
+      "valid": true,
+      "enemy": 191,
+      "waterShare": 0.04,
+      "patches": {
+        "iron": {
+          "tiles": 406,
+          "amount": 250068
+        },
+        "copper": {
+          "tiles": 303,
+          "amount": 223279
+        },
+        "coal": {
+          "tiles": 317,
+          "amount": 325031
+        },
+        "stone": {
+          "tiles": 189,
+          "amount": 118733
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 9,
+          "y": 36
+        },
+        "copper": {
+          "x": -1,
+          "y": 55
+        },
+        "coal": {
+          "x": 25,
+          "y": 39
+        },
+        "stone": {
+          "x": 30,
+          "y": -69
+        }
+      }
+    },
+    {
+      "seed": 5976554,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 55,
+      "copper": 43,
+      "coal": 42,
+      "stone": 65,
+      "water": 52,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 311,
+      "valid": true,
+      "enemy": 155,
+      "waterShare": 0.041,
+      "patches": {
+        "iron": {
+          "tiles": 613,
+          "amount": 386340
+        },
+        "copper": {
+          "tiles": 271,
+          "amount": 133988
+        },
+        "coal": {
+          "tiles": 265,
+          "amount": 207942
+        },
+        "stone": {
+          "tiles": 238,
+          "amount": 171265
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 51,
+          "y": 23
+        },
+        "copper": {
+          "x": -17,
+          "y": 40
+        },
+        "coal": {
+          "x": -24,
+          "y": -34
+        },
+        "stone": {
+          "x": -22,
+          "y": 62
+        }
+      }
+    },
+    {
+      "seed": 6081283,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 46,
+      "copper": 39,
+      "coal": 83,
+      "stone": 51,
+      "water": 40,
+      "tree": 58,
+      "cliffs": 0,
+      "score": 317,
+      "valid": true,
+      "enemy": 197,
+      "waterShare": 0.055,
+      "patches": {
+        "iron": {
+          "tiles": 668,
+          "amount": 474504
+        },
+        "copper": {
+          "tiles": 331,
+          "amount": 162510
+        },
+        "coal": {
+          "tiles": 323,
+          "amount": 294646
+        },
+        "stone": {
+          "tiles": 208,
+          "amount": 114882
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -8,
+          "y": -45
+        },
+        "copper": {
+          "x": -36,
+          "y": -13
+        },
+        "coal": {
+          "x": -16,
+          "y": -81
+        },
+        "stone": {
+          "x": 46,
+          "y": -22
+        }
+      }
+    },
+    {
+      "seed": 6186012,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 43,
+      "coal": 66,
+      "stone": 61,
+      "water": 46,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 299,
+      "valid": true,
+      "enemy": 160,
+      "waterShare": 0.055,
+      "patches": {
+        "iron": {
+          "tiles": 578,
+          "amount": 343809
+        },
+        "copper": {
+          "tiles": 357,
+          "amount": 336583
+        },
+        "coal": {
+          "tiles": 266,
+          "amount": 193214
+        },
+        "stone": {
+          "tiles": 183,
+          "amount": 116489
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 29,
+          "y": -15
+        },
+        "copper": {
+          "x": 14,
+          "y": -40
+        },
+        "coal": {
+          "x": -36,
+          "y": 56
+        },
+        "stone": {
+          "x": 13,
+          "y": -59
+        }
+      }
+    },
+    {
+      "seed": 6290741,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 45,
+      "copper": 40,
+      "coal": 83,
+      "stone": 35,
+      "water": 52,
+      "tree": 60,
+      "cliffs": 0,
+      "score": 315,
+      "valid": true,
+      "enemy": 249,
+      "waterShare": 0.022,
+      "patches": {
+        "iron": {
+          "tiles": 498,
+          "amount": 250765
+        },
+        "copper": {
+          "tiles": 373,
+          "amount": 309558
+        },
+        "coal": {
+          "tiles": 462,
+          "amount": 528053
+        },
+        "stone": {
+          "tiles": 212,
+          "amount": 157781
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 18,
+          "y": 42
+        },
+        "copper": {
+          "x": -15,
+          "y": -36
+        },
+        "coal": {
+          "x": 27,
+          "y": -78
+        },
+        "stone": {
+          "x": 1,
+          "y": -34
+        }
+      }
+    },
+    {
+      "seed": 6395470,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 39,
+      "copper": 49,
+      "coal": 56,
+      "stone": 48,
+      "water": 44,
+      "tree": 47,
+      "cliffs": 0,
+      "score": 283,
+      "valid": true,
+      "enemy": 208,
+      "waterShare": 0.048,
+      "patches": {
+        "iron": {
+          "tiles": 440,
+          "amount": 295417
+        },
+        "copper": {
+          "tiles": 428,
+          "amount": 335525
+        },
+        "coal": {
+          "tiles": 288,
+          "amount": 229151
+        },
+        "stone": {
+          "tiles": 162,
+          "amount": 102850
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -19,
+          "y": 34
+        },
+        "copper": {
+          "x": 46,
+          "y": -18
+        },
+        "coal": {
+          "x": -26,
+          "y": -49
+        },
+        "stone": {
+          "x": 14,
+          "y": -46
+        }
+      }
+    },
+    {
+      "seed": 6500199,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 58,
+      "coal": 62,
+      "stone": 33,
+      "water": 46,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 287,
+      "valid": true,
+      "enemy": 285,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 665,
+          "amount": 396657
+        },
+        "copper": {
+          "tiles": 429,
+          "amount": 352896
+        },
+        "coal": {
+          "tiles": 384,
+          "amount": 323995
+        },
+        "stone": {
+          "tiles": 276,
+          "amount": 223060
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -15,
+          "y": -28
+        },
+        "copper": {
+          "x": 58,
+          "y": -9
+        },
+        "coal": {
+          "x": -4,
+          "y": 62
+        },
+        "stone": {
+          "x": 13,
+          "y": 31
+        }
+      }
+    },
+    {
+      "seed": 6604928,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 41,
+      "copper": 37,
+      "coal": 60,
+      "stone": 63,
+      "water": 48,
+      "tree": 55,
+      "cliffs": 0,
+      "score": 304,
+      "valid": true,
+      "enemy": 196,
+      "waterShare": 0.064,
+      "patches": {
+        "iron": {
+          "tiles": 617,
+          "amount": 355665
+        },
+        "copper": {
+          "tiles": 248,
+          "amount": 146343
+        },
+        "coal": {
+          "tiles": 437,
+          "amount": 453907
+        },
+        "stone": {
+          "tiles": 223,
+          "amount": 180228
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -40,
+          "y": -5
+        },
+        "copper": {
+          "x": -7,
+          "y": 37
+        },
+        "coal": {
+          "x": 31,
+          "y": 52
+        },
+        "stone": {
+          "x": -39,
+          "y": 49
+        }
+      }
+    },
+    {
+      "seed": 6709657,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 54,
+      "copper": 40,
+      "coal": 49,
+      "stone": 38,
+      "water": 46,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 277,
+      "valid": true,
+      "enemy": 235,
+      "waterShare": 0.054,
+      "patches": {
+        "iron": {
+          "tiles": 533,
+          "amount": 345062
+        },
+        "copper": {
+          "tiles": 372,
+          "amount": 219447
+        },
+        "coal": {
+          "tiles": 414,
+          "amount": 429931
+        },
+        "stone": {
+          "tiles": 257,
+          "amount": 230881
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -41,
+          "y": 35
+        },
+        "copper": {
+          "x": 37,
+          "y": -15
+        },
+        "coal": {
+          "x": 49,
+          "y": 10
+        },
+        "stone": {
+          "x": 25,
+          "y": -29
+        }
+      }
+    },
+    {
+      "seed": 6814386,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 66,
+      "copper": 54,
+      "coal": 45,
+      "stone": 49,
+      "water": 38,
+      "tree": 69,
+      "cliffs": 0,
+      "score": 321,
+      "valid": true,
+      "enemy": 167,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 440,
+          "amount": 216911
+        },
+        "copper": {
+          "tiles": 295,
+          "amount": 167412
+        },
+        "coal": {
+          "tiles": 259,
+          "amount": 205899
+        },
+        "stone": {
+          "tiles": 258,
+          "amount": 167263
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 47,
+          "y": -46
+        },
+        "copper": {
+          "x": -31,
+          "y": 44
+        },
+        "coal": {
+          "x": 45,
+          "y": -8
+        },
+        "stone": {
+          "x": -6,
+          "y": -48
+        }
+      }
+    },
+    {
+      "seed": 6919115,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 33,
+      "copper": 72,
+      "coal": 59,
+      "stone": 62,
+      "water": 52,
+      "tree": 77,
+      "cliffs": 0,
+      "score": 355,
+      "valid": true,
+      "enemy": 257,
+      "waterShare": 0.027,
+      "patches": {
+        "iron": {
+          "tiles": 595,
+          "amount": 267085
+        },
+        "copper": {
+          "tiles": 392,
+          "amount": 276786
+        },
+        "coal": {
+          "tiles": 236,
+          "amount": 210035
+        },
+        "stone": {
+          "tiles": 248,
+          "amount": 180915
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -31,
+          "y": -10
+        },
+        "copper": {
+          "x": -71,
+          "y": 6
+        },
+        "coal": {
+          "x": -57,
+          "y": -13
+        },
+        "stone": {
+          "x": 60,
+          "y": 19
+        }
+      }
+    },
+    {
+      "seed": 7023844,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 63,
+      "copper": 60,
+      "coal": 40,
+      "stone": 54,
+      "water": 59,
+      "tree": 60,
+      "cliffs": 0,
+      "score": 336,
+      "valid": true,
+      "enemy": 242,
+      "waterShare": 0.018,
+      "patches": {
+        "iron": {
+          "tiles": 522,
+          "amount": 359098
+        },
+        "copper": {
+          "tiles": 443,
+          "amount": 376008
+        },
+        "coal": {
+          "tiles": 376,
+          "amount": 377745
+        },
+        "stone": {
+          "tiles": 175,
+          "amount": 127134
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -11,
+          "y": 62
+        },
+        "copper": {
+          "x": 26,
+          "y": 55
+        },
+        "coal": {
+          "x": -11,
+          "y": -38
+        },
+        "stone": {
+          "x": -40,
+          "y": 36
+        }
+      }
+    },
+    {
+      "seed": 7128573,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 45,
+      "coal": 39,
+      "stone": 58,
+      "water": 52,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 288,
+      "valid": true,
+      "enemy": 219,
+      "waterShare": 0.018,
+      "patches": {
+        "iron": {
+          "tiles": 520,
+          "amount": 357828
+        },
+        "copper": {
+          "tiles": 359,
+          "amount": 349379
+        },
+        "coal": {
+          "tiles": 345,
+          "amount": 400173
+        },
+        "stone": {
+          "tiles": 236,
+          "amount": 185890
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -28,
+          "y": -24
+        },
+        "copper": {
+          "x": 4,
+          "y": -44
+        },
+        "coal": {
+          "x": 8,
+          "y": -38
+        },
+        "stone": {
+          "x": 58,
+          "y": -1
+        }
+      }
+    },
+    {
+      "seed": 7233302,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 36,
+      "copper": 69,
+      "coal": 39,
+      "stone": 81,
+      "water": 46,
+      "tree": 41,
+      "cliffs": 0,
+      "score": 312,
+      "valid": true,
+      "enemy": 229,
+      "waterShare": 0.066,
+      "patches": {
+        "iron": {
+          "tiles": 607,
+          "amount": 419810
+        },
+        "copper": {
+          "tiles": 399,
+          "amount": 237886
+        },
+        "coal": {
+          "tiles": 406,
+          "amount": 481828
+        },
+        "stone": {
+          "tiles": 234,
+          "amount": 187182
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 19,
+          "y": 31
+        },
+        "copper": {
+          "x": -64,
+          "y": -25
+        },
+        "coal": {
+          "x": -25,
+          "y": -29
+        },
+        "stone": {
+          "x": 77,
+          "y": 28
+        }
+      }
+    },
+    {
+      "seed": 7338031,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 42,
+      "copper": 60,
+      "coal": 37,
+      "stone": 44,
+      "water": 53,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 289,
+      "valid": true,
+      "enemy": 217,
+      "waterShare": 0.017,
+      "patches": {
+        "iron": {
+          "tiles": 628,
+          "amount": 423572
+        },
+        "copper": {
+          "tiles": 470,
+          "amount": 428990
+        },
+        "coal": {
+          "tiles": 291,
+          "amount": 223592
+        },
+        "stone": {
+          "tiles": 175,
+          "amount": 130359
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 25,
+          "y": 35
+        },
+        "copper": {
+          "x": -39,
+          "y": 46
+        },
+        "coal": {
+          "x": -18,
+          "y": 32
+        },
+        "stone": {
+          "x": -5,
+          "y": 44
+        }
+      }
+    },
+    {
+      "seed": 7442760,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 45,
+      "copper": 29,
+      "coal": 29,
+      "stone": 38,
+      "water": 44,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 236,
+      "valid": true,
+      "enemy": 192,
+      "waterShare": 0.02,
+      "patches": {
+        "iron": {
+          "tiles": 619,
+          "amount": 271450
+        },
+        "copper": {
+          "tiles": 268,
+          "amount": 158332
+        },
+        "coal": {
+          "tiles": 486,
+          "amount": 585307
+        },
+        "stone": {
+          "tiles": 207,
+          "amount": 141157
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 19,
+          "y": -40
+        },
+        "copper": {
+          "x": 8,
+          "y": -27
+        },
+        "coal": {
+          "x": 29,
+          "y": 0
+        },
+        "stone": {
+          "x": -2,
+          "y": -37
+        }
+      }
+    },
+    {
+      "seed": 7547489,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 58,
+      "copper": 57,
+      "coal": 65,
+      "stone": 47,
+      "water": 51,
+      "tree": 47,
+      "cliffs": 0,
+      "score": 325,
+      "valid": true,
+      "enemy": 176,
+      "waterShare": 0.063,
+      "patches": {
+        "iron": {
+          "tiles": 605,
+          "amount": 409340
+        },
+        "copper": {
+          "tiles": 394,
+          "amount": 222838
+        },
+        "coal": {
+          "tiles": 157,
+          "amount": 71478
+        },
+        "stone": {
+          "tiles": 237,
+          "amount": 195934
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 50,
+          "y": -30
+        },
+        "copper": {
+          "x": 21,
+          "y": 54
+        },
+        "coal": {
+          "x": -64,
+          "y": 1
+        },
+        "stone": {
+          "x": 45,
+          "y": 14
+        }
+      }
+    },
+    {
+      "seed": 7652218,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 55,
+      "copper": 41,
+      "coal": 32,
+      "stone": 46,
+      "water": 44,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 266,
+      "valid": true,
+      "enemy": 218,
+      "waterShare": 0.044,
+      "patches": {
+        "iron": {
+          "tiles": 596,
+          "amount": 392896
+        },
+        "copper": {
+          "tiles": 466,
+          "amount": 387306
+        },
+        "coal": {
+          "tiles": 295,
+          "amount": 263168
+        },
+        "stone": {
+          "tiles": 115,
+          "amount": 52706
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 48,
+          "y": 28
+        },
+        "copper": {
+          "x": -5,
+          "y": 41
+        },
+        "coal": {
+          "x": 6,
+          "y": 32
+        },
+        "stone": {
+          "x": 46,
+          "y": 7
+        }
+      }
+    },
+    {
+      "seed": 7756947,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 45,
+      "copper": 30,
+      "coal": 56,
+      "stone": 58,
+      "water": 51,
+      "tree": 84,
+      "cliffs": 0,
+      "score": 324,
+      "valid": true,
+      "enemy": 150,
+      "waterShare": 0.055,
+      "patches": {
+        "iron": {
+          "tiles": 495,
+          "amount": 295232
+        },
+        "copper": {
+          "tiles": 258,
+          "amount": 223561
+        },
+        "coal": {
+          "tiles": 339,
+          "amount": 338641
+        },
+        "stone": {
+          "tiles": 307,
+          "amount": 265220
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -44,
+          "y": -4
+        },
+        "copper": {
+          "x": -28,
+          "y": 10
+        },
+        "coal": {
+          "x": 44,
+          "y": 36
+        },
+        "stone": {
+          "x": 15,
+          "y": 57
+        }
+      }
+    },
+    {
+      "seed": 7861676,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 42,
+      "copper": 58,
+      "coal": 64,
+      "stone": 58,
+      "water": 46,
+      "tree": 49,
+      "cliffs": 0,
+      "score": 317,
+      "valid": true,
+      "enemy": 225,
+      "waterShare": 0.051,
+      "patches": {
+        "iron": {
+          "tiles": 533,
+          "amount": 309031
+        },
+        "copper": {
+          "tiles": 458,
+          "amount": 370615
+        },
+        "coal": {
+          "tiles": 401,
+          "amount": 474351
+        },
+        "stone": {
+          "tiles": 186,
+          "amount": 111876
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 19,
+          "y": 38
+        },
+        "copper": {
+          "x": -32,
+          "y": 49
+        },
+        "coal": {
+          "x": 7,
+          "y": -63
+        },
+        "stone": {
+          "x": 9,
+          "y": 58
+        }
+      }
+    },
+    {
+      "seed": 7966405,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 66,
+      "copper": 39,
+      "coal": 42,
+      "stone": 51,
+      "water": 44,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 301,
+      "valid": true,
+      "enemy": 178,
+      "waterShare": 0.042,
+      "patches": {
+        "iron": {
+          "tiles": 499,
+          "amount": 216155
+        },
+        "copper": {
+          "tiles": 427,
+          "amount": 341866
+        },
+        "coal": {
+          "tiles": 331,
+          "amount": 243507
+        },
+        "stone": {
+          "tiles": 213,
+          "amount": 159031
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 1,
+          "y": 66
+        },
+        "copper": {
+          "x": 6,
+          "y": 39
+        },
+        "coal": {
+          "x": -11,
+          "y": 41
+        },
+        "stone": {
+          "x": 30,
+          "y": 42
+        }
+      }
+    },
+    {
+      "seed": 8071134,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 54,
+      "copper": 48,
+      "coal": 31,
+      "stone": 47,
+      "water": 52,
+      "tree": 45,
+      "cliffs": 0,
+      "score": 277,
+      "valid": true,
+      "enemy": 223,
+      "waterShare": 0.031,
+      "patches": {
+        "iron": {
+          "tiles": 487,
+          "amount": 188609
+        },
+        "copper": {
+          "tiles": 310,
+          "amount": 166848
+        },
+        "coal": {
+          "tiles": 288,
+          "amount": 232292
+        },
+        "stone": {
+          "tiles": 191,
+          "amount": 128014
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -51,
+          "y": -15
+        },
+        "copper": {
+          "x": 24,
+          "y": 42
+        },
+        "coal": {
+          "x": -30,
+          "y": 4
+        },
+        "stone": {
+          "x": -38,
+          "y": 28
+        }
+      }
+    },
+    {
+      "seed": 8175863,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 86,
+      "copper": 105,
+      "coal": 63,
+      "stone": 43,
+      "water": 44,
+      "tree": 57,
+      "cliffs": 0,
+      "score": 398,
+      "valid": true,
+      "enemy": 235,
+      "waterShare": 0.022,
+      "patches": {
+        "iron": {
+          "tiles": 552,
+          "amount": 396421
+        },
+        "copper": {
+          "tiles": 243,
+          "amount": 147207
+        },
+        "coal": {
+          "tiles": 272,
+          "amount": 196488
+        },
+        "stone": {
+          "tiles": 205,
+          "amount": 174564
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -85,
+          "y": 13
+        },
+        "copper": {
+          "x": -94,
+          "y": -46
+        },
+        "coal": {
+          "x": -49,
+          "y": -39
+        },
+        "stone": {
+          "x": -22,
+          "y": -36
+        }
+      }
+    },
+    {
+      "seed": 8280592,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 78,
+      "coal": 32,
+      "stone": 51,
+      "water": 38,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 290,
+      "valid": true,
+      "enemy": 189,
+      "waterShare": 0.072,
+      "patches": {
+        "iron": {
+          "tiles": 673,
+          "amount": 451206
+        },
+        "copper": {
+          "tiles": 351,
+          "amount": 263537
+        },
+        "coal": {
+          "tiles": 363,
+          "amount": 358574
+        },
+        "stone": {
+          "tiles": 162,
+          "amount": 87789
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -12,
+          "y": -35
+        },
+        "copper": {
+          "x": -48,
+          "y": -60
+        },
+        "coal": {
+          "x": 26,
+          "y": 19
+        },
+        "stone": {
+          "x": -34,
+          "y": -37
+        }
+      }
+    },
+    {
+      "seed": 8385321,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 53,
+      "copper": 36,
+      "coal": 33,
+      "stone": 41,
+      "water": 46,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 263,
+      "valid": true,
+      "enemy": 188,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 464,
+          "amount": 237489
+        },
+        "copper": {
+          "tiles": 378,
+          "amount": 263445
+        },
+        "coal": {
+          "tiles": 411,
+          "amount": 367476
+        },
+        "stone": {
+          "tiles": 214,
+          "amount": 121604
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -21,
+          "y": 49
+        },
+        "copper": {
+          "x": 34,
+          "y": -13
+        },
+        "coal": {
+          "x": -4,
+          "y": 33
+        },
+        "stone": {
+          "x": 6,
+          "y": -40
+        }
+      }
+    },
+    {
+      "seed": 8490050,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 51,
+      "copper": 88,
+      "coal": 28,
+      "stone": 61,
+      "water": 52,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 339,
+      "valid": true,
+      "enemy": 247,
+      "waterShare": 0.025,
+      "patches": {
+        "iron": {
+          "tiles": 640,
+          "amount": 376581
+        },
+        "copper": {
+          "tiles": 383,
+          "amount": 286073
+        },
+        "coal": {
+          "tiles": 375,
+          "amount": 285896
+        },
+        "stone": {
+          "tiles": 136,
+          "amount": 62201
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 23,
+          "y": 46
+        },
+        "copper": {
+          "x": 3,
+          "y": 88
+        },
+        "coal": {
+          "x": -17,
+          "y": -21
+        },
+        "stone": {
+          "x": 31,
+          "y": -52
+        }
+      }
+    },
+    {
+      "seed": 8594779,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 66,
+      "copper": 79,
+      "coal": 40,
+      "stone": 39,
+      "water": 52,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 330,
+      "valid": true,
+      "enemy": 253,
+      "waterShare": 0.043,
+      "patches": {
+        "iron": {
+          "tiles": 664,
+          "amount": 313148
+        },
+        "copper": {
+          "tiles": 303,
+          "amount": 180642
+        },
+        "coal": {
+          "tiles": 386,
+          "amount": 367942
+        },
+        "stone": {
+          "tiles": 127,
+          "amount": 68297
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -24,
+          "y": 62
+        },
+        "copper": {
+          "x": -42,
+          "y": -66
+        },
+        "coal": {
+          "x": 17,
+          "y": 37
+        },
+        "stone": {
+          "x": 37,
+          "y": -13
+        }
+      }
+    },
+    {
+      "seed": 8699508,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 33,
+      "copper": 52,
+      "coal": 31,
+      "stone": 41,
+      "water": 52,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 263,
+      "valid": true,
+      "enemy": 174,
+      "waterShare": 0.032,
+      "patches": {
+        "iron": {
+          "tiles": 473,
+          "amount": 252793
+        },
+        "copper": {
+          "tiles": 385,
+          "amount": 230023
+        },
+        "coal": {
+          "tiles": 389,
+          "amount": 412043
+        },
+        "stone": {
+          "tiles": 202,
+          "amount": 158551
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 33,
+          "y": -5
+        },
+        "copper": {
+          "x": -51,
+          "y": -5
+        },
+        "coal": {
+          "x": -29,
+          "y": 10
+        },
+        "stone": {
+          "x": -16,
+          "y": -37
+        }
+      }
+    },
+    {
+      "seed": 8804237,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 66,
+      "copper": 52,
+      "coal": 36,
+      "stone": 58,
+      "water": 52,
+      "tree": 49,
+      "cliffs": 0,
+      "score": 313,
+      "valid": true,
+      "enemy": 186,
+      "waterShare": 0.016,
+      "patches": {
+        "iron": {
+          "tiles": 524,
+          "amount": 296859
+        },
+        "copper": {
+          "tiles": 331,
+          "amount": 201574
+        },
+        "coal": {
+          "tiles": 300,
+          "amount": 270615
+        },
+        "stone": {
+          "tiles": 135,
+          "amount": 52122
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 64,
+          "y": 19
+        },
+        "copper": {
+          "x": -51,
+          "y": 9
+        },
+        "coal": {
+          "x": 33,
+          "y": 15
+        },
+        "stone": {
+          "x": 55,
+          "y": -18
+        }
+      }
+    },
+    {
+      "seed": 8908966,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 48,
+      "copper": 90,
+      "coal": 30,
+      "stone": 40,
+      "water": 52,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 314,
+      "valid": true,
+      "enemy": 182,
+      "waterShare": 0.067,
+      "patches": {
+        "iron": {
+          "tiles": 614,
+          "amount": 488852
+        },
+        "copper": {
+          "tiles": 477,
+          "amount": 361232
+        },
+        "coal": {
+          "tiles": 379,
+          "amount": 435305
+        },
+        "stone": {
+          "tiles": 157,
+          "amount": 121689
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -8,
+          "y": 48
+        },
+        "copper": {
+          "x": -39,
+          "y": 81
+        },
+        "coal": {
+          "x": -18,
+          "y": 24
+        },
+        "stone": {
+          "x": -2,
+          "y": 40
+        }
+      }
+    },
+    {
+      "seed": 9013695,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 93,
+      "copper": 67,
+      "coal": 58,
+      "stone": 85,
+      "water": 44,
+      "tree": 47,
+      "cliffs": 0,
+      "score": 394,
+      "valid": true,
+      "enemy": 175,
+      "waterShare": 0.044,
+      "patches": {
+        "iron": {
+          "tiles": 482,
+          "amount": 247936
+        },
+        "copper": {
+          "tiles": 379,
+          "amount": 331574
+        },
+        "coal": {
+          "tiles": 353,
+          "amount": 373527
+        },
+        "stone": {
+          "tiles": 169,
+          "amount": 105412
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 23,
+          "y": 91
+        },
+        "copper": {
+          "x": 34,
+          "y": 58
+        },
+        "coal": {
+          "x": 18,
+          "y": 56
+        },
+        "stone": {
+          "x": 78,
+          "y": 35
+        }
+      }
+    },
+    {
+      "seed": 9118424,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 76,
+      "copper": 30,
+      "coal": 82,
+      "stone": 82,
+      "water": 46,
+      "tree": 55,
+      "cliffs": 0,
+      "score": 371,
+      "valid": true,
+      "enemy": 250,
+      "waterShare": 0.034,
+      "patches": {
+        "iron": {
+          "tiles": 449,
+          "amount": 179702
+        },
+        "copper": {
+          "tiles": 498,
+          "amount": 438873
+        },
+        "coal": {
+          "tiles": 303,
+          "amount": 210126
+        },
+        "stone": {
+          "tiles": 181,
+          "amount": 118957
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 48,
+          "y": 60
+        },
+        "copper": {
+          "x": 4,
+          "y": 30
+        },
+        "coal": {
+          "x": -78,
+          "y": 23
+        },
+        "stone": {
+          "x": 20,
+          "y": 80
+        }
+      }
+    },
+    {
+      "seed": 9223153,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 34,
+      "copper": 55,
+      "coal": 50,
+      "stone": 74,
+      "water": 46,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 312,
+      "valid": true,
+      "enemy": 161,
+      "waterShare": 0.037,
+      "patches": {
+        "iron": {
+          "tiles": 576,
+          "amount": 325761
+        },
+        "copper": {
+          "tiles": 442,
+          "amount": 336282
+        },
+        "coal": {
+          "tiles": 351,
+          "amount": 345770
+        },
+        "stone": {
+          "tiles": 240,
+          "amount": 179256
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -4,
+          "y": 34
+        },
+        "copper": {
+          "x": -53,
+          "y": 11
+        },
+        "coal": {
+          "x": -33,
+          "y": 38
+        },
+        "stone": {
+          "x": 53,
+          "y": 53
+        }
+      }
+    },
+    {
+      "seed": 9327882,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 52,
+      "coal": 55,
+      "stone": 62,
+      "water": 52,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 304,
+      "valid": true,
+      "enemy": 155,
+      "waterShare": 0.023,
+      "patches": {
+        "iron": {
+          "tiles": 556,
+          "amount": 420553
+        },
+        "copper": {
+          "tiles": 439,
+          "amount": 324177
+        },
+        "coal": {
+          "tiles": 269,
+          "amount": 218809
+        },
+        "stone": {
+          "tiles": 167,
+          "amount": 109596
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 6,
+          "y": -31
+        },
+        "copper": {
+          "x": 52,
+          "y": 0
+        },
+        "coal": {
+          "x": 42,
+          "y": 36
+        },
+        "stone": {
+          "x": 52,
+          "y": -34
+        }
+      }
+    },
+    {
+      "seed": 9432611,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 36,
+      "copper": 42,
+      "coal": 32,
+      "stone": 120,
+      "water": 46,
+      "tree": 36,
+      "cliffs": 0,
+      "score": 312,
+      "valid": true,
+      "enemy": 226,
+      "waterShare": 0.041,
+      "patches": {
+        "iron": {
+          "tiles": 451,
+          "amount": 280077
+        },
+        "copper": {
+          "tiles": 460,
+          "amount": 364621
+        },
+        "coal": {
+          "tiles": 387,
+          "amount": 411203
+        },
+        "stone": {
+          "tiles": 155,
+          "amount": 106207
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -7,
+          "y": -35
+        },
+        "copper": {
+          "x": 25,
+          "y": -33
+        },
+        "coal": {
+          "x": -20,
+          "y": -24
+        },
+        "stone": {
+          "x": 119,
+          "y": 19
+        }
+      }
+    },
+    {
+      "seed": 9537340,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 46,
+      "copper": 30,
+      "coal": 43,
+      "stone": 55,
+      "water": 46,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 271,
+      "valid": true,
+      "enemy": 175,
+      "waterShare": 0.072,
+      "patches": {
+        "iron": {
+          "tiles": 636,
+          "amount": 415826
+        },
+        "copper": {
+          "tiles": 424,
+          "amount": 352316
+        },
+        "coal": {
+          "tiles": 367,
+          "amount": 446714
+        },
+        "stone": {
+          "tiles": 244,
+          "amount": 170579
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -16,
+          "y": -42
+        },
+        "copper": {
+          "x": -16,
+          "y": 26
+        },
+        "coal": {
+          "x": 0,
+          "y": -42
+        },
+        "stone": {
+          "x": 42,
+          "y": -36
+        }
+      }
+    },
+    {
+      "seed": 9642069,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 73,
+      "copper": 33,
+      "coal": 65,
+      "stone": 58,
+      "water": 36,
+      "tree": 61,
+      "cliffs": 0,
+      "score": 326,
+      "valid": true,
+      "enemy": 154,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 496,
+          "amount": 243877
+        },
+        "copper": {
+          "tiles": 389,
+          "amount": 373251
+        },
+        "coal": {
+          "tiles": 333,
+          "amount": 327538
+        },
+        "stone": {
+          "tiles": 141,
+          "amount": 88349
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 73,
+          "y": -2
+        },
+        "copper": {
+          "x": 15,
+          "y": 30
+        },
+        "coal": {
+          "x": 46,
+          "y": -46
+        },
+        "stone": {
+          "x": 39,
+          "y": 44
+        }
+      }
+    },
+    {
+      "seed": 9746798,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 42,
+      "copper": 36,
+      "coal": 46,
+      "stone": 71,
+      "water": 56,
+      "tree": 41,
+      "cliffs": 0,
+      "score": 292,
+      "valid": true,
+      "enemy": 258,
+      "waterShare": 0.014,
+      "patches": {
+        "iron": {
+          "tiles": 363,
+          "amount": 115871
+        },
+        "copper": {
+          "tiles": 472,
+          "amount": 364871
+        },
+        "coal": {
+          "tiles": 386,
+          "amount": 393924
+        },
+        "stone": {
+          "tiles": 171,
+          "amount": 114260
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 21,
+          "y": -36
+        },
+        "copper": {
+          "x": 23,
+          "y": -27
+        },
+        "coal": {
+          "x": -44,
+          "y": 10
+        },
+        "stone": {
+          "x": -7,
+          "y": -70
+        }
+      }
+    },
+    {
+      "seed": 9851527,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 60,
+      "copper": 33,
+      "coal": 45,
+      "stone": 47,
+      "water": 44,
+      "tree": 43,
+      "cliffs": 0,
+      "score": 272,
+      "valid": true,
+      "enemy": 197,
+      "waterShare": 0.037,
+      "patches": {
+        "iron": {
+          "tiles": 487,
+          "amount": 237150
+        },
+        "copper": {
+          "tiles": 310,
+          "amount": 227176
+        },
+        "coal": {
+          "tiles": 402,
+          "amount": 425795
+        },
+        "stone": {
+          "tiles": 138,
+          "amount": 94765
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -43,
+          "y": -41
+        },
+        "copper": {
+          "x": 11,
+          "y": 32
+        },
+        "coal": {
+          "x": -35,
+          "y": 28
+        },
+        "stone": {
+          "x": 34,
+          "y": 33
+        }
+      }
+    },
+    {
+      "seed": 9956256,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 42,
+      "copper": 62,
+      "coal": 41,
+      "stone": 36,
+      "water": 38,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 267,
+      "valid": true,
+      "enemy": 174,
+      "waterShare": 0.071,
+      "patches": {
+        "iron": {
+          "tiles": 633,
+          "amount": 457876
+        },
+        "copper": {
+          "tiles": 439,
+          "amount": 419167
+        },
+        "coal": {
+          "tiles": 251,
+          "amount": 175065
+        },
+        "stone": {
+          "tiles": 276,
+          "amount": 202827
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -41,
+          "y": -3
+        },
+        "copper": {
+          "x": -6,
+          "y": 62
+        },
+        "coal": {
+          "x": 11,
+          "y": -39
+        },
+        "stone": {
+          "x": 35,
+          "y": -9
+        }
+      }
+    },
+    {
+      "seed": 10060985,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 33,
+      "copper": 42,
+      "coal": 87,
+      "stone": 93,
+      "water": 57,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 365,
+      "valid": true,
+      "enemy": 179,
+      "waterShare": 0.034,
+      "patches": {
+        "iron": {
+          "tiles": 414,
+          "amount": 252333
+        },
+        "copper": {
+          "tiles": 436,
+          "amount": 283984
+        },
+        "coal": {
+          "tiles": 398,
+          "amount": 333024
+        },
+        "stone": {
+          "tiles": 160,
+          "amount": 99528
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 30,
+          "y": -14
+        },
+        "copper": {
+          "x": 19,
+          "y": -37
+        },
+        "coal": {
+          "x": 87,
+          "y": 2
+        },
+        "stone": {
+          "x": -69,
+          "y": 63
+        }
+      }
+    },
+    {
+      "seed": 10165714,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 41,
+      "copper": 46,
+      "coal": 72,
+      "stone": 53,
+      "water": 52,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 318,
+      "valid": true,
+      "enemy": 202,
+      "waterShare": 0.021,
+      "patches": {
+        "iron": {
+          "tiles": 567,
+          "amount": 335040
+        },
+        "copper": {
+          "tiles": 350,
+          "amount": 230093
+        },
+        "coal": {
+          "tiles": 353,
+          "amount": 315934
+        },
+        "stone": {
+          "tiles": 151,
+          "amount": 85124
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 7,
+          "y": 41
+        },
+        "copper": {
+          "x": 46,
+          "y": -3
+        },
+        "coal": {
+          "x": 4,
+          "y": 72
+        },
+        "stone": {
+          "x": 18,
+          "y": -49
+        }
+      }
+    },
+    {
+      "seed": 10270443,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 45,
+      "copper": 34,
+      "coal": 60,
+      "stone": 35,
+      "water": 38,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 266,
+      "valid": true,
+      "enemy": 289,
+      "waterShare": 0.068,
+      "patches": {
+        "iron": {
+          "tiles": 603,
+          "amount": 281492
+        },
+        "copper": {
+          "tiles": 465,
+          "amount": 354050
+        },
+        "coal": {
+          "tiles": 496,
+          "amount": 456325
+        },
+        "stone": {
+          "tiles": 193,
+          "amount": 160999
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -33,
+          "y": 31
+        },
+        "copper": {
+          "x": -1,
+          "y": 34
+        },
+        "coal": {
+          "x": -56,
+          "y": -21
+        },
+        "stone": {
+          "x": -27,
+          "y": 22
+        }
+      }
+    },
+    {
+      "seed": 10375172,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 74,
+      "coal": 59,
+      "stone": 54,
+      "water": 34,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 306,
+      "valid": true,
+      "enemy": 191,
+      "waterShare": 0.062,
+      "patches": {
+        "iron": {
+          "tiles": 546,
+          "amount": 307271
+        },
+        "copper": {
+          "tiles": 375,
+          "amount": 261091
+        },
+        "coal": {
+          "tiles": 290,
+          "amount": 285873
+        },
+        "stone": {
+          "tiles": 248,
+          "amount": 218336
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -23,
+          "y": -21
+        },
+        "copper": {
+          "x": 50,
+          "y": 55
+        },
+        "coal": {
+          "x": -16,
+          "y": -56
+        },
+        "stone": {
+          "x": 46,
+          "y": 29
+        }
+      }
+    },
+    {
+      "seed": 10479901,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 57,
+      "copper": 36,
+      "coal": 28,
+      "stone": 48,
+      "water": 52,
+      "tree": 43,
+      "cliffs": 0,
+      "score": 264,
+      "valid": true,
+      "enemy": 154,
+      "waterShare": 0.057,
+      "patches": {
+        "iron": {
+          "tiles": 526,
+          "amount": 272188
+        },
+        "copper": {
+          "tiles": 415,
+          "amount": 293230
+        },
+        "coal": {
+          "tiles": 369,
+          "amount": 306186
+        },
+        "stone": {
+          "tiles": 113,
+          "amount": 70654
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -1,
+          "y": -56
+        },
+        "copper": {
+          "x": -21,
+          "y": -28
+        },
+        "coal": {
+          "x": -26,
+          "y": 9
+        },
+        "stone": {
+          "x": -39,
+          "y": 27
+        }
+      }
+    },
+    {
+      "seed": 10584630,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 75,
+      "copper": 55,
+      "coal": 53,
+      "stone": 62,
+      "water": 46,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 339,
+      "valid": true,
+      "enemy": 201,
+      "waterShare": 0.069,
+      "patches": {
+        "iron": {
+          "tiles": 510,
+          "amount": 321798
+        },
+        "copper": {
+          "tiles": 370,
+          "amount": 371791
+        },
+        "coal": {
+          "tiles": 298,
+          "amount": 270834
+        },
+        "stone": {
+          "tiles": 267,
+          "amount": 192478
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -55,
+          "y": -50
+        },
+        "copper": {
+          "x": 3,
+          "y": 55
+        },
+        "coal": {
+          "x": -7,
+          "y": 53
+        },
+        "stone": {
+          "x": -60,
+          "y": 15
+        }
+      }
+    },
+    {
+      "seed": 10689359,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 87,
+      "coal": 36,
+      "stone": 67,
+      "water": 44,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 314,
+      "valid": true,
+      "enemy": 222,
+      "waterShare": 0.048,
+      "patches": {
+        "iron": {
+          "tiles": 672,
+          "amount": 483728
+        },
+        "copper": {
+          "tiles": 447,
+          "amount": 371647
+        },
+        "coal": {
+          "tiles": 364,
+          "amount": 366205
+        },
+        "stone": {
+          "tiles": 202,
+          "amount": 148461
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -22,
+          "y": -22
+        },
+        "copper": {
+          "x": -86,
+          "y": -2
+        },
+        "coal": {
+          "x": -12,
+          "y": -33
+        },
+        "stone": {
+          "x": -43,
+          "y": 51
+        }
+      }
+    },
+    {
+      "seed": 10794088,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 50,
+      "copper": 41,
+      "coal": 34,
+      "stone": 34,
+      "water": 52,
+      "tree": 52,
+      "cliffs": 0,
+      "score": 263,
+      "valid": true,
+      "enemy": 245,
+      "waterShare": 0.049,
+      "patches": {
+        "iron": {
+          "tiles": 410,
+          "amount": 194368
+        },
+        "copper": {
+          "tiles": 400,
+          "amount": 315948
+        },
+        "coal": {
+          "tiles": 318,
+          "amount": 249771
+        },
+        "stone": {
+          "tiles": 245,
+          "amount": 163702
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 42,
+          "y": -28
+        },
+        "copper": {
+          "x": 41,
+          "y": -5
+        },
+        "coal": {
+          "x": -11,
+          "y": 32
+        },
+        "stone": {
+          "x": -33,
+          "y": 4
+        }
+      }
+    },
+    {
+      "seed": 10898817,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 28,
+      "copper": 35,
+      "coal": 50,
+      "stone": 55,
+      "water": 53,
+      "tree": 77,
+      "cliffs": 0,
+      "score": 298,
+      "valid": true,
+      "enemy": 162,
+      "waterShare": 0.018,
+      "patches": {
+        "iron": {
+          "tiles": 644,
+          "amount": 390123
+        },
+        "copper": {
+          "tiles": 366,
+          "amount": 258143
+        },
+        "coal": {
+          "tiles": 388,
+          "amount": 408813
+        },
+        "stone": {
+          "tiles": 239,
+          "amount": 169071
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -12,
+          "y": 26
+        },
+        "copper": {
+          "x": 0,
+          "y": -34
+        },
+        "coal": {
+          "x": -33,
+          "y": -36
+        },
+        "stone": {
+          "x": 0,
+          "y": 55
+        }
+      }
+    },
+    {
+      "seed": 11003546,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 33,
+      "coal": 30,
+      "stone": 50,
+      "water": 44,
+      "tree": 55,
+      "cliffs": 0,
+      "score": 250,
+      "valid": true,
+      "enemy": 170,
+      "waterShare": 0.028,
+      "patches": {
+        "iron": {
+          "tiles": 488,
+          "amount": 335435
+        },
+        "copper": {
+          "tiles": 442,
+          "amount": 296916
+        },
+        "coal": {
+          "tiles": 439,
+          "amount": 462756
+        },
+        "stone": {
+          "tiles": 195,
+          "amount": 114461
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -1,
+          "y": 38
+        },
+        "copper": {
+          "x": -28,
+          "y": -16
+        },
+        "coal": {
+          "x": -21,
+          "y": 21
+        },
+        "stone": {
+          "x": 41,
+          "y": 30
+        }
+      }
+    },
+    {
+      "seed": 11108275,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 31,
+      "copper": 62,
+      "coal": 33,
+      "stone": 33,
+      "water": 41,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 253,
+      "valid": true,
+      "enemy": 221,
+      "waterShare": 0.056,
+      "patches": {
+        "iron": {
+          "tiles": 559,
+          "amount": 392411
+        },
+        "copper": {
+          "tiles": 263,
+          "amount": 154955
+        },
+        "coal": {
+          "tiles": 237,
+          "amount": 125716
+        },
+        "stone": {
+          "tiles": 223,
+          "amount": 140180
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 20,
+          "y": -23
+        },
+        "copper": {
+          "x": -1,
+          "y": -61
+        },
+        "coal": {
+          "x": 32,
+          "y": 11
+        },
+        "stone": {
+          "x": 31,
+          "y": -12
+        }
+      }
+    },
+    {
+      "seed": 11213004,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 20,
+      "copper": 93,
+      "coal": 41,
+      "stone": 44,
+      "water": 36,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 287,
+      "valid": true,
+      "enemy": 198,
+      "waterShare": 0.057,
+      "patches": {
+        "iron": {
+          "tiles": 392,
+          "amount": 218792
+        },
+        "copper": {
+          "tiles": 306,
+          "amount": 252600
+        },
+        "coal": {
+          "tiles": 338,
+          "amount": 312966
+        },
+        "stone": {
+          "tiles": 155,
+          "amount": 127694
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 12,
+          "y": -16
+        },
+        "copper": {
+          "x": 89,
+          "y": -28
+        },
+        "coal": {
+          "x": 0,
+          "y": 41
+        },
+        "stone": {
+          "x": -29,
+          "y": 33
+        }
+      }
+    },
+    {
+      "seed": 11317733,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 50,
+      "copper": 53,
+      "coal": 49,
+      "stone": 42,
+      "water": 51,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 304,
+      "valid": true,
+      "enemy": 151,
+      "waterShare": 0.043,
+      "patches": {
+        "iron": {
+          "tiles": 500,
+          "amount": 252806
+        },
+        "copper": {
+          "tiles": 480,
+          "amount": 440839
+        },
+        "coal": {
+          "tiles": 420,
+          "amount": 430296
+        },
+        "stone": {
+          "tiles": 250,
+          "amount": 213032
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 49,
+          "y": -12
+        },
+        "copper": {
+          "x": 48,
+          "y": 23
+        },
+        "coal": {
+          "x": -48,
+          "y": 7
+        },
+        "stone": {
+          "x": -32,
+          "y": 27
+        }
+      }
+    },
+    {
+      "seed": 11422462,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 52,
+      "copper": 39,
+      "coal": 58,
+      "stone": 57,
+      "water": 44,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 306,
+      "valid": true,
+      "enemy": 151,
+      "waterShare": 0.025,
+      "patches": {
+        "iron": {
+          "tiles": 594,
+          "amount": 308490
+        },
+        "copper": {
+          "tiles": 435,
+          "amount": 329833
+        },
+        "coal": {
+          "tiles": 214,
+          "amount": 188394
+        },
+        "stone": {
+          "tiles": 243,
+          "amount": 207572
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 38,
+          "y": -35
+        },
+        "copper": {
+          "x": 39,
+          "y": 3
+        },
+        "coal": {
+          "x": 58,
+          "y": -4
+        },
+        "stone": {
+          "x": 24,
+          "y": 52
+        }
+      }
+    },
+    {
+      "seed": 11527191,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 57,
+      "copper": 44,
+      "coal": 49,
+      "stone": 49,
+      "water": 36,
+      "tree": 44,
+      "cliffs": 0,
+      "score": 279,
+      "valid": true,
+      "enemy": 239,
+      "waterShare": 0.044,
+      "patches": {
+        "iron": {
+          "tiles": 568,
+          "amount": 329344
+        },
+        "copper": {
+          "tiles": 433,
+          "amount": 350953
+        },
+        "coal": {
+          "tiles": 330,
+          "amount": 316252
+        },
+        "stone": {
+          "tiles": 283,
+          "amount": 272142
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -38,
+          "y": 42
+        },
+        "copper": {
+          "x": 44,
+          "y": 6
+        },
+        "coal": {
+          "x": -45,
+          "y": -17
+        },
+        "stone": {
+          "x": -48,
+          "y": 1
+        }
+      }
+    },
+    {
+      "seed": 11631920,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 59,
+      "copper": 32,
+      "coal": 71,
+      "stone": 69,
+      "water": 41,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 331,
+      "valid": true,
+      "enemy": 154,
+      "waterShare": 0.081,
+      "patches": {
+        "iron": {
+          "tiles": 597,
+          "amount": 312624
+        },
+        "copper": {
+          "tiles": 350,
+          "amount": 264590
+        },
+        "coal": {
+          "tiles": 283,
+          "amount": 259728
+        },
+        "stone": {
+          "tiles": 170,
+          "amount": 72297
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 18,
+          "y": -56
+        },
+        "copper": {
+          "x": -5,
+          "y": -31
+        },
+        "coal": {
+          "x": -1,
+          "y": 71
+        },
+        "stone": {
+          "x": -37,
+          "y": 58
+        }
+      }
+    },
+    {
+      "seed": 11736649,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 77,
+      "copper": 33,
+      "coal": 65,
+      "stone": 86,
+      "water": 52,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 363,
+      "valid": true,
+      "enemy": 172,
+      "waterShare": 0.044,
+      "patches": {
+        "iron": {
+          "tiles": 580,
+          "amount": 364955
+        },
+        "copper": {
+          "tiles": 404,
+          "amount": 315375
+        },
+        "coal": {
+          "tiles": 311,
+          "amount": 266701
+        },
+        "stone": {
+          "tiles": 225,
+          "amount": 143351
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 5,
+          "y": -76
+        },
+        "copper": {
+          "x": 23,
+          "y": -23
+        },
+        "coal": {
+          "x": -47,
+          "y": -44
+        },
+        "stone": {
+          "x": 12,
+          "y": 86
+        }
+      }
+    },
+    {
+      "seed": 11841378,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 44,
+      "copper": 43,
+      "coal": 29,
+      "stone": 76,
+      "water": 46,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 288,
+      "valid": true,
+      "enemy": 186,
+      "waterShare": 0.077,
+      "patches": {
+        "iron": {
+          "tiles": 506,
+          "amount": 244866
+        },
+        "copper": {
+          "tiles": 404,
+          "amount": 291405
+        },
+        "coal": {
+          "tiles": 364,
+          "amount": 354604
+        },
+        "stone": {
+          "tiles": 183,
+          "amount": 107985
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -43,
+          "y": 2
+        },
+        "copper": {
+          "x": 31,
+          "y": -30
+        },
+        "coal": {
+          "x": 0,
+          "y": -28
+        },
+        "stone": {
+          "x": 40,
+          "y": -64
+        }
+      }
+    },
+    {
+      "seed": 11946107,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 51,
+      "copper": 47,
+      "coal": 34,
+      "stone": 38,
+      "water": 38,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 262,
+      "valid": true,
+      "enemy": 216,
+      "waterShare": 0.04,
+      "patches": {
+        "iron": {
+          "tiles": 400,
+          "amount": 200460
+        },
+        "copper": {
+          "tiles": 355,
+          "amount": 266314
+        },
+        "coal": {
+          "tiles": 281,
+          "amount": 357661
+        },
+        "stone": {
+          "tiles": 267,
+          "amount": 179543
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 32,
+          "y": -39
+        },
+        "copper": {
+          "x": 16,
+          "y": -44
+        },
+        "coal": {
+          "x": 15,
+          "y": -30
+        },
+        "stone": {
+          "x": -28,
+          "y": 25
+        }
+      }
+    },
+    {
+      "seed": 12050836,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 46,
+      "copper": 62,
+      "coal": 48,
+      "stone": 56,
+      "water": 44,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 307,
+      "valid": true,
+      "enemy": 271,
+      "waterShare": 0.028,
+      "patches": {
+        "iron": {
+          "tiles": 484,
+          "amount": 307938
+        },
+        "copper": {
+          "tiles": 337,
+          "amount": 268261
+        },
+        "coal": {
+          "tiles": 343,
+          "amount": 331593
+        },
+        "stone": {
+          "tiles": 154,
+          "amount": 89782
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 36,
+          "y": 30
+        },
+        "copper": {
+          "x": 61,
+          "y": -13
+        },
+        "coal": {
+          "x": -46,
+          "y": -10
+        },
+        "stone": {
+          "x": -40,
+          "y": 39
+        }
+      }
+    },
+    {
+      "seed": 12155565,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 73,
+      "copper": 48,
+      "coal": 32,
+      "stone": 79,
+      "water": 41,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 326,
+      "valid": true,
+      "enemy": 150,
+      "waterShare": 0.082,
+      "patches": {
+        "iron": {
+          "tiles": 499,
+          "amount": 255831
+        },
+        "copper": {
+          "tiles": 407,
+          "amount": 243701
+        },
+        "coal": {
+          "tiles": 309,
+          "amount": 327297
+        },
+        "stone": {
+          "tiles": 101,
+          "amount": 57214
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 73,
+          "y": 4
+        },
+        "copper": {
+          "x": 13,
+          "y": -46
+        },
+        "coal": {
+          "x": -24,
+          "y": -20
+        },
+        "stone": {
+          "x": 20,
+          "y": 77
+        }
+      }
+    },
+    {
+      "seed": 12260294,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 57,
+      "copper": 52,
+      "coal": 48,
+      "stone": 37,
+      "water": 46,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 288,
+      "valid": true,
+      "enemy": 225,
+      "waterShare": 0.072,
+      "patches": {
+        "iron": {
+          "tiles": 453,
+          "amount": 232164
+        },
+        "copper": {
+          "tiles": 473,
+          "amount": 296321
+        },
+        "coal": {
+          "tiles": 336,
+          "amount": 289594
+        },
+        "stone": {
+          "tiles": 156,
+          "amount": 70834
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 47,
+          "y": -33
+        },
+        "copper": {
+          "x": 36,
+          "y": 39
+        },
+        "coal": {
+          "x": -45,
+          "y": 16
+        },
+        "stone": {
+          "x": 30,
+          "y": 23
+        }
+      }
+    },
+    {
+      "seed": 12365023,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 46,
+      "copper": 30,
+      "coal": 66,
+      "stone": 54,
+      "water": 48,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 295,
+      "valid": true,
+      "enemy": 274,
+      "waterShare": 0.063,
+      "patches": {
+        "iron": {
+          "tiles": 635,
+          "amount": 389581
+        },
+        "copper": {
+          "tiles": 351,
+          "amount": 232080
+        },
+        "coal": {
+          "tiles": 225,
+          "amount": 156371
+        },
+        "stone": {
+          "tiles": 205,
+          "amount": 173313
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -2,
+          "y": -45
+        },
+        "copper": {
+          "x": 30,
+          "y": 8
+        },
+        "coal": {
+          "x": -59,
+          "y": 28
+        },
+        "stone": {
+          "x": 47,
+          "y": 28
+        }
+      }
+    },
+    {
+      "seed": 12469752,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 87,
+      "copper": 42,
+      "coal": 39,
+      "stone": 43,
+      "water": 46,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 307,
+      "valid": true,
+      "enemy": 192,
+      "waterShare": 0.076,
+      "patches": {
+        "iron": {
+          "tiles": 578,
+          "amount": 346782
+        },
+        "copper": {
+          "tiles": 395,
+          "amount": 330309
+        },
+        "coal": {
+          "tiles": 307,
+          "amount": 271254
+        },
+        "stone": {
+          "tiles": 228,
+          "amount": 138268
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 81,
+          "y": 34
+        },
+        "copper": {
+          "x": 33,
+          "y": -26
+        },
+        "coal": {
+          "x": 39,
+          "y": 3
+        },
+        "stone": {
+          "x": 35,
+          "y": 26
+        }
+      }
+    },
+    {
+      "seed": 12574481,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 45,
+      "copper": 63,
+      "coal": 34,
+      "stone": 35,
+      "water": 46,
+      "tree": 57,
+      "cliffs": 0,
+      "score": 280,
+      "valid": true,
+      "enemy": 245,
+      "waterShare": 0.041,
+      "patches": {
+        "iron": {
+          "tiles": 611,
+          "amount": 358577
+        },
+        "copper": {
+          "tiles": 343,
+          "amount": 275825
+        },
+        "coal": {
+          "tiles": 354,
+          "amount": 296454
+        },
+        "stone": {
+          "tiles": 204,
+          "amount": 135625
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 45,
+          "y": 5
+        },
+        "copper": {
+          "x": -34,
+          "y": -52
+        },
+        "coal": {
+          "x": 31,
+          "y": 16
+        },
+        "stone": {
+          "x": -15,
+          "y": -31
+        }
+      }
+    },
+    {
+      "seed": 12679210,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 41,
+      "copper": 77,
+      "coal": 28,
+      "stone": 52,
+      "water": 41,
+      "tree": 60,
+      "cliffs": 0,
+      "score": 299,
+      "valid": true,
+      "enemy": 174,
+      "waterShare": 0.049,
+      "patches": {
+        "iron": {
+          "tiles": 529,
+          "amount": 290110
+        },
+        "copper": {
+          "tiles": 434,
+          "amount": 260014
+        },
+        "coal": {
+          "tiles": 393,
+          "amount": 411967
+        },
+        "stone": {
+          "tiles": 180,
+          "amount": 123350
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -1,
+          "y": -40
+        },
+        "copper": {
+          "x": -76,
+          "y": -4
+        },
+        "coal": {
+          "x": 13,
+          "y": 26
+        },
+        "stone": {
+          "x": -51,
+          "y": 4
+        }
+      }
+    },
+    {
+      "seed": 12783939,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 66,
+      "copper": 60,
+      "coal": 34,
+      "stone": 39,
+      "water": 46,
+      "tree": 49,
+      "cliffs": 0,
+      "score": 294,
+      "valid": true,
+      "enemy": 169,
+      "waterShare": 0.083,
+      "patches": {
+        "iron": {
+          "tiles": 476,
+          "amount": 223493
+        },
+        "copper": {
+          "tiles": 414,
+          "amount": 334718
+        },
+        "coal": {
+          "tiles": 373,
+          "amount": 338807
+        },
+        "stone": {
+          "tiles": 217,
+          "amount": 149081
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 55,
+          "y": -36
+        },
+        "copper": {
+          "x": -59,
+          "y": 4
+        },
+        "coal": {
+          "x": -10,
+          "y": 33
+        },
+        "stone": {
+          "x": -38,
+          "y": 2
+        }
+      }
+    },
+    {
+      "seed": 12888668,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 27,
+      "copper": 84,
+      "coal": 56,
+      "stone": 42,
+      "water": 38,
       "tree": 53,
       "cliffs": 0,
       "score": 300,
-      "valid": true
+      "valid": true,
+      "enemy": 205,
+      "waterShare": 0.049,
+      "patches": {
+        "iron": {
+          "tiles": 650,
+          "amount": 427184
+        },
+        "copper": {
+          "tiles": 365,
+          "amount": 204761
+        },
+        "coal": {
+          "tiles": 313,
+          "amount": 279449
+        },
+        "stone": {
+          "tiles": 216,
+          "amount": 136941
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 9,
+          "y": -25
+        },
+        "copper": {
+          "x": 84,
+          "y": 0
+        },
+        "coal": {
+          "x": -17,
+          "y": -53
+        },
+        "stone": {
+          "x": 2,
+          "y": 42
+        }
+      }
+    },
+    {
+      "seed": 12993397,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 50,
+      "copper": 39,
+      "coal": 45,
+      "stone": 70,
+      "water": 46,
+      "tree": 49,
+      "cliffs": 0,
+      "score": 299,
+      "valid": true,
+      "enemy": 179,
+      "waterShare": 0.042,
+      "patches": {
+        "iron": {
+          "tiles": 513,
+          "amount": 281595
+        },
+        "copper": {
+          "tiles": 275,
+          "amount": 155461
+        },
+        "coal": {
+          "tiles": 370,
+          "amount": 333906
+        },
+        "stone": {
+          "tiles": 199,
+          "amount": 140946
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -43,
+          "y": 25
+        },
+        "copper": {
+          "x": 34,
+          "y": 20
+        },
+        "coal": {
+          "x": -20,
+          "y": -39
+        },
+        "stone": {
+          "x": 21,
+          "y": 67
+        }
+      }
+    },
+    {
+      "seed": 13098126,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 52,
+      "copper": 78,
+      "coal": 47,
+      "stone": 76,
+      "water": 44,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 348,
+      "valid": true,
+      "enemy": 184,
+      "waterShare": 0.041,
+      "patches": {
+        "iron": {
+          "tiles": 597,
+          "amount": 331705
+        },
+        "copper": {
+          "tiles": 459,
+          "amount": 323296
+        },
+        "coal": {
+          "tiles": 247,
+          "amount": 224961
+        },
+        "stone": {
+          "tiles": 187,
+          "amount": 132432
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -42,
+          "y": 30
+        },
+        "copper": {
+          "x": -70,
+          "y": -32
+        },
+        "coal": {
+          "x": -22,
+          "y": 42
+        },
+        "stone": {
+          "x": -42,
+          "y": 63
+        }
+      }
+    },
+    {
+      "seed": 13202855,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 37,
+      "copper": 45,
+      "coal": 50,
+      "stone": 61,
+      "water": 44,
+      "tree": 43,
+      "cliffs": 0,
+      "score": 280,
+      "valid": true,
+      "enemy": 223,
+      "waterShare": 0.053,
+      "patches": {
+        "iron": {
+          "tiles": 576,
+          "amount": 339591
+        },
+        "copper": {
+          "tiles": 483,
+          "amount": 448266
+        },
+        "coal": {
+          "tiles": 254,
+          "amount": 168525
+        },
+        "stone": {
+          "tiles": 205,
+          "amount": 135678
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 20,
+          "y": 32
+        },
+        "copper": {
+          "x": -25,
+          "y": -37
+        },
+        "coal": {
+          "x": 48,
+          "y": -16
+        },
+        "stone": {
+          "x": 0,
+          "y": 61
+        }
+      }
+    },
+    {
+      "seed": 13307584,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 68,
+      "copper": 56,
+      "coal": 34,
+      "stone": 49,
+      "water": 41,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 296,
+      "valid": true,
+      "enemy": null,
+      "waterShare": 0.069,
+      "patches": {
+        "iron": {
+          "tiles": 635,
+          "amount": 398939
+        },
+        "copper": {
+          "tiles": 319,
+          "amount": 174184
+        },
+        "coal": {
+          "tiles": 396,
+          "amount": 449339
+        },
+        "stone": {
+          "tiles": 263,
+          "amount": 199574
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -11,
+          "y": 68
+        },
+        "copper": {
+          "x": 30,
+          "y": -47
+        },
+        "coal": {
+          "x": 26,
+          "y": 23
+        },
+        "stone": {
+          "x": 49,
+          "y": 0
+        }
+      }
+    },
+    {
+      "seed": 13412313,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 97,
+      "copper": 51,
+      "coal": 44,
+      "stone": 34,
+      "water": 38,
+      "tree": 60,
+      "cliffs": 0,
+      "score": 324,
+      "valid": true,
+      "enemy": 150,
+      "waterShare": 0.056,
+      "patches": {
+        "iron": {
+          "tiles": 486,
+          "amount": 194832
+        },
+        "copper": {
+          "tiles": 357,
+          "amount": 225233
+        },
+        "coal": {
+          "tiles": 313,
+          "amount": 301811
+        },
+        "stone": {
+          "tiles": 220,
+          "amount": 182883
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 55,
+          "y": 81
+        },
+        "copper": {
+          "x": 47,
+          "y": 22
+        },
+        "coal": {
+          "x": 44,
+          "y": 7
+        },
+        "stone": {
+          "x": 34,
+          "y": -4
+        }
+      }
+    },
+    {
+      "seed": 13517042,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 25,
+      "copper": 37,
+      "coal": 30,
+      "stone": 44,
+      "water": 51,
+      "tree": 55,
+      "cliffs": 0,
+      "score": 242,
+      "valid": true,
+      "enemy": 162,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 574,
+          "amount": 328866
+        },
+        "copper": {
+          "tiles": 457,
+          "amount": 447949
+        },
+        "coal": {
+          "tiles": 310,
+          "amount": 229939
+        },
+        "stone": {
+          "tiles": 191,
+          "amount": 178996
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 16,
+          "y": -19
+        },
+        "copper": {
+          "x": 35,
+          "y": -12
+        },
+        "coal": {
+          "x": 22,
+          "y": 21
+        },
+        "stone": {
+          "x": -24,
+          "y": -36
+        }
+      }
+    },
+    {
+      "seed": 13621771,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 69,
+      "copper": 56,
+      "coal": 46,
+      "stone": 33,
+      "water": 44,
+      "tree": 55,
+      "cliffs": 0,
+      "score": 303,
+      "valid": true,
+      "enemy": 154,
+      "waterShare": 0.047,
+      "patches": {
+        "iron": {
+          "tiles": 455,
+          "amount": 262888
+        },
+        "copper": {
+          "tiles": 398,
+          "amount": 303854
+        },
+        "coal": {
+          "tiles": 235,
+          "amount": 225947
+        },
+        "stone": {
+          "tiles": 220,
+          "amount": 191572
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 69,
+          "y": 12
+        },
+        "copper": {
+          "x": 51,
+          "y": 24
+        },
+        "coal": {
+          "x": 42,
+          "y": -20
+        },
+        "stone": {
+          "x": 27,
+          "y": -19
+        }
+      }
+    },
+    {
+      "seed": 13726500,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 25,
+      "copper": 35,
+      "coal": 64,
+      "stone": 55,
+      "water": 44,
+      "tree": 47,
+      "cliffs": 0,
+      "score": 270,
+      "valid": true,
+      "enemy": 279,
+      "waterShare": 0.021,
+      "patches": {
+        "iron": {
+          "tiles": 704,
+          "amount": 391415
+        },
+        "copper": {
+          "tiles": 495,
+          "amount": 467633
+        },
+        "coal": {
+          "tiles": 254,
+          "amount": 186258
+        },
+        "stone": {
+          "tiles": 125,
+          "amount": 69350
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 15,
+          "y": 21
+        },
+        "copper": {
+          "x": -33,
+          "y": -8
+        },
+        "coal": {
+          "x": -10,
+          "y": -63
+        },
+        "stone": {
+          "x": -39,
+          "y": 39
+        }
+      }
+    },
+    {
+      "seed": 13831229,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 26,
+      "copper": 42,
+      "coal": 48,
+      "stone": 60,
+      "water": 57,
+      "tree": 60,
+      "cliffs": 0,
+      "score": 293,
+      "valid": true,
+      "enemy": 209,
+      "waterShare": 0.045,
+      "patches": {
+        "iron": {
+          "tiles": 505,
+          "amount": 313715
+        },
+        "copper": {
+          "tiles": 312,
+          "amount": 256069
+        },
+        "coal": {
+          "tiles": 297,
+          "amount": 221101
+        },
+        "stone": {
+          "tiles": 220,
+          "amount": 129894
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -5,
+          "y": -25
+        },
+        "copper": {
+          "x": -41,
+          "y": -1
+        },
+        "coal": {
+          "x": 48,
+          "y": 0
+        },
+        "stone": {
+          "x": -51,
+          "y": -31
+        }
+      }
+    },
+    {
+      "seed": 13935958,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 28,
+      "copper": 31,
+      "coal": 34,
+      "stone": 89,
+      "water": 53,
+      "tree": 47,
+      "cliffs": 0,
+      "score": 282,
+      "valid": true,
+      "enemy": 178,
+      "waterShare": 0.024,
+      "patches": {
+        "iron": {
+          "tiles": 597,
+          "amount": 386953
+        },
+        "copper": {
+          "tiles": 476,
+          "amount": 384577
+        },
+        "coal": {
+          "tiles": 410,
+          "amount": 361651
+        },
+        "stone": {
+          "tiles": 243,
+          "amount": 174516
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -26,
+          "y": 8
+        },
+        "copper": {
+          "x": -4,
+          "y": -30
+        },
+        "coal": {
+          "x": -2,
+          "y": 34
+        },
+        "stone": {
+          "x": -68,
+          "y": 58
+        }
+      }
+    },
+    {
+      "seed": 14040687,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 26,
+      "copper": 39,
+      "coal": 82,
+      "stone": 86,
+      "water": 56,
+      "tree": 60,
+      "cliffs": 0,
+      "score": 349,
+      "valid": true,
+      "enemy": 244,
+      "waterShare": 0.033,
+      "patches": {
+        "iron": {
+          "tiles": 473,
+          "amount": 239732
+        },
+        "copper": {
+          "tiles": 355,
+          "amount": 256946
+        },
+        "coal": {
+          "tiles": 331,
+          "amount": 211315
+        },
+        "stone": {
+          "tiles": 172,
+          "amount": 106986
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -15,
+          "y": -20
+        },
+        "copper": {
+          "x": -27,
+          "y": 28
+        },
+        "coal": {
+          "x": -40,
+          "y": -71
+        },
+        "stone": {
+          "x": -75,
+          "y": 42
+        }
+      }
+    },
+    {
+      "seed": 14145416,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 30,
+      "copper": 29,
+      "coal": 45,
+      "stone": 43,
+      "water": 46,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 247,
+      "valid": true,
+      "enemy": 155,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 441,
+          "amount": 271772
+        },
+        "copper": {
+          "tiles": 419,
+          "amount": 380588
+        },
+        "coal": {
+          "tiles": 211,
+          "amount": 171691
+        },
+        "stone": {
+          "tiles": 193,
+          "amount": 143083
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 15,
+          "y": 27
+        },
+        "copper": {
+          "x": -25,
+          "y": -13
+        },
+        "coal": {
+          "x": -33,
+          "y": -29
+        },
+        "stone": {
+          "x": -31,
+          "y": 30
+        }
+      }
+    },
+    {
+      "seed": 14250145,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 35,
+      "copper": 56,
+      "coal": 55,
+      "stone": 33,
+      "water": 36,
+      "tree": 58,
+      "cliffs": 0,
+      "score": 273,
+      "valid": true,
+      "enemy": 183,
+      "waterShare": 0.05,
+      "patches": {
+        "iron": {
+          "tiles": 494,
+          "amount": 340197
+        },
+        "copper": {
+          "tiles": 277,
+          "amount": 202694
+        },
+        "coal": {
+          "tiles": 347,
+          "amount": 340175
+        },
+        "stone": {
+          "tiles": 292,
+          "amount": 221427
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 29,
+          "y": 20
+        },
+        "copper": {
+          "x": 49,
+          "y": -28
+        },
+        "coal": {
+          "x": -31,
+          "y": 46
+        },
+        "stone": {
+          "x": 32,
+          "y": 10
+        }
+      }
+    },
+    {
+      "seed": 14354874,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 47,
+      "copper": 43,
+      "coal": 60,
+      "stone": 45,
+      "water": 52,
+      "tree": 52,
+      "cliffs": 0,
+      "score": 299,
+      "valid": true,
+      "enemy": 157,
+      "waterShare": 0.027,
+      "patches": {
+        "iron": {
+          "tiles": 652,
+          "amount": 385557
+        },
+        "copper": {
+          "tiles": 457,
+          "amount": 381934
+        },
+        "coal": {
+          "tiles": 387,
+          "amount": 344140
+        },
+        "stone": {
+          "tiles": 164,
+          "amount": 71620
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -24,
+          "y": 41
+        },
+        "copper": {
+          "x": 40,
+          "y": -16
+        },
+        "coal": {
+          "x": 0,
+          "y": 60
+        },
+        "stone": {
+          "x": -44,
+          "y": -6
+        }
+      }
+    },
+    {
+      "seed": 14459603,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 69,
+      "copper": 33,
+      "coal": 48,
+      "stone": 51,
+      "water": 52,
+      "tree": 52,
+      "cliffs": 0,
+      "score": 305,
+      "valid": true,
+      "enemy": 159,
+      "waterShare": 0.032,
+      "patches": {
+        "iron": {
+          "tiles": 446,
+          "amount": 215470
+        },
+        "copper": {
+          "tiles": 356,
+          "amount": 265824
+        },
+        "coal": {
+          "tiles": 376,
+          "amount": 321713
+        },
+        "stone": {
+          "tiles": 196,
+          "amount": 121837
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 47,
+          "y": -50
+        },
+        "copper": {
+          "x": 33,
+          "y": 4
+        },
+        "coal": {
+          "x": -29,
+          "y": 38
+        },
+        "stone": {
+          "x": 50,
+          "y": -11
+        }
+      }
+    },
+    {
+      "seed": 14564332,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 48,
+      "copper": 71,
+      "coal": 60,
+      "stone": 46,
+      "water": 41,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 322,
+      "valid": true,
+      "enemy": 174,
+      "waterShare": 0.071,
+      "patches": {
+        "iron": {
+          "tiles": 491,
+          "amount": 225395
+        },
+        "copper": {
+          "tiles": 270,
+          "amount": 167804
+        },
+        "coal": {
+          "tiles": 232,
+          "amount": 160250
+        },
+        "stone": {
+          "tiles": 129,
+          "amount": 62825
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 37,
+          "y": 32
+        },
+        "copper": {
+          "x": -48,
+          "y": 52
+        },
+        "coal": {
+          "x": -34,
+          "y": 50
+        },
+        "stone": {
+          "x": -7,
+          "y": 46
+        }
+      }
+    },
+    {
+      "seed": 14669061,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 34,
+      "copper": 65,
+      "coal": 40,
+      "stone": 68,
+      "water": 48,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 303,
+      "valid": true,
+      "enemy": 172,
+      "waterShare": 0.056,
+      "patches": {
+        "iron": {
+          "tiles": 526,
+          "amount": 338486
+        },
+        "copper": {
+          "tiles": 200,
+          "amount": 103970
+        },
+        "coal": {
+          "tiles": 264,
+          "amount": 218624
+        },
+        "stone": {
+          "tiles": 277,
+          "amount": 206692
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -5,
+          "y": -33
+        },
+        "copper": {
+          "x": 31,
+          "y": -57
+        },
+        "coal": {
+          "x": 23,
+          "y": -33
+        },
+        "stone": {
+          "x": 35,
+          "y": 59
+        }
+      }
+    },
+    {
+      "seed": 14773790,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 46,
+      "coal": 68,
+      "stone": 36,
+      "water": 48,
+      "tree": 35,
+      "cliffs": 0,
+      "score": 271,
+      "valid": true,
+      "enemy": 208,
+      "waterShare": 0.034,
+      "patches": {
+        "iron": {
+          "tiles": 406,
+          "amount": 234533
+        },
+        "copper": {
+          "tiles": 416,
+          "amount": 316417
+        },
+        "coal": {
+          "tiles": 364,
+          "amount": 347457
+        },
+        "stone": {
+          "tiles": 165,
+          "amount": 110643
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 32,
+          "y": 21
+        },
+        "copper": {
+          "x": 8,
+          "y": 46
+        },
+        "coal": {
+          "x": -12,
+          "y": 67
+        },
+        "stone": {
+          "x": -24,
+          "y": 27
+        }
+      }
+    },
+    {
+      "seed": 14878519,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 47,
+      "copper": 57,
+      "coal": 38,
+      "stone": 37,
+      "water": 46,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 278,
+      "valid": true,
+      "enemy": 177,
+      "waterShare": 0.043,
+      "patches": {
+        "iron": {
+          "tiles": 485,
+          "amount": 253772
+        },
+        "copper": {
+          "tiles": 266,
+          "amount": 147660
+        },
+        "coal": {
+          "tiles": 283,
+          "amount": 240959
+        },
+        "stone": {
+          "tiles": 269,
+          "amount": 236366
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 12,
+          "y": -45
+        },
+        "copper": {
+          "x": 28,
+          "y": -49
+        },
+        "coal": {
+          "x": -21,
+          "y": -31
+        },
+        "stone": {
+          "x": 32,
+          "y": -19
+        }
+      }
+    },
+    {
+      "seed": 14983248,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 47,
+      "copper": 48,
+      "coal": 41,
+      "stone": 33,
+      "water": 52,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 269,
+      "valid": true,
+      "enemy": 323,
+      "waterShare": 0.014,
+      "patches": {
+        "iron": {
+          "tiles": 586,
+          "amount": 329569
+        },
+        "copper": {
+          "tiles": 297,
+          "amount": 241989
+        },
+        "coal": {
+          "tiles": 272,
+          "amount": 231548
+        },
+        "stone": {
+          "tiles": 220,
+          "amount": 164340
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -34,
+          "y": 32
+        },
+        "copper": {
+          "x": 14,
+          "y": 47
+        },
+        "coal": {
+          "x": 28,
+          "y": 31
+        },
+        "stone": {
+          "x": -31,
+          "y": -10
+        }
+      }
+    },
+    {
+      "seed": 15087977,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 47,
+      "copper": 81,
+      "coal": 45,
+      "stone": 38,
+      "water": 52,
+      "tree": 61,
+      "cliffs": 0,
+      "score": 324,
+      "valid": true,
+      "enemy": 165,
+      "waterShare": 0.046,
+      "patches": {
+        "iron": {
+          "tiles": 534,
+          "amount": 346496
+        },
+        "copper": {
+          "tiles": 155,
+          "amount": 101969
+        },
+        "coal": {
+          "tiles": 403,
+          "amount": 325202
+        },
+        "stone": {
+          "tiles": 233,
+          "amount": 193544
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -41,
+          "y": 22
+        },
+        "copper": {
+          "x": -80,
+          "y": 7
+        },
+        "coal": {
+          "x": -25,
+          "y": -37
+        },
+        "stone": {
+          "x": 4,
+          "y": -37
+        }
+      }
+    },
+    {
+      "seed": 15192706,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 70,
+      "copper": 32,
+      "coal": 46,
+      "stone": 86,
+      "water": 41,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 329,
+      "valid": true,
+      "enemy": 163,
+      "waterShare": 0.069,
+      "patches": {
+        "iron": {
+          "tiles": 398,
+          "amount": 153705
+        },
+        "copper": {
+          "tiles": 411,
+          "amount": 267598
+        },
+        "coal": {
+          "tiles": 300,
+          "amount": 250174
+        },
+        "stone": {
+          "tiles": 209,
+          "amount": 146120
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -66,
+          "y": -21
+        },
+        "copper": {
+          "x": 32,
+          "y": 4
+        },
+        "coal": {
+          "x": -32,
+          "y": 33
+        },
+        "stone": {
+          "x": -62,
+          "y": -59
+        }
+      }
+    },
+    {
+      "seed": 15297435,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 70,
+      "copper": 51,
+      "coal": 41,
+      "stone": 63,
+      "water": 38,
+      "tree": 57,
+      "cliffs": 0,
+      "score": 320,
+      "valid": true,
+      "enemy": 198,
+      "waterShare": 0.036,
+      "patches": {
+        "iron": {
+          "tiles": 491,
+          "amount": 318793
+        },
+        "copper": {
+          "tiles": 586,
+          "amount": 532483
+        },
+        "coal": {
+          "tiles": 370,
+          "amount": 406644
+        },
+        "stone": {
+          "tiles": 202,
+          "amount": 121455
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -33,
+          "y": -61
+        },
+        "copper": {
+          "x": 51,
+          "y": 1
+        },
+        "coal": {
+          "x": 26,
+          "y": -31
+        },
+        "stone": {
+          "x": -61,
+          "y": 12
+        }
+      }
+    },
+    {
+      "seed": 15402164,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 42,
+      "copper": 54,
+      "coal": 57,
+      "stone": 30,
+      "water": 38,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 275,
+      "valid": true,
+      "enemy": 322,
+      "waterShare": 0.056,
+      "patches": {
+        "iron": {
+          "tiles": 569,
+          "amount": 357875
+        },
+        "copper": {
+          "tiles": 341,
+          "amount": 267810
+        },
+        "coal": {
+          "tiles": 277,
+          "amount": 260043
+        },
+        "stone": {
+          "tiles": 223,
+          "amount": 165340
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 42,
+          "y": 5
+        },
+        "copper": {
+          "x": -52,
+          "y": 12
+        },
+        "coal": {
+          "x": -54,
+          "y": -17
+        },
+        "stone": {
+          "x": -29,
+          "y": 2
+        }
+      }
+    },
+    {
+      "seed": 15506893,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 31,
+      "copper": 52,
+      "coal": 50,
+      "stone": 66,
+      "water": 36,
+      "tree": 56,
+      "cliffs": 0,
+      "score": 291,
+      "valid": true,
+      "enemy": 178,
+      "waterShare": 0.061,
+      "patches": {
+        "iron": {
+          "tiles": 550,
+          "amount": 336259
+        },
+        "copper": {
+          "tiles": 361,
+          "amount": 207587
+        },
+        "coal": {
+          "tiles": 373,
+          "amount": 345706
+        },
+        "stone": {
+          "tiles": 183,
+          "amount": 129698
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -29,
+          "y": -8
+        },
+        "copper": {
+          "x": 27,
+          "y": -44
+        },
+        "coal": {
+          "x": -8,
+          "y": 50
+        },
+        "stone": {
+          "x": -55,
+          "y": -35
+        }
+      }
+    },
+    {
+      "seed": 15611622,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 35,
+      "copper": 85,
+      "coal": 39,
+      "stone": 49,
+      "water": 44,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 311,
+      "valid": true,
+      "enemy": 237,
+      "waterShare": 0.038,
+      "patches": {
+        "iron": {
+          "tiles": 501,
+          "amount": 381702
+        },
+        "copper": {
+          "tiles": 381,
+          "amount": 313882
+        },
+        "coal": {
+          "tiles": 240,
+          "amount": 191698
+        },
+        "stone": {
+          "tiles": 191,
+          "amount": 136963
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 35,
+          "y": -1
+        },
+        "copper": {
+          "x": 44,
+          "y": -72
+        },
+        "coal": {
+          "x": 37,
+          "y": -13
+        },
+        "stone": {
+          "x": 7,
+          "y": -48
+        }
+      }
+    },
+    {
+      "seed": 15716351,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 57,
+      "copper": 62,
+      "coal": 36,
+      "stone": 58,
+      "water": 41,
+      "tree": 78,
+      "cliffs": 0,
+      "score": 332,
+      "valid": true,
+      "enemy": 172,
+      "waterShare": 0.061,
+      "patches": {
+        "iron": {
+          "tiles": 572,
+          "amount": 350661
+        },
+        "copper": {
+          "tiles": 330,
+          "amount": 220002
+        },
+        "coal": {
+          "tiles": 360,
+          "amount": 310295
+        },
+        "stone": {
+          "tiles": 167,
+          "amount": 94432
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 54,
+          "y": -19
+        },
+        "copper": {
+          "x": 26,
+          "y": 57
+        },
+        "coal": {
+          "x": -23,
+          "y": -27
+        },
+        "stone": {
+          "x": -12,
+          "y": 57
+        }
+      }
+    },
+    {
+      "seed": 15821080,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 26,
+      "copper": 39,
+      "coal": 76,
+      "stone": 88,
+      "water": 52,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 329,
+      "valid": true,
+      "enemy": 155,
+      "waterShare": 0.025,
+      "patches": {
+        "iron": {
+          "tiles": 530,
+          "amount": 288527
+        },
+        "copper": {
+          "tiles": 358,
+          "amount": 279069
+        },
+        "coal": {
+          "tiles": 261,
+          "amount": 229385
+        },
+        "stone": {
+          "tiles": 202,
+          "amount": 112136
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -25,
+          "y": -2
+        },
+        "copper": {
+          "x": 38,
+          "y": 10
+        },
+        "coal": {
+          "x": -75,
+          "y": -5
+        },
+        "stone": {
+          "x": 63,
+          "y": 62
+        }
+      }
+    },
+    {
+      "seed": 15925809,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 32,
+      "copper": 43,
+      "coal": 81,
+      "stone": 42,
+      "water": 52,
+      "tree": 50,
+      "cliffs": 0,
+      "score": 300,
+      "valid": true,
+      "enemy": 207,
+      "waterShare": 0.014,
+      "patches": {
+        "iron": {
+          "tiles": 539,
+          "amount": 320393
+        },
+        "copper": {
+          "tiles": 503,
+          "amount": 438482
+        },
+        "coal": {
+          "tiles": 436,
+          "amount": 377112
+        },
+        "stone": {
+          "tiles": 197,
+          "amount": 146876
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -24,
+          "y": 21
+        },
+        "copper": {
+          "x": 32,
+          "y": -29
+        },
+        "coal": {
+          "x": 79,
+          "y": -21
+        },
+        "stone": {
+          "x": 40,
+          "y": 14
+        }
+      }
+    },
+    {
+      "seed": 16030538,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 33,
+      "copper": 40,
+      "coal": 83,
+      "stone": 48,
+      "water": 41,
+      "tree": 45,
+      "cliffs": 0,
+      "score": 290,
+      "valid": true,
+      "enemy": 251,
+      "waterShare": 0.068,
+      "patches": {
+        "iron": {
+          "tiles": 475,
+          "amount": 320478
+        },
+        "copper": {
+          "tiles": 435,
+          "amount": 334414
+        },
+        "coal": {
+          "tiles": 273,
+          "amount": 247988
+        },
+        "stone": {
+          "tiles": 245,
+          "amount": 163402
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 33,
+          "y": 3
+        },
+        "copper": {
+          "x": 33,
+          "y": 24
+        },
+        "coal": {
+          "x": 67,
+          "y": 50
+        },
+        "stone": {
+          "x": 23,
+          "y": 43
+        }
+      }
+    },
+    {
+      "seed": 16135267,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 52,
+      "coal": 50,
+      "stone": 68,
+      "water": 46,
+      "tree": 61,
+      "cliffs": 0,
+      "score": 315,
+      "valid": true,
+      "enemy": 161,
+      "waterShare": 0.037,
+      "patches": {
+        "iron": {
+          "tiles": 601,
+          "amount": 318700
+        },
+        "copper": {
+          "tiles": 323,
+          "amount": 211701
+        },
+        "coal": {
+          "tiles": 395,
+          "amount": 428413
+        },
+        "stone": {
+          "tiles": 203,
+          "amount": 188306
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -27,
+          "y": 26
+        },
+        "copper": {
+          "x": -51,
+          "y": 0
+        },
+        "coal": {
+          "x": -41,
+          "y": -28
+        },
+        "stone": {
+          "x": -67,
+          "y": 7
+        }
+      }
+    },
+    {
+      "seed": 16239996,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 29,
+      "copper": 68,
+      "coal": 76,
+      "stone": 47,
+      "water": 41,
+      "tree": 64,
+      "cliffs": 0,
+      "score": 325,
+      "valid": true,
+      "enemy": 174,
+      "waterShare": 0.055,
+      "patches": {
+        "iron": {
+          "tiles": 510,
+          "amount": 314736
+        },
+        "copper": {
+          "tiles": 413,
+          "amount": 353273
+        },
+        "coal": {
+          "tiles": 366,
+          "amount": 336546
+        },
+        "stone": {
+          "tiles": 193,
+          "amount": 128426
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -10,
+          "y": 27
+        },
+        "copper": {
+          "x": -37,
+          "y": 57
+        },
+        "coal": {
+          "x": -74,
+          "y": -14
+        },
+        "stone": {
+          "x": -45,
+          "y": 12
+        }
+      }
+    },
+    {
+      "seed": 16344725,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 52,
+      "copper": 38,
+      "coal": 45,
+      "stone": 45,
+      "water": 46,
+      "tree": 57,
+      "cliffs": 0,
+      "score": 283,
+      "valid": true,
+      "enemy": 220,
+      "waterShare": 0.05,
+      "patches": {
+        "iron": {
+          "tiles": 461,
+          "amount": 234176
+        },
+        "copper": {
+          "tiles": 439,
+          "amount": 298331
+        },
+        "coal": {
+          "tiles": 292,
+          "amount": 230626
+        },
+        "stone": {
+          "tiles": 123,
+          "amount": 72937
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -13,
+          "y": -50
+        },
+        "copper": {
+          "x": 25,
+          "y": -28
+        },
+        "coal": {
+          "x": -27,
+          "y": -35
+        },
+        "stone": {
+          "x": 37,
+          "y": 27
+        }
+      }
+    },
+    {
+      "seed": 16449454,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 60,
+      "copper": 43,
+      "coal": 31,
+      "stone": 56,
+      "water": 48,
+      "tree": 49,
+      "cliffs": 0,
+      "score": 287,
+      "valid": true,
+      "enemy": null,
+      "waterShare": 0.073,
+      "patches": {
+        "iron": {
+          "tiles": 399,
+          "amount": 196568
+        },
+        "copper": {
+          "tiles": 455,
+          "amount": 311398
+        },
+        "coal": {
+          "tiles": 292,
+          "amount": 247154
+        },
+        "stone": {
+          "tiles": 222,
+          "amount": 176439
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 42,
+          "y": -43
+        },
+        "copper": {
+          "x": 36,
+          "y": -23
+        },
+        "coal": {
+          "x": -29,
+          "y": -8
+        },
+        "stone": {
+          "x": -18,
+          "y": -52
+        }
+      }
+    },
+    {
+      "seed": 16554183,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 112,
+      "copper": 34,
+      "coal": 67,
+      "stone": 37,
+      "water": 48,
+      "tree": null,
+      "cliffs": 0,
+      "score": 458,
+      "valid": true,
+      "enemy": 172,
+      "waterShare": 0.046,
+      "patches": {
+        "iron": {
+          "tiles": 482,
+          "amount": 186641
+        },
+        "copper": {
+          "tiles": 383,
+          "amount": 298167
+        },
+        "coal": {
+          "tiles": 292,
+          "amount": 295867
+        },
+        "stone": {
+          "tiles": 256,
+          "amount": 206319
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 106,
+          "y": 38
+        },
+        "copper": {
+          "x": 11,
+          "y": 33
+        },
+        "coal": {
+          "x": -54,
+          "y": 40
+        },
+        "stone": {
+          "x": 0,
+          "y": -36
+        }
+      }
+    },
+    {
+      "seed": 16658912,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 64,
+      "copper": 41,
+      "coal": 58,
+      "stone": 60,
+      "water": 41,
+      "tree": 62,
+      "cliffs": 0,
+      "score": 326,
+      "valid": true,
+      "enemy": 183,
+      "waterShare": 0.062,
+      "patches": {
+        "iron": {
+          "tiles": 500,
+          "amount": 274926
+        },
+        "copper": {
+          "tiles": 469,
+          "amount": 324807
+        },
+        "coal": {
+          "tiles": 257,
+          "amount": 208582
+        },
+        "stone": {
+          "tiles": 202,
+          "amount": 141653
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -10,
+          "y": -63
+        },
+        "copper": {
+          "x": 13,
+          "y": 40
+        },
+        "coal": {
+          "x": 51,
+          "y": 30
+        },
+        "stone": {
+          "x": 57,
+          "y": 20
+        }
+      }
+    },
+    {
+      "seed": 16763641,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 58,
+      "copper": 42,
+      "coal": 38,
+      "stone": 47,
+      "water": 40,
+      "tree": 47,
+      "cliffs": 0,
+      "score": 272,
+      "valid": true,
+      "enemy": 260,
+      "waterShare": 0.079,
+      "patches": {
+        "iron": {
+          "tiles": 687,
+          "amount": 515368
+        },
+        "copper": {
+          "tiles": 373,
+          "amount": 186290
+        },
+        "coal": {
+          "tiles": 236,
+          "amount": 161730
+        },
+        "stone": {
+          "tiles": 207,
+          "amount": 154926
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 32,
+          "y": 49
+        },
+        "copper": {
+          "x": 31,
+          "y": 30
+        },
+        "coal": {
+          "x": 18,
+          "y": 34
+        },
+        "stone": {
+          "x": -31,
+          "y": -34
+        }
+      }
+    },
+    {
+      "seed": 16868370,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 52,
+      "copper": 58,
+      "coal": 39,
+      "stone": 54,
+      "water": 48,
+      "tree": 52,
+      "cliffs": 0,
+      "score": 303,
+      "valid": true,
+      "enemy": 167,
+      "waterShare": 0.038,
+      "patches": {
+        "iron": {
+          "tiles": 549,
+          "amount": 302071
+        },
+        "copper": {
+          "tiles": 470,
+          "amount": 432393
+        },
+        "coal": {
+          "tiles": 359,
+          "amount": 353425
+        },
+        "stone": {
+          "tiles": 128,
+          "amount": 72763
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -47,
+          "y": -21
+        },
+        "copper": {
+          "x": -1,
+          "y": 58
+        },
+        "coal": {
+          "x": -38,
+          "y": 4
+        },
+        "stone": {
+          "x": 46,
+          "y": 29
+        }
+      }
+    },
+    {
+      "seed": 16973099,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 55,
+      "coal": 66,
+      "stone": 65,
+      "water": 36,
+      "tree": 51,
+      "cliffs": 0,
+      "score": 311,
+      "valid": true,
+      "enemy": 151,
+      "waterShare": 0.047,
+      "patches": {
+        "iron": {
+          "tiles": 619,
+          "amount": 342919
+        },
+        "copper": {
+          "tiles": 396,
+          "amount": 336682
+        },
+        "coal": {
+          "tiles": 341,
+          "amount": 372812
+        },
+        "stone": {
+          "tiles": 177,
+          "amount": 135781
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 37,
+          "y": 12
+        },
+        "copper": {
+          "x": 36,
+          "y": 43
+        },
+        "coal": {
+          "x": 66,
+          "y": -6
+        },
+        "stone": {
+          "x": 20,
+          "y": 63
+        }
+      }
+    },
+    {
+      "seed": 17077828,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 28,
+      "copper": 69,
+      "coal": 58,
+      "stone": 55,
+      "water": 52,
+      "tree": 86,
+      "cliffs": 0,
+      "score": 348,
+      "valid": true,
+      "enemy": 173,
+      "waterShare": 0.033,
+      "patches": {
+        "iron": {
+          "tiles": 648,
+          "amount": 390593
+        },
+        "copper": {
+          "tiles": 322,
+          "amount": 236670
+        },
+        "coal": {
+          "tiles": 346,
+          "amount": 278893
+        },
+        "stone": {
+          "tiles": 86,
+          "amount": 42557
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 10,
+          "y": 27
+        },
+        "copper": {
+          "x": 44,
+          "y": -53
+        },
+        "coal": {
+          "x": -13,
+          "y": -56
+        },
+        "stone": {
+          "x": 37,
+          "y": 41
+        }
+      }
+    },
+    {
+      "seed": 17182557,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 48,
+      "copper": 31,
+      "coal": 34,
+      "stone": 66,
+      "water": 52,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 284,
+      "valid": true,
+      "enemy": 168,
+      "waterShare": 0.045,
+      "patches": {
+        "iron": {
+          "tiles": 610,
+          "amount": 397833
+        },
+        "copper": {
+          "tiles": 361,
+          "amount": 232781
+        },
+        "coal": {
+          "tiles": 371,
+          "amount": 393548
+        },
+        "stone": {
+          "tiles": 199,
+          "amount": 171444
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 7,
+          "y": -47
+        },
+        "copper": {
+          "x": -20,
+          "y": -23
+        },
+        "coal": {
+          "x": -22,
+          "y": 26
+        },
+        "stone": {
+          "x": -3,
+          "y": -65
+        }
+      }
+    },
+    {
+      "seed": 17287286,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 25,
+      "copper": 51,
+      "coal": 54,
+      "stone": 80,
+      "water": 52,
+      "tree": 54,
+      "cliffs": 0,
+      "score": 316,
+      "valid": true,
+      "enemy": 215,
+      "waterShare": 0.012,
+      "patches": {
+        "iron": {
+          "tiles": 664,
+          "amount": 437187
+        },
+        "copper": {
+          "tiles": 385,
+          "amount": 309006
+        },
+        "coal": {
+          "tiles": 235,
+          "amount": 136965
+        },
+        "stone": {
+          "tiles": 225,
+          "amount": 149337
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 11,
+          "y": 23
+        },
+        "copper": {
+          "x": -34,
+          "y": -37
+        },
+        "coal": {
+          "x": 31,
+          "y": 45
+        },
+        "stone": {
+          "x": 56,
+          "y": -57
+        }
+      }
+    },
+    {
+      "seed": 17392015,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 35,
+      "copper": 106,
+      "coal": 35,
+      "stone": 59,
+      "water": 44,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 338,
+      "valid": true,
+      "enemy": 225,
+      "waterShare": 0.041,
+      "patches": {
+        "iron": {
+          "tiles": 411,
+          "amount": 325190
+        },
+        "copper": {
+          "tiles": 204,
+          "amount": 89390
+        },
+        "coal": {
+          "tiles": 273,
+          "amount": 285366
+        },
+        "stone": {
+          "tiles": 167,
+          "amount": 107675
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -26,
+          "y": -22
+        },
+        "copper": {
+          "x": 88,
+          "y": -60
+        },
+        "coal": {
+          "x": -21,
+          "y": -27
+        },
+        "stone": {
+          "x": -4,
+          "y": -58
+        }
+      }
+    },
+    {
+      "seed": 17496744,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 34,
+      "copper": 53,
+      "coal": 39,
+      "stone": 59,
+      "water": 44,
+      "tree": 58,
+      "cliffs": 0,
+      "score": 287,
+      "valid": true,
+      "enemy": 169,
+      "waterShare": 0.034,
+      "patches": {
+        "iron": {
+          "tiles": 582,
+          "amount": 373677
+        },
+        "copper": {
+          "tiles": 426,
+          "amount": 299907
+        },
+        "coal": {
+          "tiles": 373,
+          "amount": 381419
+        },
+        "stone": {
+          "tiles": 239,
+          "amount": 191391
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 30,
+          "y": 18
+        },
+        "copper": {
+          "x": -49,
+          "y": 19
+        },
+        "coal": {
+          "x": -28,
+          "y": -26
+        },
+        "stone": {
+          "x": 27,
+          "y": -52
+        }
+      }
+    },
+    {
+      "seed": 17601473,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 39,
+      "copper": 63,
+      "coal": 49,
+      "stone": 50,
+      "water": 46,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 295,
+      "valid": true,
+      "enemy": 177,
+      "waterShare": 0.023,
+      "patches": {
+        "iron": {
+          "tiles": 566,
+          "amount": 370966
+        },
+        "copper": {
+          "tiles": 353,
+          "amount": 240809
+        },
+        "coal": {
+          "tiles": 281,
+          "amount": 250492
+        },
+        "stone": {
+          "tiles": 196,
+          "amount": 135613
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -38,
+          "y": -5
+        },
+        "copper": {
+          "x": -60,
+          "y": 17
+        },
+        "coal": {
+          "x": 7,
+          "y": -48
+        },
+        "stone": {
+          "x": -17,
+          "y": -46
+        }
+      }
+    },
+    {
+      "seed": 17706202,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 38,
+      "copper": 66,
+      "coal": 69,
+      "stone": 65,
+      "water": 41,
+      "tree": 57,
+      "cliffs": 0,
+      "score": 336,
+      "valid": true,
+      "enemy": 212,
+      "waterShare": 0.052,
+      "patches": {
+        "iron": {
+          "tiles": 555,
+          "amount": 258654
+        },
+        "copper": {
+          "tiles": 386,
+          "amount": 273788
+        },
+        "coal": {
+          "tiles": 387,
+          "amount": 398542
+        },
+        "stone": {
+          "tiles": 104,
+          "amount": 45725
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 2,
+          "y": 38
+        },
+        "copper": {
+          "x": 21,
+          "y": 63
+        },
+        "coal": {
+          "x": 66,
+          "y": -22
+        },
+        "stone": {
+          "x": 50,
+          "y": -41
+        }
+      }
+    },
+    {
+      "seed": 17810931,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 59,
+      "copper": 53,
+      "coal": 45,
+      "stone": 52,
+      "water": 46,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 314,
+      "valid": true,
+      "enemy": 208,
+      "waterShare": 0.07,
+      "patches": {
+        "iron": {
+          "tiles": 576,
+          "amount": 407260
+        },
+        "copper": {
+          "tiles": 428,
+          "amount": 247112
+        },
+        "coal": {
+          "tiles": 366,
+          "amount": 302206
+        },
+        "stone": {
+          "tiles": 228,
+          "amount": 161374
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -1,
+          "y": 59
+        },
+        "copper": {
+          "x": -21,
+          "y": -48
+        },
+        "coal": {
+          "x": 41,
+          "y": 20
+        },
+        "stone": {
+          "x": 43,
+          "y": -29
+        }
+      }
+    },
+    {
+      "seed": 17915660,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 25,
+      "copper": 32,
+      "coal": 34,
+      "stone": 40,
+      "water": 46,
+      "tree": 58,
+      "cliffs": 0,
+      "score": 235,
+      "valid": true,
+      "enemy": 260,
+      "waterShare": 0.034,
+      "patches": {
+        "iron": {
+          "tiles": 440,
+          "amount": 182695
+        },
+        "copper": {
+          "tiles": 561,
+          "amount": 429804
+        },
+        "coal": {
+          "tiles": 341,
+          "amount": 356633
+        },
+        "stone": {
+          "tiles": 201,
+          "amount": 138648
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 19,
+          "y": -16
+        },
+        "copper": {
+          "x": 9,
+          "y": 31
+        },
+        "coal": {
+          "x": 34,
+          "y": 6
+        },
+        "stone": {
+          "x": -38,
+          "y": -10
+        }
+      }
+    },
+    {
+      "seed": 18020389,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 34,
+      "copper": 32,
+      "coal": 72,
+      "stone": 51,
+      "water": 53,
+      "tree": 53,
+      "cliffs": 0,
+      "score": 295,
+      "valid": true,
+      "enemy": 212,
+      "waterShare": 0.031,
+      "patches": {
+        "iron": {
+          "tiles": 366,
+          "amount": 219050
+        },
+        "copper": {
+          "tiles": 324,
+          "amount": 202195
+        },
+        "coal": {
+          "tiles": 452,
+          "amount": 437847
+        },
+        "stone": {
+          "tiles": 206,
+          "amount": 160234
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -11,
+          "y": 32
+        },
+        "copper": {
+          "x": -23,
+          "y": 22
+        },
+        "coal": {
+          "x": -65,
+          "y": -29
+        },
+        "stone": {
+          "x": 50,
+          "y": -12
+        }
+      }
+    },
+    {
+      "seed": 18125118,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 26,
+      "copper": 36,
+      "coal": 74,
+      "stone": 68,
+      "water": 46,
+      "tree": 100,
+      "cliffs": 0,
+      "score": 350,
+      "valid": true,
+      "enemy": 239,
+      "waterShare": 0.029,
+      "patches": {
+        "iron": {
+          "tiles": 547,
+          "amount": 343988
+        },
+        "copper": {
+          "tiles": 490,
+          "amount": 480318
+        },
+        "coal": {
+          "tiles": 286,
+          "amount": 234541
+        },
+        "stone": {
+          "tiles": 195,
+          "amount": 146652
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 1,
+          "y": -25
+        },
+        "copper": {
+          "x": 15,
+          "y": 33
+        },
+        "coal": {
+          "x": 74,
+          "y": -9
+        },
+        "stone": {
+          "x": 53,
+          "y": -42
+        }
+      }
+    },
+    {
+      "seed": 18229847,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 30,
+      "copper": 60,
+      "coal": 57,
+      "stone": 81,
+      "water": 48,
+      "tree": 58,
+      "cliffs": 0,
+      "score": 334,
+      "valid": true,
+      "enemy": 222,
+      "waterShare": 0.07,
+      "patches": {
+        "iron": {
+          "tiles": 483,
+          "amount": 305620
+        },
+        "copper": {
+          "tiles": 380,
+          "amount": 253863
+        },
+        "coal": {
+          "tiles": 256,
+          "amount": 180543
+        },
+        "stone": {
+          "tiles": 233,
+          "amount": 126810
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -26,
+          "y": 15
+        },
+        "copper": {
+          "x": -48,
+          "y": 36
+        },
+        "coal": {
+          "x": -45,
+          "y": -34
+        },
+        "stone": {
+          "x": 37,
+          "y": -72
+        }
+      }
+    },
+    {
+      "seed": 18334576,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 82,
+      "copper": 51,
+      "coal": 55,
+      "stone": 42,
+      "water": 52,
+      "tree": 58,
+      "cliffs": 0,
+      "score": 340,
+      "valid": true,
+      "enemy": 232,
+      "waterShare": 0.028,
+      "patches": {
+        "iron": {
+          "tiles": 452,
+          "amount": 175298
+        },
+        "copper": {
+          "tiles": 379,
+          "amount": 191325
+        },
+        "coal": {
+          "tiles": 301,
+          "amount": 277641
+        },
+        "stone": {
+          "tiles": 159,
+          "amount": 87175
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -76,
+          "y": -28
+        },
+        "copper": {
+          "x": 30,
+          "y": 42
+        },
+        "coal": {
+          "x": 48,
+          "y": 28
+        },
+        "stone": {
+          "x": -4,
+          "y": 42
+        }
+      }
+    },
+    {
+      "seed": 18439305,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 63,
+      "copper": 103,
+      "coal": 35,
+      "stone": 39,
+      "water": 44,
+      "tree": 48,
+      "cliffs": 0,
+      "score": 332,
+      "valid": true,
+      "enemy": null,
+      "waterShare": 0.053,
+      "patches": {
+        "iron": {
+          "tiles": 533,
+          "amount": 292024
+        },
+        "copper": {
+          "tiles": 370,
+          "amount": 278241
+        },
+        "coal": {
+          "tiles": 365,
+          "amount": 263257
+        },
+        "stone": {
+          "tiles": 220,
+          "amount": 172995
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -18,
+          "y": -60
+        },
+        "copper": {
+          "x": 98,
+          "y": -34
+        },
+        "coal": {
+          "x": -29,
+          "y": 20
+        },
+        "stone": {
+          "x": 37,
+          "y": -14
+        }
+      }
+    },
+    {
+      "seed": 18544034,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 24,
+      "copper": 69,
+      "coal": 47,
+      "stone": 31,
+      "water": 46,
+      "tree": 59,
+      "cliffs": 0,
+      "score": 276,
+      "valid": true,
+      "enemy": 217,
+      "waterShare": 0.045,
+      "patches": {
+        "iron": {
+          "tiles": 678,
+          "amount": 415962
+        },
+        "copper": {
+          "tiles": 378,
+          "amount": 301218
+        },
+        "coal": {
+          "tiles": 394,
+          "amount": 341768
+        },
+        "stone": {
+          "tiles": 154,
+          "amount": 85542
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -23,
+          "y": 0
+        },
+        "copper": {
+          "x": -64,
+          "y": -25
+        },
+        "coal": {
+          "x": 32,
+          "y": 35
+        },
+        "stone": {
+          "x": 28,
+          "y": -14
+        }
+      }
+    },
+    {
+      "seed": 18648763,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 34,
+      "copper": 84,
+      "coal": 40,
+      "stone": 47,
+      "water": 48,
+      "tree": 57,
+      "cliffs": 0,
+      "score": 310,
+      "valid": true,
+      "enemy": 215,
+      "waterShare": 0.027,
+      "patches": {
+        "iron": {
+          "tiles": 527,
+          "amount": 291602
+        },
+        "copper": {
+          "tiles": 309,
+          "amount": 219219
+        },
+        "coal": {
+          "tiles": 341,
+          "amount": 352984
+        },
+        "stone": {
+          "tiles": 214,
+          "amount": 156655
+        }
+      },
+      "at": {
+        "iron": {
+          "x": -31,
+          "y": -13
+        },
+        "copper": {
+          "x": 83,
+          "y": 16
+        },
+        "coal": {
+          "x": 34,
+          "y": -21
+        },
+        "stone": {
+          "x": 14,
+          "y": 45
+        }
+      }
+    },
+    {
+      "seed": 18753492,
+      "spawn": {
+        "x": 0,
+        "y": 0
+      },
+      "iron": 48,
+      "copper": 67,
+      "coal": 53,
+      "stone": 39,
+      "water": 44,
+      "tree": 42,
+      "cliffs": 0,
+      "score": 293,
+      "valid": true,
+      "enemy": 222,
+      "waterShare": 0.03,
+      "patches": {
+        "iron": {
+          "tiles": 574,
+          "amount": 367407
+        },
+        "copper": {
+          "tiles": 438,
+          "amount": 302800
+        },
+        "coal": {
+          "tiles": 344,
+          "amount": 325877
+        },
+        "stone": {
+          "tiles": 211,
+          "amount": 132760
+        }
+      },
+      "at": {
+        "iron": {
+          "x": 40,
+          "y": 28
+        },
+        "copper": {
+          "x": 31,
+          "y": 60
+        },
+        "coal": {
+          "x": -52,
+          "y": -1
+        },
+        "stone": {
+          "x": -34,
+          "y": 18
+        }
+      }
     }
   ]
 }

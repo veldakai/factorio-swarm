@@ -37,7 +37,7 @@ eval/
   truth.ts          ground-truth checks over RCON (the only place truth Lua lives)
   scripts/ID.json   ScriptedModel steps for scripted brains
   reflexes/NAME/cases.jsonl   labelled reflex sets
-  maps/eval.json    map-gen settings for all eval seeds
+  maps/             the peaceful profile's map files (the default profile has none)
   seeds.json        development and held-out seeds
   saves/NAME.ts     milestone save builders; saves/manifest.json
 runtime/eval/       results, save zips, slot locks, spend ledger (git-ignored)
@@ -55,7 +55,7 @@ only within one version.
 | proves | One sentence: what a pass shows |
 | tags | Areas it guards (`motor`, `looks`, `machines`, `burner`, `chat`); used to pick cases on a change |
 | from | Finding id that produced it, if any |
-| world | `save` (`lab`, `fresh` or a milestone save), `seeds` (`dev`, `heldout`, or a list), `anchor` |
+| world | `save` (`lab`, `fresh` or a milestone save), `seeds` (`dev`, `heldout`, or a list), `anchor`, optional `map` (`default`, or `peaceful` with a `mapReason`; see Maps) |
 | setup | Ordered fixture steps `{fx, ...args}` from `eval/fixtures.ts` |
 | expect | Truth checks `{truth, ...args}` from `eval/truth.ts`, all must hold |
 | limits | `wallSeconds`, `gameTicks`, `steps`, `usd` |
@@ -205,15 +205,32 @@ suite that would overrun its line.
 
 | Set | Count | Chosen how | Used for |
 | --- | --- | --- | --- |
-| dev | 4 | screened (below): 2 typical, 1 easy, 1 hard | development, nightly, A/B, the variance baseline |
-| heldout | 4 | screened the same way, numbers written once in `seeds.json` | stage gates only |
+| dev | 8 | screened on the default map (below): easy, typical and hard starts and every special trait found | development, nightly, A/B, the variance baseline |
+| heldout | 8 | screened the same way, numbers written once in `seeds.json` | stage gates only |
 | lab | 1 | a start with ore, coal, stone, water and trees inside 40 tiles | level 1 |
 
-**Screening.** `swarm eval seeds screen --from N --count 20` creates each map headless,
-reads ground truth over RCON (distance from spawn to iron, copper, coal, stone, water,
-trees; cliffs and water between them) and writes one row per seed. The sets are taken
-from those 20 by the sum of the distances. Every seed must have iron, copper, coal and
-stone within 150 tiles, since burner-city v2 needs all four.
+**Screening.** `swarm eval seeds screen --from N --count 60` creates each map headless on the game's default
+settings and reads ground truth over RCON: distance from spawn to iron, copper, coal, stone, water and the nearest tree;
+size of the nearest patch of each ore (tiles and amount within 25 tiles of its nearest tile); distance to the nearest
+enemy spawner (within 330 tiles); cliffs within 60 tiles; share of water in the 128 by 128 tiles around spawn. One row
+per seed, 3 s each. Every seed must have iron, copper, coal and stone within 150 tiles, since burner-city v2 needs all four.
+The class is the third of the valid seeds by the sum of the distances (easy lowest, hard highest).
+
+**Choosing.** `swarm eval seeds choose` keeps the earlier seeds in their own set, then fills each set to 8: every
+trait below at least once (rarest first, the two sets alternating), then one easy, one typical and one hard start, then
+the quota of 2 easy, 4 typical, 2 hard. `seeds.json` records per seed the class, the traits and why it was chosen.
+Version 2 is screened from 180 seeds (7001 to 18.8 million, step 104729), because 60 held only one start with an enemy
+base within 150 tiles.
+
+| Trait | Found in 180 seeds | Note |
+| --- | --- | --- |
+| no tree within 40 tiles | 174 | the usual case: the nearest tree is 40 to 113 tiles away; seed 7001 (113) is the extreme |
+| coal farther than 80 tiles | 10 | |
+| enemy base within 150 tiles | 4 (149 to 150) | the default starting area keeps bases at about 150 tiles and more |
+| water within 30 tiles | 0 | the game always makes a starting lake: the nearest water is 34 to 66 tiles away |
+| water farther than 150 tiles | 0 | same reason; no start without water exists on the default map |
+
+The last two cannot be met on default settings and are recorded as `missingTraits` in `seeds.json`.
 
 **Keeping held-out untouched.**
 
@@ -225,9 +242,34 @@ stone within 150 tiles, since burner-city v2 needs all four.
 | A finding from a held-out episode is reproduced on a dev seed | finding rule below |
 | After three gates the held-out set is replaced by fresh screened seeds | `seeds.json` version |
 
-**Map settings.** One file, `eval/maps/eval.json`: default Nauvis map-gen, enemies off
-through stage 3 (combat is stage 4). `swarm server create` needs a `--map-settings FILE`
-option for this.
+### Maps
+
+Evaluation and development servers are made with **the game's own settings**: no map-gen or map-settings file, so
+enemy bases, expansion and pollution are as the game ships them. Levels 3 and 4 always use this map.
+
+| Profile | Made with | Use |
+| --- | --- | --- |
+| `default` | nothing (the game's defaults) | the standard; a case without `world.map` |
+| `peaceful` | `eval/maps/eval-gen.json` and `eval-settings.json` | a level 1 or 2 case whose fixture needs a character that cannot be attacked; `"map": "peaceful"` in `world` and `"mapReason"` saying why; the validator refuses it at levels 3 and 4 and without a reason. No shipped case asks for it. `swarm eval seeds screen --map peaceful` screens on it |
+
+A slot server records its profile in `eval-slot.json` and is rebuilt when the next job needs another one; the runner
+refuses a server whose game reports another (expansion and peaceful mode are checked after the join). A server made before
+profiles existed counts as peaceful. Milestone saves are built on the default map; a save built earlier on the peaceful one
+is stale until `swarm eval saves build NAME`.
+
+**What the old files changed.** Only these keys differed from the game's own examples (checked key by key):
+
+| File | Key | Old | Default |
+| --- | --- | --- | --- |
+| `eval-gen.json` | `peaceful_mode` | true | false |
+| `eval-gen.json` | `autoplace_controls.enemy-base.size` | 0 (no bases) | 1 |
+| `eval-settings.json` | `enemy_expansion.enabled` | false | true |
+
+**Same seed, same terrain?** Yes for resources, water and trees. Seed 111730 made on both: the nearest tile of iron, copper,
+coal and stone is at the same position, the patch sizes and amounts are identical (iron 570 tiles, 273866 ore), water 52
+and the nearest tree 42 tiles away in both; the only difference is the nearest enemy base (167 tiles, none on peaceful).
+All 20 seeds of the first screening (peaceful) gave the same distances to iron, copper, coal, stone, water, trees and cliffs
+on the default map, so the four old dev seeds keep their terrain and their numbers stay comparable.
 
 ### Parallel episodes
 
@@ -600,13 +642,13 @@ teams, operator level 2, most of the gates. Checked on game 2.1.25, slots `ev1` 
 | Command | Does |
 | --- | --- |
 | `swarm eval check` | validates every file under `eval/cases/` |
-| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N] [--slot ev1[,ev2]] [--keep] [--budget USD]` | runs the cases of a level (`--budget` is required at level 3); behaviour cases run on every dev seed, the slots take seeds from a queue; one line per case, exit 1 unless all pass |
-| `swarm eval seeds screen --from N --count 20 [--step 104729]` | creates each map headless, measures distances to iron, copper, coal, stone, water, trees and cliffs around spawn, writes `eval/seeds-screen.json` |
-| `swarm eval seeds choose` / `list` | writes `eval/seeds.json` once (4 dev, 4 held-out: easy, typical, typical, hard); `list` hides the held-out numbers |
+| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N[,N]] [--slot ev1[,ev2]] [--keep] [--budget USD]` | runs the cases of a level (`--budget` is required at level 3); behaviour cases run on every dev seed, the slots take seeds from a queue; one line per case, exit 1 unless all pass |
+| `swarm eval seeds screen --from N --count 60 [--step 104729] [--map default\|peaceful]` | creates each map headless on the game's default settings, measures the Seeds section's list around spawn, writes `eval/seeds-screen.json` |
+| `swarm eval seeds choose` / `list` | writes `eval/seeds.json` once (8 dev, 8 held-out, stratified; `--force` raises the version and keeps the old seeds in their set); `list` hides the held-out numbers |
 | `swarm eval ab --case ID --playbook NAME --budget USD [--seed N[,N]] [--slot ev1[,ev2]]` | the same milestone case on the same seeds and save, once without and once with the playbook; prints each seed side by side, the median paired deltas (on minus off: calls, cost, wall, ticks) and how many seeds are better, worse, equal. A pass beats a fail, then fewer model calls decide. Four seeds are a hint, not a proof |
 | `swarm eval gate stage-1 [--slot ev1[,ev2]]` | the only command that may run held-out seeds; runs level 1 and the free level 2 cases on the 4 dev and the 4 held-out seeds, prints each row per seed set, and lists the rest of the stage's rows as NOT BUILT (it spends no money) |
 | `swarm eval saves build NAME [--seeds N,N]` / `check` | builds a milestone save for the dev seeds, or reports stale ones |
-| `swarm server create NAME --seed N --map-gen-settings FILE --map-settings FILE --no-auto-pause` | what a slot's server is made with (`eval/maps/`: peaceful, no enemy bases, expansion off) |
+| `swarm server create NAME --seed N --no-auto-pause` | what a slot's server is made with (the default map; `--map-gen-settings FILE --map-settings FILE` only for the peaceful profile) |
 
 **Slots.** The slot's server is `evK` and its client `eK1`. A slot server the runner made carries
 `eval-slot.json`; when it is stopped and the next job has another seed or a milestone save, the runner rebuilds it. The runner stops
@@ -629,7 +671,7 @@ within 150 tiles (the starting area guarantees it) and the starting lake is alwa
 distance to the ores and trees only. A held-out seed is refused by `run`, `saves build` and every slot call unless the caller is the gate;
 each episode records its `seed_set`.
 
-**Level 3 (milestone).** A case names a charter, a world (`fresh` or a save, `dev` seeds), one agent (model, playbooks, `stepsPerTask`) and limits (`wallSeconds`, `usd`, `expectUsd`). The runner starts the real `swarm agent run` in a child process whose environment has no `FSWARM_RCON*`, with `ANTHROPIC_PROFILE=swarm` set on that child only (never exported, never read from the config). While it runs the runner polls, over RCON, the ground-truth twin of every charter check (`rig/src/eval/charter-truth.ts`, about every 600 ticks) and reads the agent's trace afterwards. Per goal it records the tick the game first held it and the tick the agent first believed it; per episode the three belief numbers (final agreement, false done, time to know; see Scores), the run-wide agreement for information, model calls, cost, tool failure rate and wall seconds (from the agent's start: the runner first waits up to 90 s for a fresh client to answer mouse moves, as the agent's own probe gives up after 90 s). It passes when every goal with a twin held by truth, the run stayed within its limits and there was no desync. The agent's own `done` is never the score. A killed or timed-out agent gets its keys released.
+**Level 3 (milestone).** A case names a charter, a world (`fresh` or a save, `dev` seeds), one agent (model, playbooks, `stepsPerTask`) and limits (`wallSeconds`, `usd`, `expectUsd`). The runner starts the real `swarm agent run` in a child process whose environment has no `FSWARM_RCON*`, with `ANTHROPIC_PROFILE=swarm` set on that child only (never exported, never read from the config). While it runs the runner polls, over RCON, the ground-truth twin of every charter check (`rig/src/eval/charter-truth.ts`, about every 600 ticks) and reads the agent's trace afterwards. It also samples the character over RCON (`rig/src/eval/threat.ts`, every 3 s, runner side only): deaths, whether health ever fell below maximum, and the most enemy units within 50 tiles; a fight shorter than the sampling gap can be missed. Per goal it records the tick the game first held it and the tick the agent first believed it; per episode the three belief numbers (final agreement, false done, time to know; see Scores), the run-wide agreement for information, model calls, cost, tool failure rate and wall seconds (from the agent's start: the runner first waits up to 90 s for a fresh client to answer mouse moves, as the agent's own probe gives up after 90 s). It passes when every goal with a twin held by truth, the run stayed within its limits and there was no desync. The agent's own `done` is never the score. A killed or timed-out agent gets its keys released.
 
 **Money.** `--budget` is required; the runner refuses to start when the summed `expectUsd` of the jobs exceeds it or the month's ledger (`runtime/eval/spend.json`) would pass 30 USD, and skips a job whose estimate no longer fits the remaining budget. `limits.usd` is the agent's hard cap (`--cap`), at most 0.60.
 
@@ -644,7 +686,7 @@ Where this differs from the plan above:
 
 | Plan | Built |
 | --- | --- |
-| One map file `eval/maps/eval.json` | Two, because Factorio keeps peaceful mode in map-gen settings and expansion in map settings; both must be complete files, made from the game's examples |
+| One map file `eval/maps/eval.json` | None for the standard (the game's defaults); two for the peaceful profile, because Factorio keeps peaceful mode in map-gen settings and expansion in map settings; both must be complete files, made from the game's examples |
 | `eval/fixtures.ts`, `truth.ts`, `saves/NAME.ts` | under `rig/src/eval/` (the rig type-checks and tests that folder); cases, maps, seeds and the manifest are in `eval/` |
 | `lab` save with a flat start | any seed; `arena` finds a dry spot near the anchor, clears it, and the anchor moves there |
 | Mining "fails cleanly beyond 2.7 tiles" | `mine` walks into reach itself, so the case checks the mined ore only |

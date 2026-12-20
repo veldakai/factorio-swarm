@@ -9,7 +9,7 @@ import { runAb } from './ab.ts';
 import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './saves.ts';
 
 const USAGE = `usage: swarm eval check
-       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N] [--slot ev1[,ev2]] [--keep]
+       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N[,N]] [--slot ev1[,ev2]] [--keep]
        swarm eval ab --case ID --playbook NAME --budget USD [--seed N[,N]] [--slot ev1[,ev2]]
        swarm eval seeds screen --from N --count 60 [--step 104729] [--map default|peaceful] | choose [--force] | list
        swarm eval saves build NAME [--seeds N,N] | check
@@ -103,9 +103,10 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
   if (level !== 'action' && level !== 'behaviour' && level !== 'milestone') throw new Error(level ? `level "${level}" has no runner yet (action, behaviour, milestone)` : USAGE);
   const budget = flag(a, 'budget') === undefined ? undefined : Number(flag(a, 'budget'));
   if (budget !== undefined && !Number.isFinite(budget)) throw new Error('--budget must be a number of USD');
-  const seed = int(flag(a, 'seed'), 'seed');
-  if (seed !== undefined) requireNotHeldOut(seed, false);
-  const { episodes, file } = await runSuite({ level, slots: (flag(a, 'slot') ?? 'ev1').split(','), seed, caseId: flag(a, 'case'), budget, keep: a.flags.keep === true });
+  const seeds = flag(a, 'seed')?.split(',').map(Number);
+  if (seeds?.some((n) => !Number.isInteger(n))) throw new Error('--seed must be whole numbers');
+  for (const s of seeds ?? []) requireNotHeldOut(s, false);
+  const { episodes, file } = await runSuite({ level, slots: (flag(a, 'slot') ?? 'ev1').split(','), seeds, caseId: flag(a, 'case'), budget, keep: a.flags.keep === true });
   console.log(summary(episodes) + `\nresults: ${file}`);
   if (episodes.some((e) => !e.pass)) throw new Error('some cases did not pass');
 }
