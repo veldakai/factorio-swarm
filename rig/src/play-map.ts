@@ -1,5 +1,5 @@
 // Map report of a play session: how far from the spawn are water, ores, trees and enemies. Operator tool: it reads the server by RCON,
-// read-only (it generates the chunks round the spawn, nothing else), before any client has joined. Nothing of it goes to an agent: the
+// read-only (it generates the chunks round the spawn, charts nothing for the players), before any client has joined. Nothing of it goes to an agent: the
 // result is printed in the start output and stored in the session file (runtime/play), which no agent reads.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,9 +7,10 @@ import { randomInt } from 'node:crypto';
 import { readJson, serverDir, writeJson } from './paths.ts';
 import { withTimeout } from './proc.ts';
 import { Rcon } from './rcon.ts';
+import { onShutdown } from './eval/shutdown.ts';
 import { createServer, loadServer, serverRunning, startServer, stopServer } from './server.ts';
 
-/** Look this far from the spawn (tiles): 10 chunks each way, 441 chunks, charted and read in about 1 s on a fresh server (measured, docs/play.md). It must exceed the largest threshold below, so "not found" means "too far". */
+/** Look this far from the spawn (tiles): 10 chunks each way, 441 chunks, generated and read in about 1 s on a fresh server (measured, docs/play.md). It must exceed the largest threshold below, so "not found" means "too far". */
 export const MAP_RADIUS = 320;
 /** Water further than this from the spawn makes power slow (a pipe or a walk of 150 tiles before steam). Measured: a pair had power in 16 min with water near, 42 min with water 400 tiles away. */
 export const HARD_WATER = 150;
@@ -19,7 +20,8 @@ export const HARD_ORE = 150;
 export const HARD_ENEMY = 120;
 export const MAX_PICK_TRIES = 6;
 export const DEFAULT_PICK_TRIES = 3;
-export const MAP_RPC_MS = 90_000;
+/** Total time for connect plus scan on the start path and in swarm play map (measured normal: about 1 s). A timeout does not stop the Lua on the server, so there is one attempt. */
+export const MAP_BUDGET_MS = 20_000;
 
 export type Spot = { dist: number; dir: string };
 export type MapReport = { radius: number; water?: Spot; coal?: Spot; iron?: Spot; copper?: Spot; stone?: Spot; trees?: Spot; enemy?: Spot };
@@ -33,7 +35,7 @@ export function direction(dx: number, dy: number): string {
   return COMPASS[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
 }
 
-/** Lua that charts the area round the spawn and prints the nearest offset (dx, dy) of each kind as JSON. Read-only apart from charting. */
+/** Lua that generates the area round the spawn and prints the nearest offset (dx, dy) of each kind as JSON. Read-only apart from generating terrain. */
 export const MAP_LUA = (r: number): string => `local s=game.surfaces[1] local sp=game.forces.player.get_spawn_position(s) local R=${r}
 s.request_to_generate_chunks(sp, math.ceil(R/32)) s.force_generate_chunk_requests()
 local a={{sp.x-R,sp.y-R},{sp.x+R,sp.y+R}} local out={}
@@ -94,11 +96,11 @@ const badness = (m: MapReport): [number, number] => [mapVerdict(m).reasons.lengt
 export const betterMap = (a: MapReport, b: MapReport): boolean => { const x = badness(a); const y = badness(b); return x[0] !== y[0] ? x[0] < y[0] : x[1] < y[1]; };
 
 export type PickDeps = {
-  /** Makes the map of this seed, starts its server and reports it. */ open: (seed: number) => Promise<MapReport>;
+  /** Makes the map of this seed, starts its server and reports it (or says the scan did not work). */ open: (seed: number) => Promise<MapReport | NotChecked>;
   /** Stops that server and deletes its fresh save. */ close: () => Promise<void>;
   seeds: () => number; say: (line: string) => void;
 };
-export type Picked = { seed: number; report: MapReport; why: 'first map' | 'first map that passes' | 'best of the tries' };
+export type Picked = { seed: number; report?: MapReport; notChecked?: string; why: 'first map' | 'first map that passes' | 'best of the tries' | 'not checked' };
 /**
  * --pick-map: tries random seeds one after the other; keeps the first map that passes. When none does, the best of the tries
  * (fewest problems, then nearest water) is made again from its seed. The server of the kept map is open when this returns.
@@ -111,7 +113,9 @@ export async function pickMap(tries: number, d: PickDeps): Promise<Picked> {
     let seed = d.seeds();
     while (seen.has(seed)) seed = d.seeds();
     seen.add(seed);
-    const report = await d.open(seed);
+    const got = await d.open(seed);
+    if ('notChecked' in got) { d.say(`try ${i} of ${n}, seed ${seed}: ${notCheckedLine(got.notChecked)}; this server is kept, no further tries`); return { seed, notChecked: got.notChecked, why: 'not checked' }; }
+    const report = got;
     const v = mapVerdict(report);
     d.say(`try ${i} of ${n}, seed ${seed}: ${mapLine(report)}`);
     if (!v.hard) { d.say(`seed ${seed} passes: kept`); return { seed, report, why: i === 1 ? 'first map' : 'first map that passes' }; }
@@ -126,19 +130,37 @@ export async function pickMap(tries: number, d: PickDeps): Promise<Picked> {
   return { seed: best.seed, report: best.report, why: 'best of the tries' };
 }
 
-/** Charts and reads the map of a running server by RCON. Returns the report and the seconds it took. */
-export async function scanServer(name: string, radius = MAP_RADIUS): Promise<{ report: MapReport; seconds: number }> {
-  const info = loadServer(name);
+export type ScanConn = { lua: (code: string) => Promise<string>; close: () => void };
+/**
+ * Reads the map of a running server by RCON (this generates the chunks round the spawn). One attempt within budgetMs for connect
+ * plus scan; the Lua is sent again once only when the reply was not JSON. Returns the report and the seconds it took.
+ */
+export async function scanServer(name: string, radius = MAP_RADIUS, budgetMs = MAP_BUDGET_MS, connect?: (ms: number) => Promise<ScanConn>): Promise<{ report: MapReport; seconds: number }> {
   const t0 = Date.now();
-  const rcon = await withTimeout(Rcon.connect('127.0.0.1', info.rconPort, info.rconPassword), 10_000, 'rcon connect');
+  const left = (): number => Math.max(1, budgetMs - (Date.now() - t0));
+  const open = connect ?? (() => { const info = loadServer(name); return Rcon.connect('127.0.0.1', info.rconPort, info.rconPassword); });
+  const rcon = await withTimeout(open(left()), Math.min(10_000, left()), 'rcon connect');
   try {
-    for (let i = 0; ; i++) { // the first replies of a fresh server are not always JSON
-      try {
-        const text = await withTimeout(rcon.lua(MAP_LUA(radius)), MAP_RPC_MS, 'rcon map scan');
-        return { report: parseMapReport(text, radius), seconds: (Date.now() - t0) / 1000 };
-      } catch (e) { if (i >= 2) throw e; await new Promise((r) => setTimeout(r, 500)); }
+    for (let i = 0; ; i++) {
+      const text = await withTimeout(rcon.lua(MAP_LUA(radius)), left(), 'rcon map scan'); // a timeout ends the scan: the Lua may still run on the server
+      try { return { report: parseMapReport(text, radius), seconds: (Date.now() - t0) / 1000 }; } catch (e) {
+        if (i >= 1 || !/did not answer with JSON/.test((e as Error).message) || left() <= 600) throw e; // the first reply of a fresh server is not always JSON
+        await new Promise((r) => setTimeout(r, 500));
+      }
     }
   } finally { rcon.close(); }
+}
+
+export type NotChecked = { notChecked: string };
+/** A scan that fails never stops a start: the reason is returned as "not checked". */
+export async function tryScan(scan: () => Promise<{ report: MapReport }>): Promise<MapReport | NotChecked> {
+  try { return (await scan()).report; } catch (e) { return { notChecked: (e as Error).message.replace(/\s+/g, ' ').slice(0, 100) }; }
+}
+export const notCheckedLine = (why: string): string => `not checked (${why})`;
+
+/** --pick-map needs a fresh server of its own: with a server of that name already there it is refused, before anything starts. */
+export function pickMapRefusal(pickMap: number | undefined, serverExists: boolean, name: string): string | undefined {
+  return pickMap !== undefined && serverExists ? `--pick-map needs a new map, but server ${name} exists (a saved game): drop --pick-map or pick another --name` : undefined;
 }
 
 /** Stops a server and deletes its directory (the save and all). Only a directory this module or swarm play made (marker file). */
@@ -155,22 +177,24 @@ export async function mapCommand(args: { seeds: number[]; name: string }, say: (
   const marker = 'play-map.json';
   for (const seed of args.seeds) {
     const t0 = Date.now();
-    let made = false;
+    let made = false; let off = (): void => {};
     try {
       if (fs.existsSync(path.join(serverDir(args.name), 'server.json'))) {
         if (!fs.existsSync(path.join(serverDir(args.name), marker))) throw new Error(`server ${args.name} exists and is not a map-report server: pick another --name`);
         await discardServer(args.name, marker); // left over by an interrupted run
       }
+      off = onShutdown(() => discardServer(args.name, marker)); // Ctrl-C or kill: stop and remove the throwaway server
       await createServer(args.name, { seed, autoPause: false });
       made = true;
       writeJson(path.join(serverDir(args.name), marker), { by: 'swarm play map', seed });
       await startServer(args.name, false);
       const { report, seconds } = await scanServer(args.name);
       say(`seed ${seed}  ${mapLine(report)}`);
-      say(`          ${verdictLine(mapVerdict(report))}  (${seconds.toFixed(1)} s to chart and read, ${((Date.now() - t0) / 1000).toFixed(1)} s with the server)`);
+      say(`          ${verdictLine(mapVerdict(report))}  (${seconds.toFixed(1)} s to generate and read, ${((Date.now() - t0) / 1000).toFixed(1)} s with the server)`);
     } catch (e) {
       say(`seed ${seed}  failed: ${(e as Error).message.slice(0, 160)}`);
     } finally {
+      off();
       if (made) { try { await discardServer(args.name, marker); } catch (e) { say(`could not remove server ${args.name}: ${(e as Error).message.slice(0, 100)}`); } }
     }
   }

@@ -68,7 +68,7 @@ command:
 ## Map report
 
 Right after the server is up and before any client joins, the start reads the map by
-operator RCON (read-only; it charts 320 tiles round the spawn, 441 chunks, in about 1 s on
+operator RCON (read-only; it generates 320 tiles round the spawn, 441 chunks, in about 1 s on
 a fresh server) and prints one line, also shown by `./swarm play status`:
 
 ```
@@ -83,11 +83,20 @@ far. The verdict then names the reasons and says to start again or use `--seed N
 With `--pick-map` a hard map is stopped (before any client joined), its save deleted and
 the next random seed tried, each printed with its line. The first map that passes is kept.
 If none passes, the one with the fewest problems, then the nearest water, is made again
-from its seed and the output says so. A server that already exists is reused as it is:
-only the report is printed.
+from its seed and the output says so. If the scan fails, that server is kept and the start
+goes on with no further tries.
+
+The scan only reads generated terrain by operator RCON, charts nothing for the players, and
+is skipped on an existing game (a saved world, same `--name`): the start prints
+`map       not checked (existing game)` and shows the report stored in the session file, if
+there is one. `--pick-map` on an existing server is refused before anything starts.
+
+The scan has one attempt and 20 s for connect plus scan. When it fails or times out the
+start prints `map       not checked (REASON)` and goes on (only a reply that was not JSON is
+asked for once more).
 
 `./swarm play map --seeds N,N,N` prints the same lines without a session: a throwaway
-server named `pm` per seed (about 3 s each), removed afterwards.
+server named `pm` per seed (about 3 s each), removed afterwards, also on Ctrl-C or kill.
 
 The report lives in the session file under `runtime/play` and the start output. It is
 operator-only: no agent prompt, board, chat or file carries it.
