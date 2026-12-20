@@ -11,6 +11,7 @@ import { guardHands } from '../../src/hands-guard.ts';
 import { Ownership, type OwnershipMode } from '../../src/ownership.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
+import { gatherHands, powerHands } from '../../src/hands-guard.ts';
 
 const CLAIM = { x1: 0, y1: 0, x2: 40, y2: 40 };
 const at = (name: string, x: number, y: number) => ({ name, position: { x, y } });
@@ -128,4 +129,94 @@ test('the tool guard without guarded hands under it refuses as before and rememb
   assert.equal(b.repeat, true);
   assert.equal(board.events('violation_refused').length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ----- the full-name rule of a request -----
+test('a request asks for an item by its full name or its last word, and for nothing else', async () => {
+  const cases: [string, string, boolean][] = [
+    ['need 1 stone furnace', 'stone-furnace', true],
+    ['Need 2 Stone-Furnaces', 'stone-furnace', true],
+    ['need 20 stone', 'stone-furnace', false],
+    ['bring iron plates', 'iron-chest', false],
+    ['need mining help', 'burner-mining-drill', false],
+    ['a drill please', 'burner-mining-drill', true],
+    ['two chests', 'iron-chest', true],
+    ['furnaces for the line', 'steel-furnace', true],
+  ];
+  for (const [text, item, want] of cases) {
+    const r = await rig();
+    await r.board.request('a2', text);
+    assert.equal((await r.h.place(item, { x: 10, y: 10 })).ok === true, want, text + ' / ' + item);
+    r.done();
+  }
+});
+
+// ----- every tool in JUDGED_BELOW is judged by a gated hands method inside a teammate's claim -----
+const viaTool = async (r: Awaited<ReturnType<typeof rig>>, tool: string, input: Record<string, unknown>) => (await guardTools(defaultTools(), r.board, 'a1').get(tool)!.run(r.h, input)) as any;
+
+test('JUDGED_BELOW place, place_inserter: refused by hands.place with no request, nothing placed', async () => {
+  for (const [tool, input] of [['place', { item: 'stone-furnace', x: 10, y: 10 }], ['place_inserter', { x: 10, y: 10, carries: 'east', item: 'inserter' }]] as const) {
+    const r = await rig();
+    const out = await viaTool(r, tool, input);
+    assert.equal(out.refused, true, tool);
+    assert.match(out.reason, /Ask a2 on the board/, tool);
+    assert.equal(r.ran('place'), false, tool);
+    r.done();
+  }
+});
+
+test('JUDGED_BELOW setup_power: the hands its routine builds with refuse place inside the claim', async () => {
+  const r = await rig();
+  const out: any = await powerHands(r.h).place('boiler', { x: 10, y: 10 }, { direction: 'north' });
+  assert.equal(out.refused, true);
+  assert.equal(r.ran('place'), false);
+  r.done();
+});
+
+test('JUDGED_BELOW mine: refused by hands.mine for a teammate machine; hand-gathering natural ore is allowed by design', async () => {
+  const r = await rig();
+  const out = await viaTool(r, 'mine', { name: 'stone-furnace', x: 10, y: 10 });
+  assert.equal(out.refused, true);
+  assert.equal(r.ran('mine'), false);
+  const ore = await viaTool(r, 'mine', { name: 'iron-ore', x: 12, y: 12 });
+  assert.equal(ore.ok, true);
+  assert.equal(r.board.events('claim_help')[0].help, 'gather');
+  r.done();
+});
+
+test("JUDGED_BELOW gather: the hands its routine mines with refuse ore under the holder's drill (the routine itself is not driven by the fake)", async () => {
+  const r = await rig();
+  r.holder.record('burner-mining-drill', { x: 10, y: 5 });
+  const out: any = await gatherHands(r.h).mine(at('iron-ore', 10, 5), 1000, 3);
+  assert.equal(out.refused, true);
+  assert.equal(r.ran('mine'), false);
+  r.done();
+});
+
+test('JUDGED_BELOW insert_into, put_in_slot, feed_lab: additive help passes in a teammate claim (logged), a human area refuses and nothing runs', async () => {
+  const cases: [string, Record<string, unknown>, string][] = [
+    ['insert_into', { name: 'stone-furnace', x: 10, y: 10, item: 'coal', count: 2 }, 'insertInto'],
+    ['put_in_slot', { name: 'stone-furnace', x: 10, y: 10, role: 'fuel', slot: 0, item: 'coal', n: 2 }, 'putInSlot'],
+    ['feed_lab', { name: 'lab', x: 10, y: 10, pack: 'automation-science-pack', count: 2 }, 'looks.feedLab'],
+  ];
+  for (const [tool, input, method] of cases) {
+    const r = await rig();
+    assert.equal((await viaTool(r, tool, input)).ok, true, tool);
+    assert.equal(r.ran(method), true, tool);
+    assert.equal(r.board.events('claim_help')[0].help, 'additive', tool);
+    await r.board.protect('ana', { x1: 100, y1: 100, x2: 120, y2: 120 }, 'house');
+    r.f.calls.length = 0;
+    assert.equal((await viaTool(r, tool, { ...input, x: 110, y: 110 })).refused, true, tool);
+    assert.equal(r.ran(method), false, tool);
+    r.done();
+  }
+});
+
+test('lay_belt is not judged below (it drags with the mouse): the tool guard refuses it inside a claim, nothing is dragged', async () => {
+  const r = await rig();
+  const out = await viaTool(r, 'lay_belt', { from_x: 5, from_y: 5, to_x: 9, to_y: 5 });
+  assert.equal(out.refused, true);
+  assert.match(out.reason, /Ask a2 on the board/);
+  assert.equal(r.ran('seq'), false);
+  r.done();
 });

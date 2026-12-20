@@ -34,9 +34,12 @@ export const MAX_OPEN_REQUESTS = 5;
 const REQUEST_CHARS = 160;
 /** What an act inside a teammate's claim may count as: additive help, gathering a natural thing by hand, or a thing the holder asked for (item). */
 export type Help = { additive?: boolean; natural?: boolean; item?: string };
-const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
-/** Does an open request of the holder ask for this item (its name or a word of it, such as "furnace")? */
-const asks = (text: string, item: string) => { const t = text.toLowerCase(), w = words(item); return t.includes(item.toLowerCase().replace(/-/g, ' ')) || t.includes(item.toLowerCase()) || w.some((x) => t.includes(x)); };
+const spaced = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Does an open request of the holder ask for this item: its full name (dashes or spaces, any case, plural s) or its last word ("furnace", "drill")? Nothing else: "stone" alone is not a stone-furnace. */
+const asks = (text: string, item: string) => {
+  const name = spaced(item), t = spaced(text);
+  return [name, name.split(' ').pop()!].some((c) => c !== '' && new RegExp('(^| )' + c + 's?( |$)').test(t));
+};
 export type BoardEvent = { kind: string; at: number; agent?: string; [k: string]: unknown };
 export type Res<T = object> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
 

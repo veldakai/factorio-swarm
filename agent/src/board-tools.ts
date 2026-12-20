@@ -104,8 +104,8 @@ function rechecked(h: Hands, board: Board, agent: string, humansOnly: boolean): 
  * gives its footprint (the entity's body for place, a path for a belt run, the open window's entity, the body for gather); a tool
  * with no declared effect is refused. Refusals of positions are counted on the board.
  */
-/** Tools whose acts are judged again, with the help rules, by the guarded hands under them (hands-guard.ts): here only a human's area stops them. */
-const JUDGED_BELOW = new Set(['place', 'place_inserter', 'lay_belt', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab']);
+/** Tools whose acts are judged again, with the help rules, by the guarded hands under them (hands-guard.ts): here only a human's area stops them. lay_belt is not in it: it drags with the mouse (seq), which no gated method sees. */
+const JUDGED_BELOW = new Set(['place', 'place_inserter', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab']);
 const MAX_REMEMBERED = 200;
 
 export function guardTools(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
