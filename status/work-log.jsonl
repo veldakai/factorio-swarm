@@ -278,3 +278,6 @@
 {"at":"2026-12-20T07:37:50.124Z","item":"charter-v2","phase":"review","agent":"play-reviewer","model":"claude-sonnet-5-5"}
 {"at":"2026-12-20T07:38:48.805Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"final sequence supply, fresh verdicts, watch rounds, gather limits"}
 {"at":"2026-12-20T07:48:36.751Z","item":"flow-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"measure flow from traces, Jev vs Haiku case sets, Flow section"}
+{"at":"2026-12-20T09:12:06.253Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"rebase, remove tail stall, board requests, verification game"}
+{"at":"2026-12-20T09:12:49.985Z","item":"flow-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"wait until: driver fills waits with safe filler routines"}
+{"at":"2026-12-20T09:14:41.049Z","item":"play-session","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"swarm play start/stop/status, dry run, chat bridge, docs/play.md"}

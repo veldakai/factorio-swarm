@@ -221,7 +221,14 @@
           "title": "Flow study: idle share, async hands, decisions for Jev",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "measure flow from traces, Jev vs Haiku case sets, Flow section"
+          "note": "wait until: driver fills waits with safe filler routines"
+        },
+        {
+          "id": "play-session",
+          "title": "swarm play: one command for a play session with a human and AI agents, and docs/play.md",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "swarm play start/stop/status, dry run, chat bridge, docs/play.md"
         }
       ]
     },
@@ -519,7 +526,7 @@
           "title": "Two or three agents and a human on one map",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "wiring two model agents to the board, then playing two games"
+          "note": "rebase, remove tail stall, board requests, verification game"
         },
         {
           "id": "roles-live",
