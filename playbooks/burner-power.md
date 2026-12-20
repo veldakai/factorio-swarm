@@ -1,40 +1,40 @@
 ---
 name: burner-power
-version: 1
-description: Load after the burner base runs: steam power for one lab (first draft, to be corrected by a trial).
+version: 2
+description: Load after the burner base runs: steam power for one lab with setup_power, then research.
 applies: burner-city-3, builder
 ---
 # Burner power
 
-Goal: a lab with electricity, fed red science packs, so automation finishes.
+Goal: a lab with electricity, fed red science packs, so research runs.
+## Main path
 
-## What a player does
+1. Craft first, queued before you walk (about 100 iron plates, 25 copper): offshore pump, boiler, steam
+   engine, 4 or more small electric poles (one per 7 tiles to the lab), the lab. Carry 10 coal.
+2. Place the lab where it stays, then `setup_power` with its name and position. It finds a shore (walks
+   there when none is on screen), builds pump, boiler, engine and the pole line, fuels the boiler and
+   checks the lab shows power. The lab may stand far from the water.
+3. `missing ...` lists every item still to craft: craft exactly that, call it again; no hand placing.
+4. The result lists what it built, with positions. The boiler burns coal: refuel it now and then.
 
-1. `look_map` for water (a lake or the sea). Note the nearest shore and how far the lab is from it.
-   If the shore is more than about 40 tiles from the base, carry the lab there instead of laying poles.
-2. Craft, queued before you walk (you need about 100 iron plates and 25 copper in all):
-   offshore pump, boiler, steam engine, 3 to 6 small electric poles, and the lab if not yet made.
-   Pipes are inside the boiler and engine recipes; craft only needs the plates.
-3. Bring 20 coal for the boiler and walk to the shore with everything.
-4. `setup_power` with the lab as consumer: it puts the pump on the shore, the boiler beside it,
-   the engine in line, the poles toward the lab and fuels the boiler. If it fails, read the reason
-   in docs/routines.md and place the pieces by hand with `place` and a direction: pump on the
-   shore, boiler at the pump's output, engine at the boiler's steam side, poles within 7 tiles of each other.
-5. Place the lab within reach of the last pole. Hover the lab: it must not say no power.
-6. Craft 10 automation science packs (1 copper plate + 1 gear each), `feed_lab`, then
-   `start_research` automation. `wait_until` the research is done; look at the boiler now and
-   then: a lab alone draws little, but the coal does run out.
+## By hand (only when setup_power failed twice)
 
-## Checks
+- `look_shore` at your position: pump spots with the facing the pump takes (it cannot be turned) and a
+  tile to stand on. Walk there, `place` the pump on the spot. Never guess shore tiles.
+- Boiler at the pump's output, engine at the boiler's steam side, in line, with `place` and a direction.
+  An engine has two ways only: south counts as north, west as east.
+- Poles within 7 tiles of each other, the last within 2 tiles of the lab.
 
-- Boiler holds coal and the engine shows working or no load, not no fuel.
-- Lab shows working, not no power.
+## Research
+
+`feed_lab` red packs (1 copper plate + 1 gear each), `look_technologies`, `start_research`. If
+automation is already researched, pick the next one the screen offers; that is not blocked.
 
 ## When it fails
 
 | Sign | Next move |
 | --- | --- |
-| no water in view | open the map, walk toward water, look again |
-| missing ITEM | craft it; check the bag with `look_inventory` |
-| lab says no power | a pole gap: hover each pole and the engine; add a pole |
-| boiler no fuel | refuel it with coal |
+| missing ITEM, still to craft | craft that list, call setup_power again |
+| no water in view or charted near | `look_map` toward water, walk there, call again |
+| lab says no power | hover each pole and the engine: add a pole at the gap |
+| no layout fits | walk 20 tiles along the shore, call again |

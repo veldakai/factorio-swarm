@@ -83,7 +83,7 @@ that selects exactly the target. A tree completely covered by others stays unsel
 
 ## power
 
-Steam power for one building (a lab), from an offshore pump on a shore in view. Tool: `setup_power`.
+Steam power for one building (a lab), from an offshore pump on a shore. Tool: `setup_power`. Working: one call from 30 tiles away ends with a working engine (below).
 
 | Parameter | Meaning |
 |---|---|
@@ -91,31 +91,45 @@ Steam power for one building (a lab), from an offshore pump on a shore in view. 
 | `engines` | 1 or 2 steam engines (the tool builds 1) |
 | `fuel` | item and count for the boiler, default 10 coal (the whole stack in the bag goes in) |
 | `maxSeconds` | time limit (the tool uses 100) |
+| `lookShore` | the shore look (`look_shore`), given by the tool: used when no shore is on screen |
 
-Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (as many as the path needs, at least 1) and the fuel in the bag; water in view. Already powered consumer: nothing is built, result ok.
+Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (4 or more asked for, the path decides) and the fuel in the bag. Water: on screen, or charted within 40 tiles (the shore look, then it walks to the stand tile, at most twice). Already powered consumer: nothing is built, result ok.
 Post (ok): the consumer's hover status is not no_power, low_power or no_fuel on two looks 1.5 s apart (sustained for that
 long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{name, position, direction}], statuses: {boiler, engine, <consumer>}, seconds}`.
 
 | Reason | Meaning |
 |---|---|
-| `missing ITEM: have N, need M` | checked before anything is built |
-| `no water in view` | no charted water on screen: walk toward water and look again |
+| `missing ITEM: have N, need M. Still to craft or collect: A xN, B xM. Then call setup_power again.` | one line, every missing item with how many more; checked before anything is built |
+| `no water in view or charted near` | no shore on screen and none within 40 tiles: walk toward water (`look_map`) and call again |
+| `walking to the shore at x,y: ...` | the walk to the stand tile failed |
 | `water in view but no free shore for a pump` | every shore tile is red |
 | `no layout fits` | at the first 6 shore spots, with 0 to 2 pipes, the boiler and engine collide with something |
 | `no pole path` | poles cannot reach the consumer (blocked, or more than 14 poles) |
 | `<item> at x,y: <place reason>` | a placement failed, naming what is in the way; what was placed is in `placed` and stays |
 | `<item> stands at ..., not ...` | the game put an entity elsewhere than planned, so connections would not line up |
+| `<item> at x,y faces A, not B` | a built piece faces another way than planned (the pump takes its facing from the shore, a steam engine counts south as north and west as east) |
 | `the <consumer> is not powered (engine .., boiler .., ..)` | built but no power after the time limit |
 
 How it works: shore spots are the green pump ghosts along charted water in view, nearest the consumer first. For each, the
 boiler and engine positions come from the prototypes' fluid connections (pump output, boiler water side, boiler steam side,
 engine end), checked green and not overlapping. Poles go greedily from the engine toward the consumer, each within wire reach
 (7.4 tiles) of the one before, the last covering the consumer. Then everything is placed in the order the water flows
-(each `place` turns the cursor with R and verifies the direction), the boiler is fuelled, and the engine, boiler and consumer
-are hovered and read. The routine never throws; the hand is cleared on every exit.
+(each `place` turns the cursor with R and verifies the direction), the boiler is fuelled (walking back to it when the pole
+line led away), and the engine, boiler and consumer are hovered and read. The routine never throws; the hand is cleared on every exit.
 
-Measured: 6.8 s from the call to a powered lab (pump on a shore 8 tiles from the lab, two poles), seed 4242 peaceful map.
-Not verified: two engines in a live game, a layout with pipes in a live game, lakes whose shore faces west or north (the live shore faces south; the unit tests cover the geometry).
+Measured: 6.8 s from the call to a powered lab (pump on a shore 8 tiles from the lab, two poles), seed 4242 peaceful map; 23.5 s from 30 tiles away (map look, walk, five poles, walk back to fuel).
+Not verified: two engines in a live game, a layout with pipes in a live game, setup_power on a west- or north-facing shore (`look_shore` and `place` were run live on all four facings; the unit tests cover the geometry).
+
+## Facing
+
+`place` with a direction turns the cursor with R first and reads the built entity back. Two entities ignore it: an offshore pump takes its
+facing from the shore and cannot be turned after it is built (the result says the facing it got), and a steam engine has two ways only
+(asking south builds north, west builds east; both measured). `rotate` on either still fails.
+
+## look_shore
+
+A look, not a routine (`Looks.shore`, `rig/src/shore.ts`): where a pump fits within 24 tiles (up to 40) of a point, up to 5 spots, nearest first, never touching,
+each `{x, y, facing, stand_x, stand_y, distance}`. The gesture is the screen when the whole square is on it, else the map opened and panned there. Charted land only. Remembered for 10 s.
 
 ## Hands outside routines
 
