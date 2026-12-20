@@ -43,7 +43,7 @@ evaluate charter from Memory -> all done? finish -> else next goal -> one task -
 | Looks inside a task | After every `look_*` tool the driver evaluates the charter and latches what is done (`afterTool` hook of the loop); when the task's goal turns done the task ends there (no claim) |
 | Final check | When no goal is left, a coded sequence (refuel round, production look, evaluate) re-reads the goals whose check is only true now (fuel, working, drop target, chest contents); only what is still open goes to the model, in at most two `final-check` tasks, the sequence running after each |
 | Refused claim | A `blocked` claim that says an entity is missing while Memory holds it is not a verdict: it is refused with the list of what was built, as one attempt |
-| Kill | SIGINT or SIGTERM: one last `evaluate` span, outcome `stopped (interrupted)`, exit 130 or 143 |
+| Kill | SIGINT or SIGTERM: one last `evaluate` span, outcome `stopped (interrupted)`, exit 130 or 143. Then the client is put in the neutral state (below), within 6 s |
 | Stopped | A stopped task (budget, timeout, refusal, model_error) ends the run with that reason. The 30 minute limit applies per task |
 
 The CLI prints the outcome line (`complete`, `stuck`, `blocked` or `stopped (reason)`), one line per goal with state and reason, one per claim, tasks, steps and cost, the trace path, and `summary outcome=… goals=DONE/TOTAL steps=N cost=USD seconds=S` for scripts. Exit code 1 for `stuck`, `blocked` and any `stopped` except the step cap (`capped`), 0 otherwise. The complete line counts the goals the tree lists (`all 6 goals done (5 tasks, 1 milestones)`), later goals apart. Code: `agent/src/driver.ts`.
@@ -61,6 +61,17 @@ Trace: a `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, task
 | `stopped: model_error` | API error, `max_tokens`, or an unexpected stop reason |
 
 Whenever a task stops, the loop asks the hands to release every held key and button (`Player.releaseAll`, 3 s limit). A stopped outcome keeps its `messages`; pass them as `resume` to `runTask` to continue.
+
+## Neutral state (start and stop)
+
+The game client must be in the plain game view with nothing in hand, or the next run cannot act. `neutralState` (`rig/src/player.ts`) does what a player would: releases keys and buttons, closes the map (map key), closes a window (Escape), puts the cursor item away (Q). What is open is read by senses; closing is real input. Working, seen live on a background client.
+
+| When | What happens |
+|---|---|
+| Start | `Player.ready` finds the map, a window or a cursor item open and closes it, up to 3 tries; then it fails with `still open: the map (chart_zoomed_in) after 3 tries to close it`. This covers a client left open by a human or by an earlier process. |
+| Stop (SIGINT, SIGTERM) | After the loop abandons its tool, the run calls `neutralState` for at most 6 s (the process exits after 20 s, the supervisor waits 30 s). A tool abandoned mid `look_map` never reaches its own cleanup; this does. Seen live: map open mid-pan, run ended 0.4 s after the signal, view `game`, no key held. |
+
+Not covered: the Escape menu and a focused chat box (no sense reports them), a dead character (the state cannot be read: the stop only warns `stop: still open: unreadable`).
 
 ## How it works
 

@@ -154,6 +154,8 @@ Puts changed agent and supervisor code into a running session. The server and th
 clients are not touched, so you stay connected (and streamed) and the map and the agents'
 files are kept. Status: working. Seen live (two agents, no stream, no human, a local server): two normal reloads, two reloads where the new supervisor was killed after it had started an agent, and `swarm play stop` afterwards.
 
+**Restart after a reload.** A reload stops the agents with SIGTERM. A stopped agent puts its client back to the plain game view (map and windows closed, keys released), and a new agent that still finds something open closes it before it starts ([agent-runtime.md](agent-runtime.md#neutral-state-start-and-stop)). If it cannot, its log (the last line of `agent-NAME.log`) says what is open (`player mira not ready after 4 s: still open: the map (chart_zoomed_in) after 3 tries to close it`); each failed start counts against the restart cap like a crash.
+
 **What the agents keep.** A restarted agent (reload or crash) carries on in the same game. Each
 agent writes its memory of the world to `runtime/agents/NAME/memory.json` within a few seconds
 of a change and at a clean stop: looks with their game tick, placements, ore patches, and the
