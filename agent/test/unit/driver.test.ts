@@ -201,23 +201,37 @@ test('with a planner and an empty tree after the start plan, the run stops with 
   assert.equal(spans.find((s) => s.name === 'charter')!.status.code, 'ERROR');
 });
 
-test('the final sequence does not take from a refused source again in the same run, and says so to the model', async () => {
+const refusedRun = async (reports: ((skip: unknown) => object)[]) => {
   const memory = new Memory();
   const c: Charter = { ...charter, goals: [{ id: 'fuel', title: 'Fuel a drill', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } }] };
   let ticks = 0;
   const tick = async () => (++ticks <= 1 ? 100 : 50000); // the drill look is fresh at the first evaluation (latched), stale at the final one
   memory.remember('at', 'd', { name: 'burner-mining-drill', position: { x: 1, y: 1 }, fuel: [{ name: 'coal', count: 5 }], status: 'working' }, { tick: 100, wall: 0 });
-  let supplies = 0;
-  const upkeep = { step: async () => undefined, supply: async () => { supplies++; return { ran: true, ok: false, line: 'Final supply: took 0 coal from the chest: refused (norm: a coded routine does not change or take from another\'s build)' }; }, rounds: () => 0, notes: () => 0, watches: () => 0 };
+  const skips: unknown[] = [];
+  const upkeep = { step: async () => undefined, supply: async (s: { skip?: unknown } = {}) => { skips.push(s.skip); return reports[Math.min(skips.length - 1, reports.length - 1)](s.skip); }, rounds: () => 0, notes: () => 0, watches: () => 0 };
   const prompts: string[] = [];
-  const spans: SpanRecord[] = [];
   const out = await runCharter({
-    agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: (r) => spans.push(r) }), clock: { tick }, upkeep: upkeep as any, limits: { maxFinalAttempts: 3 },
+    agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick }, upkeep: upkeep as any, limits: { maxFinalAttempts: 3 },
     runOne: (goal, t) => { prompts.push(goal); return runTask({ agent: 'a1', goal, system: 'S', model: new ScriptedModel([say('no coal')]), tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 3, timeoutMs: 5000 }); },
   });
+  return { out, skips, prompts };
+};
+
+test('a supply report with no refusal keeps the supply running in every final sequence, even when its text says "refused":false', async () => {
+  const { out, skips, prompts } = await refusedRun([() => ({ ran: true, ok: false, line: 'Final supply: carried no coal, so it only looked', detail: { refused: false, note: 'off limits: none' } })]);
   assert.equal(out.outcome, 'stuck');
-  assert.equal(prompts.length, 3); // three final attempts ...
-  assert.equal(supplies, 1); // ... but the refused source was tried once
-  assert.match(prompts[0], /A coal source was refused earlier in this run: do not take from it again/);
-  assert.ok(spans.some((s) => s.attributes?.['swarm.refuel'] === 'skipped: the coal source was refused earlier in this run, not tried again'));
+  assert.ok(skips.length >= 3); // a supply in every final sequence (none turned off)
+  assert.ok(skips.every((s) => s === undefined)); // nothing skipped
+  assert.doesNotMatch(prompts[0], /refused earlier/);
 });
+
+test('a refusal at one chest skips that chest in the next final sequence (by position) and the supply still runs for the others', async () => {
+  const { out, skips, prompts } = await refusedRun([() => ({ ran: true, ok: false, line: 'Final supply: could not take', refused: [{ x: 40, y: 0 }] })]);
+  assert.equal(out.outcome, 'stuck');
+  assert.ok(skips.length >= 3); // the supply was not turned off
+  assert.equal(skips[0], undefined);
+  assert.deepEqual(skips[1], [{ x: 40, y: 0 }]);
+  assert.ok(skips.slice(1).every((s) => JSON.stringify(s) === '[{"x":40,"y":0}]')); // remembered once, not twice
+  assert.match(prompts[1], /A coal source was refused earlier in this run: do not take from it again/);
+});
+

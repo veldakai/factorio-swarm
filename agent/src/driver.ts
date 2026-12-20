@@ -27,8 +27,6 @@ export const STAND_BY_MS = 5 * 60_000;
 export const MAX_ATTEMPTS = 3;
 /** Look turns per run for a team unit that has no open goal but is not done (a goal of it is unknown). */
 export const MAX_LOOK_TURNS = 6;
-/** What the final supply's report says when a source was refused: it is not tried again in the same run. */
-const SUPPLY_REFUSED = /refused|off limits|does not change or take/i;
 /** Blocked claims refused for contradicting Memory, per run. */
 export const MAX_REFUSALS = 3;
 /** Model attempts at the final check, each after the coded sequence (refuel round, production look, evaluate). */
@@ -260,8 +258,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };  const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
   const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
 
-  let teamWaitMs = 0, idleTurns = 0, helpTurns = 0, lookTurns = 0;
-  let supplyRefused = false; // the final supply met a refused source: later final sequences do not try it again
+  let teamWaitMs = 0, idleTurns = 0, helpTurns = 0;
+  const lookTurns = new Map<string, number>(); // look turns per unknown goal id
+  const refusedSources: { x: number; y: number }[] = []; // coal sources the final supply was refused at (by position): later final sequences skip them, not the others
   let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0, upkeepRounds = 0, watchRounds = 0;
   const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused
   const claims: Claim[] = [];
@@ -330,7 +329,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     'Final check: every goal below was true once, but these are true only right now. Look at each one again now (hover each machine, open the chest), fix what is no longer true, and look again. The run is complete only when all of them hold at the same time.',
     ...finalsOpen().map((g) => `- ${g.title} (it counts when ${howChecked(g)}); now: ${live.get(g.id)?.reason ?? 'not looked at'}`),
     ...knownList,
-    ...(supplyRefused ? ['A coal source was refused earlier in this run: do not take from it again. Use another source, or finish with status blocked and say which coal source you lack.'] : []),
+    ...(refusedSources.length ? ['A coal source was refused earlier in this run: do not take from it again. Use another source, or finish with status blocked and say which coal source you lack.'] : []),
     ...(reports.get(FINAL) ? [`last attempt reported: ${reports.get(FINAL)}`] : []),
     'When you are done, or cannot go on, call finish_task with status done or blocked and a short reason. The task also ends by itself when everything holds after one of your looks.',
   ].join('\n');
@@ -368,14 +367,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': finalsOpen().length } });
     try {
       // The upkeep's supply is the one code path: coal from a remembered chest first, then the round. Without upkeep the plain round runs.
-      const supply = o.upkeep && !supplyRefused ? () => o.upkeep!.supply(o.signal ? { signal: o.signal } : {}) : o.refuelRound;
-      if (!supply && supplyRefused && finalsOpen().length) seq.setAttributes({ 'swarm.refuel': 'skipped: the coal source was refused earlier in this run, not tried again' });
+      const supply = o.upkeep ? () => o.upkeep!.supply({ ...(o.signal ? { signal: o.signal } : {}), ...(refusedSources.length ? { skip: [...refusedSources] } : {}) }) : o.refuelRound;
       if (supply && finalsOpen().length && !killed) {
         ran = true;
         try {
-          const rep = JSON.stringify(await supply());
-          if (o.upkeep && !supplyRefused && SUPPLY_REFUSED.test(rep)) supplyRefused = true;
-          seq.setAttributes({ 'swarm.refuel': rep.slice(0, 1500) });
+          const res = await supply();
+          for (const p of (res as { refused?: { x: number; y: number }[] } | undefined)?.refused ?? []) if (!refusedSources.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.5)) refusedSources.push({ x: p.x, y: p.y });
+          seq.setAttributes({ 'swarm.refuel': JSON.stringify(res).slice(0, 1500) });
         } catch (e) { seq.setAttributes({ 'swarm.refuel': `failed: ${(e as Error).message}`.slice(0, 300) }); }
       }
       const frames = rateFrames(charter);
@@ -464,8 +462,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
             // No open goal but the unit is not done: a goal of it is unknown (its look is stale or missing). Look, as the unknown goal names.
             const view = reported(results);
             const unk = unknownIn(unit.goal, view);
-            if (unk.length && lookTurns < MAX_LOOK_TURNS) { lookTurns++; goal = unk[0]; lookVerdict = view.get(goal.id); }
-            else if (unk.length || ++idleTurns > 3) return end('stuck', `team: unit ${unit.id} has no goal left but is not done${unk.length ? ` (still unknown after ${lookTurns} look turns: ${unk.map((g) => `${g.id}: ${view.get(g.id)?.reason}`).join('; ').slice(0, 300)})` : ''}`);
+            const fresh = unk.find((g) => (lookTurns.get(g.id) ?? 0) < MAX_LOOK_TURNS);
+            if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; lookVerdict = view.get(goal.id); }
+            else if (unk.length || ++idleTurns > 3) return end('stuck', `team: unit ${unit.id} has no goal left but is not done${unk.length ? ` (still unknown after ${MAX_LOOK_TURNS} look turns each: ${unk.map((g) => `${g.id}: ${view.get(g.id)?.reason}`).join('; ').slice(0, 300)})` : ''}`);
             else continue;
           } else idleTurns = 0;
         }

@@ -22,7 +22,7 @@ const DRILL: Pos = { x: 10, y: 10 };
 const hover = (over: Partial<Hovered>): Hovered => ({ name: 'burner-mining-drill', type: 'mining-drill', position: DRILL, status: 'working', fuel: [{ name: 'coal', count: 5 }], ...over });
 const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
 
-function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number; cursor?: string } = {}) {
+function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string; refused?: true } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number; cursor?: string } = {}) {
   const memory = new Memory();
   const st = { tick: 1000, carried: o.carried ?? 20, gui: o.gui ?? false, cursor: (o.cursor ?? null) as string | null, clock: 0, calls: [] as string[], rounds: 0, targets: [] as number[], opts: [] as { machines: unknown[]; lookOnly?: boolean; collect?: unknown }[], pos: { x: 0, y: 0 } };
   const hands: UpkeepHands = {
@@ -503,4 +503,22 @@ test('upkeep with no coal and a watch due: the watch tour still goes, look only,
   assert.equal(r.st.opts[0].lookOnly, true);
   assert.match(rep!.line, /runs low but you carry no coal/);
   assert.equal(r.up.rounds(), 0);
+});
+
+test('the final supply reports the chest whose take was refused, tries the next, and skips a given position', async () => {
+  let n = 0;
+  const r = rig({ carried: 0, take: () => (++n === 1 ? { ok: false as const, reason: 'refused: not yours', refused: true as const } : { ok: true as const, taken: { coal: 40 } }) });
+  see(r.memory, hover({}), 1000);
+  see(r.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, status: undefined, contents: [{ name: 'coal', count: 40 }] }), 1000);
+  see(r.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 60, y: 0 }, fuel: undefined, status: undefined, contents: [{ name: 'coal', count: 40 }] }), 1000);
+  const rep = await r.up.supply();
+  assert.deepEqual(rep.refused, [{ x: 40, y: 0 }]); // only the refused one, the second chest was used
+  assert.deepEqual(r.st.calls.filter((c) => c.startsWith('take') || c.startsWith('walk')), ['walk 40,0', 'take wooden-chest coal', 'walk 60,0', 'take wooden-chest coal']);
+  const r2 = rig({ carried: 0 });
+  see(r2.memory, hover({}), 1000);
+  see(r2.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, status: undefined, contents: [{ name: 'coal', count: 40 }] }), 1000);
+  see(r2.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 60, y: 0 }, fuel: undefined, status: undefined, contents: [{ name: 'coal', count: 40 }] }), 1000);
+  const rep2 = await r2.up.supply({ skip: [{ x: 40, y: 0 }] });
+  assert.equal(rep2.refused, undefined); // no refusal: no record
+  assert.deepEqual(r2.st.calls.filter((c) => c.startsWith('take') || c.startsWith('walk')), ['walk 60,0', 'take wooden-chest coal']); // the skipped chest is not visited
 });

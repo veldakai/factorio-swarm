@@ -83,12 +83,12 @@ export type UpkeepOptions = {
 /** What a watch round should look at: the machines a sustained working goal names, from Memory. */
 export type WatchSpec = { goal: string; entity: string; sustainMinutes: number; machines: Machine[] };
 /** What one step did, for the span and the one line to the model. */
-export type UpkeepReport = { line: string; ran: boolean; ok: boolean; /** The round was (also) a watch round: the driver samples the window now. */ watch?: boolean; detail?: unknown };
+export type UpkeepReport = { line: string; ran: boolean; ok: boolean; /** The round was (also) a watch round: the driver samples the window now. */ watch?: boolean; detail?: unknown; /** Sources (chest positions) whose take was refused: the driver does not offer them again. */ refused?: Pos[] };
 export type Upkeep = {
   /** boundary: the model is between tasks or at the first step of one. Mid-task a round waits unless a machine is estimated empty. Default true. */
   step(o?: { boundary?: boolean; signal?: AbortSignal; watch?: WatchSpec }): Promise<UpkeepReport | undefined>; rounds(): number; notes(): number; watches(): number;
   /** The final sequence's supply: coal from a remembered chest if the bag is short, then a round over every remembered burner machine (or a look-only tour with no coal). */
-  supply(o?: { signal?: AbortSignal }): Promise<UpkeepReport>;
+  supply(o?: { signal?: AbortSignal; skip?: Pos[] }): Promise<UpkeepReport>;
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -138,22 +138,24 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   };
 
   /** Walks to the remembered coal chests, nearest first, and takes coal until the bag holds `need`. Returns what happened, for the line. */
-  const takeCoal = async (now: { tick: number; wall: number }, need: number, left: () => number, signal?: AbortSignal): Promise<{ carried: number; took: string[] }> => {
-    const took: string[] = [];
+  const takeCoal = async (now: { tick: number; wall: number }, need: number, left: () => number, signal?: AbortSignal, skip: Pos[] = []): Promise<{ carried: number; took: string[]; refused: Pos[] }> => {
+    const took: string[] = [], refused: Pos[] = [];
     let carried = (await o.hands.carried('coal')) ?? 0;
-    if (carried >= need) return { carried, took };
+    if (carried >= need) return { carried, took, refused };
     const me = await o.hands.position();
     for (const c of coalChests(now, me)) {
+      if (skip.some((p) => dist(p, c.position) < 0.5)) { took.push(`skipped the ${c.name} at ${at(c.position)}: refused earlier in this run`); continue; }
       if (left() < 5000 || signal?.aborted) { took.push('out of time before the chest'); break; }
       const w = dist(me, c.position) > 6 ? await o.hands.walkTo(c.position, 3.5, Math.max(1000, left() - 3000)) : { ok: true as const };
       if (!w.ok) { took.push(`could not walk to the ${c.name} at ${at(c.position)} (${w.reason})`); continue; }
       const t = await o.hands.takeFrom({ name: c.name, position: c.position }, 'coal');
       o.hands.changed('inventory'); o.hands.changed('at');
       if (t.ok) { took.push(`took ${t.taken.coal ?? 0} coal from the ${c.name} at ${at(c.position)}`); break; }
+      if ((t as { refused?: boolean }).refused) refused.push(c.position);
       took.push(`could not take coal from the ${c.name} at ${at(c.position)} (${t.reason})`);
     }
     carried = (await o.hands.carried('coal')) ?? carried;
-    return { carried, took };
+    return { carried, took, refused };
   };
   /** What a round took out of furnaces, for the line. */
   const collected = (r: RefuelResult): string[] => r.machines.filter((m) => m.took).map((m) => `took ${Object.entries(m.took!).map(([n, c]) => `${c} ${n}`).join(' and ')} from the ${m.name} at ${m.x}, ${m.y}`);
@@ -245,7 +247,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   };
 
   /** The final sequence's supply: every remembered burner machine, coal from a remembered chest first (as step does), then the round that hovers them all. */
-  const supply = async (s: { signal?: AbortSignal } = {}): Promise<UpkeepReport> => {
+  const supply = async (s: { signal?: AbortSignal; skip?: Pos[] } = {}): Promise<UpkeepReport> => {
     const tick = await o.tick();
     const now = { tick, wall: 0 };
     const machines = rememberedBurners(o.memory, now);
@@ -254,17 +256,17 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const left = () => deadline - now_();
     const est = estimateFuel(o.memory, now, o.burn);
     const need = Math.ceil(machines.reduce((s, m) => { const e = est.find((x) => x.name === m.name && dist(x.position, m.position) < 0.5); return s + (e ? Math.max(0, target - e.items) : target); }, 0));
-    const { carried, took } = await takeCoal(now, need, left, s.signal);
+    const { carried, took, refused } = await takeCoal(now, need, left, s.signal, s.skip);
     let r: RefuelResult;
     try {
       r = await o.hands.round({ machines, target, maxSeconds: Math.max(3, left() / 1000), collect: COLLECT, ...(carried > 0 ? {} : { lookOnly: true }), ...(s.signal ? { signal: s.signal } : {}) });
     } catch (e) {
       o.hands.changed('inventory'); o.hands.changed('at');
-      return { ran: true, ok: false, line: `Final supply failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { took } };
+      return { ran: true, ok: false, line: `Final supply failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { took }, ...(refused.length ? { refused } : {}) };
     }
     const added = r.machines.reduce((s, m) => s + m.added, 0);
     const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r)];
-    return { ran: true, ok: r.ok, line: `Final supply${r.ok ? '' : ` failed: ${r.reason}`}: ${bits.join('; ')}`, detail: { took, added, carried, machines: r.machines.length, unreachable: r.unreachable.length } };
+    return { ran: true, ok: r.ok, line: `Final supply${r.ok ? '' : ` failed: ${r.reason}`}: ${bits.join('; ')}`, detail: { took, added, carried, machines: r.machines.length, unreachable: r.unreachable.length }, ...(refused.length ? { refused } : {}) };
   };
   return { step, supply, rounds: () => rounds, notes: () => notes, watches: () => watchRuns };
 }
