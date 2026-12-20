@@ -195,8 +195,8 @@ export class Looks {
   }
 
   /** Tiles to walk from where the agent stands to `stand`, by the path planner the walk uses; null when there is no way on foot. */
-  async reach(stand: Pos): Promise<number | null> {
-    const from = (await this.p.self()).position;
+  async reach(stand: Pos, from?: Pos): Promise<number | null> {
+    from ??= (await this.p.self()).position; // with the map open the sensed position is the map's centre: callers there pass where the character stands
     const path = await this.p.plan(from, stand, 1.5);
     if (!path) return null;
     let len = 0, at = from;
@@ -232,7 +232,7 @@ export class Looks {
           const part = clipBox(box, viewRect(this.p, await this.p.view())); // only what the map shows
           return { ok: true, view: part ? await readShoreAvoiding(this.p, part, centre, avoid) : { area: box, water: 0, spots: [] } };
         },
-        reach: (stand) => this.reach(stand),
+        reach: (stand) => this.reach(stand, from),
         edge: (max) => nearestUncharted(this.p, centre, max),
       });
       return r.ok ? this.fresh('shore', key, r.search, now) : r;

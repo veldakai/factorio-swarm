@@ -94,18 +94,19 @@ Steam power for one building (a lab), from an offshore pump on a shore. Tool: `s
 | `engines` | 1 or 2 steam engines (the tool builds 1) |
 | `fuel` | item and count for the boiler, default 10 coal (the whole stack in the bag goes in) |
 | `maxSeconds` | time limit for the whole call, walks and waits included (the tool uses 130) |
-| `lookShore` | the shore look (`look_shore`), given by the tool: used when no shore is on screen |
+| `lookShore` | the shore search (`Looks.shoreNearest`), given by the tool: used when no shore on screen has a way on foot; asked near the consumer |
+| `reach` | tiles to walk to a tile, or null (the walk's path planner): a shore whose stand tile has no way is never chosen |
 
-Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (4 or more asked for, the path decides) and the fuel in the bag. Water: on screen, or charted within 40 tiles (the shore look, then it walks to the stand tile, at most twice). Already powered consumer: nothing is built, result ok.
+Pre: a character; offshore-pump, boiler, steam-engine, small-electric-pole (4 or more asked for, the path decides) and the fuel in the bag. Water: on screen, or charted within 150 tiles of the consumer (the shore search below, then it walks to the stand tile, at most twice). A shore in view or found is used only when the planner finds a way to a stand tile. Already powered consumer: nothing is built, result ok.
 Post (ok): the consumer's hover status is not no_power, low_power or no_fuel on two looks 1.5 s apart (sustained for that
 long; the fuel lasts only as long as the coal does). Result: `{ok, placed: [{name, position, direction}], statuses: {boiler, engine, <consumer>}, seconds}`.
 
 | Reason | Meaning |
 |---|---|
 | `missing ITEM: have N, need M. Still to craft or collect: A xN, B xM. Then call setup_power again.` | one line, every missing item with how many more; checked before anything is built |
-| `no water in view or charted near` | no shore on screen and none within 40 tiles: walk toward water (`look_map`) and call again |
+| `no water in view or charted near: ...` | no shore on screen with a way on foot and none found by the search; the rest of the line says which way to walk |
 | `walking to the shore at x,y: ...` | the walk to the stand tile failed |
-| `water in view but no free shore for a pump` | every shore tile is red |
+| `water in view but no free shore for a pump you can walk to` | every shore tile is red, or has no way on foot |
 | `no layout fits` | at the first 6 shore spots, with 0 to 2 pipes, the boiler and engine collide with something |
 | `no pole path` | poles cannot reach the consumer (blocked, or more than 14 poles) |
 | `<item> at x,y: <place reason>` | a placement failed, naming what is in the way; what was placed is in `placed` and stays |
@@ -122,6 +123,7 @@ engine end), checked green and not overlapping. Poles go greedily from the engin
 line led away), and the engine, boiler and consumer are hovered and read. The routine never throws; the hand is cleared on every exit.
 
 Measured: 6.8 s from the call to a powered lab (pump on a shore 8 tiles from the lab, two poles), seed 4242 peaceful map; 23.5 s from 30 tiles away (map look, walk, five poles, walk back to fuel).
+Measured (2.1.25, background client, seed 777 peaceful map, cold and warm): `look_shore` with no arguments from 73 to 113 tiles off the nearest water: 1.3 to 1.9 s in 2 map steps (5 to 6 s in 3 steps when the shore was 115 tiles away); the spots had a way on foot (walked to). A pond walled in 14 tiles from the lab was listed "not reachable" and not chosen; `setup_power` from 56 to 76 tiles away built at the real shore with a working engine in 23.1 s and 27.5 s.
 Not verified: two engines in a live game, a layout with pipes in a live game, setup_power on a west- or north-facing shore (`look_shore` and `place` were run live on all four facings; the unit tests cover the geometry).
 
 ## Facing
@@ -132,8 +134,21 @@ facing from the shore and cannot be turned after it is built (the result says th
 
 ## look_shore
 
-A look, not a routine (`Looks.shore`, `rig/src/shore.ts`): where a pump fits within 24 tiles (up to 40) of a point, up to 5 spots, nearest first, never touching,
-each `{x, y, facing, stand_x, stand_y, distance}`. The gesture is the screen when the whole square is on it, else the map opened and panned there. Charted land only. The read is clipped to the rectangle the map showed (`clipBox`), never larger; when the map cannot fit the square the look fails. Remembered for 10 s.
+A look, not a routine (`Looks.shoreNearest`, `rig/src/shore.ts`). No arguments: where is the nearest shore a pump fits and the agent can walk to.
+Working live (see Measured); not verified with two agents on one lake.
+
+| Step | What happens |
+|---|---|
+| 1 | Opens the map. Zooms out in up to 3 steps: squares of half side 48, 100, 150 tiles round the agent (or the lab, from `setup_power`). Each step reads only the rectangle the map showed (`clipBox`), charted land only. |
+| 2 | Pump spots nearest first, 8 tiles apart at least. Each stand tile is tested with the walk's path planner from where the agent stands (6 tests at most; spots over 160 tiles away are not tested). |
+| 3 | Stops at the first step with a spot that has a way on foot. A spot with no way (island, behind water, walls, cliffs) is not read again in later steps and is listed last. |
+| Time | 45 s for the whole search; no new step starts after it. |
+
+Answer: up to 3 spots `{x, y, facing, stand_x, stand_y, distance, walk_tiles, reachable}`, then up to 2 with `reachable: false`,
+`steps`, `seconds`. No spot: `ok: false` and one line: no water charted within N tiles (with the direction of the nearest uncharted
+land), water but no way on foot, or water but no free shore. Remembered like any look; building near water makes it stale.
+`Looks.shore(near)` (a square round a given point, no way-on-foot test) stays for tests. The tool takes no coordinates: the API
+allows 24 optional tool parameters in all and the registry is at that.
 
 ## Hands outside routines
 
