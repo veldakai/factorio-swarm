@@ -445,9 +445,9 @@
         {
           "id": "eval-dashboard",
           "title": "Evaluation and machine resources in Grafana",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "dashboards: flow, team, play, eval filters, shadow log"
+          "note": "Lead-checked, not reviewed: idle share, stall, team, Jev shadow panels; eval filters by map and seed set"
         }
       ]
     },
