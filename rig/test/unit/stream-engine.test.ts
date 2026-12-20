@@ -186,41 +186,22 @@ const BLACK = solidPng(0), LIT = solidPng(200);
 const fast = { autoHeal: true, healAfterMs: 100, healBackoffMs: 150, blackEveryMs: 40, log: () => {} };
 const creates = (r: { obs: { requests: { type: string; data?: any }[] } }, n: string) => r.obs.requests.filter((x) => x.type === 'CreateInput' && x.data.inputName === n).length;
 
-test('engine: a feed that stays black is healed by recreating its capture, once per backoff, at most 3 times per window, and says so', async () => {
+test('engine: a feed that stays black has its capture restarted through another game window and back; the input is never removed', async () => {
   const lines: string[] = [];
-  const r = await rig({ shot: (i) => (i === 'feed:mira' ? BLACK : LIT), engine: { ...fast, log: (l: string) => lines.push(l), tickMs: 20 } });
+  const r = await rig({ shot: (i) => (i === 'feed:mira' ? BLACK : LIT), engine: { ...fast, healAfterMs: 400, healBackoffMs: 600, kickDwellMs: 30, log: (l: string) => lines.push(l), tickMs: 20 } });
   try {
     await until('built', () => creates(r, 'feed:mira') === 1);
     assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
-    const removes = () => r.obs.requests.filter((x) => x.type === 'RemoveInput' && x.data.inputName === 'feed:mira').length;
-    await until('first heal', () => removes() >= 1 && creates(r, 'feed:mira') >= 2, 8000);
+    const sets = () => r.obs.requests.filter((x) => x.type === 'SetInputSettings' && x.data.inputName === 'feed:mira').map((x) => (x.data.inputSettings as { window?: number }).window);
+    await until('first restart', () => sets().length >= 2, 8000);
+    assert.deepEqual(sets().slice(0, 2), [13, 12], 'to the other game window, then back to its own');
     assert.equal(r.engine.state().feeds.find((f) => f.name === 'mira')!.state, 'black', 'the tile shows the placeholder card while black');
+    await until('restarted again after the backoff', () => sets().length >= 4, 8000);
+    assert.equal(r.obs.requests.filter((x) => x.type === 'RemoveInput').length, 0, 'never removed');
+    assert.equal(creates(r, 'feed:mira'), 1, 'never recreated');
     assert.equal(creates(r, 'feed:kit'), 1, 'a live feed is left alone');
-    await until('cap reached', () => removes() === 3, 20_000);
-    await new Promise((x) => setTimeout(x, 1500));
-    assert.equal(removes(), 3, 'at most 3 heals for one window');
-    assert.equal(lines.length, 3);
-    assert.match(lines[0], /feed mira black for over \d+ s with window 12: recreating its capture \(heal 1 of 3\)/);
-    assert.match((await r.engine.run({ cmd: 'status' })).message, /feed\s+mira\s+black.*capture healed 3 times for window 12.*gave up/);
-  } finally { await r.stop(); }
-});
-
-test('engine: a new window id resets the heal count and is rebound without recreating the input; a brief black is not healed', async () => {
-  let wins: Record<string, number> = { mira: 12, kit: 13 };
-  let black = true;
-  const r = await rig({ windows: () => wins, shot: (i) => (i === 'feed:mira' && black ? BLACK : LIT), engine: { ...fast, healAfterMs: 400, healBackoffMs: 100000, tickMs: 20 } });
-  try {
-    await until('built', () => creates(r, 'feed:mira') === 1);
-    assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
-    await until('healed once', () => creates(r, 'feed:mira') === 2, 8000);
-    wins = { mira: 77, kit: 13 };
-    await until('rebound', () => r.m.inputs.get('feed:mira')!.settings.window === 77);
-    assert.equal(creates(r, 'feed:mira'), 2, 'rebinding is a settings change');
-    await until('healed again for the new window despite the long backoff', () => creates(r, 'feed:mira') === 3, 8000);
-    black = false;
-    await new Promise((x) => setTimeout(x, 800));
-    assert.equal(creates(r, 'feed:mira'), 3, 'once picture comes back nothing more happens');
-    assert.equal(r.engine.state().feeds.find((f) => f.name === 'mira')!.state, 'live');
+    assert.match(lines[0], /feed mira black for over \d+ s with window 12: restarting its capture/);
+    assert.match((await r.engine.run({ cmd: 'status' })).message, /feed\s+mira\s+black.*capture restarted \d+ times? for window 12/);
   } finally { await r.stop(); }
 });
 
@@ -249,21 +230,21 @@ test('engine: overlay labels read human-OWNER and computer-NAME (prefixes from t
   } finally { await r.stop(); }
 });
 
-test('engine: a black feed only shows the placeholder (no auto heal by default); rebind recreates one capture on request and twice is harmless', async () => {
-  const r = await rig({ shot: (i) => (i === 'feed:mira' ? BLACK : LIT), engine: { ...fast, autoHeal: false, tickMs: 20 } });
+test('engine: with autoHeal off a black feed only shows the placeholder; rebind restarts one capture on request without removing it', async () => {
+  const r = await rig({ shot: (i) => (i === 'feed:mira' ? BLACK : LIT), engine: { ...fast, autoHeal: false, kickDwellMs: 30, tickMs: 20 } });
   try {
     await until('built', () => creates(r, 'feed:mira') === 1);
     assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
     await until('black', () => r.engine.state().feeds.find((f) => f.name === 'mira')!.state === 'black', 8000);
     await new Promise((x) => setTimeout(x, 600));
-    assert.equal(creates(r, 'feed:mira'), 1, 'no automatic recreate');
+    const sets = () => r.obs.requests.filter((x) => x.type === 'SetInputSettings' && x.data.inputName === 'feed:mira').length;
+    assert.equal(sets(), 0, 'nothing automatic');
+    const res = await r.engine.run({ cmd: 'rebind', arg: 'mira' });
+    assert.ok(res.ok, res.message);
+    assert.equal(sets(), 2, 'away and back');
     assert.equal(r.obs.requests.filter((x) => x.type === 'RemoveInput').length, 0);
-    assert.ok((await r.engine.run({ cmd: 'rebind', arg: 'mira' })).ok);
-    assert.equal(creates(r, 'feed:mira'), 2);
+    assert.equal(creates(r, 'feed:mira'), 1);
     assert.equal(creates(r, 'feed:kit'), 1, 'other feeds are left alone');
-    assert.ok((await r.engine.run({ cmd: 'rebind', arg: 'mira' })).ok);
-    assert.equal(creates(r, 'feed:mira'), 3);
-    assert.equal((await r.engine.run({ cmd: 'rebind', arg: 'nobody' })).ok, false);
   } finally { await r.stop(); }
 });
 

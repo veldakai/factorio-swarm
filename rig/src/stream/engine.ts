@@ -30,8 +30,10 @@ export type EngineDeps = {
   audioCheck?: () => Promise<AudioReport[]>;
   /** How long a game window must have existed before its capture is made (a capture bound to a window that was just made stays black). Default 12000. */
   settleMs?: number;
-  /** Recreate a capture that stays black by itself. Default false: a black reading only shows the placeholder; `rebind NAME` recreates one capture on request. */
+  /** Restart a capture that stays black (its window setting goes to another window and back; the input is never removed). Default true. */
   autoHeal?: boolean;
+  /** How long the capture stays on the other window during a restart. Default 1500. */
+  kickDwellMs?: number;
   /** How often the feeds' pictures are looked at. Default 4000. */
   blackEveryMs?: number;
   /** How long a feed must stay black, while its client has a capturable window, before its capture is recreated. Default 8000. */
@@ -245,7 +247,7 @@ export class StreamEngine implements Engine {
         if (n >= 2) this.blackNow.add(f.name); else this.blackNow.delete(f.name);
         if (!dark) this.blackSince.delete(f.name);
         else if (!this.blackSince.has(f.name)) this.blackSince.set(f.name, this.now());
-        else if (this.deps.autoHeal && this.now() - this.blackSince.get(f.name)! >= (this.deps.healAfterMs ?? 8000)) await this.heal(f.name, wins[f.name]);
+        else if (this.deps.autoHeal !== false && this.now() - this.blackSince.get(f.name)! >= (this.deps.healAfterMs ?? 8000)) await this.heal(f.name, wins[f.name]);
       } catch { /* not readable now */ }
     }
   }
@@ -255,12 +257,30 @@ export class StreamEngine implements Engine {
     const t = this.now();
     let h = this.heals.get(name);
     if (!h || h.win !== win) { h = { win, count: 0, last: 0 }; this.heals.set(name, h); }
-    if (h.count >= 3 || (h.count > 0 && t - h.last < (this.deps.healBackoffMs ?? 15_000) * h.count)) return;
+    if (h.count > 0 && t - h.last < (this.deps.healBackoffMs ?? 10_000)) return;
     h.count++; h.last = t;
-    this.blackSince.delete(name); this.black.delete(name);
-    (this.deps.log ?? ((l) => console.error(l)))(`stream: feed ${name} black for over ${Math.round((this.deps.healAfterMs ?? 8000) / 1000)} s with window ${win}: recreating its capture (heal ${h.count} of 3)`);
-    try { await this.obs!.request('RemoveInput', { inputName: feedInput(name) }); } catch (e) { if ((e as { code?: number }).code !== 600) throw e; }
-    await this.reconcileNow();
+    this.blackSince.delete(name); // the black mark stays until a lit frame is seen: the placeholder card covers the tile during the restart
+    (this.deps.log ?? ((l) => console.error(l)))(`stream: feed ${name} black for over ${Math.round((this.deps.healAfterMs ?? 8000) / 1000)} s with window ${win}: restarting its capture (${h.count})`);
+    await this.kick(name, win);
+  }
+
+  /** Restarts one capture without removing it. OBS's screen capture restarts when its window setting changes, so the setting goes to
+   *  another known window and back. Measured 2026-12-20: this brings a black capture back within a second, while removing and
+   *  recreating an input of the same name leaves a dead source that stays black and cannot be added to a scene. */
+  private kick(name: string, win: number): Promise<boolean> {
+    const go = async (): Promise<boolean> => {
+      const o = this.obs;
+      if (!o) return false;
+      const other = Object.values(this.windows()).find((w) => w && w !== win); // another game feed only: never some other window of the desktop
+      if (!other) return false;
+      await o.request('SetInputSettings', { inputName: feedInput(name), inputSettings: { window: other }, overlay: true });
+      await new Promise((r) => setTimeout(r, this.deps.kickDwellMs ?? 1500));
+      await o.request('SetInputSettings', { inputName: feedInput(name), inputSettings: { window: win }, overlay: true });
+      return true;
+    };
+    const run = this.chain.then(go, go);
+    this.chain = run.then(() => undefined, () => undefined);
+    return run;
   }
 
   // ----- state -----
@@ -359,11 +379,10 @@ export class StreamEngine implements Engine {
       const a = arg!;
       if (!this.feeds().some((f) => f.kind !== 'browser' && f.name === a)) return { ok: false, message: `${a} is not a game feed that is shown` };
       if (!this.windows()[a]) return { ok: false, message: `${a} has no game window yet (the placeholder shows; try again when it is there)` };
-      const o = this.need();
-      try { await o.request('RemoveInput', { inputName: feedInput(a) }); } catch (e) { if ((e as { code?: number }).code !== 600) throw e; }
+      this.need();
       this.black.delete(a); this.blackNow.delete(a); this.blackSince.delete(a);
-      await this.reconcileNow();
-      return { ok: true, message: `rebound the capture of ${a}` };
+      const did = await this.kick(a, this.windows()[a]);
+      return did ? { ok: true, message: `restarted the capture of ${a}` } : { ok: false, message: `no other game window to switch through: ${a} was left as it is` };
     }
     if (cmd === 'remove') {
       const a = arg!;
@@ -379,7 +398,7 @@ export class StreamEngine implements Engine {
 
   private healNote(name: string): string {
     const h = this.heals.get(name);
-    return h && h.count ? `  (capture healed ${h.count} time${h.count > 1 ? 's' : ''} for window ${h.win}, last ${Math.round((this.now() - h.last) / 1000)} s ago${h.count >= 3 ? '; gave up' : ''})` : '';
+    return h && h.count ? `  (capture restarted ${h.count} time${h.count > 1 ? 's' : ''} for window ${h.win}, last ${Math.round((this.now() - h.last) / 1000)} s ago)` : '';
   }
 
   private statusText(): string {

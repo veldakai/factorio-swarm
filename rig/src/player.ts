@@ -143,8 +143,9 @@ export class Player {
       on = await senses.altMode(this.bridge, this.name);
       for (let tries = 0; !on && tries < 2; tries++) {
         await this.tap('show-info');
-        await new Promise((r) => setTimeout(r, 250)); // the game applies the toggle on its next tick
-        on = await senses.altMode(this.bridge, this.name);
+        // The toggle is an input action: in multiplayer it shows in the player's state only some ticks later. Pressing again
+        // before it shows turns it back off (seen live: one agent ended with alt mode off after two presses), so wait for the change.
+        for (let i = 0; i < 12 && !on; i++) { await new Promise((r) => setTimeout(r, 250)); on = await senses.altMode(this.bridge, this.name); }
       }
     } catch { /* a view without alt mode is not worth failing a run */ }
     return on;
@@ -155,7 +156,7 @@ export class Player {
     const r = await senses.ready(this.bridge, this.name, timeoutMs);
     if (!r.ok) return r;
     const h = await this.hoverWarm(Math.max(5000, timeoutMs - (Date.now() - t0)));
-    if (h.ok && this.altMode) await this.ensureAltMode();
+    if (this.altMode) await this.ensureAltMode();
     return h.ok ? { ok: true, waitedMs: Date.now() - t0 } : { ok: false, reason: h.reason, waitedMs: Date.now() - t0 };
   }
 
