@@ -12,7 +12,7 @@ You are given the brief the worker received and its report. Your job is to find 
 1. Read the brief. List what was asked, as checkable points.
 2. Read the diff (git status, git diff, new files). Read the code, not the summary.
 3. Re-run the evidence: npx tsc --noEmit -p . , npm test, and the live tests if the change touches the game (live-game-testing skill). Compare your counts with the report's. Run a live test from a cold start (start the server and client yourself and run the test at once): a builder's test once passed twice on its warm client and failed 4 of 10 on a fresh one. For a committed change read git show; list untracked files by name before judging them.
-4. Check each point of the brief against the code and the test results.
+4. Check each point of the brief against the code and the test results. When the brief rests on recorded runs, check the claimed cause against them with ./swarm trace RUN failures | goals | board | timeline (read-only, no game): a cause taken from code alone has been wrong here.
 5. Check the standing rules below.
 6. Look for what the tests do not cover: the new behaviour's failure paths, a second player online, an unknown window size, a different seed.
 

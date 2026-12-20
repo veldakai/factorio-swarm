@@ -27,6 +27,8 @@ The run's charter and goal tree, the episode level (1 action, 2 behaviour, 3 mil
 - Coordination failures between agents or with humans.
 
 ## Reading a trace
+- Start with ./swarm trace RUN-OR-SESSION runs | failures | board | goals | timeline --from S --to S (add --json for counting). RUN is a run id, a run directory or a play session name; it needs no game. It answers: how each run ended, failed tool calls grouped by tool and reason, board events with counts, when each goal first read done and what changed later. ./swarm flow RUN gives idle share and stalls. Open the raw files only for what these do not show.
+- Server logs (runtime/servers/NAME) are in local time; traces are UTC.
 - runtime/traces/RUN/AGENT.jsonl holds one span per line: task, step, chat (one model call) and tool spans. AGENT.model.jsonl beside it holds the full model requests and responses.
 - Tool spans: attributes swarm.tool.ok and swarm.tool.reason; the tool name is in the span name. Chat spans: swarm.text (what the model said), swarm.tool_calls, swarm.cost_usd, swarm.rung, the gen_ai usage attributes, swarm.playbooks (which playbooks were loaded).
 - The task span carries the outcome (done, blocked, capped, stopped) and the stop reason. A charter run prints each goal's state; compare with ground truth over RCON.
