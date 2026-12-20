@@ -493,9 +493,9 @@
         {
           "id": "seed-study",
           "title": "Seed study: burner city on four seeds, findings",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "clean 8-seed single-agent baseline on default maps running (3 slots); two-agent unattended session lab1 recorded beside it"
+          "note": "8-seed baseline on default maps, 3 slots: 5 pass, 3 fail (2 wall limit, 1 with 13 goals unknown); median 1297 s, 0.056 USD"
         }
       ]
     },
@@ -566,7 +566,14 @@
           "title": "Play reload: deploy changed agent code into a running session without disconnecting the human",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "re-review 5d235b5"
+          "note": "works live on a playing two-agent session from main: 7.9 s, agents away 1 to 4 s, 0 desync; not yet tried with --stream or a human online"
+        },
+        {
+          "id": "agent-resume",
+          "title": "Agents keep what they know across a restart or reload",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "review fixes: identity server, tick guard, wall-time bound"
         }
       ]
     },
@@ -590,6 +597,20 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Reviewed; fixes applied. The frame click is not verified (needs a bridge readback); layout only 1280x720; warm run only after fixes"
+        },
+        {
+          "id": "reach-first",
+          "title": "Look, insert and take walk into view and reach first",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "walkingFirst accepts reason list; report new position"
+        },
+        {
+          "id": "walk-unpin",
+          "title": "Walking from a spot pinned against machines finds a path",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "review fixes: pocket start, target margin, enclosedBy, escape cap, case precondition"
         }
       ]
     },
@@ -606,6 +627,20 @@
           "id": "first-routines",
           "title": "First routines and reflexes codified from stage 1",
           "state": "todo"
+        },
+        {
+          "id": "gather-cap",
+          "title": "Gather routine: time cap follows the amount, partial result is a result",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "gather cap follows amount"
+        },
+        {
+          "id": "fuel-keep",
+          "title": "Machines stay fuelled during the run: no refuel and reserve repair at the end",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "upkeep review fixes: quick retries off rounds, unreachable skip"
         }
       ]
     },
@@ -631,6 +666,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "planner capability section from tool registry, plan span attrs, spend mismatch"
+        },
+        {
+          "id": "final-latch",
+          "title": "Final check does not demand a second working window",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "built and reviewed: accept; saves 0 to 150 s per run, not the 500 to 800 s first claimed; lands after session lab2"
         }
       ]
     },
@@ -710,23 +752,23 @@
         {
           "id": "team-verdicts",
           "title": "Team units: no goal done on zero machines, no stuck exit on a refused source",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "built, two review rounds, checks re-run by lead; lands after the seed baseline finishes"
+          "note": "landed; two review rounds; effect to be confirmed in session lab2"
         },
         {
           "id": "chat-places",
           "title": "Chat tool accepts the place forms the model sends",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "built and reviewed: ACCEPT; lands after the seed baseline finishes"
+          "note": "landed; reviewed ACCEPT"
         },
         {
           "id": "claim-help",
           "title": "Claims between teammates: helping inside a partner's claim, no repeated refused tries",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "claim-help review fixes: asks() matching, JUDGED_BELOW proofs"
+          "note": "landed; reviewed, one fix round; effect to be confirmed in session lab2"
         }
       ]
     },

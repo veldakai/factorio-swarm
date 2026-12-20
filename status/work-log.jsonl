@@ -347,3 +347,17 @@
 {"at":"2026-12-20T16:09:45.478Z","item":"play-reload","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"second round review fixes: abandonNew, signals during handover, progress, docs"}
 {"at":"2026-12-20T16:21:11.470Z","item":"play-reload","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"third round review fixes: stop during reload, agent pid match, step cancel, test env"}
 {"at":"2026-12-20T16:31:58.890Z","item":"play-reload","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"re-review 5d235b5"}
+{"at":"2026-12-20T17:14:27.421Z","item":"gather-cap","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"gather cap follows amount"}
+{"at":"2026-12-20T17:14:27.463Z","item":"final-latch","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-5","note":"latch sustained goals for final check"}
+{"at":"2026-12-20T17:14:27.723Z","item":"reach-first","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"tools walk before look/insert/take"}
+{"at":"2026-12-20T17:16:45.813Z","item":"final-latch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing final latch"}
+{"at":"2026-12-20T17:19:24.946Z","item":"fuel-keep","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"trace analysis of dry-out, then upkeep fuel fix"}
+{"at":"2026-12-20T17:24:36.507Z","item":"agent-resume","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"agent memory persistence across restarts"}
+{"at":"2026-12-20T17:25:07.892Z","item":"reach-first","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"walkingFirst accepts reason list; report new position"}
+{"at":"2026-12-20T17:25:45.910Z","item":"fuel-keep","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing fuel-keep"}
+{"at":"2026-12-20T17:25:45.941Z","item":"walk-unpin","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"walk from pinned start"}
+{"at":"2026-12-20T17:27:41.597Z","item":"fuel-keep","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"upkeep review fixes: quick retries off rounds, unreachable skip"}
+{"at":"2026-12-20T17:35:00.083Z","item":"agent-resume","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
+{"at":"2026-12-20T17:35:56.352Z","item":"walk-unpin","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing walk-unpin"}
+{"at":"2026-12-20T17:36:17.156Z","item":"agent-resume","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: identity server, tick guard, wall-time bound"}
+{"at":"2026-12-20T17:38:03.539Z","item":"walk-unpin","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: pocket start, target margin, enclosedBy, escape cap, case precondition"}
