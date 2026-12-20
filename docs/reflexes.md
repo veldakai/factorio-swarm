@@ -4,9 +4,8 @@ A reflex is rung 3 of the decision ladder ([agents.md](agents.md)): one typed qu
 small model, with allowed answers and a confidence. It costs about nothing and answers in
 about a second. When it is not sure, or fails, the caller escalates to the rung above.
 
-Status: working and measured for the chat-line reflex on Claude Haiku 5.5. The Jev provider
-is written and unit-tested against a fake HTTP layer; its first live call and its score on
-the labelled set are **not done yet** (see Jev below).
+Status: working and measured for the chat-line reflex on Claude Haiku 5.5 and on Jev 1.16
+(held-out split, below). Jev runs in shadow only on request.
 
 ## Definition
 
@@ -56,18 +55,18 @@ Price: 0.042 USD per million input tokens, output free; half price on input unti
 as numbers. Details: <https://docs.typesafe.ai/go/models.md>. Known weak spots of the model
 are on the vendor's jaggedness page (<https://docs.typesafe.ai/go/jaggedness.md>); one that
 touches us is that a Choice favours its first option, and our option order is the definition's.
-Only the synthetic labelled lines and the question text are sent. The key goes only into the
+The case set holds invented handles only; `reflexes/cases/denylist.txt` lists names that must never appear in it and a unit test checks it. The key goes only into the
 `Authorization` header and is scrubbed from every error text; load it for one command, for
 example `( set -a; . ../.envrc; set +a; ./swarm reflex eval chat-line --split held --provider jev )`.
 
 ### Shadow mode
 
-When a Jev key is in the environment, `swarm agent run` asks Jev beside Haiku for every
+Shadow mode sends real player chat (the chat line, the speaker handle, the last lines, and the question text) to TypeSafe, an outside vendor. A key in the environment never turns it on: only `swarm agent run ... --shadow-jev` does, and it fails at once when no key is set. With the flag, `swarm agent run` asks Jev beside Haiku for every
 reflex ask, uses Haiku's answer and writes one line per ask to
 `runtime/agents/AGENT/shadow.jsonl`: both answers, both confidences, both latencies, per-field
 agreement, Jev's probabilities and cost, or its error. A span `shadow jev` carries the same as
 attributes (`swarm.shadow.*`). Jev has its own 3 s timeout and can never delay, change or fail
-an ask. Without a key nothing is sent. Dashboards for the shadow span are not built.
+an ask. Without the flag nothing is sent. `swarm reflex eval --provider jev` sends only the synthetic labelled lines. Dashboards for the shadow span are not built.
 
 ## Confidence
 
@@ -94,25 +93,33 @@ Input: the line, the speaker, the agent's own name, the last lines. Answers: `ki
 everyone, nobody). 150 cases: English, some Czech, typos, pings, sarcasm, lines for other
 players, short replies that depend on the previous line. 102 tune, 48 held out.
 
-Measured on Haiku 5.5, 2026-12-19, threshold 0.7:
+Measured 2026-12-20, held-out split (48 cases), threshold 0.7, on the case set with invented
+speaker handles. Haiku 5.5 and Jev (`jev-1.16.0`) ran the same day; the tune split is not
+re-measured since the rename.
 
-| | tune (102) | held out (48) |
+| | Haiku 5.5 | Jev 1.16 |
 | --- | --- | --- |
-| kind accuracy | 98.0% | 100% |
-| addressed_to accuracy | 97.1% | 93.8% |
-| escalation rate | 7.8% | 10.4% |
-| cost per 1000 lines | 0.041 USD | 0.034 USD |
-| latency mean, p95 | 1.1 s, 1.4 s | 1.1 s, 1.2 s |
+| kind accuracy | 100% | 95.8% |
+| addressed_to accuracy | 95.8% | 97.9% |
+| escalation rate | 8.3% | 16.7% |
+| cost per 1000 lines | 0.049 USD | 0.045 USD (standard price) |
+| latency p50, p95 | 0.70 s, 1.13 s | 0.15 s, 0.22 s |
 
-Accuracy by the model's own confidence, all 150 cases (every field right):
+Accuracy by the model's own confidence (every field right):
 
-| Band | Cases | Accuracy |
-| --- | --- | --- |
-| below 0.6 | 0 | - |
-| 0.6 to 0.8 | 54 | 92.6% |
-| above 0.8 | 96 | 99.0% |
+| Band | Haiku cases | Haiku accuracy | Jev cases | Jev accuracy |
+| --- | --- | --- | --- | --- |
+| below 0.6 | 0 | - | 6 | 83.3% |
+| 0.6 to 0.8 | 16 | 100% | 6 | 83.3% |
+| above 0.8 | 32 | 93.8% | 36 | 97.2% |
 
-The model hedges at exactly 0.6 or 0.5; at threshold 0.7 about 5% of lines escalate and the band under it is still 93% right, so 0.7 keeps rules strict without escalating much. The server console is shown to the reflex as the speaker "operator": the raw name `<server>` made it hedge on clear instructions.
+What Jev was weak at: it hedges (0.5 to 0.7) on design and pattern lines that are right, so
+twice as many lines escalate; it called a Czech instruction ("postav 5 asemblerů") chatter
+at 0.57 and a "let's do a train outpost" design an instruction at 0.62. Both models miss
+"Cleo and Bob, scout north" (two named players are everyone) with high confidence. Jev needed
+no `ANTHROPIC` spend and answers about five times faster. One run each, so small differences
+are noise. Its calibration is better where it matters: the answers it is sure of (above 0.8)
+are 97% right and the unsure ones are the ones that miss.
 
 Version 1 scored 96.1% and 92.2% on tune before the wording was sharpened. The remaining
 misses are lines a person would also find ambiguous ("hmm", "ok") and mostly come back
