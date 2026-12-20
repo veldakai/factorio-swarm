@@ -655,7 +655,7 @@
           "title": "Stream control: OBS scenes, live commands and Stream Deck plugin for play sessions",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "label scale/opacity settings; capture bind/heal timing"
+          "note": "update stream unit tests to window-bound inputs"
         },
         {
           "id": "stream-team-tile",

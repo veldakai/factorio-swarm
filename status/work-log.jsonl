@@ -333,3 +333,4 @@
 {"at":"2026-12-20T14:36:44.369Z","item":"chat-gps","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"gps tags in chat: formatter, ears, prompts, docs"}
 {"at":"2026-12-20T14:38:36.981Z","item":"stream-team-tile","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-5","note":"purpose-made HTML tile (obs/tile.ts, tile-server.ts) fed by Loki and Prometheus; paced goal, activity, footer"}
 {"at":"2026-12-20T14:44:44.237Z","item":"stream-control","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"label scale/opacity settings; capture bind/heal timing"}
+{"at":"2026-12-20T15:06:43.022Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"update stream unit tests to window-bound inputs"}
