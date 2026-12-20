@@ -5,8 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Memory, Clock } from '../../rig/src/memory.ts';
-import type { Hovered } from '../../rig/src/senses.ts';
+import { TRUST, type Memory, type Clock } from '../../rig/src/memory.ts';
+import type { Hovered, Pos } from '../../rig/src/senses.ts';
+import type { Around } from '../../rig/src/looks.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { frameFor, FRAMES, onTargetRun, type Frame, type ProductionView, type ProductionSample } from '../../rig/src/production.ts';
@@ -55,7 +56,9 @@ export type Status = 'done' | 'not_done' | 'unknown' | 'late';
 export type Verdict = { status: Status; reason: string; look?: string };
 export type Results = Map<string, Verdict>;
 /** since: goal id to the tick from which its check held at every evaluation; the caller keeps it between evaluations (sustainMinutes goals). */
-export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number>; looks?: Map<string, LookSample[]> };
+export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number>; looks?: Map<string, LookSample[]>;
+  /** The final check: reckoned fuel counts only with a margin of FINAL_FUEL_MARGIN items, else it asks for a look. */
+  final?: boolean };
 
 /** One look at a machine, as a window check remembers it: when the fact was made and what the machine showed. */
 export type LookSample = { tick: number; status: string };
@@ -142,7 +145,6 @@ export function latchOf(c: Check): 'latched' | 'final' {
   if (c.kind === 'rate') return 'final'; // a line can stop: a rate that was met once is not met later
   if (c.kind !== 'state') return 'latched';
   if (['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status'].includes(c.is)) return 'final';
-  if (c.is === 'research' && c.state === 'started') return 'final';
   return 'latched';
 }
 
@@ -270,7 +272,7 @@ export function next(charter: Charter, results: Results): Goal | undefined {
 const zeroTarget = (c: Check): boolean => c.kind === 'state' && 'count' in c && !(c.count > 0);
 const zeroVerdict = (c: Check): Verdict => ({ status: 'unknown', reason: `the target count is ${(c as { count: number }).count}, which proves nothing (a count of 0 is met by looking at no machine)`, look: 'look_at' });
 
-function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
+function runCheck(c: Check, { memory, events, tick, final }: EvalInput): Verdict {
   const now = { tick, wall: 0 };
   switch (c.kind) {
     case 'rate':
@@ -291,25 +293,31 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
     const have = f.value.filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0);
     return have >= c.count ? { status: 'done', reason: `${have} ${c.item} in the inventory` } : { status: 'not_done', reason: `${have} of ${c.count} ${c.item} in the inventory` };
   }
-  if (c.is === 'output_into') return entityCount(memory, now, c, (h) => !!h.drop_target && c.into.includes(h.drop_target.name) && (!c.on || h.mining_target?.name === c.on), `${c.on ? `on ${c.on} with its ` : ''}output into a ${c.into.join(' or ')}`);
-  if (c.is === 'on_resource') return entityCount(memory, now, c, (h) => h.mining_target?.name === c.resource, `standing on ${c.resource}`);
-  if (c.is === 'has_fuel') { const min = c.min ?? 1; return entityCount(memory, now, c, (h) => (h.fuel ?? []).reduce((s, i) => s + i.count, 0) >= min, min > 1 ? `with ${min} or more fuel` : 'with fuel'); }
-  if (c.is === 'holds_item') return entityCount(memory, now, c, (h) => [...(h.contents ?? []), ...(h.fuel ?? [])].filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0) >= c.min, `holding ${c.min} or more ${c.item}`);
-  if (c.is === 'working_count') return entityCount(memory, now, c, (h) => h.status === 'working', 'working');
+  if (c.is === 'output_into') return entityCount(memory, now, c, (h) => !!h.drop_target && c.into.includes(h.drop_target.name) && (!c.on || h.mining_target?.name === c.on), `${c.on ? `on ${c.on} with its ` : ''}output into a ${c.into.join(' or ')}`, 'static');
+  if (c.is === 'on_resource') return entityCount(memory, now, c, (h) => h.mining_target?.name === c.resource, `standing on ${c.resource}`, 'static');
+  if (c.is === 'has_fuel') { const min = c.min ?? 1; return entityCount(memory, now, c, (h) => fuelCount(h) >= min, min > 1 ? `with ${min} or more fuel` : 'with fuel', 'fuel', { min, final }); }
+  if (c.is === 'holds_item') return entityCount(memory, now, c, (h) => [...(h.contents ?? []), ...(h.fuel ?? [])].filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0) >= c.min, `holding ${c.min} or more ${c.item}`, 'status');
+  if (c.is === 'working_count') return entityCount(memory, now, c, (h) => h.status === 'working', 'working', 'status');
   if (c.is === 'research') return researchCheck(memory, now, c);
   // The other two read what was seen on screen or hovered; the freshest looks that are still fresh count.
+  // Existence: what the agent placed or hovered is there until a later look around shows its spot empty (or a tool took it); what it only saw in a look around is there for 10 game minutes.
   if (c.is === 'seen_at_least') {
-    let best = -1, any = false;
+    const names = entityNames(c);
+    const things = existingThings(memory, now, names);
+    let loose = 0, anyAround = false, recent = false;
     for (const key of memory.keys('around')) {
-      const f = memory.recall<{ entities: { name: string }[] }>('around', key, now);
+      const f = memory.recall<Around>('around', key, now);
       if (!f) continue;
-      any = true;
-      if (f.stale) continue;
-      best = Math.max(best, f.value.entities.filter((e) => entityNames(c).includes(e.name)).length);
+      anyAround = true;
+      if (f.ageTicks > TRUST.aroundSeen) continue;
+      recent = true;
+      loose = Math.max(loose, f.value.entities.filter((e) => names.includes(e.name) && !e.position).length);
     }
-    if (best < 0) return unknown(any ? 'the last look around is stale' : 'never looked around', 'look_around');
-    const what = entityNames(c).join(' or ');
-    return best >= c.count ? { status: 'done', reason: `${best} ${what} seen` } : { status: 'not_done', reason: `${best} of ${c.count} ${what} seen` };
+    const best = Math.max(things.length, loose);
+    const what = names.join(' or ');
+    if (best >= c.count) return { status: 'done', reason: `${best} ${what} seen` };
+    if (!recent) return unknown(anyAround ? 'the looks around are older than 10 minutes' : 'never looked around', 'look_around');
+    return { status: 'not_done', reason: `${best} of ${c.count} ${what} seen` };
   }
   let named = 0, fresh = 0;
   let last: string | undefined;
@@ -409,43 +417,116 @@ function rateSustained(g: Goal, c: RateCheck, memory: Memory, now: Clock): Verdi
   return { status: 'not_done', reason: `${v.reason}, on target for ${(span / 3600).toFixed(1)} of ${g.sustainMinutes} game minutes: look again within ${frameMin} minute${frameMin === 1 ? '' : 's'} of the last look, after about ${Math.max(0, Math.ceil((need - span) / 600) / 6).toFixed(1)} more`, look: `look_production ${frame}` };
 }
 
+/** Ground truth about fuel from game data: burn rate in watts of a burner machine at full load, and the energy of a fuel item. */
+let GAME: ReturnType<typeof loadGameData> | undefined;
+const game = () => (GAME ??= loadGameData());
+export function burnWatts(name: string): number | undefined {
+  const d = game();
+  const m = d.drills[name] ?? d.machines[name] ?? (name === d.power.boiler.name ? d.power.boiler : undefined);
+  return m && m.source === 'burner' && m.watts > 0 ? m.watts : undefined;
+}
+/** Fuel items in the machine's fuel slot (the item burning right now is not counted). */
+export const fuelCount = (h: Hovered): number => (h.fuel ?? []).reduce((s, i) => s + i.count, 0);
+/** A final check reckons only when this many fuel items are left over. */
+export const FINAL_FUEL_MARGIN = 2;
+
 /**
- * At least c.count entities named c.entity, among those hovered, for which holds is true. Only fresh looks count: a stale
- * look that might have made the count gives unknown; with no fresh look at all it is unknown too, else not done.
+ * The tick up to which a hover with fuel F at tick T still has at least min items by reckoning: T + (F - min) x seconds per item at full burn x 60,
+ * at most TRUST.fuelReckoned after T. Undefined when it cannot be reckoned (fewer than min items, an unknown machine or fuel). The burning item
+ * is not in the count, so the real fuel is a little longer than reckoned.
  */
-function entityCount(memory: Memory, now: Clock, c: { entity: string | string[]; count: number }, holds: (h: Hovered) => boolean, what: string): Verdict {
-  const facts: { h: Hovered; stale: boolean }[] = [];
-  for (const key of memory.keys('at')) {
-    const f = memory.recall<Hovered>('at', key, now);
-    if (f && entityNames(c).includes(f.value.name)) facts.push({ h: f.value, stale: f.stale });
-  }
-  const what_ = entityNames(c).join(' or ');
-  const fresh = facts.filter((f) => !f.stale);
-  const ok = fresh.filter((f) => holds(f.h)).length;
-  const stale = facts.length - fresh.length;
-  const text = `${ok} of ${c.count} ${what_} ${what}`;
-  if (ok >= c.count) return { status: 'done', reason: text };
-  if (!facts.length) return { status: 'unknown', reason: `no ${what_} looked at`, look: 'look_at' };
-  if (!fresh.length || ok + stale >= c.count) return { status: 'unknown', reason: `${text}; ${stale} look${stale === 1 ? '' : 's'} at a ${what_} ${stale === 1 ? 'is' : 'are'} stale`, look: 'look_at' };
-  return { status: 'not_done', reason: `${text} (${fresh.length} looked at; look_at each one)` };
+export function fuelHoldsUntil(h: Hovered, tick: number, min: number, margin = 0): number | undefined {
+  const w = burnWatts(h.name);
+  const n = fuelCount(h);
+  if (!w || !n) return undefined;
+  let joules = 0;
+  for (const i of h.fuel ?? []) { const fj = game().fuels[i.name]?.joules; if (!fj) return undefined; joules += i.count * fj; }
+  const spare = n - Math.max(min, 1) - margin;
+  if (spare < 0) return undefined;
+  const ticks = Math.floor((spare * (joules / n) / w) * 60 + 1e-6);
+  return tick + Math.min(ticks, TRUST.fuelReckoned);
 }
 
-/** Research from the research screen look (technologies) and the HUD glance (research). Done needs the screen's list of researched ones. */
+const inBox = (b: { left_top: Pos; right_bottom: Pos }, p: Pos, inset = 1) =>
+  p.x >= b.left_top.x + inset && p.x <= b.right_bottom.x - inset && p.y >= b.left_top.y + inset && p.y <= b.right_bottom.y - inset;
+const near = (a: Pos, b: Pos) => Math.abs(a.x - b.x) < 0.75 && Math.abs(a.y - b.y) < 0.75;
+const MAX_LISTED = 500; // entitiesIn's limit: a list this long may be cut, so an absence in it proves nothing
+
+/** A look around newer than the sighting that covers the spot and does not list the entity there: the entity is gone (removed by a teammate, destroyed). Noticed at the next look at the spot; until then it counts. */
+function seenGone(memory: Memory, now: Clock, name: string, pos: Pos | undefined, since: number): boolean {
+  if (!pos) return false;
+  for (const key of memory.keys('around')) {
+    const f = memory.recall<Around>('around', key, now);
+    if (!f || f.tick <= since || !f.value.rect || f.value.entities.length >= MAX_LISTED || !inBox(f.value.rect, pos)) continue;
+    if (!f.value.entities.some((e) => e.name === name && e.position && near(e.position, pos))) return true;
+  }
+  return false;
+}
+
+/** Entities named in names that exist by what the agent knows: placed by it, hovered, or seen in a look around not older than TRUST.aroundSeen; none seen gone since. Position-less entries are skipped. */
+function existingThings(memory: Memory, now: Clock, names: string[]): { name: string; position: Pos; tick: number }[] {
+  const out: { name: string; position: Pos; tick: number }[] = [];
+  const add = (name: string, position: Pos | undefined, tick: number) => {
+    if (!names.includes(name) || !position) return;
+    const same = out.find((o) => o.name === name && near(o.position, position));
+    if (same) same.tick = Math.max(same.tick, tick); else out.push({ name, position, tick });
+  };
+  for (const kind of ['placed', 'at']) {
+    for (const key of memory.keys(kind)) { const f = memory.recall<{ name: string; position?: Pos }>(kind, key, now); if (f) add(f.value.name, f.value.position, f.tick); }
+  }
+  for (const key of memory.keys('around')) {
+    const f = memory.recall<Around>('around', key, now);
+    if (f && f.ageTicks <= TRUST.aroundSeen) for (const e of f.value.entities) add(e.name, e.position, f.tick);
+  }
+  return out.filter((o) => !seenGone(memory, now, o.name, o.position, o.tick));
+}
+
+/**
+ * At least c.count entities named c.entity, among those hovered, for which holds is true. How long a look is good depends on mode:
+ * static (position, ore, drop target): for as long as the entity is not seen gone, a stale look that holds counts, one that does not is unknown;
+ * fuel: a fresh look as it showed, an older one by reckoning from its fuel count and the burn rate (a tool-marked one never);
+ * status (working, contents): fresh looks only. With no fresh look at all, or a stale one that might have made the count, the verdict is unknown.
+ */
+function entityCount(memory: Memory, now: Clock, c: { entity: string | string[]; count: number }, holds: (h: Hovered) => boolean, what: string,
+  mode: 'static' | 'fuel' | 'status', opt: { min?: number; final?: boolean } = {}): Verdict {
+  let total = 0, ok = 0, fresh = 0;
+  const reckoned: number[] = [];
+  for (const key of memory.keys('at')) {
+    const f = memory.recall<Hovered>('at', key, now);
+    if (!f || !entityNames(c).includes(f.value.name) || seenGone(memory, now, f.value.name, f.value.position, f.tick)) continue;
+    total++;
+    if (mode === 'static' && holds(f.value)) { ok++; fresh++; continue; }
+    if (!f.stale) { fresh++; if (holds(f.value)) ok++; continue; }
+    if (mode !== 'fuel' || f.invalid) continue;
+    const until = fuelHoldsUntil(f.value, f.tick, opt.min ?? 1, opt.final ? FINAL_FUEL_MARGIN : 0);
+    if (until !== undefined && now.tick <= until) { ok++; fresh++; reckoned.push(Math.round(f.ageTicks / 3600)); }
+  }
+  const what_ = entityNames(c).join(' or ');
+  const stale = total - fresh;
+  const by = reckoned.length ? ` (${reckoned.length} by reckoning from ${reckoned.length === 1 ? 'a look' : 'looks'} ${reckoned.sort((a, b) => a - b).join(' and ')} minutes ago)` : '';
+  const text = `${ok} of ${c.count} ${what_} ${what}${by}`;
+  if (ok >= c.count) return { status: 'done', reason: text };
+  if (!total) return { status: 'unknown', reason: `no ${what_} looked at`, look: 'look_at' };
+  if (!fresh || ok + stale >= c.count) return { status: 'unknown', reason: `${text}; ${stale} look${stale === 1 ? '' : 's'} at a ${what_} ${stale === 1 ? 'is' : 'are'} stale`, look: 'look_at' };
+  return { status: 'not_done', reason: `${text} (${fresh} looked at; look_at each one)` };
+}
+
+/**
+ * Research from the research screen look (technologies) and the HUD glance (research). A finished technology stays finished: any look that ever
+ * listed it counts, however old. A started one is the same once seen (current, queued or on the HUD). Only "not yet" needs a fresh look.
+ */
 function researchCheck(memory: Memory, now: Clock, c: { tech: string; state: 'started' | 'done' }): Verdict {
   const screen = memory.recall<{ current: { name: string } | null; queue: string[]; researched?: string[] }>('technologies', 'me', now);
   const hud = memory.recall<{ name: string } | null>('research', 'me', now);
   const screenOk = screen && !screen.stale ? screen.value : undefined;
   const hudFresh = !!hud && !hud.stale;
-  const hudName = hudFresh ? hud!.value?.name : undefined;
-  const finished = screenOk?.researched?.includes(c.tech);
+  if (screen?.value.researched?.includes(c.tech)) return { status: 'done', reason: `${c.tech} is researched` };
   if (c.state === 'done') {
-    if (finished) return { status: 'done', reason: `${c.tech} is researched` };
     if (!screenOk || !screenOk.researched) return { status: 'unknown', reason: screen ? `the research screen look is ${screen.ageTicks} ticks old` : 'the research screen was never looked at', look: 'look_technologies' };
     return { status: 'not_done', reason: `${c.tech} is not researched yet${screenOk.current ? ` (researching ${screenOk.current.name})` : ''}` };
   }
-  if (finished) return { status: 'done', reason: `${c.tech} is researched` };
-  if (screenOk && (screenOk.current?.name === c.tech || screenOk.queue.includes(c.tech))) return { status: 'done', reason: `${c.tech} is being researched` };
-  if (hudName === c.tech) return { status: 'done', reason: `${c.tech} is being researched` };
+  if (screen && (screen.value.current?.name === c.tech || screen.value.queue.includes(c.tech))) return { status: 'done', reason: `${c.tech} is being researched` };
+  if (hud?.value?.name === c.tech) return { status: 'done', reason: `${c.tech} is being researched` };
   if (!screenOk && !hud) return { status: 'unknown', reason: 'research never looked at', look: 'look_research' };
   if (!screenOk && !hudFresh) return { status: 'unknown', reason: 'the research looks are stale', look: 'look_research' };
   return { status: 'not_done', reason: `${c.tech} is not being researched` };

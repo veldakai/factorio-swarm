@@ -3,7 +3,16 @@
 // and whether the fact is stale. No game access here: callers pass the clock.
 
 export type Clock = { tick: number; wall: number };
-export type Recalled<T> = { value: T; tick: number; wall: number; ageTicks: number; ageMs: number; stale: boolean };
+/** invalid: a tool marked it stale (the fact may be untrue); stale is that or older than the window. */
+export type Recalled<T> = { value: T; tick: number; wall: number; ageTicks: number; ageMs: number; stale: boolean; invalid: boolean };
+
+/** Ages a goal check may trust beyond the window of a look kind (game ticks). See agent/src/goals.ts. */
+export const TRUST = {
+  /** An entity seen only in a look around (never hovered, not placed by the agent): it is still there for 10 game minutes. */
+  aroundSeen: 36000,
+  /** Fuel reckoned from a hover (the burn rate is known) holds at most this long: 15 game minutes. */
+  fuelReckoned: 54000,
+} as const;
 
 /** Freshness windows in game ticks (60 per second). */
 export const WINDOWS: Record<string, number> = {
@@ -55,7 +64,7 @@ export class Memory {
     const ageTicks = Math.max(0, now.tick - f.tick);
     return {
       value: f.value as T, tick: f.tick, wall: f.wall, ageTicks, ageMs: Math.max(0, now.wall - f.wall),
-      stale: f.invalid || ageTicks > this.windowOf(kind),
+      stale: f.invalid || ageTicks > this.windowOf(kind), invalid: f.invalid,
     };
   }
 

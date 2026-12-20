@@ -142,7 +142,20 @@ legendary. The structure stays the same; the tree and the standards change.
 
 A goal with `sustainMinutes` is an achievement: once it has held its full window, it stays
 done for the final check (recorded with the tick it held) and is not asked for a new window.
-Lasting end states (fuel, items held, research queued) are looked at again in the final check.
+Lasting end states (fuel, items held) are looked at again in the final check.
+
+**How long a look is good for a goal.** A goal asks about the thing, not the look, so the
+age of a look matters only for what can change (working, built; code: `agent/src/goals.ts`,
+ages in `rig/src/memory.ts`).
+
+| Goal asks | A look is good for |
+| --- | --- |
+| Exists (`seen_at_least`), position, ore, drop target | Placed or hovered by this agent: until a later look around shows the spot empty or a tool took it back (a teammate's removal is noticed only then). Seen only in a look around: 10 game minutes |
+| Fuel (`has_fuel`) | The hover as shown for 2 minutes, then by reckoning: fuel F at tick T holds "at least N" until T + (F - N) x seconds per item at full burn (game data: watts, fuel joules) x 60, at most 15 game minutes. A look a tool marked stale is not reckoned. The reason says "by reckoning from looks 3 and 6 minutes ago" |
+| Final check | Reckoned fuel counts only with 2 items to spare; else it asks for a look |
+| Working, contents, sustained windows | 2 minutes, as before. A window needs per machine two working looks 2 minutes apart and the newest fresh: two tours of the base, not one short window |
+| Research done / started | Never stale once seen (a finished technology stays finished; started is latched) |
+| Inventory | 30 seconds, as before |
 
 **The charter travels down the ladder** as a short run profile: speed or scale, build
 standards, preferences (trains, quality), what counts as acceptable debt. Lower rungs

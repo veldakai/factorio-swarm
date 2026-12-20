@@ -76,7 +76,8 @@ test('state: seen entities and machine status', () => {
   assert.equal(evaluate(seen, ev(m, 20)).get('a')!.status, 'not_done');
   around(m, ['stone-furnace', 'stone-furnace'], 10, 'k2');
   assert.equal(evaluate(seen, ev(m, 20)).get('a')!.status, 'done');
-  const stale = evaluate(seen, ev(m, 10 + 601)).get('a')!;
+  assert.equal(evaluate(seen, ev(m, 10 + 601)).get('a')!.status, 'done'); // placed things stay put: a look around holds for 10 game minutes
+  const stale = evaluate(seen, ev(m, 10 + 36001)).get('a')!;
   assert.deepEqual([stale.status, stale.look], ['unknown', 'look_around']);
 
   const mach = charterOf([task('b', { kind: 'state', is: 'machine_status', entity: 'stone-furnace', status: 'working' })]);
