@@ -498,6 +498,14 @@ episode (0 to 1), cost at most 0.10 USD (0.032 to 0.081) and 220 model calls (81
 Not verified: why the goals missing at the end were missing (the traces were not reviewed), whether the drop in agreement is the agent not re-looking or the fresh-verdict read, and
 the memory figures are whole-machine free memory samples every 20 s.
 
+**Slot ceiling, measured 2026-12-20 (commit 177dd82).** Free cases only, no model cost: `beh-routine-gather-coal` on the 8 dev seeds at 2, 4 and 6 slots with the load check off
+(`FSWARM_EVAL_LOAD_FRACTION=100`). Failed attempts were 0 of 8 at every count, the highest 1-minute load was 7.3, 10.0 and 10.2, and the game ran 18.2, 18.6 and 19.2 ms of wall time per
+tick on average, so by the failure rate the ceiling is at least 6 slots. This is a weak test: each case lasts 20 to 40 s and the slots rarely overlap, while real agents hold their slots for 30 minutes
+(8 agent slots held a load of 17 to 20, so the load check, not this measurement, sets the real limit: 3 slots on a quiet machine). The scripted level 2 cases (`beh-scripted-*`) fail on every seed at 1 slot too,
+and the clean milestone rerun failed on every seed in 1 to 5 minutes because every `walk_to` and `glance` crashed with "Cannot read properties of undefined (reading 'raw')": `hide()` in
+`agent/src/hands-guard.ts` (commit fd88fc5) hides `bridge`, `call` and `seq` from the Player's own methods, which run with the proxy as `this`. Until `hide()` binds functions to the target, no
+agent run measures anything; the clean 8-seed numbers are not taken yet.
+
 **What the biters changed:** nothing measurable; no character died or was hurt and no enemy unit came within 50 tiles in
 any run (ground truth sampled every 3 s), the nearest base of the dev seeds is 149 to 290 tiles from spawn.
 
