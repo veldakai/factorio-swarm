@@ -19,6 +19,10 @@ export const MAX_TEAM_WAIT_MS = 10 * 60_000;
 const TEAM_POLL_MS = 5000;
 /** Tasks one run spends helping a partner's part; after that it waits. */
 export const MAX_HELP_TURNS = 8;
+/** Times one stay-mode run reopens units found done on the board that do not hold now. */
+export const MAX_REOPENS = 20;
+/** A stand-by model call at least this often (stay mode). */
+export const STAND_BY_MS = 5 * 60_000;
 
 export const MAX_ATTEMPTS = 3;
 /** Blocked claims refused for contradicting Memory, per run. */
@@ -70,6 +74,11 @@ export type DriverOptions = {
   mine?: (name: string, position: Pos) => boolean;
   /** Waits in team mode, milliseconds; a test replaces them. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Play-session mode (--stay): the run does not end while goals are open and it can act (units marked done by an earlier run are reopened when the
+   * senses say they do not hold), and when everything holds it stands by: upkeep, and one model call every helpEveryMs or when chatWaiting says a chat line arrived.
+   */
+  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number };
 };
 
 export type GoalLine = { id: string; title: string; depth: number; status: Verdict['status']; reason: string };
@@ -370,6 +379,27 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     }
   };
 
+  let reopens = 0;
+  const pause = (ms: number) => (o.sleep ?? ((m) => new Promise<void>((r) => setTimeout(r, m))))(ms);
+  /** Stay mode, everything holds: upkeep between waits; one model call every helpEveryMs or when a chat line arrived, to answer the owner and help. */
+  const standBy = async (): Promise<void> => {
+    const t0 = Date.now(), every = o.stay?.helpEveryMs ?? STAND_BY_MS;
+    for (;;) {
+      if (killed) return;
+      try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
+      const chat = await o.stay?.chatWaiting?.().catch(() => false);
+      if (chat || Date.now() - t0 >= every) break;
+      await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
+    }
+    if (killed) return;
+    const ss = o.tracer.startSpan('stand_by', { parent: span });
+    inflight = 0;
+    o.filler?.setFocus(undefined);
+    const out = await o.runOne('Every goal of the charter holds. Stay in the game: answer anything the owner said in chat (it is in this prompt), keep your machines fuelled and working, and do one useful thing for the base or your partner. Then call finish_task with status done and a short reason.', tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
+    ss.end();
+    costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps;
+  };
+
   const body = async (): Promise<CharterResult> => { try {
     results = await check();
     await replan('start');
@@ -433,10 +463,29 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         // otherwise it is partial and names what is open. The "true right now" checks were tried once above and are not looped on.
         if (o.team) {
           const c = await o.team.completion(finalsOpen().map((g) => g.id));
-          if (!c.open.length && !c.waiting.length) return end('complete', completeText(nodes));
+          if (!c.open.length && !c.waiting.length) {
+            if (!o.stay) return end('complete', completeText(nodes));
+            await standBy();
+            if (killed) return await killedResult;
+            results = await check();
+            continue;
+          }
+          if (o.stay && !killed) { // not proven now: the units go back to open and are worked again; or the partner's verdict is awaited
+            const back = reopens < MAX_REOPENS ? await o.team.reopen(c.open) : [];
+            if (back.length) { reopens++; o.tracer.startSpan('team_reopen', { parent: span, attributes: { 'swarm.team_reopened': back.join(','), 'swarm.team_reopens': reopens } }).end(); }
+            else { try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* reported to the model only */ } await pause(o.stay?.waitMs ?? 30_000); }
+            results = await check();
+            continue;
+          }
           return end('partial', `${completeText(nodes)}; team: every unit done on the board but not proven now. Open goals: ${c.open.join(', ') || 'none'}${c.waiting.length ? `; waiting for the partner's verdict: ${c.waiting.join('; ')}` : ''}`);
         }
-        if (!finalsOpen().length) return end('complete', completeText(nodes));
+        if (!finalsOpen().length) {
+          if (!o.stay) return end('complete', completeText(nodes));
+          await standBy();
+          if (killed) return await killedResult;
+          results = await check();
+          continue;
+        }
         goal = finalGoal;
       }
       const n = attempts.get(goal.id) ?? 0;

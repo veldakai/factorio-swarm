@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, GROW_EVERY_MS, agentArgs, agentEnv, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines,
-  jevVarIn, newWatch, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, union, watchStep,
+  jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, union, watchStep,
   type CheckDeps, type Human, type PlayOpts, type Session, type StopDeps,
 } from '../../src/play.ts';
 import { JEV_KEY_VARS as AGENT_JEV_VARS } from '../../../agent/src/jev.ts';
@@ -63,7 +63,7 @@ test('one agent process per client: owner, Haiku, burner-city, caps, board; --sh
   const o = opts();
   const none = buildAgents(o, {});
   assert.equal(none.length, 2);
-  assert.deepEqual(none[0].argv.slice(1), ['agent', 'run', 'mira', '--charter', 'burner-city-2', '--team', '--model', 'claude-haiku-5-5', '--cap', '1', '--max-steps', '50', '--playbook', 'burner-city', '--owner', 'Alexa']);
+  assert.deepEqual(none[0].argv.slice(1), ['agent', 'run', 'mira', '--charter', 'burner-city-2', '--stay', '--team', '--model', 'claude-haiku-5-5', '--cap', '1', '--max-steps', '50', '--playbook', 'burner-city', '--owner', 'Alexa']);
   assert.ok(!none[0].argv.includes('--shadow-jev'));
   const withKey = buildAgents(o, { JEV_API_KEY: KEY });
   assert.ok(withKey[0].argv.includes('--shadow-jev'));
@@ -308,4 +308,34 @@ test('the start-up grace starts when the watch phase starts, after the server an
   assert.ok(watchPhase > 0);
   assert.ok(src.lastIndexOf('watch = newWatch(Date.now(), GRACE_MS)') > watchPhase, 'the grace timer is set in the watch phase');
   assert.ok(src.indexOf('await startClient(') < watchPhase);
+});
+
+test('restart policy: after 5 s, doubling, at most 5 an hour (the sixth is refused, the hour window slides), never on stop, cap or a stop of ours', () => {
+  const ok = { stopping: false, capReached: false, stoppedByUs: false };
+  let h: number[] = [];
+  const t0 = 1_000_000;
+  const delays: number[] = [];
+  for (let i = 0; i < RESTART_MAX_PER_HOUR; i++) {
+    const d = restartDecision(h, t0 + i * 60_000, ok);
+    assert.equal(d.restart, true);
+    if (d.restart) { delays.push(d.delayMs); h = d.history; }
+  }
+  assert.deepEqual(delays, [5000, 10_000, 20_000, 40_000, 80_000]);
+  const sixth = restartDecision(h, t0 + 5 * 60_000, ok);
+  assert.deepEqual(sixth, { restart: false, why: 'already restarted 5 times in the last hour' });
+  const edge = restartDecision(h, t0 + 3_600_000 - 1, ok); // the first restart is 3599999 ms old: still counted
+  assert.equal(edge.restart, false);
+  const later = restartDecision(h, t0 + 3_600_000, ok); // exactly an hour old: it no longer counts
+  assert.equal(later.restart, true);
+  assert.deepEqual(restartDecision([], t0, { ...ok, stopping: true }), { restart: false, why: 'the session is stopping' });
+  assert.deepEqual(restartDecision([], t0, { ...ok, capReached: true }), { restart: false, why: 'the spend cap was reached' });
+  assert.deepEqual(restartDecision([], t0, { ...ok, stoppedByUs: true }), { restart: false, why: 'it was stopped on purpose' });
+});
+
+test('status shows how often an agent was restarted; every play agent is started with --stay', () => {
+  const s = session({});
+  s.agents[0].restarts = 2;
+  assert.match(statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true }).join('\n'), /restarted 2 times/);
+  s.agents[0].restarts = 1;
+  assert.match(statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true }).join('\n'), /restarted 1 time(?!s)/);
 });

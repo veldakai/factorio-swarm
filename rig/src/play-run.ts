@@ -17,7 +17,7 @@ import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import {
   USAGE, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
-  secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
+  restartDecision, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
   type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
 } from './play.ts';
 
@@ -158,15 +158,35 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     // 3. the agents
     seedAgents(o, s.server.created);
     fs.mkdirSync(sessionDir(o.name), { recursive: true });
-    for (const p of plan) {
+    const restartedAt = new Map<string, number[]>();
+    const launch = (p: (typeof plan)[number], again = false): void => {
       const log = fs.createWriteStream(path.join(sessionDir(o.name), `agent-${p.name}.log`), { flags: 'a' });
       const child = spawn(process.execPath, p.argv, { cwd: ROOT, env: p.env, stdio: ['ignore', 'pipe', 'pipe'] });
       children.set(p.name, child);
       const a = s.agents.find((x) => x.name === p.name)!;
-      a.pid = child.pid; a.state = 'running';
-      for (const stream of [child.stdout, child.stderr]) stream.on('data', (d: Buffer) => log.write(scrub(d.toString('utf8'), secrets)));
-      child.on('exit', (code, sig) => { a.state = a.state === 'stopped' ? 'stopped' : 'exited'; a.exit = sig ?? `code ${code}`; log.end(); });
-      say(`agent ${p.name}: started (pid ${child.pid}), log ${path.join(sessionDir(o.name), `agent-${p.name}.log`)}`);
+      a.pid = child.pid; a.state = 'running'; delete a.exit;
+      let lastSummary = '';
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', (d: Buffer) => { const t = scrub(d.toString('utf8'), secrets); log.write(t); const m = t.match(/^summary .*$/gm); if (m) lastSummary = m[m.length - 1]; });
+      child.on('exit', (code, sig) => {
+        const stoppedByUs = a.state === 'stopped';
+        a.state = stoppedByUs ? 'stopped' : 'exited'; a.exit = sig ?? `code ${code}`; log.end();
+        const why = `agent ${p.name} exited (${a.exit})${lastSummary ? ': ' + lastSummary : ''}`;
+        const d = restartDecision(restartedAt.get(p.name) ?? [], Date.now(), { stopping: !!stopping, capReached: s.capReached, stoppedByUs });
+        if (!d.restart) { if (!stoppedByUs && !stopping) note(s, `${why}; not restarted: ${d.why}`); writeSession(s); return; }
+        restartedAt.set(p.name, d.history);
+        note(s, `${why}; restarting in ${d.delayMs / 1000} s (restart ${(a.restarts ?? 0) + 1})`);
+        writeSession(s);
+        setTimeout(() => {
+          if (stopping || s.capReached) return;
+          a.restarts = (a.restarts ?? 0) + 1;
+          launch(p, true);
+          writeSession(s);
+        }, d.delayMs);
+      });
+      say(`agent ${p.name}: ${again ? 'restarted' : 'started'} (pid ${child.pid}), log ${path.join(sessionDir(o.name), `agent-${p.name}.log`)}`);
+    };
+    for (const p of plan) {
+      launch(p);
       writeSession(s);
       await sleep(AGENT_STAGGER_MS);
     }

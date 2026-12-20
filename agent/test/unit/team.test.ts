@@ -288,3 +288,77 @@ test('a team run ends partial, not complete, when every unit is done but a final
   assert.match(out.detail, /every unit done on the board but not proven now. Open goals: fuel/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('stay mode: a restarted run finds its unit marked done from the run before, reopens it because the senses say it does not hold, works it, then stands by instead of ending', async () => {
+  const dir = tmp();
+  const board = new Board(dir);
+  const memory = new Memory();
+  const c: Charter = { ...charter, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
+    { id: 'run', title: 'Fuelled', kind: 'milestone', children: [{ id: 'fuel', title: 'Fuel a drill', kind: 'task', check: fuelOf(1) }] },
+  ] }] };
+  // the earlier run of the same session: it claimed the unit and finished it
+  const t0 = await board.ensureTask('run: Fuelled', 'team', true);
+  await board.claimTask(t0.id, 'a1');
+  await board.complete(t0.id, 'a1', 'done', 'its goals hold');
+  assert.equal((await board.allTasks('a1'))[0].state, 'done');
+  const ac = new AbortController();
+  let tick = 100;
+  const hover = (coal: number) => memory.remember('at', 'mine', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 1, y: 1 }, fuel: coal ? [{ name: 'coal', count: coal }] : [], status: 'working' }, { tick, wall: 0 });
+  memory.remember('placed', 'mine', { name: 'burner-mining-drill', position: { x: 1, y: 1 } }, { tick, wall: 0 });
+  hover(0);
+  const goals: string[] = [];
+  const spans: SpanRecord[] = [];
+  const out = await runCharter({
+    agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: (r) => spans.push(r) }), clock: { tick: async () => (tick += 1) }, signal: ac.signal,
+    sleep: async () => {}, stay: { helpEveryMs: 0, waitMs: 0 },
+    team: new Team({ board, agent: 'a1', charter: c, memory }),
+    refuelRound: async () => { hover(5); },
+    runOne: async (goal) => {
+      goals.push(goal);
+      if (/Every goal of the charter holds/.test(goal)) { ac.abort(new Error('test over')); return { kind: 'done', steps: 1, costUsd: 0.001 } as any; }
+      hover(5);
+      return { kind: 'done', steps: 1, costUsd: 0.001 } as any;
+    },
+  });
+  assert.ok(goals.length >= 1 && /Every goal of the charter holds/.test(goals[goals.length - 1]), 'it ended by the signal while standing by, not by itself');
+  assert.equal(out.outcome, 'stopped');
+  assert.doesNotMatch(out.detail, /partial/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('without stay the same restart ends partial (the earlier behaviour a play session must not have)', async () => {
+  const dir = tmp();
+  const board = new Board(dir);
+  const memory = new Memory();
+  const c: Charter = { ...charter, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
+    { id: 'run', title: 'Fuelled', kind: 'milestone', children: [{ id: 'fuel', title: 'Fuel a drill', kind: 'task', check: fuelOf(1) }] },
+  ] }] };
+  const t0 = await board.ensureTask('run: Fuelled', 'team', true);
+  await board.claimTask(t0.id, 'a1');
+  await board.complete(t0.id, 'a1', 'done', 'its goals hold');
+  memory.remember('placed', 'mine', { name: 'burner-mining-drill', position: { x: 1, y: 1 } }, { tick: 1, wall: 0 });
+  memory.remember('at', 'mine', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 1, y: 1 }, fuel: [], status: 'working' }, { tick: 1, wall: 0 });
+  const out = await runCharter({ agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 2 }, sleep: async () => {}, team: new Team({ board, agent: 'a1', charter: c, memory }), refuelRound: async () => {}, runOne: async () => { throw new Error('no task'); } });
+  assert.equal(out.outcome, 'partial');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Team.reopen puts a done unit whose goal is open back to open; a failed unit and a unit that holds stay; --stay parses', async () => {
+  const dir = tmp();
+  const board = new Board(dir);
+  const team = new Team({ board, agent: 'a1', charter: parallel });
+  await team.assign(new Map());
+  const ts = await board.allTasks('a1');
+  const mine = ts.find((t) => t.agent === 'a1')!;
+  await board.complete(mine.id, 'a1', 'done', 'x');
+  const id = unitsOf(parallel).find((u) => mine.goal.startsWith(u.id))!.id;
+  const goalId = id === 'p1' ? 'f1' : 'f2';
+  assert.deepEqual(await team.reopen([]), []);
+  assert.deepEqual(await team.reopen(['nothing-here']), []);
+  assert.deepEqual(await team.reopen([goalId]), [id]);
+  assert.equal((await board.allTasks('a1')).find((t) => t.id === mine.id)!.state, 'open');
+  assert.equal((await board.reopen(mine.id, 'a1', 'again')).ok, false, 'an open task is not reopened');
+  assert.equal(parseRunArgs(['a1', '--charter', 'c', '--team', '--stay']).stay, true);
+  assert.equal(parseRunArgs(['a1', '--charter', 'c']).stay, undefined);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

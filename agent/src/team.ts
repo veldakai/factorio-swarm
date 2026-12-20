@@ -78,6 +78,7 @@ export class Team {
   private readonly held = new Set<string>(); // unit ids this agent ever held or joined
   private readonly sharedDone = new Set<string>(); // shared units this agent said done
   private posted = false;
+  private adopted = false;
   /** Claims of tasks that lost a race, for the report. */
   refusedClaims = 0;
 
@@ -110,6 +111,10 @@ export class Team {
   async assign(results: Results): Promise<Turn> {
     if (!this.posted) { for (const u of this.units) await this.board.ensureTask(unitText(u), 'team', u.mode === 'shared'); this.posted = true; }
     let tasks = await this.board.allTasks(this.agent);
+    if (!this.adopted) { // a restarted run: units this agent finished or held before are its own again (its final checks are its to settle)
+      this.adopted = true;
+      for (const t of tasks) { const u = this.units.find((x) => t.goal === unitText(x)); if (u && (t.agent === this.agent || t.also?.includes(this.agent) || t.doneBy?.includes(this.agent))) this.held.add(u.id); }
+    }
     const mine = tasks.filter((t) => t.state === 'claimed' && (t.agent === this.agent || t.also?.includes(this.agent)));
     for (const t of mine) {
       const u = this.units.find((x) => t.goal === unitText(x));
@@ -169,6 +174,22 @@ export class Team {
       }
     }
     return { open: openIds, waiting };
+  }
+
+  /**
+   * Units the board calls done whose goals are open now (a restarted run meets the done marks of the run before it; the senses win): they go back
+   * to open so assign() takes them again. Returns the unit ids reopened. Failed units stay failed.
+   */
+  async reopen(openIds: string[]): Promise<string[]> {
+    if (!openIds.length) return [];
+    const tasks = await this.board.allTasks(this.agent);
+    const out: string[] = [];
+    for (const u of this.units) {
+      const t = tasks.find((x) => x.goal === unitText(u));
+      if (!t || t.state !== 'done' || !openIds.some((id) => containsId(u.goal, id))) continue;
+      if ((await this.board.reopen(t.id, this.agent, 'its goals do not hold now')).ok) { out.push(u.id); this.sharedDone.delete(u.id); }
+    }
+    return out;
   }
 
   /** The unit failed for this agent: marked failed (the partner does not repeat it) and its claims are given back. */

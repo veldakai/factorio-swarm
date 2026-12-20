@@ -130,6 +130,15 @@ check for the old goal still runs.
 | Streaming with OBS and a Stream Deck | [streaming.md](streaming.md) |
 | Agent output | `runtime/play/NAME/agent-NAME.log` |
 
+## Agents keep playing
+
+Agents run with `--stay`: a run does not end while goals are open. Units the team board marks done by an
+earlier run (a restarted session) are checked against what the agent's senses show and reopened when they do
+not hold. When every goal holds, the agent stands by: fuel upkeep, and one model call every 5 minutes or when
+a chat line arrives. If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
+40, 80 s), at most 5 times per agent per hour, logging the exit summary line; `play status` shows
+"restarted N times". It does not restart on session stop or at the spend cap.
+
 ## Stop
 
 Ctrl-C in the terminal, or `./swarm play stop` from another one. Both stop the agents,

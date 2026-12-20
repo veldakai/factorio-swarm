@@ -203,6 +203,20 @@ export class Board {
     });
   }
 
+  /** A finished task that is not true now goes back to open (a restarted run found its units marked done from an earlier run). Shared tasks forget who finished. */
+  async reopen(id: string, agent: string, reason: string): Promise<Res<{ task: Task }>> {
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t) return { ok: false, reason: `no task ${id}` };
+      if (t.state !== 'done') return { ok: false, reason: `task ${id} is ${t.state}, not done` };
+      t.state = 'open'; t.reason = reason.slice(0, 200); delete t.agent;
+      if (t.shared) { t.also = []; t.doneBy = []; }
+      emit({ kind: 'task_reopened', task: id, agent, reason: t.reason });
+      return { ok: true, task: t };
+    });
+  }
+
   // ----- area claims -----
 
   /** Claims a rectangle for an agent. Refused when it is not a finite rectangle, is larger than the limit, the agent holds

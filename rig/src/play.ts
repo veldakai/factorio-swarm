@@ -107,7 +107,7 @@ export type AgentPlan = { name: string; argv: string[]; env: Record<string, stri
 
 /** Arguments of swarm agent run for one agent (after the script path). */
 export function agentArgs(o: PlayOpts, name: string, shadowJev: boolean): string[] {
-  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), ...(o.team && !o.planner ? ['--team'] : []), ...(o.ownership !== 'norm' ? ['--ownership', o.ownership] : []), '--model', o.model, '--cap', String(o.agentCap), '--max-steps', String(o.maxSteps),
+  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), '--stay', ...(o.team && !o.planner ? ['--team'] : []), ...(o.ownership !== 'norm' ? ['--ownership', o.ownership] : []), '--model', o.model, '--cap', String(o.agentCap), '--max-steps', String(o.maxSteps),
     ...o.playbooks.flatMap((p) => ['--playbook', p]), ...o.owners.flatMap((w) => ['--owner', w]), ...(shadowJev ? ['--shadow-jev'] : [])];
 }
 
@@ -235,7 +235,19 @@ export function realCheckDeps(env: Record<string, string | undefined>, available
 }
 
 // ----- the session file: what status and stop read -----
-export type SessionAgent = { name: string; pid?: number; state: 'starting' | 'running' | 'exited' | 'stopped'; exit?: string };
+export type SessionAgent = { name: string; pid?: number; state: 'starting' | 'running' | 'exited' | 'stopped'; exit?: string; /** Times the supervisor started this agent's process again after it exited. */ restarts?: number };
+
+export const RESTART_MAX_PER_HOUR = 5;
+export const RESTART_BASE_MS = 5000;
+/** Whether the supervisor starts an agent process again after it exited: not when the session is stopping, the spend cap is the reason, or at most 5 times an hour; the wait doubles each time (5 s, 10 s, 20 s ...). history: when it restarted this agent before. */
+export function restartDecision(history: number[], now: number, ctx: { stopping: boolean; capReached: boolean; stoppedByUs: boolean }): { restart: false; why: string } | { restart: true; delayMs: number; history: number[] } {
+  if (ctx.stopping) return { restart: false, why: 'the session is stopping' };
+  if (ctx.capReached) return { restart: false, why: 'the spend cap was reached' };
+  if (ctx.stoppedByUs) return { restart: false, why: 'it was stopped on purpose' };
+  const recent = history.filter((t) => now - t < 3_600_000);
+  if (recent.length >= RESTART_MAX_PER_HOUR) return { restart: false, why: `already restarted ${RESTART_MAX_PER_HOUR} times in the last hour` };
+  return { restart: true, delayMs: RESTART_BASE_MS * 2 ** recent.length, history: [...recent, now] };
+}
 export type Rect = { x1: number; y1: number; x2: number; y2: number };
 export type Session = {
   name: string; supervisor: number; startedAt: string; owners: string[];
@@ -368,7 +380,7 @@ export function statusLines(s: Session, live: Live): string[] {
   const names = new Set(s.agents.map((a) => a.name));
   l.push(`online    ${live.online ? (live.online.length ? live.online.map((n) => `${n} (${names.has(n) ? 'agent' : 'human'})`).join(', ') : 'nobody') : 'unknown (the server did not answer)'}`);
   for (const a of s.agents) {
-    const state = a.state === 'exited' ? `exited (${a.exit ?? '?'})` : a.state === 'stopped' ? 'stopped' : !live.alive(a) ? 'not running' : s.paused ? 'paused' : a.state;
+    const state = (a.state === 'exited' ? `exited (${a.exit ?? '?'})` : a.state === 'stopped' ? 'stopped' : !live.alive(a) ? 'not running' : s.paused ? 'paused' : a.state) + (a.restarts ? `, restarted ${a.restarts} time${a.restarts > 1 ? 's' : ''}` : '');
     l.push(`agent     ${a.name.padEnd(8)} ${state.padEnd(14)} goal: ${live.goals[a.name] ?? '(none seen yet)'}`);
   }
   l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}`);
