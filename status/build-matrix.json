@@ -445,9 +445,9 @@
         {
           "id": "eval-dashboard",
           "title": "Evaluation and machine resources in Grafana",
-          "state": "done",
-          "changed": "2026-12-19",
-          "note": "Lead-checked, not reviewed: belief panels, goals tile from latest evaluation, CPU idle/active budget, layout fallback counter, board events table. No live card seen yet"
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "dashboards: flow, team, play, eval filters, shadow log"
         }
       ]
     },
@@ -479,9 +479,9 @@
         {
           "id": "seed-study",
           "title": "Seed study: burner city on four seeds, findings",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-20",
-          "note": "Lead-checked, not reviewed: default map settings standard, 16 seeds v2 from 180 screened, --slots up to 8, commit per episode. 1 of 7 passed on pre-fix code"
+          "note": "measure ms-burner-city-2 on 8 dev seeds in parallel"
         }
       ]
     },
@@ -526,7 +526,7 @@
           "title": "Two or three agents and a human on one map",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "rebase, remove tail stall, board requests, verification game"
+          "note": "reviewing team play and filler loop"
         },
         {
           "id": "roles-live",
