@@ -281,3 +281,5 @@
 {"at":"2026-12-20T09:12:06.253Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"rebase, remove tail stall, board requests, verification game"}
 {"at":"2026-12-20T09:12:49.985Z","item":"flow-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"wait until: driver fills waits with safe filler routines"}
 {"at":"2026-12-20T09:14:41.049Z","item":"play-session","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"swarm play start/stop/status, dry run, chat bridge, docs/play.md"}
+{"at":"2026-12-20T09:32:00.626Z","item":"play-session","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing play session"}
+{"at":"2026-12-20T09:33:35.143Z","item":"play-session","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: lan password, players() strict, grace timer, reply names, docs"}

@@ -228,7 +228,7 @@
           "title": "swarm play: one command for a play session with a human and AI agents, and docs/play.md",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "swarm play start/stop/status, dry run, chat bridge, docs/play.md"
+          "note": "review fixes: lan password, players() strict, grace timer, reply names, docs"
         }
       ]
     },
