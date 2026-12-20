@@ -16,6 +16,8 @@ import type { Team, Unit } from './team.ts';
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
 export const MAX_TEAM_WAIT_MS = 10 * 60_000;
 const TEAM_POLL_MS = 5000;
+/** Tasks one run spends helping a partner's part; after that it waits. */
+export const MAX_HELP_TURNS = 8;
 
 export const MAX_ATTEMPTS = 3;
 /** Blocked claims refused for contradicting Memory, per run. */
@@ -188,6 +190,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const tick = await o.clock.tick();
     lastTick = tick;
     const raw = evaluate(charter, { memory, events, tick, since, looks });
+    // Shared goals (fuel, working) are judged for the machines this agent placed, with a count cut to its share.
+    const share = o.team?.sharedGoals() ?? [];
+    if (share.length) for (const [id, v] of evaluate({ ...charter, goals: share }, { memory: o.team!.ownMemory()!, events, tick, since, looks })) raw.set(id, v);
     live = raw;
     const out: Results = new Map();
     const settle = (g: Goal): Verdict => {
@@ -242,7 +247,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };  const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
   const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
 
-  let teamWaitMs = 0, idleTurns = 0;
+  let teamWaitMs = 0, idleTurns = 0, helpTurns = 0;
   let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0, upkeepRounds = 0, watchRounds = 0;
   const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused
   const claims: Claim[] = [];
@@ -272,7 +277,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (const kind of ['at', 'placed']) {
       for (const key of memory.keys(kind)) {
         const v = memory.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
-        if (v?.name === c.entity && v.position && !machines.some((m) => Math.hypot(m.position.x - v.position!.x, m.position.y - v.position!.y) < 0.5)) machines.push({ name: v.name, position: v.position });
+        if (v?.name === c.entity && v.position && (!o.mine || o.mine(v.name, v.position)) && !machines.some((m) => Math.hypot(m.position.x - v.position!.x, m.position.y - v.position!.y) < 0.5)) machines.push({ name: v.name, position: v.position });
       }
     }
     return { goal: g.id, entity: c.entity, sustainMinutes: g.sustainMinutes!, machines };
@@ -386,9 +391,31 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           continue;
         }
         if (turn.kind === 'end' && turn.failed.length) return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
+        if (turn.kind === 'help') {
+          if (helpTurns >= MAX_HELP_TURNS) { // no more help this run: wait like an agent with nothing to do
+            teamWaitMs += TEAM_POLL_MS;
+            if (teamWaitMs > MAX_TEAM_WAIT_MS) return end('stuck', `team: nothing to take for ${Math.round(MAX_TEAM_WAIT_MS / 60000)} minutes (helping ${turn.unit.id})`);
+            await (o.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(TEAM_POLL_MS);
+            continue;
+          }
+          helpTurns++;
+          const hs = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_unit': turn.unit.id, 'swarm.team_help_turn': helpTurns } });
+          let stepH = 0;
+          inflight = 0;
+          const out = await o.runOne(await o.team.helpText(turn.unit), tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
+            if (!o.upkeep || killed) return;
+            try { return (await o.upkeep.step({ boundary: stepH++ === 0, ...(signal ? { signal } : {}) }))?.line; } catch { return undefined; }
+          } });
+          hs.end();
+          costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps;
+          if (killed) return await killedResult;
+          if (out.kind === 'stopped' && out.reason !== 'max_steps') return end('stopped', `${out.reason}: ${out.detail}`, out.reason);
+          results = await check();
+          continue;
+        }
         if (turn.kind === 'work') {
           unit = turn.unit;
-          goal = next({ ...charter, goals: [unit.goal] }, results);
+          goal = next({ ...charter, goals: [o.team.goalOf(unit)] }, results);
           if (!goal) { if (++idleTurns > 3) return end('stuck', `team: unit ${unit.id} has no goal left but is not done`); continue; }
           idleTurns = 0;
         }

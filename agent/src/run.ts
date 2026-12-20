@@ -31,7 +31,7 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { makeUpkeep, type UpkeepHands } from './upkeep.ts';
-import { ownView, placedByMe, Team } from './team.ts';
+import { ownHands, ownView, placedByMe, Team } from './team.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -101,13 +101,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const systemNow = () => { const w = book ? withRules(base, book) : base; return d.board ? `${w}\n\n${BOARD_PROMPT}` : w; }; // rules learned from chat show in the next task's prompt
   const charter = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined; // before anything is touched
   if (a.team && !d.board) throw new Error('--team needs the board: set FSWARM_BOARD=SERVER'); // before anything is touched
-  const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, charter: charter as Charter }) : undefined;
   const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
   const tele = d.telemetry;
   const { tracer, file } = fileTracer(d.tracesDir, d.run, a.agent, tele?.onSpan);
   const model = tele ? telemetryModel(d.model, tele) : d.model;
   const conn = await d.connect();
+  const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, charter: charter as Charter, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined;
+  const modelHands = team ? ownHands(conn.hands as unknown as { looks: { memory: Memory } } & Hands) : conn.hands; // the model's tools see only the machines this agent placed
   let discard = false;
   const ears = book && conn.heard
     ? new Ears({ heard: conn.heard, say: (t) => conn.hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
@@ -117,8 +118,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [] });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick) : undefined;
     const one = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
-      agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
-      tools: wired ? wired.tools : toolset(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
+      agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
+      tools: wired ? wired.tools : toolset(), hands: modelHands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
     });

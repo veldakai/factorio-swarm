@@ -1,33 +1,44 @@
 // Team play on the board: who takes which part of the charter, and which machines are this agent's.
-// The charter is cut into units (a milestone whose children are all tasks). Each unit is one board task "ID: title". An agent
-// holds one unit at a time, works only its goals, and marks it done when its own checks say so; a unit done by a partner counts
-// as done for the team (counting goals are judged per team, from what each agent has looked at).
-// Rules (stated once, here):
-//   1. Units that only place things (placement checks) are open to everyone at once; the others (fuel, working, bag, research) open
-//      when every earlier unit is done, because they need the whole base.
-//   2. A finished unit gives back its area claims; the machines are then common property.
-//   3. Fuel upkeep (the coded rung) works only on machines this agent placed; the model's own tools may still fuel the partner's
-//      machines when its unit asks for it (the board guard keeps it out of claimed areas).
-//   4. A unit that fails (attempts used up or blocked) is marked failed, not released: the partner does not repeat it.
+// The charter is cut into units (a milestone whose children are all tasks; a group of bag goals is cut into one unit per goal).
+// Each unit is one board task "ID: title". Rules (stated once, here):
+//   1. Build units (only placement checks) are exclusive and open to all at once.
+//   2. Shared units (fuel, working, a chest's coal) are worked by every agent at once, each for the machines it placed: its check counts only
+//      those (a count is cut down to the number it placed, none placed means done). The unit is done when every agent on the board said so.
+//   3. Exclusive units (bag goals, the lab) are taken one at a time by whoever is free once every build unit is done.
+//   4. An agent with no unit to take helps: it supplies the partner's unit (coal, ore, plates into a chest) and answers board requests. It
+//      never touches the partner's machines unless a board request from the partner asks for it.
+//   5. A finished unit gives back its area claims. A failed unit is marked failed, not released.
+//   6. Fuel upkeep and the watch rounds work only on machines this agent placed.
 import type { Board, Task } from './board.ts';
 import type { Goal, Charter, Results } from './goals.ts';
+import { entityNames } from './goals.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 
-export type Unit = { id: string; title: string; goal: Goal; building: boolean };
+export type Mode = 'build' | 'shared' | 'exclusive';
+export type Unit = { id: string; title: string; goal: Goal; mode: Mode };
 
 const PLACEMENT = new Set(['on_resource', 'seen_at_least', 'output_into']);
+const SHARED_IS = new Set(['has_fuel', 'working_count', 'holds_item']);
 const tasksOf = (g: Goal): Goal[] => (g.children?.length ? g.children.flatMap(tasksOf) : [g]);
-const isBuilding = (g: Goal): boolean => tasksOf(g).every((t) => t.check?.kind === 'state' && PLACEMENT.has(t.check.is) && !(t.check.is === 'seen_at_least' && [t.check.entity].flat().includes('lab')));
+const isLab = (t: Goal) => t.check?.kind === 'state' && t.check.is === 'seen_at_least' && [t.check.entity].flat().includes('lab');
+const modeOf = (g: Goal): Mode => {
+  const ts = tasksOf(g);
+  if (ts.every((t) => t.check?.kind === 'state' && PLACEMENT.has(t.check.is) && !isLab(t))) return 'build';
+  if (ts.every((t) => t.check?.kind === 'state' && SHARED_IS.has(t.check.is))) return 'shared';
+  return 'exclusive';
+};
+const isBag = (t: Goal) => t.check?.kind === 'state' && t.check.is === 'inventory_at_least';
 
-/** The units of a charter, in order: milestones with only task children (goals marked later are left out). */
+/** The units of a charter, in order (goals marked later are left out). */
 export function unitsOf(charter: Charter): Unit[] {
   const out: Unit[] = [];
   const walk = (gs: Goal[]) => {
     for (const g of gs) {
       if (g.later) continue;
       if (g.children?.length && g.children.some((c) => c.children?.length)) walk(g.children);
-      else out.push({ id: g.id, title: g.title, goal: g, building: isBuilding(g) });
+      else if (g.children && g.children.length > 1 && g.children.every(isBag)) for (const t of g.children) out.push({ id: t.id, title: t.title, goal: t, mode: 'exclusive' });
+      else out.push({ id: g.id, title: g.title, goal: g, mode: modeOf(g) });
     }
   };
   walk(charter.goals);
@@ -35,26 +46,40 @@ export function unitsOf(charter: Charter): Unit[] {
 }
 
 export const unitText = (u: Unit) => `${u.id}: ${u.title}`;
-const unitOfTask = (t: Task, units: Unit[]) => units.find((u) => t.goal === unitText(u));
+const containsId = (g: Goal, id: string): boolean => g.id === id || (g.children ?? []).some((c) => containsId(c, id));
+const placedFacts = (memory: Memory) => memory.keys('placed').map((k) => memory.recall<{ name: string; position: Pos }>('placed', k, { tick: 0, wall: 0 })?.value).filter((v): v is { name: string; position: Pos } => !!v);
+
+/** How many machines of these names this agent placed. */
+export const ownCount = (memory: Memory, names: string[]): number => placedFacts(memory).filter((p) => names.includes(p.name)).length;
+
+/** A goal tree with its machine counts cut down to this agent's share: the number of that machine it placed (0 means nothing to do). */
+export function shareOf(goal: Goal, memory: Memory): Goal {
+  const c = goal.check;
+  if (c?.kind === 'state' && 'entity' in c && 'count' in c) return { ...goal, check: { ...c, count: Math.min(c.count, ownCount(memory, entityNames(c))) } as typeof c };
+  return goal.children ? { ...goal, children: goal.children.map((k) => shareOf(k, memory)) } : goal;
+}
 
 export type Turn =
   | { kind: 'work'; unit: Unit }
+  | { kind: 'help'; unit: Unit }
   | { kind: 'wait'; reason: string }
   | { kind: 'end'; failed: string[] };
 
-export type TeamOptions = { board: Board; agent: string; charter: Charter };
+export type TeamOptions = { board: Board; agent: string; charter: Charter; /** This agent's Memory: with it, shared goals are judged for its own machines. */ memory?: Memory };
 
 export class Team {
   readonly agent: string;
   readonly units: Unit[];
   private readonly board: Board;
-  private readonly held = new Set<string>(); // unit ids this agent ever held
+  private readonly memory?: Memory;
+  private readonly held = new Set<string>(); // unit ids this agent ever held or joined
+  private readonly sharedDone = new Set<string>(); // shared units this agent said done
   private posted = false;
   /** Claims of tasks that lost a race, for the report. */
   refusedClaims = 0;
 
   constructor(o: TeamOptions) {
-    this.board = o.board; this.agent = o.agent; this.units = unitsOf(o.charter);
+    this.board = o.board; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory;
   }
 
   /** Whether a goal belongs to a unit this agent held (its final checks are this agent's to settle). */
@@ -62,76 +87,111 @@ export class Team {
     return this.units.some((u) => this.held.has(u.id) && containsId(u.goal, goalId));
   }
 
+  /** The goal of a unit as this agent works it: a shared unit is cut down to its own machines. */
+  goalOf(u: Unit): Goal {
+    return u.mode === 'shared' && this.memory ? shareOf(u.goal, this.memory) : u.goal;
+  }
+
+  /** The shared goals cut to this agent's share, to be judged against its own machines only (empty without a Memory). */
+  sharedGoals(): Goal[] {
+    return this.memory ? this.units.filter((u) => u.mode === 'shared').map((u) => shareOf(u.goal, this.memory!)) : [];
+  }
+
+  /** The machines this agent placed, as the hover facts show them. */
+  ownMemory(): Memory | undefined { return this.memory ? ownView(this.memory) : undefined; }
+
   /**
    * What this agent does now. Marks a unit it finished as done (and gives back its claims), keeps the unit it holds, or takes the next
-   * one it may; otherwise waits, or ends when nothing is left (failed lists the units that failed).
+   * one it may; otherwise helps the partner, waits, or ends when nothing is left (failed lists the units that failed).
    */
   async assign(results: Results): Promise<Turn> {
-    if (!this.posted) { for (const u of this.units) await this.board.ensureTask(unitText(u), 'team'); this.posted = true; }
+    if (!this.posted) { for (const u of this.units) await this.board.ensureTask(unitText(u), 'team', u.mode === 'shared'); this.posted = true; }
     let tasks = await this.board.allTasks(this.agent);
-    const mine = tasks.filter((t) => t.state === 'claimed' && t.agent === this.agent);
+    const mine = tasks.filter((t) => t.state === 'claimed' && (t.agent === this.agent || t.also?.includes(this.agent)));
     for (const t of mine) {
-      const u = unitOfTask(t, this.units);
-      if (!u) continue;
+      const u = this.units.find((x) => t.goal === unitText(x));
+      if (!u || this.sharedDone.has(u.id)) continue;
       this.held.add(u.id);
       if (results.get(u.id)?.status === 'done') {
         await this.board.complete(t.id, this.agent, 'done', 'its goals hold');
-        for (const c of await this.board.myClaims(this.agent)) await this.board.release(this.agent, c.id);
+        if (u.mode === 'shared') this.sharedDone.add(u.id);
+        else for (const c of await this.board.myClaims(this.agent)) await this.board.release(this.agent, c.id);
       } else return { kind: 'work', unit: u };
     }
     tasks = await this.board.allTasks(this.agent);
     const state = (u: Unit) => tasks.find((t) => t.goal === unitText(u));
-    const done = (u: Unit) => state(u)?.state === 'done' || results.get(u.id)?.status === 'done';
-    for (const u of this.units) {
-      const t = state(u);
-      if (!t || t.state !== 'open') continue;
-      if (!u.building && !this.units.slice(0, this.units.indexOf(u)).every(done)) continue;
-      const r = await this.board.claimTask(t.id, this.agent);
-      if (!r.ok) { this.refusedClaims++; continue; }
-      this.held.add(u.id);
-      return { kind: 'work', unit: u };
+    const done = (u: Unit) => state(u)?.state === 'done' || (u.mode !== 'shared' && results.get(u.id)?.status === 'done');
+    const buildsDone = this.units.filter((u) => u.mode === 'build').every((u) => done(u) || state(u)?.state === 'failed');
+    const order: Mode[] = ['build', 'exclusive', 'shared'];
+    for (const mode of order) {
+      for (const u of this.units) {
+        const t = state(u);
+        if (u.mode !== mode || !t || this.sharedDone.has(u.id)) continue;
+        if (mode !== 'build' && !buildsDone) continue;
+        if (!(t.state === 'open' || (t.shared && t.state === 'claimed'))) continue;
+        const r = await this.board.claimTask(t.id, this.agent);
+        if (!r.ok) { this.refusedClaims++; continue; }
+        this.held.add(u.id);
+        return { kind: 'work', unit: u };
+      }
     }
     const failed = this.units.filter((u) => state(u)?.state === 'failed').map((u) => u.id);
     if (this.units.every((u) => done(u) || state(u)?.state === 'failed')) return { kind: 'end', failed };
+    const active = this.units.filter((u) => !done(u) && state(u)?.state === 'claimed');
     // Nobody is working and nothing may be taken: what is left waits for a unit that failed, so it can never open.
-    if (!this.units.some((u) => state(u)?.state === 'claimed')) return { kind: 'end', failed: [...failed, ...this.units.filter((u) => !done(u) && state(u)?.state === 'open').map((u) => u.id)] };
-    const who = this.units.filter((u) => !done(u) && state(u)?.state === 'claimed').map((u) => `${u.id} (${state(u)!.agent})`);
-    return { kind: 'wait', reason: who.length ? `waiting for ${who.join(', ')}` : 'waiting for earlier units to be done' };
+    if (!active.length) return { kind: 'end', failed: [...failed, ...this.units.filter((u) => !done(u) && state(u)?.state === 'open').map((u) => u.id)] };
+    const theirs = active.find((u) => state(u)?.agent !== this.agent && !(state(u)?.also ?? []).includes(this.agent)) ?? active.find((u) => u.mode === 'shared' && this.sharedDone.has(u.id));
+    if (theirs) return { kind: 'help', unit: theirs };
+    return { kind: 'wait', reason: `waiting for ${active.map((u) => `${u.id} (${state(u)!.agent})`).join(', ')}` };
   }
 
   /** The unit failed for this agent: marked failed (the partner does not repeat it) and its claims are given back. */
   async fail(unit: Unit, reason: string): Promise<void> {
-    const t = (await this.board.allTasks(this.agent)).find((x) => x.goal === unitText(unit) && x.state === 'claimed' && x.agent === this.agent);
+    const t = (await this.board.allTasks(this.agent)).find((x) => x.goal === unitText(unit) && x.state === 'claimed' && (x.agent === this.agent || x.also?.includes(this.agent)));
     if (t) await this.board.complete(t.id, this.agent, 'failed', reason);
     for (const c of await this.board.myClaims(this.agent)) await this.board.release(this.agent, c.id);
   }
 
-  /** Lines for the task prompt: who holds what, and the rules that matter to this unit. */
-  async promptLines(unit: Unit): Promise<string[]> {
+  /** The whole team's goal state in a few lines, and what this unit asks of this agent. */
+  async promptLines(unit?: Unit): Promise<string[]> {
     const tasks = await this.board.allTasks(this.agent);
-    const others = this.units.filter((u) => u.id !== unit.id).map((u) => {
-      const t = tasks.find((x) => x.goal === unitText(u));
-      return `${u.id} ${t?.state === 'done' ? 'done' : t?.state === 'claimed' ? `held by ${t.agent}` : t?.state === 'failed' ? 'failed' : 'open'}`;
-    });
+    const group = (f: (t: Task | undefined, u: Unit) => boolean) => this.units.filter((u) => f(tasks.find((x) => x.goal === unitText(u)), u)).map((u) => u.id);
+    const doneIds = group((t) => t?.state === 'done'), failedIds = group((t) => t?.state === 'failed');
+    const held = this.units.filter((u) => { const t = tasks.find((x) => x.goal === unitText(u)); return t?.state === 'claimed'; })
+      .map((u) => { const t = tasks.find((x) => x.goal === unitText(u))!; return `${u.id} (${[t.agent, ...(t.also ?? [])].join(' and ')}${t.shared ? `, done by ${t.doneBy!.length ? t.doneBy!.join(', ') : 'none yet'}` : ''})`; });
+    const open = group((t) => t?.state === 'open');
+    const lines = [`Team goals (you are ${this.agent}; the other agents work the same base): done: ${doneIds.join(', ') || 'none'}; held: ${held.join('; ') || 'none'}; open: ${open.join(', ') || 'none'}${failedIds.length ? `; failed: ${failedIds.join(', ')}` : ''}.`];
+    if (!unit) return lines;
+    lines.push(unit.mode === 'shared'
+      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. Your goal below is already cut to your own machines. Look at the partner's machines only to look; never insert into, mine or take from them unless a board request from the partner asks for it.`
+      : unit.mode === 'build'
+        ? `Your part: "${unit.id}". Claim the area you build in (board_claim_area) before placing anything. Do not build what a partner's part already covers.`
+        : `Your part: "${unit.id}", yours alone for now. Take plates and ore from your own machines first; ask the partner with board_request for what only they can supply.`);
+    lines.push(`Machines you did not place belong to the partner: do not move, mine or take from them.`);
+    return lines;
+  }
+
+  /** The task text for a turn spent helping: what the partner is doing, and what helps without touching their machines. */
+  async helpText(unit: Unit): Promise<string> {
+    const v = await this.board.list(this.agent);
+    const reqs = v.requests.filter((r) => r.from !== this.agent).map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`);
     return [
-      `Team: you are ${this.agent}; another agent builds the same base with you. You hold the part "${unit.id}" and only do its goals; claim the area you build in (board_claim_area) before placing anything. Parts: ${others.join('; ')}.`,
-      `Machines you did not place belong to the partner: do not move, mine or take from them. A goal that counts machines counts the whole team's, so look at the partner's too, but do not build what the partner's part already covers.`,
-    ];
+      `You have no part of your own to take now. Your partner works "${unit.id}: ${unit.title}". Help without touching their machines: carry coal, ore or plates into a chest near their work (or yours) and tell them with board_message; hand-mine ore for them; craft what they ask for.`,
+      reqs.length ? `Open requests to the team: ${reqs.join('; ')}. When one is met, close it with board_request_met.` : 'No open requests: look at the board (board_list), keep your own machines fuelled and working, and do one useful thing that makes the partner\'s part easier.',
+      'Do not insert into, mine or take from the partner\'s machines unless a board request from them asks for it. When you have done what you can in a few steps, call finish_task with status done and a short reason.',
+    ].join('\n');
   }
 }
 
-const containsId = (g: Goal, id: string): boolean => g.id === id || (g.children ?? []).some((c) => containsId(c, id));
-
 /**
  * A view of Memory that shows only the machines this agent placed (a hover fact counts when a placement of the same name stands within
- * one tile). Used by fuel upkeep. Everything else (inventory, around, map) is as in Memory.
+ * one tile). Used by fuel upkeep and the shared goals. Everything else (inventory, around, map) is as in Memory.
  */
 export function ownView(memory: Memory): Memory {
-  const placed = (now: { tick: number; wall: number }) => memory.keys('placed').map((k) => memory.recall<{ name: string; position: Pos }>('placed', k, now)?.value).filter((v): v is { name: string; position: Pos } => !!v);
   const view = Object.create(memory) as Memory;
   const mineKey = (key: string): boolean => {
     const h = memory.recall<{ name?: string; position?: Pos }>('at', key, { tick: 0, wall: 0 })?.value;
-    return !!h?.position && placed({ tick: 0, wall: 0 }).some((p) => p.name === h.name && Math.hypot(p.position.x - h.position!.x, p.position.y - h.position!.y) < 1);
+    return !!h?.position && placedFacts(memory).some((p) => p.name === h.name && Math.hypot(p.position.x - h.position!.x, p.position.y - h.position!.y) < 1);
   };
   view.keys = (kind: string) => (kind === 'at' ? memory.keys('at').filter(mineKey) : memory.keys(kind));
   return view;
@@ -139,8 +199,19 @@ export function ownView(memory: Memory): Memory {
 
 /** Whether an entity at this place is one this agent placed. */
 export function placedByMe(memory: Memory): (name: string, position: Pos) => boolean {
-  return (name, position) => memory.keys('placed').some((k) => {
-    const v = memory.recall<{ name: string; position: Pos }>('placed', k, { tick: 0, wall: 0 })?.value;
-    return !!v && v.name === name && Math.hypot(v.position.x - position.x, v.position.y - position.y) < 1;
+  return (name, position) => placedFacts(memory).some((v) => v.name === name && Math.hypot(v.position.x - position.x, v.position.y - position.y) < 1);
+}
+
+/** The same hands, but the looks' Memory shows only this agent's machines: the model's refuel tool then visits only those. */
+export function ownHands<H extends { looks: { memory: Memory } }>(hands: H): H {
+  const own = ownView(hands.looks.memory);
+  const wrap = <T extends object>(t: T, over: Record<string, unknown> = {}): T => new Proxy(t, {
+    get(target, k) {
+      if (typeof k === 'string' && k in over) return over[k];
+      const v = Reflect.get(target, k, target);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
   });
+  const looks = wrap(hands.looks, { memory: own });
+  return wrap(hands, { looks });
 }

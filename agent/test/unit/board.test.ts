@@ -235,7 +235,7 @@ test('board tools: claim, conflict reason, chat line only near a human, messages
   await b.protect('ana', R(0, 0, 10, 10), 'my house');
   const { hands, calls } = fakeHands();
   const t1 = Object.fromEntries(boardTools(b, 'b1').map((t) => [t.name, t]));
-  assert.deepEqual(Object.keys(t1), ['board_list', 'board_claim_task', 'board_claim_area', 'board_release', 'board_done', 'board_message']);
+  assert.deepEqual(Object.keys(t1), ['board_list', 'board_claim_task', 'board_claim_area', 'board_release', 'board_done', 'board_request', 'board_request_met', 'board_message']);
   const far = await t1.board_claim_area.run(hands, { x1: 500, y1: 500, x2: 510, y2: 510, purpose: 'far away' }) as any;
   assert.equal(far.ok, true);
   assert.equal(calls.filter((c) => c[0] === 'chat').length, 0);
