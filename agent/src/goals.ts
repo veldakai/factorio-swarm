@@ -314,6 +314,25 @@ function runCheck(c: Check, { memory, events, tick }: EvalInput): Verdict {
   return { status: 'not_done', reason: `${c.entity} seen ${last ?? 'with no status'}, not ${c.status}` };
 }
 
+/** Seconds since the newest look a state check reads (the fact's age), or undefined when it reads none. For a verdict that is unknown: how old the look is. */
+export function lookAgeSeconds(memory: Memory, now: Clock, c: Check): number | undefined {
+  const ages: number[] = [];
+  if (c.kind === 'state' && 'entity' in c) {
+    for (const key of memory.keys('at')) {
+      const f = memory.recall<Hovered>('at', key, now);
+      if (f && entityNames(c).includes(f.value.name)) ages.push(f.ageTicks);
+    }
+  } else if (c.kind === 'state' && c.is === 'inventory_at_least') {
+    const f = memory.recall('inventory', 'me', now);
+    if (f) ages.push(f.ageTicks);
+  } else if (c.kind === 'rate') {
+    const frame = frameFor(c.windowMinutes);
+    const f = frame ? memory.recall(`production_${frame}`, 'me', now) : undefined;
+    if (f) ages.push(f.ageTicks);
+  }
+  return ages.length ? Math.round(Math.min(...ages) / 60) : undefined;
+}
+
 /** The rate checks of a charter, for gap_report without arguments. */
 export function rateChecks(charter: Charter): RateCheck[] {
   const out: RateCheck[] = [];

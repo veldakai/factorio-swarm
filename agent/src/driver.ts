@@ -6,11 +6,11 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
-import { entityNames, evaluate, latchOf, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
+import { entityNames, evaluate, latchOf, lookAgeSeconds, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
-import type { Upkeep } from './upkeep.ts';
+import type { Upkeep, WatchSpec } from './upkeep.ts';
 
 export const MAX_ATTEMPTS = 3;
 /** Blocked claims refused for contradicting Memory, per run. */
@@ -44,7 +44,7 @@ export type DriverOptions = {
   limits?: { maxAttempts?: number; maxFinalAttempts?: number };
   /** Where the body stands, for the nearest-first order of the known list. Without it the list is not ordered by distance. */
   where?: () => Promise<Pos | undefined>;
-  /** The refuel round (tops up every remembered burner machine and hovers it). Run by the final sequence when a final check is open; its result goes on the span. */
+  /** The refuel round (tops up every remembered burner machine and hovers it). Run by the final sequence when a final check is open and there is no upkeep (with upkeep, upkeep.supply is the one code path); its result goes on the span. */
   refuelRound?: () => Promise<unknown>;
   /** The fuel upkeep rung (agent/src/upkeep.ts): run between model steps, one line to the model when it acted. Without it nothing is refuelled unasked. */
   upkeep?: Upkeep;
@@ -78,6 +78,8 @@ export type CharterResult = {
   refusedBlocked: number;
   /** Refuel rounds the upkeep rung ran by itself. */
   upkeepRounds: number;
+  /** Watch rounds (looks at the machines of a sustained working goal) the upkeep rung ran. */
+  watchRounds: number;
 };
 
 /** How a goal's check reads in plain words. */
@@ -169,8 +171,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   // Evaluate from Memory. A goal whose check is latched stays done once it was; final ones are also kept in live (the verdict now).
   let live: Results = new Map();
-  const check = async (quiet = false): Promise<Results> => {
+  let lastTick = 0; // the tick of the last evaluation, for the age of the looks in the summary
+  const check = async (quiet = false, final = false): Promise<Results> => {
     const tick = await o.clock.tick();
+    lastTick = tick;
     const raw = evaluate(charter, { memory, events, tick, since, looks });
     live = raw;
     const out: Results = new Map();
@@ -187,36 +191,79 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     };
     for (const g of charter.goals) settle(g);
     if (!quiet) {
+      // Progress reads the latch; the final evaluation reads the fresh verdict of every goal whose check can become untrue again.
+      const fresh = reported(out);
+      const shown = final ? fresh : out;
       const ev = o.tracer.startSpan('evaluate', { parent: span, attributes: {
-        'swarm.goals_done': doneCount(out), 'swarm.goals_total': nodes.length, 'swarm.tick': tick,
-        'swarm.finals_open': finalsOpen().length,
+        'swarm.goals_done': doneCount(shown), 'swarm.goals_total': nodes.length, 'swarm.tick': tick,
+        'swarm.finals_open': finalsOpen().length, 'swarm.final': final,
       } });
-      for (const n of nodes) { const v = out.get(n.g.id)!; ev.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}` }); }
+      for (const n of nodes) { const v = shown.get(n.g.id)!; ev.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}`, ...verdictAttrs(n.g, tick, fresh) }); }
       ev.end();
     }
     return out;
   };
   const finalsOpen = () => finals.filter((g) => live.get(g.id)?.status !== 'done');
-  const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
+  /** The verdicts as they stand now: a goal whose check can become untrue again (fuel, working, output, a rate) reads its fresh verdict, never the latch. */
+  const reported = (r: Results): Results => {
+    const out: Results = new Map();
+    const visit = (g: Goal): Verdict => {
+      const kids = (g.children ?? []).map(visit);
+      let v = r.get(g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' };
+      if (g.check && latchOf(g.check) === 'final') v = live.get(g.id) ?? v;
+      else if (!g.check && v.status === 'done' && kids.some((k) => k.status !== 'done')) {
+        const l = live.get(g.id);
+        v = l && l.status !== 'done' ? l : { status: 'not_done', reason: `${kids.filter((k) => k.status !== 'done').length} of ${kids.length} parts not done now` };
+      }
+      out.set(g.id, v);
+      return v;
+    };
+    for (const g of charter.goals) visit(g);
+    return out;
+  };
+  /** swarm.verdict.ID is done, not_done, unknown or late as of the last read; swarm.verdict_age_s.ID is how old the look behind it is. */
+  const verdictAttrs = (g: Goal, tick: number, view: Results): Record<string, string | number> => {
+    const v = view.get(g.id);
+    if (!v) return {};
+    const age = g.check ? lookAgeSeconds(memory, { tick, wall: 0 }, g.check) : undefined;
+    return { [`swarm.verdict.${g.id}`]: v.status, ...(age !== undefined ? { [`swarm.verdict_age_s.${g.id}`]: age } : {}) };
+  };  const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
   const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
 
-  let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0, upkeepRounds = 0;
+  let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0, upkeepRounds = 0, watchRounds = 0;
   const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused
   const claims: Claim[] = [];
   let results: Results = new Map();
   const end = (outcome: CharterResult['outcome'], detail: string, stopReason?: StopCause | 'planner'): CharterResult => {
     const spent = costUsd + inflight; // the task that was abandoned (killed) still cost what its calls cost
-    span.setAttributes({ 'swarm.outcome': outcome, 'swarm.tasks': tasks, 'swarm.steps': steps, 'swarm.cost_usd': spent, 'swarm.upkeep_rounds': upkeepRounds, 'swarm.goals_done': doneCount(results), 'swarm.capped_tasks': capped });
-    for (const n of nodes) { const v = results.get(n.g.id); if (v) span.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}` }); }
+    // The summary is the fresh verdict, not the latch: a goal that can decay and does not hold now is not reported done.
+    const shown = reported(results);
+    span.setAttributes({ 'swarm.outcome': outcome, 'swarm.tasks': tasks, 'swarm.steps': steps, 'swarm.cost_usd': spent, 'swarm.upkeep_rounds': upkeepRounds, 'swarm.watch_rounds': watchRounds, 'swarm.goals_done': doneCount(shown), 'swarm.capped_tasks': capped });
+    for (const n of nodes) { const v = shown.get(n.g.id); if (v) span.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}`, ...verdictAttrs(n.g, lastTick, shown) }); }
     for (const c of claims) span.setAttributes({ [`swarm.claim.${c.goal}`]: `${c.status}: ${c.reason} | check ${c.check}: ${c.checkReason}` });
     if (outcome === 'complete') span.setStatus('OK'); else span.setStatus('ERROR', `${outcome}: ${detail}`);
     span.end();
-    return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: lines(results), tasks, steps, costUsd: spent, claims, capped, refusedBlocked, upkeepRounds };
+    return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: lines(shown), tasks, steps, costUsd: spent, claims, capped, refusedBlocked, upkeepRounds, watchRounds };
   };
 
   // What Memory holds of what the agent built, for the prompts, and the entities the latched goals already stand for.
   const bodyAt = async (): Promise<Pos | undefined> => { try { return await o.where?.(); } catch { return undefined; } };
   const known = async (): Promise<string[]> => knownLines(memory, { tick: await o.clock.tick(), wall: 0 }, await bodyAt());
+  /** The machines a sustained working goal names, from Memory (hover and placement facts), for the watch round. */
+  const watchSpec = async (gs: Goal[]): Promise<WatchSpec | undefined> => {
+    const g = gs.find((x) => x.sustainMinutes && x.check?.kind === 'state' && x.check.is === 'working_count');
+    const c = g?.check;
+    if (!g || c?.kind !== 'state' || c.is !== 'working_count') return undefined;
+    const now = { tick: await o.clock.tick(), wall: 0 };
+    const machines: { name: string; position: Pos }[] = [];
+    for (const kind of ['at', 'placed']) {
+      for (const key of memory.keys(kind)) {
+        const v = memory.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
+        if (v?.name === c.entity && v.position && !machines.some((m) => Math.hypot(m.position.x - v.position!.x, m.position.y - v.position!.y) < 0.5)) machines.push({ name: v.name, position: v.position });
+      }
+    }
+    return { goal: g.id, entity: c.entity, sustainMinutes: g.sustainMinutes!, machines };
+  };
   const hoverFor = async (g: Goal, v: Verdict | undefined): Promise<string[]> => {
     const c = g.check;
     if (v?.status !== 'unknown' || c?.kind !== 'state' || !('entity' in c)) return [];
@@ -287,14 +334,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     let ran = false;
     const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': finalsOpen().length } });
     try {
-      if (o.refuelRound && finalsOpen().length && !killed) {
+      // The upkeep's supply is the one code path: coal from a remembered chest first, then the round. Without upkeep the plain round runs.
+      const supply = o.upkeep ? () => o.upkeep!.supply(o.signal ? { signal: o.signal } : {}) : o.refuelRound;
+      if (supply && finalsOpen().length && !killed) {
         ran = true;
-        try { seq.setAttributes({ 'swarm.refuel': JSON.stringify(await o.refuelRound()).slice(0, 1500) }); } catch (e) { seq.setAttributes({ 'swarm.refuel': `failed: ${(e as Error).message}`.slice(0, 300) }); }
+        try { seq.setAttributes({ 'swarm.refuel': JSON.stringify(await supply()).slice(0, 1500) }); } catch (e) { seq.setAttributes({ 'swarm.refuel': `failed: ${(e as Error).message}`.slice(0, 300) }); }
       }
       const frames = rateFrames(charter);
       if (o.lookProduction && frames.length && !killed) { ran = true; try { await o.lookProduction(frames); } catch (e) { seq.setAttributes({ 'swarm.production_look': `failed: ${(e as Error).message}`.slice(0, 300) }); } }
     } finally {
-      if (ran && !killed) results = await check(); // the evaluate span, whatever happened above (a kill has written its own)
+      if (ran && !killed) results = await check(false, true); // the evaluate span, whatever happened above (a kill has written its own)
       seq.setAttributes({ 'swarm.finals_open_after': finalsOpen().length });
       seq.end();
     }
@@ -329,11 +378,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const hooks: TaskHooks = { beforeStep: async (signal) => {
         if (!o.upkeep || killed) return;
         try {
-          const r = await o.upkeep.step({ boundary: stepNo++ === 0, ...(signal ? { signal } : {}) });
+          const watch = await watchSpec(final ? finalsOpen() : [goal!]);
+          const r = await o.upkeep.step({ boundary: stepNo++ === 0, ...(signal ? { signal } : {}), ...(watch ? { watch } : {}) });
           if (!r) return;
-          if (r.ran) upkeepRounds++;
-          o.tracer.startSpan('upkeep', { parent: span, attributes: { 'swarm.upkeep_ran': r.ran, 'swarm.upkeep_ok': r.ok, 'swarm.upkeep_line': r.line.slice(0, 600), 'swarm.upkeep_round': upkeepRounds } }).end();
-          return r.line;
+          if (r.ran && !r.watch) upkeepRounds++;
+          if (r.watch) watchRounds++;
+          o.tracer.startSpan('upkeep', { parent: span, attributes: { 'swarm.upkeep_ran': r.ran, 'swarm.upkeep_ok': r.ok, 'swarm.upkeep_line': r.line.slice(0, 600), 'swarm.upkeep_round': upkeepRounds, 'swarm.watch': !!r.watch, 'swarm.watch_round': watchRounds } }).end();
+          if (!r.watch) return r.line;
+          // The tour made fresh facts: sample the window now, so the check reads them even when the model does not look.
+          const v = await check(true);
+          const now = final ? finalsOpen().length === 0 : v.get(goal!.id)?.status === 'done';
+          return now ? `${r.line} The check for this goal now reads done: finish_task.` : r.line;
         } catch (e) { // reported to the model, never thrown
           return `Fuel upkeep failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
         }
