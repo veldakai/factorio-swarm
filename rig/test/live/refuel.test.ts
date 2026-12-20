@@ -47,7 +47,7 @@ test('refuel_round tops every machine it looked at up to the target and leaves t
   for (const k of looks.memory.keys('at')) assert.equal(looks.memory.recall('at', k, now)!.stale, false, k);
 });
 
-test('refuel_round keeps the reserve: 25 coal, reserve 10, two empty drills get 15 and 0', async () => {
+test('refuel_round keeps the reserve: 25 coal, reserve 10, two empty drills share the 15 as 7 and 8', async () => {
   await clean();
   const ents = [await build('burner-mining-drill', -4, -3), await build('burner-mining-drill', 5, 3)];
   looks.memory.forget('at');
@@ -56,7 +56,7 @@ test('refuel_round keeps the reserve: 25 coal, reserve 10, two empty drills get 
   const r = await refuelRound(hands as unknown as RefuelHands, { maxSeconds: 120 });
   assert.equal(r.ok, true, JSON.stringify(r));
   const got = (await Promise.all(ents.map(fuelOf))).sort((a, b) => a - b);
-  assert.deepEqual(got, [0, 15]);
+  assert.deepEqual(got, [7, 8]); // scarce fuel is shared over the machines still to visit
   assert.equal(await bag(), 10);
 });
 
@@ -81,3 +81,27 @@ test('insert_into leaves the fact fresh with the fuel it now holds; place rememb
   const known = knownLines(looks.memory, now).join('\n');
   assert.match(known, /stone-furnace at .*you placed it/);
 });
+
+test('refuel_round with an empty bag fetches coal from a chest 15 tiles away and fuels two drills and a furnace in one call', async () => {
+  await clean();
+  looks.memory.forget();
+  const ents = [await build('burner-mining-drill', -4, -3), await build('burner-mining-drill', -4, 3), await build('stone-furnace', -2, 0)];
+  const cx = Math.floor(home.x) + 14.5, cy = Math.floor(home.y) + 1.5;
+  await truth(`P.get_main_inventory().clear() P.clear_cursor()
+    for _, e in ipairs(P.surface.find_entities_filtered{position = {${cx}, ${cy}}, radius = 2, name = 'wooden-chest'}) do e.destroy() end
+    local c = P.surface.create_entity{name = 'wooden-chest', position = {${cx}, ${cy}}, force = P.force}
+    c.insert{name = 'coal', count = 40} return true`);
+  await sleep(600);
+  for (const e of ents) assert.ok((await looks.at(e)).ok, 'hover ' + e.name);
+  // the agent looked at the chest earlier, when it stood next to it (15 tiles is off screen from here): the fact is in Memory
+  looks.memory.remember('at', `wooden-chest@${cx},${cy}`, { name: 'wooden-chest', type: 'container', position: { x: cx, y: cy }, contents: [{ name: 'coal', count: 40 }] }, { tick: await (await import('../../src/senses.ts')).tick(p.bridge), wall: Date.now() });
+  const t0 = Date.now();
+  const r: any = await defaultTools().get('refuel_round')!.run(hands as Hands, { target: 10, reserve: 0, machines: [] });
+  const seconds = Math.round((Date.now() - t0) / 100) / 10;
+  console.log('refuel_round fetch live seconds:', seconds, JSON.stringify(r.fetch));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  for (const e of ents) assert.ok((await fuelOf(e)) > 0, e.name + ' fuelled');
+  const chestLeft = await truth(`return P.surface.find_entities_filtered{position = {${cx}, ${cy}}, radius = 0.5, name = 'wooden-chest'}[1].get_inventory(defines.inventory.chest).get_item_count('coal')`);
+  assert.equal(chestLeft, 10, 'the chest keeps its goal of 10');
+});
+

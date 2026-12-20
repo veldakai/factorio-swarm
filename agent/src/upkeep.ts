@@ -67,7 +67,8 @@ export function upkeepHandsOf(hIn: GuardedHands): UpkeepHands {
     cursor: async () => (await h.self()).cursor?.name ?? null,
     walkTo: (p, reach, ms) => h.walkTo(p, reach, ms),
     takeFrom: async (e, item) => (offLimits(h, e.position) ? { ok: false as const, reason: 'off limits to you (refused before, or inside a human area): skipped' } : h.takeFrom(e, item)),
-    putBack: async (e, item, n) => h.putInSlot(e, 'contents', 1, { item, n }),
+    // putInSlot with an item takes the whole stack into the hand and puts n: the rest goes back to the bag with the hand cleared.
+    putBack: async (e, item, n) => { const r = await h.putInSlot(e, 'contents', 1, { item, n }); await h.clearCursor().catch(() => {}); return r; },
     round: (r) => refuelRound(h as unknown as RefuelHands, { reserve: 0, ...r, machines: r.machines.filter((m) => !offLimits(h, m.position)) }),
     look: async (e) => { await h.looks.at({ name: e.name, position: e.position }, { refresh: true }); },
     changed: (k) => h.looks.changed(k),

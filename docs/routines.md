@@ -167,7 +167,18 @@ It orders the machines by nearest neighbour and 2-opt from where the body stands
 so the facts that fuel and working goals read are fresh. A machine it cannot reach or see is listed in `unreachable` with the reason
 (`walk: ...`, `look: ...`, `nothing there any more`, `out of time`); the others are still done. Result:
 `{ok, item, target, reserve, carried, left, machines: [{name, x, y, had, added, now, status, note?}], unreachable, seconds}`.
-When the bag holds no more than `reserve` of the fuel it fails at once (`you carry N coal and R of it stay in the bag`) without walking. A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
+When the bag holds too little coal for the machines (fuel above the reserve is less than they need) and the tool has fetch hands, it first fetches coal like a player
+(version 3, `FetchOptions`), in this order:
+
+| Source | Rule |
+|---|---|
+| Coal chest in Memory (a chest last seen holding coal, or one a coal drill drops into) | nearest first; `take_from` through the guarded hands, so a chest of another agent is refused and the reason names its owner; the chest keeps 10 coal (`COAL_CHEST_KEEP`, the charter's chest goal): all is taken, 10 put back |
+| Hand-mining (`gather` coal) | only when no chest gave coal and a coal patch in Memory is within 60 tiles; time is capped so fuelling still fits the 240 s |
+
+It takes what the machines need plus the reserve. A chat line ends the fetch at a safe point: ok, `interrupted: "chat"`, nothing visited.
+With no source it fails as `you carry N coal ...; looked for coal: <chests tried and why not>; <patch known or not> (nothing was visited)`.
+Fuel upkeep takes from chests with the same code (`takeCoalFromChests`). A coal drill that drops on the ground is not a source: it holds one piece.
+Without fetch hands a short bag fails at once (`you carry N coal and R of it stay in the bag`) without walking. A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
 driver runs the same routine in its final sequence and, as fuel upkeep, between model steps ([goals.md](goals.md)).
 
 **Fuel estimate.** `estimateFuel` gives, per burner machine the agent looked at, the seconds of burning left: the fuel the
