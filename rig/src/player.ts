@@ -612,7 +612,7 @@ export class Player {
     if (want) {
       const got = dirOf(placed.direction);
       if (got) this.hand = { item, dir: got }; // what the cursor really held
-      if (got !== want) {
+      if (!(got && facingAccepted(entity, got, want))) {
         // Turning a placed entity needs an empty hand (R would turn the held item): a kept hand is not touched.
         if (opts.keepCursor) return { ok: false, reason: `placed facing ${got ?? placed.direction}, not ${want}; not turned because the hand is kept (use rotateEntity)`, entity: placed };
         const fix = await this.rotateEntity(placed, want);
@@ -1062,6 +1062,15 @@ export class Player {
 }
 
 /** " (blocked by: 3 x stone-furnace, water)" for what lies within r tiles of at, or "" when nothing is known there. */
+/**
+ * A built entity faces `want` as far as a player can tell: an offshore pump takes its facing from the shore (R on the cursor does not
+ * turn it, nor can it be turned once built), and a steam engine has two ways only (south is north, west is east).
+ */
+export function facingAccepted(entity: string, got: Dir, want: Dir): boolean {
+  if (got === want || entity === 'offshore-pump') return true;
+  return entity === 'steam-engine' && turnsFor(got, want) % 2 === 0; // measured: R on its cursor and on the built engine toggles north/east only
+}
+
 export function describeBlock(obs: { boxes: number[][]; water: number[][]; names?: string[] } | null, at: Pos, r: number, where: string): string {
   if (!obs) return '';
   const count = new Map<string, number>();
