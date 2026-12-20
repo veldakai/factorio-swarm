@@ -526,7 +526,7 @@
           "title": "Two or three agents and a human on one map",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "tsc clean, 762 tests"
+          "note": "norm review fixes: reason length, chat throttle, playbook wording, mode prompts, coded skip, plans cap"
         },
         {
           "id": "roles-live",

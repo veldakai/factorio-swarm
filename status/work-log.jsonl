@@ -304,3 +304,7 @@
 {"at":"2026-12-20T10:48:47.398Z","item":"seed-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"load in episode rows, load-aware scheduler, ceiling search, clean rerun"}
 {"at":"2026-12-20T10:49:17.008Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"ownership modes open/norm/strict, reasons, touch events, plan lines"}
 {"at":"2026-12-20T10:56:35.780Z","item":"multi-agent-map","phase":"verify","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"tsc clean, 762 tests"}
+{"at":"2026-12-20T10:56:59.598Z","item":"multi-agent-map","phase":"accepted","note":"Owner decision: ownership is a norm (default), strict is opt-in, no human area on join. Unit-tested only; plan lines from chat and undo detection not built"}
+{"at":"2026-12-20T10:56:59.899Z","item":"multi-agent-map","phase":"committed","commit":"a5024ec"}
+{"at":"2026-12-20T10:57:21.417Z","item":"multi-agent-map","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing ownership modes"}
+{"at":"2026-12-20T10:58:57.914Z","item":"multi-agent-map","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"norm review fixes: reason length, chat throttle, playbook wording, mode prompts, coded skip, plans cap"}
