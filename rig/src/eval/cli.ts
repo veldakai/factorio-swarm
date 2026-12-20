@@ -6,6 +6,7 @@ import { runSuite, summary } from './run.ts';
 import { SCREEN_FILE, SEEDS_FILE, TRAIT_TEXT, chooseSets, readSeedSets, requireNotHeldOut, screen, type ScreenRow } from './seeds.ts';
 import { DEFAULT_SLOTS, expandSlots } from './slots.ts';
 import { runGate } from './gate.ts';
+import { cleanAtStart } from '../client.ts';
 import { runAb } from './ab.ts';
 import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './saves.ts';
 
@@ -126,6 +127,7 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
   const seeds = flag(a, 'seed')?.split(',').map(Number);
   if (seeds?.some((n) => !Number.isInteger(n))) throw new Error('--seed must be whole numbers');
   for (const s of seeds ?? []) requireNotHeldOut(s, false);
+  cleanAtStart(console.log);
   const { episodes, file } = await runSuite({ level, slots: slotsOf(a), seeds, caseId: flag(a, 'case'), budget, keep: a.flags.keep === true });
   console.log(summary(episodes) + `\nresults: ${file}`);
   if (episodes.some((e) => !e.pass)) throw new Error('some cases did not pass');

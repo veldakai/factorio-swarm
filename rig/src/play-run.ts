@@ -11,7 +11,7 @@ import { flag, isRunning, parseArgs, sleep, withTimeout } from './proc.ts';
 import { lockDir, takeLock } from './lock.ts';
 import { Rcon } from './rcon.ts';
 import { createServer, freePorts, loadServer, serverRunning, setAutoPause, setGamePassword, startServer, stopServer } from './server.ts';
-import { clientRunning, loadClient, startClient, stopClient } from './client.ts';
+import { cleanAtStart, clientRunning, loadClient, startClient, stopClient } from './client.ts';
 import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/slots.ts';
 import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
@@ -86,6 +86,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   say(`  caps: $${o.agentCap.toFixed(2)} per agent per hour, $${o.sessionCap.toFixed(2)} for the session`);
   if (checks.some((c) => !c.ok)) throw new Error('not starting: fix the FAIL lines above (nothing was started)');
   const password = resolvePassword(o, env); // a non-local bind never goes without one; before anything is touched
+  if (!o.dryRun) cleanAtStart(say);
   if (o.dryRun) { say(o.bind.mode === 'local' ? 'dry run: nothing was started' : 'dry run: nothing was started (a game password would be ' + (o.passwordEnv ? 'read from ' + o.passwordEnv : 'generated') + ')'); return; }
   if (password) secrets.push(password);
 

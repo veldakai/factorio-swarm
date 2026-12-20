@@ -5,7 +5,7 @@ import path from 'node:path';
 import { APP, ROOT, DYLIB, MAIN_ROOT, clientDir, requireName, testRootWarning } from './paths.ts';
 import { flag, parseArgs, isRunning } from './proc.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
-import { bridgeRequest, clientStatus, loadClient, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
+import { bridgeRequest, cleanStaleClients, clientStatus, describeClean, loadClient, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
 import { addItem, isState, listItems, readMatrix, setItemState, withStatusLock, writeMatrix } from './matrix.ts';
 import { guardSet, guardStatus, idleWarnings, land, listTrees } from './land.ts';
 import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
@@ -25,7 +25,9 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          --bridge exp loads the build of make -C bridge exp (this client only)
   swarm client profile <agent> background|watch|stream
                                          switch at run time (to or from stream restarts the client)
-  swarm client stop <agent>
+  swarm client stop <agent>               stops it; an ephemeral client's folder is removed (docs/environment.md)
+  swarm client clean [--dry-run] [--min-idle-min N]
+                                         remove folders of stopped, non-durable clients idle for 120 min or more
   swarm client shot <agent> [--out file] [--scale 0.5]
   swarm client window <agent> (--front | --back | --attach | --detach) [--frame x,y,w,h]
                                          front: show above other windows (watching); back: park below
@@ -119,7 +121,14 @@ async function server(sub: string | undefined, rest: string[]): Promise<void> {
 }
 
 async function client(sub: string | undefined, rest: string[]): Promise<void> {
-  const a = parseArgs(rest, ['attached', 'front', 'back', 'attach', 'detach']);
+  const a = parseArgs(rest, ['attached', 'front', 'back', 'attach', 'detach', 'dry-run']);
+  if (sub === 'clean') {
+    if (a.pos.length) throw new Error('usage: swarm client clean [--dry-run] [--min-idle-min N]');
+    const mins = flag(a, 'min-idle-min');
+    if (mins !== undefined && !(Number(mins) >= 0)) throw new Error('--min-idle-min must be a number of minutes');
+    console.log(describeClean(cleanStaleClients({ dryRun: a.flags['dry-run'] === true, minIdleMs: mins === undefined ? undefined : Number(mins) * 60_000 })));
+    return;
+  }
   const agent = requireName('agent', a.pos[0]);
   if (sub === 'start') {
     const srv = flag(a, 'server');
@@ -150,7 +159,7 @@ async function client(sub: string | undefined, rest: string[]): Promise<void> {
     if (!a.pos[1]) throw new Error("usage: swarm client call <agent> '<json>'");
     loadClient(agent);
     console.log(JSON.stringify(await bridgeRequest(agent, JSON.parse(a.pos[1]))));
-  } else throw new Error('usage: swarm client start|stop|profile|shot|window|call <agent>');
+  } else throw new Error('usage: swarm client start|stop|profile|shot|window|call <agent> | clean');
 }
 
 function matrix(sub: string | undefined, rest: string[]): void {

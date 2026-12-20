@@ -106,6 +106,27 @@ All three turn on the game's sprite atlas cache (`atlas-cache.dat` in the client
 about 0.9 GB), so a restart joins in 3 to 12 s instead of 20 to 90 s. The first start
 after a change of graphics settings rebuilds it.
 
+### Disk
+
+A client folder holds about 0.9 GB, nearly all of it the atlas cache (871 MB) and the crop cache
+(3.6 MB to 4.8 MB). The caches are the same bytes for every client of the same graphics settings, so
+there is one **template** per profile group (background and watch share one, stream has its own) in
+`runtime/cache-templates/<key>/`. The key hashes the graphics lines and the game binary, so a game
+update makes a new one. A client start clones the template into a folder that has no cache
+(`cp -c`, an APFS clone: no disk until a side changes). The first client of a profile with no template
+makes it, from its own cache, after it joined. Measured (Factorio 2.1.25, APFS, background profile):
+a clone costs about 20 MB of disk instead of 900 MB, the game does not rewrite it (modification time
+and size unchanged after join and stop), and the join takes 3.7 to 8.4 s, as with an own cache (3.7 s).
+
+| Client | What happens to its folder |
+| --- | --- |
+| Durable: `mira`, `kit`, `juno`, `otto` (the play session's agents) and any name in `runtime/durable-clients.json` (`{"names": ["x1"]}`) | Kept when stopped, with its one cache (a clone) |
+| Anything else (evaluation slots `e*1`, live tests, one-off names) | `swarm client stop` removes the folder after the client has stopped. Its logs (`factorio-current.log`, `bridge.log`, `client.out`, last 200 KB each) go to `runtime/client-logs/<name>-<time>/`; those folders are deleted after 7 days, and the oldest earlier when they pass 40 MB |
+| A stopped client left over from a crash | `swarm client clean` and the start of `swarm play start` and `swarm eval run` remove its folder when it is not running and has been idle (no start, no log write) for 2 hours |
+
+The clean never touches a running client (pid and command line, as `swarm status`), a symlink or
+anything outside `runtime/clients`. `swarm client profile` keeps the folder across its restart.
+
 Switch at run time with `swarm client profile <agent> <profile>`. Between background and
 watch only the window changes. To or from stream the client restarts (graphics settings
 are read at launch): the player leaves and rejoins.
@@ -164,7 +185,8 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm server rcon <name> <command>` | Operator console command |
 | `swarm client start <agent> (--server <name> \| --connect host:port) [--size WxH] [--attached] [--profile background\|watch\|stream] [--bridge exp]` | Start an agent's client and wait until it is in game; `--bridge exp` loads the experimental bridge build in this client only |
 | `swarm client profile <agent> background\|watch\|stream` | Switch profile; to or from stream restarts the client |
-| `swarm client stop <agent>` | Stop it |
+| `swarm client stop <agent>` | Stop it; an ephemeral client's folder is removed, logs kept (see Disk) |
+| `swarm client clean [--dry-run] [--min-idle-min N]` | Remove folders of stopped, non-durable clients idle for N minutes (default 120) and stale cache templates; `--dry-run` only reports |
 | `swarm client shot <agent> [--scale 0.5] [--out file]` | Save what the agent sees |
 | `swarm client window <agent> --front \| --back \| --attach \| --detach [--frame x,y,w,h]` | Show, park, hand over or move the window |
 | `swarm client call <agent> '<json>'` | Raw bridge request, for debugging |
@@ -183,7 +205,9 @@ Everything lives under `runtime/`:
 runtime/factorio.app                  the game (a space-free APFS clone)
 runtime/bridge/libfswarm-bridge.dylib the built bridge
 runtime/servers/<name>/               map, settings, server.json (ports, RCON password), server.out
-runtime/clients/<agent>/              config, player-data.json, bridge.sock, bridge.log, client.out, shots/
+runtime/clients/<agent>/              config, player-data.json, bridge.sock, bridge.log, client.out, shots/, caches (clones)
+runtime/cache-templates/<key>/        one atlas and crop cache per graphics profile group
+runtime/client-logs/<agent>-<time>/   logs of removed client folders (7 days, 40 MB)
 ```
 
 `FSWARM_SERVERS_ROOT` and `FSWARM_LOCKS_ROOT` move the servers and locks directories. They are test-only (unit tests
