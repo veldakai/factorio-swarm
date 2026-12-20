@@ -34,6 +34,9 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - Then record, commit and report as the delivery skill says.
 
 ## Rules that came out of reviews
+- Diagnose before you repair. When something fails for a reason you have not measured, measure it (one small probe, the real values) and report the cause; do not add retries, heals or timers around a guess. If the brief asks for a repair and you cannot find the cause, stop and say so.
+- Build the least that meets the brief. Prefer a manual command and a clear status line over automatic recovery.
+- For anything a person sees or hears, your report states what was observed in the real thing, or says "proven against a fake only".
 - Unit tests with fake hands do not prove the agent can play. A change to how tools, routines or the driver reach the game (agent/src hands, guards, tools, driver, loop; rig/src/player.ts, bridge.ts, senses.ts) needs one live smoke before landing: a scripted behaviour case or a short agent run, with walk and look succeeding. A wrapper around the real Player gets a test that drives the real Player class through it.
 - When a policy or wording changes, grep playbooks, charters, reflexes and prompts for the old wording.
 - Do not add a restriction on what game agents may do unless behaviour was observed that needs it: prefer recording what happens. The owner decides such rules from facts.

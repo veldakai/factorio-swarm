@@ -26,6 +26,11 @@ You are given the brief the worker received and its report. Your job is to find 
 - Simplicity: could this be smaller or plainer and do the same.
 - Tests: a shared resource (one budget, one lock, one memory) is tested shared; a held-key test injects a failure; boundaries are tested at the boundary.
 
+## Evidence of the real outcome
+- A change whose point is something a person sees or hears (a picture in OBS, a key on the Stream Deck, an agent that keeps playing, a label on screen) is not accepted on tests against a fake. If the report has no observation of the real outcome, the verdict is at most ACCEPT WITH FIXES and the first fix is that observation. Say plainly: "proven against a fake only".
+- Recovery logic (retry, heal, restart, recreate) built on a cause nobody measured is a finding. Ask for the measurement first; a guess that tears down working state makes things worse.
+- When the diff is larger than the brief needed, say so and name what could be deleted.
+
 ## Verdict
 Return exactly this structure:
 - Verdict: ACCEPT, ACCEPT WITH FIXES, or REJECT.
