@@ -1,0 +1,134 @@
+# Play session: you and the agents on one map
+
+One command starts a local server on the game's default map, a few AI agents (each in
+its own hidden game client) and keeps watch while you play with them.
+
+Status: the start, the agents' play, status and stop work (smoke run: two agents, five
+minutes, no human). **Not verified:** a human actually joining (the pause, the resume and
+the protection of your area are unit tested and the pause was tried by hand).
+
+## Before you start (once)
+
+| Check | How |
+| --- | --- |
+| The rig is set up | `./swarm setup` has run (game copy and bridge) |
+| Claude sign-in for the agents | `ant auth login --profile swarm` (lasts some weeks; a 401 means repeat it) |
+| Your game is the same version | The server runs Factorio **2.1.25** with Space Age (your version is shown in the main menu). Another version, or no Space Age, is refused when you press Connect |
+| Your in-game name | The name in your Factorio profile. The command asks for it and never guesses it |
+| Grafana (optional) | `./swarm obs up`, to watch the agents |
+| Jev key (optional) | See below |
+
+Check everything without starting a game (versions, free memory, ports, key variables by
+name, one free Claude call):
+
+```sh
+./swarm play start --owner YOUR_NAME --dry-run
+```
+
+## Start
+
+```sh
+./swarm play start --owner YOUR_NAME
+```
+
+The terminal stays open and prints the address. Ctrl-C stops everything it started.
+About a minute later the agents are at work.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--owner NAME[,NAME]` | required | Your in-game name; only you can give the agents rules |
+| `--agents 2` or `ada,bo` | 2 (mira, kit) | How many (1 to 4) or their in-game names |
+| `--seed N` | random, printed | Map seed; the map has the game's default settings (biters on) |
+| `--bind local\|lan\|IPV4` | local | Who can reach the server (below) |
+| `--no-auto-pause` | pause when nobody is online | Keep the game running without you |
+| `--planner` | off | The planner (starter intent) sets the goals instead of the burner-city-2 charter |
+| `--agent-cap`, `--session-cap` | 1.00 per hour, 3.00 | USD limits per agent and for the session |
+| `--no-jev`, `--no-team` | on | Jev shadow mode, the shared team board |
+| `--name play` | play | Names the session and its server; the same name reuses its map |
+
+Every agent runs Claude Haiku 5.5 with the burner-city playbook. The Claude profile is
+given to the agent processes only, never exported.
+
+**Jev (optional).** Shadow mode asks Jev beside Claude about each chat line the agents
+hear, only to compare; Claude's answer is the one used. It sends those lines, with the
+speaker's name, to TypeSafe. It is on only when a key variable is set in the shell that
+runs the command. The command never reads the `.envrc` file; you load it for that one
+command:
+
+```sh
+( set -a; . ../.envrc; set +a; unset CLAUDE_CONFIG_DIR; ./swarm play start --owner YOUR_NAME )
+```
+
+## Join
+
+Factorio, Multiplayer, Connect to address, type what the command printed (also in
+`./swarm play status`):
+
+| `--bind` | Address | Who can join |
+| --- | --- | --- |
+| `local` (default) | `127.0.0.1:PORT` | This Mac only |
+| `lan` | `127.0.0.1:PORT` here, `LAN-IP:PORT` from another machine (printed) | Anyone on your network |
+
+No password and no account check: use `lan` only on a network you trust. macOS may ask
+once to allow incoming connections. While no human is online the game pauses (10 s after
+the last one left, and not in the first 30 s) and the agents are put to sleep with it.
+When you join, both run again. With `--no-auto-pause` it never pauses. Autosave stays on
+(every 10 minutes).
+
+When you join, the board protects a 32 by 32 tile square around where you stand and
+whatever you build (checked every 20 s). Agents are refused inside it, and a standing
+rule tells them to leave your chests and buildings alone.
+
+## Talk to the agents
+
+Type in the game chat. Only the names given to `--owner` can give rules. Address an agent
+by name ("mira, ...") or everyone ("everyone, ...").
+
+| You type | What happens | Works today |
+| --- | --- | --- |
+| `mira, put a wooden chest next to the furnace` | Stored as a rule, shown in every later prompt; mira replies "Understood"; her operator is told it is top priority, ahead of the current goal | Rule, reply and priority note: unit tested. Whether the build succeeds depends on her hands |
+| `everyone, always keep coal in the furnaces` | A standing rule for each agent, each replies | Unit tested |
+| A question to an agent | The operator is told it was asked and may answer in chat | Not reliable |
+| A line from someone who is not an owner | No rule; the agent replies "I take orders only from NAME" | Verified live |
+| A line the agent cannot place | It asks you to say it again, shorter | Unit tested |
+
+Not working yet: orders that need what the hands cannot do (belt routes, trains,
+combat), taking back a rule by chat (edit `runtime/agents/NAME/rulebook.json`), voice.
+An instruction becomes a note and a rule, not a new goal in the charter: the charter
+check for the old goal still runs.
+
+## Watch
+
+| What | Where |
+| --- | --- |
+| State, goals, spend | `./swarm play status` |
+| The live page, one card per agent | http://127.0.0.1:3030/d/swarm-live |
+| OBS pages | [observability.md](observability.md#stream) |
+| Agent output | `runtime/play/NAME/agent-NAME.log` |
+
+## Stop
+
+Ctrl-C in the terminal, or `./swarm play stop` from another one. Both stop the agents,
+their clients and the server this session started, by name, and nothing else. A server
+that was already running is left alone. Your own game keeps running; it loses the
+connection.
+
+## Cost
+
+Claude Haiku 5.5 costs about 0.18 USD per agent-hour measured, so two agents about
+0.36 USD per hour. The agent cap (1.00 per hour each) and the session cap (3.00) stop
+them earlier; a stopped agent leaves the game running. Jev adds about 0.04 USD per
+million input tokens: next to nothing.
+
+## Known limits today
+
+- The agents play the burner stage and early power only (drills, furnaces, a lab). Nothing
+  beyond.
+- The default map has biters and the agents do not fight. They can die.
+- They can idle or fail a task and retry; a run is not smooth yet.
+- The team of agents is new: two agents may still work on the same patch.
+- Your protected area follows you and your builds with a delay of up to 20 s; if an agent
+  already holds a claim where you stand, the protection waits until it lapses.
+- A long pause (hours) with the agents stopped was not tried; after a pause they can fail a
+  call that was in flight and carry on.
+- Version or DLC mismatch of your game: the refusal is Factorio's own and was not tried here.

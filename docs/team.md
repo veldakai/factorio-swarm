@@ -34,7 +34,7 @@ left by a dead process (no lost post, one winner per task and per area).
 - The prompt gets one line "Board. Claims: ... Tasks: ..." when it changed since the last step, and new messages, quoted.
 - Every board event is a short span on the trace (`board claim_area`, `board violation_refused`, ...) and a line in `events.jsonl`. The loader reads `runtime/games/*/events.jsonl` into the Postgres table `swarm.board_event` (migration 0012; not yet run against the database).
 - Game chat gets one line only when an agent claims an area within 30 tiles of a human's claim: `[b1] working in (x1,y1)-(x2,y2): purpose`.
-- Turn it on for a real run with `FSWARM_BOARD=SERVER swarm agent run ...`.
+- Turn it on for a real run with `FSWARM_BOARD=SERVER swarm agent run ...`. `swarm play` ([play.md](play.md)) turns it on and wires the human protection to the join: it protects a square around each human who joins and widens it to what they build (by the game's `last_user`, every 20 s). Not tried with a real human.
 
 ## Human builds: what is and is not possible
 

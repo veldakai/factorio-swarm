@@ -155,6 +155,7 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm client shot <agent> [--scale 0.5] [--out file]` | Save what the agent sees |
 | `swarm client window <agent> --front \| --back \| --attach \| --detach [--frame x,y,w,h]` | Show, park, hand over or move the window |
 | `swarm client call <agent> '<json>'` | Raw bridge request, for debugging |
+| `swarm play start --owner NAME \| status \| stop` | A play session with a human: server on the default map, agents, watcher ([play.md](play.md)) |
 | `swarm status` | Servers, clients, whether each is running and reachable |
 | `swarm flow TRACE [--json]` | From a recorded run (run id, run directory or agent trace file): idle share by cause, model latency, longest stalls, actions per minute and the kinds of operator decision ([agents.md](agents.md#flow)); reads files only |
 | `swarm obs up` / `load` / `check` | The Grafana dashboard and its stores (see [observability.md](observability.md)) |

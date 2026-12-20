@@ -40,6 +40,7 @@ To play alongside: connect your own Factorio to `127.0.0.1:<port>` (see `swarm s
 
 | Read this | To learn |
 | --- | --- |
+| [docs/play.md](docs/play.md) | Play with the agents: one command starts a server and agents, how to join and what to say |
 | [docs/environment.md](docs/environment.md) | How the pieces fit, what is allowed, how to operate it |
 | [docs/bridge.md](docs/bridge.md) | The in-client library: protocol, internals, porting to a new game version |
 | [docs/observability.md](docs/observability.md) | The dashboard (Grafana) and the stack behind it in podman (Prometheus, Loki, Tempo, Postgres): `swarm obs`, the build matrix and work log |

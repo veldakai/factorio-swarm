@@ -50,9 +50,17 @@ const withRcon = async <T>(name: string, fn: (r: Rcon) => Promise<T>): Promise<T
   const rcon = await withTimeout(Rcon.connect('127.0.0.1', info.rconPort, info.rconPassword), 5000, 'rcon connect');
   try { return await fn(rcon); } finally { rcon.close(); }
 };
+/** Who is connected. The first replies of a fresh server are not always JSON, so it asks up to three times. */
 const players = async (name: string): Promise<Human[]> => withRcon(name, async (r) => {
-  const j = JSON.parse(await withTimeout(r.lua(PLAYERS_LUA), 8000, 'rcon players'));
-  return Array.isArray(j) ? j : [];
+  for (let i = 0; ; i++) {
+    try {
+      const j = JSON.parse(await withTimeout(r.lua(PLAYERS_LUA), 8000, 'rcon players'));
+      return Array.isArray(j) ? j : [];
+    } catch (e) {
+      if (i >= 2) throw e;
+      await sleep(500);
+    }
+  }
 });
 
 /** Agent state files: the standing rule about the human's things, and a new map's chat ticks start again. */
