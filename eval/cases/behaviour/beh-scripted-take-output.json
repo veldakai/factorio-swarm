@@ -1,7 +1,7 @@
 {
   "id": "beh-scripted-take-output",
   "level": "behaviour",
-  "version": 1,
+  "version": 2,
   "proves": "the take_from tool empties a furnace output into the inventory",
   "tags": [
     "tools",
@@ -43,7 +43,8 @@
             {
               "name": "@f.name",
               "x": "@f.x",
-              "y": "@f.y"
+              "y": "@f.y",
+              "reason": ""
             }
           ]
         ]

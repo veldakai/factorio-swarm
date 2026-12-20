@@ -1,7 +1,7 @@
 {
   "id": "beh-scripted-build-fuel-furnace",
   "level": "behaviour",
-  "version": 1,
+  "version": 2,
   "proves": "place and insert_into in one run build a stone furnace and fuel it",
   "tags": [
     "tools",
@@ -38,7 +38,8 @@
             {
               "item": "stone-furnace",
               "x": "x+3",
-              "y": "y+0"
+              "y": "y+0",
+              "reason": ""
             }
           ]
         ]

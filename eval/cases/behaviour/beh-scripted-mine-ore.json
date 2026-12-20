@@ -1,7 +1,7 @@
 {
   "id": "beh-scripted-mine-ore",
   "level": "behaviour",
-  "version": 1,
+  "version": 2,
   "proves": "the mine tool takes one iron ore from a tile found by the setup",
   "tags": [
     "tools",
@@ -34,7 +34,8 @@
             {
               "name": "@ore.name",
               "x": "@ore.x",
-              "y": "@ore.y"
+              "y": "@ore.y",
+              "reason": ""
             }
           ]
         ]
