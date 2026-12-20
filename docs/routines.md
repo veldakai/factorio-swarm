@@ -145,7 +145,7 @@ driver runs the same routine in its final sequence and, as fuel upkeep, between 
 
 **Fuel estimate.** `estimateFuel` gives, per burner machine the agent looked at, the seconds of burning left: the fuel the
 look showed (items times their energy from `data/gamedata.json`) divided by the machine's power, less the time since the look.
-A machine seen idle (waiting for items, no ore, output full) burns nothing, so its estimate does not fall. A stale look
+A machine seen idle (waiting for items, no ore, output full) burns nothing, so its estimate does not fall for 300 s; an older idle look is unknown and the machine is visited. A stale look
 still counts; the next look replaces the estimate. A machine that was only placed has no estimate.
 
 **Upkeep thresholds** (`agent/src/upkeep.ts`, game time):
@@ -158,6 +158,11 @@ still counts; the next look replaces the estimate. A machine that was only place
 | Between rounds at least | 300 s; at most 20 rounds and 10 no-coal notes per run |
 | Mid-task (after the first step of a task) | waits, unless a machine is estimated empty |
 | While a window is open | never |
+| With an item in the hand | not, unless a machine is estimated empty; the line then says "hand cleared" |
+| Wall time of one step | 60 s for the chest walk and the round together; the round ends between machines and reports the rest |
+| Run-wide round cap reached | the model gets one line: upkeep has stopped, refuelling is its job |
+
+The loop never starts a model step while the upkeep hook is unsettled: at 90 s it aborts the hook and waits up to 30 s more.
 
 ## gather: no trees
 

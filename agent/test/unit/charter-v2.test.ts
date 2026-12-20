@@ -67,6 +67,19 @@ test('an entity may be a list of names: holds_item and seen_at_least accept any 
   assert.equal(run1({ ...seen, count: 3 }, m, 110).status, 'not_done');
 });
 
+test('shared fixture: the agent check gives the verdicts of any-chest-case.json', () => {
+  const fx = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'any-chest-case.json'), 'utf8'));
+  for (const c of fx.cases) {
+    const m = new Memory();
+    c.entities.forEach((e: { name: string; coal: number }, i: number) => {
+      hover(m, 'e' + i, { name: e.name, type: 'container', position: { x: i, y: 0 }, contents: e.coal ? [{ name: 'coal', count: e.coal }] : [] }, 100);
+    });
+    assert.equal(run1(fx.holds, m, 110).status === 'done', c.holds, 'holds: ' + c.name);
+    m.remember('around', 'k', { entities: c.entities.map((e: { name: string }) => ({ name: e.name })) }, clock(100));
+    assert.equal(run1(fx.seen, m, 110).status === 'done', c.seen, 'seen: ' + c.name);
+  }
+});
+
 test('a charter file accepts a list of entity names for those two kinds and rejects an empty or mixed one', () => {
   const doc = (entity: unknown) => JSON.stringify({ name: 'x', version: 1, text: 't', profile: {}, goals: [{ id: 'a', title: 'a', kind: 'task', check: { kind: 'state', is: 'seen_at_least', entity, count: 1 } }] });
   const load = (entity: unknown) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ent-')); fs.writeFileSync(path.join(d, 'x.json'), doc(entity)); try { return loadCharter('x', d); } finally { fs.rmSync(d, { recursive: true }); } };

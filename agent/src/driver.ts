@@ -28,7 +28,7 @@ export type RunOne = (goal: string, tracer: Tracer, hooks: TaskHooks) => Promise
 export type TaskHooks = {
   afterTool(tool: string): Promise<'stop' | void>;
   /** Called before each model step: the fuel upkeep rung. A line it returns is shown to the model. */
-  beforeStep?(): Promise<string | undefined>;
+  beforeStep?(signal?: AbortSignal): Promise<string | undefined>;
 };
 
 export type DriverOptions = {
@@ -326,10 +326,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const text = final ? finalText(await known()) : goalText(charter, goal, results.get(goal.id), reports.get(goal.id), outline(results), { known: await known(), hover: await hoverFor(goal, results.get(goal.id)), refuel: burnerGoal(goal) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '');
       let stepNo = 0;
-      const hooks: TaskHooks = { beforeStep: async () => {
+      const hooks: TaskHooks = { beforeStep: async (signal) => {
         if (!o.upkeep || killed) return;
         try {
-          const r = await o.upkeep.step({ boundary: stepNo++ === 0 });
+          const r = await o.upkeep.step({ boundary: stepNo++ === 0, ...(signal ? { signal } : {}) });
           if (!r) return;
           if (r.ran) upkeepRounds++;
           o.tracer.startSpan('upkeep', { parent: span, attributes: { 'swarm.upkeep_ran': r.ran, 'swarm.upkeep_ok': r.ok, 'swarm.upkeep_line': r.line.slice(0, 600), 'swarm.upkeep_round': upkeepRounds } }).end();

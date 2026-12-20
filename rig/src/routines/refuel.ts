@@ -31,6 +31,8 @@ export type RefuelOptions = {
   /** Which machines; default every remembered burner machine. */
   machines?: Machine[];
   maxSeconds?: number;
+  /** Aborts the round between machines: what was done is reported, the rest is listed as not visited. */
+  signal?: AbortSignal;
   now?: () => number;
 };
 export type Row = { name: string; x: number; y: number; had?: number; added: number; now?: number; status?: string; note?: string };
@@ -80,7 +82,11 @@ export function burnOf(data: Pick<GameData, 'machines' | 'drills' | 'fuels' | 'p
 const IDLE = /waiting|no.?minable|full.?output|no.?ingredients|no.?input|disabled|no.?power/i;
 
 /** What the fuel of one remembered burner machine is worth now: the look's fuel, less the burning since (none if it was seen idle). */
-export type FuelEstimate = { name: string; position: Pos; /** Seconds of burning left; 0 when it was seen without fuel. */ seconds: number; items: number; ageSeconds: number; idle: boolean; watts: number };
+export type FuelEstimate = { name: string; position: Pos; /** Seconds of burning left; 0 when it was seen without fuel. */ seconds: number; items: number; ageSeconds: number; idle: boolean; watts: number;
+  /** Seen idle more than IDLE_TRUST_SECONDS ago: whether it burns now is not known, so it counts as due for a visit. */
+  unknown: boolean };
+/** An idle observation is believed for this long (it burns nothing while idle); older, the machine may have started again. */
+export const IDLE_TRUST_SECONDS = 300;
 
 /**
  * An estimate per remembered burner machine that was looked at (hover facts only: a machine only placed has no fuel reading).
@@ -96,7 +102,7 @@ export function estimateFuel(memory: Looks['memory'] | Memory, now: Clock, burn:
     const have = (f.value.fuel ?? []).reduce((s, i) => s + i.count * burn.joules(i.name), 0);
     const idle = !!f.value.status && IDLE.test(f.value.status);
     const ageSeconds = f.ageTicks / 60;
-    const e: FuelEstimate = { name: f.value.name, position: f.value.position, seconds: Math.max(0, have / watts - (idle ? 0 : ageSeconds)), items: fuelOf(f.value), ageSeconds, idle, watts };
+    const e: FuelEstimate = { name: f.value.name, position: f.value.position, seconds: Math.max(0, have / watts - (idle ? 0 : ageSeconds)), items: fuelOf(f.value), ageSeconds, idle, watts, unknown: idle && ageSeconds > IDLE_TRUST_SECONDS };
     const same = out.findIndex((o) => o.name === e.name && dist(o.position, e.position) < 0.5);
     if (same < 0) out.push(e); else if (e.ageSeconds < out[same].ageSeconds) out[same] = e;
   }
@@ -157,7 +163,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       const m = todo[k];
       const row = (extra: Partial<Row>): Row => ({ name: m.name, x: r1(m.position.x), y: r1(m.position.y), added: 0, ...extra });
       const lost = (reason: string) => unreachable.push({ name: m.name, x: r1(m.position.x), y: r1(m.position.y), reason });
-      if (now() - t0 > maxMs) { for (const r of todo.slice(k)) unreachable.push({ name: r.name, x: r1(r.position.x), y: r1(r.position.y), reason: 'out of time' }); break; }
+      if (now() - t0 > maxMs || o.signal?.aborted) { for (const r of todo.slice(k)) unreachable.push({ name: r.name, x: r1(r.position.x), y: r1(r.position.y), reason: o.signal?.aborted ? 'aborted' : 'out of time' }); break; }
       if (dist(me, m.position) > REACH_WALK) {
         const w = await h.walkTo(m.position, 3.5);
         if (!w.ok) { lost(`walk: ${w.reason}`); continue; }

@@ -18,6 +18,7 @@ export const GAP_TICKS = 18000;
 export const MAX_ROUNDS = 20;
 /** Notes that coal is missing, per run. */
 export const MAX_NOTES = 10;
+export const MAX_SECONDS = 60;
 const CHESTS = /chest$/;
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
@@ -28,10 +29,12 @@ export type UpkeepHands = {
   position(): Promise<Pos>;
   /** Coal in the bag as the inventory shows it. */
   carried(item: string): Promise<number | null>;
-  walkTo(p: Pos, reach: number): Promise<Result>;
+  walkTo(p: Pos, reach: number, timeoutMs?: number): Promise<Result>;
+  /** The item the hand (cursor) holds, or null. Taking or inserting puts it back: that is "hand cleared". */
+  cursor(): Promise<string | null>;
   takeFrom(e: Machine, item: string): Promise<Result<{ taken: Record<string, number> }>>;
   /** The refuel round for these machines (reserve 0: the machines come first). */
-  round(o: { machines: Machine[]; target: number }): Promise<RefuelResult>;
+  round(o: { machines: Machine[]; target: number; maxSeconds: number; signal?: AbortSignal }): Promise<RefuelResult>;
   /** The inventory or the hover facts changed under Memory's feet. */
   changed(kind: string): void;
 };
@@ -46,12 +49,15 @@ export type UpkeepOptions = {
   maxRounds?: number;
   maxNotes?: number;
   target?: number;
+  /** Wall seconds one step may use, walking to a chest and the round together. Default 60. */
+  maxSeconds?: number;
+  now?: () => number;
 };
 /** What one step did, for the span and the one line to the model. */
 export type UpkeepReport = { line: string; ran: boolean; ok: boolean; detail?: unknown };
 export type Upkeep = {
   /** boundary: the model is between tasks or at the first step of one. Mid-task a round waits unless a machine is estimated empty. Default true. */
-  step(o?: { boundary?: boolean }): Promise<UpkeepReport | undefined>; rounds(): number; notes(): number;
+  step(o?: { boundary?: boolean; signal?: AbortSignal }): Promise<UpkeepReport | undefined>; rounds(): number; notes(): number;
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -66,6 +72,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const maxNotes = o.maxNotes ?? MAX_NOTES;
   const target = o.target ?? UPKEEP_TARGET;
   const visit = o.visitSeconds ?? VISIT_SECONDS;
+  const now_ = o.now ?? Date.now;
+  let told = false; // the line that upkeep has stopped was sent
   let rounds = 0, notes = 0;
   let last: number | undefined; // tick of the last attempt (round or note)
 
@@ -96,19 +104,29 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return list.sort((a, b) => dist(a, from) - dist(b, from))[0];
   };
 
-  const step = async (s: { boundary?: boolean } = {}): Promise<UpkeepReport | undefined> => {
-    if (rounds >= maxRounds && notes >= maxNotes) return undefined;
+  const step = async (s: { boundary?: boolean; signal?: AbortSignal } = {}): Promise<UpkeepReport | undefined> => {
+    if (rounds >= maxRounds) {
+      if (told) return undefined;
+      told = true;
+      return { ran: false, ok: false, line: `Fuel upkeep has stopped: its limit of ${maxRounds} rounds for this run is reached. Refuelling is your job from now on (refuel_round).` };
+    }
     const tick = await o.tick();
     if (last !== undefined && tick - last < gap) return undefined;
     const now = { tick, wall: 0 };
     const all = estimateFuel(o.memory, now, o.burn);
-    const low = all.filter((e) => e.seconds < floor);
+    const low = all.filter((e) => e.seconds < floor || e.unknown);
     if (!low.length) return undefined;
-    if (s.boundary === false && !all.some((e) => e.seconds <= 0)) return undefined; // mid-way through a build: not now, not an attempt
+    const empty = all.some((e) => e.seconds <= 0 && !e.unknown);
+    if (s.boundary === false && !empty) return undefined; // mid-way through a build: not now, not an attempt
     if (await o.hands.guiOpen()) return undefined; // the model is using a window: not now, not an attempt
+    const held = await o.hands.cursor();
+    if (held && !empty) return undefined; // an item in the hand would be put back: only for a machine that is empty
+    const cleared = held ? `hand cleared (it held ${held})` : '';
+    const deadline = now_() + (o.maxSeconds ?? MAX_SECONDS) * 1000;
+    const left = () => deadline - now_();
     // The ones that will be low soon go with them: the walk is the cost. The routine orders them as a short tour.
-    const todo = all.filter((e) => e.seconds < visit);
-    const names = (l: FuelEstimate[]) => l.map((e) => `${e.name} at ${at(e.position)} (${e.seconds < 1 ? 'no fuel' : `about ${mins(e.seconds)} left`})`).join('; ');
+    const todo = all.filter((e) => e.seconds < visit || e.unknown);
+    const names = (l: FuelEstimate[]) => l.map((e) => `${e.name} at ${at(e.position)} (${e.unknown ? `seen idle ${mins(e.ageSeconds)} ago, state unknown` : e.seconds < 1 ? 'no fuel' : `about ${mins(e.seconds)} left`})`).join('; ');
     const coalSeconds = (e: FuelEstimate) => o.burn.joules('coal') / e.watts;
     const need = Math.ceil(todo.reduce((s, e) => s + Math.max(0, target - e.seconds / coalSeconds(e)), 0));
     let carried = (await o.hands.carried('coal')) ?? 0;
@@ -117,7 +135,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (carried < need && rounds < maxRounds) {
       const me = await o.hands.position();
       for (const c of coalChests(now, me)) {
-        const w = dist(me, c.position) > 6 ? await o.hands.walkTo(c.position, 3.5) : { ok: true as const };
+        if (left() < 5000 || s.signal?.aborted) { took.push('out of time before the chest'); break; }
+        const w = dist(me, c.position) > 6 ? await o.hands.walkTo(c.position, 3.5, Math.max(1000, left() - 3000)) : { ok: true as const };
         if (!w.ok) { took.push(`could not walk to the ${c.name} at ${at(c.position)} (${w.reason})`); continue; }
         const t = await o.hands.takeFrom({ name: c.name, position: c.position }, 'coal');
         o.hands.changed('inventory'); o.hands.changed('at');
@@ -136,7 +155,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     rounds++;
     let r: RefuelResult;
     try {
-      r = await o.hands.round({ machines: todo.map((e) => ({ name: e.name, position: e.position })), target });
+      r = await o.hands.round({ machines: todo.map((e) => ({ name: e.name, position: e.position })), target, maxSeconds: Math.max(3, left() / 1000), ...(s.signal ? { signal: s.signal } : {}) });
     } catch (e) {
       o.hands.changed('inventory'); o.hands.changed('at');
       return { ran: true, ok: false, line: `Fuel upkeep failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}. Check ${names(low)} yourself.` };
@@ -144,7 +163,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const added = r.machines.reduce((s, m) => s + m.added, 0);
     const fuelled = r.machines.filter((m) => m.added > 0).length;
     const where = await o.hands.position().catch(() => undefined);
-    const bits = [...took, `added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...(r.unreachable.length ? [`could not reach ${r.unreachable.map((u) => `${u.name} at ${u.x}, ${u.y}: ${u.reason}`).join(', ')}`] : [])];
+    const bits = [...took, ...(cleared ? [cleared] : []), `added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...(r.unreachable.length ? [`could not reach ${r.unreachable.map((u) => `${u.name} at ${u.x}, ${u.y}: ${u.reason}`).join(', ')}`] : [])];
     const line = r.ok
       ? `Fuel upkeep (done for you, it walked): ${names(low)} was low; ${bits.join('; ')}; the bag now holds about ${r.left} coal${where ? `; you stand at ${at(where)}` : ''}.`
       : `Fuel upkeep failed: ${r.reason}${added ? ` (${bits.join('; ')})` : ''}. Low: ${names(low)}.`;

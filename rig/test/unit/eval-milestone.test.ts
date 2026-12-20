@@ -206,6 +206,32 @@ test('window twin: the poll asks for the status of every machine and the charter
   assert.match(pollLua(nodes), /st\["furnaces-working"\] = [^]*find_entities_filtered\{name = "stone-furnace"/);
 });
 
+test('twin: an empty entity list is rejected, not turned into "any entity"', () => {
+  assert.throws(() => luaFor({ kind: 'state', is: 'seen_at_least', entity: [], count: 1 }), /name list is empty/);
+  assert.throws(() => luaFor({ kind: 'state', is: 'holds_item', entity: [], item: 'coal', min: 1, count: 1 }), /name list is empty/);
+});
+
+test('shared fixture: the twin gives the verdicts of any-chest-case.json (its Lua is read back for names, item, thresholds)', () => {
+  const fx = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'agent', 'test', 'fixtures', 'any-chest-case.json'), 'utf8'));
+  type E = { name: string; coal: number };
+  // No Lua here: read what the generated code asks for and answer it over the fixture's entities.
+  const twin = (check: unknown, entities: E[]): boolean => {
+    const lua = luaFor(check as Parameters<typeof luaFor>[0])!;
+    const names = [...(/name = \{([^}]*)\}/.exec(lua)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(names.length, lua);
+    const mine = entities.filter((e) => names.includes(e.name));
+    const item = /get_item_count\("([^"]+)"\)/.exec(lua);
+    if (!item) return mine.length >= Number(/>= (\d+)$/.exec(lua)![1]); // seen_at_least: "return #... >= N"
+    assert.equal(item[1], 'coal');
+    const [, min, count] = [...lua.matchAll(/>= (\d+)/g)].map((m) => m[1]).slice(-2).reduce<string[]>((a, v) => [...a, v], ['']);
+    return mine.filter((e) => e.coal >= Number(min)).length >= Number(count);
+  };
+  for (const c of fx.cases) {
+    assert.equal(twin(fx.holds, c.entities), c.holds, 'holds: ' + c.name);
+    assert.equal(twin(fx.seen, c.entities), c.seen, 'seen: ' + c.name);
+  }
+});
+
 test('every check kind of burner-city-2 has a twin that names its own thresholds', () => {
   const nodes = nodesOf(loadCharter('burner-city-2'));
   assert.deepEqual(nodes.filter((n) => n.leaf && !n.lua).map((n) => n.id), []);

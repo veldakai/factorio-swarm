@@ -114,7 +114,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
-      ...(ears || wired || hooks?.beforeStep ? { beforeStep: async () => [await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.()].filter(Boolean).join('\n') || undefined } : {}),
+      ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
     });
     const firstCallFailed = (detail: string, steps: number) => {
       const auth = /^(auth|client):/.test(detail);
@@ -137,9 +137,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         guiOpen: async () => (await h.self()).opened !== 'none',
         position: async () => (await h.self()).position,
         carried: async (item) => { const inv = await h.looks.inventory({ refresh: true }); return inv.ok ? inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) : null; },
-        walkTo: (p, reach) => h.walkTo(p, reach),
+        cursor: async () => (await h.self()).cursor?.name ?? null,
+        walkTo: (p, reach, ms) => h.walkTo(p, reach, ms),
         takeFrom: (e, item) => h.takeFrom(e, item),
-        round: (r) => refuelRound(h as RefuelHands, { machines: r.machines, target: r.target, reserve: 0 }),
+        round: (r) => refuelRound(h as RefuelHands, { machines: r.machines, target: r.target, reserve: 0, maxSeconds: r.maxSeconds, ...(r.signal ? { signal: r.signal } : {}) }),
         changed: (k) => h.looks.changed(k),
       };
       const upkeep = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHands, burn: burnOf(loadGameData()) });

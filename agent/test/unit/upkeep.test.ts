@@ -6,6 +6,11 @@ import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, estimateFuel, type Burn, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
 import { makeUpkeep, FLOOR_SECONDS, GAP_TICKS, UPKEEP_TARGET, VISIT_SECONDS, type UpkeepHands } from '../../src/upkeep.ts';
+import { runTask } from '../../src/loop.ts';
+import { Budget } from '../../src/budget.ts';
+import { ScriptedModel, calls, say } from '../../src/model.ts';
+import { defaultTools } from '../../src/tools.ts';
+import { fakeHands } from './helpers.ts';
 import { runCharter } from '../../src/driver.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import type { Charter } from '../../src/goals.ts';
@@ -17,11 +22,12 @@ const DRILL: Pos = { x: 10, y: 10 };
 const hover = (over: Partial<Hovered>): Hovered => ({ name: 'burner-mining-drill', type: 'mining-drill', position: DRILL, status: 'working', fuel: [{ name: 'coal', count: 5 }], ...over });
 const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
 
-function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number } = {}) {
+function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number; cursor?: string } = {}) {
   const memory = new Memory();
-  const st = { tick: 1000, carried: o.carried ?? 20, gui: o.gui ?? false, calls: [] as string[], rounds: 0, targets: [] as number[], pos: { x: 0, y: 0 } };
+  const st = { tick: 1000, carried: o.carried ?? 20, gui: o.gui ?? false, cursor: (o.cursor ?? null) as string | null, clock: 0, calls: [] as string[], rounds: 0, targets: [] as number[], pos: { x: 0, y: 0 } };
   const hands: UpkeepHands = {
     guiOpen: async () => st.gui,
+    cursor: async () => st.cursor,
     position: async () => st.pos,
     carried: async () => st.carried,
     walkTo: async (p) => { st.calls.push(`walk ${p.x},${p.y}`); st.pos = p; return { ok: true }; },
@@ -39,8 +45,8 @@ function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => Refuel
     },
     changed: (k) => st.calls.push(`changed ${k}`),
   };
-  const up = makeUpkeep({ memory, tick: async () => st.tick, hands, burn, maxRounds: o.maxRounds, maxNotes: o.maxNotes });
-  return { memory, st, up };
+  const up = makeUpkeep({ memory, tick: async () => st.tick, hands, burn, maxRounds: o.maxRounds, maxNotes: o.maxNotes, now: () => st.clock });
+  return { memory, st, up, hands };
 }
 
 test('estimate: the look minus the burning since, nothing burnt while seen idle, stale facts still count', () => {
@@ -130,6 +136,7 @@ test('caps: one round per 300 game seconds, boundary exact, and a run-wide cap',
   r.st.tick += 1;
   assert.ok((await r.up.step())?.ran); // second and last
   r.st.tick += 10 * GAP_TICKS;
+  assert.match((await r.up.step())!.line, /^Fuel upkeep has stopped/); // told once
   assert.equal(await r.up.step(), undefined);
   assert.equal(r.up.rounds(), 2);
 });
@@ -283,4 +290,97 @@ test('driver: a task that returns after the kill is counted once; a capped task 
   const cr = await c.run();
   assert.equal(cr.capped, 1);
   assert.ok(Math.abs(cr.costUsd - 0.07) < 1e-9);
+});
+
+test('an item in the hand: no round unless a machine is empty, then the line says the hand was cleared', async () => {
+  const r = rig({ cursor: 'iron-plate' });
+  see(r.memory, hover({ fuel: [{ name: 'coal', count: 2 }] }), 1000); // low, not empty
+  assert.equal(await r.up.step(), undefined);
+  assert.equal(r.st.calls.length, 0);
+  const e = rig({ cursor: 'iron-plate' });
+  see(e.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  const rep = (await e.up.step())!;
+  assert.ok(rep.ran);
+  assert.match(rep.line, /hand cleared \(it held iron-plate\)/);
+  const n = rig();
+  see(n.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  assert.doesNotMatch((await n.up.step())!.line, /hand cleared/);
+});
+
+test('when the run-wide cap is reached the model is told once that upkeep has stopped', async () => {
+  const r = rig({ maxRounds: 1 });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  assert.ok((await r.up.step())?.ran);
+  const t = (await r.up.step())!;
+  assert.equal(t.ran, false);
+  assert.match(t.line, /^Fuel upkeep has stopped: its limit of 1 rounds .* Refuelling is your job from now on/);
+  assert.equal(await r.up.step(), undefined);
+  r.st.tick += 10 * GAP_TICKS;
+  assert.equal(await r.up.step(), undefined);
+});
+
+test('an idle observation is believed for 300 s; older than that the machine is unknown and is visited', async () => {
+  const r = rig();
+  see(r.memory, hover({ status: 'waiting_for_source_items', fuel: [{ name: 'coal', count: 50 }] }), 0);
+  r.st.tick = 60 * 300; // exactly 300 s old: still believed full
+  assert.equal(await r.up.step(), undefined);
+  r.st.tick = 60 * 300 + 1;
+  const rep = (await r.up.step())!;
+  assert.ok(rep.ran);
+  assert.match(rep.line, /seen idle 5 min ago, state unknown/);
+  const e = estimateFuel(r.memory, { tick: 60 * 300, wall: 0 }, burn)[0];
+  assert.equal(e.unknown, false);
+  assert.equal(estimateFuel(r.memory, { tick: 60 * 300 + 1, wall: 0 }, burn)[0].unknown, true);
+  // a machine that was working is not "unknown": it decays instead
+  const w = new Memory();
+  see(w, hover({}), 0);
+  assert.equal(estimateFuel(w, { tick: 60 * 1000, wall: 0 }, burn)[0].unknown, false);
+});
+
+test('the upkeep step has its own wall budget, passed to the walk and to the round', async () => {
+  const r = rig({ carried: 0 });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  see(r.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, contents: [{ name: 'coal', count: 40 }] }), 1000);
+  const seen: unknown[] = [];
+  const hands = { ...rigHands(r), walkTo: async (_p: Pos, _r: number, ms?: number) => { seen.push(['walk', ms]); return { ok: true as const }; },
+    round: async (o: { maxSeconds: number; signal?: AbortSignal; machines: unknown[]; target: number }) => { seen.push(['round', o.maxSeconds, !!o.signal]); return okRound(); } };
+  const ctl = new AbortController();
+  const up = makeUpkeep({ memory: r.memory, tick: async () => r.st.tick, hands, burn, now: () => 0, maxSeconds: 60 });
+  await up.step({ signal: ctl.signal });
+  assert.deepEqual(seen, [['walk', 57000], ['round', 60, true]]);
+});
+
+// ---- in the loop: the model never starts a step while the hook is still acting ----
+function rigHands(r: ReturnType<typeof rig>): UpkeepHands { return (r as unknown as { hands: UpkeepHands }).hands; }
+const okRound = (): RefuelResult => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 5, left: 5, machines: [], unreachable: [], seconds: 1, routine: 'refuel_round', version: 1 });
+
+test('loop: a slow beforeStep hook is aborted at its limit and awaited; no model call or tool starts before it settled', async () => {
+  const events: string[] = [];
+  const h = fakeHands();
+  const model = new ScriptedModel([calls([['glance', {}]]), say('done')]);
+  const out = await runTask({
+    agent: 'a1', goal: 'g', system: 'S', model, tools: defaultTools(), hands: h.hands, budget: new Budget({ capUsdPerHour: 100 }),
+    tracer: createTracer({ sink: () => {} }), maxSteps: 5, timeoutMs: 5000, hookTimeoutMs: 20, hookGraceMs: 2000,
+    beforeStep: async (signal) => {
+      events.push('hook start');
+      await new Promise<void>((res) => signal.addEventListener('abort', () => res(), { once: true }));
+      await new Promise((res) => setTimeout(res, 60)); // winding down: it is still walking
+      events.push(`hook end (model calls ${model.requests.length}, hand calls ${h.calls.length})`);
+      return 'Fuel upkeep: ok';
+    },
+  });
+  assert.equal(out.kind, 'done');
+  assert.deepEqual(events.slice(0, 2), ['hook start', 'hook end (model calls 0, hand calls 0)']);
+});
+
+test('loop: a hook that never settles after its abort ends the task without a model call', async () => {
+  const model = new ScriptedModel([say('x')]);
+  const out = await runTask({
+    agent: 'a1', goal: 'g', system: 'S', model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }),
+    tracer: createTracer({ sink: () => {} }), maxSteps: 5, timeoutMs: 5000, hookTimeoutMs: 10, hookGraceMs: 30,
+    beforeStep: () => new Promise(() => {}),
+  });
+  assert.equal(out.kind, 'stopped');
+  if (out.kind === 'stopped') { assert.equal(out.reason, 'timeout'); assert.match(out.detail, /did not settle/); }
+  assert.equal(model.requests.length, 0);
 });

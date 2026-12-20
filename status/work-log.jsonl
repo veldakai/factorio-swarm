@@ -260,3 +260,5 @@
 {"at":"2026-12-20T00:14:06.081Z","item":"case-runner","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: false-done gate on no evaluation, null old rows, env guard, verify in dashboards"}
 {"at":"2026-12-20T00:17:02.629Z","item":"case-runner","phase":"accepted","note":"Reviewed; killed runs fail the false-done gate, old scores nulled, env vars documented"}
 {"at":"2026-12-20T00:17:02.708Z","item":"case-runner","phase":"committed","commit":"20baf30"}
+{"at":"2026-12-20T01:15:47.332Z","item":"charter-v2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing 6d1cd79 and 7916bb1"}
+{"at":"2026-12-20T01:16:51.244Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: upkeep budget, hand, cap line, idle age, shared fixture"}

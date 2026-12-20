@@ -28,6 +28,9 @@ export type RunTaskOptions = {
   maxSteps: number;
   /** Wall clock for the whole task. */
   timeoutMs: number;
+  /** Test seams: how long a beforeStep hook may run before its abort signal fires, and how long it then has to wind down. */
+  hookTimeoutMs?: number;
+  hookGraceMs?: number;
   /** One tool call. A tool still running at this limit stops the task: there is only one body. Default 120 s. */
   toolTimeoutMs?: number;
   /** Decision rung recorded on model spans. Default "operator". */
@@ -37,7 +40,7 @@ export type RunTaskOptions = {
   /** Playbooks in the system prompt, as name@version#hash; recorded on the task span. */
   playbooks?: string[];
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
-  beforeStep?: () => Promise<string | undefined>;
+  beforeStep?: (signal: AbortSignal) => Promise<string | undefined>;
   /** Called after every tool call that ran, with its name. Returning 'stop' ends the task at once as done with no claim (the goal check turned done). Never throws into the run. */
   afterTool?: (tool: string) => Promise<'stop' | void>;
 };
@@ -46,6 +49,8 @@ export type RunTaskOptions = {
 const MAX_RESULT_CHARS = 12_000;
 const RELEASE_TIMEOUT_MS = 3000;
 const HOOK_TIMEOUT_MS = 90_000;
+/** After the abort signal a beforeStep hook gets this long to settle; the model's step never starts while it is unsettled. */
+const HOOK_GRACE_MS = 30_000;
 const TEXT_CHARS = 1500; // the model's words kept on a chat span
 const CALL_CHARS = 300; // one tool call kept on a chat span
 
@@ -122,8 +127,14 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
 
     if (o.beforeStep) {
       try {
-        const t = await within(o.beforeStep(), HOOK_TIMEOUT_MS);
-        if (!t.timedOut && t.value) messages.push({ role: 'user', content: t.value });
+        const hookCtl = new AbortController();
+        const work = o.beforeStep(hookCtl.signal);
+        let t = await within(work, o.hookTimeoutMs ?? HOOK_TIMEOUT_MS, () => hookCtl.abort());
+        if (t.timedOut) { // the hook may still be acting on the hands: wait for it to wind down before any model step or tool
+          t = await within(work, o.hookGraceMs ?? HOOK_GRACE_MS);
+          if (t.timedOut) return stop('timeout', 'a beforeStep hook did not settle after its abort signal');
+        }
+        if (t.value) messages.push({ role: 'user', content: t.value });
       } catch { /* a failing hook must not stop the task */ }
     }
 

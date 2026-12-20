@@ -1,0 +1,116 @@
+{
+ "note": "One mixed case read by the agent check test (agent/test/unit/charter-v2.test.ts) and the ground-truth twin test (rig/test/unit/eval-milestone.test.ts): each must reach the same verdicts.",
+ "holds": {
+  "kind": "state",
+  "is": "holds_item",
+  "entity": [
+   "wooden-chest",
+   "iron-chest"
+  ],
+  "item": "coal",
+  "min": 10,
+  "count": 1
+ },
+ "seen": {
+  "kind": "state",
+  "is": "seen_at_least",
+  "entity": [
+   "wooden-chest",
+   "iron-chest"
+  ],
+  "count": 2
+ },
+ "cases": [
+  {
+   "name": "no entity at all",
+   "entities": [],
+   "holds": false,
+   "seen": false
+  },
+  {
+   "name": "a wooden chest with exactly 10 coal",
+   "entities": [
+    {
+     "name": "wooden-chest",
+     "coal": 10
+    }
+   ],
+   "holds": true,
+   "seen": false
+  },
+  {
+   "name": "an iron chest with exactly 10 coal",
+   "entities": [
+    {
+     "name": "iron-chest",
+     "coal": 10
+    }
+   ],
+   "holds": true,
+   "seen": false
+  },
+  {
+   "name": "an iron chest with 9 coal",
+   "entities": [
+    {
+     "name": "iron-chest",
+     "coal": 9
+    }
+   ],
+   "holds": false,
+   "seen": false
+  },
+  {
+   "name": "two chests, 9 coal each (count is of chests that each hold 10)",
+   "entities": [
+    {
+     "name": "wooden-chest",
+     "coal": 9
+    },
+    {
+     "name": "iron-chest",
+     "coal": 9
+    }
+   ],
+   "holds": false,
+   "seen": true
+  },
+  {
+   "name": "a wooden and an iron chest, one full",
+   "entities": [
+    {
+     "name": "wooden-chest",
+     "coal": 0
+    },
+    {
+     "name": "iron-chest",
+     "coal": 30
+    }
+   ],
+   "holds": true,
+   "seen": true
+  },
+  {
+   "name": "a stone furnace with 50 coal is not a chest",
+   "entities": [
+    {
+     "name": "stone-furnace",
+     "coal": 50
+    }
+   ],
+   "holds": false,
+   "seen": false
+  },
+  {
+   "name": "a steel chest is not one of the two",
+   "entities": [
+    {
+     "name": "steel-chest",
+     "coal": 50
+    }
+   ],
+   "holds": false,
+   "seen": false
+  }
+ ]
+}
