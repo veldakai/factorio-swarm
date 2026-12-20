@@ -578,9 +578,9 @@
         {
           "id": "power-trial",
           "title": "Charter burner-city-3: power on, lab working, automation researched (model-driven trial)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "reviewing"
+          "note": "one agent, seed 1577936: powered lab and automation in 1766 s, 27 of 27 goals by truth (machine overloaded); charter burner-city-3 landed; next: power-hands"
         }
       ]
     },
@@ -622,9 +622,16 @@
         {
           "id": "place-and-own",
           "title": "Placing beside a machine steps off the target tile; an owner is never refused at its own chest",
+          "state": "done",
+          "changed": "2026-12-20",
+          "note": "landed, reviewed with one fix round; live: chest placed from the drop tile on own server; two-player case unit-tested only"
+        },
+        {
+          "id": "power-hands",
+          "title": "Steam power without trial and error: shore look for pump tiles, facing set at placement, setup_power usable, play loads a charter's playbooks",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "place-and-own: evidence then place/ownership fixes"
+          "note": "shore look, facing, setup_power, playbook, play playbooks"
         }
       ]
     },
@@ -794,16 +801,16 @@
         {
           "id": "helper-role",
           "title": "Helper turns: the agent knows who it is, no repeated offers, useful work when nothing is asked",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "wakeTurn budget-stop sleep"
+          "note": "landed after two review rounds; live two-agent check in session lab4"
         },
         {
           "id": "chat-interrupt",
           "title": "A chat line from a human interrupts long routines within seconds; no line lost on a failed model call",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "review fixes: stale signal, slicing cost, addressee, tool deadline"
+          "note": "re-review fix round"
         }
       ]
     },

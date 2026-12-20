@@ -156,7 +156,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     } catch (e) { warnLine(`resume: off (${(e as Error).message.slice(0, 80)})`); }
   } else if (a.resume) warnLine('resume: off (the connection cannot tell the game, or no agent directory)');
   const ears = book && conn.heard
-    ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: d.agentNames ?? [], owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
@@ -164,8 +164,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const focus: { f?: () => Promise<Focus | undefined> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: view(conn.memory), hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10),
       ...(mine && mode !== 'open' ? { owned: (m: { name: string; position: { x: number; y: number } }) => mine(m.name, m.position) } : {}), // collecting from a furnace is taking: only from its own
+ ...(ears ? { interrupted: () => ears.waiting() } : {}),
  ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
-    const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}) });
+    const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting() } : {}) });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick, own) : undefined;
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
       const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once
@@ -178,6 +179,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: modelHands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
+      ...(ears ? { afterModel: async (ok: boolean) => { if (ok) ears.handled(); else await ears.failed(); } } : {}),
       ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await hands.spots?.refresh().then(() => undefined), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
     });
     const firstCallFailed = (detail: string, steps: number) => {

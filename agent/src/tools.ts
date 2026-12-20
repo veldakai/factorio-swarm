@@ -6,7 +6,7 @@ import type { Player } from '../../rig/src/player.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
-import { gather as gatherRoutine, GATHER, GATHER_RESOURCES } from '../../rig/src/routines/gather.ts';
+import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER } from '../../rig/src/routines/power.ts';
 import { refuelRound, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import { forgetEntity } from './known.ts';
@@ -64,6 +64,11 @@ export type Tool = {
   routine?: { name: string; version: number };
   /** What the tool does to the shared world, for the team board's guard (agent/src/board-tools.ts keeps the table for older tools). A new tool that changes the world declares where; none declared means the guard refuses it. */
   effect?: Effect;
+  /**
+   * The longest this call may take for these arguments, margin included. The loop's deadline for the call is never shorter than this
+   * (agent/src/loop.ts toolLimitMs). A tool whose routine can run past the loop's default (120 s) must declare it.
+   */
+  deadlineSeconds?: (input: Record<string, unknown>) => number;
   run(hands: Hands, input: Record<string, unknown>): Promise<ToolResult>;
 };
 
@@ -437,7 +442,15 @@ export const mine: Tool = changing({
   run: (h, i) => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
 
-export const gather: Tool = changing({
+/** Slack on top of a routine's own cap in deadlineSeconds: a routine may end a little after its limit (a walk or a look in progress). */
+export const DEADLINE_MARGIN_SECONDS = 30;
+/** The refuel round's own cap (rig/src/routines/refuel.ts: maxSeconds default 240). */
+const REFUEL_MAX_SECONDS = 240;
+/** The setup_power routine's own cap, passed below. */
+const POWER_MAX_SECONDS = 100;
+
+/** The gather tool; interrupted tells it when a chat line is waiting (agent/src/ears.ts waiting()). */
+export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
   description:
     'Gather a number of one resource by hand in one call: finds the nearest ore tiles or trees on screen, walks to them, mines tile after tile, ' +
@@ -451,8 +464,10 @@ export const gather: Tool = changing({
     max_seconds: bounded({ type: 'integer', description: 'Upper limit in seconds; the call may end sooner, as the amount needs. Default 180.' }, 5, 180),
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },
-  run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180 }),
-}, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust ore tiles and trees, and the routine walks
+  deadlineSeconds: (i) => Math.min((i.max_seconds as number | undefined) ?? MAX_CALL_SECONDS, MAX_CALL_SECONDS) + DEADLINE_MARGIN_SECONDS,
+  run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...(interrupted ? { interrupted } : {}) }),
+}, ['inventory', 'around', 'at', 'richness', 'map']);
+export const gather: Tool = gatherTool(); // mining can exhaust ore tiles and trees, and the routine walks
 
 export const pickItem: Tool = changing({
   name: 'pick_item',
@@ -465,16 +480,82 @@ export const pickItem: Tool = changing({
 
 const direction: Prop = { type: 'string', description: 'north, east, south or west.', enum: [...DIRS] };
 
+/** Where a mining drill drops, as the centre of the tile: the drill's output point turns with it (measured: a burner drill facing north at 4, 26 drops at 3.65, 24.70). */
+const DROP_VECTOR: Record<string, [number, number]> = { 'burner-mining-drill': [-0.5, -1.3], 'electric-mining-drill': [0, -1.85] };
+export function dropTile(name: string, at: { x: number; y: number }, direction: string | undefined): { x: number; y: number } | undefined {
+  const v = DROP_VECTOR[name];
+  const turns = ['north', 'east', 'south', 'west'].indexOf(direction ?? 'north');
+  if (!v || turns < 0) return undefined;
+  let [dx, dy] = v;
+  for (let k = 0; k < turns; k++) [dx, dy] = [-dy, dx]; // a quarter turn clockwise
+  return { x: Math.floor(at.x + dx) + 0.5, y: Math.floor(at.y + dy) + 0.5 };
+}
+const DIR_NAMES = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+type Near = { name: string; type: string; position: { x: number; y: number }; box?: { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }; direction: number };
+const tileOf = (p: { x: number; y: number }) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
+const pos1 = (p: { x: number; y: number }) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
+
+/**
+ * place: when it fails with a spot that is not free, say by what (the game's own reason is often empty). The agent's own character on the
+ * spot is no obstacle for a player: it steps to a free tile in build reach (not onto the drop tile of a drill) and builds. Items lying
+ * on the ground do not block a build (measured), so they are named but not picked up. After a drill is placed the result says where it drops.
+ */
+export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; y: number }, direction: (typeof DIRS)[number] | undefined): Promise<ToolResult> {
+  const go = () => (direction === undefined ? h.place(item, pos) : h.place(item, pos, { direction })) as Promise<ToolResult>;
+  let r = await go();
+  if (r.ok) {
+    const e = r.entity as { name?: string; position?: { x: number; y: number }; direction?: unknown } | undefined;
+    const d = e?.name ? dropTile(e.name, e.position ?? pos, typeof r.direction === 'string' ? r.direction : direction) : undefined;
+    return d ? { ...r, drops_at: d, note: `it drops its output on the tile at ${d.x}, ${d.y}: a chest or furnace goes there` } : r;
+  }
+  if (!/^not placed/.test(r.reason)) return r;
+  let list: Near[] = [];
+  let me: { x: number; y: number } | undefined;
+  let tried = 0;
+  try { list = (await h.nearby(2.5, { center: pos, resources: false, limit: 40 })) as unknown as Near[]; me = (await h.self()).position; } catch { return r; }
+  const near = (a: { x: number; y: number }, b: { x: number; y: number }, d: number) => Math.hypot(a.x - b.x, a.y - b.y) <= d;
+  const covers = (e: Near, p: { x: number; y: number }, m: number) => !!e.box && p.x > e.box.left_top.x - m && p.x < e.box.right_bottom.x + m && p.y > e.box.left_top.y - m && p.y < e.box.right_bottom.y + m;
+  const myself = (e: Near) => e.type === 'character' && !!me && near(e.position, me, 0.3);
+  const here = (e: Near) => e.type !== 'tree' ? covers(e, pos, 0.45) : covers(e, pos, 0.2);
+  const blockers = list.filter((e) => here(e) && e.type !== 'item-entity' && e.type !== 'corpse' && e.type !== 'resource');
+  const onGround = list.filter((e) => e.type === 'item-entity' && covers(e, pos, 0.5));
+  if (blockers.some(myself)) {
+    // step aside: a standable ring tile 2 to 3 tiles away, free of buildings, not another drill's drop tile, nearest to where I stand
+    tried = 0;
+    const drops = new Set(list.filter((e) => /mining-drill$/.test(e.name)).map((e) => dropTile(e.name, e.position, DIR_NAMES[e.direction / 2] ?? 'north')).filter(Boolean).map((p) => tileOf(p!)));
+    const ring: { x: number; y: number }[] = [];
+    for (const rad of [2, 3]) for (let k = 0; k < 8; k++) ring.push({ x: pos.x + rad * Math.cos((k * Math.PI) / 4), y: pos.y + rad * Math.sin((k * Math.PI) / 4) });
+    const free = ring.filter((c) => !drops.has(tileOf(c)) && !list.some((e) => e.type !== 'character' && e.type !== 'item-entity' && covers(e, c, 0.5)));
+    free.sort((a, b) => Math.hypot(a.x - me!.x, a.y - me!.y) - Math.hypot(b.x - me!.x, b.y - me!.y));
+    let moved = false;
+    for (const c of free.slice(0, 3)) { // a tile the walk cannot reach (water, a cliff, closed in) fails the walk: the next candidate
+      tried++;
+      const w = await h.walkTo(c, 0.5, 15000);
+      if (w.ok) { moved = true; break; }
+    }
+    if (moved) {
+      r = await go();
+      if (r.ok) return { ...r, stepped_aside: true };
+    }
+  }
+  const named = list.filter((e) => here(e) && !myself(e) && e.type !== 'item-entity' && e.type !== 'resource')
+    .map((e) => (e.type === 'character' ? `another player's character at ${pos1(e.position)} is standing on that tile: ask them on the board to step off, or build one tile over` : `${e.name} at ${pos1(e.position)}`));
+  if (blockers.some(myself) && !named.length) named.push(tried ? `your own character (it could not step aside: walking to ${tried} free tile${tried > 1 ? 's' : ''} next to it failed)` : 'your own character (no free tile next to it to step to)');
+  const lying = onGround.length ? `; items on the ground there (${onGround.length}) do not block a build` : '';
+  if (!named.length) return r.reason.includes('in the way') ? r : { ...r, reason: r.reason + ' (nothing is on the spot: a reach or a spot problem, move closer or look again)' + lying };
+  return { ...r, reason: `not placed: blocked by ${named.join(', ')}${lying}`, blocked_by: named };
+}
+
 export const place: Tool = changing({
   name: 'place',
   description:
     'Build an item from your inventory at a world position: walks into reach, picks the item, closes windows and clicks the spot. ' +
     'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, an inserter picks up from that side ' +
     '(and drops on the opposite one), a boiler puts its steam out that side. Leave it out for things that do not turn. The result says which way it ended up facing. ' +
-    'Returns the new entity once it is visible there. Fails with "item cannot be placed", "not in inventory" or "not placed (blocked or out of reach)", the last naming what is in the way.',
+    'Returns the new entity once it is visible there; a mining drill also says where it drops ("drops_at": the tile a chest or furnace goes on). If your own character stands on the spot it steps aside and builds. ' +
+    'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block.',
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction }, ['item', 'x', 'y']),
-  run: (h, i) => i.direction === undefined ? h.place(i.item as string, { x: i.x as number, y: i.y as number })
-    : h.place(i.item as string, { x: i.x as number, y: i.y as number }, { direction: i.direction as (typeof DIRS)[number] }),
+  run: (h, i) => placeMakingRoom(h, i.item as string, { x: i.x as number, y: i.y as number }, i.direction as (typeof DIRS)[number] | undefined),
 }, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
 
 export const rotate: Tool = changing({
@@ -542,9 +623,10 @@ export const setupPower: Tool = changing({
     name: { type: 'string', description: 'Entity to power, for example "lab".' }, x, y,
   }),
   routine: { name: POWER.name, version: POWER.version },
+  deadlineSeconds: () => POWER_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
   async run(h, i) {
     const r = await powerRoutine(powerHands(h), {
-      consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: 100,
+      consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: POWER_MAX_SECONDS,
       lookShore: async (near) => { const s = await h.looks.shore(near, { radius: 40 }); return s.ok ? { ok: true, spots: s.value.spots } : s; },
     });
     return { ...r, placed: r.placed.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction })) };
@@ -732,7 +814,7 @@ export const feedLab: Tool = changing({
  * (agent/src/filler.ts) and looks at the condition between its steps, so the wait ends the moment the condition holds.
  * Without a waiter (a tool set outside a charter run) it only looks and idles.
  */
-export function waitUntilTool(waiter?: Waiter): Tool {
+export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>): Tool {
   return {
     name: 'wait_until',
     description:
@@ -752,12 +834,13 @@ export function waitUntilTool(waiter?: Waiter): Tool {
       max_seconds: bounded({ type: 'integer', description: 'The longest this wait may take.' }, 1, MAX_WAIT_SECONDS),
     }),
     effect: 'global', // it walks, mines and crafts as the filler does
+    deadlineSeconds: (i) => ((i.max_seconds as number | undefined) ?? MAX_WAIT_SECONDS) + 2 * DEADLINE_MARGIN_SECONDS, // a filler step in progress ends after the wait's own limit
     async run(h, i) {
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
       if (!p.ok) return { ok: false, reason: p.reason };
-      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
+      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick, ...(interrupted ? { interrupted } : {}) }); // no focus: it only looks
       const r = await w.wait(p.cond, i.max_seconds as number);
-      return { ok: true, held: r.held, waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
+      return { ok: true, held: r.held, ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
     },
   };
 }
@@ -900,7 +983,7 @@ const parseMachine = (s: string): Machine | undefined => {
   return m ? { name: m[1], position: { x: Number(m[2]), y: Number(m[3]) } } : undefined;
 };
 
-export const refuelRoundTool: Tool = {
+export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'refuel_round',
   description:
     `Fuel round over your burner machines: visits every drill, furnace and boiler you have placed or looked at (or the ones you name), walks the short way round, ` +
@@ -914,17 +997,19 @@ export const refuelRoundTool: Tool = {
     machines: { type: 'array', items: { type: 'string' }, description: 'Only these machines, each written name@x,y, for example burner-mining-drill@12.5,-3. An empty list means every remembered one.' },
   }),
   routine: { name: REFUEL.name, version: REFUEL.version },
+  deadlineSeconds: () => REFUEL_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
   effect: 'global', // it works on every machine you know of, wherever they stand
   async run(h, i) {
     const named = (i.machines as string[] | undefined)?.map((s) => ({ s, m: parseMachine(s) }));
     const bad = named?.find((n) => !n.m);
     if (bad) return { ok: false, reason: `machines: cannot read "${bad.s}", write name@x,y` };
     const r = await refuelRound(h as unknown as RefuelHands, {
-      target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}),
+      target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(interrupted ? { interrupted } : {}),
     });
     return r as ToolResult;
   },
-};
+});
+export const refuelRoundTool: Tool = refuelRoundWith();
 
 export const lookShore: Tool = {
   name: 'look_shore',
@@ -944,12 +1029,12 @@ export const lookShore: Tool = {
 };
 
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
-export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter } = {}): ToolRegistry {
+export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gather, { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
-    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterInsert(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS))), withReason(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS))), withReason(walkingFirst(pickFromSlot, REACH_WHYS)), walkingFirst(putInSlot, REACH_WHYS), refuelRoundTool,
-    lookTechnologies, startResearch, withReason(setRecipe), feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter), finishTask,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterInsert(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS))), withReason(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS))), withReason(walkingFirst(pickFromSlot, REACH_WHYS)), walkingFirst(putInSlot, REACH_WHYS), refuelRoundWith(opts.interrupted),
+    lookTechnologies, startResearch, withReason(setRecipe), feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,
   );
 }

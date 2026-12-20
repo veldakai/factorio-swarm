@@ -114,6 +114,7 @@ by name ("mira, ...") or everyone ("everyone, ...").
 | `everyone, always keep coal in the furnaces` | A standing rule for each agent, each replies | Unit tested |
 | A question to an agent | The operator is told it was asked and may answer in chat | Not reliable |
 | A place: `mira, build furnaces here [gps=10,20]` (Ctrl+Alt-click the map or ground inserts the tag) | Stored as a rule with your raw words; the agent's operator also gets the position (10, 20) as data to walk to or look at. Several tags and a surface (`[gps=3,4,vulcanus]`) work; a broken tag stays plain text | Parsing unit tested; typing the tag verified live |
+| Any line, while an agent is in the middle of a long action (gather, fuel round, wait) | The action stops at its next safe point and the agent reads the line: 1 to 4 s measured on a background client; building actions (power, belts) finish first. A line is never lost: a failed model call offers it again, 3 failures drop it with a chat reply | Verified live once; see [routines.md](routines.md#chat-interrupts) |
 | A line from someone who is not an owner | No rule; the agent replies "I take orders only from NAME" | Verified live |
 | A line the agent cannot place | It asks you to say it again, shorter | Unit tested |
 

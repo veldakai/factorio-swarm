@@ -290,7 +290,7 @@ export class Player {
    * around what it can see (grid A*, see planPath) and follows its waypoints, re-planning up to
    * `detours` times before reporting stuck. Keys are always released on return.
    */
-  async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4): Promise<Result<{ position: Pos }>> {
+  async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4): Promise<Result<{ position: Pos; offTarget?: number }>> {
     const held = new Set<string>();
     const set = async (want: Set<string>) => {
       const steps: Step[] = [];
@@ -301,7 +301,7 @@ export class Player {
       for (const k of want) held.add(k);
     };
     const start = Date.now();
-    let best = Infinity, bestAt = Date.now(), tries = 0;
+    let best = Infinity, bestAt = Date.now(), tries = 0, escapeMs = 0; // escapeMs: time spent in short step-out hops, capped at ESCAPE_CAP_MS in all
     let pos: Pos = (await this.view()).position;
     try {
       for (;;) {
@@ -315,11 +315,33 @@ export class Player {
           if (tries >= detours) return { ok: false, reason: `stuck${describeBlock(this.lastObstacles, pos, 3, ' near you')}`, position: pos, distance: d };
           tries++;
           const path = await this.plan(pos, target, tolerance);
+          if (!path) {
+            const wall = enclosedBy(pos, this.lastObstacles);
+            if (wall) return { ok: false, reason: `enclosed at ${pos.x.toFixed(1)},${pos.y.toFixed(1)} by ${wall.length ? wall.join(', ') : 'obstacles further than 3 tiles away'}`, position: pos, distance: d };
+          }
           if (!path) return { ok: false, reason: `no path${describeBlock(this.lastObstacles, target, 4, ' near the target')}`, position: pos, distance: d };
           await set(new Set());
-          for (const w of path.slice(0, -1)) {
-            const r = await this.walkTo(w, 0.6, 15000, 0);
-            if (!r.ok) break; // re-plan from wherever we are
+          let from = pos;
+          for (const w of path) {
+            const last = w === path[path.length - 1];
+            if (last && w.offTarget === undefined) break; // the final straight walk below ends at the target itself
+            // short hops are the steps out of a pinned start: arrive closely, the gap is narrow
+            const short = Math.hypot(w.x - from.x, w.y - from.y) < 1;
+            if (short && escapeMs >= ESCAPE_CAP_MS) {
+              return { ok: false, reason: `could not step out of the pinned start: stopped at ${pos.x.toFixed(1)},${pos.y.toFixed(1)} after ${(escapeMs / 1000).toFixed(0)} s, wanted ${w.x.toFixed(1)},${w.y.toFixed(1)}`, position: pos, distance: d };
+            }
+            const t0 = Date.now();
+            const r = await this.walkTo(w, last ? Math.max(0.15, Math.min(tolerance, 0.3)) : short ? 0.15 : 0.6, short ? Math.min(15000, ESCAPE_CAP_MS - escapeMs) : 15000, 0);
+            if (short) escapeMs += Date.now() - t0;
+            if (!r.ok) {
+              if (short && escapeMs >= ESCAPE_CAP_MS) {
+                const at = (await this.view()).position;
+                return { ok: false, reason: `could not step out of the pinned start: stopped at ${at.x.toFixed(1)},${at.y.toFixed(1)} after ${(escapeMs / 1000).toFixed(0)} s, wanted ${w.x.toFixed(1)},${w.y.toFixed(1)}`, position: at, distance: Math.hypot(target.x - at.x, target.y - at.y) };
+              }
+              break; // re-plan from wherever we are
+            }
+            from = w;
+            if (last) return { ok: true, position: r.position, offTarget: w.offTarget };
           }
           best = Infinity;
           bestAt = Date.now();
@@ -341,7 +363,7 @@ export class Player {
   }
 
   /** Plans a walkable path to target from the obstacles in view (see planPath). */
-  async plan(from: Pos, target: Pos, tolerance: number): Promise<Pos[] | null> {
+  async plan(from: Pos, target: Pos, tolerance: number): Promise<Waypoint[] | null> {
     const center = { x: (from.x + target.x) / 2, y: (from.y + target.y) / 2 };
     const radius = Math.min(96, Math.max(Math.abs(from.x - target.x), Math.abs(from.y - target.y)) / 2 + 12);
     const obs = await senses.obstacles(this.bridge, this.name, center, radius);
@@ -1083,6 +1105,63 @@ export function describeBlock(obs: { boxes: number[][]; water: number[][]; names
   return parts.length ? ` (blocked by${where}: ${parts.join(', ')})` : ` (no known obstacle${where}: the way may be walled in beyond the area searched)`;
 }
 
+const HALF = 0.2; // the character's real half width
+const ESCAPE_CAP_MS = 20000; // all short step-out hops of one walkTo together
+
+/** True when a character centred at p overlaps no real obstacle box or water tile. */
+function standsFree(p: Pos, obs: { boxes: number[][]; water: number[][] }): boolean {
+  for (const [ax, ay, bx, by] of obs.boxes) if (p.x > ax - HALF && p.x < bx + HALF && p.y > ay - HALF && p.y < by + HALF) return false;
+  for (const [tx, ty] of obs.water) if (p.x > tx - HALF && p.x < tx + 1 + HALF && p.y > ty - HALF && p.y < ty + 1 + HALF) return false;
+  return true;
+}
+
+/**
+ * Pinned start: searches in steps of 0.1 tile over spots free by the REAL collision boxes (no padding), starting
+ * from 'from' (which may overlap a box slightly), for the nearest spot that 'wanted' accepts. Returns waypoints to
+ * it (empty when from itself is wanted), or null when enclosed: no wanted spot within 4 tiles.
+ */
+function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, wanted: (p: Pos) => boolean): Pos[] | null {
+  const S = 0.1, R = 4;
+  const near = { boxes: obs.boxes.filter(([ax, ay, bx, by]) => ax - HALF < from.x + R && bx + HALF > from.x - R && ay - HALF < from.y + R && by + HALF > from.y - R),
+    water: obs.water.filter(([x, y]) => x - HALF < from.x + R && x + 1 + HALF > from.x - R && y - HALF < from.y + R && y + 1 + HALF > from.y - R) };
+  const n = Math.ceil((2 * R) / S) + 1, at = (i: number, j: number) => ({ x: from.x - R + i * S, y: from.y - R + j * S });
+  const si = Math.round(R / S), sj = si;
+  const prev = new Int32Array(n * n).fill(-2);
+  prev[sj * n + si] = -1;
+  const queue = [sj * n + si];
+  for (let q = 0; q < queue.length; q++) {
+    const k = queue[q], i = k % n, j = (k - i) / n, p = at(i, j);
+    if (k !== sj * n + si && wanted(p)) {
+      const pts: Pos[] = [];
+      for (let m = k; m >= 0 && m !== sj * n + si; m = prev[m]) pts.unshift(at(m % n, Math.floor(m / n)));
+      // keep about every 0.3 tiles plus the end
+      return pts.filter((_, x) => x % 3 === 2 || x === pts.length - 1);
+    }
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const a = i + di, b = j + dj;
+      if ((!di && !dj) || a < 0 || b < 0 || a >= n || b >= n || prev[b * n + a] !== -2) continue;
+      if (Math.hypot(a - si, b - sj) * S > R || !standsFree(at(a, b), near)) continue;
+      prev[b * n + a] = k;
+      queue.push(b * n + a);
+    }
+  }
+  return null;
+}
+
+/** Names of what encloses a character at p by the real collision boxes: those within 1 tile, else the nearest within 3; null when it can step out. */
+export function enclosedBy(p: Pos, obs: { boxes: number[][]; water: number[][]; names?: string[] } | null): string[] | null {
+  if (!obs) return null;
+  if (escapeSteps(p, obs, (q) => Math.hypot(q.x - p.x, q.y - p.y) >= 3)) return null;
+  const gap = ([ax, ay, bx, by]: number[]) => Math.hypot(Math.max(ax - p.x, 0, p.x - bx), Math.max(ay - p.y, 0, p.y - by));
+  const waterGap = ([x, y]: number[]) => Math.hypot(Math.max(x - p.x, 0, p.x - x - 1), Math.max(y - p.y, 0, p.y - y - 1));
+  const seen: [string, number][] = [];
+  obs.boxes.forEach((b, i) => seen.push([obs.names?.[i] ?? 'obstacle', gap(b)]));
+  obs.water.forEach((w) => seen.push(['water', waterGap(w)]));
+  const within = (r: number) => [...new Set(seen.filter(([, d]) => d <= r).sort((a, b) => a[1] - b[1]).map(([n]) => n))];
+  const close = within(1);
+  return close.length ? close : within(3).slice(0, 3);
+}
+
 /**
  * Grid A* on half-tile cells inside the square (center, radius). A cell is blocked when the
  * character (half width 0.2, plus margin) would overlap an obstacle box or a blocking tile.
@@ -1090,7 +1169,7 @@ export function describeBlock(obs: { boxes: number[][]; water: number[][]; names
  * waypoints (last one is the reached goal cell), or null when there is no way.
  */
 export function planPath(from: Pos, target: Pos, tolerance: number,
-  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number, margin = 0.3): Pos[] | null {
+  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number, margin = 0.3, escaped = false): Waypoint[] | null {
   const C = 0.5, M = margin; // cell size, clearance around obstacles
   const x0 = center.x - radius, y0 = center.y - radius, n = Math.ceil((2 * radius) / C);
   const blocked = new Uint8Array(n * n);
@@ -1109,43 +1188,74 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
   const [si, sj] = cell(from);
   if (si < 0 || sj < 0 || si >= n || sj >= n) return null;
   blocked[sj * n + si] = 0; // we are standing here
-  const g = new Float64Array(n * n).fill(Infinity), prev = new Int32Array(n * n).fill(-1);
-  const open: [number, number][] = []; // [f, index]; small binary heap
-  const push = (f: number, k: number) => {
-    open.push([f, k]);
-    for (let i = open.length - 1; i > 0;) { const p = (i - 1) >> 1; if (open[p][0] <= open[i][0]) break; [open[p], open[i]] = [open[i], open[p]]; i = p; }
-  };
-  const pop = () => {
-    const top = open[0], last = open.pop()!;
-    if (open.length) {
-      open[0] = last;
-      for (let i = 0; ;) {
-        const l = 2 * i + 1, r = l + 1; let s = i;
-        if (l < open.length && open[l][0] < open[s][0]) s = l;
-        if (r < open.length && open[r][0] < open[s][0]) s = r;
-        if (s === i) break; [open[s], open[i]] = [open[i], open[s]]; i = s;
+  const search = (tgt: Pos, tol: number, wantCell?: (p: Pos) => boolean) => {
+    const g = new Float64Array(n * n).fill(Infinity), prev = new Int32Array(n * n).fill(-1);
+    const open: [number, number][] = []; // [f, index]; small binary heap
+    const push = (f: number, k: number) => {
+      open.push([f, k]);
+      for (let i = open.length - 1; i > 0;) { const p = (i - 1) >> 1; if (open[p][0] <= open[i][0]) break; [open[p], open[i]] = [open[i], open[p]]; i = p; }
+    };
+    const pop = () => {
+      const top = open[0], last = open.pop()!;
+      if (open.length) {
+        open[0] = last;
+        for (let i = 0; ;) {
+          const l = 2 * i + 1, r = l + 1; let s = i;
+          if (l < open.length && open[l][0] < open[s][0]) s = l;
+          if (r < open.length && open[r][0] < open[s][0]) s = r;
+          if (s === i) break; [open[s], open[i]] = [open[i], open[s]]; i = s;
+        }
+      }
+      return top;
+    };
+    const h = (i: number, j: number) => Math.max(0, dist(mid(i, j), tgt) - tol);
+    const s = sj * n + si;
+    g[s] = 0; push(h(si, sj), s);
+    let goal = -1;
+    while (open.length) {
+      const [, k] = pop();
+      const i = k % n, j = (k - i) / n;
+      if (dist(mid(i, j), tgt) <= tol && (!wantCell || wantCell(mid(i, j)))) { goal = k; break; }
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= n || b >= n || blocked[b * n + a]) continue;
+        if (di && dj && (blocked[j * n + a] || blocked[b * n + i])) continue; // no corner cutting
+        const c = g[k] + (di && dj ? Math.SQRT2 : 1) * C;
+        if (c < g[b * n + a]) { g[b * n + a] = c; prev[b * n + a] = k; push(c + h(a, b), b * n + a); }
       }
     }
-    return top;
+    return { goal, g, prev };
   };
-  const h = (i: number, j: number) => Math.max(0, dist(mid(i, j), target) - tolerance);
-  const s = sj * n + si;
-  g[s] = 0; push(h(si, sj), s);
-  let goal = -1;
-  while (open.length) {
-    const [, k] = pop();
-    const i = k % n, j = (k - i) / n;
-    if (dist(mid(i, j), target) <= tolerance) { goal = k; break; }
-    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-      if (!di && !dj) continue;
-      const a = i + di, b = j + dj;
-      if (a < 0 || b < 0 || a >= n || b >= n || blocked[b * n + a]) continue;
-      if (di && dj && (blocked[j * n + a] || blocked[b * n + i])) continue; // no corner cutting
-      const c = g[k] + (di && dj ? Math.SQRT2 : 1) * C;
-      if (c < g[b * n + a]) { g[b * n + a] = c; prev[b * n + a] = k; push(c + h(a, b), b * n + a); }
+  let found = search(target, tolerance), end: Pos | null = null, via: Pos[] = [];
+  if (found.goal < 0) {
+    // The target may sit inside a padded margin yet be free by the real boxes: plan to the nearest real spot (within the
+    // tolerance or 1.5 tiles) and say how far from the target the walk ends.
+    const spot = nearestStandable(target, Math.max(tolerance, 1.5), obs);
+    if (spot) {
+      // the way from the spot out to the nearest grid cell the margins leave free (fine steps by the real boxes), then A* to that cell
+      const lead = escapeSteps(spot, obs, (p) => { const [i, j] = cell(p); return i >= 0 && j >= 0 && i < n && j < n && !blocked[j * n + i]; });
+      if (lead && lead.length) {
+        const e = lead[lead.length - 1], [ei, ej] = cell(e);
+        const alt = search(e, 0.4, (p) => { const [i, j] = cell(p); return i === ei && j === ej; });
+        if (alt.goal >= 0) { found = alt; end = spot; via = [...lead].reverse(); }
+      }
     }
   }
-  if (goal < 0) return null;
+  if (found.goal < 0) {
+    if (escaped) return null;
+    // Pinned or in a pocket: the way out needs a gap the margins closed. Step to the nearest spot, free by the real boxes,
+    // outside the area this start reaches, then plan from there.
+    const reached = found.g;
+    const esc = escapeSteps(from, obs, (p) => {
+      const [i, j] = cell(p);
+      return i >= 0 && j >= 0 && i < n && j < n && !blocked[j * n + i] && reached[j * n + i] === Infinity;
+    });
+    if (!esc || !esc.length) return null;
+    const rest = planPath(esc[esc.length - 1], target, tolerance, obs, center, radius, margin, true);
+    return rest ? [...esc, ...rest] : null;
+  }
+  const { goal, prev } = found;
   const cells: Pos[] = [];
   for (let k = goal; k >= 0; k = prev[k]) cells.unshift(mid(k % n, Math.floor(k / n)));
   cells[0] = from;
@@ -1158,12 +1268,34 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
     }
     return true;
   };
-  const out: Pos[] = [];
+  const out: Waypoint[] = [];
   for (let at = 0; at < cells.length - 1;) {
     let next = at + 1;
     for (let k = cells.length - 1; k > at + 1; k--) if (clear(cells[at], cells[k])) { next = k; break; }
     out.push(cells[next]);
     at = next;
   }
+  if (end) {
+    out.push(...via); // from the last grid cell back along the fine steps to the spot
+    out.push({ x: end.x, y: end.y, offTarget: dist(end, target) });
+  }
   return out;
+}
+
+/** A path waypoint; the last one carries offTarget (tiles) when the walk ends beside a target inside an obstacle margin. */
+export type Waypoint = Pos & { offTarget?: number };
+
+/** The spot nearest to target, free by the real collision boxes (steps of 0.1 tile), within r tiles; null when none. */
+function nearestStandable(target: Pos, r: number, obs: { boxes: number[][]; water: number[][] }): Pos | null {
+  const near = { boxes: obs.boxes.filter(([ax, ay, bx, by]) => ax - HALF < target.x + r && bx + HALF > target.x - r && ay - HALF < target.y + r && by + HALF > target.y - r),
+    water: obs.water.filter(([x, y]) => x - HALF < target.x + r && x + 1 + HALF > target.x - r && y - HALF < target.y + r && y + 1 + HALF > target.y - r) };
+  let best: Pos | null = null, bd = Infinity;
+  const k = Math.ceil(r / 0.1);
+  for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) {
+    const d = Math.hypot(i, j) * 0.1;
+    if (d > r || d >= bd) continue;
+    const p = { x: target.x + i * 0.1, y: target.y + j * 0.1 };
+    if (standsFree(p, near)) { best = p; bd = d; }
+  }
+  return best;
 }

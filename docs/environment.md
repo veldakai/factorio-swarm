@@ -333,7 +333,13 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     "not selectable". `mine` closes an open GUI first and says "not mining: ..." after 2.5 s
     when nothing is being mined.
   - `walkTo` retries its plan with the character's real half width (a gap of 1.3 tiles is
-    open), and `no path` / `stuck` name what is near the target or the character.
+    open), and `no path` / `stuck` name what is near the target or the character. A start
+    pinned inside the obstacle margins, or in a dead-end pocket, first steps out through the
+    real gap (0.6 tiles is enough; the whole step-out is capped at 20 s); a character with no
+    real gap on any side gets `enclosed at X,Y by NAME, NAME` (the nearest boxes within 3
+    tiles). A target inside a margin but free by the real boxes, or the nearest such spot
+    within the tolerance or 1.5 tiles, is walked to, and the result carries `offTarget`, the
+    distance from the asked target. `no path ... near the target` stays for a target walled in.
   - The bridge client sends a read-only request (lua, console, ping, info) once more when the
     game's main thread did not answer in 5 s; input is never repeated.
 - **Desync soak.** 2,361 state reads at 20 Hz over two minutes of walking: no desync.

@@ -50,7 +50,7 @@ function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null;
   const tracer = createTracer({ sink: (r) => st.spans.push(r) });
   const focus: Focus = { checks: [], upkeep: async () => { if (st.upkeepLeft-- > 0) { st.calls.push('upkeep'); cost(3000); return { line: 'Fuel upkeep (done for you, it walked): added 20 coal to 2 machines.', ran: true, ok: true }; } return undefined; }, ...o.focus };
   const waiter = makeWaiter({ memory, hands, tick: async () => Math.round(st.t * 0.06), now: () => st.t, sleep: async (ms) => { st.t += ms; }, tracer,
-    ...(o.focus === null ? {} : { focus: () => focus }), ...(o.owned ? { owned: o.owned } : {}), ...(o.caps ? { caps: o.caps } : {}), canCraft: (i) => i === 'stone-furnace' || i === 'iron-gear-wheel', ...(o.canCraft ? { canCraft: o.canCraft } : {}) });
+    ...(o.focus === null ? {} : { focus: () => focus }), ...(o.owned ? { owned: o.owned } : {}), ...(o.caps ? { caps: o.caps } : {}), ...(o.interrupted ? { interrupted: o.interrupted } : {}), canCraft: (i) => i === 'stone-furnace' || i === 'iron-gear-wheel', ...(o.canCraft ? { canCraft: o.canCraft } : {}) });
   return { st, memory, waiter, focus };
 }
 const quiet = async () => undefined;
@@ -147,6 +147,25 @@ test('the wait ends the moment the condition holds, even in the middle of filler
   assert.equal(out.ended, 'held');
   assert.ok(out.waited < 20, String(out.waited));
   assert.ok(out.steps.length >= 1 && out.steps[0].kind === 'fuel');
+});
+
+test('interrupt: a chat line ends the wait at once, also plain seconds, between steps; a throwing check is no signal', async () => {
+  const m = new Memory();
+  patch(m, 'coal', { x: 10, y: 0 });
+  let asks = 0;
+  const r = rig({ memory: m, focus: { checks: [need('coal', 30)] }, interrupted: async () => ++asks > 2 });
+  const out = await r.waiter.wait({ kind: 'seconds' } as Condition, 60);
+  assert.equal(out.interrupted, 'chat');
+  assert.ok(out.waited < 30, String(out.waited));
+  assert.match(out.lines[0], /stopped because a chat line is waiting/);
+  const q = rig({ interrupted: async () => { throw new Error('no console'); }, focus: null });
+  const o2 = await q.waiter.wait({ kind: 'seconds' } as Condition, 6);
+  assert.equal(o2.interrupted, undefined);
+  assert.ok(o2.waited >= 6);
+  const first = rig({ interrupted: async () => true, focus: null });
+  const o3 = await first.waiter.wait({ kind: 'seconds' } as Condition, 60);
+  assert.equal(o3.interrupted, 'chat');
+  assert.equal(o3.waited, 0);
 });
 
 test('caps: steps, gathered items and crafts for the whole run, and the wait maximum', async () => {

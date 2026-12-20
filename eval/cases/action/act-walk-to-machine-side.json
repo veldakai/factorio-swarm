@@ -1,0 +1,101 @@
+{
+  "id": "act-walk-to-machine-side",
+  "level": "action",
+  "version": 1,
+  "proves": "walk_to reaches a spot inside a 0.6 tile lane between two furnaces (0.3 beside each, closed by the planner's obstacle margins, open by the real collision boxes) with tolerance 0.5, instead of answering no path blocked near the target; the start is 5 tiles north so the straight line is blocked by the first furnace and the walk must plan",
+  "tags": [
+    "motor",
+    "walk"
+  ],
+  "from": "review of walk-unpin: a target inside an obstacle margin answered no path although the character fits",
+  "world": {
+    "save": "lab",
+    "anchor": "spawn"
+  },
+  "setup": [
+    {
+      "fx": "arena"
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        8,
+        0
+      ]
+    },
+    {
+      "fx": "place",
+      "entity": "stone-furnace",
+      "at": [
+        8,
+        2
+      ]
+    },
+    {
+      "fx": "teleport",
+      "at": [
+        8,
+        -4
+      ]
+    }
+  ],
+  "act": {
+    "call": "walkTo",
+    "args": {
+      "to": [
+        8,
+        1
+      ],
+      "tolerance": 0.5,
+      "timeoutMs": 25000
+    }
+  },
+  "expect": [
+    {
+      "truth": "result_ok"
+    },
+    {
+      "truth": "player_near",
+      "at": [
+        8,
+        1
+      ],
+      "radius": 0.9
+    },
+    {
+      "truth": "entity_near",
+      "entity": "stone-furnace",
+      "at": [
+        8,
+        0
+      ],
+      "radius": 0.5,
+      "equals": 1
+    },
+    {
+      "truth": "entity_near",
+      "entity": "stone-furnace",
+      "at": [
+        8,
+        2
+      ],
+      "radius": 0.5,
+      "equals": 1
+    },
+    {
+      "truth": "no_gui_open"
+    },
+    {
+      "truth": "no_input_held"
+    }
+  ],
+  "limits": {
+    "wallSeconds": 30
+  },
+  "repeats": {
+    "change": 1,
+    "nightly": 1,
+    "gate": 3
+  }
+}

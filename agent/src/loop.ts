@@ -31,7 +31,7 @@ export type RunTaskOptions = {
   /** Test seams: how long a beforeStep hook may run before its abort signal fires, and how long it then has to wind down. */
   hookTimeoutMs?: number;
   hookGraceMs?: number;
-  /** One tool call. A tool still running at this limit stops the task: there is only one body. Default 120 s. */
+  /** One tool call. A tool still running at this limit stops the task: the abandoned routine may still be driving the one body, so the task cannot go on. Default 120 s; a tool that declares a longer duration (Tool.deadlineSeconds) gets that instead. */
   toolTimeoutMs?: number;
   /** Decision rung recorded on model spans. Default "operator". */
   rung?: string;
@@ -43,6 +43,8 @@ export type RunTaskOptions = {
   beforeStep?: (signal: AbortSignal) => Promise<string | undefined>;
   /** Called after every tool call that ran, with its name. Returning 'stop' ends the task at once as done with no claim (the goal check turned done). Never throws into the run. */
   afterTool?: (tool: string) => Promise<'stop' | void>;
+  /** Called once after every model call that the beforeStep text went into: ok is true when the call completed, false when it failed or ran out of time. Never throws into the run. */
+  afterModel?: (ok: boolean) => Promise<void> | void;
 };
 
 // Last resort: tools bound their own output, so a result this long means a tool needs a narrower query.
@@ -160,22 +162,26 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
         recorded = messages.length;
       } catch { /* the sidecar never breaks the run */ }
     };
+    const modelDone = async (ok: boolean) => { if (o.afterModel) { try { await within(Promise.resolve(o.afterModel(ok)), 10_000); } catch { /* the hook never breaks the run */ } } };
     let res;
     try {
       const t = await within(o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), deadline - Date.now(), () => ctl.abort());
       if (t.timedOut) {
         span.setStatus('ERROR', 'task timeout');
         span.end();
+        await modelDone(false);
         ended(null);
         return stop('timeout', `task exceeded ${Math.round(o.timeoutMs / 1000)} s during a model call`);
       }
       res = t.value;
       note({ response: res });
+      await modelDone(true);
     } catch (e) {
       const err = toModelError(e);
       span.setAttributes({ 'error.type': err.kind });
       span.setStatus('ERROR', err.message);
       span.end();
+      await modelDone(false);
       ended(null);
       return stop('model_error', `${err.kind}: ${err.message}`);
     }
@@ -220,7 +226,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
     let claim: FinishClaim | undefined;
     let checked = false;
     for (const call of calls) {
-      const r = await runTool(o, call, step, Math.min(toolTimeout, deadline - Date.now()));
+      const r = await runTool(o, call, step, Math.min(toolLimitMs(o, call, toolTimeout), deadline - Date.now()));
       if (r === 'timeout') return ended(stop('timeout', `tool ${call.name} did not finish in time`))!;
       results.push(r);
       if (o.afterTool && call.name !== FINISH_TOOL) {
@@ -244,6 +250,13 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
     if (claim) return ended(finish({ kind: 'done', text: claim.reason, problem: claim.status === 'blocked', claim, steps, costUsd: cost, messages }))!;
     ended(null);
   }
+}
+
+/** The loop's deadline for one tool call: the default, or what the tool declares for these arguments when that is longer. Never shorter than the routine's own cap. */
+export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUseBlock, 'name' | 'input'>, defaultMs: number): number {
+  let declared = 0;
+  try { declared = (o.tools.get(call.name)?.deadlineSeconds?.(call.input) ?? 0) * 1000; } catch { /* bad arguments: runTool reports them */ }
+  return Math.max(defaultMs, Number.isFinite(declared) ? declared : 0);
 }
 
 async function runTool(o: RunTaskOptions, call: ToolUseBlock, parent: Span, limitMs: number): Promise<Block | 'timeout'> {

@@ -75,6 +75,47 @@ test('partial gains of a timed-out hold count and the tile is tried again', asyn
   assert.equal(r.gathered, 5);
 });
 
+test('interrupt: asked before every slice; after two slices it returns ok, partial, interrupted chat, nothing held', async () => {
+  const w = world({ perTile: 10, stepMs: 10000 });
+  let asks = 0;
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 60, maxSeconds: 180, now: () => w.st.ms, interrupted: async () => ++asks > 2 });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal((r as any).interrupted, 'chat');
+  assert.equal(r.gathered, 20); // two slices of 10 items
+  assert.equal((r as any).missing, 40);
+  assert.match((r as any).next, /chat line/);
+  assert.equal(w.st.minesCalled, 2);
+  assert.equal(w.st.held, false);
+  assert.ok(w.st.released >= 1);
+});
+
+test('interrupt: a hold is cut into slices of at most 10 s; a slice that ends with nothing gained does not give the tile up', async () => {
+  const seen: number[] = [];
+  const w = world({ mine: (n, _t) => { return n <= 3 ? { ok: false, reason: 'timeout', gained: {} } : undefined; } });
+  const hands = { ...w.hands, mine: async (t: any, ms: number, want: number) => { seen.push(ms); return (w.hands as any).mine(t, ms, want); } } as any;
+  const r = await gather(hands, { resource: 'iron-ore', count: 3, maxSeconds: 60, now: () => w.st.ms, interrupted: async () => false });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(seen.every((ms) => ms <= 10000), String(seen));
+  assert.equal(r.tiles, 1);
+});
+
+test('interrupt: a check that throws does not break the routine; without the option nothing changes', async () => {
+  const w = world();
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 3, maxSeconds: 60, now: () => w.st.ms, interrupted: async () => { throw new Error('no console'); } });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.gathered, 3);
+  assert.equal((r as any).interrupted, undefined);
+});
+
+test('interrupt: asked at the very start, it still returns ok with nothing gathered and the full amount missing', async () => {
+  const w = world();
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => w.st.ms, interrupted: async () => true });
+  assert.ok(r.ok);
+  assert.equal(r.gathered, 0);
+  assert.equal((r as any).missing, 5);
+  assert.equal(w.st.minesCalled, 0);
+});
+
 test('timeout: stops with what it has, nothing held', async () => {
   const w = world({ stepMs: 4000, perTile: 1 });
   const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 10, now: () => w.st.ms });

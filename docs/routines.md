@@ -29,6 +29,9 @@ Result: `{ok: true, resource, gathered, seconds, tiles}`, or `{ok: false, reason
 When the time limit ends the call with part of the amount, the result is still ok and adds `missing` and `next`
 ("call gather again for the missing N"). A time limit with nothing mined is a failure.
 `gathered` is the inventory difference read at the end, so it is what the player really holds.
+A chat line from another player ends the call within a few seconds (the hold on a tile is cut into 10 s slices, and
+the routine asks "is a chat line waiting" before each): the result is ok with `interrupted: "chat"`, `missing` and `next`,
+and the model's next step sees both. Not a failure. See [Chat interrupts](#chat-interrupts).
 
 | Reason | Meaning |
 |---|---|
@@ -203,6 +206,49 @@ back by the round cap, and its wall budget is 240 s.
 
 The loop never starts a model step while the upkeep hook is unsettled: at 90 s it aborts the hook and waits up to 30 s more.
 
+## Chat interrupts
+
+Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful map): a 60 ore `gather` ended 3.4 s
+(cold) and 0.9 s (warm) after a line typed from the server side.
+
+| Routine | Checked | Ends with |
+|---|---|---|
+| `gather` | before every mining slice of at most 10 s | ok, `interrupted: "chat"`, `gathered`, `missing` |
+| `refuel_round` | before every machine | ok, `interrupted: "chat"`, rows so far, the rest "not visited" |
+| `wait_until`, filler | at the top of every filler round (steps are 10 s at most, idle sleeps 5 s) | the wait ends, result says "stopped because a chat line is waiting" |
+| `setup_power`, belts, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
+
+The signal is `Ears.waiting()` (`agent/src/ears.ts`), passed down as an `interrupted` callback. It is only a pre-filter: any chat
+line by someone who is neither this agent nor another agent counts; the model step that follows decides what it means.
+A line that begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor says
+all, both, everyone, team or agents does not interrupt; the next normal poll still hears it. The cached answer is cleared
+when a poll takes the line (and by handled and failed), so a routine started right after is not cut at once.
+It reads the console at most once a second and never throws; a failing read is no signal. Fuel alarms are unchanged.
+
+Cost of the 10 s slices, measured (Factorio 2.1.25, background client, same 60 iron ore gather from the same spot, no chat,
+two runs each): without the callback 122.3 s and 122.3 s, with it 123.5 s and 123.6 s, 60 ore every time. That is
+1 % slower, so the hold is kept in slices (the limit was 5 %).
+
+A heard line is handled only after a model call that had it in its prompt completed. After a failed or stopped call it is
+offered again; after 3 failed calls it is dropped, logged, and answered in chat ("could not process your last message").
+The pending list lives in the process: a restart forgets lines whose model call had not completed.
+
+## Tool deadlines
+
+The agent loop ends a task whose tool call runs past its deadline (default 120 s), because the abandoned routine may still
+be driving the one body. So a tool whose routine can run longer declares its longest duration for the given arguments
+(`Tool.deadlineSeconds`), and the deadline is the larger of the default and that value (`toolLimitMs`, never past the
+task's own time limit).
+
+| Tool | Declared |
+|---|---|
+| `gather` | its `max_seconds` (at most 180, default 180) + 30 s |
+| `refuel_round` | 240 s + 30 s |
+| `setup_power` | 100 s + 30 s |
+| `wait_until` | its `max_seconds` (at most 60) + 60 s |
+
+Not safe to abandon: nothing can cancel a running routine, so a deadline that still fires stops the task (keys released).
+
 ## wait_until: the filler
 
 `wait_until` replaces the plain `wait` tool (`agent/src/filler.ts`). Status: built and unit tested; live effect measured in
@@ -248,3 +294,14 @@ longest stall as `swarm flow`. Telemetry turns it into the gauges `swarm.agent.i
 Wood is asked for in rings around the start (trees are not on the map). After one full ring with no tree seen, or a timeout
 with none seen, `gather` ends with `no trees in view: none on screen or around where you stood`, no direction. The burner-city
 playbook then says to use an iron chest.
+
+## place: when the spot is not free
+
+The `place` tool (live-tested on server `po`: own character on a drill's drop tile, a chest built there) answers a busy spot like this:
+
+| Situation | What happens |
+|---|---|
+| Your own character stands on the spot | It steps to a free tile 2 to 3 tiles away (not a building, not another drill's drop tile), then builds. The result says `stepped_aside` |
+| Another player's character or a building is there | Fails with `not placed: blocked by NAME at X, Y` (`another player's character` for a person); it does not move |
+| An item lies on the spot | Does not block (measured: can_place is true with only an item there); named in the failure if something else blocks |
+| A mining drill was placed | The result has `drops_at`, the centre of the tile its output lands on, turned with its direction |

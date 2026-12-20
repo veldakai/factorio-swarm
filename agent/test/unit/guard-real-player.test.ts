@@ -37,9 +37,12 @@ const methodsOf = (o: object) => {
 const ent = { name: 'stone-furnace', position: { x: 1, y: 1 } };
 const ARGS: any[][] = [[ent, 'coal', 1]]; // one argument list (an entity, an item, a count): methods ignore what they do not use
 
+/** JSON replacer that drops wall-clock fields (looks.clock returns Date.now(); two calls a millisecond apart must still compare equal). */
+const noWall = (k: string, v: unknown) => (k === 'wall' ? undefined : v);
+
 /** What one method call did: its result, or the error text. Methods that wait are cut short by the Player's own 150 ms timeouts. */
 async function outcome(fn: () => Promise<unknown>): Promise<string> {
-  try { return 'ok ' + JSON.stringify(await Promise.race([fn(), new Promise((_, rej) => setTimeout(() => rej(new Error('SLOW')), 400))])); } catch (e) { return 'throw ' + String((e as Error).message).replace(/\d+(\.\d+)?/g, '#'); }
+  try { return 'ok ' + JSON.stringify(await Promise.race([fn(), new Promise((_, rej) => setTimeout(() => rej(new Error('SLOW')), 400))]), noWall); } catch (e) { return 'throw ' + String((e as Error).message).replace(/\d+(\.\d+)?/g, '#'); }
 }
 
 for (const mode of ['norm'] as const) test('the real Player behind the guard (' + mode + '): every method behaves as without it, none loses an internal', { timeout: 120_000 }, async () => {
