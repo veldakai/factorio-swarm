@@ -311,7 +311,7 @@
           "title": "Client disk: shared atlas cache and automatic cleaning of client folders",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "shared atlas cache and client folder cleaning"
+          "note": "landed, live check passed"
         }
       ]
     },

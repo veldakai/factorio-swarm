@@ -316,3 +316,4 @@
 {"at":"2026-12-20T12:21:21.928Z","item":"no-backup","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"remove push to backup remote from land"}
 {"at":"2026-12-20T12:21:28.828Z","item":"stream-control","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"building stream control (OBS websocket client, layout, control server, Stream Deck plugin)"}
 {"at":"2026-12-20T12:22:20.595Z","item":"no-backup","phase":"build","note":"landed; verifying"}
+{"at":"2026-12-20T12:28:05.285Z","item":"client-disk","phase":"build","note":"landed, live check passed"}
