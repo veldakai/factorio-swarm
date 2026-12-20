@@ -144,6 +144,21 @@ static void (*o_activateIgn)(id, SEL, BOOL);
 static void h_activateIgn(id s, SEL c, BOOL f) { if (!gDetached) o_activateIgn(s, c, f); }
 static void (*o_activate)(id, SEL);
 static void h_activate(id s, SEL c) { if (!gDetached) o_activate(s, c); }
+// The game's message boxes (the crash box after a crash log is written, error dialogs) go through
+// NSAlert. A detached client never shows one: the text goes to the bridge log and the first button
+// (OK) is taken, so the game goes on as if the box had been closed.
+static NSModalResponse (*o_runModal)(id, SEL);
+static NSModalResponse h_runModal(NSAlert *s, SEL c) {
+  if (!gDetached) return o_runModal(s, c);
+  blog(@"alert suppressed: %@ | %@", s.messageText, s.informativeText);
+  return NSAlertFirstButtonReturn;
+}
+static void (*o_beginSheet)(id, SEL, NSWindow *, void (^)(NSModalResponse));
+static void h_beginSheet(NSAlert *s, SEL c, NSWindow *w, void (^done)(NSModalResponse)) {
+  if (!gDetached) { o_beginSheet(s, c, w, done); return; }
+  blog(@"alert suppressed: %@ | %@", s.messageText, s.informativeText);
+  if (done) done(NSAlertFirstButtonReturn);
+}
 static BOOL (*o_setPolicy)(id, SEL, NSApplicationActivationPolicy);
 static BOOL h_setPolicy(id s, SEL c, NSApplicationActivationPolicy p) {
   return o_setPolicy(s, c, gDetached ? NSApplicationActivationPolicyAccessory : p);
@@ -675,6 +690,8 @@ __attribute__((constructor)) static void bridgeInit(void) {
     o_activateIgn = (void *)swap(NSApplication.class, @selector(activateIgnoringOtherApps:), (IMP)h_activateIgn);
     o_activate = (void *)swap(NSApplication.class, @selector(activate), (IMP)h_activate);
     o_setPolicy = (void *)swap(NSApplication.class, @selector(setActivationPolicy:), (IMP)h_setPolicy);
+    o_runModal = (void *)swap(NSAlert.class, @selector(runModal), (IMP)h_runModal);
+    o_beginSheet = (void *)swap(NSAlert.class, @selector(beginSheetModalForWindow:completionHandler:), (IMP)h_beginSheet);
     o_nextDrawable = (void *)swap(CAMetalLayer.class, @selector(nextDrawable), (IMP)h_nextDrawable);
 
     // keep the game loop at full speed while in the background (no App Nap)

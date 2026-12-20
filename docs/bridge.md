@@ -31,6 +31,8 @@ runtime/factorio.app/Contents/MacOS/factorio -c <client dir>/config/config.ini -
 
 - Start the binary directly. A launch that passes through a system binary (`/bin/sh`,
   `/usr/bin/env`, `nohup`) loses `DYLD_INSERT_LIBRARIES` (System Integrity Protection).
+- `swarm client start` launches through `open -n -g` (LaunchServices, not activated at launch) with
+  these variables passed by `--env`; see Focus in docs/environment.md.
 - `FSWARM_ATTACHED=1` starts the window as a normal, focusable one (for a human to drive).
 - Normally you never type this: `swarm client start` does it.
 - `make -C bridge exp` builds the same source to `runtime/bridge-exp/`; `swarm client start NAME
@@ -96,6 +98,11 @@ force has actually charted or can see.
   raise the window are ignored, and App Nap is disabled. The window always reports itself
   "visible": Factorio stops rendering when macOS says its window is occluded (covered, or
   on another Space), and this keeps it drawing.
+- **Message boxes.** `NSAlert runModal` and `beginSheetModalForWindow:completionHandler:` are
+  swizzled: a detached client logs the text to `bridge.log` (`alert suppressed: ...`) and takes
+  the first button without showing anything. This covers the crash box, which the game shows
+  after it has written the crash log; the log stays complete and the process exits. Tested with
+  `kill -SEGV` on 2.1.25: no window, no activation.
 - **Hidden window.** `window` with `order: out` removes the window from the screen (the
   `background` client profile does this). The game keeps rendering at 60 fps, input,
   `lua` and `screenshot` keep working, and `order: back` brings it back parked. Measured
