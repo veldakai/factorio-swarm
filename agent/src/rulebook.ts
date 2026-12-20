@@ -54,6 +54,12 @@ export class Rulebook {
     this.save();
   }
 
+  /** Forget which chat was heard: a new map starts its ticks again, so an old mark would make the agent deaf. */
+  resetHeard(): void {
+    this.data.heardUntil = -1;
+    this.save();
+  }
+
   all(): Rule[] { return this.data.rules.map((r) => ({ ...r, scope: { ...r.scope } })); }
 
   add(r: Omit<Rule, 'id' | 'state'>): Rule {

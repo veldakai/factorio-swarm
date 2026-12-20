@@ -60,7 +60,7 @@ export function serverStatus(): { name: string; port: number; rconPort: number; 
 }
 
 /** Ports free both in other servers' server.json files and on this machine right now. */
-async function freePorts(): Promise<{ port: number; rconPort: number }> {
+export async function freePorts(): Promise<{ port: number; rconPort: number }> {
   const known = listServers();
   const taken = { game: new Set(known.map((s) => s.port)), rcon: new Set(known.map((s) => s.rconPort)) };
   for (let i = 0; i < 200; i++) {
@@ -142,7 +142,8 @@ function makeMap(info: ServerInfo, opts: CreateOpts, dir: string): ServerInfo {
   return info;
 }
 
-export async function startServer(name: string, lan: boolean): Promise<ServerInfo> {
+/** lan: false binds 127.0.0.1, true binds 0.0.0.0, a string binds that address (an IPv4 literal). */
+export async function startServer(name: string, lan: boolean | string): Promise<ServerInfo> {
   const info = loadServer(name);
   if (serverRunning(info)) throw new Error(`server ${name} is already running (pid ${info.pid})`);
   const dir = serverDir(name);
@@ -153,7 +154,7 @@ export async function startServer(name: string, lan: boolean): Promise<ServerInf
     '--start-server-load-latest',
     '--server-settings', path.join(dir, 'server-settings.json'),
     '--port', String(info.port),
-    '--bind', lan ? '0.0.0.0' : '127.0.0.1',
+    '--bind', typeof lan === 'string' ? lan : lan ? '0.0.0.0' : '127.0.0.1',
     '--rcon-bind', `127.0.0.1:${info.rconPort}`,
     '--rcon-password', info.rconPassword,
   ], { cwd: dir, outFile: out });
@@ -161,6 +162,14 @@ export async function startServer(name: string, lan: boolean): Promise<ServerInf
   writeJson(path.join(dir, 'server.json'), info);
   await waitFor('server to reach InGame', () => fs.readFileSync(out, 'utf8').slice(offset).includes('to(InGame)'), 60_000, () => isRunning(pid, dir));
   return info;
+}
+
+/** Sets auto_pause in a stopped server's settings file (a running server reads it at start only). */
+export function setAutoPause(name: string, on: boolean): void {
+  const file = path.join(serverDir(name), 'server-settings.json');
+  const s = readJson<Record<string, unknown>>(file);
+  if (!s) throw new Error(`server ${name} has no settings file`);
+  if (s.auto_pause !== on) writeJson(file, { ...s, auto_pause: on });
 }
 
 export async function stopServer(name: string): Promise<string> {

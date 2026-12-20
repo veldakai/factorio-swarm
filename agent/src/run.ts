@@ -97,8 +97,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (a.shadowJev && !jevConfigured(d.shadowEnv ?? process.env)) throw new Error(`--shadow-jev needs a Jev key: set one of ${JEV_KEY_VARS.join(', ')}`); // before anything is touched
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
   const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
-  const withBook = book ? withRules(base, book) : base; // the rules known at the start; new ones arrive as chat notes
-  const system = d.board ? `${withBook}\n\n${BOARD_PROMPT}` : withBook;
+  const systemNow = () => { const w = book ? withRules(base, book) : base; return d.board ? `${w}\n\n${BOARD_PROMPT}` : w; }; // rules learned from chat show in the next task's prompt
   const charter = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined; // before anything is touched
   const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
@@ -115,7 +114,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [] });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick) : undefined;
     const one = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
-      agent: a.agent, goal, system, playbooks: loaded.map(playbookId).sort(), model,
+      agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: conn.hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
