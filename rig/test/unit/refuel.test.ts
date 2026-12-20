@@ -185,3 +185,18 @@ test('collect: a furnace whose output is above half a stack is emptied and looke
   await refuelRound(none.hands, { lookOnly: true });
   assert.deepEqual(none.log.filter((l) => /^take/.test(l)), []);
 });
+
+test('priority machines are visited first and filled to the target; the rest share what is left', async () => {
+  const w = world([drill(10, 0), drill(20, 0), drill(80, 0)], { coal: 40 });
+  const r = await refuelRound(w.hands, { target: 25, reserve: 0, priority: [{ name: 'burner-mining-drill', position: { x: 80, y: 0 } }] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.machines.map((m) => [m.x, m.added]), [[80, 25], [20, 8], [10, 7]]); // the far priority drill first, 25; then 15 shared over two
+});
+
+test('priority: a sense that throws mid-round still ends it as ok false with the rows so far', async () => {
+  const w = world([drill(10, 0), drill(80, 0)], { coal: 40, throwOnLook: 3 });
+  const r = await refuelRound(w.hands, { target: 25, reserve: 0, priority: [{ name: 'burner-mining-drill', position: { x: 80, y: 0 } }] });
+  assert.equal(r.ok, false);
+  assert.equal(r.machines[0].x, 80);
+  assert.ok(w.log.includes('release'));
+});

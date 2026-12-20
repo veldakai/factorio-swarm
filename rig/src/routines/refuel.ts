@@ -34,6 +34,8 @@ export type RefuelOptions = {
   reserve?: number;
   /** Which machines; default every remembered burner machine. */
   machines?: Machine[];
+  /** Machines the others depend on (a drill that feeds the coal chest): visited first and filled to the target before the rest share what is left. */
+  priority?: Machine[];
   maxSeconds?: number;
   /** Only walk and look: no fuel is needed or inserted, nothing is read from the inventory (a watch tour). */
   lookOnly?: boolean;
@@ -168,7 +170,9 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
     }
     if (!o.lookOnly && left - reserve <= 0) return fail(`you carry ${left} ${item} and ${reserve} of it stay in the bag: take some from your coal chest or gather first (nothing was visited)`);
     let me = (await h.self()).position;
-    todo = shortWay(me, todo);
+    const isPri = (m: Machine) => !!o.priority?.some((p) => p.name === m.name && dist(p.position, m.position) < 0.5);
+    const first = shortWay(me, todo.filter(isPri));
+    todo = [...first, ...shortWay(first.length ? first[first.length - 1].position : me, todo.filter((m) => !isPri(m)))];
     for (let k = 0; k < todo.length; k++) {
       const m = todo[k];
       const row = (extra: Partial<Row>): Row => ({ name: m.name, x: r1(m.position.x), y: r1(m.position.y), added: 0, ...extra });
@@ -202,7 +206,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       const had = fuelOf(look.value);
       if (o.lookOnly) { rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}) })); continue; }
       // Scarce fuel is shared out over the machines still to visit (nearest-first would give all of it to the first ones and leave the last dry).
-      const add = Math.min(target - had, left - reserve, Math.ceil((left - reserve) / (todo.length - k)));
+      const add = Math.min(target - had, left - reserve, isPri(m) ? Infinity : Math.ceil((left - reserve) / (todo.length - k)));
       if (add <= 0) {
         rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}), ...(target - had > 0 ? { note: 'kept the reserve' } : {}) }));
         continue;

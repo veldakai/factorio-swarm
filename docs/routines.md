@@ -138,6 +138,7 @@ Fuel for every burner machine the agent placed or looked at, and a fresh look at
 | `machines` | `name@x,y` list; an empty list means every remembered burner machine (`agent/src/known.ts` kinds `at` and `placed`) |
 | `maxSeconds` | 240 (the tool) |
 | `lookOnly` | (upkeep, version 2) walk and hover only: no coal needed, nothing inserted, inventory not read |
+| `priority` | (upkeep) machines visited first and filled to the target; the others share what is left |
 | `collect` | (upkeep, version 2) `{items, above}`: a visited machine holding more than `above` of an item (plates, bricks above 50) is emptied with `take_from` and hovered again; the row has `took` |
 
 When the fuel above the reserve cannot fill every machine, it is shared over the machines still to visit (each gets at most
@@ -162,8 +163,11 @@ still counts; the next look replaces the estimate. A machine that was only place
 |---|---|
 | A round starts when a machine has under | 120 s of estimated fuel |
 | It visits the machines under | 300 s (a short tour: nearest neighbour and 2-opt) |
+| A drill that mines coal (every machine's fuel comes from it) | starts a round under 240 s, is visited under 900 s, and is visited first and filled to the target before the others share what is left |
 | It fills each to | 25 fuel items (a drill burns about 2.2 coal a minute, so 10 minutes or more) |
 | Between rounds at least | 300 s; at most 20 rounds and 10 no-coal notes per run |
+| After no coal, a short round or an unreachable machine | the next attempt may come after 90 s, at most 12 times per run; then 300 s again |
+| After coal was taken from a chest | the chest is hovered again, so its fact is fresh for the reserve goals |
 | Mid-task (after the first step of a task) | waits, unless a machine is estimated empty |
 | While a window is open | never |
 | With an item in the hand | not, unless a machine is estimated empty; the line then says "hand cleared" |
