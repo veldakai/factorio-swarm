@@ -9,8 +9,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lockDir, takeLock } from '../../src/lock.ts';
 import {
-  addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, reloadRefusal, restartDecision, statusLines, stopAgents,
-  type HandoverDeps, type Session, type StopDeps,
+  addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, psAgentPids, reapAgents, reloadRefusal, restartDecision, signalGate, statusLines, stopAgents, strayAgentPids,
+  type HandoverDeps, type ReapDeps, type Session, type StopDeps,
 } from '../../src/play.ts';
 
 const base = (more: Partial<Session> = {}): Session => ({
@@ -177,4 +177,108 @@ test('reload steps are recorded with their time', () => {
   const s = base();
   addReloadStep(s, 'one', 1000); addReloadStep(s, 'two', 2500);
   assert.deepEqual(s.reload!.steps, [{ at: 1000, text: 'one' }, { at: 2500, text: 'two' }]);
+});
+
+// ----- the fallback never leaves two agent processes on one client -----
+
+/** A fake process table: each agent has a pid; it dies when it is terminated after `diesAfterMs` (never: null), or at once on SIGKILL. A paused one (stopped) takes no TERM until continued. */
+function table(agents: Record<number, { name: string; diesAfterMs: number | null; paused?: boolean; immortal?: boolean }>, log: string[], startedAt = Date.now()) {
+  const term: Record<number, number> = {}, dead = new Set<number>(), paused = new Set(Object.entries(agents).filter(([, a]) => a.paused).map(([p]) => Number(p)));
+  const refresh = (): void => { for (const [p, a] of Object.entries(agents)) { const pid = Number(p); if (term[pid] !== undefined && a.diesAfterMs !== null && Date.now() - term[pid] >= a.diesAfterMs) dead.add(pid); } };
+  const d = (graceMs: number, say: string[] = []): ReapDeps => ({
+    pids: (name) => Object.entries(agents).filter(([, a]) => a.name === name).map(([p]) => Number(p)),
+    alive: (pid) => { refresh(); return !dead.has(pid); },
+    signal: (pid, sig) => {
+      log.push(`${sig} ${agents[pid].name}`);
+      if (sig === 'SIGCONT') paused.delete(pid);
+      else if (sig === 'SIGTERM' && !paused.has(pid)) term[pid] = Date.now();
+      else if (sig === 'SIGKILL' && !agents[pid].immortal) dead.add(pid);
+    },
+    sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 20))), graceMs, killWaitMs: 300, progressMs: 200, say: (l) => say.push(l),
+  });
+  return { d };
+}
+
+test('abandoning the new supervisor: an agent that outlives SIGTERM for a while is waited for, and the old agents start only after it is gone', async () => {
+  const log: string[] = [];
+  const t = table({ 501: { name: 'rl1', diesAfterMs: 900, paused: true }, 502: { name: 'rl2', diesAfterMs: 300 } }, log);
+  const say: string[] = [];
+  const { d, log: hlog } = fake('awaitDone');
+  d.abandonNew = async () => { (await reapAgents(['rl1', 'rl2'], t.d(5000, say))).forEach((l) => hlog.push('line:' + l)); hlog.push('strays gone'); };
+  d.startAgents = async () => { hlog.push('startAgents'); assert.ok(log.length >= 4); };
+  const t0 = Date.now();
+  const r = await handover(d);
+  assert.equal(r.ok, false);
+  assert.ok(Date.now() - t0 >= 800, 'it waited for the slow agent');
+  assert.ok(hlog.indexOf('strays gone') < hlog.indexOf('startAgents'), 'startAgents only after the strays are gone');
+  assert.ok(log.indexOf('SIGCONT rl1') < log.indexOf('SIGTERM rl1'), 'a paused agent is continued before SIGTERM');
+  assert.ok(!log.includes('SIGKILL rl1'), 'no kill needed');
+  assert.ok(say.some((l) => /still waiting for the stray agents to stop: rl1/.test(l)), 'progress is printed while it waits');
+});
+
+test('abandoning the new supervisor: an agent that never dies is killed after the grace time, and only then do the old agents start', async () => {
+  const log: string[] = [];
+  const t = table({ 601: { name: 'rl1', diesAfterMs: null } }, log);
+  const { d, log: hlog } = fake('awaitAdopted');
+  d.abandonNew = async () => { const lines = await reapAgents(['rl1', 'rl2'], t.d(700)); hlog.push(...lines.map((l) => 'line:' + l)); hlog.push('strays gone'); };
+  const t0 = Date.now();
+  await handover(d);
+  assert.ok(Date.now() - t0 >= 650);
+  assert.deepEqual(log, ['SIGCONT rl1', 'SIGTERM rl1', 'SIGKILL rl1']);
+  assert.match(hlog.find((x) => x.startsWith('line:'))!, /killed after/);
+  assert.ok(hlog.indexOf('strays gone') < hlog.indexOf('startAgents'));
+});
+
+test('a stray that survives SIGKILL: the old agents are not started, the failure is reported', async () => {
+  const log: string[] = [];
+  const t = table({ 701: { name: 'rl1', diesAfterMs: null, immortal: true } }, log);
+  const { d, log: hlog } = fake('awaitDone');
+  d.abandonNew = async () => { await reapAgents(['rl1'], t.d(300)); };
+  const r = await handover(d);
+  assert.equal(r.ok, false);
+  if (!r.ok) { assert.equal(r.restored, false); assert.match(r.restoreErrors.join(), /still alive after SIGKILL/); }
+  assert.ok(!hlog.includes('startAgents'));
+  assert.ok(hlog.includes('resume'), 'the watch still resumes');
+});
+
+test('stray pids: from the session file as the new supervisor wrote it and from the process list when it died before persisting; not the old supervisor\'s own, not rl10', () => {
+  const ps = ['  100 /usr/bin/node /x/rig/src/cli.ts play start --name rl', '  501 node /x/rig/src/cli.ts agent run rl1 --model m', ' 502 node cli.ts agent run rl10 --x', '  503 node cli.ts agent run rl2', '  504 node cli.ts agent run rl2 --a'].join('\n');
+  assert.deepEqual(psAgentPids(ps, 'rl1'), [501]);
+  assert.deepEqual(psAgentPids(ps, 'rl2'), [503, 504]);
+  const s = base({ agents: [{ name: 'rl1', pid: 777, state: 'running' }, { name: 'rl2', state: 'running' }] }); // rl2 has no pid: the new supervisor died before persisting
+  assert.deepEqual(strayAgentPids(s, 'rl1', ps, new Set()), [777, 501]);
+  assert.deepEqual(strayAgentPids(s, 'rl2', ps, new Set([504])), [503]);
+  assert.deepEqual(strayAgentPids(undefined, 'rl1', '', new Set()), []);
+});
+
+test('SIGINT or SIGTERM during the hand-over does not stop the session: one line, and the stop is honoured only after a fallback', () => {
+  const said: string[] = [], stopped: string[] = [];
+  const g = signalGate('rl', (l) => said.push(l), (s) => stopped.push(s));
+  g.onSignal('SIGINT'); assert.deepEqual(stopped, ['SIGINT'], 'outside a hand-over a signal stops at once');
+  stopped.length = 0;
+  g.begin();
+  g.onSignal('SIGINT'); g.onSignal('SIGTERM');
+  assert.deepEqual(stopped, [], 'nothing is torn down during the hand-over');
+  assert.deepEqual(said, ['reload in progress: stop with swarm play stop --name rl when it has finished'], 'one line only');
+  g.fellBack();
+  assert.deepEqual(stopped, ['SIGTERM'], 'after the fallback the stop request is honoured');
+  const none: string[] = [];
+  const g2 = signalGate('rl', () => {}, (s) => none.push(s));
+  g2.begin(); g2.fellBack(); assert.equal(none.length, 0, 'no request, nothing to honour');
+});
+
+test('the whole reload has a limit: a wait that never ends is cut, the fallback runs, and every wait prints progress', async () => {
+  const { d, log } = fake();
+  const steps: string[] = [];
+  d.step = (x) => steps.push(x);
+  let given = 0;
+  d.awaitAdopted = async (maxMs) => { given = maxMs; await new Promise(() => {}); }; // never returns
+  const t0 = Date.now();
+  const r = await handover(d, { limitMs: 600, progressMs: 100, maxMs: { adopted: 60_000 } });
+  assert.equal(r.ok, false);
+  assert.ok(Date.now() - t0 < 1500);
+  if (!r.ok) assert.match(r.error, /took longer than 0\.6 s \(while waiting for the new supervisor to adopt/);
+  assert.ok(given <= 600, 'the wait is told the time that is left, not its own full limit');
+  assert.ok(steps.filter((x) => /^still waiting for the new supervisor to adopt the server and clients: \d+ s so far, at most \d+ s more/.test(x)).length >= 3, 'a progress line about every progressMs');
+  assert.deepEqual(log.slice(-4), ['abandonNew', 'startStream', 'startAgents', 'resume']);
 });

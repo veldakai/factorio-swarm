@@ -16,7 +16,7 @@ import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/
 import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import {
-  ADOPT_WAIT_MS, DONE_WAIT_MS, SAVE_WAIT_MS, USAGE, addReloadStep, adopt, adoptRefusal, handover, reloadRefusal, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
+  SAVE_WAIT_MS, USAGE, addReloadStep, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
   type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
 } from './play.ts';
@@ -109,7 +109,6 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   let ceded = false; // after the new supervisor took over the file, the old one writes nothing
   const persist = (): void => { if (!ceded) writeSession(s); };
   let reloadHook: () => void = () => say('reload ignored: the session is still starting');
-  let handing = false;
   const children = new Map<string, ChildProcess>();
   let streaming: { stop: () => Promise<void> } | undefined;
   let watch = newWatch(Date.now(), GRACE_MS);
@@ -126,7 +125,9 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     release();
   })());
   let timer: ReturnType<typeof setInterval> = setInterval(() => {}, 1 << 30);
-  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { say(`${sig}: stopping the session`); void shutdown(sig).finally(() => process.exit(0)); });
+  // a stop request while a reload hands the session over would tear the server down under the new supervisor: it waits for the outcome
+  const gate = signalGate(o.name, say, (sig) => { say(`${sig}: stopping the session`); void shutdown(sig).finally(() => process.exit(0)); });
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => gate.onSignal(sig));
   process.on('SIGUSR2', () => reloadHook());
   persist();
 
@@ -240,8 +241,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
 
     // The old supervisor's side of swarm play reload (SIGUSR2 from the command): hand the session to a new process, or put everything back.
     const doHandover = async (): Promise<void> => {
-      if (handing || stopping) return;
-      handing = true;
+      if (gate.handing || stopping) return;
+      gate.begin();
       let child: ChildProcess | undefined;
       const req = readJson<{ cli?: string }>(path.join(sessionDir(o.name), 'reload-request.json'));
       const cli = req?.cli ?? path.join(ROOT, 'rig/src/cli.ts');
@@ -264,33 +265,38 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
           child.unref();
           ceded = true; // from here the new supervisor owns session.json
         },
-        awaitAdopted: async () => {
-          const end = Date.now() + ADOPT_WAIT_MS;
+        awaitAdopted: async (maxMs) => {
+          const end = Date.now() + maxMs;
           while (Date.now() < end) {
             await sleep(300);
             const cur = readSession(o.name);
             if (cur?.reload?.adoptedBy === child!.pid) return;
             if (child!.exitCode !== null || child!.signalCode !== null) throw new Error(`the new supervisor exited (${child!.exitCode ?? child!.signalCode}); see ${path.join(sessionDir(o.name), 'supervisor.log')}`);
           }
-          throw new Error(`the new supervisor did not adopt within ${ADOPT_WAIT_MS / 1000} s`);
+          throw new Error(`the new supervisor did not adopt within ${Math.round(maxMs / 1000)} s`);
         },
-        awaitDone: async () => {
-          const end = Date.now() + DONE_WAIT_MS;
+        awaitDone: async (maxMs) => {
+          const end = Date.now() + maxMs;
           while (Date.now() < end) {
             await sleep(300);
             const cur = readSession(o.name);
             if (cur?.reload?.adoptedBy === child!.pid && cur?.reload?.state === 'done') return;
             if (child!.exitCode !== null || child!.signalCode !== null) throw new Error(`the new supervisor exited (${child!.exitCode ?? child!.signalCode}) before it was done; see ${path.join(sessionDir(o.name), 'supervisor.log')}`);
           }
-          throw new Error(`the new supervisor was not done within ${DONE_WAIT_MS / 1000} s`);
+          throw new Error(`the new supervisor was not done within ${Math.round(maxMs / 1000)} s`);
         },
         abandonNew: async () => {
           if (child && child.exitCode === null && child.signalCode === null) { try { process.kill(child.pid!, 'SIGKILL'); } catch { /* gone */ } await sleep(500); }
-          const left = readSession(o.name); // agents the new supervisor may already have started
+          // the agents the new supervisor started (its session file, and the process list in case it died before it wrote them) end before the old supervisor starts its own: never two on one client
+          ceded = false; // the new supervisor is dead: this one writes the session file again (the steps below reach the reload command)
+          const left = readSession(o.name);
           const mine = new Set([...children.values()].map((c) => c.pid));
-          for (const a of left?.agents ?? []) if (a.pid && !mine.has(a.pid) && isRunning(a.pid, `agent run ${a.name}`)) { try { process.kill(a.pid, 'SIGTERM'); } catch { /* gone */ } }
-          ceded = false;
-          release = await takeLock(lockDir('play', o.name), { what: `play session ${o.name}`, timeoutMs: 5000 });
+          const ps = (): string => spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', timeout: 5000 }).stdout ?? '';
+          try {
+            (await reapAgents(o.agents, { pids: (n) => strayAgentPids(left, n, ps(), mine), alive: (pid, n) => isRunning(pid, `agent run ${n}`), signal: (pid, sig) => process.kill(pid, sig), sleep, graceMs: GRACE_MS + 5000, say: step })).forEach(step);
+          } finally { // the lock comes back also when a stray agent would not die (the error then stops the old agents from starting)
+            release = await takeLock(lockDir('play', o.name), { what: `play session ${o.name}`, timeoutMs: 5000 });
+          }
         },
       });
       if (r.ok) {
@@ -300,10 +306,12 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       }
       s.reload = { ...(s.reload ?? { startedAt: Date.now(), steps: [] }), state: 'failed', error: r.error };
       note(s, `reload failed: ${r.error.slice(0, 100)}; ${r.restored ? 'the old supervisor kept the session' : 'RESTORE INCOMPLETE: ' + r.restoreErrors.join('; ').slice(0, 120)}`);
-      s.ready = true; handing = false; persist();
+      s.ready = true; persist();
       say(`reload failed, ${r.restored ? 'old state restored' : 'restore incomplete'}`);
+      gate.fellBack(); // a stop asked for during the hand-over is honoured now
     };
-    reloadHook = () => { void doHandover().catch((e) => { note(s, `reload: ${(e as Error).message.slice(0, 100)}`); handing = false; s.ready = true; persist(); }); };
+    reloadHook = () => { void doHandover().catch((e) => { note(s, `reload: ${(e as Error).message.slice(0, 100)}`); s.ready = true; persist(); gate.fellBack(); }); };
+    if (adopting && env.FSWARM_TEST_HOLD_DONE === '1') { say('test hold: waiting 25 s before reporting done'); await sleep(25_000); } // test-only: a window to fail the reload by hand (docs/play.md)
     s.ready = true;
     if (adopting && s.reload) { s.reload.state = 'done'; s.reload.doneAt = Date.now(); addReloadStep(s, 'session running again under the new supervisor'); }
     persist();
@@ -311,8 +319,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       resolveWatch = resolve;
       startTimer();
       void stopping?.then(resolve);
-      process.once('SIGINT', () => resolve());
-      process.once('SIGTERM', () => resolve());
+      for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { if (!gate.handing) resolve(); });
     });
     await stopping;
     return;

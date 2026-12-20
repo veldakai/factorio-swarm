@@ -150,7 +150,7 @@ a chat line arrives. If an agent process exits anyway, the supervisor starts it 
 
 Puts changed agent and supervisor code into a running session. The server and the game
 clients are not touched, so you stay connected (and streamed) and the map and the agents'
-files are kept. Status: working, verified live twice in a row (two agents, no stream, no human).
+files are kept. Status: working. Seen live (two agents, no stream, no human, a local server): two normal reloads, two reloads where the new supervisor was killed after it had started an agent, and `swarm play stop` afterwards.
 
 | Step | What happens |
 | --- | --- |
@@ -162,19 +162,49 @@ files are kept. Status: working, verified live twice in a row (two agents, no st
 | 6 | The new supervisor starts the agents with the same arguments, 3 s apart, and the stream control server again, then reports done |
 | 7 | The old supervisor leaves only when the new one reports done (120 s limit) |
 
+Every wait prints a line at least every 10 s: what it waits for, how long it has waited, the most it will wait, and how long the whole reload has left. The whole reload has one limit of
+**180 s** from the signal; after that the fallback below runs, whatever step it is in.
+
 Each step prints with its seconds. Measured with two agents: both agents were away 1.1 s and
 4.2 s (the second waits for the stagger); the whole command took 7.8 s.
 
-If a step fails, or the new supervisor crashes or is not done in 120 s (also after it
-adopted), the old supervisor kills it, takes the lock back, starts the agents and the
-stream control server again and resumes the watch; the command says so. The server and the
-clients are never stopped by a failed adoption.
+If a step fails, the 180 s are used up, or the new supervisor crashes or is not done in 120 s (also after it
+adopted), the old supervisor kills it. It then ends the agents the new one already started
+(continue, terminate, wait up to 35 s, then kill; found from the session file and from the
+process list, so also when the new one died before it wrote them) and **only then** takes the
+lock back, starts its own agents and the stream control server and resumes the watch. Never
+two agent processes drive one client. If a stray survives the kill, the old agents are not
+started and the command says so (`swarm play stop`, then start again). The command says what
+happened. The server and the clients are never stopped by a failed adoption.
+
+**Worst case.** Up to 180 s in the reload, then the fallback: kill, stray agents up to about
+40 s, the stream control server a few seconds, the agents 3 s apart: about 230 s with two
+agents, plus up to 40 s of the check before it (the command waits 5 min after that).
+
+**Ctrl-C or SIGTERM during a reload** (also `swarm play stop` from another shell) does not tear
+anything down. The old supervisor prints `reload in progress: stop with swarm play stop --name
+NAME when it has finished`. If the reload then falls back, the stop is honoured after the
+fallback. If it succeeds, the new supervisor keeps running: stop it with `swarm play stop`.
 
 **The first terminal.** After a successful reload the terminal that ran `swarm play start`
 returns to the shell and Ctrl-C there stops nothing. Its last line says so: the session
 continues under supervisor pid N, its log is `runtime/play/NAME/supervisor.log`, and you stop it
 with `./swarm play stop --name NAME`. `./swarm play status` shows a line
 `reloaded  N times; last HH:MM:SS (S s ago)`.
+
+**Tested.** With fakes (`rig/test/unit/play-reload.test.ts`): refusals; each step failing and the
+put-back order; a crash after adopting; the lock taken back from a killed new supervisor (a real
+process); a stray agent that outlives SIGTERM (the old agents start after it is gone), one that
+never dies (SIGKILL, then start), one that survives SIGKILL (no old agents started); strays found
+by session file and by process match; SIGINT/SIGTERM during the hand-over; the 180 s limit and
+the progress lines. **Seen live:** a normal reload (server and client pids unchanged, agents back)
+and the new supervisor killed with SIGKILL after it had started an agent: the stray agent took
+20 s to stop, the old supervisor started its agents after that, never more than one process per
+agent, server and clients keep their pids. **Not seen live:** the 180 s limit, a stray that needs
+SIGKILL, a signal during a real hand-over, a failure at the save step, `--stream`.
+
+`FSWARM_TEST_HOLD_DONE=1` in the environment of the first supervisor makes every new supervisor
+wait 25 s before it reports done (a window to kill it by hand). Test only.
 
 Not done: a line in game chat before the reload, restarting clients for a bridge change,
 what the agents remember across the restart. A paused game stays paused. With `--stream`
