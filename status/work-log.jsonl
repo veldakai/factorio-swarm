@@ -317,3 +317,8 @@
 {"at":"2026-12-20T12:21:28.828Z","item":"stream-control","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"building stream control (OBS websocket client, layout, control server, Stream Deck plugin)"}
 {"at":"2026-12-20T12:22:20.595Z","item":"no-backup","phase":"build","note":"landed; verifying"}
 {"at":"2026-12-20T12:28:05.285Z","item":"client-disk","phase":"build","note":"landed, live check passed"}
+{"at":"2026-12-20T12:50:55.704Z","item":"stream-control","phase":"fix","agent":"bridge-engineer","model":"claude-opus-5-5","note":"park(): windows join all Spaces so OBS captures them; carry message-box suppression"}
+{"at":"2026-12-20T12:50:55.805Z","item":"focus-steal","phase":"fix","agent":"bridge-engineer","model":"claude-opus-5-5","note":"bring message-box suppression (0f54164) into one bridge build with all-Spaces parking"}
+{"at":"2026-12-20T12:51:00.336Z","item":"stream-control","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing stream control and client cleanup"}
+{"at":"2026-12-20T12:52:39.487Z","item":"stream-control","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: profile failure paths, no personal default, docs, mic check"}
+{"at":"2026-12-20T12:52:41.145Z","item":"client-disk","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: template validity, starting marker, kept eval logs"}

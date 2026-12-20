@@ -304,14 +304,14 @@
           "title": "Client start and stop never take keyboard focus from the operator",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "Launch fix landed (open -g): no focus change in 3 starts. Crash-box suppression on branch focus-alert-suppress: needs player and gui live tests, review, deploy"
+          "note": "bring message-box suppression (0f54164) into one bridge build with all-Spaces parking"
         },
         {
           "id": "client-disk",
           "title": "Client disk: shared atlas cache and automatic cleaning of client folders",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "landed, live check passed"
+          "note": "review fixes: template validity, starting marker, kept eval logs"
         }
       ]
     },
@@ -648,7 +648,7 @@
           "title": "Stream control: OBS scenes, live commands and Stream Deck plugin for play sessions",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "building stream control (OBS websocket client, layout, control server, Stream Deck plugin)"
+          "note": "review fixes: profile failure paths, no personal default, docs, mic check"
         }
       ]
     },
