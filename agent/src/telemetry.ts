@@ -27,6 +27,9 @@ export type TelemetryOptions = {
   maxQueue?: number;
 };
 
+/** Board events that become a log line (the stream tile's footer); the rest stay spans. */
+const BOARD_NOTABLE = new Set(['request_met', 'touch', 'violation_refused']);
+
 export type TelemetryStats = { sent: number; dropped: number };
 
 type LogLine = { atMs: number; severity: string; body: string; traceId: string; spanId: string; attrs: OtlpAttrs };
@@ -164,6 +167,14 @@ export class Telemetry {
       if (stopReason === 'budget') this.count('swarm.agent.budget_pauses', { agent });
       this.log(r, outcome === 'stopped' ? 'WARN' : 'INFO', `task ${outcome}${stopReason ? ` (${stopReason}): ${cut(str(a['swarm.stop_detail']), 300)}` : ''} steps=${num(a['swarm.steps'])} cost=$${num(a['swarm.cost_usd']).toFixed(4)}`,
         { 'swarm.kind': 'outcome', 'swarm.outcome': outcome });
+    } else if (r.name.startsWith('board ') && BOARD_NOTABLE.has(str(a['swarm.board.kind']))) { // the stream tile's footer: who and what, never message text
+      const kind = str(a['swarm.board.kind']);
+      let d: Record<string, unknown> = {};
+      try { d = JSON.parse(str(a['swarm.board.detail'])) as Record<string, unknown>; } catch { /* a detail cut at 500 characters */ }
+      const word = (v: unknown) => (typeof v === 'string' && !v.startsWith('human:') ? cut(v, 60) : '');
+      const human = d.human === true;
+      this.log(r, 'INFO', `board ${kind}`, { 'swarm.kind': 'board', 'swarm.board.kind': kind, ...(word(d.from) || word(d.owner) ? { 'swarm.board.with': word(d.from) || word(d.owner) } : {}),
+        ...(word(d.act) ? { 'swarm.board.act': word(d.act) } : {}), ...(word(d.entity) ? { 'swarm.board.entity': word(d.entity) } : {}), ...(human ? { 'swarm.board.human': true } : {}) });
     } else if (r.name === 'evaluate') {
       const charter = this.o.charter ?? '';
       const by = new Map<string, number>();
