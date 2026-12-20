@@ -426,3 +426,6 @@
 {"at":"2026-12-20T21:51:54.322Z","item":"craft-says-why","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: cell identity, wrong-queue cancel, query after open, drop intermediates"}
 {"at":"2026-12-20T21:58:37.776Z","item":"power-resume","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review fix round"}
 {"at":"2026-12-20T22:01:02.485Z","item":"power-resume","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"screen-box filter before limit check in readScreen"}
+{"at":"2026-12-20T22:09:23.100Z","item":"gui-rects-live","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"slot clicks from live widget tree"}
+{"at":"2026-12-20T22:25:33.218Z","item":"gui-rects-live","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
+{"at":"2026-12-20T22:27:21.265Z","item":"gui-rects-live","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: delete findSlot, 90-slot live test, refuel text"}
