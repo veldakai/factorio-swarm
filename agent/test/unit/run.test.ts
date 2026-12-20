@@ -24,6 +24,34 @@ function deps(dir: string, model: any) {
   };
 }
 
+test('a stopped run (signal) puts the client back to neutral and names what stays open; a neutral step that hangs does not hold the exit longer than its bound', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    const ctl = new AbortController();
+    ctl.abort(new Error('SIGTERM'));
+    const warns: string[] = [];
+    let neutralCalls = 0;
+    const mk = (neutral: () => Promise<{ ok: boolean; open: string[] }>) => {
+      const t = deps(dir, new ScriptedModel([say('all done')]));
+      const connect = async () => ({ hands: fakeHands().hands, close: () => {}, neutral: async () => { neutralCalls++; return neutral(); } });
+      return { ...t.d, connect, signal: ctl.signal, warn: (l: string) => warns.push(l) };
+    };
+    await executeRun(args, mk(async () => ({ ok: false, open: ['the map (chart_zoomed_in)'] })));
+    assert.equal(neutralCalls, 1);
+    assert.deepEqual(warns, ['stop: still open: the map (chart_zoomed_in)']);
+    const t0 = Date.now();
+    await executeRun(args, mk(() => new Promise(() => {})));
+    assert.equal(neutralCalls, 2);
+    assert.ok(Date.now() - t0 >= 5500 && Date.now() - t0 < 9000, `bound held: ${Date.now() - t0} ms`);
+    // a run that was not signalled does not touch the client at the end
+    const t = deps(dir, new ScriptedModel([say('all done')]));
+    await executeRun(args, { ...t.d, connect: async () => ({ hands: fakeHands().hands, close: () => {}, neutral: async () => { neutralCalls++; return { ok: true, open: [] }; } }) });
+    assert.equal(neutralCalls, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a credentials error from the SDK prints one line, closes the bridge and leaves no trace file', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
   try {

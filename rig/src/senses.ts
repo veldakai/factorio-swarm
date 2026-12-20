@@ -113,24 +113,49 @@ export async function altMode(b: Bridge, player: string): Promise<boolean> {
 
 export type Ready = { ok: true; waitedMs: number } | { ok: false; reason: string; waitedMs: number };
 
+/** What a player would first have to close or put away before acting in the world (read only). */
+export function openThings(s: Pick<SelfState, 'render_mode' | 'opened' | 'cursor'>): string[] {
+  const o: string[] = [];
+  if (s.render_mode !== 'game') o.push(`the map (${s.render_mode})`);
+  if (s.opened && s.opened !== 'none') o.push(`a window (${s.opened})`);
+  if (s.cursor) o.push(`${s.cursor.name} on the cursor`);
+  return o;
+}
+
+/** How many times ready() asks its `settle` to close what is open before it gives up and names it. */
+export const SETTLE_TRIES = 3;
+
 /**
  * Waits until this player can act: a character exists, the game view shows. A client that has just joined
  * has no character for about 30 s. Never throws for "not ready yet"; a bridge that is gone still throws.
+ * With `settle` (real input that closes the map, windows and the cursor), something open is closed up to SETTLE_TRIES
+ * times, and if it is still open the failure names it; without it only the view is checked and waited for.
  */
-export async function ready(b: Bridge, player: string, timeoutMs = 90_000): Promise<Ready> {
+export async function ready(b: Bridge, player: string, timeoutMs = 90_000, settle?: () => Promise<unknown>): Promise<Ready> {
   const t0 = Date.now();
   let why = 'no reply yet';
+  let tries = 0;
+  const fail = (reason: string): Ready => ({ ok: false, reason: `player ${player} not ready after ${Math.round((Date.now() - t0) / 1000)} s: ${reason}`, waitedMs: Date.now() - t0 });
   for (;;) {
     try {
       const s = await self(b, player);
-      if (s.reach && s.health !== null && s.render_mode === 'game') return { ok: true, waitedMs: Date.now() - t0 };
+      const open = s.reach && s.health !== null ? openThings(s) : [];
+      if (s.reach && s.health !== null && (settle ? open.length === 0 : s.render_mode === 'game')) return { ok: true, waitedMs: Date.now() - t0 };
       why = s.reach ? `view is ${s.render_mode}, not the game` : 'the character has not appeared yet';
+      if (settle && open.length) {
+        why = `still open: ${open.join(', ')}`;
+        if (tries >= SETTLE_TRIES) return fail(`${why} after ${tries} tries to close it`);
+        tries++;
+        await settle();
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
     } catch (e) {
       const m = (e as Error).message;
       if (!/^senses: lua:/.test(m)) throw e; // plumbing, not readiness
       why = m;
     }
-    if (Date.now() - t0 >= timeoutMs) return { ok: false, reason: `player ${player} not ready after ${Math.round((Date.now() - t0) / 1000)} s: ${why}`, waitedMs: Date.now() - t0 };
+    if (Date.now() - t0 >= timeoutMs) return fail(why);
     await new Promise((r) => setTimeout(r, 500));
   }
 }

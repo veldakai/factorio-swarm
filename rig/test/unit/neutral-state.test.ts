@@ -1,0 +1,96 @@
+// Unit: neutralState and ready(settle) with the real Player over a fake client: map open, window open, cursor held, something that stays open.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Player, neutralState } from '../../src/player.ts';
+import { ready } from '../../src/senses.ts';
+import { KEYS } from '../../src/keys.ts';
+
+type Req = Record<string, any>;
+/** A client whose map, window and cursor answer the real keys: M toggles the map, Escape closes the window, Q clears the cursor. */
+function fake(start: { map?: boolean; opened?: string; cursor?: string }, stuck: { map?: boolean; window?: boolean } = {}) {
+  const st = { map: !!start.map, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null };
+  const keys: string[] = [];
+  const down = new Set<string>();
+  const json = () => JSON.stringify({ name: 't', position: { x: 0, y: 0 }, zoom: 1, density: 2, tick: 1, health: 250, reach: { build: 10, reach: 10, resource: 2.7 },
+    render_mode: st.map ? 'chart_zoomed_in' : 'game', opened: st.opened, cursor: st.cursor ? { name: st.cursor, count: 1 } : '\0', inventory: [], crafting: [] });
+  const bridge = { raw: async (r: Req) => {
+    if (r.op === 'lua') return { ok: true, result: json() };
+    for (const s of r.op === 'seq' ? r.steps : [r]) {
+      if (s.op !== 'key') continue;
+      if (s.down) down.add(s.key); else down.delete(s.key);
+      if (!s.down) continue;
+      keys.push(s.key);
+      if (s.key === KEYS['toggle-map'] && !stuck.map) st.map = !st.map;
+      if (s.key === KEYS['toggle-menu'] && !stuck.window) st.opened = 'none';
+      if (s.key === KEYS['clear-cursor']) st.cursor = null;
+    }
+    return { ok: true };
+  }, close() {} };
+  return { p: new Player(bridge as any, 't'), bridge: bridge as any, st, keys, down };
+}
+
+test('map open: neutralState closes it with the map key and reports ok', async () => {
+  const f = fake({ map: true });
+  const n = await neutralState(f.p);
+  assert.deepEqual(n, { ok: true, open: [] });
+  assert.equal(f.st.map, false);
+  assert.deepEqual(f.keys, [KEYS['toggle-map']]);
+});
+
+test('window and cursor open: closed with Escape and Q, in that order', async () => {
+  const f = fake({ opened: 'entity', cursor: 'iron-plate' });
+  assert.equal((await neutralState(f.p)).ok, true);
+  assert.deepEqual(f.keys, [KEYS['toggle-menu'], KEYS['clear-cursor']]);
+});
+
+test('a key held when the run stopped is released first', async () => {
+  const f = fake({});
+  await f.p.key('w', true);
+  assert.equal(f.down.size, 1);
+  assert.equal((await neutralState(f.p)).ok, true);
+  assert.equal(f.down.size, 0);
+});
+
+test('nothing open: no input at all', async () => {
+  const f = fake({});
+  assert.equal((await neutralState(f.p)).ok, true);
+  assert.deepEqual(f.keys, []);
+});
+
+test('a map that does not close: false after the timeout and the answer names it', async () => {
+  const f = fake({ map: true }, { map: true });
+  const n = await neutralState(f.p, { timeoutMs: 1500 });
+  assert.equal(n.ok, false);
+  assert.deepEqual(n.open, ['the map (chart_zoomed_in)']);
+});
+
+test('ready: start with the map open closes it and proceeds', async () => {
+  const f = fake({ map: true });
+  const r = await ready(f.bridge, 't', 20_000, () => neutralState(f.p));
+  assert.equal(r.ok, true);
+  assert.equal(f.st.map, false);
+});
+
+test('ready: start with a window and an item on the cursor closes both and proceeds', async () => {
+  const f = fake({ opened: 'controller', cursor: 'coal' });
+  const r = await ready(f.bridge, 't', 20_000, () => neutralState(f.p));
+  assert.equal(r.ok, true);
+  assert.deepEqual([f.st.opened, f.st.cursor], ['none', null]);
+});
+
+test('ready: something that cannot be closed fails after the tries and names it', async () => {
+  const f = fake({ opened: 'entity' }, { window: true });
+  const t0 = Date.now();
+  const r = await ready(f.bridge, 't', 60_000, () => neutralState(f.p, { timeoutMs: 600 }));
+  assert.equal(r.ok, false);
+  assert.match((r as any).reason, /^player t not ready after \d+ s: still open: a window \(entity\) after 3 tries to close it$/);
+  assert.ok(Date.now() - t0 < 15_000); // the tries, not the whole 60 s
+});
+
+test('ready without settle keeps its old meaning: only the view counts', async () => {
+  const f = fake({ opened: 'entity' });
+  assert.equal((await ready(f.bridge, 't', 300)).ok, true);
+  const m = fake({ map: true });
+  const r = await ready(m.bridge, 't', 300);
+  assert.match((r as any).reason, /view is chart_zoomed_in, not the game/);
+});

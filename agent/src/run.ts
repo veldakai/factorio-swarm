@@ -1,7 +1,7 @@
 // `swarm agent run`: connects to the agent's running client and runs one task with the real model.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Player } from '../../rig/src/player.ts';
+import { Player, neutralState } from '../../rig/src/player.ts';
 import { onlinePlayers, query, tick } from '../../rig/src/senses.ts';
 import { Looks } from '../../rig/src/looks.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
@@ -39,6 +39,8 @@ import { emitFlow } from './flow.ts';
 import { readResume, resumeLine, ResumeKeeper, RESUME_FILE } from './resume.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
+/** After SIGTERM or SIGINT the client is put back to the neutral state for at most this long (the supervisor waits 30 s, the process exits after 20 s). */
+const NEUTRAL_BOUND_MS = 6000;
 
 /** The planner may count on rate goals only when the operator has the production look. */
 export const rateReadable = (tools: ToolRegistry): boolean => tools.get('look_production') !== undefined;
@@ -72,7 +74,9 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 }
 
 /** memory and tick are what a charter run needs: the Memory the looks write to, and the game tick. */
-export type Connection = { hands: FullHands; close(): void; memory?: Memory; tick?: () => Promise<number>;
+export type Connection = { hands: FullHands; close(): void;
+  /** Back to the neutral state (keys released, map and windows closed, cursor cleared), bounded; what a stopped run does last. */
+  neutral?: () => Promise<{ ok: boolean; open: string[] }>; memory?: Memory; tick?: () => Promise<number>;
   /** Console lines after a tick (Player.heard). Without it the agent does not listen to chat. */
   heard?: (sinceTick: number) => Promise<ConsoleLine[]>;
   /** The names of the players connected (the player list). Without it no chat notice is posted: nobody is known to read it. */
@@ -216,8 +220,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const ok = out.kind === 'done' && !out.problem;
     return [...describeOutcome(out, file), ...touchLine(hands), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' ? 'blocked' : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
   } finally {
-    // A killed run may have a primitive in flight that holds a key: let go before the connection closes.
-    if (d.signal?.aborted) await Promise.race([hands.releaseAll(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+    // A killed run may have a primitive in flight that holds a key or has the map open: put the client back to the plain game
+    // view before the connection closes. Bounded well inside the supervisor's wait (30 s) and this process's own exit timer (20 s).
+    if (d.signal?.aborted) {
+      let bound: any; // a timer handle
+      const n = await Promise.race([(conn.neutral ? conn.neutral() : hands.releaseAll().then(() => undefined)).catch(() => undefined), new Promise<undefined>((r) => { bound = setTimeout(() => r(undefined), NEUTRAL_BOUND_MS); })]);
+      clearTimeout(bound);
+      if (n && !n.ok) warnLine(`stop: still open: ${n.open.join(', ')}`);
+    }
     await keeper?.stop(); // the last state, also after a signal (before the connection closes: the tick is read once more)
     conn.close();
     if (tele) await tele.close(discard); // already closed on the normal paths
@@ -273,10 +283,11 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
     connect: async () => {
       const p = await Player.connect(sockPath(a.agent), a.agent);
       await p.closeGui().catch(() => undefined); // a run that was killed or crashed can leave a GUI open, which covers the view and fails the hover probe of ready()
-      const up = await p.ready(); // a client that has just joined has no character for about 30 s
+      const up = await p.ready(); // a client that has just joined has no character for about 30 s; a map or window left open is closed first
       if (!up.ok) { p.close(); throw new Error(up.reason); }
       const looks = new Looks(p);
       return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+        neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }),
         identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `${loadClient(a.agent).connect}|seed ${s}`; } }; // the address and port this client was started with: always present
     },
   });

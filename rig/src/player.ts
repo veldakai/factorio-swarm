@@ -153,7 +153,7 @@ export class Player {
   /** Waits until the character exists and the game view shows (a fresh client needs about 30 s). Call before the first step. */
   async ready(timeoutMs = 90_000): Promise<senses.Ready> {
     const t0 = Date.now();
-    const r = await senses.ready(this.bridge, this.name, timeoutMs);
+    const r = await senses.ready(this.bridge, this.name, timeoutMs, () => neutralState(this)); // a map or window left open is closed, as a player would
     if (!r.ok) return r;
     const h = await this.hoverWarm(Math.max(5000, timeoutMs - (Date.now() - t0)));
     if (this.altMode) await this.ensureAltMode();
@@ -1298,4 +1298,38 @@ function nearestStandable(target: Pos, r: number, obs: { boxes: number[][]; wate
     if (standsFree(p, near)) { best = p; bd = d; }
   }
   return best;
+}
+
+/** What neutralState needs from a player. */
+export type NeutralHands = Pick<Player, 'self' | 'closeMap' | 'closeGui' | 'clearCursor' | 'releaseAll'>;
+export type Neutral = { ok: boolean; open: string[] };
+
+/**
+ * Back to the plain game view with nothing in the hands: keys and buttons released, the map closed (the map key), a window
+ * closed (Escape), the cursor cleared (Q). What is open is read through the senses; closing is real input. Done when two reads
+ * 250 ms apart find nothing open (a tool that was abandoned may still be moving), or at timeoutMs: then ok is false and
+ * `open` names what is still open. Not covered: the Escape menu and a focused text box, which no sense reports.
+ */
+export async function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {}): Promise<Neutral> {
+  const end = Date.now() + (opts.timeoutMs ?? 5000);
+  let clean = 0;
+  await p.releaseAll().catch(() => {});
+  let open: string[] = [];
+  while (Date.now() < end) {
+    let s: SelfState;
+    try { s = await p.self(); } catch (e) { return { ok: false, open: [`unreadable: ${(e as Error).message.slice(0, 80)}`] }; }
+    open = senses.openThings(s);
+    if (open.length === 0) {
+      if (++clean >= 2) return { ok: true, open };
+      await new Promise((r) => setTimeout(r, 250));
+      continue;
+    }
+    clean = 0;
+    try {
+      if (s.render_mode !== 'game') await p.closeMap();
+      else if (s.opened && s.opened !== 'none') await p.closeGui();
+      else await p.clearCursor();
+    } catch { /* plumbing trouble: the next read decides */ }
+  }
+  return { ok: false, open };
 }
