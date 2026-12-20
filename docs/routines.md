@@ -182,6 +182,39 @@ back by the round cap, and its wall budget is 240 s.
 
 The loop never starts a model step while the upkeep hook is unsettled: at 90 s it aborts the hook and waits up to 30 s more.
 
+## wait_until: the filler
+
+`wait_until` replaces the plain `wait` tool (`agent/src/filler.ts`). Status: built and unit tested; live effect measured in
+[agents.md](agents.md#flow). The model says what it waits for and a maximum; the driver fills the time and ends the wait the
+moment the condition holds.
+
+| Input | Meaning |
+|---|---|
+| `until` items | at least `count` of `what` in `where` (`inventory`, or a machine or chest as `name@x,y`); looked at by opening the inventory or hovering the machine |
+| `until` status | machine `where` shows status `what` (hover) |
+| `until` research | technology `what` is researched (HUD, then the research screen) |
+| `until` seconds | plain time, the last resort |
+| `max_seconds` | 1 to 60 |
+
+Between steps the condition is looked at again (about every step, and every 5 s while idle). Filler steps, in this order; the
+first one that has something to do runs, at most about 10 s each:
+
+| # | Filler | Does |
+|---|---|---|
+| 1 | fuel | upkeep's round when a machine is under its floor (upkeep's own caps and gap) |
+| 2 | watch | upkeep's look-only tour when a sustained working goal is open |
+| 3 | collect | takes plates and bricks out of furnaces holding over 50 (one try per machine and minute) |
+| 4 | gather | hand-mines 5 of a resource an open `inventory_at_least` goal lacks, when a charted patch is within 25 tiles |
+| 5 | craft | queues crafts (at most 5) for items the open goals need and the bag can make; skipped while the queue is busy |
+| 6 | walk | walks 10 s toward the machine waited on, else toward the nearest remembered machine of an open goal over 15 tiles away |
+
+When nothing is left it idles in 5 s chunks and the result says so. Rules: no step and no condition look while a window is open
+or the hand holds an item (the wait is then idle and says why); a failed step pauses its kind for 30 s of game time; one wait is
+bounded by `max_seconds`; run-wide caps of 1200 s of filler, 300 steps, 150 items gathered, 20 craft calls and 60 walks (a new
+process starts with fresh caps); no error escapes. With a team board only machines this agent placed are emptied or walked to.
+The result has two lines: how the wait ended, and what was done meanwhile. Each step and look is a `filler` span; `swarm flow`
+counts them as active time and the unfilled rest of the call as an idle wait.
+
 ## gather: no trees
 
 Wood is asked for in rings around the start (trees are not on the map). After one full ring with no tree seen, or a timeout

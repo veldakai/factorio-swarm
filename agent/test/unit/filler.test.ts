@@ -1,0 +1,248 @@
+// Unit: wait_until and its filler (condition looks, filler order, caps, hands-busy rule, team ownership, result text, flow accounting), with a fake clock and body.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import type { Hovered, Item, Pos } from '../../../rig/src/senses.ts';
+import type { RefuelResult } from '../../../rig/src/routines/refuel.ts';
+import { makeWaiter, parseCondition, placedBy, MAX_WAIT_SECONDS, type Condition, type Focus, type FillerHands, type WaiterOptions } from '../../src/filler.ts';
+import type { Check } from '../../src/goals.ts';
+import { createTracer, type SpanRecord } from '../../src/trace.ts';
+import { analyse, emitFlow, loadSpans } from '../../src/flow.ts';
+import { defaultTools } from '../../src/tools.ts';
+import { fakeHands } from './helpers.ts';
+
+const FURNACE: Pos = { x: 40, y: 0 };
+const furnace = (over: Partial<Hovered> = {}): Hovered => ({ name: 'stone-furnace', type: 'furnace', position: FURNACE, status: 'working', contents: [{ name: 'iron-plate', count: 3 }], ...over });
+
+/** A body on a fake clock: every call costs the time its test says, sleeping moves the clock, and every call is written down. */
+function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null; hovered?: (t: number) => Hovered | { fail: string }; inv?: Item[]; craftResult?: any; gatherGot?: number; roundThrows?: boolean; walkOk?: boolean } & Omit<Partial<WaiterOptions>, 'focus'> = {}) {
+  const st = { t: 0, calls: [] as string[], pos: { x: 0, y: 0 } as Pos, inv: o.inv ?? [], upkeepLeft: 1, spans: [] as SpanRecord[] };
+  const cost = (ms: number) => { st.t += ms; };
+  const memory = o.memory ?? new Memory();
+  const hands: FillerHands = {
+    guiOpen: async () => o.gui ?? false,
+    cursor: async () => o.cursor ?? null,
+    position: async () => st.pos,
+    carried: async () => 0,
+    walkTo: async (p) => { st.calls.push('walk'); cost(4000); if (o.walkOk === false) return { ok: false, reason: 'no path' }; st.pos = p; return { ok: true }; },
+    takeFrom: async () => ({ ok: true, taken: {} }),
+    round: async (r) => {
+      st.calls.push(`round ${r.lookOnly ? 'look' : 'fuel'} ${r.machines.map((m) => m.name).join(',')}`);
+      cost(3000);
+      if (o.roundThrows) throw new Error('boom');
+      return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 0, left: 0, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, added: 0, took: { 'iron-plate': 60 } })), unreachable: [], seconds: 3, routine: 'refuel_round', version: 2 } as RefuelResult;
+    },
+    changed: (k) => st.calls.push(`changed ${k}`),
+    hover: async () => { st.calls.push('hover'); cost(500); const h = o.hovered?.(st.t) ?? furnace(); return 'fail' in h ? { ok: false, reason: h.fail } : { ok: true, hovered: h }; },
+    inventory: async (fresh) => { st.calls.push(fresh ? 'inventory fresh' : 'inventory'); cost(300); return st.inv; },
+    tech: async () => 'other',
+    gather: async (resource, n) => { st.calls.push(`gather ${resource} ${n}`); cost(8000); const got = o.gatherGot ?? n; if (got) st.inv = [...st.inv, { name: resource, count: got }]; return { gathered: got, ...(got ? {} : { reason: 'nothing mined' }) }; },
+    craft: async (recipe, n) => { st.calls.push(`craft ${recipe} ${n}`); cost(400); return o.craftResult ?? { ok: true, queued: n }; },
+    crafting: async () => false,
+  };
+  const tracer = createTracer({ sink: (r) => st.spans.push(r) });
+  const focus: Focus = { checks: [], upkeep: async () => { if (st.upkeepLeft-- > 0) { st.calls.push('upkeep'); cost(3000); return { line: 'Fuel upkeep (done for you, it walked): added 20 coal to 2 machines.', ran: true, ok: true }; } return undefined; }, ...o.focus };
+  const waiter = makeWaiter({ memory, hands, tick: async () => Math.round(st.t * 0.06), now: () => st.t, sleep: async (ms) => { st.t += ms; }, tracer,
+    ...(o.focus === null ? {} : { focus: () => focus }), ...(o.owned ? { owned: o.owned } : {}), ...(o.caps ? { caps: o.caps } : {}), canCraft: (i) => i === 'stone-furnace' || i === 'iron-gear-wheel', ...(o.canCraft ? { canCraft: o.canCraft } : {}) });
+  return { st, memory, waiter, focus };
+}
+const quiet = async () => undefined;
+const items = (count: number, item = 'iron-plate'): Condition => ({ kind: 'items', item, count, at: { name: 'stone-furnace', position: FURNACE } });
+const need = (item: string, count: number): Check => ({ kind: 'state', is: 'inventory_at_least', item, count });
+const patch = (m: Memory, resource: string, at: Pos) => m.remember('map', 'a', { patches: [{ resource, centroid: at }] }, { tick: 0, wall: 0 });
+const seeFurnace = (m: Memory, h: Hovered) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick: 0, wall: 0 });
+
+test('a condition that holds ends the wait at once, with no filler work after it', async () => {
+  const r = rig({ hovered: (t) => furnace({ contents: [{ name: 'iron-plate', count: t >= 6000 ? 10 : 3 }] }), focus: null });
+  const out = await r.waiter.wait(items(10), 60);
+  assert.equal(out.ended, 'held');
+  assert.equal(out.held, true);
+  assert.ok(out.waited >= 6 && out.waited < 12, String(out.waited));
+  assert.match(out.lines[0], /^Waited [\d.]+ s for 10 iron-plate in the stone-furnace at 40, 0: it holds now \(10 iron-plate in the stone-furnace at 40, 0\)\.$/);
+});
+
+test('boundary: exactly the count holds, one under does not', async () => {
+  for (const [n, held] of [[10, true], [9, false]] as const) {
+    const r = rig({ hovered: () => furnace({ contents: [{ name: 'iron-plate', count: n }] }), focus: null });
+    const out = await r.waiter.wait(items(10), 3);
+    assert.equal(out.held, held, `${n} of 10`);
+  }
+});
+
+test('the looks that fit: inventory for the bag, hover for a machine, status of a machine, research screen', async () => {
+  const a = rig({ inv: [{ name: 'coal', count: 30 }], focus: null });
+  assert.equal((await a.waiter.wait({ kind: 'items', item: 'coal', count: 30, at: 'inventory' }, 5)).held, true);
+  assert.ok(a.st.calls.includes('inventory fresh') && !a.st.calls.includes('hover'));
+  const b = rig({ hovered: () => furnace({ status: 'full_output' }), focus: null });
+  assert.equal((await b.waiter.wait({ kind: 'status', status: 'full_output', at: { name: 'stone-furnace', position: FURNACE } }, 5)).held, true);
+  const c = rig({ hovered: () => ({ fail: 'off screen' }), focus: null });
+  const out = await c.waiter.wait(items(1), 3);
+  assert.equal(out.held, false);
+  assert.match(out.lines[0], /could not look at the stone-furnace at 40, 0 \(off screen\)/);
+  const d = rig({ focus: null });
+  assert.equal((await d.waiter.wait({ kind: 'research', tech: 'automation' }, 2)).held, false);
+});
+
+test('plain seconds: no look at all, the full time, idle said so', async () => {
+  const r = rig({ focus: null });
+  const out = await r.waiter.wait({ kind: 'seconds' }, 12);
+  assert.equal(out.held, null);
+  assert.equal(out.waited, 12);
+  assert.ok(!r.st.calls.includes('hover') && !r.st.calls.some((c) => c.startsWith('inventory fresh')));
+  assert.match(out.lines[1], /idle 12 s \(nothing useful left to do/);
+});
+
+test('filler order: fuel, watch, collect, gather, craft, walk, then idle; each step is short', async () => {
+  const m = new Memory();
+  patch(m, 'coal', { x: 10, y: 0 });
+  seeFurnace(m, furnace({ contents: [{ name: 'iron-plate', count: 80 }], position: { x: 5, y: 5 } }));
+  const far = { name: 'burner-mining-drill', position: { x: 100, y: 100 } };
+  const r = rig({ memory: m, focus: { checks: [need('coal', 10), need('stone-furnace', 2), { kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 1 }], watch: { machines: [far] },
+    upkeep: (() => { const done = new Set<string>(); return async (s: { watch: boolean }) => { const k = s.watch ? 'watch' : 'fuel'; r.st.calls.push(`upkeep ${k}`); if (done.has(k)) return undefined; done.add(k); r.st.t += 3000; return { line: s.watch ? 'Watch round: looked at 1 burner-mining-drill: 1 working.' : 'Fuel upkeep: added 20 coal.', ran: true, ok: true }; }; })() } });
+  const out = await r.waiter.wait({ kind: 'seconds' }, 60);
+  const kinds = out.steps.map((s) => s.kind);
+  assert.deepEqual(kinds.slice(0, 3), ['fuel', 'watch', 'collect']);
+  assert.deepEqual([...new Set(kinds)], ['fuel', 'watch', 'collect', 'gather', 'craft', 'walk'], kinds.join()); // each kind in its place, none out of order
+  assert.ok(kinds.indexOf('gather') > kinds.indexOf('collect'));
+  assert.ok(kinds.indexOf('craft') > kinds.lastIndexOf('gather'), kinds.join());
+  assert.ok(kinds.indexOf('walk') > kinds.indexOf('craft'), kinds.join());
+  assert.ok(out.steps.every((s) => s.seconds <= 10.5), JSON.stringify(out.steps));
+  assert.ok(r.st.calls.includes('round look stone-furnace'));
+  assert.ok(r.st.calls.includes('craft stone-furnace 2'));
+});
+
+test('the wait ends the moment the condition holds, even in the middle of filler work', async () => {
+  const m = new Memory();
+  patch(m, 'coal', { x: 10, y: 0 });
+  const r = rig({ memory: m, hovered: (t) => furnace({ contents: [{ name: 'iron-plate', count: t > 9000 ? 20 : 1 }] }), focus: { checks: [need('coal', 30)] } });
+  const out = await r.waiter.wait(items(20), 60);
+  assert.equal(out.ended, 'held');
+  assert.ok(out.waited < 20, String(out.waited));
+  assert.ok(out.steps.length >= 1 && out.steps[0].kind === 'fuel');
+});
+
+test('caps: steps, gathered items and crafts for the whole run, and the wait maximum', async () => {
+  const m = new Memory();
+  patch(m, 'coal', { x: 10, y: 0 });
+  const a = rig({ memory: m, focus: { checks: [need('coal', 500)] }, caps: { steps: 2 } });
+  const o1 = await a.waiter.wait({ kind: 'seconds' }, 40);
+  assert.equal(o1.steps.length, 2);
+  assert.match(o1.lines[1], /the filler budget for this run is used up/);
+  const o2 = await a.waiter.wait({ kind: 'seconds' }, 10);
+  assert.equal(o2.steps.length, 0, 'the run-wide cap holds across waits');
+  const b = rig({ memory: m, focus: { checks: [need('coal', 500)] }, caps: { gathered: 7 } });
+  const o3 = await b.waiter.wait({ kind: 'seconds' }, 60);
+  assert.equal(b.waiter.stats().gathered, 7);
+  assert.equal(o3.steps.filter((s) => s.kind === 'gather').length, 2); // 5, then the 2 that were left
+  const c = rig({ focus: { checks: [need('stone-furnace', 3)] }, caps: { crafts: 1 } });
+  await c.waiter.wait({ kind: 'seconds' }, 20);
+  assert.equal(c.waiter.stats().crafts, 1);
+  const d = rig({ focus: null });
+  assert.equal((await d.waiter.wait({ kind: 'seconds' }, 7)).waited, 7);
+  assert.equal(parseCondition({ until: 'seconds', what: '', where: '', count: 0 }).ok, true);
+  assert.equal(MAX_WAIT_SECONDS, 60);
+});
+
+test('a window open or an item in the hand: no look, no step, idle said so', async () => {
+  for (const [o, why] of [[{ gui: true }, 'a window is open'], [{ cursor: 'iron-plate' }, 'the hand holds an item']] as const) {
+    const m = new Memory();
+    patch(m, 'coal', { x: 10, y: 0 });
+    const r = rig({ memory: m, focus: { checks: [need('coal', 30)] }, ...o });
+    const out = await r.waiter.wait(items(10), 10);
+    assert.equal(out.steps.length, 0);
+    assert.equal(out.waited, 10);
+    assert.deepEqual(r.st.calls, []);
+    assert.match(out.lines[1], new RegExp(`the hands stayed still: ${why}`));
+  }
+});
+
+test('team ownership: a furnace this agent did not place is not emptied and not walked to', async () => {
+  const m = new Memory();
+  seeFurnace(m, furnace({ contents: [{ name: 'iron-plate', count: 80 }], position: { x: 5, y: 5 } }));
+  seeFurnace(m, furnace({ name: 'burner-mining-drill', type: 'mining-drill', contents: undefined, position: { x: 90, y: 90 } }));
+  const checks: Check[] = [{ kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 1 }];
+  const all = rig({ memory: m, focus: { checks } });
+  await all.waiter.wait({ kind: 'seconds' }, 30);
+  assert.ok(all.st.calls.some((c) => c.startsWith('round look')) && all.st.calls.includes('walk'));
+  m.remember('placed', 'stone-furnace@5,5', { name: 'stone-furnace', position: { x: 5, y: 5 } }, { tick: 0, wall: 0 });
+  const mine = rig({ memory: m, owned: placedBy(m), focus: { checks, upkeep: quiet } });
+  const out = await mine.waiter.wait({ kind: 'seconds' }, 30);
+  assert.ok(mine.st.calls.some((c) => c.startsWith('round look')), 'its own furnace is emptied');
+  assert.ok(!mine.st.calls.includes('walk'), 'the foreign drill is not walked to');
+  assert.equal(out.steps.filter((s) => s.kind === 'collect').length, 1);
+  const none = rig({ memory: new Memory(), owned: placedBy(new Memory()), focus: { checks, upkeep: quiet } });
+  seeFurnace(none.memory, furnace({ contents: [{ name: 'iron-plate', count: 80 }], position: { x: 5, y: 5 } }));
+  assert.equal((await none.waiter.wait({ kind: 'seconds' }, 10)).steps.length, 0);
+});
+
+test('no error escapes: a round that throws is a failed step, the kind pauses, the wait still ends', async () => {
+  const m = new Memory();
+  seeFurnace(m, furnace({ contents: [{ name: 'iron-plate', count: 80 }], position: { x: 5, y: 5 } }));
+  const r = rig({ memory: m, roundThrows: true, focus: { checks: [], upkeep: quiet } });
+  const out = await r.waiter.wait({ kind: 'seconds' }, 20);
+  assert.equal(out.steps[0].ok, false);
+  assert.match(out.steps[0].line, /collect failed: boom/);
+  assert.equal(out.steps.length, 1, 'a failed kind pauses');
+  assert.equal(out.waited, 20);
+  assert.ok(r.st.calls.includes('changed inventory'));
+  const g = rig({ focus: { checks: [], upkeep: async () => { throw new Error('upkeep exploded'); } } });
+  const o2 = await g.waiter.wait({ kind: 'seconds' }, 6);
+  assert.equal(o2.steps[0].ok, false);
+});
+
+test('a note from upkeep (no coal anywhere) reaches the model without counting as a step', async () => {
+  const r = rig({ focus: { checks: [], upkeep: async () => ({ line: 'Fuel upkeep: stone-furnace at 1, 1 runs low, but you carry no coal.', ran: false, ok: false }) } });
+  const out = await r.waiter.wait({ kind: 'seconds' }, 5);
+  assert.equal(out.steps.length, 0);
+  assert.match(out.lines[1], /Note: Fuel upkeep: stone-furnace at 1, 1 runs low, but you carry no coal\./);
+});
+
+test('the tool result: two lines, and bad arguments say what to write', async () => {
+  const hands = fakeHands().hands;
+  const run = (i: Record<string, unknown>) => defaultTools().get('wait_until')!.run(hands, i);
+  const ok = await run({ until: 'seconds', what: '', where: '', count: 0, max_seconds: 1 });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(Object.keys(ok).sort(), ['held', 'idle_seconds', 'meanwhile', 'ok', 'result', 'waited_seconds']);
+  const bad = await run({ until: 'items', what: 'iron-plate', where: 'the chest', count: 5, max_seconds: 5 });
+  assert.equal(bad.ok, false);
+  assert.match(String((bad as { reason: string }).reason), /name@x,y/);
+  assert.equal((await run({ until: 'items', what: 'iron-plate', where: 'inventory', count: 0, max_seconds: 5 })).ok, false);
+  assert.equal((await run({ until: 'status', what: 'working', where: 'inventory', count: 0, max_seconds: 5 })).ok, false);
+});
+
+test('flow: filler steps and looks inside wait_until are active time, the idle rest is a wait, and emitFlow writes the numbers', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'filler-flow-'));
+  try {
+    const file = path.join(dir, 'a1.jsonl');
+    const spans: SpanRecord[] = [];
+    const tracer = createTracer({ sink: (r) => { spans.push(r); }, now: (() => { let t = 0; return () => t; })() });
+    const T0 = 1_700_000_000_000;
+    const at = (name: string, parent: string | null, s: number, e: number, attributes: Record<string, any> = {}): SpanRecord => ({ traceId: 't', spanId: name + s, parentSpanId: parent, name, kind: 'INTERNAL', startTimeUnixNano: String(BigInt(T0 + s * 1000) * 1_000_000n), endTimeUnixNano: String(BigInt(T0 + e * 1000) * 1_000_000n), status: { code: 'OK' }, attributes, resource: {} });
+    const all = [
+      at('step 1', 'task', 0, 41, { 'swarm.step': 1 }),
+      at('tool wait_until', 'step 10', 1, 41, { 'gen_ai.tool.name': 'wait_until', 'swarm.tool.ok': true }),
+      at('filler', null, 1, 11, { 'swarm.filler': 'gather', 'swarm.visible': true }),   // 10 s of mining
+      at('filler', null, 11, 12, { 'swarm.filler': 'check', 'swarm.visible': true }),   // a hover
+      at('filler', null, 12, 17, { 'swarm.filler': 'idle', 'swarm.visible': false }),   // 5 s idle chunk
+      at('filler', null, 17, 41, { 'swarm.filler': 'walk', 'swarm.visible': true }),
+    ];
+    for (const s of all) if (s.name === 'tool wait_until') s.parentSpanId = 'step 0';
+    all[0].spanId = 'step 0'; all[0].parentSpanId = 'task 0';
+    fs.writeFileSync(file, all.map((s) => JSON.stringify(s)).join('\n') + '\n');
+    const r = analyse(file, loadSpans(file), new Map());
+    assert.equal(Math.round(r.by.filler ?? 0), 35);
+    assert.equal(Math.round(r.by.wait ?? 0), 5);
+    assert.equal(Math.round(r.longestStall), 5);
+    assert.equal(r.waits.n, 1);
+    const out: SpanRecord[] = [];
+    emitFlow(createTracer({ sink: (x) => out.push(x) }), file);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].name, 'flow');
+    assert.equal(out[0].attributes['swarm.longest_stall_seconds'], 5);
+    assert.ok(Number(out[0].attributes['swarm.idle_share']) > 0.1 && Number(out[0].attributes['swarm.idle_share']) < 0.2, String(out[0].attributes['swarm.idle_share']));
+    void tracer;
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

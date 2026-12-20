@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 5
+version: 6
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -84,7 +84,15 @@ Stop hand-mining iron once a drill runs on it (half your speed, but it never sto
 
 ## While machines work: never idle
 
-Waiting is never mining at random. Pick the first that applies:
+Do not stand still. When nothing else is ready, `wait_until` what you need: items (for example 20
+iron-plate in `stone-furnace@12,4`, or coal in your inventory), a machine status, a research, with a
+`max_seconds`. Seconds alone is the last resort. The game code then fills the time for you
+(fuel round when due, watch round, plates out of full furnaces, hand-mining what your goals lack
+when a patch is near, queued crafts, walking toward your machines), looks at the condition between
+its steps and ends the wait the moment it holds. The result says in two lines what was done
+and what you stand next to. Close windows and put the item in your hand away first, or it stays still.
+
+Between waits, pick the first that applies:
 
 1. A machine is out of fuel, or its output is full (collect plates every 5 minutes).
 2. Queue crafts for the next machines before you walk, not after you arrive (`craft` runs in the background while you walk).
