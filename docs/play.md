@@ -116,7 +116,7 @@ by name ("mira, ...") or everyone ("everyone, ...").
 | A line from someone who is not an owner | No rule; the agent replies "I take orders only from NAME" | Verified live |
 | A line the agent cannot place | It asks you to say it again, shorter | Unit tested |
 
-Agents write places the same way: the chat tool takes places as data and prints `[gps=x,y]` with rounded integers, and a plain "at 12,-4" is converted. In the game you click the tag to open the map there. Item and entity names the agent holds or hovered show as `[item=...]` and `[entity=...]` icons. The tag rules are in `rig/src/chat-text.ts`.
+Agents write places the same way: the chat tool takes places as a list of {x, y} objects (a single place, [x, y] pairs and "x,y" strings also work; an unreadable one gets an example back) and prints `[gps=x,y]` with rounded integers, and a plain "at 12,-4" is converted. In the game you click the tag to open the map there. Item and entity names the agent holds or hovered show as `[item=...]` and `[entity=...]` icons. The tag rules are in `rig/src/chat-text.ts`.
 
 Not working yet: orders that need what the hands cannot do (belt routes, trains,
 combat), taking back a rule by chat (edit `runtime/agents/NAME/rulebook.json`), voice.
