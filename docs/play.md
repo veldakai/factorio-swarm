@@ -159,19 +159,30 @@ files are kept. Status: working, verified live twice in a row (two agents, no st
 | 3 | The old supervisor stops the agents (the usual stop: grace 30 s, not counted as a crash, no restart) |
 | 4 | It saves the game (operator RCON, never the agents) and waits until the save file is written (60 s limit) |
 | 5 | It stops the stream control server if it runs it, and starts a new supervisor from the code on disk. The new one adopts the same server and clients (same pids), the same session file (owners, caps, spend, options, restart counters, a "reloaded" note) |
-| 6 | The new supervisor starts the agents with the same arguments, 3 s apart, and the stream control server again |
+| 6 | The new supervisor starts the agents with the same arguments, 3 s apart, and the stream control server again, then reports done |
+| 7 | The old supervisor leaves only when the new one reports done (120 s limit) |
 
 Each step prints with its seconds. Measured with two agents: both agents were away 1.1 s and
 4.2 s (the second waits for the stagger); the whole command took 7.8 s.
 
-If a step fails, the old supervisor puts back what it did (agents started again, stream
-control server restarted, watch resumed) and keeps the session; the command says so.
-Not covered: a new supervisor that adopts and then crashes leaves the game running with no
-supervisor (`./swarm play status` says so; `stop` cleans up).
+If a step fails, or the new supervisor crashes or is not done in 120 s (also after it
+adopted), the old supervisor kills it, takes the lock back, starts the agents and the
+stream control server again and resumes the watch; the command says so. The server and the
+clients are never stopped by a failed adoption.
+
+**The first terminal.** After a successful reload the terminal that ran `swarm play start`
+returns to the shell and Ctrl-C there stops nothing. Its last line says so: the session
+continues under supervisor pid N, its log is `runtime/play/NAME/supervisor.log`, and you stop it
+with `./swarm play stop --name NAME`. `./swarm play status` shows a line
+`reloaded  N times; last HH:MM:SS (S s ago)`.
 
 Not done: a line in game chat before the reload, restarting clients for a bridge change,
 what the agents remember across the restart. A paused game stays paused. With `--stream`
-only the control server restarts; no OBS call is made. Not verified: `--stream`, a paused
+the control server restarts and its engine looks at OBS again. Unit test
+(`stream-reload.test.ts`, fake OBS that already shows the windows): it sends reads and
+exactly one write, `SetInputSettings` on `swarm-overlay` with a new cache-busting URL
+(`.../overlay?v=STAMP`), so the overlay page reloads once. It creates, removes or re-points
+no `feed:NAME@WINDOW` input and changes no scene. Not measured against a real OBS. Not verified: `--stream`, a paused
 game, a human connected during the reload.
 
 ## Stop

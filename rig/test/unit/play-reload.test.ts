@@ -3,8 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { lockDir, takeLock } from '../../src/lock.ts';
 import {
-  addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, reloadRefusal, restartDecision, stopAgents,
+  addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, reloadRefusal, restartDecision, statusLines, stopAgents,
   type HandoverDeps, type Session, type StopDeps,
 } from '../../src/play.ts';
 
@@ -89,7 +94,7 @@ function fake(failAt?: string): { d: HandoverDeps; log: string[] } {
     step: () => {}, pauseWatch: call('pause'), resumeWatch: () => { log.push('resume'); },
     stopAgents: async () => { await call('stopAgents')(); return ['agent rl1: stopped']; }, startAgents: call('startAgents'),
     save: async () => { await call('save')(); return 'saved'; }, stopStream: call('stopStream'), startStream: call('startStream'),
-    spawnNew: call('spawnNew'), awaitAdopted: call('awaitAdopted'), abandonNew: call('abandonNew'),
+    spawnNew: call('spawnNew'), awaitAdopted: call('awaitAdopted'), awaitDone: call('awaitDone'), abandonNew: call('abandonNew'),
   };
   return { d, log };
 }
@@ -97,11 +102,54 @@ function fake(failAt?: string): { d: HandoverDeps; log: string[] } {
 test('the handover runs in order: pause, stop agents, save, stop stream, start the new supervisor, wait for adoption; nothing is put back', async () => {
   const { d, log } = fake();
   assert.deepEqual(await handover(d), { ok: true });
-  assert.deepEqual(log, ['pause', 'stopAgents', 'save', 'stopStream', 'spawnNew', 'awaitAdopted']);
+  assert.deepEqual(log, ['pause', 'stopAgents', 'save', 'stopStream', 'spawnNew', 'awaitAdopted', 'awaitDone']);
+});
+
+test('the old supervisor leaves only when the new one reports done: a crash after adopting but before done runs the fallback', async () => {
+  const { d, log } = fake('awaitDone'); // adopted (first persist) happened, then the new supervisor died or timed out
+  const r = await handover(d);
+  assert.equal(r.ok, false);
+  if (!r.ok) { assert.match(r.error, /boom awaitDone/); assert.equal(r.restored, true); }
+  assert.deepEqual(log, ['pause', 'stopAgents', 'save', 'stopStream', 'spawnNew', 'awaitAdopted', 'awaitDone', 'abandonNew', 'startStream', 'startAgents', 'resume']);
+  const { d: d2, log: log2 } = fake('awaitAdopted'); // not adopted: done is not even waited for
+  await handover(d2);
+  assert.ok(!log2.includes('awaitDone'));
+  const { d: d3, log: log3 } = fake(); // done: no put-back at all, the caller exits
+  assert.deepEqual(await handover(d3), { ok: true });
+  assert.ok(!log3.some((x) => ['abandonNew', 'startAgents', 'startStream', 'resume'].includes(x)));
+});
+
+test('the new supervisor killed by the fallback while it holds the lock: the old one gets the lock back', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reload-lock-'));
+  process.env.FSWARM_LOCKS_ROOT = root;
+  try {
+    const dir = lockDir('play', 'rl');
+    const lockTs = pathToFileURL(path.resolve(import.meta.dirname, '../../src/lock.ts')).href;
+    // the new supervisor: a process (own pid) that takes the lock of the session and keeps it
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `import { takeLock } from ${JSON.stringify(lockTs)}; await takeLock(${JSON.stringify(dir)}); console.log('held'); setTimeout(() => {}, 30000);`], { env: { ...process.env, FSWARM_LOCKS_ROOT: root }, stdio: ['ignore', 'pipe', 'ignore'] });
+    await new Promise<void>((resolve, reject) => { const t = setTimeout(() => reject(new Error('the child did not take the lock')), 8000); child.stdout.once('data', () => { clearTimeout(t); resolve(); }); });
+    assert.equal(Number(fs.readFileSync(dir + '/pid', 'utf8')), child.pid);
+    await assert.rejects(takeLock(dir, { timeoutMs: 600 }), /locked by pid/, 'while the new one lives, the old one cannot have it');
+    child.kill('SIGKILL'); // abandonNew
+    await new Promise((r) => child.once('exit', r));
+    const release = await takeLock(dir, { timeoutMs: 5000 }); // the old one takes it back (the dead owner's lock is taken over)
+    assert.equal(Number(fs.readFileSync(dir + '/pid', 'utf8')), process.pid);
+    release();
+    assert.ok(!fs.existsSync(dir));
+  } finally { delete process.env.FSWARM_LOCKS_ROOT; fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('status shows that the session was reloaded: count and time of the last reload', () => {
+  const now = Date.parse('2026-12-20T12:00:00.000Z');
+  const none = statusLines(base(), { grafana: false, goals: {}, spent: 0, alive: () => true, now }).join('\n');
+  assert.doesNotMatch(none, /reloaded /);
+  const s = base({ reloads: 2, reload: { startedAt: now - 90_000, doneAt: now - 60_000, steps: [], state: 'done' } });
+  const line = statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true, now }).find((x) => x.startsWith('reloaded'))!;
+  assert.match(line, /^reloaded  2 times; last \d\d:\d\d:\d\d \(60 s ago\)$/);
 });
 
 test('a failure at any step puts the old state back in reverse order and says so', async () => {
-  const order = ['pause', 'stopAgents', 'save', 'stopStream', 'spawnNew', 'awaitAdopted'];
+  const order = ['pause', 'stopAgents', 'save', 'stopStream', 'spawnNew', 'awaitAdopted', 'awaitDone'];
   const undo: Record<string, string> = { pause: 'resume', stopAgents: 'startAgents', stopStream: 'startStream', spawnNew: 'abandonNew' };
   for (const failAt of order) {
     const { d, log } = fake(failAt);
@@ -109,7 +157,7 @@ test('a failure at any step puts the old state back in reverse order and says so
     assert.equal(r.ok, false, failAt);
     if (!r.ok) { assert.match(r.error, new RegExp('boom ' + failAt)); assert.equal(r.restored, true); }
     const ran = order.slice(0, order.indexOf(failAt) + 1);
-    const back = ['awaitAdopted'].includes(failAt) ? ran.slice(0, -1) : ran; // awaitAdopted has no put-back of its own: abandonNew covers it
+    const back = ['awaitAdopted', 'awaitDone'].includes(failAt) ? ran.slice(0, ran.indexOf('awaitAdopted')) : ran; // the waits have no put-back of their own: abandonNew covers them
     const expected = [...ran, ...back.reverse().map((k) => undo[k]).filter(Boolean)];
     assert.deepEqual(log, expected, failAt);
     assert.equal(log.at(-1), 'resume', 'the watch always resumes last: ' + failAt);

@@ -16,7 +16,7 @@ import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/
 import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import {
-  ADOPT_WAIT_MS, SAVE_WAIT_MS, USAGE, addReloadStep, adopt, adoptRefusal, handover, reloadRefusal, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
+  ADOPT_WAIT_MS, DONE_WAIT_MS, SAVE_WAIT_MS, USAGE, addReloadStep, adopt, adoptRefusal, handover, reloadRefusal, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
   type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
 } from './play.ts';
@@ -274,6 +274,16 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
           }
           throw new Error(`the new supervisor did not adopt within ${ADOPT_WAIT_MS / 1000} s`);
         },
+        awaitDone: async () => {
+          const end = Date.now() + DONE_WAIT_MS;
+          while (Date.now() < end) {
+            await sleep(300);
+            const cur = readSession(o.name);
+            if (cur?.reload?.adoptedBy === child!.pid && cur?.reload?.state === 'done') return;
+            if (child!.exitCode !== null || child!.signalCode !== null) throw new Error(`the new supervisor exited (${child!.exitCode ?? child!.signalCode}) before it was done; see ${path.join(sessionDir(o.name), 'supervisor.log')}`);
+          }
+          throw new Error(`the new supervisor was not done within ${DONE_WAIT_MS / 1000} s`);
+        },
         abandonNew: async () => {
           if (child && child.exitCode === null && child.signalCode === null) { try { process.kill(child.pid!, 'SIGKILL'); } catch { /* gone */ } await sleep(500); }
           const left = readSession(o.name); // agents the new supervisor may already have started
@@ -283,7 +293,11 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
           release = await takeLock(lockDir('play', o.name), { what: `play session ${o.name}`, timeoutMs: 5000 });
         },
       });
-      if (r.ok) { say('handed over: this supervisor exits, the new one keeps the session'); process.exit(0); }
+      if (r.ok) {
+        say('handed over: this supervisor exits, the new one keeps the session');
+        say(`THIS TERMINAL NO LONGER CONTROLS THE SESSION (Ctrl-C here stops nothing). It continues under supervisor pid ${child!.pid}, log ${path.join(sessionDir(o.name), 'supervisor.log')}; stop with: ./swarm play stop --name ${o.name}`);
+        process.exit(0);
+      }
       s.reload = { ...(s.reload ?? { startedAt: Date.now(), steps: [] }), state: 'failed', error: r.error };
       note(s, `reload failed: ${r.error.slice(0, 100)}; ${r.restored ? 'the old supervisor kept the session' : 'RESTORE INCOMPLETE: ' + r.restoreErrors.join('; ').slice(0, 120)}`);
       s.ready = true; handing = false; persist();
@@ -291,7 +305,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     };
     reloadHook = () => { void doHandover().catch((e) => { note(s, `reload: ${(e as Error).message.slice(0, 100)}`); handing = false; s.ready = true; persist(); }); };
     s.ready = true;
-    if (adopting && s.reload) { s.reload.state = 'done'; addReloadStep(s, 'session running again under the new supervisor'); }
+    if (adopting && s.reload) { s.reload.state = 'done'; s.reload.doneAt = Date.now(); addReloadStep(s, 'session running again under the new supervisor'); }
     persist();
     await new Promise<void>((resolve) => {
       resolveWatch = resolve;
@@ -350,6 +364,12 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       }
     }
   } catch (e) {
+    if (adopting) { // a failed adoption must not stop the server and clients: the old supervisor takes the session back
+      clearInterval(timer);
+      await streaming?.stop().catch(() => {});
+      release();
+      throw e;
+    }
     await shutdown(`start failed: ${(e as Error).message.slice(0, 160)}`);
     throw e;
   }

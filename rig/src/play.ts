@@ -262,8 +262,10 @@ export type Session = {
 };
 
 // ----- reload: replace the supervisor, keep the server, the clients and the map -----
-export type ReloadState = { startedAt: number; steps: { at: number; text: string }[]; state: 'working' | 'done' | 'failed'; error?: string; /** pid of the new supervisor, written once it adopted the server and clients */ adoptedBy?: number; /** when the agents were stopped (ms) */ stoppedAt?: number };
+export type ReloadState = { startedAt: number; steps: { at: number; text: string }[]; state: 'working' | 'done' | 'failed'; error?: string; /** pid of the new supervisor, written once it adopted the server and clients */ adoptedBy?: number; /** when the agents were stopped (ms) */ stoppedAt?: number; /** when the new supervisor had the agents (and the stream control server) running again (ms) */ doneAt?: number };
 export const ADOPT_WAIT_MS = 60_000;
+/** After adopting, the new supervisor starts the agents 3 s apart and the stream control server: the old one waits this long for "done". */
+export const DONE_WAIT_MS = 120_000;
 export const SAVE_WAIT_MS = 60_000;
 
 /** Why a reload cannot start (a line for the owner), or undefined. A session started before reload existed has no options in its file and no signal handler: signalling it would kill it. */
@@ -306,13 +308,13 @@ export type HandoverDeps = {
   stopAgents: () => Promise<string[]>; startAgents: () => Promise<void>;
   save: () => Promise<string>;
   stopStream: () => Promise<void>; startStream: () => Promise<void>;
-  spawnNew: () => Promise<void>; awaitAdopted: () => Promise<void>; abandonNew: () => Promise<void>;
+  spawnNew: () => Promise<void>; awaitAdopted: () => Promise<void>; awaitDone: () => Promise<void>; abandonNew: () => Promise<void>;
 };
 export type HandoverResult = { ok: true } | { ok: false; error: string; restored: boolean; restoreErrors: string[] };
 
 /**
  * The old supervisor's side of a reload, in order: pause the watch, stop the agents, save, stop the stream server, start the new
- * supervisor and wait until it adopted. A failure at any step puts back what was done (reverse order), so the old state keeps running.
+ * supervisor, wait until it adopted and until it reports done (agents and stream started). A failure at any step puts back what was done (reverse order), so the old state keeps running.
  * Nothing here touches the server or the clients.
  */
 export async function handover(d: HandoverDeps): Promise<HandoverResult> {
@@ -325,6 +327,7 @@ export async function handover(d: HandoverDeps): Promise<HandoverResult> {
     await run('stream', 'stopping the stream control server (if this supervisor runs it)', d.stopStream);
     await run('new', 'starting the new supervisor', d.spawnNew);
     await run('adopted', 'waiting until the new supervisor adopted the server and clients', d.awaitAdopted);
+    await run('done', 'waiting until the new supervisor runs the agents (and the stream control server) again', d.awaitDone); // only then does the old one leave
     return { ok: true };
   } catch (e) {
     const error = (e as Error).message;
@@ -479,6 +482,10 @@ export function statusLines(s: Session, live: Live): string[] {
   const prot = Object.entries(s.protections).map(([n, p]) => `${n} ${p.rect.x1},${p.rect.y1} to ${p.rect.x2},${p.rect.y2}`).join('; ');
   l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, human areas: ${s.protectHumans === false ? 'off (--protect-humans turns them on)' : prot || 'wait for a human to join'}, ownership ${s.ownership ?? 'norm'}`);
   l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);
+  if (s.reloads) {
+    const at = s.reload?.doneAt ?? s.reload?.startedAt;
+    l.push(`reloaded  ${s.reloads} time${s.reloads > 1 ? 's' : ''}; last ${at ? new Date(at).toTimeString().slice(0, 8) + ' (' + Math.max(0, Math.round(((live.now ?? Date.now()) - at) / 1000)) + ' s ago)' : 'time unknown'}${s.reload?.state === 'failed' ? ' (a later reload FAILED: ' + (s.reload.error ?? '?').slice(0, 60) + ')' : ''}`);
+  }
   for (const n of s.notes.slice(-3)) l.push('note      ' + n);
   return l;
 }
