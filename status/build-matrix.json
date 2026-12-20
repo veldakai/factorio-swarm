@@ -754,9 +754,9 @@
         {
           "id": "goal-freshness",
           "title": "Goal checks trust what cannot have changed: fuel decays at a known rate, placed things stay placed",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: final margin, static invalid, seen-gone drop"
+          "note": "landed 1b902ec: existence until seen gone, fuel by reckoning with a 2 item margin in the final check, research never stale; replay on lab6 memory 14 unknown goals to 3; reviewed with one fix round; not yet played live"
         }
       ]
     },
