@@ -43,14 +43,16 @@ async function rig(over: { shot?: (input: string) => string | undefined; engine?
   engine.start();
   return { engine, m, obs, layoutPath, program: () => program, stop: async () => { engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
+const creates = (r: { obs: { requests: { type: string; data?: any }[] } }, n: string) => r.obs.requests.filter((x) => x.type === 'CreateInput' && x.data.inputName === n).length;
 const writes = (o: { requests: { type: string }[] }) => o.requests.filter((r) => !/^Get/.test(r.type)).length;
 
 test('engine: builds the scenes for two agents and a missing owner game, then stays quiet', async () => {
   const r = await rig();
   try {
-    await until('scenes built', () => r.m.scenes.get('Overview')?.some((x) => x.source === 'feed:mira' && x.enabled && x.w > 0) ?? false);
-    assert.equal(r.m.inputs.get('feed:mira')!.settings.window, 12);
-    assert.equal(r.m.inputs.get('feed:owner')!.settings.window, 0, 'no owner game: no window, a placeholder shows');
+    await until('scenes built', () => r.m.scenes.get('Overview')?.some((x) => x.source === 'feed:mira@12' && x.enabled && x.w > 0) ?? false);
+    assert.equal(r.m.inputs.get('feed:mira@12')!.settings.window, 12);
+    assert.ok(![...r.m.inputs.keys()].some((n) => n.startsWith('feed:owner')), 'no owner game: no input and no item, a placeholder shows');
+    assert.ok(r.m.inputs.has('swarm-windows'), 'the helper input that lists the windows');
     const st = r.engine.state();
     assert.deepEqual(st.feeds.map((f) => [f.name, f.state]), [['owner', 'down'], ['mira', 'live'], ['kit', 'live']]);
     assert.equal(st.slots[0], 'mira'); assert.equal(st.slots[2], null);
@@ -63,7 +65,7 @@ test('engine: builds the scenes for two agents and a missing owner game, then st
 });
 
 test('engine: every command works and returns fast', async () => {
-  const r = await rig();
+  const r = await rig({ windows: () => ({ mira: 12, kit: 13, juno: 14 }) });
   try {
     await until('built', () => r.m.scenes.get('Grid')?.length === 4);
     const timed = async (cmd: string, arg?: string) => { const t = Date.now(); const res = await r.engine.run({ cmd, ...(arg ? { arg } : {}) }); assert.ok(res.ok, `${cmd}: ${res.message}`); assert.ok(Date.now() - t < 1000, `${cmd} took ${Date.now() - t} ms`); return res; };
@@ -72,15 +74,15 @@ test('engine: every command works and returns fast', async () => {
     assert.equal(r.program(), 'Focus');
     assert.equal(JSON.parse(fs.readFileSync(r.layoutPath, 'utf8')).focus, 'kit');
     const focus = r.m.scenes.get('Focus')!;
-    assert.deepEqual([focus.find((x) => x.source === 'feed:kit')!.w, focus.find((x) => x.source === 'feed:mira')!.w < 400], [1920, true]);
+    assert.deepEqual([focus.find((x) => x.source === 'feed:kit@13')!.w, focus.find((x) => x.source === 'feed:mira@12')!.w < 400], [1920, true]);
     await timed('focus', 'next');
     assert.equal(JSON.parse(fs.readFileSync(r.layoutPath, 'utf8')).focus, 'owner');
     await timed('focus', 'prev');
     assert.equal(JSON.parse(fs.readFileSync(r.layoutPath, 'utf8')).focus, 'kit');
     await timed('strip', 'off');
-    assert.equal(r.m.scenes.get('Focus')!.find((x) => x.source === 'feed:mira')!.enabled, false);
+    assert.equal(r.m.scenes.get('Focus')!.find((x) => x.source === 'feed:mira@12')!.enabled, false);
     await timed('strip', 'on');
-    assert.equal(r.m.scenes.get('Focus')!.find((x) => x.source === 'feed:mira')!.enabled, true);
+    assert.equal(r.m.scenes.get('Focus')!.find((x) => x.source === 'feed:mira@12')!.enabled, true);
     const before = writes(r.obs);
     await timed('labels', 'off');
     await new Promise((x) => setTimeout(x, 300));
@@ -90,32 +92,32 @@ test('engine: every command works and returns fast', async () => {
     assert.match((await timed('status')).message, /feed\s+mira\s+live\s+slot 1\s+playing: Mine iron/);
     assert.match((await timed('check')).message, /client\s+mira\s+running\s+profile watch/);
     await timed('add', 'juno');
-    assert.ok(r.m.inputs.has('feed:juno'));
+    assert.ok(r.m.inputs.has('feed:juno@14'));
     const bad = await r.engine.run({ cmd: 'focus', arg: 'nobody' });
     assert.equal(bad.ok, false);
     await timed('remove', 'juno');
-    assert.ok(!r.m.inputs.has('feed:juno'));
+    assert.ok(!r.m.inputs.has('feed:juno@14'));
   } finally { await r.stop(); }
 });
 
-test('engine: add and remove follow the play session with no command; a restarted client rebinds without recreating the capture', async () => {
+test('engine: add and remove follow the play session with no command; a restarted client gets a new input and the old one goes', async () => {
   let agents = ['mira'];
   let wins: Record<string, number> = { mira: 12, kit: 13 };
   const r = await rig({ agents: () => agents, windows: () => wins });
   try {
-    await until('one agent', () => r.m.inputs.has('feed:mira') && !r.m.inputs.has('feed:kit'));
+    await until('one agent', () => r.m.inputs.has('feed:mira@12') && !r.m.inputs.has('feed:kit@13'));
     agents = ['mira', 'kit'];
-    await until('kit joins', () => r.m.inputs.has('feed:kit') && r.m.inputs.get('feed:kit')!.settings.window === 13);
-    const creates = () => r.obs.requests.filter((x) => x.type === 'CreateInput' && x.data.inputName === 'feed:mira').length;
-    assert.equal(creates(), 1);
+    await until('kit joins', () => r.m.inputs.has('feed:kit@13') && r.m.inputs.get('feed:kit@13')!.settings.window === 13);
+    assert.equal(creates(r, 'feed:mira@12'), 1);
     wins = { mira: 77, kit: 13 };
-    await until('mira rebinds', () => r.m.inputs.get('feed:mira')!.settings.window === 77);
-    assert.equal(creates(), 1, 'rebinding is a settings change, not a new input');
+    await until('mira has a new input and the old one is gone', () => r.m.inputs.has('feed:mira@77') && !r.m.inputs.has('feed:mira@12'));
+    assert.equal(creates(r, 'feed:mira@77'), 1);
+    assert.equal(r.obs.requests.filter((x) => x.type === 'SetInputSettings' && /^feed:mira/.test(x.data.inputName)).length, 0, 'nothing is re-pointed');
     wins = { kit: 13 };
     await until('mira window gone', () => r.engine.state().feeds.find((f) => f.name === 'mira')?.state === 'down');
-    await until('unbound', () => r.m.inputs.get('feed:mira')!.settings.window === 0);
+    await until('no input for a feed without a window', () => ![...r.m.inputs.keys()].some((n) => n.startsWith('feed:mira')));
     agents = ['kit'];
-    await until('mira leaves', () => !r.m.inputs.has('feed:mira'));
+    await until('mira leaves', () => !r.engine.state().feeds.some((f) => f.name === 'mira'));
   } finally { await r.stop(); }
 });
 
@@ -124,10 +126,10 @@ test('engine: an edit of the layout file is followed; a bad edit is reported and
   try {
     await until('built', () => r.m.scenes.get('Grid')?.length === 4);
     fs.writeFileSync(r.layoutPath, layoutText({ ...DEFAULT_LAYOUT, owner: { enabled: false, label: 'x' } }));
-    await until('owner gone', () => !r.m.inputs.has('feed:owner'));
+    await until('owner gone', () => !r.engine.state().feeds.some((f) => f.name === 'owner'));
     fs.writeFileSync(r.layoutPath, '{"strip": "maybe"}');
     await until('error shown', () => /layout: strip/.test(r.engine.state().obs.warn ?? ''));
-    assert.ok(r.m.inputs.has('feed:mira'), 'the last good layout stays');
+    assert.ok(r.m.inputs.has('feed:mira@12'), 'the last good layout stays');
   } finally { await r.stop(); }
 });
 
@@ -184,35 +186,36 @@ const pngChunk = (type: string, body: Buffer) => { const h = Buffer.alloc(8); h.
 const solidPng = (v: number) => { const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(4, 0); ihdr.writeUInt32BE(4, 4); ihdr[8] = 8; ihdr[9] = 2; const raw = Buffer.concat(Array.from({ length: 4 }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(12, v)]))); return 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]).toString('base64'); };
 const BLACK = solidPng(0), LIT = solidPng(200);
 const fast = { autoHeal: true, healAfterMs: 100, healBackoffMs: 150, blackEveryMs: 40, log: () => {} };
-const creates = (r: { obs: { requests: { type: string; data?: any }[] } }, n: string) => r.obs.requests.filter((x) => x.type === 'CreateInput' && x.data.inputName === n).length;
 
-test('engine: a feed that stays black has its capture restarted through another game window and back; the input is never removed', async () => {
+test('engine: a feed that stays black gets a fresh input (new generation), the old one is removed, at most 5 times', async () => {
   const lines: string[] = [];
-  const r = await rig({ shot: (i) => (i === 'feed:mira' ? BLACK : LIT), engine: { ...fast, healAfterMs: 400, healBackoffMs: 600, kickDwellMs: 30, log: (l: string) => lines.push(l), tickMs: 20 } });
+  const r = await rig({ shot: (i) => (i.startsWith('feed:mira@') ? BLACK : LIT), engine: { ...fast, log: (l: string) => lines.push(l), tickMs: 20 } });
   try {
-    await until('built', () => creates(r, 'feed:mira') === 1);
+    await until('built', () => creates(r, 'feed:mira@12') === 1);
     assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
-    const sets = () => r.obs.requests.filter((x) => x.type === 'SetInputSettings' && x.data.inputName === 'feed:mira').map((x) => (x.data.inputSettings as { window?: number }).window);
-    await until('first restart', () => sets().length >= 2, 8000);
-    assert.deepEqual(sets().slice(0, 2), [13, 12], 'to the other game window, then back to its own');
+    await until('first replacement', () => creates(r, 'feed:mira@12.1') === 1, 8000);
+    await until('old input removed', () => !r.m.inputs.has('feed:mira@12'));
     assert.equal(r.engine.state().feeds.find((f) => f.name === 'mira')!.state, 'black', 'the tile shows the placeholder card while black');
-    await until('restarted again after the backoff', () => sets().length >= 4, 8000);
-    assert.equal(r.obs.requests.filter((x) => x.type === 'RemoveInput').length, 0, 'never removed');
-    assert.equal(creates(r, 'feed:mira'), 1, 'never recreated');
-    assert.equal(creates(r, 'feed:kit'), 1, 'a live feed is left alone');
-    assert.match(lines[0], /feed mira black for over \d+ s with window 12: restarting its capture/);
-    assert.match((await r.engine.run({ cmd: 'status' })).message, /feed\s+mira\s+black.*capture restarted \d+ times? for window 12/);
+    await until('fifth replacement', () => creates(r, 'feed:mira@12.5') === 1, 15000);
+    await until('the fourth is removed', () => !r.m.inputs.has('feed:mira@12.4'));
+    await new Promise((x) => setTimeout(x, 900));
+    assert.equal(creates(r, 'feed:mira@12.6'), 0, 'no sixth');
+    assert.deepEqual([...r.m.inputs.keys()].filter((n) => n.startsWith('feed:mira')), ['feed:mira@12.5']);
+    assert.equal(r.obs.requests.filter((x) => x.type === 'SetInputSettings' && x.data.inputName.startsWith('feed:mira')).length, 0, 'never re-pointed');
+    assert.equal(creates(r, 'feed:kit@13'), 1, 'a live feed is left alone');
+    assert.match(lines[0], /feed mira black for over \d+ s with window 12: replacing its capture with a fresh one \(1\)/);
+    assert.match((await r.engine.run({ cmd: 'status' })).message, /feed\s+mira\s+black.*capture restarted 5 times for window 12/);
   } finally { await r.stop(); }
 });
 
 test('engine: remove of an input OBS no longer has is done, not an error (two removes at once, and OBS code 600)', async () => {
   const r = await rig();
   try {
-    await until('built', () => r.m.inputs.has('feed:kit'));
-    r.m.inputs.delete('feed:kit'); // gone behind the engine's back (the fake removes anything quietly: OBS code 600 is covered in stream-plan.test.ts)
+    await until('built', () => r.m.inputs.has('feed:kit@13'));
+    r.m.inputs.delete('feed:kit@13'); // gone behind the engine's back (the fake removes anything quietly: OBS code 600 is covered in stream-plan.test.ts)
     const [a, b] = await Promise.all([r.engine.run({ cmd: 'remove', arg: 'kit' }), r.engine.run({ cmd: 'remove', arg: 'kit' })]);
     assert.ok(a.ok && b.ok, a.message + ' / ' + b.message);
-    assert.ok(!r.m.inputs.has('feed:kit'));
+    assert.ok(!r.m.inputs.has('feed:kit@13'));
     const again = await r.engine.run({ cmd: 'remove', arg: 'kit' });
     assert.ok(again.ok, again.message);
   } finally { await r.stop(); }
@@ -221,7 +224,7 @@ test('engine: remove of an input OBS no longer has is done, not an error (two re
 test('engine: overlay labels read human-OWNER and computer-NAME (prefixes from the layout), the feeds keep their short names', async () => {
   const r = await rig({ layout: { labelPrefix: { human: 'human', computer: 'bot' } } });
   try {
-    await until('built', () => r.m.inputs.has('feed:kit'));
+    await until('built', () => r.m.inputs.has('feed:kit@13'));
     assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
     const tiles = r.engine.state().overlay.tiles;
     assert.deepEqual(tiles.map((t) => t.label), ['human-wellczech', 'bot-mira', 'bot-kit']);
@@ -230,29 +233,28 @@ test('engine: overlay labels read human-OWNER and computer-NAME (prefixes from t
   } finally { await r.stop(); }
 });
 
-test('engine: with autoHeal off a black feed only shows the placeholder; rebind restarts one capture on request without removing it', async () => {
-  const r = await rig({ shot: (i) => (i === 'feed:mira' ? BLACK : LIT), engine: { ...fast, autoHeal: false, kickDwellMs: 30, tickMs: 20 } });
+test('engine: with autoHeal off a black feed only shows the placeholder; rebind replaces one capture on request', async () => {
+  const r = await rig({ shot: (i) => (i.startsWith('feed:mira@') ? BLACK : LIT), engine: { ...fast, autoHeal: false, tickMs: 20 } });
   try {
-    await until('built', () => creates(r, 'feed:mira') === 1);
+    await until('built', () => creates(r, 'feed:mira@12') === 1);
     assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
     await until('black', () => r.engine.state().feeds.find((f) => f.name === 'mira')!.state === 'black', 8000);
     await new Promise((x) => setTimeout(x, 600));
-    const sets = () => r.obs.requests.filter((x) => x.type === 'SetInputSettings' && x.data.inputName === 'feed:mira').length;
-    assert.equal(sets(), 0, 'nothing automatic');
+    assert.equal(creates(r, 'feed:mira@12.1'), 0, 'nothing automatic');
     const res = await r.engine.run({ cmd: 'rebind', arg: 'mira' });
     assert.ok(res.ok, res.message);
-    assert.equal(sets(), 2, 'away and back');
-    assert.equal(r.obs.requests.filter((x) => x.type === 'RemoveInput').length, 0);
-    assert.equal(creates(r, 'feed:mira'), 1);
-    assert.equal(creates(r, 'feed:kit'), 1, 'other feeds are left alone');
+    assert.equal(creates(r, 'feed:mira@12.1'), 1, 'a fresh input of the next generation');
+    assert.ok(!r.m.inputs.has('feed:mira@12'), 'the old one is removed');
+    assert.equal(r.obs.requests.filter((x) => x.type === 'SetInputSettings' && x.data.inputName.startsWith('feed:mira')).length, 0);
+    assert.equal(creates(r, 'feed:kit@13'), 1, 'other feeds are left alone');
   } finally { await r.stop(); }
 });
 
-test('engine: the first bind of a window waits 12 s by default', () => {
+test('engine: the first bind of a window waits 3 s by default', () => {
   let t = 1000;
   const e = new StreamEngine({ layoutPath: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dflt-')), 'l.json'), connect: () => Promise.reject(new Error('no obs')), clients: async () => [], ps: async () => '', play: () => ({ agents: [], alive: true }), goal: () => undefined, control: 'http://127.0.0.1:4470', tickMs: 1e9, now: () => t });
   assert.equal((e as any).settled(7), 0);
-  t += 11_999; assert.equal((e as any).settled(7), 0);
+  t += 2999; assert.equal((e as any).settled(7), 0);
   t += 1; assert.equal((e as any).settled(7), 7);
 });
 

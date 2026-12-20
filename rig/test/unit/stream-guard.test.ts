@@ -55,14 +55,14 @@ test('whatever the layout, every request of the plan passes the guard and create
 test('the owner game sound rides on his window capture: heard in every scene but the two cards, parked off canvas where his tile is hidden; no extra audio source', () => {
   const d = desiredState(env({ ...DEFAULT_LAYOUT, focus: 'mira', strip: false } as any));
   assert.ok(!d.inputs.some((i) => /audio/.test(i.kind)), 'one audio path per feed: no separate audio source');
-  const has = (scene: string) => d.scenes.find((s) => s.name === scene)!.items.find((x) => x.source === 'feed:owner');
+  const has = (scene: string) => d.scenes.find((s) => s.name === scene)!.items.find((x) => x.source === 'feed:owner@11');
   for (const sc of ['Overview', 'Focus', 'Grid', 'Board']) assert.ok(has(sc) && has(sc)!.rect, sc + ' has his game enabled');
   assert.ok(has('Focus')!.rect!.x >= 1920, 'Focus on an agent without a strip: parked outside the canvas');
   assert.ok(has('Board')!.rect!.x >= 1920);
   assert.ok(!has('Starting soon') && !has('Be right back'), 'silent on the cards');
   const p = planFor({ scenes: {}, inputs: {} }, d);
-  const i = p.prepare.findIndex((r) => r.requestType === 'CreateInput' && r.requestData!.inputName === 'feed:owner');
-  assert.deepEqual(p.prepare[i + 1], { requestType: 'SetInputAudioMonitorType', requestData: { inputName: 'feed:owner', monitorType: 'OBS_MONITORING_TYPE_NONE' } });
+  const i = p.prepare.findIndex((r) => r.requestType === 'CreateInput' && r.requestData!.inputName === 'feed:owner@11');
+  assert.deepEqual(p.prepare[i + 1], { requestType: 'SetInputAudioMonitorType', requestData: { inputName: 'feed:owner@11', monitorType: 'OBS_MONITORING_TYPE_NONE' } });
 });
 
 test('an earlier swarm-desktop (output audio) is removed by the plan', () => {

@@ -64,7 +64,7 @@ All return in well under a second (3 to 70 ms measured) and are safe while live.
 | `swarm stream overview \| grid \| board \| starting \| brb` | Put that scene on air |
 | `swarm stream focus NAME\|owner\|next\|prev` | Focus scene with that game full screen |
 | `swarm stream add NAME \| remove NAME` | Show or hide an agent (at most four) |
-| `swarm stream rebind NAME` | Recreate one game feed's capture (when its picture stays black) |
+| `swarm stream rebind NAME` | Replace one game feed's capture with a fresh input (when its picture stays black) |
 | `swarm stream strip on\|off`, `labels on\|off` | The Focus strip, the name labels |
 | `swarm stream apply` | Make OBS match the layout now (also switches to the collection when nothing is live) |
 | `swarm stream obs` | Start OBS in the background in our profile and collection (see setup) |
@@ -146,8 +146,8 @@ Agent game clients start with `--disable-audio` and are silent.
 | Source | Carries | Heard in |
 | --- | --- | --- |
 | `swarm-mic` (microphone, copied from your collection with device, volume, balance, monitoring, sync and filters) | Your voice | Every scene |
-| `feed:owner` (window capture of your Steam game) | The sound of that window's application only, from the same capture that gives the picture | Overview, Focus, Grid, Board, also where your tile is hidden (kept enabled just outside the canvas, because a source is heard only while enabled in the scene on air). Not in Starting soon and Be right back |
-| `feed:NAME` (agent windows) | Nothing (clients have no audio) | Where the agent is shown |
+| `feed:owner@WINDOW` (window capture of your Steam game) | The sound of that window's application only, from the same capture that gives the picture | Overview, Focus, Grid, Board, also where your tile is hidden (kept enabled just outside the canvas, because a source is heard only while enabled in the scene on air). Not in Starting soon and Be right back |
+| `feed:NAME@WINDOW` (agent windows) | Nothing (clients have no audio) | Where the agent is shown |
 | Page sources (labels, board, dashboard, cards) | Nothing | |
 
 The window capture is bound by window number, which belongs to one process: an agent client cannot leak in, although it shares the bundle id `com.factorio`. There is no
@@ -185,9 +185,13 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 - **Your own game, off the active Space.** Steam's Factorio stops drawing when its window is not on screen, so its tile freezes on the last frame
   while you work in another Space or full-screen app (measured: 45 s, identical screenshots, while the agent tiles kept moving). It moves again when you
   return. The picture does not go black. Nothing is done to your window: no input, no focus change, no tool bound to it.
-- **A restarted agent client** is captured again only once its window has existed for 12 s: a capture bound to a window that was just made stays black.
-  The tile shows the placeholder card while the feed reads black. Nothing is recreated by itself (the engine setting `autoHeal` is off): `swarm stream rebind NAME` recreates one feed's capture on request. With `autoHeal` a feed black for 8 s is healed: the engine recreates
-  its capture (logged on stderr; 3 times per window at most, with a growing wait). `swarm stream check` shows "capture healed N times". `remove` of a feed OBS no longer has is done, not an error.
+- **Capture binding.** A game capture input is bound to one window for life and is named `feed:NAME@WINDOW` (browser feeds keep `feed:NAME`). A feed without a
+  window has no input and no scene item: its tile shows the placeholder card. A restarted client has a new window, so it gets a new input and the old one is removed;
+  an input is never pointed at another window, because measured on OBS 32.1.2 that left it black or frozen, while a fresh input shows moving frames within a second.
+  The first bind of a window waits 3 s. The helper input `swarm-windows` (a window capture of nothing, a disabled item in each game scene) is what the engine asks for the window list.
+- **A feed that stays black** is healed by default (`autoHeal`): after 8 s black the engine makes a fresh input with the next generation in the name
+  (`feed:NAME@WINDOW.1`, `.2`, ...) and removes the old one; at most 5 per window, 10 s apart (logged on stderr). `swarm stream rebind NAME` does the same on request.
+  `swarm stream check` shows "capture restarted N times". `remove` of a feed OBS no longer has is done, not an error.
 - The overlay page reads `/state` by polling and its address changes with every start of the control server, so OBS loads it again after a restart.
 - OBS Studio Mode is not handled: scene switches go to the program output directly.
 - The Stream Deck profile import and the plugin install are by double-click and were not run here (the Stream Deck app is yours). The plugin runs in the

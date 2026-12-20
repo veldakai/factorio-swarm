@@ -27,10 +27,10 @@ test('an empty OBS: everything is made hidden first, nothing visible changes in 
   assert.equal(types(p.prepare).filter((t) => t === 'CreateScene').length, 6);
   assert.ok(p.prepare.filter((r) => r.requestType !== 'CreateScene' && r.requestType !== 'SetInputAudioMonitorType').every((r) => r.requestData!.sceneItemEnabled === false));
   const inputs = p.prepare.filter((r) => r.requestType === 'CreateInput').map((r) => r.requestData!.inputName);
-  assert.deepEqual(inputs.sort(), ['feed:kit', 'feed:mira', 'feed:owner', 'swarm-board', 'swarm-card-brb', 'swarm-card-start', 'swarm-overlay']);
+  assert.deepEqual(inputs.sort(), ['feed:kit@13', 'feed:mira@12', 'feed:owner@11', 'swarm-board', 'swarm-card-brb', 'swarm-card-start', 'swarm-overlay', 'swarm-windows']);
   // a shared source is created once and then added to the other scenes
-  assert.equal(p.prepare.filter((r) => r.requestType === 'CreateInput' && r.requestData!.inputName === 'feed:mira').length, 1);
-  assert.equal(p.prepare.filter((r) => r.requestType === 'CreateSceneItem' && r.requestData!.sourceName === 'feed:mira').length, 3);
+  assert.equal(p.prepare.filter((r) => r.requestType === 'CreateInput' && r.requestData!.inputName === 'feed:mira@12').length, 1);
+  assert.equal(p.prepare.filter((r) => r.requestType === 'CreateSceneItem' && r.requestData!.sourceName === 'feed:mira@12').length, 3);
 });
 
 test('nothing changed: an empty plan, at both canvas sizes', () => {
@@ -44,17 +44,43 @@ test('nothing changed: an empty plan, at both canvas sizes', () => {
 test('one tile moved: one SetSceneItemTransform and nothing else', () => {
   const d = desiredState(env());
   const have = observedFrom(d);
-  have.scenes.Overview.find((x) => x.source === 'feed:kit')!.y += 40;
+  have.scenes.Overview.find((x) => x.source === 'feed:kit@13')!.y += 40;
   const p = planFor(have, d);
   assert.deepEqual(types(p.commit), ['SetSceneItemTransform']);
   assert.deepEqual(p.prepare, []);
 });
 
-test('a client restarted with a new window: one SetInputSettings with only the window, no recreation', () => {
+test('a client restarted with a new window: a new input is made first, then the old one is removed; nothing is re-pointed', () => {
   const have = observedFrom(desiredState(env()));
-  const p = planFor(have, desiredState(env({}, ['mira', 'kit'], { owner: 11, mira: 99, kit: 13 })));
-  assert.deepEqual(p.prepare, []);
-  assert.deepEqual(p.commit, [{ requestType: 'SetInputSettings', requestData: { inputName: 'feed:mira', inputSettings: { window: 99 }, overlay: true } }]);
+  const want = desiredState(env({}, ['mira', 'kit'], { owner: 11, mira: 99, kit: 13 }));
+  const p1 = planFor(have, want);
+  assert.deepEqual(p1.prepare.filter((r) => r.requestType === 'CreateInput').map((r) => r.requestData!.inputName), ['feed:mira@99']);
+  assert.deepEqual(p1.commit, [], 'nothing visible changes in the pass that makes the input');
+  // OBS now holds the new input too: the next pass removes the old one
+  const made = observedFrom(want);
+  made.inputs['feed:mira@12'] = { kind: 'screen_capture', settings: {} };
+  const p2 = planFor(made, want);
+  assert.deepEqual(p2.commit.filter((r) => r.requestType === 'RemoveInput').map((r) => r.requestData!.inputName), ['feed:mira@12']);
+  assert.ok(!types([...p1.prepare, ...p2.commit]).includes('SetInputSettings'), 'no input is re-pointed');
+});
+
+test('a game feed without a window has no input and no scene item (the overlay shows its card)', () => {
+  const d = desiredState(env({}, ['mira', 'kit'], { owner: 11, kit: 13 }));
+  assert.ok(!d.inputs.some((i) => i.name.startsWith('feed:mira')));
+  assert.ok(d.scenes.every((s) => !s.items.some((i) => i.source.startsWith('feed:mira'))));
+  assert.ok(d.inputs.some((i) => i.name === 'feed:kit@13'));
+});
+
+test('a black feed gets a fresh input: the generation is in the name, and the old input is removed', () => {
+  const e = env();
+  const have = observedFrom(desiredState(e));
+  const want = desiredState({ ...e, gens: { mira: 1 } });
+  assert.ok(want.inputs.some((i) => i.name === 'feed:mira@12.1'));
+  assert.ok(!want.inputs.some((i) => i.name === 'feed:mira@12'));
+  assert.deepEqual(planFor(have, want).prepare.filter((r) => r.requestType === 'CreateInput').map((r) => r.requestData!.inputName), ['feed:mira@12.1']);
+  const both = observedFrom(want);
+  both.inputs['feed:mira@12'] = { kind: 'screen_capture', settings: {} };
+  assert.deepEqual(planFor(both, want).commit.map((r) => [r.requestType, r.requestData!.inputName]), [['RemoveInput', 'feed:mira@12']]);
 });
 
 test('the title bar crop follows the bound window size: none while unbound, then a rounded share of its height', () => {
@@ -123,35 +149,35 @@ test('reconcile against a stateful fake: converges from empty, then a second run
     // a third agent joins: its capture is made hidden, then the one commit batch moves the others
     const join = await reconcile(c, desiredState(env({}, ['mira', 'kit', 'juno'], { owner: 11, mira: 12, kit: 13, juno: 14 })));
     assert.equal(join.passes, 2);
-    assert.ok(m.inputs.has('feed:juno'));
+    assert.ok(m.inputs.has('feed:juno@14'));
     const ov = m.scenes.get('Overview')!;
     assert.equal(ov[ov.length - 1].source, 'swarm-overlay', 'overlay stays on top');
-    assert.equal(ov.find((x) => x.source === 'feed:juno')!.enabled, true);
-    assert.equal(ov.find((x) => x.source === 'feed:mira')!.cropTop, 56);
+    assert.equal(ov.find((x) => x.source === 'feed:juno@14')!.enabled, true);
+    assert.equal(ov.find((x) => x.source === 'feed:mira@12')!.cropTop, 56);
     // and leaves: removed everywhere
     await reconcile(c, desiredState(env()));
-    assert.ok(!m.inputs.has('feed:juno'));
-    assert.ok([...m.scenes.values()].every((l) => l.every((x) => x.source !== 'feed:juno')));
+    assert.ok(!m.inputs.has('feed:juno@14'));
+    assert.ok([...m.scenes.values()].every((l) => l.every((x) => x.source !== 'feed:juno@14')));
     c.close();
   } finally { await obs.close(); }
 });
 
 test('capture sources: window capture by id with hidden windows shown (a window on another Space is not an on-screen window), no cursor', () => {
   const d = desiredState(env());
-  for (const n of ['feed:owner', 'feed:mira', 'feed:kit']) {
+  for (const n of ['feed:owner@11', 'feed:mira@12', 'feed:kit@13']) {
     const i = d.inputs.find((x) => x.name === n)!;
     assert.equal(i.kind, 'screen_capture');
     assert.deepEqual(i.settings, { type: 1, window: Number(i.settings.window), show_cursor: false, show_hidden_windows: true });
   }
-  assert.equal(d.inputs.find((x) => x.name === 'feed:mira')!.settings.window, 12);
+  assert.equal(d.inputs.find((x) => x.name === 'feed:mira@12')!.settings.window, 12);
 });
 
 test('a source made without hidden windows is repaired by one SetInputSettings that changes only that setting', () => {
   const have = observedFrom(desiredState(env()));
-  (have.inputs['feed:mira'].settings as Record<string, unknown>).show_hidden_windows = false;
+  (have.inputs['feed:mira@12'].settings as Record<string, unknown>).show_hidden_windows = false;
   const p = planFor(have, desiredState(env()));
   assert.deepEqual(p.prepare, []);
-  assert.deepEqual(p.commit, [{ requestType: 'SetInputSettings', requestData: { inputName: 'feed:mira', inputSettings: { show_hidden_windows: true }, overlay: true } }]);
+  assert.deepEqual(p.commit, [{ requestType: 'SetInputSettings', requestData: { inputName: 'feed:mira@12', inputSettings: { show_hidden_windows: true }, overlay: true } }]);
 });
 
 test('reconcile: OBS refusing to add the microphone to a scene does not stop the video feeds from being shown', async () => {
@@ -180,8 +206,9 @@ test('layer order: in every focus choice the focused feed lies below every strip
     for (const focus of ['owner', ...agents]) {
       const d = desiredState(env({ focus }, agents, windows));
       const items = d.scenes.find((s) => s.name === 'Focus')!.items.map((i) => i.source);
-      const main = items.indexOf('feed:' + focus);
-      for (const s of items.filter((x) => x.startsWith('feed:') && x !== 'feed:' + focus)) assert.ok(main < items.indexOf(s), focus + ' below ' + s);
+      const fi = (n: string) => 'feed:' + n + '@' + windows[n];
+      const main = items.indexOf(fi(focus));
+      for (const s of items.filter((x) => x.startsWith('feed:') && x !== fi(focus))) assert.ok(main < items.indexOf(s), focus + ' below ' + s);
       assert.ok(items.indexOf('swarm-overlay') > Math.max(...items.filter((x) => x.startsWith('feed:')).map((x) => items.indexOf(x))));
       assert.deepEqual(planFor(observedFrom(d), d).commit, []);
     }
@@ -193,7 +220,7 @@ test('layer order: OBS holds the old feed order, the plan reorders inside the co
   const d = desiredState(env({ focus: 'kit' }));
   const have = observedFrom(d);
   const focus = have.scenes.Focus;
-  const kit = focus.find((x) => x.source === 'feed:kit')!, owner = focus.find((x) => x.source === 'feed:owner')!;
+  const kit = focus.find((x) => x.source === 'feed:kit@13')!, owner = focus.find((x) => x.source === 'feed:owner@11')!;
   [kit.index, owner.index] = [owner.index, kit.index]; // focused feed drawn above the owner tile
   const p = planFor(have, d);
   assert.equal(p.needsRefresh, false);
@@ -203,7 +230,7 @@ test('layer order: OBS holds the old feed order, the plan reorders inside the co
 
 test('layer order: Board has the page below the inset, Overview and Grid keep the largest feed lowest', () => {
   const b = desiredState(env({ focus: 'mira' })).scenes.find((s) => s.name === 'Board')!.items.map((i) => i.source);
-  assert.ok(b.indexOf('swarm-board') < b.indexOf('feed:mira') && b.indexOf('feed:mira') < b.indexOf('swarm-overlay'));
+  assert.ok(b.indexOf('swarm-board') < b.indexOf('feed:mira@12') && b.indexOf('feed:mira@12') < b.indexOf('swarm-overlay'));
   const o = desiredState(env()).scenes.find((s) => s.name === 'Overview')!;
   const area = (r: { w: number; h: number } | null) => (r ? r.w * r.h : 0);
   const a = o.items.filter((i) => i.source.startsWith('feed:')).map((i) => area(i.rect));
