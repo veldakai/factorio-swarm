@@ -47,7 +47,8 @@ under rung `reflex`. The cost goes through the same `Budget` as the operator's.
 | Variable | Meaning |
 | --- | --- |
 | `JEV_API_KEY_FACTORIO`, then `TYPESAFE_API_KEY`, then `JEV_API_KEY` | The key; the first one set wins. Without any, construction fails and names the variables |
-| `JEV_API_URL` | Optional base URL; default `https://api.typesafe.ai` |
+| `JEV_API_URL` | Optional base URL, https only (anything else is refused, localhost too); default `https://api.typesafe.ai`. A host other than the vendor's prints a warning. Redirects are refused |
+| `JEV_THRESHOLD` | Optional, 0 to 1; confidence below it escalates. Default: the reflex's `threshold` (0.7 for chat-line). `HaikuProvider` and `JevProvider` also take a `threshold` option |
 | `JEV_MODEL` | Optional; default `jev-1.16.0` (pinned, not an alias) |
 
 Price: 0.042 USD per million input tokens, output free; half price on input until 2026-12-31
@@ -66,7 +67,7 @@ reflex ask, uses Haiku's answer and writes one line per ask to
 `runtime/agents/AGENT/shadow.jsonl`: both answers, both confidences, both latencies, per-field
 agreement, Jev's probabilities and cost, or its error. A span `shadow jev` carries the same as
 attributes (`swarm.shadow.*`). Jev has its own 3 s timeout and can never delay, change or fail
-an ask. Without the flag nothing is sent. `swarm reflex eval --provider jev` sends only the synthetic labelled lines. Dashboards for the shadow span are not built.
+an ask. `shadow.jsonl` stores real players' chat lines and handles on this machine; it is capped at 1 MB and rotates to `shadow.jsonl.1`, one previous file kept. Without the flag nothing is sent. `swarm reflex eval --provider jev` sends only the synthetic labelled lines. Dashboards for the shadow span are not built.
 
 ## Confidence
 
@@ -104,6 +105,8 @@ re-measured since the rename.
 | escalation rate | 8.3% | 16.7% |
 | cost per 1000 lines | 0.049 USD | 0.045 USD (standard price) |
 | latency p50, p95 | 0.70 s, 1.13 s | 0.15 s, 0.22 s |
+
+The two escalation rates are not the same quantity: Haiku's confidence is self-reported and Jev's is computed from its probabilities, one threshold (0.7) is shared, and there are only 48 lines.
 
 Accuracy by the model's own confidence (every field right):
 

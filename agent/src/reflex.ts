@@ -132,6 +132,8 @@ export type ReflexReply = {
 export interface ReflexProvider {
   /** Names the provider in spans: the model id, or "jev". */
   readonly id: string;
+  /** Confidence below which an answer escalates; when absent the definition's threshold applies. */
+  readonly threshold?: number;
   /** One call. Throws ModelError. Must honour signal. */
   complete(req: ReflexRequest, signal: AbortSignal): Promise<ReflexReply>;
 }
@@ -143,8 +145,10 @@ export interface ReflexProvider {
  */
 export class HaikuProvider implements ReflexProvider {
   readonly id: string;
+  readonly threshold?: number;
   private readonly client: Pick<Anthropic, 'messages'>;
-  constructor(o: { model?: string; client?: Pick<Anthropic, 'messages'>; timeoutMs?: number } = {}) {
+  constructor(o: { model?: string; client?: Pick<Anthropic, 'messages'>; timeoutMs?: number; threshold?: number } = {}) {
+    this.threshold = o.threshold;
     this.id = o.model ?? REFLEX_MODEL;
     this.client = o.client ?? new Anthropic({ timeout: o.timeoutMs ?? 30_000 });
   }
@@ -288,9 +292,10 @@ export async function ask(def: ReflexDef, input: Input, deps: AskDeps): Promise<
     answer[f.name] = f.answers ? v : v.trim().slice(0, FREE_TEXT_MAX);
   }
   const confidence = typeof j.confidence === 'number' && Number.isFinite(j.confidence) ? Math.min(1, Math.max(0, j.confidence)) : 0;
-  if (confidence < def.threshold) {
-    try { deps.onLowConfidence?.({ at: new Date().toISOString(), reflex: def.name, version: def.version, hash: def.hash, input, answer, confidence, threshold: def.threshold }); } catch { /* logging never breaks an ask */ }
-    return done(answer, confidence, true, `confidence ${confidence.toFixed(2)} is below ${def.threshold}`);
+  const threshold = deps.provider.threshold ?? def.threshold;
+  if (confidence < threshold) {
+    try { deps.onLowConfidence?.({ at: new Date().toISOString(), reflex: def.name, version: def.version, hash: def.hash, input, answer, confidence, threshold }); } catch { /* logging never breaks an ask */ }
+    return done(answer, confidence, true, `confidence ${confidence.toFixed(2)} is below ${threshold}`);
   }
   return done(answer, confidence, false);
 }

@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ask, loadReflex, type ReflexProvider, type ReflexReply, type ReflexRequest } from '../../src/reflex.ts';
 import fs from 'node:fs';
-import { buildJevBody, JevProvider, ShadowProvider, withJevShadow, type FetchFn, type ShadowRecord } from '../../src/jev.ts';
+import os from 'node:os';
+import path from 'node:path';
+import { buildJevBody, JevProvider, shadowLog, ShadowProvider, withJevShadow, type FetchFn, type ShadowRecord } from '../../src/jev.ts';
 import { ModelError } from '../../src/model.ts';
 import { costUsd } from '../../src/budget.ts';
 
@@ -48,8 +50,14 @@ test('configuration: key variables by priority, none set names the variables and
 
 test('the URL defaults to the documented one and JEV_API_URL overrides it', () => {
   assert.equal(new JevProvider({ env }).url, 'https://api.typesafe.ai/v1/systemone');
-  assert.equal(new JevProvider({ env: { ...env, JEV_API_URL: 'http://local:1/' } }).url, 'http://local:1/v1/systemone');
-  assert.equal(new JevProvider({ env: { ...env, JEV_API_URL: 'http://local:1/v1/systemone' } }).url, 'http://local:1/v1/systemone');
+  const warns = [] as string[];
+  assert.equal(new JevProvider({ env, warn: (l) => warns.push(l) }).url, 'https://api.typesafe.ai/v1/systemone');
+  assert.equal(warns.length, 0, 'no warning for the vendor host');
+  assert.equal(new JevProvider({ env: { ...env, JEV_API_URL: 'https://proxy.example/' }, warn: (l) => warns.push(l) }).url, 'https://proxy.example/v1/systemone');
+  assert.equal(new JevProvider({ env: { ...env, JEV_API_URL: 'https://proxy.example/v1/systemone' }, warn: (l) => warns.push(l) }).url, 'https://proxy.example/v1/systemone');
+  assert.equal(warns.length, 2); assert.match(warns[0], /proxy\.example/); assert.ok(!warns[0].includes(KEY));
+  for (const bad of ['http://api.typesafe.ai', 'http://localhost:1', 'ftp://x', 'api.typesafe.ai', '//x'])
+    assert.throws(() => new JevProvider({ env: { ...env, JEV_API_URL: bad } }), /must be an https URL/, bad);
 });
 
 test('request shape: one pinned model, the inputs as state, one choice question per output with option meanings as criteria', async () => {
@@ -246,15 +254,57 @@ test('shadow is off unless asked for with a key present; a key alone sends nothi
   assert.ok(on instanceof ShadowProvider); assert.equal(on.id, 'claude-haiku-5-5');
 });
 
-test('the case set holds no name from the deny list (real handles of people)', () => {
-  const deny = fs.readFileSync(new URL('../../../reflexes/cases/denylist.txt', import.meta.url), 'utf8').split('\n').map((l) => l.trim().toLowerCase()).filter(Boolean);
+test('no name from the deny list appears in docs, reflexes, eval, charters or playbooks', () => {
+  const root = new URL('../../../', import.meta.url).pathname;
+  const deny = fs.readFileSync(path.join(root, 'reflexes/cases/denylist.txt'), 'utf8').split('\n').map((l) => l.trim().toLowerCase()).filter(Boolean);
   assert.ok(deny.length >= 2);
-  const text = fs.readFileSync(new URL('../../../reflexes/cases/chat-line.jsonl', import.meta.url), 'utf8').toLowerCase();
-  for (const w of deny) assert.ok(!new RegExp(`\\\\b${w}`).test(text), `the case set contains "${w}"`);
+  const hits: string[] = [];
+  const walk = (p: string) => {
+    for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+      const f = path.join(p, e.name);
+      if (e.isDirectory()) { if (e.name !== 'node_modules') walk(f); continue; }
+      if (f.endsWith('denylist.txt') || !/\.(md|json|jsonl|txt)$/.test(e.name)) continue;
+      const text = fs.readFileSync(f, 'utf8').toLowerCase();
+      for (const w of deny) if (new RegExp(`\\b${w}`).test(text)) hits.push(`${path.relative(root, f)}: ${w}`);
+    }
+  };
+  for (const d of ['docs', 'reflexes', 'eval', 'charters', 'playbooks']) if (fs.existsSync(path.join(root, d))) walk(path.join(root, d));
+  assert.deepEqual(hits, []);
 });
 
 test('--shadow-jev is parsed and is off by default', async () => {
   const { parseRunArgs } = await import('../../src/args.ts');
   assert.equal(parseRunArgs(['a1', '--goal', 'x']).shadowJev, undefined);
   assert.equal(parseRunArgs(['a1', '--goal', 'x', '--shadow-jev']).shadowJev, true);
+});
+
+test('the request refuses redirects, so the key cannot follow one', async () => {
+  let seen: string | undefined;
+  const f: FetchFn = async (_u, init) => { seen = init.redirect; return res(200, answer('instruction', 0.9, 'me', 0.9)); };
+  await jev(f).complete(req, sig());
+  assert.equal(seen, 'error');
+});
+
+test('thresholds are per provider and default to the definition, exactly at the boundary too', async () => {
+  const at = (th?: number) => jev(fake([res(200, answer('instruction', 0.9, 'me', 0.9))]).f, th === undefined ? {} : { threshold: th });
+  assert.equal((await ask(def, input, { provider: at() })).escalate, false); // 0.81 against the definition's 0.7
+  assert.equal((await ask(def, input, { provider: at(0.9) })).escalate, true);
+  assert.equal((await ask(def, input, { provider: at(0.81) })).escalate, false); // exactly the threshold is trusted
+  assert.equal(new JevProvider({ env: { ...env, JEV_THRESHOLD: '0.4' } }).threshold, 0.4);
+  assert.throws(() => new JevProvider({ env, threshold: 1.5 }), /from 0 to 1/);
+  const sh = new ShadowProvider(new Prim(async () => haiku()), at(0.5), { log: () => {} });
+  assert.equal(sh.threshold, undefined); // the primary's setting is what applies
+});
+
+test('shadow.jsonl is capped: at the size it moves to .1 and only one previous file is kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shadow-'));
+  try {
+    const file = path.join(dir, 'shadow.jsonl');
+    const log = shadowLog(file, 300);
+    const rec = (n: number) => ({ at: 'x', reflex: 'r', version: 1, hash: 'h', input: { line: 'l' + n }, primary: { model: 'a', ms: 1 }, jev: { model: 'b', ms: 1 }, agree: null, fields: null }) as ShadowRecord;
+    for (let i = 0; i < 12; i++) log(rec(i));
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['shadow.jsonl', 'shadow.jsonl.1']);
+    assert.ok(fs.statSync(file).size < 600);
+    assert.match(fs.readFileSync(file, 'utf8'), /l11/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -446,7 +446,7 @@ content; built, see [agent-runtime.md](agent-runtime.md#model-sidecar-for-replay
 **Reflex sets.** `eval/reflexes/NAME/cases.jsonl`, one labelled case per line:
 
 ```json
-{"id": "chat-017", "input": {"from": "veldak", "text": "a1 stop hand feeding the furnaces"},
+{"id": "chat-017", "input": {"from": "orin", "text": "a1 stop hand feeding the furnaces"},
  "expect": "instruction", "accept": ["instruction"], "source": "finding:f-0042", "split": "dev"}
 ```
 

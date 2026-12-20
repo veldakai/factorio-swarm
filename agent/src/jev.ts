@@ -14,7 +14,7 @@ export const JEV_DEFAULT_URL = 'https://api.typesafe.ai';
 export const JEV_DEFAULT_MODEL = 'jev-1.16.0';
 
 type Env = Record<string, string | undefined>;
-export type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ status: number; headers: { get(n: string): string | null }; text(): Promise<string> }>;
+export type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal; redirect: 'error' }) => Promise<{ status: number; headers: { get(n: string): string | null }; text(): Promise<string> }>;
 
 /** The first key variable that is set, by priority; undefined when none is. Never returns the name of a variable that is empty. */
 const keyFrom = (env: Env): string | undefined => JEV_KEY_VARS.map((k) => env[k]).find((v) => v && v.trim());
@@ -37,12 +37,13 @@ export function buildJevBody(model: string, def: ReflexDef, input: Input): Recor
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export type JevOptions = { env?: Env; fetch?: FetchFn; timeoutMs?: number; retryDelayMs?: number };
+export type JevOptions = { env?: Env; fetch?: FetchFn; timeoutMs?: number; retryDelayMs?: number; /** Confidence below which an answer escalates; default: the reflex definition's. Also JEV_THRESHOLD. */ threshold?: number; warn?: (line: string) => void };
 
 export class JevProvider implements ReflexProvider {
   readonly id = 'jev';
   readonly url: string;
   readonly model: string;
+  readonly threshold?: number;
   private readonly key: string;
   private readonly fetchFn: FetchFn;
   private readonly timeoutMs: number;
@@ -53,6 +54,13 @@ export class JevProvider implements ReflexProvider {
     if (!key) throw new Error(`Jev is not configured: set one of ${JEV_KEY_VARS.join(', ')} (JEV_API_URL and JEV_MODEL are optional)`);
     this.key = key.trim();
     const base = (env.JEV_API_URL?.trim() || JEV_DEFAULT_URL).replace(/\/+$/, '');
+    // the key travels in a header: https only (no exception for localhost; tests inject fetch), and a foreign host is said out loud
+    let host: string;
+    try { const u = new URL(base); if (u.protocol !== 'https:') throw new Error('not https'); host = u.host; } catch { throw new Error('JEV_API_URL must be an https URL (the key is sent in a header)'); }
+    if (host !== new URL(JEV_DEFAULT_URL).host) (o.warn ?? ((l: string) => console.error(l)))(`warning: Jev requests go to ${host}, not the vendor's ${new URL(JEV_DEFAULT_URL).host}`);
+    const th = o.threshold ?? (env.JEV_THRESHOLD?.trim() ? Number(env.JEV_THRESHOLD) : undefined);
+    if (th !== undefined && !(th >= 0 && th <= 1)) throw new Error('the Jev threshold must be a number from 0 to 1');
+    this.threshold = th;
     this.url = base.endsWith('/v1/systemone') ? base : `${base}/v1/systemone`;
     this.model = env.JEV_MODEL?.trim() || JEV_DEFAULT_MODEL;
     this.fetchFn = o.fetch ?? (fetch as unknown as FetchFn);
@@ -67,7 +75,7 @@ export class JevProvider implements ReflexProvider {
     const own = AbortSignal.timeout(this.timeoutMs);
     let res;
     try {
-      res = await this.fetchFn(this.url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.key}` }, body, signal: AbortSignal.any([signal, own]) });
+      res = await this.fetchFn(this.url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.key}` }, body, signal: AbortSignal.any([signal, own]), redirect: 'error' });
       const text = await res.text();
       const ra = Number(res.headers.get('retry-after'));
       return { status: res.status, text, retryAfter: Number.isFinite(ra) && ra > 0 ? ra * 1000 : 0 };
@@ -139,8 +147,10 @@ export type ShadowSide = { model: string; ms: number; answer?: Record<string, st
 /** One line of shadow.jsonl: both answers to the same ask. agree is null when either side gave no answer. */
 export type ShadowRecord = { at: string; reflex: string; version: number; hash: string; input: Input; primary: ShadowSide; jev: ShadowSide; agree: boolean | null; fields: Record<string, boolean> | null };
 
-export const shadowLog = (file: string) => (r: ShadowRecord): void => {
+/** Appends one line per record. The file is capped: past maxBytes (default 1 MB) it moves to FILE.1, replacing the one before. */
+export const shadowLog = (file: string, maxBytes = 1_000_000) => (r: ShadowRecord): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  try { if (fs.statSync(file).size >= maxBytes) fs.renameSync(file, file + '.1'); } catch { /* no file yet */ }
   fs.appendFileSync(file, JSON.stringify(r) + '\n');
 };
 
@@ -161,10 +171,11 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
  */
 export class ShadowProvider implements ReflexProvider {
   readonly id: string;
+  readonly threshold?: number;
   private readonly primary: ReflexProvider;
   private readonly shadow: ReflexProvider;
   private readonly o: ShadowOptions;
-  constructor(primary: ReflexProvider, shadow: ReflexProvider, o: ShadowOptions) { this.primary = primary; this.shadow = shadow; this.o = o; this.id = primary.id; }
+  constructor(primary: ReflexProvider, shadow: ReflexProvider, o: ShadowOptions) { this.primary = primary; this.shadow = shadow; this.o = o; this.id = primary.id; this.threshold = primary.threshold; }
 
   async complete(req: ReflexRequest, signal: AbortSignal): Promise<ReflexReply> {
     const t0 = Date.now();
