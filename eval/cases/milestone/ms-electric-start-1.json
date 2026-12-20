@@ -1,0 +1,44 @@
+{
+  "id": "ms-electric-start-1",
+  "level": "milestone",
+  "version": 1,
+  "proves": "one agent goes on from steam power to research, electric mining drills, an assembling machine, an inserter and a machine at work on science packs (a trial, draft charter: failure is a measurement)",
+  "tags": [
+    "burner",
+    "charter",
+    "electric",
+    "trial"
+  ],
+  "charter": "electric-start-1",
+  "world": {
+    "save": "fresh",
+    "seeds": [
+      1577936
+    ]
+  },
+  "agents": [
+    {
+      "model": "claude-haiku-5-5",
+      "playbooks": [
+        "burner-city",
+        "burner-power",
+        "electric-start"
+      ],
+      "capPerHour": 3,
+      "stepsPerTask": 50
+    }
+  ],
+  "limits": {
+    "wallSeconds": 1800,
+    "usd": 0.6,
+    "expectUsd": 0.3
+  },
+  "score": {
+    "goals": "truth"
+  },
+  "repeats": {
+    "change": 0,
+    "nightly": 1,
+    "gate": 1
+  }
+}

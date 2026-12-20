@@ -1,0 +1,571 @@
+{
+  "name": "electric-start-1",
+  "version": 2,
+  "text": "From an empty start to a small burner base, steam power and a working lab. Expected build: 2 burner drills on iron ore, each dropping into its own stone furnace; 1 drill on coal dropping into a chest (wooden, or iron when there are no trees); 1 drill on copper ore dropping into a third furnace; all fuelled and running for two game minutes with a coal reserve; then 60 iron plates, 20 copper plates and 10 stone bricks in the bag, a hand-crafted lab. Then power: hand-craft an offshore pump, a boiler, a steam engine and small electric poles (about 100 iron plates, 25 copper plates, 5 stone and a little wood in all, with the lab; recipes in data/gamedata.json: pump = circuit + pipe + gear, boiler = furnace + 4 pipes, engine = 8 gears + 5 plates + 10 pipes, 2 poles = wood + copper cable), place the pump on a shore, the boiler beside it and the engine in line (the setup_power tool does the whole layout, or place with a direction, one piece at a time), feed the boiler coal, run poles from the engine to the lab, put red science packs in the lab and let automation finish. Drills face north when placed, so the furnace or chest goes just north of the drill. Hand-feeding fuel is fine: a drill cannot fuel another without inserters or belts, so the base is not self-fuelling, and the reserve goals stand in for that. Water may be far: walk to it with the map, and put the lab and engine within pole reach, or carry the lab to the shore. Stage two, once automation is researched: keep the lab fed and research electric-mining-drill, then logistics. Craft and place 2 electric mining drills on iron ore (each 3 circuits, 5 gears, 10 plates), run small electric poles from the steam engine to them (a pole powers things within 2 tiles of it; poles reach 7 tiles apart) and let them work. An electric mining drill is 3x3 and drops its ore on the tile just past its edge on the side it faces: put a belt or furnace there. Then craft an assembling machine, an inserter and a chest, place them near a pole, set the recipe (iron gear wheels first, then automation science packs), feed it plates with insert_into (or an inserter), and let it make automation science packs (a lab fed by it is the proof; the assembling machine working for a minute with that recipe is the goal). Split the stage: one player takes research and drills, the other the assembling machine and inserter.",
+  "profile": {
+    "speed": "relaxed",
+    "scale": "small",
+    "preferences": [
+      "hand-feeding is fine",
+      "keep it near the starting ore",
+      "mine the starting ore by hand first",
+      "hand-feeding the assembling machine is fine"
+    ],
+    "acceptableDebt": "anything hand-fed, in this phase only"
+  },
+  "goals": [
+    {
+      "id": "burner-city-2",
+      "title": "Small burner base and first research",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "iron-line",
+          "title": "Iron: burner drills on ore, each feeding a stone furnace",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "iron-drills-placed",
+              "title": "Place 2 burner mining drills on iron ore",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "on_resource",
+                "entity": "burner-mining-drill",
+                "resource": "iron-ore",
+                "count": 2
+              }
+            },
+            {
+              "id": "iron-furnaces-placed",
+              "title": "Place 2 stone furnaces",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "seen_at_least",
+                "entity": "stone-furnace",
+                "count": 2
+              }
+            },
+            {
+              "id": "drills-feed-furnaces",
+              "title": "Aim each iron drill so its output lands in a stone furnace",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "output_into",
+                "entity": "burner-mining-drill",
+                "on": "iron-ore",
+                "into": [
+                  "stone-furnace"
+                ],
+                "count": 2
+              }
+            }
+          ]
+        },
+        {
+          "id": "coal-supply",
+          "title": "Coal: a burner drill on coal filling a chest",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "coal-drill-placed",
+              "title": "Place a burner mining drill on coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "on_resource",
+                "entity": "burner-mining-drill",
+                "resource": "coal",
+                "count": 1
+              }
+            },
+            {
+              "id": "coal-chest-placed",
+              "title": "Place a chest (wooden or iron) where the coal drill drops its coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "seen_at_least",
+                "entity": [
+                  "wooden-chest",
+                  "iron-chest"
+                ],
+                "count": 1
+              }
+            },
+            {
+              "id": "coal-drill-feeds-chest",
+              "title": "Aim the coal drill so its output lands in the chest",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "output_into",
+                "entity": "burner-mining-drill",
+                "on": "coal",
+                "into": [
+                  "wooden-chest",
+                  "iron-chest"
+                ],
+                "count": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "copper-line",
+          "title": "Copper: a burner drill on copper ore feeding a third stone furnace",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "copper-drill-placed",
+              "title": "Place a burner mining drill on copper ore",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "on_resource",
+                "entity": "burner-mining-drill",
+                "resource": "copper-ore",
+                "count": 1
+              }
+            },
+            {
+              "id": "copper-drill-feeds-furnace",
+              "title": "Place a stone furnace where the copper drill drops its ore",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "output_into",
+                "entity": "burner-mining-drill",
+                "on": "copper-ore",
+                "into": [
+                  "stone-furnace"
+                ],
+                "count": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "running",
+          "title": "Everything fuelled and working for two game minutes",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "drills-fuelled",
+              "title": "Fuel all 4 burner mining drills",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "has_fuel",
+                "entity": "burner-mining-drill",
+                "count": 4
+              }
+            },
+            {
+              "id": "furnaces-fuelled",
+              "title": "Fuel all 3 stone furnaces",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "has_fuel",
+                "entity": "stone-furnace",
+                "count": 3
+              }
+            },
+            {
+              "id": "drills-working",
+              "title": "All 4 burner mining drills keep working for 2 game minutes",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "working_count",
+                "entity": "burner-mining-drill",
+                "count": 4
+              },
+              "sustainMinutes": 2
+            },
+            {
+              "id": "furnaces-working",
+              "title": "All 3 stone furnaces keep working for 2 game minutes",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "working_count",
+                "entity": "stone-furnace",
+                "count": 3
+              },
+              "sustainMinutes": 2
+            }
+          ]
+        },
+        {
+          "id": "coal-reserve",
+          "title": "A coal reserve of about three game minutes: no machine runs dry while you work elsewhere",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "drills-reserve",
+              "title": "Every burner mining drill holds at least 8 coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "has_fuel",
+                "entity": "burner-mining-drill",
+                "count": 4,
+                "min": 8
+              }
+            },
+            {
+              "id": "furnaces-reserve",
+              "title": "Every stone furnace holds at least 5 coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "has_fuel",
+                "entity": "stone-furnace",
+                "count": 3,
+                "min": 5
+              }
+            },
+            {
+              "id": "chest-reserve",
+              "title": "The coal chest holds at least 10 coal",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "holds_item",
+                "entity": [
+                  "wooden-chest",
+                  "iron-chest"
+                ],
+                "item": "coal",
+                "min": 10,
+                "count": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "materials",
+          "title": "Plates and bricks in the bag (before the lab consumes them)",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "iron-plates",
+              "title": "Carry at least 60 iron plates",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "inventory_at_least",
+                "item": "iron-plate",
+                "count": 60
+              }
+            },
+            {
+              "id": "copper-plates",
+              "title": "Carry at least 20 copper plates (take them from the copper furnace, or smelt hand-mined ore)",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "inventory_at_least",
+                "item": "copper-plate",
+                "count": 20
+              }
+            },
+            {
+              "id": "stone-bricks",
+              "title": "Carry at least 10 stone bricks (hand-mine stone, smelt it in a furnace you feed)",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "inventory_at_least",
+                "item": "stone-brick",
+                "count": 10
+              }
+            }
+          ]
+        },
+        {
+          "id": "first-research",
+          "title": "A lab and the first research",
+          "kind": "milestone",
+          "children": [
+            {
+              "id": "lab-placed",
+              "title": "Hand-craft and place a lab",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "seen_at_least",
+                "entity": "lab",
+                "count": 1
+              }
+            },
+            {
+              "id": "automation-started",
+              "title": "Start researching automation",
+              "kind": "task",
+              "check": {
+                "kind": "state",
+                "is": "research",
+                "tech": "automation",
+                "state": "started"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "power",
+      "title": "Steam power and a working lab",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "offshore-pump-placed",
+          "title": "Place an offshore pump on the shore",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "offshore-pump",
+            "count": 1
+          }
+        },
+        {
+          "id": "boiler-placed",
+          "title": "Place a boiler fed by the pump (water and coal)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "boiler",
+            "count": 1
+          }
+        },
+        {
+          "id": "boiler-fuelled",
+          "title": "Fuel the boiler with coal",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "has_fuel",
+            "entity": "boiler",
+            "count": 1
+          }
+        },
+        {
+          "id": "steam-engine-placed",
+          "title": "Place a steam engine on the boiler",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "steam-engine",
+            "count": 1
+          }
+        },
+        {
+          "id": "pole-placed",
+          "title": "Place a small electric pole between engine and lab",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "small-electric-pole",
+            "count": 1
+          }
+        },
+        {
+          "id": "lab-working",
+          "title": "The lab is working on research (powered and fed red science packs); once it has run 12 seconds it stays done, also when the research ends and the lab idles",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "machine_status",
+            "entity": "lab",
+            "status": "working"
+          },
+          "sustainMinutes": 0.2
+        },
+        {
+          "id": "automation-done",
+          "title": "Automation is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "automation",
+            "state": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "electric-research",
+      "title": "Research that unlocks electric mining and belts (lab keeps running, feed it red packs)",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "emd-research-started",
+          "title": "Start researching electric-mining-drill (25 red packs)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "electric-mining-drill",
+            "state": "started"
+          }
+        },
+        {
+          "id": "emd-research-done",
+          "title": "Electric mining drill is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "electric-mining-drill",
+            "state": "done"
+          }
+        },
+        {
+          "id": "logistics-done",
+          "title": "Logistics is researched (20 red packs)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "logistics",
+            "state": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "electric-mining",
+      "title": "Two electric mining drills on iron ore, powered and working",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "electric-drills-placed",
+          "title": "Place 2 electric mining drills on iron ore",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "on_resource",
+            "entity": "electric-mining-drill",
+            "resource": "iron-ore",
+            "count": 2
+          }
+        },
+        {
+          "id": "electric-poles-placed",
+          "title": "Place at least 3 small electric poles (engine to the drills)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "small-electric-pole",
+            "count": 3
+          }
+        },
+        {
+          "id": "electric-drills-working",
+          "title": "Both electric mining drills work",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "electric-mining-drill",
+            "count": 2
+          },
+          "sustainMinutes": 1
+        }
+      ]
+    },
+    {
+      "id": "drill-to-furnace",
+      "title": "An electric mining drill drops its ore onto a belt or into a furnace",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "drill-feeds-belt",
+          "title": "Aim an electric mining drill so its output lands on a transport belt or in a stone furnace",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "output_into",
+            "entity": "electric-mining-drill",
+            "into": [
+              "transport-belt",
+              "stone-furnace"
+            ],
+            "count": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "first-assembler",
+      "title": "An assembling machine placed, powered, with a recipe, working",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "assembler-placed",
+          "title": "Place an assembling machine",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "assembling-machine-1",
+            "count": 1
+          }
+        },
+        {
+          "id": "assembler-working",
+          "title": "The assembling machine keeps working for 1 game minute (recipe set to automation science packs, fed with plates or gears)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "machine_status",
+            "entity": "assembling-machine-1",
+            "status": "working"
+          },
+          "sustainMinutes": 1
+        }
+      ]
+    },
+    {
+      "id": "first-inserter",
+      "title": "An inserter is placed and moving items",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "inserter-placed",
+          "title": "Place an inserter next to the assembling machine",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "inserter",
+            "count": 1
+          }
+        },
+        {
+          "id": "inserter-working",
+          "title": "An inserter is working (moving items) for half a game minute",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "inserter",
+            "count": 1
+          },
+          "sustainMinutes": 0.5
+        }
+      ]
+    }
+  ]
+}

@@ -4,7 +4,14 @@ A **charter** says what one run is for and holds a tree of goals. Each goal has 
 that answers done, not done, unknown or late. Status: the file format, loader and
 evaluator work and are unit-tested. `swarm agent run AGENT --charter NAME` drives a run from one (see below).
 
-Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`. Two exist: `burner-city` (v1) and `burner-city-2`.
+Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
+
+| Charter | Version | Status | Playbooks | Covers |
+| --- | --- | --- | --- | --- |
+| `burner-city` | 1 | superseded | burner-city | Burner base to the first research |
+| `burner-city-2` | 2 | default | burner-city | Same, with fuel reserve goals |
+| `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
+| `electric-start-1` | 2 | **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter; no rate goal (hand-crafting counts in the production window) |
 
 ## burner-city-2
 

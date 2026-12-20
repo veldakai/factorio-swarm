@@ -1,0 +1,38 @@
+---
+name: electric-start
+version: 2
+description: Load after steam power and automation: electric mining drills, a first assembling machine, an inserter and science packs made by a machine.
+applies: electric-start, builder
+---
+# Electric start
+
+Goal: power runs, so mine, craft and research with it, not with burner drills alone.
+
+## Order
+
+1. Keep the lab fed. `look_technologies`, then `start_research` electric-mining-drill (25 red packs),
+   then logistics (20). Red pack: 1 copper plate + 1 gear; craft in batches of 10.
+2. Craft before you walk: electric mining drill = 3 circuits + 5 gears + 10 plates; circuit = 1 iron
+   plate + 3 cable (1 copper plate makes 2 cable). Two drills need 6 circuits.
+3. `place` the drills on iron ore with a direction. A drill is 3x3 and drops ore on the tile just past
+   its edge on the side it faces: furnace or belt centre 2 tiles from the drill centre.
+4. Poles: a small pole powers machines within 2 tiles and reaches the next pole 7 tiles away. `look_at`
+   a drill: working, not no_power.
+5. `lay_belt` from the drop tile to a furnace (1 plate + 1 gear make 2 belts); `rotate` the last one.
+6. Assembling machine (needs automation): 9 plates, 5 gears, 3 circuits. Place near a pole,
+   `set_recipe` iron-gear-wheel, `insert_into` plates, `look_at`: working. Later automation-science-pack.
+7. Inserter (1 circuit, 1 gear, 1 plate): `place_inserter` beside the machine, dropping into a chest;
+   a pole within 2 tiles. Read "pickup_from" and "drop_into" in the result.
+8. Packs: set the assembling machine to automation-science-pack with plates (and gears) in it; the goal is the machine working for a minute (`look_at` it now and then), so keep it fed.
+9. `take_from` the packs; `feed_lab` for the next research.
+
+## Numbers
+
+| Thing | Value |
+| --- | --- |
+| Electric mining drill | 30 ore a minute, 90 kW; one engine (900 kW) runs 10 |
+| Assembling machine 1 | a gear takes 1 s, a science pack 10 s; 75 kW |
+| Boiler | still burns coal: `refuel_round` every 10 minutes |
+
+- Powered but idle: no recipe or no ingredients. Set the recipe first, then feed it.
+- The same failure twice means change the plan, not the arguments.
