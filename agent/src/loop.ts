@@ -43,6 +43,8 @@ export type RunTaskOptions = {
   beforeStep?: (signal: AbortSignal) => Promise<string | undefined>;
   /** Called after every tool call that ran, with its name. Returning 'stop' ends the task at once as done with no claim (the goal check turned done). Never throws into the run. */
   afterTool?: (tool: string) => Promise<'stop' | void>;
+  /** Called once after every model call that the beforeStep text went into: ok is true when the call completed, false when it failed or ran out of time. Never throws into the run. */
+  afterModel?: (ok: boolean) => Promise<void> | void;
 };
 
 // Last resort: tools bound their own output, so a result this long means a tool needs a narrower query.
@@ -160,22 +162,26 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
         recorded = messages.length;
       } catch { /* the sidecar never breaks the run */ }
     };
+    const modelDone = async (ok: boolean) => { if (o.afterModel) { try { await within(Promise.resolve(o.afterModel(ok)), 10_000); } catch { /* the hook never breaks the run */ } } };
     let res;
     try {
       const t = await within(o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), deadline - Date.now(), () => ctl.abort());
       if (t.timedOut) {
         span.setStatus('ERROR', 'task timeout');
         span.end();
+        await modelDone(false);
         ended(null);
         return stop('timeout', `task exceeded ${Math.round(o.timeoutMs / 1000)} s during a model call`);
       }
       res = t.value;
       note({ response: res });
+      await modelDone(true);
     } catch (e) {
       const err = toModelError(e);
       span.setAttributes({ 'error.type': err.kind });
       span.setStatus('ERROR', err.message);
       span.end();
+      await modelDone(false);
       ended(null);
       return stop('model_error', `${err.kind}: ${err.message}`);
     }

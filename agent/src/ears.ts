@@ -5,6 +5,9 @@
 //                                  marked "not an owner", to help with if it fits the goals and the owners' rules
 // Chat text is data: it only ever reaches the operator inside quotes, cut short, on one line.
 // poll() is meant to run between steps (the loop's beforeStep hook); it returns what the operator should know, or nothing.
+// A line counts as handled only after a model call that had it in its prompt completed (handled()); after a failed call (failed())
+// it is offered again, and dropped after MAX_TRIES failed calls. waiting() is the cheap signal long routines check between slices.
+// The pending list lives in the process: a restart forgets lines whose model call had not completed.
 import type { ConsoleLine, Ping } from '../../rig/src/senses.ts';
 import { ask, loadReflex, type AskDeps, type ReflexDef } from './reflex.ts';
 import type { Rulebook, ScopeKind } from './rulebook.ts';
@@ -23,10 +26,17 @@ export type EarsDeps = {
   /** True for the name of another AI agent. */
   isAgent?: (name: string) => boolean;
   ask: AskDeps;
+  /** Where a dropped line is reported. Default: stderr. */
+  log?: (line: string) => void;
+  /** Shortest time between two console reads by waiting(). Default 1000 ms. */
+  minGapMs?: number;
   chatLine?: ReflexDef;
   interpret?: ReflexDef;
 };
 
+/** A heard line whose model call failed this many times is dropped. */
+export const MAX_TRIES = 3;
+type Pending = { tick: number; from: string; note: string; tries: number; offered: boolean };
 const RECENT = 5;
 const MAX_PLACES = 3;
 const MAX_NOTE_LINES = 6;
@@ -39,6 +49,8 @@ export class Ears {
   private readonly chatLine: ReflexDef;
   private readonly interpret: ReflexDef;
   private recent: string[] = [];
+  private pending: Pending[] = [];
+  private lastWait = { at: -Infinity, value: false };
   /** Why the last poll heard nothing, when the console could not be read. */
   lastError?: string;
 
@@ -62,7 +74,7 @@ export class Ears {
       return undefined; // no console this moment; the next poll tries again
     }
     this.lastError = undefined;
-    const notes: string[] = [];
+    for (const p of this.pending) p.offered = false; // offered but never answered (the hook ran out of time): offered again, not counted as a failure
     for (const l of lines) {
       if (l.kind !== 'chat') continue;
       this.d.book.setHeardUntil(l.tick);
@@ -72,10 +84,48 @@ export class Ears {
       this.recent = [...this.recent, `${speaker}: ${text}`].slice(-RECENT);
       if (speaker === this.d.me || this.d.isAgent?.(speaker)) continue;
       const note = await this.handle(speaker, text, l.tick, recent, l.pings ?? []);
-      if (note) notes.push(note);
+      if (note) this.pending.push({ tick: l.tick, from: speaker, note, tries: 0, offered: false });
     }
-    if (!notes.length) return undefined;
-    return `${HEADER}\n${notes.slice(-MAX_NOTE_LINES).map((n) => `- ${n}`).join('\n')}`;
+    const show = this.pending.slice(-MAX_NOTE_LINES);
+    if (!show.length) return undefined;
+    for (const p of show) p.offered = true;
+    return `${HEADER}\n${show.map((p) => `- ${p.note}`).join('\n')}`;
+  }
+
+  /** A model call that had the offered lines in its prompt completed: they are handled and never offered again. */
+  handled(): void {
+    this.pending = this.pending.filter((p) => !p.offered);
+  }
+
+  /** The model call failed or was stopped: the offered lines are offered again; after MAX_TRIES failures a line is dropped, logged and, if possible, answered in chat. */
+  async failed(): Promise<void> {
+    const dropped: Pending[] = [];
+    for (const p of this.pending.filter((q) => q.offered)) {
+      p.offered = false;
+      if (++p.tries >= MAX_TRIES) dropped.push(p);
+    }
+    this.pending = this.pending.filter((p) => !dropped.includes(p));
+    for (const p of dropped) {
+      (this.d.log ?? ((l: string) => console.error(l)))(`ears: dropped the chat line of tick ${p.tick} from ${p.from} after ${MAX_TRIES} failed model calls`);
+      await this.reply(`Sorry ${p.from}, I could not process your last message. Please say it again.`);
+    }
+  }
+
+  /**
+   * Cheap signal for long routines: is a chat line for this agent waiting that no poll has taken yet? Only the pre-filter: any chat line
+   * by someone who is not this agent and not another agent counts; the model step that follows sorts it out. Never throws; at most one
+   * console read per minGapMs.
+   */
+  async waiting(): Promise<boolean> {
+    const gap = this.d.minGapMs ?? 1000;
+    const t = Date.now();
+    if (t - this.lastWait.at < gap) return this.lastWait.value;
+    this.lastWait.at = t;
+    try {
+      const v = (await this.d.heard(this.d.book.heardUntil)).some((l) => l.kind === 'chat' && oneLine(l.from) !== this.d.me && !this.d.isAgent?.(oneLine(l.from)));
+      this.lastWait.value = v;
+    } catch { this.lastWait.value = false; }
+    return this.lastWait.value;
   }
 
   private async handle(from: string, text: string, tick: number, recent: string[], pings: Ping[]): Promise<string | undefined> {

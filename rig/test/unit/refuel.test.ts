@@ -89,6 +89,25 @@ test('never spends the reserve; scarce fuel is shared over the machines still to
   assert.deepEqual((await refuelRound(wa.hands, { reserve: 10 })).machines.map((m) => m.added), [1]);
 });
 
+test('interrupt: asked between machines; the round ends ok with the rows so far, interrupted chat, the rest not visited, nothing held', async () => {
+  const w = world([drill(10, 0), drill(20, 0), drill(30, 0)]);
+  let asks = 0;
+  const r = await refuelRound(w.hands, { target: 10, reserve: 0, interrupted: async () => ++asks > 1 });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal((r as any).interrupted, 'chat');
+  assert.equal(r.machines.length, 1);
+  assert.equal(r.unreachable.length, 2);
+  assert.match(r.unreachable[0].reason, /not visited: a chat line is waiting/);
+});
+
+test('interrupt: a check that throws is ignored and the round completes', async () => {
+  const w = world([drill(10, 0), drill(20, 0)]);
+  const r = await refuelRound(w.hands, { target: 10, reserve: 0, interrupted: async () => { throw new Error('no console'); } });
+  assert.ok(r.ok);
+  assert.equal(r.machines.length, 2);
+  assert.equal((r as any).interrupted, undefined);
+});
+
 test('a machine that cannot be reached or looked at is reported, the others are still done', async () => {
   const w = world([drill(10, 0), drill(20, 0), drill(30, 0), drill(40, 0)], { walkFails: [20], lookFails: { 30: 'off screen' }, insertFails: { 40: 'out of reach' } });
   const r = await refuelRound(w.hands);

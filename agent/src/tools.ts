@@ -437,7 +437,8 @@ export const mine: Tool = changing({
   run: (h, i) => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
 
-export const gather: Tool = changing({
+/** The gather tool; interrupted tells it when a chat line is waiting (agent/src/ears.ts waiting()). */
+export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
   description:
     'Gather a number of one resource by hand in one call: finds the nearest ore tiles or trees on screen, walks to them, mines tile after tile, ' +
@@ -451,8 +452,9 @@ export const gather: Tool = changing({
     max_seconds: bounded({ type: 'integer', description: 'Upper limit in seconds; the call may end sooner, as the amount needs. Default 180.' }, 5, 180),
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },
-  run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180 }),
-}, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust ore tiles and trees, and the routine walks
+  run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...(interrupted ? { interrupted } : {}) }),
+}, ['inventory', 'around', 'at', 'richness', 'map']);
+export const gather: Tool = gatherTool(); // mining can exhaust ore tiles and trees, and the routine walks
 
 export const pickItem: Tool = changing({
   name: 'pick_item',
@@ -794,7 +796,7 @@ export const feedLab: Tool = changing({
  * (agent/src/filler.ts) and looks at the condition between its steps, so the wait ends the moment the condition holds.
  * Without a waiter (a tool set outside a charter run) it only looks and idles.
  */
-export function waitUntilTool(waiter?: Waiter): Tool {
+export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>): Tool {
   return {
     name: 'wait_until',
     description:
@@ -817,9 +819,9 @@ export function waitUntilTool(waiter?: Waiter): Tool {
     async run(h, i) {
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
       if (!p.ok) return { ok: false, reason: p.reason };
-      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
+      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick, ...(interrupted ? { interrupted } : {}) }); // no focus: it only looks
       const r = await w.wait(p.cond, i.max_seconds as number);
-      return { ok: true, held: r.held, waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
+      return { ok: true, held: r.held, ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
     },
   };
 }
@@ -962,7 +964,7 @@ const parseMachine = (s: string): Machine | undefined => {
   return m ? { name: m[1], position: { x: Number(m[2]), y: Number(m[3]) } } : undefined;
 };
 
-export const refuelRoundTool: Tool = {
+export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'refuel_round',
   description:
     `Fuel round over your burner machines: visits every drill, furnace and boiler you have placed or looked at (or the ones you name), walks the short way round, ` +
@@ -982,18 +984,19 @@ export const refuelRoundTool: Tool = {
     const bad = named?.find((n) => !n.m);
     if (bad) return { ok: false, reason: `machines: cannot read "${bad.s}", write name@x,y` };
     const r = await refuelRound(h as unknown as RefuelHands, {
-      target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}),
+      target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(interrupted ? { interrupted } : {}),
     });
     return r as ToolResult;
   },
-};
+});
+export const refuelRoundTool: Tool = refuelRoundWith();
 
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
-export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter } = {}): ToolRegistry {
+export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gather, { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
-    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterInsert(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS))), withReason(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS))), withReason(walkingFirst(pickFromSlot, REACH_WHYS)), walkingFirst(putInSlot, REACH_WHYS), refuelRoundTool,
-    lookTechnologies, startResearch, withReason(setRecipe), feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter), finishTask,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterInsert(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS))), withReason(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS))), withReason(walkingFirst(pickFromSlot, REACH_WHYS)), walkingFirst(putInSlot, REACH_WHYS), refuelRoundWith(opts.interrupted),
+    lookTechnologies, startResearch, withReason(setRecipe), feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
   );
 }

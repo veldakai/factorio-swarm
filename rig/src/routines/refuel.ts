@@ -43,11 +43,13 @@ export type RefuelOptions = {
   collect?: { items: string[]; above: number };
   /** Aborts the round between machines: what was done is reported, the rest is listed as not visited. */
   signal?: AbortSignal;
+  /** Asked between machines (nothing held, no window open): true ends the round as ok with the rows so far and interrupted: 'chat'; the rest is listed as not visited. A throw counts as false. */
+  interrupted?: () => Promise<boolean>;
   now?: () => number;
 };
 export type Row = { name: string; x: number; y: number; had?: number; added: number; now?: number; status?: string; note?: string; /** Items taken out of the machine (collect). */ took?: Record<string, number> };
 type Summary = { item: string; target: number; reserve: number; carried: number; left: number; machines: Row[]; unreachable: { name: string; x: number; y: number; reason: string }[]; seconds: number; routine: string; version: number };
-export type RefuelResult = ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
+export type RefuelResult = ({ ok: true; interrupted?: 'chat' } & Summary) | ({ ok: false; reason: string } & Summary);
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const fuelOf = (h: Hovered) => (h.fuel ?? []).reduce((s, i) => s + i.count, 0);
@@ -173,10 +175,16 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
     const isPri = (m: Machine) => !!o.priority?.some((p) => p.name === m.name && dist(p.position, m.position) < 0.5);
     const first = shortWay(me, todo.filter(isPri));
     todo = [...first, ...shortWay(first.length ? first[first.length - 1].position : me, todo.filter((m) => !isPri(m)))];
+    let chatted = false;
     for (let k = 0; k < todo.length; k++) {
       const m = todo[k];
       const row = (extra: Partial<Row>): Row => ({ name: m.name, x: r1(m.position.x), y: r1(m.position.y), added: 0, ...extra });
       const lost = (reason: string) => unreachable.push({ name: m.name, x: r1(m.position.x), y: r1(m.position.y), reason });
+      if (o.interrupted && await o.interrupted().catch(() => false) === true) {
+        chatted = true;
+        for (const r of todo.slice(k)) unreachable.push({ name: r.name, x: r1(r.position.x), y: r1(r.position.y), reason: 'not visited: a chat line is waiting' });
+        break;
+      }
       if (now() - t0 > maxMs || o.signal?.aborted) { for (const r of todo.slice(k)) unreachable.push({ name: r.name, x: r1(r.position.x), y: r1(r.position.y), reason: o.signal?.aborted ? 'aborted' : 'out of time' }); break; }
       if (dist(me, m.position) > REACH_WALK) {
         const w = await h.walkTo(m.position, 3.5);
@@ -219,7 +227,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       if (!after.ok) h.looks.changed('at'); // could not read it again: every hover fact is doubtful now
       rows.push(row({ had, added: moved, ...(took ? { took } : {}), ...(after.ok ? { now: fuelOf(after.value), status: after.value.status } : {}), ...(ins.ok ? {} : { note: ins.reason }) }));
     }
-    return { ok: true, ...summary() };
+    return { ok: true, ...(chatted ? { interrupted: 'chat' as const } : {}), ...summary() };
   } catch (e) {
     await h.releaseAll().catch(() => {});
     return fail(`error: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300));
