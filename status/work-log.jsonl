@@ -403,3 +403,6 @@
 {"at":"2026-12-20T19:53:42.206Z","item":"fresh-after-act","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
 {"at":"2026-12-20T19:54:03.940Z","item":"stay-not-stuck","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"second review fix: chat turns, retire count, modelWait"}
 {"at":"2026-12-20T19:55:06.183Z","item":"fresh-after-act","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: scoped invalidation of at looks"}
+{"at":"2026-12-20T20:17:27.353Z","item":"shore-reach","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing shore-reach"}
+{"at":"2026-12-20T20:17:28.310Z","item":"place-on-screen","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"shared stand-off and on-screen helper for click primitives"}
+{"at":"2026-12-20T20:18:31.834Z","item":"shore-reach","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: docs, POWER v3, shore time budget"}

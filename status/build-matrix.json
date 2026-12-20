@@ -659,7 +659,7 @@
           "title": "look_shore without coordinates: nearest reachable shore from the charted map",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "look_shore without coordinates, reachable spots, setup_power shore choice"
+          "note": "review fixes: docs, POWER v3, shore time budget"
         },
         {
           "id": "fresh-after-act",
@@ -667,6 +667,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "landed: tools record a fresh look after acting; chest takes, gather, filler, craft no longer void every machine look; reviewed with one fix round; live 4 of 4 on first part"
+        },
+        {
+          "id": "place-on-screen",
+          "title": "place walks until the target is on screen as well as in reach (poles failed off screen half the time)",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "shared stand-off and on-screen helper for click primitives"
         }
       ]
     },
