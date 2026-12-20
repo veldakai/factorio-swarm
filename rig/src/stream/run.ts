@@ -7,7 +7,8 @@ import { DEFAULT_PORT, parseCommand, startControl, type CommandResult } from './
 import { StreamEngine } from './engine.ts';
 import { DEFAULT_LAYOUT, layoutText, parseLayout } from './layout.ts';
 import { ObsWs, obsConnection } from './obsws.ts';
-import { RESOLUTIONS, audioCheck, copyAudio, ensureCollection, ensureProfile, profileComplete, readAudioDefs, removeGlobalAudio, requireQuiet, setResolution, PROFILE } from './setup.ts';
+import { obsRunning, startObs } from './launch.ts';
+import { RESOLUTIONS, audioCheck, copyAudio, ensureCollection, ensureProfile, lastUsedCollection, notOurs, profileComplete, readAudioDefs, removeGlobalAudio, requireQuiet, setResolution, PROFILE } from './setup.ts';
 
 export const USAGE = `usage: swarm stream serve [--follow SESSION | --no-follow] [--port N]   run the control server (OBS must be running; it reconnects)
        swarm stream status | check | apply                     what OBS holds, what is live or black, make OBS match the layout
@@ -15,7 +16,8 @@ export const USAGE = `usage: swarm stream serve [--follow SESSION | --no-follow]
        swarm stream focus NAME|owner|next|prev                 one game full screen
        swarm stream add NAME | remove NAME                     show or hide an agent
        swarm stream strip on|off | labels on|off               the small strip in Focus, name labels
-       swarm stream setup [--from PROFILE] [--audio-from COLLECTION]   the Factorio Swarm profile, scene collection and audio (sources: the profile and collection current in OBS)
+       swarm stream obs [--from PROFILE_FOLDER]   start OBS in the background straight into the Factorio Swarm profile and collection (made first if missing)
+       swarm stream setup [--from PROFILE_FOLDER] [--audio-from COLLECTION]   as obs, then no global audio, the microphone copied from the collection you used last
        swarm stream audio [--from COLLECTION] | audio check    copy the microphone, or check its level
        swarm stream resolution 1080p|1440p                     canvas and output size of the Factorio Swarm profile
        swarm stream plugin                                      build the Stream Deck plugin and profile into runtime/stream/`;
@@ -75,6 +77,9 @@ async function withObs<T>(fn: (c: ObsWs) => Promise<T>): Promise<T> {
   try { return await fn(c); } finally { c.close(); }
 }
 
+/** Every command that changes OBS refuses unless our profile and collection are current; it tells the owner what to run instead of switching. */
+async function requireOurs(c: ObsWs): Promise<void> { const why = await notOurs(c, DEFAULT_LAYOUT.collection); if (why) throw new Error(why); }
+
 async function applyIfServing(): Promise<void> {
   if (await serving(controlPort())) console.log((await callControl('apply')).message);
   else console.log('(no stream control server is running: swarm stream serve applies the layout when it starts)');
@@ -91,25 +96,20 @@ async function audioSource(c: ObsWs, from: string | undefined): Promise<string> 
 export async function streamCommand(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub === 'serve') return serve(rest);
   const a = parseArgs(rest);
+  if (sub === 'obs') { console.log(await startObs({ from: flag(a, 'from') })); return; }
   if (sub === 'setup') {
+    // OBS not running: it is started straight into our profile and collection (made on disk first when missing). Running in the owner's own
+    // profile: one switch, straight to ours, and it stays there. The owner's profiles and collections are never switched to or restored.
+    const prior = obsRunning() ? undefined : lastUsedCollection();
+    if (!obsRunning()) console.log(await startObs({ from: flag(a, 'from') }));
     await withObs(async (c) => {
       await requireQuiet(c, 'setting up');
-      // the owner's own profile and collection are the ones current now; they are the sources, and are made current again if setup fails
-      const was = await c.request('GetSceneCollectionList');
-      const wasProfile = (await c.request('GetProfileList')).currentProfileName as string;
-      const audioFrom = flag(a, 'audio-from') ?? (was.currentSceneCollectionName !== DEFAULT_LAYOUT.collection ? was.currentSceneCollectionName : undefined);
-      try {
-        console.log(await ensureProfile(c, flag(a, 'from')));
-        console.log(await ensureCollection(c, DEFAULT_LAYOUT.collection));
-      } catch (e) {
-        // a failed setup leaves the owner where they were
-        if (wasProfile !== PROFILE) await c.request('SetCurrentProfile', { profileName: wasProfile }, 8000).catch(() => {});
-        if (was.currentSceneCollectionName !== DEFAULT_LAYOUT.collection) await c.request('SetCurrentSceneCollection', { sceneCollectionName: was.currentSceneCollectionName }, 8000).catch(() => {});
-        throw e;
-      }
+      const audioFrom = flag(a, 'audio-from') ?? ((await c.request('GetSceneCollectionList')).currentSceneCollectionName !== DEFAULT_LAYOUT.collection ? (await c.request('GetSceneCollectionList')).currentSceneCollectionName : prior);
+      console.log(await ensureProfile(c));
+      console.log(await ensureCollection(c, DEFAULT_LAYOUT.collection));
       try { (await removeGlobalAudio(c, DEFAULT_LAYOUT.collection)).forEach((l) => console.log('audio    ' + l)); } catch (e) { console.log('audio    global audio NOT removed: ' + (e as Error).message); }
-      if (!audioFrom) throw new Error('the Factorio Swarm collection is already current: say where the audio is copied from with --audio-from COLLECTION');
-      try { (await copyAudio(c, readAudioDefs(audioFrom), 'Overview')).forEach((l) => console.log('audio    ' + l)); } catch (e) { console.log('audio    not copied: ' + (e as Error).message); }
+      if (!audioFrom || audioFrom === DEFAULT_LAYOUT.collection) throw new Error('say which collection the microphone is copied from with --audio-from COLLECTION');
+      try { (await copyAudio(c, readAudioDefs(audioFrom), 'Starting soon')).forEach((l) => console.log('audio    ' + l)); } catch (e) { console.log('audio    not copied: ' + (e as Error).message); }
       const v = await c.request('GetVideoSettings');
       console.log(`canvas   ${v.baseWidth}x${v.baseHeight} (swarm stream resolution 1080p|1440p changes it)`);
     });
@@ -120,13 +120,13 @@ export async function streamCommand(sub: string | undefined, rest: string[]): Pr
       for (const r of await audioCheck(obsConnection())) console.log(r.exists ? `${r.input}: ${r.muted ? 'MUTED' : 'not muted'}, volume ${r.volumeDb} dB, ${r.filters} filter(s), peak ${r.peakDb === null ? 'no meter events' : r.peakDb + ' dB'}` : `${r.input}: missing (swarm stream audio)`);
       return;
     }
-    await withObs(async (c) => { (await copyAudio(c, readAudioDefs(await audioSource(c, flag(a, 'from'))), 'Overview')).forEach((l) => console.log(l)); });
+    await withObs(async (c) => { await requireOurs(c); (await copyAudio(c, readAudioDefs(await audioSource(c, flag(a, 'from'))), 'Starting soon')).forEach((l) => console.log(l)); });
     return applyIfServing();
   }
   if (sub === 'resolution') {
     const which = a.pos[0] as keyof typeof RESOLUTIONS;
     if (!(which in RESOLUTIONS)) throw new Error('usage: swarm stream resolution 1080p|1440p');
-    console.log(await withObs((c) => setResolution(c, which)));
+    console.log(await withObs(async (c) => { await requireOurs(c); return setResolution(c, which); }));
     await new Promise((r) => setTimeout(r, 300));
     return applyIfServing();
   }

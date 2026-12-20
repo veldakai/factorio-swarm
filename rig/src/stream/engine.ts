@@ -7,7 +7,7 @@ import { DEFAULT_LAYOUT, feedsOf, focusFeed, layoutText, parseLayout, stepFocus,
 import { desiredState, feedInput, reconcile, type Desired } from './plan.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
 import { decodePng, dataUriBytes, isBlack } from './png.ts';
-import { anyOutput, ensureCollection, outputsActive, PROFILE, MIC, type AudioReport } from './setup.ts';
+import { anyOutput, outputsActive, PROFILE, MIC, type AudioReport } from './setup.ts';
 import { audioSources } from './guard.ts';
 import { crashReportsSince } from './crashes.ts';
 import type { Command, CommandResult, Engine } from './control.ts';
@@ -135,11 +135,9 @@ export class StreamEngine implements Engine {
     } catch (e) { this.lastError = (e as Error).message; this.obs = null; } finally { this.connecting = false; }
   }
 
-  /** Switches to the layout's collection when nothing is live; says why not otherwise. Only done on connect and on apply. */
+  /** The collection OBS is on now. */
   private async attachCollection(c: ObsWs): Promise<string> {
-    const cur = (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string;
-    if (cur !== this.layout.collection) await ensureCollection(c, this.layout.collection);
-    return this.layout.collection;
+    return (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string; // never switched from here: stream obs or stream setup does that
   }
 
   private async sync(): Promise<void> {
@@ -152,7 +150,7 @@ export class StreamEngine implements Engine {
       const col = (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string;
       if (col !== this.collection) { this.collection = col; this.force = true; }
       this.live = anyOutput(await outputsActive(c)) ?? '';
-      this.warn = col !== this.layout.collection ? `OBS is on the scene collection ${col}: swarm stream apply switches to ${this.layout.collection} when nothing is live` : '';
+      this.warn = col !== this.layout.collection ? `OBS is on the scene collection ${col}: run swarm stream obs (OBS not running) or swarm stream setup (one switch to ours)` : '';
     }
     if (!this.onAir) this.onAir = (await c.request('GetCurrentProgramScene')).currentProgramSceneName;
     if (this.collection !== this.layout.collection) return; // never edit a collection that is not ours
@@ -283,7 +281,7 @@ export class StreamEngine implements Engine {
     if (cmd === 'check') return this.check();
     if (cmd === 'apply') {
       const c = this.need();
-      if (this.collection !== L.collection) { await ensureCollection(c, L.collection); this.collection = L.collection; this.warn = ''; }
+      if (this.collection !== L.collection) return { ok: false, message: `OBS is on the scene collection ${this.collection}, not ${L.collection}: run swarm stream obs (OBS not running) or swarm stream setup (one switch to ours)` };
       const r = await this.reconcileNow();
       this.settle = 0; this.force = false;
       return { ok: true, message: r.requests ? `applied: ${r.requests} OBS request(s) in ${r.passes} round(s)` : 'OBS already matches the layout (nothing changed)' };

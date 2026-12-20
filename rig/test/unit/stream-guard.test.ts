@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_LAYOUT, feedsOf } from '../../src/stream/layout.ts';
 import { ObsWs } from '../../src/stream/obsws.ts';
-import { ALLOWED_KINDS, audioSources, badValue, requestProblem } from '../../src/stream/guard.ts';
+import { ALLOWED_KINDS, FORBIDDEN_KINDS, audioSources, badValue, requestProblem } from '../../src/stream/guard.ts';
 import { desiredState, planFor } from '../../src/stream/plan.ts';
 import { crashReportsSince } from '../../src/stream/crashes.ts';
 import { fakeObs } from './fake-obs.ts';
@@ -35,6 +35,11 @@ test('display capture, desktop sound and output audio can never be created or se
   assert.match(requestProblem('SetInputSettings', { inputName: 'n', inputSettings: { type: 2 } })!, /capture type/);
   assert.equal(requestProblem('CreateInput', { sceneName: 's', inputName: 'n', inputKind: 'screen_capture', inputSettings: { type: 1, window: 5, show_cursor: false } }), undefined);
   assert.match(requestProblem('SetProfileParameter', { parameterCategory: 'Audio', parameterName: 'DesktopDevice1', parameterValue: 'default' })!, /only the global desktop/);
+});
+
+test('no camera, video capture device, display or desktop sound kind can be created', () => {
+  for (const kind of FORBIDDEN_KINDS) assert.match(requestProblem('CreateInput', { sceneName: 's', inputName: 'n', inputKind: kind, inputSettings: {} })!, /not allowed/, kind);
+  assert.ok(FORBIDDEN_KINDS.includes('macos-avcapture'));
 });
 
 test('whatever the layout, every request of the plan passes the guard and creates only whitelisted kinds', () => {

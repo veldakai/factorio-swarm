@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ObsWs } from '../../src/stream/obsws.ts';
-import { PROFILE, removeGlobalAudio, copyAudio, copyProfile, ensureProfile, profileComplete, parseAudioDefs, setResolution, outputsActive } from '../../src/stream/setup.ts';
+import { PROFILE, lastUsedCollection, notOurs, prepareDisk, removeGlobalAudio, copyAudio, copyProfile, ensureProfile, profileComplete, parseAudioDefs, setResolution, outputsActive } from '../../src/stream/setup.ts';
 import { fakeObs } from './fake-obs.ts';
 
 const collection = {
@@ -85,12 +85,10 @@ test('copyProfile copies a profile folder into the Factorio Swarm one, renames i
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-/** A fake OBS that keeps the current profile, like the real one. */
 async function profileObs(profiles: string[], start: string) {
   const st = { current: start, profiles: [...profiles] };
   const obs = await fakeObs((type, d) => {
     if (type === 'GetProfileList') return { currentProfileName: st.current, profiles: st.profiles };
-    if (type === 'CreateProfile') { st.profiles.push(d.profileName); st.current = d.profileName; return {}; }
     if (type === 'SetCurrentProfile') { st.current = d.profileName; return {}; }
     if (type === 'GetReplayBufferStatus') throw { code: 604, comment: 'not available' };
     return { outputActive: false };
@@ -103,60 +101,48 @@ const homeWith = (...names: string[]) => {
   return home;
 };
 
-test('ensureProfile: the profile that is current is the default source, the copy is marked complete last, and the owner ends on the new profile', async () => {
+test('prepareDisk: before OBS starts, copies the last used profile (from OBS\'s own record) and writes a one-scene collection with nothing to capture; leaves existing ones alone', () => {
   const home = homeWith('Mine');
-  const { obs, st } = await profileObs(['Mine'], 'Mine');
+  fs.writeFileSync(path.join(home, 'user.ini'), '[Basic]\nProfile=Mine\nProfileDir=Mine\nSceneCollection=Mine col\n');
   try {
-    const c = await ObsWs.connect({ url: obs.url }, 2000);
-    assert.equal(profileComplete(home), false);
-    assert.match(await ensureProfile(c, undefined, home), /made profile Factorio Swarm as a copy of Mine/);
-    assert.equal(st.current, PROFILE);
+    assert.equal(lastUsedCollection(home), 'Mine col');
+    assert.equal(prepareDisk(undefined, home).length, 2);
     assert.equal(profileComplete(home), true);
-    assert.ok(obs.requests.every((r) => !/^(Start|Stop|Toggle)/.test(r.type)));
-    c.close();
-  } finally { await obs.close(); fs.rmSync(home, { recursive: true, force: true }); }
+    const j = JSON.parse(fs.readFileSync(path.join(home, 'basic/scenes/Factorio_Swarm.json'), 'utf8'));
+    assert.deepEqual(j.sources.map((s: any) => [s.name, s.id, s.settings.items.length]), [['Starting soon', 'scene', 0]]);
+    assert.equal(j.name, PROFILE);
+    assert.deepEqual(prepareDisk(undefined, home), [], 'a second run changes nothing');
+    assert.throws(() => prepareDisk(undefined, fs.mkdtempSync(path.join(os.tmpdir(), 'obshome3-'))), /no profile to copy/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('ensureProfile: a failure after CreateProfile restores the owner\'s profile and leaves the new one incomplete', async () => {
-  const home = homeWith(); // OBS lists the profile Mine but its folder is not on disk, so the copy fails after CreateProfile
-  const { obs, st } = await profileObs(['Mine'], 'Mine');
-  try {
-    const c = await ObsWs.connect({ url: obs.url }, 2000);
-    await assert.rejects(ensureProfile(c, undefined, home), /no OBS profile named Mine to copy/);
-    assert.ok(obs.requests.some((r) => r.type === 'CreateProfile'));
-    assert.equal(st.current, 'Mine', 'the owner is back on their own profile');
-    assert.equal(profileComplete(home), false);
-    c.close();
-  } finally { await obs.close(); fs.rmSync(home, { recursive: true, force: true }); }
-});
-
-test('ensureProfile: a half-made profile is not switched to; the next run repairs it from the current profile', async () => {
-  const home = homeWith('Mine');
-  fs.mkdirSync(path.join(home, 'basic/profiles/Factorio_Swarm'), { recursive: true }); // what a failed run leaves: OBS defaults only
-  fs.writeFileSync(path.join(home, 'basic/profiles/Factorio_Swarm/basic.ini'), '[General]\nName=Factorio Swarm\n');
+test('ensureProfile: one switch straight to ours, no restore; a profile that is not made is not made while OBS runs', async () => {
+  const home = homeWith('Mine', 'Factorio_Swarm');
   const { obs, st } = await profileObs(['Mine', PROFILE], 'Mine');
   try {
     const c = await ObsWs.connect({ url: obs.url }, 2000);
-    assert.equal(profileComplete(home), false);
-    assert.match(await ensureProfile(c, undefined, home), /repaired profile Factorio Swarm as a copy of Mine/);
-    assert.equal(profileComplete(home), true);
-    assert.equal(fs.readFileSync(path.join(home, 'basic/profiles/Factorio_Swarm/service.json'), 'utf8'), '{}');
+    assert.match(await ensureProfile(c, home), /switched to profile Factorio Swarm/);
     assert.equal(st.current, PROFILE);
+    assert.deepEqual(obs.requests.filter((r) => r.type === 'SetCurrentProfile').map((r) => r.data.profileName), [PROFILE], 'exactly one switch');
     c.close();
   } finally { await obs.close(); fs.rmSync(home, { recursive: true, force: true }); }
+  const home2 = homeWith('Mine');
+  const o2 = await profileObs(['Mine'], 'Mine');
+  try {
+    const c = await ObsWs.connect({ url: o2.obs.url }, 2000);
+    await assert.rejects(ensureProfile(c, home2), /run swarm stream obs/);
+    assert.ok(o2.obs.requests.every((r) => /^Get/.test(r.type)), 'nothing changed');
+    c.close();
+  } finally { await o2.obs.close(); fs.rmSync(home2, { recursive: true, force: true }); }
 });
 
-test('ensureProfile: on an incomplete Factorio Swarm profile with no other source named, it says so and changes nothing', async () => {
-  const home = homeWith('Mine');
-  fs.mkdirSync(path.join(home, 'basic/profiles/Factorio_Swarm'), { recursive: true });
-  const { obs, st } = await profileObs(['Mine', PROFILE], PROFILE);
+test('notOurs says what to run when OBS is on the owner\'s profile or collection', async () => {
+  const obs = await fakeObs((t) => (t === 'GetProfileList' ? { currentProfileName: 'Mine' } : { currentSceneCollectionName: 'Mine col' }));
   try {
     const c = await ObsWs.connect({ url: obs.url }, 2000);
-    await assert.rejects(ensureProfile(c, undefined, home), /incomplete: say which profile to copy with --from/);
-    assert.equal(st.current, PROFILE);
-    assert.match(await ensureProfile(c, 'Mine', home), /repaired/);
+    assert.match((await notOurs(c, 'Factorio Swarm'))!, /swarm stream obs.*swarm stream setup/);
     c.close();
-  } finally { await obs.close(); fs.rmSync(home, { recursive: true, force: true }); }
+  } finally { await obs.close(); }
 });
 
 test('removeGlobalAudio disables both desktop devices in this profile, removes our legacy and any global input, and only in the Factorio Swarm collection', async () => {

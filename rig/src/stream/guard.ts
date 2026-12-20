@@ -4,6 +4,8 @@
 
 /** Source kinds this tool may create. Never display_capture, window_capture or coreaudio_output_capture (desktop picture or sound). */
 export const ALLOWED_KINDS = ['browser_source', 'screen_capture', 'coreaudio_input_capture'] as const;
+/** Kinds that must never exist in our collection, listed for the tests and the check: cameras, other video capture devices, the whole desktop. Anything not in ALLOWED_KINDS is refused anyway. */
+export const FORBIDDEN_KINDS = ['macos-avcapture', 'macos-avcapture-fast', 'av_capture_input_v2', 'av_capture_input', 'display_capture', 'window_capture', 'coreaudio_output_capture', 'sck_audio_capture', 'syphon-input'] as const;
 /** screen_capture type 1 is one window (and the sound of that window's application); 0 (display) and 2 (application) are not used. The macOS audio capture source (sck_audio_capture) is not used: its type 0 is the whole desktop's sound and its application list crashes OBS. */
 export const WINDOW_TYPE = 1;
 export const APP_AUDIO_TYPE = 1;

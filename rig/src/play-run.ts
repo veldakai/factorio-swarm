@@ -172,6 +172,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     }
     if (o.stream) {
       const { startStream } = await import('./stream/run.ts');
+      try { say((await (await import('./stream/launch.ts')).startObs()).split('\n').join('; ')); } catch (e) { say(`OBS not started: ${(e as Error).message} (swarm stream obs)`); }
       const st = await startStream({ follow: o.name });
       streaming = st;
       say(st.reused ? `stream control already runs on port ${st.port}: its layout now follows this session` : `stream control on http://127.0.0.1:${st.port}: swarm stream status (OBS must be running; docs/streaming.md)`);
