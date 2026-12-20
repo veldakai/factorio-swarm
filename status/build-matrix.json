@@ -534,7 +534,7 @@
           "title": "Drop the local backup mirror from swarm land",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "remove push to backup remote from land"
+          "note": "landed; verifying"
         }
       ]
     },
