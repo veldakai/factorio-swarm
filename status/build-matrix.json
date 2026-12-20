@@ -687,14 +687,14 @@
           "title": "setup_power continues a half-built plant and crafts missing parts; refuel fetch failure; wait_until up to 150 s",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "review fixes: fair-play find of standing plant"
+          "note": "screen-box filter before limit check in readScreen"
         },
         {
           "id": "craft-says-why",
           "title": "craft names the real reason it cannot make an item and makes intermediates itself",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "diagnose craft failure; precise reasons"
+          "note": "review fixes: cell identity, wrong-queue cancel, query after open, drop intermediates"
         }
       ]
     },
@@ -939,9 +939,9 @@
         {
           "id": "electric-trial",
           "title": "Trial: charter past power (electric drills, assembler, automated red science) with today's tools; list what blocks",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: idle status, poles goal, milestone case"
+          "note": "landed 821e118: burner-city-3 v2 (lab-working latches), draft electric-start-1 v3 and playbook; trial 2: power 14 min, electric drills and assembler working, inserter blocked by craft (item craft-says-why)"
         }
       ]
     },

@@ -422,3 +422,7 @@
 {"at":"2026-12-20T21:34:38.325Z","item":"craft-says-why","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"diagnose craft failure; precise reasons"}
 {"at":"2026-12-20T21:36:57.374Z","item":"electric-trial","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing charters port"}
 {"at":"2026-12-20T21:38:21.981Z","item":"electric-trial","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: idle status, poles goal, milestone case"}
+{"at":"2026-12-20T21:50:32.708Z","item":"craft-says-why","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing craft-says-why"}
+{"at":"2026-12-20T21:51:54.322Z","item":"craft-says-why","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: cell identity, wrong-queue cancel, query after open, drop intermediates"}
+{"at":"2026-12-20T21:58:37.776Z","item":"power-resume","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review fix round"}
+{"at":"2026-12-20T22:01:02.485Z","item":"power-resume","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"screen-box filter before limit check in readScreen"}
