@@ -237,6 +237,9 @@ function hoveredOut(v: Hovered): Record<string, unknown> {
   return out;
 }
 
+/** Reasons a hand gives when the target is too far: not on screen, or beyond reach. */
+const REACH_WHYS = ['off screen', 'out of reach'];
+
 /** Farthest walk a tool makes on its own before its job, in tiles. */
 export const WALK_FIRST_MAX_TILES = 150;
 /** How close such a walk stops to the target: on screen and well inside reach (about 10 tiles). */
@@ -247,12 +250,13 @@ export const WALK_FIRST_TOLERANCE = 4;
  * the walk primitive (same path finding and timeout), then do the job once more. The result says how far it walked. A walk that fails
  * fails the tool with the walk's reason and where it got to; a target more than WALK_FIRST_MAX_TILES away is not walked to.
  */
-export function walkingFirst(tool: Tool, why: string): Tool {
+export function walkingFirst(tool: Tool, why: string | string[]): Tool {
+  const whys = Array.isArray(why) ? why : [why];
   return {
     ...tool,
     async run(h, i) {
       const first = await tool.run(h, i);
-      if (first.ok || !String(first.reason ?? '').includes(why)) return first;
+      if (first.ok || !whys.some((w) => String(first.reason ?? '').includes(w))) return first;
       const to = { x: i.x as number, y: i.y as number };
       const from = (await h.self()).position;
       const far = Math.hypot(to.x - from.x, to.y - from.y);
@@ -262,17 +266,19 @@ export function walkingFirst(tool: Tool, why: string): Tool {
       const at = w.ok ? (w.position as { x: number; y: number }) : (await h.self()).position;
       if (!w.ok) return { ok: false, reason: `could not walk there first: ${w.reason}`, stopped_at: pos(at), tiles_from_target: round(Math.hypot(to.x - at.x, to.y - at.y)) };
       const r = await tool.run(h, i);
-      return { ...r, walked: { from: pos(from), to: pos(at), tiles: round(Math.hypot(at.x - from.x, at.y - from.y)) } };
+      return { ...r, walked: { from: pos(from), to: pos(at), tiles: round(Math.hypot(at.x - from.x, at.y - from.y)) }, now_at: pos(at) };
     },
   };
 }
+
+const REACH_NOTE = ' The character may have moved: when it walked, the result has "walked" and "now_at" (its new position).';
 
 export const lookAt: Tool = {
   name: 'look_at',
   description:
     'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
-    'If the thing is off screen it walks within reach of it first (up to 150 tiles) and says how far it walked; no need to walk_to before. Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer.',
+    'If the thing is off screen it walks within reach of it first (up to 150 tiles) and says how far it walked; no need to walk_to before.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
     return seen(await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined }), hoveredOut);
@@ -612,7 +618,7 @@ export const openEntity: Tool = changing({
   name: 'open_entity',
   description:
     'Walk up to a chest, furnace or machine and click it to open its window; returns what the window shows (contents by role, recipe, status). ' +
-    'Prefer it before moving items in or out by slot. Fails with "out of reach" if you are too far; walk closer first. Opening a window empties your hand.',
+    'Prefer it before moving items in or out by slot. Walks within reach first when it is farther (up to 150 tiles). Opening a window empties your hand.' + REACH_NOTE,
   input_schema: schema(target),
   async run(h, i) {
     const r = await h.openEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
@@ -634,7 +640,7 @@ export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
     'Put items from your inventory into a chest or machine with Ctrl+click (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). For fuel (coal, wood) exactly count goes into the fuel slot; for anything else whole stacks move, so more than count can move. ' +
-    'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved.',
+    'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Exactly this many for fuel; at least this many for other items; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
   run: (h, i) => h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined),
 }, ['inventory', 'at']);
@@ -643,7 +649,7 @@ export const takeFrom: Tool = changing({
   name: 'take_from',
   description:
     'Take the output or contents of a chest or machine into your inventory with Ctrl+click on its window (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
-    'Prefer it to collect furnace or assembler output or empty a chest.',
+    'Prefer it to collect furnace or assembler output or empty a chest.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there.' } }, ['name', 'x', 'y']),
   run: (h, i) => h.takeFrom({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string | undefined),
 }, ['inventory', 'at']);
@@ -654,7 +660,7 @@ export const pickFromSlot: Tool = changing({
   name: 'pick_from_slot',
   description:
     'Open a chest or machine (walks within reach first when it is farther) and click one slot to take its stack (or exactly n of it) into your hand. Use it when you need a particular slot or amount; ' +
-    'otherwise take_from is simpler. The items stay in your hand until you put them somewhere.',
+    'otherwise take_from is simpler. The items stay in your hand until you put them somewhere.' + REACH_NOTE,
   input_schema: schema({ ...slotProps, n: bounded({ type: 'integer', description: 'Take exactly this many; omit for the whole stack.' }, 1, 10000) }, ['name', 'x', 'y', 'role', 'slot']),
   run: (h, i) => h.pickFromSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, i.n as number | undefined),
 }, ['inventory', 'at']);
@@ -663,7 +669,7 @@ export const putInSlot: Tool = changing({
   name: 'put_in_slot',
   description:
     'Put items into one slot of a chest or machine (walks within reach first when it is farther, up to 150 tiles). With item: opens it and takes that item from your inventory first. Without: your hand must already hold a stack and its window be open. ' +
-    'With n, puts exactly n. What is left stays in your hand. Use it for a particular slot or amount; otherwise insert_into is simpler.',
+    'With n, puts exactly n. What is left stays in your hand. Use it for a particular slot or amount; otherwise insert_into is simpler.' + REACH_NOTE,
   input_schema: schema({ ...slotProps, item: { type: 'string', description: 'Item to take from your inventory; omit to use what is in your hand.' }, n: bounded({ type: 'integer', description: 'Put exactly this many; omit for the whole stack.' }, 1, 10000) }, ['name', 'x', 'y', 'role', 'slot']),
   run: (h, i) => h.putInSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, { item: i.item as string | undefined, n: i.n as number | undefined }),
 }, ['inventory', 'at']);
@@ -919,9 +925,9 @@ export const refuelRoundTool: Tool = {
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter } = {}): ToolRegistry {
   return new ToolRegistry().add(
-    glance, lookInventory, lookAround, walkingFirst(lookAt, 'off screen'), lookMap, lookPatchRichness, lookCrafting, lookResearch,
+    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gather, { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
-    openEntity, readOpened, freshAfterInsert(keepingOtherLooks(walkingFirst(insertInto, 'out of reach'))), withReason(keepingOtherLooks(walkingFirst(takeFrom, 'out of reach'))), withReason(walkingFirst(pickFromSlot, 'out of reach')), walkingFirst(putInSlot, 'out of reach'), refuelRoundTool,
+    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterInsert(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS))), withReason(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS))), withReason(walkingFirst(pickFromSlot, REACH_WHYS)), walkingFirst(putInSlot, REACH_WHYS), refuelRoundTool,
     lookTechnologies, startResearch, withReason(setRecipe), feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter), finishTask,
   );
 }

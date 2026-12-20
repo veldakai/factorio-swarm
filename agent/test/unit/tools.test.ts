@@ -378,6 +378,26 @@ test('insert_into, take_from and put_in_slot out of reach walk first and then ac
   }
 });
 
+test('every reach tool walks on either reason, and says where it ended up', async () => {
+  const tools: [string, string, Record<string, unknown>][] = [
+    ['look_at', 'looks.at', far], ['insert_into', 'insertInto', { ...far, item: 'coal' }], ['take_from', 'takeFrom', far],
+    ['put_in_slot', 'putInSlot', { ...far, role: 'fuel', slot: 1, item: 'coal' }],
+    ['pick_from_slot', 'pickFromSlot', { ...far, role: 'output', slot: 1 }], ['open_entity', 'openEntity', far],
+  ];
+  for (const [tool, method, input] of tools) for (const reason of ['off screen', 'out of reach']) {
+    let walked = false;
+    const ok = { ok: true, moved: 1, opened: { name: 'stone-furnace', type: 'furnace', position: { x: 41, y: 2 }, inventories: {} }, value: { name: 'stone-furnace', type: 'furnace', position: { x: 41, y: 2 } }, tick: 1, ageTicks: 0, remembered: false };
+    const fail = { ok: false, reason };
+    const walkTo = async (p: any) => { walked = true; return { ok: true, position: p }; };
+    const act = async () => (walked ? ok : fail);
+    const { hands, calls } = method === 'looks.at' ? fakeHands({ walkTo }, { at: act }) : fakeHands({ walkTo, [method]: act });
+    const r = await run(tool, hands, input);
+    assert.equal(r.ok, true, tool + ' ' + reason);
+    assert.deepEqual(r.now_at, { x: 41, y: 2 }, tool + ' ' + reason);
+    assert.ok(calls.some((c) => c[0] === 'walkTo'), tool + ' ' + reason);
+  }
+});
+
 test('nothing walks when the target is on screen and in reach', async () => {
   const { hands, calls } = fakeHands();
   assert.equal((await run('look_at', hands, { x: 3, y: 3 })).walked, undefined);
