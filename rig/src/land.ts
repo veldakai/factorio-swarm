@@ -58,6 +58,9 @@ export async function land(o: LandOpts): Promise<LandResult> {
   const mainBranch = git(main, ['symbolic-ref', '--short', 'HEAD']);
   if (!mainBranch.ok) return refuse('the main checkout has no branch checked out (detached HEAD)');
   const b = branch.out, m = mainBranch.out;
+  if (!o.checks && !(tree + path.sep).startsWith(path.join(main, '.claude/worktrees') + path.sep)) {
+    return refuse(`this worktree is outside ${path.join(main, '.claude/worktrees')}, so it has no node_modules and the checks (tsc, npm test) would fail: create it there (git worktree add .claude/worktrees/NAME -b NAME)`);
+  }
   const remote = o.remote ?? BACKUP_REMOTE;
   const checkMs = o.checkTimeoutMs ?? 10 * 60_000;
 

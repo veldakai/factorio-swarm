@@ -30,7 +30,8 @@ function repo(): { main: string; backup: string; wt: (branch: string) => string 
   for (const f of STATUS_FILES) put(main, f, 'start\n');
   git(main, 'add', '.'); git(main, 'commit', '-q', '-m', 'start');
   git(main, 'remote', 'add', 'backup', backup);
-  const wt = (branch: string): string => { const p = path.join(d, branch); git(main, 'worktree', 'add', '-q', p, '-b', branch); return p; };
+  fs.mkdirSync(path.join(main, '.git/info'), { recursive: true }); fs.appendFileSync(path.join(main, '.git/info/exclude'), '.claude/\n');
+  const wt = (branch: string): string => { const p = path.join(main, '.claude/worktrees', branch); git(main, 'worktree', 'add', '-q', p, '-b', branch); return p; };
   return { main, backup, wt };
 }
 
@@ -136,6 +137,16 @@ test('refusals: uncommitted worktree, the main checkout, no commits, status file
   assert.match((await land({ cwd: w2, checks: OK })).reason!, /detached/);
 });
 
+test('a worktree outside .claude/worktrees is refused with the node_modules reason, also by a dry run', async () => {
+  const r = repo(); const out = path.join(path.dirname(r.main), 'elsewhere');
+  git(r.main, 'worktree', 'add', '-q', out, '-b', 'out'); commit(out, 'c.txt', 'c\n');
+  for (const dryRun of [false, true]) {
+    const res = await land({ cwd: out, dryRun });
+    assert.equal(res.ok, false); assert.match(res.reason!, /outside .*\.claude\/worktrees.*no node_modules.*checks.*would fail/);
+  }
+  assert.ok(!fs.existsSync(path.join(r.main, 'c.txt')));
+});
+
 test('dry run changes nothing', async () => {
   const r = repo(); const w = r.wt('f1');
   commit(w, 'c.txt', 'c\n'); commit(r.main, 'b.txt', 'b2\n');
@@ -195,6 +206,9 @@ test('guard: status reports off, set turns it on, the hook refuses commits in ma
   git(r.main, 'reset', '-q', '--hard');
   assert.equal(tryCommit(w).ok, true, 'commits in a worktree are allowed (the setting is shared)');
   assert.equal(tryCommit(r.main, { FSWARM_LEAD_OVERRIDE: '1' }).ok, true);
+  git(r.main, 'reset', '-q', '--hard');
+  for (const v of ['0', '', 'yes']) assert.equal(tryCommit(r.main, { FSWARM_LEAD_OVERRIDE: v }).ok, false, 'override value ' + JSON.stringify(v) + ' must not bypass');
+  git(r.main, 'reset', '-q', '--hard');
   assert.equal(tryCommit(r.main, { FSWARM_LAND: '1' }).ok, true);
 });
 

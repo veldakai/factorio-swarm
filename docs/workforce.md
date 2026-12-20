@@ -74,7 +74,7 @@ Working: yes (tested in temporary repositories; the guard is not yet set in the 
 
 | Step | Command |
 | --- | --- |
-| Get a tree | `git worktree add .claude/worktrees/NAME -b NAME` (under the main checkout, so node_modules is found) |
+| Get a tree | `git worktree add .claude/worktrees/NAME -b NAME` (a worktree outside `.claude/worktrees` has no node_modules, its checks fail, and `swarm land` refuses it) |
 | Work and commit | in the tree, by explicit path, on the branch |
 | Land | `swarm land` inside the tree; `--dry-run` shows what would happen |
 | See all trees | `swarm work tree list` (branch, commits not landed, uncommitted files, age; warns after a day idle) |
@@ -92,7 +92,7 @@ commits the two status files, and pushes main to the `backup` remote when it exi
 
 A game run in a tree therefore uses the tree's code on the shared runtime. The guard hook
 refuses a commit in the main checkout unless it comes from `swarm land` or the lead sets
-`FSWARM_LEAD_OVERRIDE=1`.
+`FSWARM_LEAD_OVERRIDE=1` (exactly 1; set on that one command, never exported).
 
 ## The council
 
