@@ -17,17 +17,21 @@ import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { RateCheck } from './goals.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waiter } from './filler.ts';
-import { readOnlyHands } from './hands-guard.ts';
+import { buildHands, gatherHands, powerHands, readOnlyHands } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
-type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'call' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
+/** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands in hands-guard.ts). */
+export type RawOps = 'call' | 'hover' | 'select' | 'tap' | 'seq' | 'until' | 'bridge';
+type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'releaseAll'
-  | 'rotateEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'hover' | 'select' | 'tap' | 'seq' | 'until' | 'bridge' | 'name' | 'window' | 'clearCursor'>;
+  | 'rotateEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
   | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
+/** What the player itself has: Hands and the raw operations. Only guardHands and the named capabilities see this. */
+export type FullHands = Hands & Pick<Player, RawOps>;
 
 /** The primitives' result shape: {ok: true, ...} or {ok: false, reason, ...}. */
 export type ToolResult = { ok: true; [k: string]: unknown } | { ok: false; reason: string; [k: string]: unknown };
@@ -394,7 +398,7 @@ export const gather: Tool = changing({
     max_seconds: bounded({ type: 'integer', description: 'Give up after about this many seconds. Default 60.' }, 5, 80),
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },
-  run: (h, i) => gatherRoutine(h, { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 60 }),
+  run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 60 }),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust ore tiles and trees, and the routine walks
 
 export const pickItem: Tool = changing({
@@ -449,7 +453,7 @@ export const placeInserterTool: Tool = changing({
     item: { type: 'string', description: 'inserter or burner-inserter.', enum: ['inserter', 'burner-inserter'] },
   }),
   async run(h, i) {
-    const r = await placeInserter(h as unknown as InserterHands, { at: { x: i.x as number, y: i.y as number }, carries: i.carries as (typeof DIRS)[number], item: i.item as string });
+    const r = await placeInserter(buildHands(h) as unknown as InserterHands, { at: { x: i.x as number, y: i.y as number }, carries: i.carries as (typeof DIRS)[number], item: i.item as string });
     if (!r.ok) return r;
     return { ok: true, name: r.entity.name, pickup_tile: r.pickupTile, drop_tile: r.dropTile, pickup_from: r.pickupFrom ?? null, drop_into: r.dropInto ?? null };
   },
@@ -466,7 +470,7 @@ export const layBeltTool: Tool = changing({
     to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
   }),
   async run(h, i) {
-    const r = await layBelt(h as unknown as BeltHands, { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number },
+    const r = await layBelt(buildHands(h), { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number },
       { maxSeconds: 80 });
     if (!r.ok) return r;
     return { ok: true, tiles: r.tiles, placed: r.placed, corrected: r.corrected, seconds: r.seconds, first: r.path[0].tile, last: r.path[r.path.length - 1].tile, last_direction: r.path[r.path.length - 1].direction };
@@ -485,7 +489,7 @@ export const setupPower: Tool = changing({
   }),
   routine: { name: POWER.name, version: POWER.version },
   async run(h, i) {
-    const r = await powerRoutine(h as unknown as PowerHands, { consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: 100 });
+    const r = await powerRoutine(powerHands(h), { consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: 100 });
     return { ...r, placed: r.placed.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction })) };
   },
 }, ['inventory', 'around', 'at']); // walks and builds; the lab's status is an "at" fact

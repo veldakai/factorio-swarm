@@ -12,7 +12,7 @@ import { runTask, type Outcome } from './loop.ts';
 import { AnthropicModel, type Model } from './model.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
-import { defaultTools, type Hands, type ToolRegistry } from './tools.ts';
+import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
@@ -31,7 +31,7 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { makeUpkeep, upkeepHandsOf } from './upkeep.ts';
-import { guardHands, noBoardHands } from './hands-guard.ts';
+import { guardHands, noBoardHands, offLimits } from './hands-guard.ts';
 import { Ownership } from './ownership.ts';
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
@@ -64,7 +64,7 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 }
 
 /** memory and tick are what a charter run needs: the Memory the looks write to, and the game tick. */
-export type Connection = { hands: Hands; close(): void; memory?: Memory; tick?: () => Promise<number>;
+export type Connection = { hands: FullHands; close(): void; memory?: Memory; tick?: () => Promise<number>;
   /** Console lines after a tick (Player.heard). Without it the agent does not listen to chat. */
   heard?: (sinceTick: number) => Promise<ConsoleLine[]> };
 export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry;
@@ -115,8 +115,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // record (agent/src/hands-guard.ts); the model's tools, the filler, upkeep, the watch and refuel rounds, help tasks and the final
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
-  const hands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own }) : noBoardHands(conn.hands);
-  const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) : undefined;
+  if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
+  const hands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
+  // what is this agent's to work on: what it placed, minus what was refused before and what lies inside a human's area (skipped without trying)
+  const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const view = (m: Memory) => (d.board ? ownView(m, mine) : m); // with a board, what upkeep and the filler look at is this agent's own
   const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, charter: charter as Charter, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined;
   const modelHands = d.board ? ownHands(hands as unknown as { looks: { memory: Memory } } & typeof hands, mine) as typeof hands : hands; // the model's tools see only the machines this agent placed
@@ -128,7 +130,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are; in a team game (--team) it works only on what this agent placed.
     const focus: { f?: () => Promise<Focus | undefined> } = {};
-    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: view(conn.memory), hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(),
+    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: view(conn.memory), hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10),
       ...(mine ? { owned: (m: { name: string; position: { x: number; y: number } }) => mine(m.name, m.position) } : {}), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}) });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick, own) : undefined;
@@ -136,7 +138,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: modelHands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
-      ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
+      ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await hands.spots?.refresh().then(() => undefined), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
     });
     const firstCallFailed = (detail: string, steps: number) => {
       const auth = /^(auth|client):/.test(detail);

@@ -19,7 +19,9 @@ export type Claim = { id: string; rect: Rect; owner: string; human: boolean; pur
 export type Msg = { id: number; from: string; to: string; text: string; tick: number | null; at: number };
 /** What one agent last judged about one unit of a shared goal, with the time (a fresh one is the proof the part holds now). */
 export type Verdict = { agent: string; unit: string; done: boolean; at: number };
-type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; verdicts?: Verdict[] };
+type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; verdicts?: Verdict[]; evictions?: Eviction[] };
+/** An agent's claim a human's area took back, kept until the agent has been told. */
+export type Eviction = { agent: string; claim: string; rect: Rect; purpose: string; by: string };
 /** A verdict older than this is not fresh. */
 export const VERDICT_TTL_MS = 10 * 60_000;
 export const MAX_OPEN_REQUESTS = 5;
@@ -235,7 +237,7 @@ export class Board {
       if (known.includes(name) || s.agents.includes(name)) return { ok: false, reason: `"${name}" is the name of an agent: a human claim needs a human's name` };
       const r = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
       // A human's place wins over an agent's claim (the session asks for it): the agent's claim is taken back, its owner is told by the refusal at its next call.
-      if (o.evictAgents) for (const c of s.claims.filter((c) => !c.human && overlaps(c.rect, r))) { s.claims = s.claims.filter((x) => x !== c); emit({ kind: 'claim_evicted', agent: c.owner, claim: c.id, by: HUMAN_PREFIX + name }); }
+      if (o.evictAgents) for (const c of s.claims.filter((c) => !c.human && overlaps(c.rect, r))) { s.claims = s.claims.filter((x) => x !== c); (s.evictions ??= []).push({ agent: c.owner, claim: c.id, rect: c.rect, purpose: c.purpose, by: name }); emit({ kind: 'claim_evicted', agent: c.owner, claim: c.id, rect: c.rect, by: HUMAN_PREFIX + name }); }
       const hit = s.claims.find((c) => overlaps(c.rect, r) && c.owner !== HUMAN_PREFIX + name);
       if (hit) { emit({ kind: 'claim_conflict', agent: HUMAN_PREFIX + name, rect: r, owner: hit.owner }); return { ok: false, reason: `overlaps ${fmt(hit.rect)} claimed by ${who(hit)}`, owner: hit.owner }; }
       const c: Claim = { id: 'c' + ++s.seq, rect: r, owner: HUMAN_PREFIX + name, human: true, purpose: purpose.slice(0, 80), expiresAt: null };
@@ -348,6 +350,15 @@ export class Board {
         return { ok: false, reason: `refused: ${fmt(r)} is inside ${fmt(hit.rect)}, claimed by ${who(hit)}${hit.human ? ' (a human; protected)' : ''} for "${hit.purpose}". Work in your own claimed area or claim another one`, owner: hit.owner };
       }
       return { ok: true };
+    });
+  }
+
+  /** The claims of this agent that a human's area took back since it was last told (each is returned once). */
+  async takeEvictions(agent: string): Promise<Eviction[]> {
+    return this.withLock((s) => {
+      const mine = (s.evictions ?? []).filter((e) => e.agent === agent);
+      if (mine.length) s.evictions = (s.evictions ?? []).filter((e) => e.agent !== agent);
+      return mine;
     });
   }
 

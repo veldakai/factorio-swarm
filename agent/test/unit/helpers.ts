@@ -1,10 +1,10 @@
 // Shared test doubles: a fake player with fake looks (over the real Memory), and a fake clock.
 import { Memory } from '../../../rig/src/memory.ts';
-import type { Hands } from '../../src/tools.ts';
+import type { FullHands, Hands } from '../../src/tools.ts';
 
 export type Calls = [string, ...unknown[]][];
 type Fn = (...a: any[]) => any;
-type MotorKey = Exclude<keyof Hands, 'looks' | 'bridge' | 'name' | 'window'>; // the rest are functions; those three are data (set below)
+type MotorKey = Exclude<keyof FullHands, 'looks' | 'bridge' | 'name' | 'window'>; // the rest are functions; those three are data (set below)
 type LookKey = keyof Hands['looks'];
 const MOTOR_LOOKS = ['startResearch', 'setRecipe', 'feedLab'] as const; // motor primitives reached through the looks: no memory
 
@@ -20,7 +20,7 @@ const OPENED = { name: 'wooden-chest', type: 'container', position: { x: 3, y: 3
  * call without refresh is remembered (age grows by 30 ticks per call), refresh or an invalidation makes it fresh.
  * Override any method; looksOver replaces a look's value.
  */
-export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: Partial<Record<LookKey, Fn>> = {}): { hands: Hands; calls: Calls; memory: Memory } {
+export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: Partial<Record<LookKey, Fn>> = {}): { hands: FullHands; calls: Calls; memory: Memory } {
   const calls: Calls = [];
   const memory = new Memory();
   let tick = 1000;
@@ -98,7 +98,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
   for (const k of Object.keys(base) as MotorKey[]) {
     hands[k] = (...a: unknown[]) => { calls.push([k, ...a]); return (over[k] ?? base[k])(...a); };
   }
-  return { hands: hands as Hands, calls, memory };
+  return { hands: hands as FullHands, calls, memory };
 }
 
 /** A clock that only moves when told. */

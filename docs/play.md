@@ -80,9 +80,13 @@ the last one left, and not in the first 30 s) and the agents are put to sleep wi
 When you join, both run again. With `--no-auto-pause` it never pauses. Autosave stays on
 (every 10 minutes).
 
-When you join, the board protects a 32 by 32 tile square around where you stand and
-whatever you build (checked every 20 s); an agent's claim in the way is taken back. The
-agents run with `--team` and the board, and the game code (not a prompt) enforces:
+When you join, the board protects a square fixed at the point where you stood at the join
+(radius 16 tiles, 32 by 32; it falls back to radius 8, then 4, if that does not fit). It
+does not follow you: every 20 s it widens to the box around what you built (by the game's
+own record of who placed it). An agent's claim in the way is taken back, and the agent is
+told once, in its next prompt, that its machines inside are out of bounds. Your buildings
+are protected wherever they stand, inside the square or not. The agents run with the board
+(and `--team` with the default charter) and the game code, not a prompt, enforces:
 
 - Agents change only what they placed themselves, natural things (ore, trees, rocks, fish)
   and chests their owner marked shared. Your buildings and chests, wherever they stand,
@@ -141,8 +145,10 @@ million input tokens: next to nothing.
 - The default map has biters and the agents do not fight. They can die.
 - They can idle or fail a task and retry; a run is not smooth yet.
 - The team of agents is new: two agents may still work on the same patch.
-- Your protected area follows you and your builds with a delay of up to 20 s; if an agent
-  already holds a claim where you stand, the protection waits until it lapses.
+- Your protected area is fixed at the join point and widens around your builds with a delay
+  of up to 20 s; an agent's claim there is taken back. With `--planner` the agents get the
+  board and the ownership rule but not `--team`: team mode cuts a fixed charter into units
+  and the planner rewrites the goals during the run, so there is no unit list to complete.
 - A long pause (hours) with the agents stopped was not tried; after a pause they can fail a
   call that was in flight and carry on.
 - Version or DLC mismatch of your game: the refusal is Factorio's own and was not tried here.

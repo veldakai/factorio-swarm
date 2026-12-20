@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export type Pos = { x: number; y: number };
-type Row = { name: string; x: number; y: number };
+type Row = { name: string; x: number; y: number; /** The game tick it was placed at (absent in records written before ticks were kept). */ tick?: number };
 type Saved = { placed: Row[]; shared: Pos[] };
 
 /** Ore, trees, rocks, fish, cliffs and the wreckage of the crash site: nobody's, anyone may mine them (outside a protected area). */
@@ -16,7 +16,7 @@ export const isNatural = (name: string, type?: string): boolean => NATURAL_NAME.
 /** A container that can be shared: chests only. */
 export const isContainer = (name: string): boolean => /chest$/.test(name);
 
-const NEAR = 1; // tiles: the same machine seen from two looks sits within one tile
+const NEAR = 0.5; // tiles: an owned entity is confirmed by name and its exact position (looks and placements agree to a few hundredths)
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y) < NEAR;
 const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 
@@ -48,10 +48,28 @@ export class Ownership {
   }
 
   /** This agent placed an entity of this name here. */
-  record(name: string, p: Pos): void {
+  record(name: string, p: Pos, tick?: number): void {
     if (!num(p?.x) || !num(p?.y) || this.owns(name, p)) return;
-    this.s.placed.push({ name, x: p.x, y: p.y });
+    this.s.placed.push({ name, x: p.x, y: p.y, ...(num(tick) ? { tick } : {}) });
     this.save();
+  }
+  /**
+   * A new map under an old server name must not inherit records: game ticks only grow, so a record stamped with a later tick than the
+   * game's own now belongs to another map (or a save from before it). Everything is dropped then. Returns how many were.
+   */
+  validate(nowTick: number): number {
+    if (!num(nowTick) || !this.s.placed.some((r) => num(r.tick) && r.tick > nowTick)) return 0;
+    const n = this.s.placed.length;
+    this.s = { placed: [], shared: [] };
+    this.save();
+    return n;
+  }
+  /** A look shows this entity: a record at its spot under another name means it was replaced, and the record goes. */
+  confirm(seen: { name: string; position: Pos }): void {
+    if (!seen?.position || typeof seen.name !== 'string') return;
+    const n = this.s.placed.length;
+    this.s.placed = this.s.placed.filter((r) => r.name === seen.name || !near(r, seen.position));
+    if (this.s.placed.length !== n) this.save();
   }
   /** It is gone (mined or picked up by this agent). */
   forget(name: string, p: Pos): void {

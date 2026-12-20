@@ -15,8 +15,8 @@ import { entityNames, type Check } from './goals.ts';
 import type { UpkeepHands } from './upkeep.ts';
 import { UPKEEP_TARGET } from './upkeep.ts';
 import type { Tracer } from './trace.ts';
-import type { GuardedHands } from './hands-guard.ts';
-import { gather as gatherRoutine, type GatherHands } from '../../rig/src/routines/gather.ts';
+import { gatherHands, offLimits, type GuardedHands } from './hands-guard.ts';
+import { gather as gatherRoutine } from '../../rig/src/routines/gather.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 
@@ -133,6 +133,8 @@ export type WaiterOptions = {
   focus?: () => Promise<Focus | undefined> | Focus | undefined;
   /** Machines the filler may work on (a team game: only what this agent placed). Without it every remembered machine. */
   owned?: (m: Machine) => boolean;
+  /** Places the filler must not work at (refused earlier, or inside a human's area): a patch there is not gathered from. */
+  blocked?: (p: Pos) => boolean;
   /** Whether hand-crafting can make this item. Default: the game data says so. */
   canCraft?: (item: string) => boolean;
   now?: () => number;
@@ -201,7 +203,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const list: Pos[] = [];
     for (const kind of ['map', 'around']) for (const k of memory.keys(kind)) {
       const v = memory.recall<{ patches?: { resource: string; centroid: Pos }[]; resources?: { resource: string; centroid: Pos }[] }>(kind, k, clock)?.value;
-      for (const p of [...(v?.patches ?? []), ...(v?.resources ?? [])]) if (p.resource === resource && p.centroid && dist(p.centroid, from) <= PATCH_TILES) list.push(p.centroid);
+      for (const p of [...(v?.patches ?? []), ...(v?.resources ?? [])]) if (p.resource === resource && p.centroid && dist(p.centroid, from) <= PATCH_TILES && !(o.blocked?.(p.centroid))) list.push(p.centroid);
     }
     return list.sort((a, b) => dist(a, from) - dist(b, from))[0];
   };
@@ -412,8 +414,8 @@ export function fillerHandsOf(h: GuardedHands): FillerHands {
     carried: async (item) => { const inv = await h.looks.inventory({ refresh: true }); return inv.ok ? count(inv.value, item) : null; },
     cursor: async () => (await h.self()).cursor?.name ?? null,
     walkTo: (pos, reach, ms) => h.walkTo(pos, reach, ms),
-    takeFrom: (e, item) => h.takeFrom(e, item),
-    round: (r) => refuelRound(p, { reserve: 0, ...r }),
+    takeFrom: async (e, item) => (offLimits(h, e.position) ? { ok: false as const, reason: 'off limits to you (refused before, or inside a human area): skipped' } : h.takeFrom(e, item)),
+    round: (r) => refuelRound(p, { reserve: 0, ...r, machines: r.machines.filter((m) => !offLimits(h, m.position)) }),
     changed: (k) => h.looks.changed(k),
     hover: async (m) => { const r = await h.looks.at({ name: m.name, position: m.position }, { refresh: true }); return r.ok ? { ok: true, hovered: r.value } : { ok: false, reason: r.reason }; },
     inventory: async (fresh) => { const r = await h.looks.inventory({ refresh: fresh }); return r.ok ? r.value : null; },
@@ -426,7 +428,7 @@ export function fillerHandsOf(h: GuardedHands): FillerHands {
       return v.researched?.includes(name) ? 'done' : v.current?.name === name ? 'current' : v.researched ? 'other' : 'unknown';
     },
     gather: async (resource, n, maxSeconds) => {
-      const r = await gatherRoutine(h as unknown as GatherHands, { resource: resource as 'coal', count: n, maxSeconds });
+      const r = await gatherRoutine(gatherHands(h), { resource: resource as 'coal', count: n, maxSeconds });
       return { gathered: r.gathered, ...(r.ok ? {} : { reason: r.reason }) };
     },
     craft: async (recipe, n) => { const r = await h.craft(recipe, n); return r.ok ? { ok: true, queued: r.queued } : { ok: false, reason: r.reason, ...('craftable' in r ? { craftable: Number(r.craftable) } : {}) }; },

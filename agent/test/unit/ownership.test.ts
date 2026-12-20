@@ -12,7 +12,8 @@ import { loadGameData } from '../../../rig/src/gamedata.ts';
 import { gather, type GatherHands } from '../../../rig/src/routines/gather.ts';
 import { Board, VERDICT_TTL_MS } from '../../src/board.ts';
 import { boardTools, withBoard, MAX_REQUESTS_PER_RUN } from '../../src/board-tools.ts';
-import { guardHands, readOnlyHands, type GuardedHands } from '../../src/hands-guard.ts';
+import { guardHands, readOnlyHands, gatherHands, buildHands, powerHands, offLimits, MAX_REFUSALS, type GuardedHands } from '../../src/hands-guard.ts';
+import type { Hands } from '../../src/tools.ts';
 import { Ownership, isNatural } from '../../src/ownership.ts';
 import { fillerHandsOf, makeWaiter } from '../../src/filler.ts';
 import { makeUpkeep, upkeepHandsOf } from '../../src/upkeep.ts';
@@ -37,9 +38,10 @@ function rig(over: Parameters<typeof fakeHands>[0] = {}, looksOver: Parameters<t
   const board = new Board(dir);
   const own = new Ownership(dir, 'a1');
   const f = fakeHands(over, looksOver);
-  const hands = guardHands(f.hands, { board, agent: 'a1', own });
+  const clock = { t: 0 };
+  const hands = guardHands(f.hands, { board, agent: 'a1', own, now: () => clock.t });
   const partner = new Ownership(dir, 'a2');
-  return { dir, board, own, f, hands, h: hands as any, partner, ran: (verb: string) => f.calls.some((c) => c[0] === verb) };
+  return { clock, dir, board, own, f, hands, h: hands as any, partner, ran: (verb: string) => f.calls.some((c) => c[0] === verb) };
 }
 const at = (name: string, x: number, y: number) => ({ name, position: { x, y } });
 
@@ -50,13 +52,12 @@ test('natural things are told apart from built ones', () => {
 
 test('R1: every changing hand refuses what someone else placed, names the owner, and never reaches the game', async () => {
   const r = rig();
-  r.partner.record('stone-furnace', { x: 10, y: 10 });
-  const f = at('stone-furnace', 10, 10);
+  const f = (i: number) => { r.partner.record('stone-furnace', { x: 10 + 5 * i, y: 10 }); return at('stone-furnace', 10 + 5 * i, 10); }; // a spot of its own per verb: the same spot twice is the repeat rule
   const tries: [string, () => Promise<any>][] = [
-    ['mine', () => r.h.mine(f)], ['pickUpEntity', () => r.h.pickUpEntity(f)], ['rotateEntity', () => r.h.rotateEntity(f, 2 as any)],
-    ['insertInto', () => r.h.insertInto(f, 'coal', 5)], ['takeFrom', () => r.h.takeFrom(f, 'iron-plate')],
-    ['pickFromSlot', () => r.h.pickFromSlot(f, 'output', 1)], ['putInSlot', () => r.h.putInSlot(f, 'fuel', 1)],
-    ['looks.setRecipe', () => r.h.looks.setRecipe(f, 'iron-gear-wheel')], ['looks.feedLab', () => r.h.looks.feedLab(at('lab', 10, 10), 'automation-science-pack')],
+    ['mine', () => r.h.mine(f(0))], ['pickUpEntity', () => r.h.pickUpEntity(f(1))], ['rotateEntity', () => r.h.rotateEntity(f(2), 2 as any)],
+    ['insertInto', () => r.h.insertInto(f(3), 'coal', 5)], ['takeFrom', () => r.h.takeFrom(f(4), 'iron-plate')],
+    ['pickFromSlot', () => r.h.pickFromSlot(f(5), 'output', 1)], ['putInSlot', () => r.h.putInSlot(f(6), 'fuel', 1)],
+    ['looks.setRecipe', () => r.h.looks.setRecipe(f(7), 'iron-gear-wheel')], ['looks.feedLab', () => r.h.looks.feedLab(at('lab', 10, 10), 'automation-science-pack')],
   ];
   for (const [verb, go] of tries) {
     const out = await go();
@@ -120,7 +121,7 @@ test('R3: nothing changes inside a human\'s area: not placing, not mining a tree
   const r = rig();
   await r.board.protect('Alex', HUMAN, 'where they stand');
   r.own.record('wooden-chest', { x: 110, y: 110 }); // once its own, now inside the human's area
-  for (const out of [await r.h.place('stone-furnace', { x: 110, y: 110 }), await r.h.mine(at('tree-01', 105, 105)), await r.h.mine(at('iron-ore', 105, 105)), await r.h.takeFrom(at('wooden-chest', 110, 110), 'coal'), await r.h.insertInto(at('wooden-chest', 110, 110), 'coal', 1)]) {
+  for (const out of [await r.h.place('stone-furnace', { x: 110, y: 110 }), await r.h.mine(at('tree-01', 105, 105)), await r.h.mine(at('iron-ore', 105, 105)), await r.h.takeFrom(at('wooden-chest', 110, 110), 'coal'), await r.h.insertInto(at('wooden-chest', 112, 112), 'coal', 1)]) {
     assert.equal(out.refused, true);
     assert.match(out.reason, /Alex.*human; protected/);
   }
@@ -134,7 +135,8 @@ test('R4: a chest its owner marked shared can be used by the partner, but not in
   const r = rig();
   r.partner.record('wooden-chest', { x: 10, y: 10 });
   r.partner.record('stone-furnace', { x: 12, y: 10 });
-  assert.equal((await r.h.insertInto(at('wooden-chest', 10, 10), 'coal', 5)).refused, true);
+  r.partner.record('wooden-chest', { x: 14, y: 10 });
+  assert.equal((await r.h.insertInto(at('wooden-chest', 14, 10), 'coal', 5)).refused, true); // not shared (yet)
   assert.deepEqual(r.partner.share({ x: 12, y: 10 }).ok, false); // a furnace cannot be shared
   assert.equal(r.partner.share({ x: 10, y: 10 }).ok, true);
   assert.equal((await r.h.insertInto(at('wooden-chest', 10, 10), 'coal', 5)).ok, true);
@@ -351,4 +353,145 @@ test('human protection wins over an agent\'s claim when the session asks for it'
   assert.equal((await board.myClaims('a1')).length, 0);
   assert.equal((await board.check('a1', [{ x1: 6, y1: 6, x2: 7, y2: 7 }], 'place')).ok, false);
   rm(dir);
+});
+
+test('refusals are bounded: full reason once per spot, a short stop line after, one board event per spot', async () => {
+  const r = rig();
+  r.partner.record('stone-furnace', { x: 10, y: 10 });
+  const first = await r.h.insertInto(at('stone-furnace', 10, 10), 'coal', 5);
+  assert.match(first.reason, /not yours.*Do not try this place again/);
+  for (let i = 0; i < 5; i++) {
+    const again = await r.h.takeFrom(at('stone-furnace', 10, 10), 'iron-plate');
+    assert.equal(again.refused, true);
+    assert.match(again.reason, /^refused again/);
+    assert.ok(again.reason.length < first.reason.length / 2);
+  }
+  assert.equal(r.board.events('ownership_refused').length, 1);
+  // a human's area: one violation event for the spot however often it is tried
+  await r.board.protect('Alex', HUMAN, 'base');
+  for (let i = 0; i < 4; i++) await r.h.mine(at('tree-01', 105, 105));
+  assert.equal(r.board.events('violation_refused').length, 1);
+  assert.ok(!r.ran('insertInto') && !r.ran('takeFrom') && !r.ran('mine'));
+  rm(r.dir);
+});
+
+test('refusals are capped per run: the MAX_REFUSALS-th is still explained, the next ones get one summary line, one cap event', async () => {
+  const r = rig();
+  for (let i = 0; i < MAX_REFUSALS; i++) {
+    r.partner.record('stone-furnace', { x: 10 + 3 * i, y: 10 });
+    const out = await r.h.takeFrom(at('stone-furnace', 10 + 3 * i, 10), 'coal');
+    assert.match(out.reason, /not yours/, `refusal ${i + 1}`);
+  }
+  for (let i = 0; i < 3; i++) {
+    r.partner.record('stone-furnace', { x: 500 + 3 * i, y: 10 });
+    const out = await r.h.takeFrom(at('stone-furnace', 500 + 3 * i, 10), 'coal');
+    assert.match(out.reason, new RegExp(`^refused: ${MAX_REFUSALS} refusals in this run`));
+  }
+  assert.equal(r.board.events('refusal_cap').length, 1);
+  assert.equal(r.f.calls.filter((c) => c[0] === 'takeFrom').length, 0);
+  rm(r.dir);
+});
+
+test('upkeep, filler and gather skip a refused spot and a human area without trying', async () => {
+  const r = rig({}, { at: async () => ({ ok: true, value: drillFact, tick: 1, ageTicks: 0, remembered: false }), inventory: async () => ({ ok: true, value: [{ name: 'coal', count: 40 }], tick: 1, ageTicks: 0, remembered: false }) });
+  r.partner.record('burner-mining-drill', { x: 4, y: 0 });
+  await r.h.insertInto(at('burner-mining-drill', 4, 0), 'coal', 5); // refused once
+  assert.equal(offLimits(r.hands, { x: 4, y: 0 }), true);
+  assert.equal(offLimits(r.hands, { x: 30, y: 30 }), false);
+  const looksBefore = r.f.calls.filter((c) => c[0] === 'looks.at').length;
+  const up = upkeepHandsOf(r.hands);
+  const rr = await up.round({ machines: [{ name: 'burner-mining-drill', position: { x: 4, y: 0 } }], target: 25, maxSeconds: 5 });
+  assert.equal(rr.ok, false);
+  assert.equal((await up.takeFrom({ name: 'wooden-chest', position: { x: 4, y: 0 } }, 'coal')).ok, false);
+  assert.equal(r.f.calls.filter((c) => c[0] === 'looks.at').length, looksBefore, 'no look, no walk: it was not tried');
+  assert.ok(!r.ran('insertInto') && !r.ran('takeFrom'));
+  // a human's area: skipped once the hands have read it
+  await r.board.protect('Alex', { x1: 40, y1: 40, x2: 60, y2: 60 }, 'base');
+  r.clock.t += 3000; // the areas are read again at most every 2 s
+  await r.hands.spots!.refresh();
+  assert.equal(offLimits(r.hands, { x: 50, y: 50 }), true);
+  // gather: a patch inside a refused or human place is not gathered from
+  const mem = new Memory();
+  mem.remember('map', 'a', { patches: [{ resource: 'iron-ore', centroid: { x: 50, y: 50 } }] }, { tick: 0, wall: 0 });
+  let t = 0;
+  const w = makeWaiter({ memory: mem, hands: fillerHandsOf(r.hands), tick: async () => 100, now: () => (t += 700), sleep: async () => {}, blocked: (p) => offLimits(r.hands, p, 10),
+    focus: () => ({ checks: [{ kind: 'state', is: 'inventory_at_least', item: 'iron-ore', count: 50 }], upkeep: async () => undefined }) });
+  const out = await w.wait({ kind: 'seconds' }, 4);
+  assert.ok(!out.steps.some((s) => s.kind === 'gather'), JSON.stringify(out.steps));
+  rm(r.dir);
+});
+
+test('a human area that takes back an agent claim tells the agent once, in its next prompt', async () => {
+  const r = rig();
+  await r.board.claimArea('a1', { x1: 0, y1: 0, x2: 10, y2: 10 }, 'iron line');
+  await r.board.protect('Alex', { x1: 5, y1: 5, x2: 20, y2: 20 }, 'where they stand', { evictAgents: true });
+  const w = withBoard(defaultTools(), r.board, 'a1', undefined, r.own);
+  const first = (await w.beforeStep()) ?? '';
+  assert.match(first, /Your claim c1 \(0,0\)-\(10,10\), "iron line", was taken back for Alex, a human/);
+  assert.match(first, /machines inside it are out of bounds/);
+  assert.doesNotMatch((await w.beforeStep()) ?? '', /taken back/);
+  rm(r.dir);
+});
+
+test('ownership records: exact position, a new map drops them, a replaced entity drops its record', () => {
+  const dir = tmp();
+  const o = new Ownership(dir, 'a1');
+  o.record('stone-furnace', { x: 5, y: 5 }, 1000);
+  o.record('wooden-chest', { x: 9, y: 9 }); // no tick: written before ticks were kept
+  assert.equal(o.owns('stone-furnace', { x: 5.3, y: 5 }), true);
+  assert.equal(o.owns('stone-furnace', { x: 5.5, y: 5 }), false); // 0.5 away is another entity
+  assert.equal(o.owns('steel-furnace', { x: 5, y: 5 }), false);
+  assert.equal(new Ownership(dir, 'a1').validate(1000), 0); // exactly the placement tick: the same map
+  assert.equal(new Ownership(dir, 'a1').owns('stone-furnace', { x: 5, y: 5 }), true);
+  o.confirm({ name: 'stone-furnace', position: { x: 5, y: 5 } });
+  assert.equal(o.owns('stone-furnace', { x: 5, y: 5 }), true);
+  o.confirm({ name: 'wooden-chest', position: { x: 5, y: 5 } }); // something else stands where the furnace was
+  assert.equal(o.owns('stone-furnace', { x: 5, y: 5 }), false);
+  o.record('stone-furnace', { x: 5, y: 5 }, 1000);
+  assert.equal(new Ownership(dir, 'a1').validate(999), 2, 'a game that is younger than the records is another map');
+  assert.equal(new Ownership(dir, 'a1').owns('wooden-chest', { x: 9, y: 9 }), false);
+  rm(dir);
+});
+
+test('a look that finds nothing where an entity was recorded drops the record', async () => {
+  const r = rig({}, { at: async () => ({ ok: false, reason: 'nothing there' }) });
+  r.own.record('stone-furnace', { x: 5, y: 5 });
+  await r.h.looks.at(at('stone-furnace', 5, 5), { refresh: true });
+  assert.equal(r.own.owns('stone-furnace', { x: 5, y: 5 }), false);
+  rm(r.dir);
+});
+
+test('hands carry no raw input operations; a routine gets a narrow named capability', async () => {
+  const r = rig();
+  for (const op of ['seq', 'call', 'tap', 'hover', 'select', 'bridge', 'until']) {
+    assert.equal((r.h as any)[op], undefined, op);
+    assert.equal((readOnlyHands(r.f.hands) as any)[op], undefined, `read only: ${op}`);
+  }
+  assert.equal(typeof gatherHands(r.hands).call, 'function');
+  assert.equal(typeof buildHands(r.hands).seq, 'function');
+  assert.equal(typeof powerHands(r.hands).select, 'function');
+  assert.equal(typeof (r.h.looks as any).at, 'function');
+  // gather's call is only a lua query
+  assert.throws(() => gatherHands(r.hands).call({ op: 'key', control: 'x', down: true } as any), /read-only lua/);
+  await gatherHands(r.hands).call({ op: 'lua', code: 'return 1' } as any);
+  assert.ok(r.f.calls.some((c) => c[0] === 'call'));
+  // the writes stay guarded through the capability: a gather mine inside a human area is refused
+  await r.board.protect('Alex', HUMAN, 'base');
+  assert.equal((await gatherHands(r.hands).mine(at('tree-01', 105, 105))).ok, false);
+  // type level: tsc fails these lines if the raw operations ever come back into Hands
+  const typed: Hands = r.f.hands;
+  // @ts-expect-error seq is not in Hands
+  void typed.seq; // @ts-expect-error call is not in Hands
+  void typed.call; // @ts-expect-error tap is not in Hands
+  void typed.tap; // @ts-expect-error hover is not in Hands
+  void typed.hover; // @ts-expect-error select is not in Hands
+  void typed.select; // @ts-expect-error bridge is not in Hands
+  void typed.bridge; // @ts-expect-error until is not in Hands
+  void typed.until;
+  // and no tool or consumer source names a raw operation on its hands
+  for (const f of ['tools.ts', 'filler.ts', 'upkeep.ts', 'board-tools.ts', 'loop.ts', 'driver.ts', 'team.ts']) {
+    const src = fs.readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    assert.doesNotMatch(src, /\b(h|hands|p)\.(seq|call|tap|select|bridge|until)\b/, f);
+  }
+  rm(r.dir);
 });

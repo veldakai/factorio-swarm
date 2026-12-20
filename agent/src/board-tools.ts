@@ -232,9 +232,11 @@ export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTi
     tools,
     /** The summary when it changed since the last step, plus new messages, quoted. */
     async beforeStep() {
+      const parts0: string[] = [];
+      for (const e of await board.takeEvictions(agent)) parts0.push(`Your claim ${e.claim} (${e.rect.x1},${e.rect.y1})-(${e.rect.x2},${e.rect.y2}), "${e.purpose}", was taken back for ${e.by}, a human: that area is now protected. Your machines inside it are out of bounds: change nothing there (no fuel, no taking, no building, no mining); work and claim elsewhere.`);
       const v = await board.list(agent, lastMessage);
       const sum = await board.summary(agent);
-      const parts: string[] = [];
+      const parts: string[] = [...parts0];
       if (sum !== lastSummary) { parts.push(sum); lastSummary = sum; }
       for (const m of v.messages) { parts.push(quoted(m)); lastMessage = Math.max(lastMessage, m.id); }
       return parts.length ? parts.join('\n') : undefined;
