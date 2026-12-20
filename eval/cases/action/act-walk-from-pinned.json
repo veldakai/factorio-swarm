@@ -2,7 +2,7 @@
   "id": "act-walk-from-pinned",
   "level": "action",
   "version": 1,
-  "proves": "walk_to leaves a pocket between a burner drill and a furnace (0.6 tile gaps, a second furnace across the north end) and arrives 28 tiles north instead of answering no path",
+  "proves": "walk_to leaves a pocket between a burner drill and a furnace (0.6 tile gaps, a second furnace across the north end) and arrives 28 tiles north instead of answering no path. The start (0,0) sits in the 0.6 gap: the unit test plan-path 'act-walk-from-pinned' proves from this file's layout that the padded margins close every neighbour cell, and the three entity_near checks fail if a machine was not placed (a free side would no longer pin the start). A start at (0,0.5) is not pinned: the pocket opens to the south 0.5 tiles away.",
   "tags": [
     "motor",
     "walk"
@@ -44,7 +44,7 @@
       "fx": "teleport",
       "at": [
         0,
-        0.5
+        0
       ]
     }
   ],
@@ -70,6 +70,36 @@
         -28
       ],
       "radius": 1.5
+    },
+    {
+      "truth": "entity_near",
+      "entity": "burner-mining-drill",
+      "at": [
+        -1,
+        0
+      ],
+      "radius": 0.5,
+      "equals": 1
+    },
+    {
+      "truth": "entity_near",
+      "entity": "stone-furnace",
+      "at": [
+        1,
+        0
+      ],
+      "radius": 0.5,
+      "equals": 1
+    },
+    {
+      "truth": "entity_near",
+      "entity": "stone-furnace",
+      "at": [
+        0,
+        -2
+      ],
+      "radius": 0.5,
+      "equals": 1
     },
     {
       "truth": "no_gui_open"
