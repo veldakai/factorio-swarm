@@ -1,0 +1,333 @@
+// The stream engine: keeps OBS equal to the layout while the stream runs, and runs the live commands. One OBS connection
+// (reconnected when OBS restarts), a one-second loop that follows the layout file, the play session and the games' windows,
+// and a state that the control server pushes to the overlay page and the Stream Deck. Every OBS write is a reconcile (plan.ts).
+import fs from 'node:fs';
+import { ObsWs } from './obsws.ts';
+import { DEFAULT_LAYOUT, feedsOf, focusFeed, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, type Canvas, type Feed, type Layout } from './layout.ts';
+import { desiredState, feedInput, reconcile, type Desired } from './plan.ts';
+import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
+import { decodePng, dataUriBytes, isBlack } from './png.ts';
+import { anyOutput, ensureCollection, outputsActive, PROFILE, MIC, DESKTOP } from './setup.ts';
+import type { Command, CommandResult, Engine } from './control.ts';
+
+export type FeedState = 'live' | 'down' | 'black';
+export type FeedInfo = { name: string; kind: string; label: string; line: string; window: number; state: FeedState; slot: number | null };
+export type State = {
+  serving: true;
+  obs: { connected: boolean; version?: string; profile?: string; collection?: string; canvas?: Canvas; onAir?: string; live?: string; warn?: string };
+  layout: { focus: string; strip: boolean; labels: boolean; owner: boolean; follow: string | null };
+  scenes: string[]; feeds: FeedInfo[]; slots: (string | null)[]; error?: string;
+  overlay: { canvas: Canvas; labels: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number } }[] };
+};
+
+export type EngineDeps = {
+  layoutPath: string; connect: () => Promise<ObsWs>; clients: () => Promise<ClientWindow[]>; ps: () => Promise<string>;
+  play: (name: string | null) => PlaySession; goal: (agent: string, sinceMs: number) => string | undefined;
+  control: string; now?: () => number; tickMs?: number;
+};
+
+const SCENE_OF: Record<string, string> = { overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back' };
+const CANVAS: Canvas = { w: 1920, h: 1080 };
+
+export class StreamEngine implements Engine {
+  layout: Layout = DEFAULT_LAYOUT;
+  private deps: EngineDeps;
+  private obs: ObsWs | null = null;
+  private listeners = new Set<(s: unknown) => void>();
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private busy = false;
+  private connecting = false;
+  private layoutStamp = 0;
+  private layoutError: string | undefined;
+  private canvas: Canvas = CANVAS;
+  private onAir = '';
+  private version = ''; private profile = ''; private collection = ''; private warn = ''; private live = '';
+  private clientWins: ClientWindow[] = [];
+  private winItems: WindowItem[] = [];
+  private ownerRunning = false;
+  private session: PlaySession = { agents: [], alive: false };
+  private goals: Record<string, string | undefined> = {};
+  private black = new Map<string, number>();
+  private blackNow = new Set<string>();
+  private lastKey = ''; private force = true; private settle = 0; private lastFull = 0;
+  private at: Record<string, number> = {};
+  private lastJson = '';
+  lastError = '';
+
+  constructor(deps: EngineDeps) { this.deps = deps; }
+  private now = () => (this.deps.now ?? Date.now)();
+  private due(what: string, every: number): boolean { const t = this.now(); if (t - (this.at[what] ?? 0) < every) return false; this.at[what] = t; return true; }
+
+  start(): void {
+    this.loadLayout(true);
+    this.timer = setInterval(() => void this.tick(), this.deps.tickMs ?? 1000);
+    void this.tick();
+  }
+  stop(): void { if (this.timer) clearInterval(this.timer); this.obs?.close(); this.obs = null; }
+  onState(fn: (s: unknown) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+
+  // ----- layout file -----
+  private loadLayout(first = false): void {
+    let st: fs.Stats | undefined;
+    try { st = fs.statSync(this.deps.layoutPath); } catch { /* not there */ }
+    if (!st) { if (first || this.layoutStamp !== -1) { this.saveLayout(this.layout); this.layoutStamp = -1; } return; }
+    if (st.mtimeMs === this.layoutStamp) return;
+    this.layoutStamp = st.mtimeMs;
+    try { this.layout = parseLayout(fs.readFileSync(this.deps.layoutPath, 'utf8')); this.layoutError = undefined; this.force = true; } catch (e) { this.layoutError = (e as Error).message; }
+  }
+  private saveLayout(l: Layout): void {
+    this.layout = l;
+    fs.mkdirSync(this.deps.layoutPath.replace(/\/[^/]*$/, ''), { recursive: true });
+    const tmp = this.deps.layoutPath + '.tmp';
+    fs.writeFileSync(tmp, layoutText(l));
+    fs.renameSync(tmp, this.deps.layoutPath);
+    this.layoutStamp = fs.statSync(this.deps.layoutPath).mtimeMs; // our own write is not a change to reload
+    this.force = true;
+  }
+
+  // ----- the loop -----
+  private feeds(): Feed[] { return feedsOf(this.layout, this.session.agents); }
+
+  private async tick(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.loadLayout();
+      this.session = this.deps.play(this.layout.agents.follow);
+      if (this.due('clients', 1400)) this.clientWins = await this.deps.clients();
+      if (this.due('ps', 3000)) this.ownerRunning = ownerGameRunning(await this.deps.ps());
+      if (this.due('goal', 3000)) {
+        const since = this.session.session ? Date.parse(this.session.session.startedAt) : 0;
+        for (const a of this.session.agents) this.goals[a] = this.deps.goal(a, since);
+      }
+      if (!this.obs && !this.connecting && this.due('connect', 3000)) await this.connect();
+      if (this.obs) await this.sync();
+    } catch (e) {
+      this.lastError = (e as Error).message;
+      if (this.obs?.closed) this.obs = null;
+    } finally { this.busy = false; this.push(); }
+  }
+
+  private async connect(): Promise<void> {
+    this.connecting = true;
+    try {
+      const c = await this.deps.connect();
+      c.onClosed(() => { if (this.obs === c) { this.obs = null; this.warn = 'OBS closed the connection; reconnecting'; this.push(); } });
+      c.onEvent((e) => {
+        if (e.eventType === 'CurrentProgramSceneChanged') { this.onAir = e.eventData?.sceneName ?? this.onAir; this.push(); }
+        else if (e.eventType === 'CurrentSceneCollectionChanged' || e.eventType === 'CurrentProfileChanged') { this.force = true; this.at.video = 0; }
+      });
+      this.obs = c;
+      this.version = (await c.request('GetVersion')).obsVersion;
+      this.warn = '';
+      this.force = true;
+      this.at.video = 0;
+      this.lastError = '';
+      try { this.collection = await this.attachCollection(c); } catch (e) { this.warn = (e as Error).message; }
+    } catch (e) { this.lastError = (e as Error).message; this.obs = null; } finally { this.connecting = false; }
+  }
+
+  /** Switches to the layout's collection when nothing is live; says why not otherwise. Only done on connect and on apply. */
+  private async attachCollection(c: ObsWs): Promise<string> {
+    const cur = (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string;
+    if (cur !== this.layout.collection) await ensureCollection(c, this.layout.collection);
+    return this.layout.collection;
+  }
+
+  private async sync(): Promise<void> {
+    const c = this.obs!;
+    if (this.due('video', 4000)) {
+      const v = await c.request('GetVideoSettings');
+      const next = { w: v.baseWidth, h: v.baseHeight };
+      if (next.w !== this.canvas.w || next.h !== this.canvas.h) { this.canvas = next; this.force = true; }
+      this.profile = (await c.request('GetProfileList')).currentProfileName;
+      const col = (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string;
+      if (col !== this.collection) { this.collection = col; this.force = true; }
+      this.live = anyOutput(await outputsActive(c)) ?? '';
+      this.warn = col !== this.layout.collection ? `OBS is on the scene collection ${col}: swarm stream apply switches to ${this.layout.collection} when nothing is live` : '';
+    }
+    if (!this.onAir) this.onAir = (await c.request('GetCurrentProgramScene')).currentProgramSceneName;
+    if (this.collection !== this.layout.collection) return; // never edit a collection that is not ours
+    if (this.due('windows', 1500)) {
+      const any = this.feeds().find((f) => f.kind !== 'browser');
+      if (any) try { this.winItems = ((await c.request('GetInputPropertiesListPropertyItems', { inputName: feedInput(any.name), propertyName: 'window' })).propertyItems as { itemName: string; itemValue: number }[]).map((i) => ({ name: i.itemName, value: i.itemValue })); } catch { /* the input is not made yet */ }
+    }
+    const key = JSON.stringify(this.want());
+    if (this.force || key !== this.lastKey || this.now() - this.lastFull > 10_000) {
+      await this.reconcileNow();
+    }
+    if (this.due('black', 4000)) await this.checkBlack();
+  }
+
+  private windows(): Record<string, number> {
+    const ok = capturable(this.winItems);
+    const ours = new Set(this.clientWins.map((w) => w.window).filter(Boolean));
+    const out: Record<string, number> = {};
+    for (const f of this.feeds()) {
+      if (f.kind === 'agent') { const w = this.clientWins.find((x) => x.agent === f.name)?.window ?? 0; out[f.name] = ok.has(w) ? w : 0; }
+      else if (f.kind === 'owner') out[f.name] = this.ownerRunning ? ownerWindow(this.winItems, ours) : 0;
+    }
+    return out;
+  }
+
+  private audioNames: string[] = [];
+  private want(): Desired {
+    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, titleCrop: 28 / 748, audio: this.audioNames });
+  }
+
+  /** Reconciles OBS to the layout now. Rebuilds until the picture sizes of newly bound windows are known (the title bar crop). */
+  async reconcileNow(): Promise<{ passes: number; requests: number }> {
+    const c = this.obs;
+    if (!c) throw new Error('OBS is not connected');
+    this.force = false;
+    const r = await reconcile(c, (have) => { this.audioNames = [MIC, DESKTOP].filter((n) => have.inputs[n]); return this.want(); }, this.onAir);
+    this.lastKey = JSON.stringify(this.want());
+    this.lastFull = this.now();
+    if (r.requests > 0 && this.settle < 5) { this.settle++; this.force = true; } else this.settle = 0;
+    return r;
+  }
+
+  private async checkBlack(): Promise<void> {
+    const c = this.obs;
+    if (!c) return;
+    const shown = new Set(tilesFor(this.onAir, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip }).filter((t) => t.rect).map((t) => t.feed));
+    const wins = this.windows();
+    for (const f of this.feeds()) {
+      if (f.kind === 'browser') continue;
+      if (!shown.has(f.name) || !wins[f.name]) { this.black.delete(f.name); this.blackNow.delete(f.name); continue; }
+      try {
+        const r = await c.request('GetSourceScreenshot', { sourceName: feedInput(f.name), imageFormat: 'png', imageWidth: 64, imageHeight: 36 }, 2000);
+        const dark = isBlack(decodePng(dataUriBytes(r.imageData)));
+        const n = dark ? (this.black.get(f.name) ?? 0) + 1 : 0;
+        this.black.set(f.name, n);
+        if (n >= 2) this.blackNow.add(f.name); else this.blackNow.delete(f.name);
+      } catch { /* not readable now */ }
+    }
+  }
+
+  // ----- state -----
+  private feedInfos(): FeedInfo[] {
+    const wins = this.windows();
+    const agents = this.feeds().filter((f) => f.kind === 'agent').map((f) => f.name);
+    return this.feeds().map((f) => {
+      const window = wins[f.name] ?? 0;
+      const state: FeedState = f.kind === 'browser' ? 'live' : !window ? 'down' : this.blackNow.has(f.name) ? 'black' : 'live';
+      const line = f.kind === 'agent' ? agentLine(this.session.session, f.name, this.goals[f.name]) : f.kind === 'owner' ? '' : '';
+      return { name: f.name, kind: f.kind, label: f.label, line, window, state, slot: f.kind === 'agent' ? agents.indexOf(f.name) + 1 : null };
+    });
+  }
+
+  state(): State {
+    const feeds = this.feedInfos();
+    const agents = feeds.filter((f) => f.kind === 'agent').map((f) => f.name);
+    const tiles = tilesFor(this.onAir, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip })
+      .filter((t) => t.rect).map((t) => { const f = feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: f.label, line: f.line, state: f.state, kind: f.kind, rect: t.rect! }; });
+    return {
+      serving: true,
+      obs: { connected: !!this.obs && !this.obs.closed, ...(this.version ? { version: this.version } : {}), ...(this.profile ? { profile: this.profile } : {}), ...(this.collection ? { collection: this.collection } : {}), canvas: this.canvas, ...(this.onAir ? { onAir: this.onAir } : {}), ...(this.live ? { live: this.live } : {}), ...(this.warn || this.layoutError || this.lastError ? { warn: this.warn || this.layoutError || this.lastError } : {}) },
+      layout: { focus: focusFeed(this.feeds(), this.layout.focus)?.name ?? this.layout.focus, strip: this.layout.strip, labels: this.layout.labels, owner: this.layout.owner.enabled, follow: this.layout.agents.follow },
+      scenes: this.layout.scenes, feeds, slots: [0, 1, 2, 3].map((i) => agents[i] ?? null),
+      overlay: { canvas: this.canvas, labels: this.layout.labels, tiles },
+    };
+  }
+
+  private push(): void {
+    const s = this.state();
+    const j = JSON.stringify(s);
+    if (j === this.lastJson) return;
+    this.lastJson = j;
+    for (const l of this.listeners) l(s);
+  }
+
+  // ----- commands -----
+  private need(): ObsWs { if (!this.obs || this.obs.closed) throw new Error('OBS is not connected (start OBS; this server reconnects by itself)'); return this.obs; }
+
+  async run(cmd: Command): Promise<CommandResult> {
+    try {
+      const r = await this.exec(cmd);
+      this.push();
+      return r;
+    } catch (e) { return { ok: false, message: (e as Error).message }; }
+  }
+
+  private async toScene(name: string): Promise<void> {
+    const c = this.need();
+    if (!this.layout.scenes.includes(name)) throw new Error(`the scene ${name} is not in the layout`);
+    if (this.force) await this.reconcileNow();
+    await c.request('SetCurrentProgramScene', { sceneName: name });
+    this.onAir = name;
+  }
+
+  private async exec({ cmd, arg }: Command): Promise<CommandResult> {
+    const L = this.layout;
+    if (cmd in SCENE_OF) { await this.toScene(SCENE_OF[cmd]); return { ok: true, message: `on air: ${SCENE_OF[cmd]}` }; }
+    if (cmd === 'status') return { ok: true, message: this.statusText(), data: this.state() };
+    if (cmd === 'check') return this.check();
+    if (cmd === 'apply') {
+      const c = this.need();
+      if (this.collection !== L.collection) { await ensureCollection(c, L.collection); this.collection = L.collection; this.warn = ''; }
+      const r = await this.reconcileNow();
+      this.settle = 0; this.force = false;
+      return { ok: true, message: r.requests ? `applied: ${r.requests} OBS request(s) in ${r.passes} round(s)` : 'OBS already matches the layout (nothing changed)' };
+    }
+    if (cmd === 'focus') {
+      const feeds = this.feeds();
+      if (!feeds.length) throw new Error('there is nothing to focus: no game feed');
+      const cur = focusFeed(feeds, L.focus)!.name;
+      const target = arg === 'next' ? stepFocus(feeds, cur, 1)! : arg === 'prev' ? stepFocus(feeds, cur, -1)! : arg!;
+      if (target === 'owner' && !L.owner.enabled) throw new Error('the owner feed is off in the layout');
+      if (!feeds.some((f) => f.name === target)) throw new Error(`no feed named ${target} (have: ${feeds.map((f) => f.name).join(', ')})`);
+      this.saveLayout({ ...L, focus: target });
+      await this.reconcileNow();
+      await this.toScene('Focus');
+      return { ok: true, message: `focus: ${target}` };
+    }
+    if (cmd === 'strip' || cmd === 'labels') {
+      const cur = cmd === 'strip' ? L.strip : L.labels;
+      const next = arg === 'toggle' ? !cur : arg === 'on';
+      this.saveLayout({ ...L, [cmd]: next });
+      if (cmd === 'strip' && this.obs) await this.reconcileNow();
+      return { ok: true, message: `${cmd} ${next ? 'on' : 'off'}` };
+    }
+    if (cmd === 'add') {
+      const a = arg!;
+      if (this.feeds().some((f) => f.name === a)) return { ok: true, message: `${a} is already shown` };
+      if (this.feeds().filter((f) => f.kind === 'agent').length >= MAX_AGENTS) throw new Error(`at most ${MAX_AGENTS} agents are shown: remove one first`);
+      this.saveLayout({ ...L, agents: { ...L.agents, names: [...L.agents.names.filter((n) => n !== a), a], hidden: L.agents.hidden.filter((n) => n !== a) } });
+      if (this.obs) await this.reconcileNow();
+      return { ok: true, message: `added ${a}${this.windows()[a] ? '' : ' (its game window is not there yet: a placeholder shows until it is)'}` };
+    }
+    if (cmd === 'remove') {
+      const a = arg!;
+      const shown = this.feeds().some((f) => f.kind === 'agent' && f.name === a);
+      if (!shown) throw new Error(`${a} is not shown`);
+      const inSession = this.session.agents.includes(a) && !!L.agents.follow;
+      this.saveLayout({ ...L, focus: L.focus === a ? 'owner' : L.focus, agents: { ...L.agents, names: L.agents.names.filter((n) => n !== a), hidden: inSession ? [...new Set([...L.agents.hidden, a])] : L.agents.hidden } });
+      if (this.obs) await this.reconcileNow();
+      return { ok: true, message: `removed ${a}` };
+    }
+    throw new Error('unknown command');
+  }
+
+  private statusText(): string {
+    const s = this.state();
+    const lines = [`OBS ${s.obs.connected ? `${this.version}, profile ${s.obs.profile}, collection ${s.obs.collection}, canvas ${s.obs.canvas?.w}x${s.obs.canvas?.h}, on air: ${s.obs.onAir ?? '?'}` : 'not connected'}${s.obs.live ? `  LIVE OUTPUT: ${s.obs.live}` : ''}`];
+    lines.push(`layout   focus ${s.layout.focus}, strip ${s.layout.strip ? 'on' : 'off'}, labels ${s.layout.labels ? 'on' : 'off'}, follows play session ${s.layout.follow ?? '(none)'}`);
+    for (const f of s.feeds) lines.push(`feed     ${f.name.padEnd(8)} ${f.state.padEnd(6)} ${f.kind === 'agent' ? 'slot ' + f.slot + '  ' : ''}${f.line}`);
+    if (s.obs.warn) lines.push('note     ' + s.obs.warn);
+    return lines.join('\n');
+  }
+
+  private async check(): Promise<CommandResult> {
+    const c = this.need();
+    this.at.black = 0;
+    await this.checkBlack();
+    const lines = [this.statusText(), ''];
+    for (const cw of this.clientWins) lines.push(`client   ${cw.agent.padEnd(8)} ${cw.running ? 'running' : 'stopped'}  profile ${cw.profile ?? '?'}  ${cw.window ? 'window ' + cw.window : 'no window'}  ${cw.running && (cw.profile === 'background' || !cw.window) ? 'NOT capturable (background profile hides the window)' : cw.running ? 'capturable' : ''}`);
+    lines.push(`game     owner's own game ${this.ownerRunning ? 'running' : 'not running'}`);
+    const inputs = ((await c.request('GetInputList')).inputs as { inputName: string }[]).map((i) => i.inputName);
+    lines.push(`audio    ${[MIC, DESKTOP].map((n) => `${n} ${inputs.includes(n) ? 'present' : 'missing (swarm stream audio)'}`).join(', ')}`);
+    lines.push(`profile  ${PROFILE === this.profile ? 'Factorio Swarm' : `${this.profile} (swarm stream setup makes the Factorio Swarm profile)`}`);
+    return { ok: true, message: lines.join('\n'), data: this.state() };
+  }
+}
