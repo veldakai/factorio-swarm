@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LAYOUT, feedsOf, parseLayout, stepFocus, tilesFor, type Canvas, type Feed, type Rect, type Tile } from '../../src/stream/layout.ts';
+import { DEFAULT_LAYOUT, feedsOf, parseLayout, stepFocus, tilesFor, type Canvas, type Feed, type Rect, type Tile, displayLabel } from '../../src/stream/layout.ts';
 
 const CANVASES: Canvas[] = [{ w: 1920, h: 1080 }, { w: 1280, h: 720 }];
 const feeds = (owner: boolean, n: number): Feed[] => [...(owner ? [{ name: 'owner', kind: 'owner' as const, label: 'You' }] : []), ...['mira', 'kit', 'juno', 'otto'].slice(0, n).map((name) => ({ name, kind: 'agent' as const, label: name }))];
@@ -102,4 +102,18 @@ test('parseLayout: the committed default is valid; bad input says what is wrong'
   assert.throws(() => parseLayout('{"strip":"yes"}'), /strip/);
   assert.throws(() => parseLayout('{"scenes":["Nope"]}'), /scenes/);
   assert.deepEqual(parseLayout('{"agents":{"names":["a","a"]}}').agents.names, ['a']);
+});
+
+test('labels: human- and computer- prefixes, owner name from the session, settable and empty allowed, a page keeps its label', () => {
+  const l = DEFAULT_LAYOUT;
+  assert.equal(displayLabel(l, { name: 'owner', kind: 'owner', label: 'You' }, 'wellczech'), 'human-wellczech');
+  assert.equal(displayLabel(l, { name: 'owner', kind: 'owner', label: 'You' }), 'human-You', 'no session: the layout label');
+  assert.equal(displayLabel(l, { name: 'mira', kind: 'agent', label: 'mira' }), 'computer-mira');
+  assert.equal(displayLabel(l, { name: 'dash', kind: 'browser', label: 'Live' }), 'Live');
+  const c = parseLayout(JSON.stringify({ labelPrefix: { human: 'owner', computer: '' } }));
+  assert.equal(displayLabel(c, { name: 'mira', kind: 'agent', label: 'mira' }), 'mira');
+  assert.equal(displayLabel(c, { name: 'owner', kind: 'owner', label: 'You' }, 'w'), 'owner-w');
+  assert.deepEqual(parseLayout('{}').labelPrefix, { human: 'human', computer: 'computer' });
+  assert.throws(() => parseLayout(JSON.stringify({ labelPrefix: { human: 'x'.repeat(30) } })), /labelPrefix/);
+  assert.throws(() => parseLayout('{"labelPrefix":{"human":5}}'), /labelPrefix.human/);
 });

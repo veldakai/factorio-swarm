@@ -25,6 +25,8 @@ export type Layout = {
   strip: boolean;
   /** Name labels and status lines on the tiles. */
   labels: boolean;
+  /** The words before a name on a label: "human-wellczech", "computer-mira" (empty: no prefix). */
+  labelPrefix: { human: string; computer: string };
   /** Scenes that exist in OBS (a scene left out is removed). */
   scenes: string[];
 };
@@ -39,6 +41,7 @@ export const DEFAULT_LAYOUT: Layout = {
   focus: 'owner',
   strip: true,
   labels: true,
+  labelPrefix: { human: 'human', computer: 'computer' },
   scenes: [...SCENES],
 };
 
@@ -64,6 +67,7 @@ export function parseLayout(text: string): Layout {
   if (!isStr(url) || !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url)) throw new Error('layout: board.url must be an http address on this machine (127.0.0.1 or localhost)');
   const label = j.owner?.label ?? d.owner.label;
   if (!isStr(label) || label.length > 40) throw new Error('layout: owner.label must be text up to 40 characters');
+  const pre = (v: unknown, dflt: string, what: string): string => { if (v === undefined) return dflt; if (!isStr(v) || v.length > 20) throw new Error(`layout: labelPrefix.${what} must be text up to 20 characters`); return v; };
   const scenes = j.scenes ?? d.scenes;
   if (!Array.isArray(scenes) || scenes.some((s) => !(SCENES as readonly string[]).includes(s))) throw new Error(`layout: scenes may only list ${SCENES.join(', ')}`);
   const collection = j.collection ?? d.collection;
@@ -72,7 +76,7 @@ export function parseLayout(text: string): Layout {
     version: 1, collection,
     owner: { enabled: bool(j.owner?.enabled, d.owner.enabled, 'owner.enabled'), label },
     agents: { follow, names: names(j.agents?.names, 'agents.names'), hidden: names(j.agents?.hidden, 'agents.hidden') },
-    board: { url }, pages: pageList(j.pages), focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), scenes: [...new Set(scenes as string[])],
+    board: { url }, pages: pageList(j.pages), focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), labelPrefix: { human: pre(j.labelPrefix?.human, d.labelPrefix.human, 'human'), computer: pre(j.labelPrefix?.computer, d.labelPrefix.computer, 'computer') }, scenes: [...new Set(scenes as string[])],
   };
 }
 
@@ -89,6 +93,14 @@ function pageList(v: unknown): Layout['pages'] {
 }
 
 export const layoutText = (l: Layout): string => JSON.stringify(l, null, 2) + '\n';
+
+/** The text on a tile: prefix-name for the owner (the session's owner name, else the layout's label) and for agents; a page keeps its label. */
+export function displayLabel(l: Layout, f: { name: string; kind: string; label: string }, ownerName?: string): string {
+  const join = (p: string, n: string) => (p ? p + '-' : '') + n;
+  if (f.kind === 'owner') return join(l.labelPrefix.human, ownerName || f.label);
+  if (f.kind === 'agent') return join(l.labelPrefix.computer, f.name);
+  return f.label;
+}
 
 export type Feed = { name: string; kind: 'owner' | 'agent' | 'browser'; label: string; url?: string; w?: number; h?: number };
 

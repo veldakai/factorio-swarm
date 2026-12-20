@@ -20,8 +20,9 @@ let h='';
 if(t.state==='down'||t.state==='black')h='<div class="t card" style="'+st+'"><b style="font-size:1.6em">'+esc(t.label)+'</b><i>'+(t.state==='down'?'waiting for the game window':'no picture yet')+'</i></div>';
 if(o.labels)h+='<div class="t" style="'+st+';pointer-events:none"><div class="lab"><b>'+esc(t.label)+'</b>'+(t.line?'<span>'+esc(t.line)+'</span>':'')+'</div></div>';
 return h}).join('')}
-function connect(){const es=new EventSource('/events');es.onmessage=e=>show(JSON.parse(e.data));es.onerror=()=>{es.close();setTimeout(connect,1500)}}
-connect();
+let last='';
+async function poll(){try{const x=await fetch('/state',{cache:'no-store'});const t=await x.text();if(t!==last){last=t;show(JSON.parse(t))}}catch(e){}setTimeout(poll,700)}
+poll();
 </script>`;
 }
 

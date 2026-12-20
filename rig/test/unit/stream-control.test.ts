@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import vm from 'node:vm';
 import { execFile } from 'node:child_process';
 import { COMMANDS, parseCommand, startControl, type Command, type Engine } from '../../src/stream/control.ts';
 
@@ -17,10 +18,10 @@ test('the whitelist: each command with its argument rules', () => {
   assert.ok(Object.keys(COMMANDS).every((c) => !/start|stop|record|stream-key|camera|replay/.test(c) || c === 'starting'), 'no output control exists');
 });
 
-async function withServer(fn: (port: number, ran: Command[]) => Promise<void>) {
+async function withServer(fn: (port: number, ran: Command[]) => Promise<void>, st: unknown = { hello: 1 }) {
   const ran: Command[] = [];
   const listeners = new Set<(s: unknown) => void>();
-  const engine: Engine = { run: async (c) => { ran.push(c); return { ok: c.cmd !== 'grid', message: 'done ' + c.cmd }; }, state: () => ({ hello: 1 }), onState: (f) => { listeners.add(f); return () => listeners.delete(f); } };
+  const engine: Engine = { run: async (c) => { ran.push(c); return { ok: c.cmd !== 'grid', message: 'done ' + c.cmd }; }, state: () => st, onState: (f) => { listeners.add(f); return () => listeners.delete(f); } };
   const c = await startControl(engine, 0);
   try { await fn(c.port, ran); } finally { await c.close(); }
 }
@@ -50,7 +51,7 @@ test('http: a good command runs once; bad ones never reach the engine', async ()
 test('http: state, the overlay and the cards are served; the event stream starts with the state', async () => {
   await withServer(async (port) => {
     assert.deepEqual(JSON.parse((await call(port, { method: 'GET', path: '/state' })).body), { hello: 1 });
-    assert.match((await call(port, { method: 'GET', path: '/overlay' })).body, /EventSource/);
+    assert.match((await call(port, { method: 'GET', path: '/overlay' })).body, /fetch\('\/state'/);
     assert.match((await call(port, { method: 'GET', path: '/card/brb' })).body, /Be right back/);
     assert.equal((await call(port, { method: 'GET', path: '/nope' })).code, 404);
     const first = await new Promise<string>((resolve, reject) => {
@@ -67,4 +68,29 @@ test('the server binds 127.0.0.1 only', async () => {
     assert.match(out, new RegExp('127\\.0\\.0\\.1:' + port));
     assert.doesNotMatch(out, /\*:\d+ \(LISTEN\)/);
   });
+});
+
+test('the overlay page, run as OBS runs it, reads the state from the real control server with no custom header and draws the labels', async () => {
+  const state = { overlay: { canvas: { w: 1920, h: 1080 }, labels: true, tiles: [
+      { feed: 'owner', label: 'human-wellczech', line: '', state: 'live', kind: 'owner', rect: { x: 0, y: 0, w: 1000, h: 600 } },
+      { feed: 'mira', label: 'computer-mira', line: 'playing: <b>x</b>', state: 'live', kind: 'agent', rect: { x: 1000, y: 0, w: 500, h: 280 } }] } };
+  await withServer(async (port) => {
+    const page = (await call(port, { method: 'GET', path: '/overlay?v=abc' })).body;
+    const script = page.slice(page.indexOf('<script>') + 8, page.indexOf('</script>'));
+    let html = '';
+    const seen: Record<string, unknown>[] = [];
+    const sandbox: any = {
+      document: { getElementById: () => ({ set innerHTML(v: string) { html = v; } }), body: { style: {} } },
+      fetch: (u: string, o: Record<string, unknown>) => { seen.push({ u, ...o }); return fetch('http://127.0.0.1:' + port + u, o as RequestInit); },
+      setTimeout: () => 0, // one poll is enough
+    };
+    vm.runInNewContext(script, sandbox);
+    const until = Date.now() + 3000;
+    while (!html && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+    assert.match(html, /human-wellczech/);
+    assert.match(html, /computer-mira/);
+    assert.match(html, /playing: &lt;b&gt;x&lt;\/b&gt;/, 'status text is escaped');
+    assert.deepEqual(Object.keys(seen[0]).sort(), ['cache', 'u'], 'no custom header: the page cannot send one');
+    assert.equal(seen[0].u, '/state');
+  }, state);
 });

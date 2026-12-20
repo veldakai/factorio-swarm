@@ -47,7 +47,7 @@ appears or goes without a command. `./swarm stream serve` runs only the control 
 
 Layer order in every scene, bottom to top: the board page, feeds from the largest rectangle to the smallest (so the full-canvas focused feed is under the strip tiles), the overlay, audio. The plan sets the order in the same batch as the transforms, only when it differs.
 
-Every tile has a name label and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
+Every tile has a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
 (a restarted client, a game not running) shows a card with its name, and rebinds by itself when the window returns. All sizes are computed
 from the canvas of the OBS profile, so they follow the resolution. A browser **page** (for example the narrow stream dashboard) can be a tile
 in Overview and Grid: see `pages` below. Labels and cards are one local browser source (the control server's `/overlay`), not OBS text sources:
@@ -150,7 +150,9 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
   while you work in another Space or full-screen app (measured: 45 s, identical screenshots, while the agent tiles kept moving). It moves again when you
   return. The picture does not go black. Nothing is done to your window: no input, no focus change, no tool bound to it.
 - **A restarted agent client** is captured again only once its window has existed for 5 s: a capture bound to a window that was just made stays black.
-  The tile shows the placeholder card for those seconds.
+  The tile shows the placeholder card for those seconds. A feed still black 8 s after that, while its client has a window, is healed: the engine recreates
+  its capture (logged on stderr; 3 times per window at most, with a growing wait). `swarm stream check` shows "capture healed N times". `remove` of a feed OBS no longer has is done, not an error.
+- The overlay page reads `/state` by polling and its address changes with every start of the control server, so OBS loads it again after a restart.
 - OBS Studio Mode is not handled: scene switches go to the program output directly.
 - The Stream Deck profile import and the plugin install are by double-click and were not run here (the Stream Deck app is yours). The plugin runs in the
   Node 20 that the app installs and was run there for its keys module; its socket protocol is tested against a fake Stream Deck.

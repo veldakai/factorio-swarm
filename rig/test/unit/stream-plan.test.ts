@@ -209,3 +209,25 @@ test('layer order: Board has the page below the inset, Overview and Grid keep th
   const a = o.items.filter((i) => i.source.startsWith('feed:')).map((i) => area(i.rect));
   assert.deepEqual(a, [...a].sort((x, y) => y - x));
 });
+
+test('reconcile: a Remove that OBS answers with "no such source" (600) is done, not an error; other refusals still throw', async () => {
+  const m = sceneModel();
+  const obs = await fakeObs((t, d) => {
+    if (t === 'RemoveInput' && d.inputName === 'feed:gone') { m.inputs.delete('feed:gone'); throw { code: 600, comment: 'No source was found by the name of feed:gone within the canvas Main' }; }
+    return m.handler(t, d);
+  });
+  try {
+    const c = await ObsWs.connect({ url: obs.url }, 2000);
+    await reconcile(c, desiredState(env()));
+    m.inputs.set('feed:gone', { kind: 'screen_capture', settings: {} }); // listed by OBS, then refused as missing
+    await reconcile(c, desiredState(env())); // plans RemoveInput feed:gone: must not throw
+    assert.ok(obs.requests.some((x) => x.type === 'RemoveInput' && x.data.inputName === 'feed:gone'));
+    c.close();
+  } finally { await obs.close(); }
+});
+
+test('the overlay page address carries the server revision, so OBS loads it again after a restart', () => {
+  const url = (rev?: string) => desiredState({ ...env(), ...(rev ? { rev } : {}) }).inputs.find((i) => i.name === 'swarm-overlay')!.settings.url;
+  assert.equal(url(), 'http://127.0.0.1:4470/overlay');
+  assert.equal(url('k3x'), 'http://127.0.0.1:4470/overlay?v=k3x');
+});

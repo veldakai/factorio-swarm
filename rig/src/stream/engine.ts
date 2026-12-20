@@ -3,7 +3,7 @@
 // and a state that the control server pushes to the overlay page and the Stream Deck. Every OBS write is a reconcile (plan.ts).
 import fs from 'node:fs';
 import { ObsWs } from './obsws.ts';
-import { DEFAULT_LAYOUT, feedsOf, focusFeed, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, type Canvas, type Feed, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, type Canvas, type Feed, type Layout } from './layout.ts';
 import { desiredState, feedInput, reconcile, type Desired } from './plan.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
 import { decodePng, dataUriBytes, isBlack } from './png.ts';
@@ -30,6 +30,14 @@ export type EngineDeps = {
   audioCheck?: () => Promise<AudioReport[]>;
   /** How long a game window must have existed before its capture is made (a capture bound to a window that was just made stays black). Default 5000. */
   settleMs?: number;
+  /** How often the feeds' pictures are looked at. Default 4000. */
+  blackEveryMs?: number;
+  /** How long a feed must stay black, while its client has a capturable window, before its capture is recreated. Default 8000. */
+  healAfterMs?: number;
+  /** Wait before the next heal of the same window: this times the number of heals so far. Default 15000. */
+  healBackoffMs?: number;
+  /** Where heals are logged. Default: one line on stderr. */
+  log?: (line: string) => void;
   /** Whether the Factorio Swarm profile folder is complete (check only). */
   profileComplete?: () => boolean;
 };
@@ -57,6 +65,13 @@ export class StreamEngine implements Engine {
   private goals: Record<string, string | undefined> = {};
   private black = new Map<string, number>();
   private blackNow = new Set<string>();
+  private blackSince = new Map<string, number>();
+  private bound = new Map<string, number>();
+  /** Per feed: the window the heals were counted for, how many, and when the last one was. At most 3 per window. */
+  private heals = new Map<string, { win: number; count: number; last: number }>();
+  /** Changes with every start of this server: the overlay page's address changes, so OBS loads it again (a page that was loaded while an older server was gone stays empty). */
+  private rev = Date.now().toString(36);
+  private chain: Promise<unknown> = Promise.resolve();
   private lastKey = ''; private force = true; private settle = 0; private lastFull = 0;
   private at: Record<string, number> = {};
   private lastJson = '';
@@ -162,7 +177,7 @@ export class StreamEngine implements Engine {
     if (this.force || key !== this.lastKey || this.now() - this.lastFull > 10_000) {
       await this.reconcileNow();
     }
-    if (this.due('black', 4000)) await this.checkBlack();
+    if (this.due('black', this.deps.blackEveryMs ?? 4000)) await this.checkBlack();
   }
 
   private winSeen = new Map<number, number>();
@@ -188,11 +203,17 @@ export class StreamEngine implements Engine {
 
   private audioNames: string[] = [];
   private want(): Desired {
-    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, titleCrop: 28 / 748, audio: this.audioNames });
+    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, rev: this.rev, titleCrop: 28 / 748, audio: this.audioNames });
   }
 
   /** Reconciles OBS to the layout now. Rebuilds until the picture sizes of newly bound windows are known (the title bar crop). */
-  async reconcileNow(): Promise<{ passes: number; requests: number }> {
+  reconcileNow(): Promise<{ passes: number; requests: number }> {
+    const run = this.chain.then(() => this.reconcileOnce(), () => this.reconcileOnce());
+    this.chain = run.catch(() => undefined); // one reconcile at a time: the loop and a command must not both remove the same input
+    return run;
+  }
+
+  private async reconcileOnce(): Promise<{ passes: number; requests: number }> {
     const c = this.obs;
     if (!c) throw new Error('OBS is not connected');
     this.force = false;
@@ -210,15 +231,33 @@ export class StreamEngine implements Engine {
     const wins = this.windows();
     for (const f of this.feeds()) {
       if (f.kind === 'browser') continue;
-      if (!shown.has(f.name) || !wins[f.name]) { this.black.delete(f.name); this.blackNow.delete(f.name); continue; }
+      const forget = () => { this.black.delete(f.name); this.blackNow.delete(f.name); this.blackSince.delete(f.name); };
+      if (!shown.has(f.name) || !wins[f.name]) { forget(); this.bound.delete(f.name); continue; }
+      if (this.bound.get(f.name) !== wins[f.name]) { forget(); this.bound.set(f.name, wins[f.name]); } // a new window: what was seen of the old one says nothing
       try {
         const r = await c.request('GetSourceScreenshot', { sourceName: feedInput(f.name), imageFormat: 'png', imageWidth: 64, imageHeight: 36 }, 2000);
         const dark = isBlack(decodePng(dataUriBytes(r.imageData)));
         const n = dark ? (this.black.get(f.name) ?? 0) + 1 : 0;
         this.black.set(f.name, n);
         if (n >= 2) this.blackNow.add(f.name); else this.blackNow.delete(f.name);
+        if (!dark) this.blackSince.delete(f.name);
+        else if (!this.blackSince.has(f.name)) this.blackSince.set(f.name, this.now());
+        else if (this.now() - this.blackSince.get(f.name)! >= (this.deps.healAfterMs ?? 8000)) await this.heal(f.name, wins[f.name]);
       } catch { /* not readable now */ }
     }
+  }
+
+  /** Recreates the capture of a feed that stays black while its client has a window. The tile shows the placeholder card meanwhile (state black). */
+  private async heal(name: string, win: number): Promise<void> {
+    const t = this.now();
+    let h = this.heals.get(name);
+    if (!h || h.win !== win) { h = { win, count: 0, last: 0 }; this.heals.set(name, h); }
+    if (h.count >= 3 || (h.count > 0 && t - h.last < (this.deps.healBackoffMs ?? 15_000) * h.count)) return;
+    h.count++; h.last = t;
+    this.blackSince.delete(name); this.black.delete(name);
+    (this.deps.log ?? ((l) => console.error(l)))(`stream: feed ${name} black for over ${Math.round((this.deps.healAfterMs ?? 8000) / 1000)} s with window ${win}: recreating its capture (heal ${h.count} of 3)`);
+    try { await this.obs!.request('RemoveInput', { inputName: feedInput(name) }); } catch (e) { if ((e as { code?: number }).code !== 600) throw e; }
+    await this.reconcileNow();
   }
 
   // ----- state -----
@@ -237,7 +276,7 @@ export class StreamEngine implements Engine {
     const feeds = this.feedInfos();
     const agents = feeds.filter((f) => f.kind === 'agent').map((f) => f.name);
     const tiles = tilesFor(this.onAir, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip })
-      .filter((t) => t.rect).map((t) => { const f = feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: f.label, line: f.line, state: f.state, kind: f.kind, rect: t.rect! }; });
+      .filter((t) => t.rect).map((t) => { const f = feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: t.rect! }; });
     return {
       serving: true,
       obs: { connected: !!this.obs && !this.obs.closed, ...(this.version ? { version: this.version } : {}), ...(this.profile ? { profile: this.profile } : {}), ...(this.collection ? { collection: this.collection } : {}), canvas: this.canvas, ...(this.onAir ? { onAir: this.onAir } : {}), ...(this.live ? { live: this.live } : {}), ...(this.warn || this.layoutError || this.lastError ? { warn: this.warn || this.layoutError || this.lastError } : {}) },
@@ -316,7 +355,7 @@ export class StreamEngine implements Engine {
     if (cmd === 'remove') {
       const a = arg!;
       const shown = this.feeds().some((f) => f.kind === 'agent' && f.name === a);
-      if (!shown) throw new Error(`${a} is not shown`);
+      if (!shown) return { ok: true, message: `${a} is not shown (already removed)` };
       const inSession = this.session.agents.includes(a) && !!L.agents.follow;
       this.saveLayout({ ...L, focus: L.focus === a ? 'owner' : L.focus, agents: { ...L.agents, names: L.agents.names.filter((n) => n !== a), hidden: inSession ? [...new Set([...L.agents.hidden, a])] : L.agents.hidden } });
       if (this.obs) await this.reconcileNow();
@@ -325,11 +364,16 @@ export class StreamEngine implements Engine {
     throw new Error('unknown command');
   }
 
+  private healNote(name: string): string {
+    const h = this.heals.get(name);
+    return h && h.count ? `  (capture healed ${h.count} time${h.count > 1 ? 's' : ''} for window ${h.win}, last ${Math.round((this.now() - h.last) / 1000)} s ago${h.count >= 3 ? '; gave up' : ''})` : '';
+  }
+
   private statusText(): string {
     const s = this.state();
     const lines = [`OBS ${s.obs.connected ? `${this.version}, profile ${s.obs.profile}, collection ${s.obs.collection}, canvas ${s.obs.canvas?.w}x${s.obs.canvas?.h}, on air: ${s.obs.onAir ?? '?'}` : 'not connected'}${s.obs.live ? `  LIVE OUTPUT: ${s.obs.live}` : ''}`];
     lines.push(`layout   focus ${s.layout.focus}, strip ${s.layout.strip ? 'on' : 'off'}, labels ${s.layout.labels ? 'on' : 'off'}, follows play session ${s.layout.follow ?? '(none)'}`);
-    for (const f of s.feeds) lines.push(`feed     ${f.name.padEnd(8)} ${f.state.padEnd(6)} ${f.kind === 'agent' ? 'slot ' + f.slot + '  ' : ''}${f.line}`);
+    for (const f of s.feeds) lines.push(`feed     ${f.name.padEnd(8)} ${f.state.padEnd(6)} ${f.kind === 'agent' ? 'slot ' + f.slot + '  ' : ''}${f.line}${this.healNote(f.name)}`);
     if (s.obs.warn) lines.push('note     ' + s.obs.warn);
     return lines.join('\n');
   }

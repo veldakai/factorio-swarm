@@ -25,7 +25,7 @@ export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefre
 
 export type Env = {
   layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window */ windows: Record<string, number>;
-  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** title bar share of a window capture */ titleCrop: number;
+  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay address */ rev?: string; /** title bar share of a window capture */ titleCrop: number;
 };
 
 export function desiredState(e: Env): Desired {
@@ -34,7 +34,7 @@ export function desiredState(e: Env): Desired {
   const page = (name: string, url: string, w = c.w, h = c.h): DesiredInput => ({ name, kind: 'browser_source', settings: { url, width: w, height: h } });
   const inputs: DesiredInput[] = [
     ...feeds.map((f) => (f.kind === 'browser' ? page(feedInput(f.name), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: feedInput(f.name), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name] ?? 0, show_cursor: false, show_hidden_windows: true } })), // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
-    page(OVERLAY, e.control + '/overlay'), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'),
+    page(OVERLAY, e.control + '/overlay' + (e.rev ? '?v=' + e.rev : '')), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'),
   ];
   const audio = (e.audio ?? []).map((source) => ({ source, rect: full, audio: true as const }));
   // The owner's game sound comes with its window capture (the macOS Screen Capture source carries the sound of that window's application).
@@ -152,6 +152,7 @@ export async function reconcile(c: ObsWs, wanted: Desired | ((have: Observed) =>
       let bad: { requestType: string; comment?: string; code?: number } | undefined;
       res.forEach((r, i) => {
         if (r.ok) return;
+        if (r.code === 600 && /^Remove/.test(r.requestType)) return; // removing what is already gone is done
         const q = part[i];
         if (q?.requestType === 'CreateSceneItem' && /^swarm-mic$/.test(String(q.requestData?.sourceName))) refused.add(String(q.requestData!.sceneName) + '\n' + String(q.requestData!.sourceName));
         else bad ??= r;
