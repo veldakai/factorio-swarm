@@ -1,0 +1,6 @@
+stuck: team: nothing to take
+summary outcome=stuck goals=1/2 steps=12 cost=0.0123 seconds=50
+trace /gone/runtime/traces/20990101-000001/kit.jsonl
+stopped (interrupted): SIGTERM
+summary outcome=stopped goals=0/2 steps=1 cost=0.0010 seconds=3
+trace /gone/runtime/traces/20990101-010001/kit.jsonl
