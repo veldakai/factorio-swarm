@@ -24,6 +24,7 @@ test('audio definitions: device, volume, monitoring, sync and every filter in or
 test('copyAudio makes the inputs with filters, volume, monitoring and sync, and never starts or stops an output', async () => {
   const obs = await fakeObs((t) => {
     if (t === 'GetInputList') return { inputs: [] };
+    if (t === 'GetSceneList') return { scenes: [{ sceneName: 'Overview' }] };
     if (t === 'GetSourceFilterList') return { filters: [] };
     if (/Status$/.test(t)) { if (t === 'GetReplayBufferStatus') throw { code: 604, comment: 'Replay buffer is not available.' }; return { outputActive: false }; }
     return {};
@@ -68,19 +69,18 @@ test('the resolution is only changed in the Factorio Swarm profile', async () =>
   } finally { await obs.close(); }
 });
 
-test('copyProfile copies a profile folder once, renames it in basic.ini and leaves the source untouched', () => {
+test('copyProfile copies a profile folder into the Factorio Swarm one, renames it in basic.ini and leaves the source untouched', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'obshome-'));
   try {
     const src = path.join(home, 'basic/profiles/Mine');
     fs.mkdirSync(src, { recursive: true });
     fs.writeFileSync(path.join(src, 'basic.ini'), '[General]\nName=Mine\n\n[Video]\nBaseCX=1920\nName=keep\n');
     fs.writeFileSync(path.join(src, 'service.json'), '{"x":1}');
-    assert.equal(copyProfile('Mine', home), true);
-    const dst = path.join(home, 'basic/profiles', PROFILE);
+    copyProfile('Mine', home);
+    const dst = path.join(home, 'basic/profiles', 'Factorio_Swarm');
     assert.equal(fs.readFileSync(path.join(dst, 'basic.ini'), 'utf8'), `[General]\nName=${PROFILE}\n\n[Video]\nBaseCX=1920\nName=keep\n`);
     assert.equal(fs.readFileSync(path.join(dst, 'service.json'), 'utf8'), '{"x":1}');
     assert.equal(fs.readFileSync(path.join(src, 'basic.ini'), 'utf8').includes('Name=Mine'), true);
-    assert.equal(copyProfile('Mine', home), false, 'a second call changes nothing');
     assert.throws(() => copyProfile('Nope', fs.mkdtempSync(path.join(os.tmpdir(), 'obshome2-'))), /no OBS profile named Nope/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

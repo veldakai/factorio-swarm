@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Stream key</title>
+<style>body{font:13px -apple-system,Helvetica,Arial,sans-serif;color:#d8d8d8;background:#2d2d2d;margin:0;padding:12px}
+label{display:block;margin-bottom:6px}select{width:100%;padding:6px;background:#3b3b3b;color:#fff;border:1px solid #555;border-radius:4px}
+p{color:#999;margin-top:10px;line-height:1.4}</style></head>
+<body>
+<label for="role">What this key does</label>
+<select id="role">
+<option value="">Choose...</option>
+<option value="overview">Overview</option><option value="grid">Grid</option><option value="board">Board</option>
+<option value="starting">Starting soon</option><option value="brb">Be right back</option>
+<option value="focus-owner">Focus owner</option>
+<option value="focus-1">Focus slot 1</option><option value="focus-2">Focus slot 2</option><option value="focus-3">Focus slot 3</option><option value="focus-4">Focus slot 4</option>
+<option value="next">Next</option><option value="prev">Previous</option>
+<option value="strip">Strip on/off</option><option value="labels">Labels on/off</option>
+</select>
+<p>A slot key shows the agent in that slot and is dimmed when the slot is empty. Needs <code>swarm stream serve</code> (or <code>swarm play start --stream</code>) running.</p>
+<script>
+let ws, uuid, settings = {};
+function connectElgatoStreamDeckSocket(port, inUUID, registerEvent, info, actionInfo) {
+  uuid = inUUID;
+  try { settings = (JSON.parse(actionInfo).payload || {}).settings || {}; } catch (e) {}
+  document.getElementById('role').value = settings.role || '';
+  ws = new WebSocket('ws://127.0.0.1:' + port);
+  ws.onopen = () => ws.send(JSON.stringify({ event: registerEvent, uuid: inUUID }));
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.event === 'didReceiveSettings') { settings = m.payload.settings || {}; document.getElementById('role').value = settings.role || ''; } };
+}
+document.getElementById('role').addEventListener('change', (e) => {
+  settings.role = e.target.value;
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ event: 'setSettings', context: uuid, payload: settings }));
+});
+</script></body></html>

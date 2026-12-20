@@ -65,6 +65,8 @@ export function readAudioDefs(collection: string, home = OBS_HOME): AudioDef[] {
 export async function copyAudio(c: ObsWs, defs: AudioDef[], homeScene: string): Promise<string[]> {
   await requireQuiet(c, 'changing audio');
   const have = new Set(((await c.request('GetInputList')).inputs as { inputName: string }[]).map((i) => i.inputName));
+  const scenes = ((await c.request('GetSceneList')).scenes as { sceneName: string }[]).map((s) => s.sceneName);
+  if (!scenes.includes(homeScene)) { if (scenes.length) homeScene = scenes[0]; else await c.request('CreateScene', { sceneName: homeScene }); }
   const out: string[] = [];
   for (const d of defs) {
     const name = d.role === 'mic' ? MIC : DESKTOP;
@@ -97,7 +99,7 @@ export async function audioCheck(conn: ObsConnection, ms = 2500): Promise<AudioR
     c.onEvent((e) => {
       if (e.eventType !== 'InputVolumeMeters') return;
       for (const inp of (e.eventData?.inputs ?? []) as { inputName: string; inputLevelsMul: number[][] }[]) {
-        const m = Math.max(0, ...inp.inputLevelsMul.map((ch) => ch[1] ?? 0)); // peak (post-fader) of each channel
+        const m = Math.max(0, ...inp.inputLevelsMul.map((ch) => ch[2] ?? 0)); // the input peak of each channel (before the volume fader)
         peaks.set(inp.inputName, Math.max(peaks.get(inp.inputName) ?? 0, m));
       }
     });
@@ -113,26 +115,37 @@ export async function audioCheck(conn: ObsConnection, ms = 2500): Promise<AudioR
   } finally { c.close(); }
 }
 
-/** Makes the Factorio Swarm profile as a copy of `from` (a profile folder) when it is not there; returns true when it was made. */
-export function copyProfile(from: string, home = OBS_HOME): boolean {
+/** Puts a copy of the profile folder `from` into the Factorio_Swarm profile folder that OBS made, named Factorio Swarm in its basic.ini. */
+export function copyProfile(from: string, home = OBS_HOME): void {
   const dir = path.join(home, 'basic/profiles');
-  const src = path.join(dir, from), dst = path.join(dir, PROFILE);
-  if (fs.existsSync(dst)) return false;
+  const src = path.join(dir, from), dst = path.join(dir, PROFILE.replace(/ /g, '_')); // OBS names the folder of a profile like this
   if (!fs.existsSync(src)) throw new Error(`no OBS profile named ${from} to copy`);
-  execFileSync('cp', ['-R', src, dst], { timeout: 10_000 }); // a copy by the operating system: this tool never reads the files
+  fs.mkdirSync(dst, { recursive: true });
+  execFileSync('cp', ['-R', src + '/.', dst], { timeout: 10_000 }); // a copy by the operating system: this tool never reads the files
   execFileSync('sed', ['-i', '', `/^\\[General\\]$/,/^\\[/ s/^Name=.*/Name=${PROFILE}/`, path.join(dst, 'basic.ini')], { timeout: 5000 });
-  return true;
 }
 
-/** Switches to the Factorio Swarm profile (making it from `from` first), when no output is live. */
+/**
+ * Switches to the Factorio Swarm profile, when no output is live. OBS lists profiles only when it makes or loads them, so a new one is
+ * made by OBS itself (CreateProfile), left, filled with a copy of `from` on disk while it is not current, and then switched to:
+ * OBS loads the copy, service and encoder settings included, and the stream key is never read here.
+ */
 export async function ensureProfile(c: ObsWs, from: string): Promise<string> {
   const cur = (await c.request('GetProfileList')) as { currentProfileName: string; profiles: string[] };
   if (cur.currentProfileName === PROFILE) return `profile ${PROFILE} is current`;
   await requireQuiet(c, 'switching the OBS profile');
-  const made = copyProfile(from);
-  if (made) await new Promise((r) => setTimeout(r, 500));
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const made = !cur.profiles.includes(PROFILE);
+  if (made) {
+    if (!cur.profiles.includes(from)) throw new Error(`no OBS profile named ${from} to copy`);
+    await c.request('CreateProfile', { profileName: PROFILE }, 8000);
+    await wait(800);
+    await c.request('SetCurrentProfile', { profileName: cur.currentProfileName }, 8000); // OBS writes the new profile's defaults and leaves it
+    await wait(800);
+    copyProfile(from);
+  }
   await c.request('SetCurrentProfile', { profileName: PROFILE }, 8000);
-  await new Promise((r) => setTimeout(r, 1500));
+  await wait(1500);
   const after = (await c.request('GetProfileList')).currentProfileName;
   if (after !== PROFILE) throw new Error(`OBS did not switch to the ${PROFILE} profile (it is on ${after})`);
   return `${made ? 'made' : 'switched to'} profile ${PROFILE}${made ? ` as a copy of ${from}` : ''}`;

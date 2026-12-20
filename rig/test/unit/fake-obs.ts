@@ -4,27 +4,31 @@ import { createHash } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { authString } from '../../src/stream/obsws.ts';
 
-function frame(text: string): Buffer {
+export function frame(text: string): Buffer {
   const p = Buffer.from(text);
   const head = p.length < 126 ? Buffer.from([0x81, p.length]) : p.length < 65536 ? Buffer.from([0x81, 126, p.length >> 8, p.length & 255]) : (() => { const b = Buffer.alloc(10); b[0] = 0x81; b[1] = 127; b.writeBigUInt64BE(BigInt(p.length), 2); return b; })();
   return Buffer.concat([head, p]);
 }
 
-/** Decodes the masked text frames a client sent (enough for tests: single, unfragmented text frames). */
-function* frames(buf: Buffer): Generator<string> {
+/** Decodes the masked text frames a client sent; returns them and the bytes of an incomplete last frame. */
+export function parseFrames(buf: Buffer): { texts: string[]; rest: Buffer } {
+  const texts: string[] = [];
   let i = 0;
   while (i + 2 <= buf.length) {
     const op = buf[i] & 15;
     let len = buf[i + 1] & 127;
     let o = i + 2;
-    if (len === 126) { len = buf.readUInt16BE(o); o += 2; } else if (len === 127) { len = Number(buf.readBigUInt64BE(o)); o += 8; }
+    if (len === 126) { if (buf.length < o + 2) break; len = buf.readUInt16BE(o); o += 2; } else if (len === 127) { if (buf.length < o + 8) break; len = Number(buf.readBigUInt64BE(o)); o += 8; }
+    if (buf.length < o + 4 + len) break;
     const mask = buf.subarray(o, o + 4); o += 4;
     const data = Buffer.from(buf.subarray(o, o + len));
     for (let k = 0; k < data.length; k++) data[k] ^= mask[k % 4];
     i = o + len;
-    if (op === 1) yield data.toString('utf8');
+    if (op === 1) texts.push(data.toString('utf8'));
   }
+  return { texts, rest: buf.subarray(i) };
 }
+export function* frames(buf: Buffer): Generator<string> { yield* parseFrames(buf).texts; }
 
 export type FakeObs = { port: number; url: string; requests: { type: string; data?: any }[]; send: (event: object) => void; close: () => Promise<void> };
 

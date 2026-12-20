@@ -110,7 +110,7 @@ export async function observe(c: ObsWs): Promise<Observed> {
   const sceneNames: string[] = (sl.scenes as { sceneName: string }[]).map((s) => s.sceneName);
   const ours = (il.inputs as { inputName: string; inputKind: string }[]).filter((i) => isOwned(i.inputName));
   const results = await c.batch([...sceneNames.map((sceneName) => ({ requestType: 'GetSceneItemList', requestData: { sceneName } })), ...ours.map((i) => ({ requestType: 'GetInputSettings', requestData: { inputName: i.inputName } }))]);
-  const bad = results.find((r) => !r.ok);
+  const bad = results.find((r) => !r.ok && !(r.requestType === 'GetInputSettings' && r.code === 600)); // an input that vanished since the list is just gone
   if (bad) throw new Error(`OBS: ${bad.requestType} failed: ${bad.comment ?? bad.code}`);
   const scenes: Observed['scenes'] = {};
   sceneNames.forEach((n, i) => {
@@ -120,7 +120,7 @@ export async function observe(c: ObsWs): Promise<Observed> {
     });
   });
   const inputs: Observed['inputs'] = {};
-  ours.forEach((i, k) => { inputs[i.inputName] = { kind: i.inputKind, settings: results[sceneNames.length + k].data?.inputSettings ?? {} }; });
+  ours.forEach((i, k) => { if (!results[sceneNames.length + k].ok) return; inputs[i.inputName] = { kind: i.inputKind, settings: results[sceneNames.length + k].data?.inputSettings ?? {} }; });
   return { scenes, inputs };
 }
 
