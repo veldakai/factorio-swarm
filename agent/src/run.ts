@@ -30,7 +30,9 @@ import { BOARD_PROMPT, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
-import { makeUpkeep, type UpkeepHands } from './upkeep.ts';
+import { makeUpkeep, upkeepHandsOf } from './upkeep.ts';
+import { guardHands, noBoardHands } from './hands-guard.ts';
+import { Ownership } from './ownership.ts';
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
 import { emitFlow } from './flow.ts';
@@ -109,20 +111,27 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const { tracer, file } = fileTracer(d.tracesDir, d.run, a.agent, tele?.onSpan);
   const model = tele ? telemetryModel(d.model, tele) : d.model;
   const conn = await d.connect();
+  // The one choke point: from here on nothing uses conn.hands. With a board every hand is wrapped by the board's areas and the ownership
+  // record (agent/src/hands-guard.ts); the model's tools, the filler, upkeep, the watch and refuel rounds, help tasks and the final
+  // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
+  const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
+  const hands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own }) : noBoardHands(conn.hands);
+  const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) : undefined;
+  const view = (m: Memory) => (d.board ? ownView(m, mine) : m); // with a board, what upkeep and the filler look at is this agent's own
   const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, charter: charter as Charter, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined;
-  const modelHands = team ? ownHands(conn.hands as unknown as { looks: { memory: Memory } } & Hands) : conn.hands; // the model's tools see only the machines this agent placed
+  const modelHands = d.board ? ownHands(hands as unknown as { looks: { memory: Memory } } & typeof hands, mine) as typeof hands : hands; // the model's tools see only the machines this agent placed
   let discard = false;
   const ears = book && conn.heard
-    ? new Ears({ heard: conn.heard, say: (t) => conn.hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are; in a team game (--team) it works only on what this agent placed.
     const focus: { f?: () => Promise<Focus | undefined> } = {};
-    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: team ? ownView(conn.memory) : conn.memory, hands: fillerHandsOf(conn.hands), tick: conn.tick, tracer, focus: () => focus.f?.(),
-      ...(team ? { owned: (m: { name: string; position: { x: number; y: number } }) => placedByMe(conn.memory!)(m.name, m.position) } : {}), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
+    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: view(conn.memory), hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(),
+      ...(mine ? { owned: (m: { name: string; position: { x: number; y: number } }) => mine(m.name, m.position) } : {}), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}) });
-    const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick) : undefined;
+    const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick, own) : undefined;
     const one = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: modelHands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
@@ -145,24 +154,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // The planner has its own hourly cap and spend file: the operator's cap does not pay for plans.
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
-      const h = conn.hands as unknown as RefuelHands & Hands; // the Player with its looks
-      const upkeepHands: UpkeepHands = {
-        guiOpen: async () => (await h.self()).opened !== 'none',
-        position: async () => (await h.self()).position,
-        carried: async (item) => { const inv = await h.looks.inventory({ refresh: true }); return inv.ok ? inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) : null; },
-        cursor: async () => (await h.self()).cursor?.name ?? null,
-        walkTo: (p, reach, ms) => h.walkTo(p, reach, ms),
-        takeFrom: (e, item) => h.takeFrom(e, item),
-        round: (r) => refuelRound(h as RefuelHands, { reserve: 0, ...r }),
-        changed: (k) => h.looks.changed(k),
-      };
-      const upkeep = makeUpkeep({ memory: team ? ownView(conn.memory) : conn.memory, tick: conn.tick, hands: upkeepHands, burn: burnOf(loadGameData()) });
+      const upkeep = makeUpkeep({ memory: view(conn.memory), tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()) });
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
-        lookProduction: async (frames) => { for (const f of frames) await conn.hands.looks.production(f, { refresh: true }); },
-        where: async () => (await conn.hands.self()).position,
-        refuelRound: () => refuelRound(conn.hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
+        lookProduction: async (frames) => { for (const f of frames) await hands.looks.production(f, { refresh: true }); },
+        where: async () => (await hands.self()).position,
+        refuelRound: () => refuelRound(modelHands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(team ? { team, mine: placedByMe(conn.memory) } : {}),
+        ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(planner ? { planner } : {}) });
       emitFlow(tracer, file); // idle share and longest stall of this run, by the definition of swarm flow
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
@@ -174,7 +172,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     return [...describeOutcome(out, file), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' ? 'blocked' : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
   } finally {
     // A killed run may have a primitive in flight that holds a key: let go before the connection closes.
-    if (d.signal?.aborted) await Promise.race([conn.hands.releaseAll(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+    if (d.signal?.aborted) await Promise.race([hands.releaseAll(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
     conn.close();
     if (tele) await tele.close(discard); // already closed on the normal paths
   }

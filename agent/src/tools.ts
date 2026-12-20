@@ -17,6 +17,7 @@ import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { RateCheck } from './goals.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waiter } from './filler.ts';
+import { readOnlyHands } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'call' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
@@ -676,7 +677,7 @@ export function waitUntilTool(waiter?: Waiter): Tool {
     async run(h, i) {
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
       if (!p.ok) return { ok: false, reason: p.reason };
-      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(h), tick: async () => (await h.self()).tick });
+      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
       const r = await w.wait(p.cond, i.max_seconds as number);
       return { ok: true, held: r.held, waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
     },

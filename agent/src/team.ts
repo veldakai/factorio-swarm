@@ -6,7 +6,8 @@
 //      those (a count is cut down to the number it placed, none placed means done). The unit is done when every agent on the board said so.
 //   3. Exclusive units (bag goals, the lab) are taken one at a time by whoever is free once every build unit is done.
 //   4. An agent with no unit to take helps: it supplies the partner's unit (coal, ore, plates into a chest) and answers board requests. It
-//      never touches the partner's machines unless a board request from the partner asks for it.
+//      never touches the partner's machines, whatever a request says: the hands refuse it (agent/src/hands-guard.ts); a request is met
+//      by delivering into a chest the partner marked shared, or into one the helper marked shared.
 //   5. A finished unit gives back its area claims. A failed unit is marked failed, not released.
 //   6. Fuel upkeep and the watch rounds work only on machines this agent placed.
 import type { Board, Task } from './board.ts';
@@ -145,6 +146,29 @@ export class Team {
     return { kind: 'wait', reason: `waiting for ${active.map((u) => `${u.id} (${state(u)!.agent})`).join(', ')}` };
   }
 
+  /**
+   * Whether this run may report complete. It posts this agent's fresh verdict for each shared unit it worked, then needs: none of its own
+   * final checks open, and for every shared unit a fresh "done" verdict from each other agent that worked it (a count of machines is
+   * judged per owner, so one owner's verdict says nothing about the other's part). Anything missing is listed, and the run is partial.
+   */
+  async completion(openIds: string[]): Promise<{ open: string[]; waiting: string[] }> {
+    const shared = this.units.filter((u) => u.mode === 'shared');
+    for (const u of shared) if (this.held.has(u.id)) await this.board.setVerdict(this.agent, u.id, !openIds.some((id) => containsId(u.goal, id)));
+    const tasks = await this.board.allTasks(this.agent);
+    const verdicts = await this.board.freshVerdicts();
+    const waiting: string[] = [];
+    for (const u of shared) {
+      const t = tasks.find((x) => x.goal === unitText(u));
+      if (!t) continue;
+      for (const owner of new Set([t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])].filter((n): n is string => !!n && n !== this.agent))) {
+        const v = verdicts.find((x) => x.agent === owner && x.unit === u.id);
+        if (!v) waiting.push(`${u.id}: no fresh verdict from ${owner}`);
+        else if (!v.done) waiting.push(`${u.id}: ${owner}'s part is not done`);
+      }
+    }
+    return { open: openIds, waiting };
+  }
+
   /** The unit failed for this agent: marked failed (the partner does not repeat it) and its claims are given back. */
   async fail(unit: Unit, reason: string): Promise<void> {
     const t = (await this.board.allTasks(this.agent)).find((x) => x.goal === unitText(unit) && x.state === 'claimed' && (x.agent === this.agent || x.also?.includes(this.agent)));
@@ -163,11 +187,11 @@ export class Team {
     const lines = [`Team goals (you are ${this.agent}; the other agents work the same base): done: ${doneIds.join(', ') || 'none'}; held: ${held.join('; ') || 'none'}; open: ${open.join(', ') || 'none'}${failedIds.length ? `; failed: ${failedIds.join(', ')}` : ''}.`];
     if (!unit) return lines;
     lines.push(unit.mode === 'shared'
-      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. Your goal below is already cut to your own machines. Look at the partner's machines only to look; never insert into, mine or take from them unless a board request from the partner asks for it.`
+      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. Your goal below is already cut to your own machines. Look at the partner's machines only to look: inserting into, mining or taking from them is refused by the game code.`
       : unit.mode === 'build'
         ? `Your part: "${unit.id}". Claim the area you build in (board_claim_area) before placing anything. Do not build what a partner's part already covers.`
         : `Your part: "${unit.id}", yours alone for now. Take plates and ore from your own machines first; ask the partner with board_request for what only they can supply.`);
-    lines.push(`Machines you did not place belong to the partner: do not move, mine or take from them.`);
+    lines.push(`Machines you did not place are not yours (the partner's or a human's): the game code refuses to touch them. Share through a chest marked shared (board_share).`);
     return lines;
   }
 
@@ -176,9 +200,9 @@ export class Team {
     const v = await this.board.list(this.agent);
     const reqs = v.requests.filter((r) => r.from !== this.agent).map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`);
     return [
-      `You have no part of your own to take now. Your partner works "${unit.id}: ${unit.title}". Help without touching their machines: carry coal, ore or plates into a chest near their work (or yours) and tell them with board_message; hand-mine ore for them; craft what they ask for.`,
+      `You have no part of your own to take now. Your partner works "${unit.id}: ${unit.title}". Help without touching their machines (the game code refuses it): carry coal, ore or plates into a chest near their work, or into a chest you place and mark shared with board_share, and tell them with board_message; hand-mine ore for them; craft what they ask for.`,
       reqs.length ? `Open requests to the team: ${reqs.join('; ')}. When one is met, close it with board_request_met.` : 'No open requests: look at the board (board_list), keep your own machines fuelled and working, and do one useful thing that makes the partner\'s part easier.',
-      'Do not insert into, mine or take from the partner\'s machines unless a board request from them asks for it. When you have done what you can in a few steps, call finish_task with status done and a short reason.',
+      'A board request never lets you touch the partner\'s machines or chests that are not marked shared. When you have done what you can in a few steps, call finish_task with status done and a short reason.',
     ].join('\n');
   }
 }
@@ -187,11 +211,13 @@ export class Team {
  * A view of Memory that shows only the machines this agent placed (a hover fact counts when a placement of the same name stands within
  * one tile). Used by fuel upkeep and the shared goals. Everything else (inventory, around, map) is as in Memory.
  */
-export function ownView(memory: Memory): Memory {
+export function ownView(memory: Memory, isMine?: (name: string, position: Pos) => boolean): Memory {
   const view = Object.create(memory) as Memory;
   const mineKey = (key: string): boolean => {
     const h = memory.recall<{ name?: string; position?: Pos }>('at', key, { tick: 0, wall: 0 })?.value;
-    return !!h?.position && placedFacts(memory).some((p) => p.name === h.name && Math.hypot(p.position.x - h.position!.x, p.position.y - h.position!.y) < 1);
+    if (!h?.position || !h.name) return false;
+    if (isMine) return isMine(h.name, h.position); // the ownership record: what any hand placed, kept over restarts
+    return placedFacts(memory).some((p) => p.name === h.name && Math.hypot(p.position.x - h.position!.x, p.position.y - h.position!.y) < 1);
   };
   view.keys = (kind: string) => (kind === 'at' ? memory.keys('at').filter(mineKey) : memory.keys(kind));
   return view;
@@ -203,8 +229,8 @@ export function placedByMe(memory: Memory): (name: string, position: Pos) => boo
 }
 
 /** The same hands, but the looks' Memory shows only this agent's machines: the model's refuel tool then visits only those. */
-export function ownHands<H extends { looks: { memory: Memory } }>(hands: H): H {
-  const own = ownView(hands.looks.memory);
+export function ownHands<H extends { looks: { memory: Memory } }>(hands: H, isMine?: (name: string, position: Pos) => boolean): H {
+  const own = ownView(hands.looks.memory, isMine);
   const wrap = <T extends object>(t: T, over: Record<string, unknown> = {}): T => new Proxy(t, {
     get(target, k) {
       if (typeof k === 'string' && k in over) return over[k];

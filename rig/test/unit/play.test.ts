@@ -63,7 +63,7 @@ test('one agent process per client: owner, Haiku, burner-city, caps, board; --sh
   const o = opts();
   const none = buildAgents(o, {});
   assert.equal(none.length, 2);
-  assert.deepEqual(none[0].argv.slice(1), ['agent', 'run', 'mira', '--charter', 'burner-city-2', '--model', 'claude-haiku-5-5', '--cap', '1', '--max-steps', '50', '--playbook', 'burner-city', '--owner', 'Alexa']);
+  assert.deepEqual(none[0].argv.slice(1), ['agent', 'run', 'mira', '--charter', 'burner-city-2', '--team', '--model', 'claude-haiku-5-5', '--cap', '1', '--max-steps', '50', '--playbook', 'burner-city', '--owner', 'Alexa']);
   assert.ok(!none[0].argv.includes('--shadow-jev'));
   const withKey = buildAgents(o, { JEV_API_KEY: KEY });
   assert.ok(withKey[0].argv.includes('--shadow-jev'));

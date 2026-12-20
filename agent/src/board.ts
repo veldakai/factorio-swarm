@@ -17,7 +17,11 @@ export type Task = { id: string; goal: string; state: TaskState; agent?: string;
 export type Request = { id: string; from: string; text: string; state: 'open' | 'met'; by?: string; at: number };
 export type Claim = { id: string; rect: Rect; owner: string; human: boolean; purpose: string; expiresAt: number | null };
 export type Msg = { id: number; from: string; to: string; text: string; tick: number | null; at: number };
-type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[] };
+/** What one agent last judged about one unit of a shared goal, with the time (a fresh one is the proof the part holds now). */
+export type Verdict = { agent: string; unit: string; done: boolean; at: number };
+type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; verdicts?: Verdict[] };
+/** A verdict older than this is not fresh. */
+export const VERDICT_TTL_MS = 10 * 60_000;
 export const MAX_OPEN_REQUESTS = 5;
 const REQUEST_CHARS = 160;
 export type BoardEvent = { kind: string; at: number; agent?: string; [k: string]: unknown };
@@ -223,13 +227,15 @@ export class Board {
 
   /** A human's (or the lead's) protected area: owner "human:NAME", never lapses, any size, can overlap nothing live.
    *  Refused when NAME is the name of an agent. */
-  async protect(name: string, rect: Rect, purpose: string): Promise<Res<{ claim: Claim }>> {
+  async protect(name: string, rect: Rect, purpose: string, o: { evictAgents?: boolean } = {}): Promise<Res<{ claim: Claim }>> {
     if (typeof name !== 'string' || !NAME_RE.test(name)) return { ok: false, reason: `"${name}" is not a valid name` };
     if (!rect || !finiteRect(rect)) return { ok: false, reason: 'the area needs four finite numbers' };
     const known = this.knownAgents();
     return this.withLock((s, emit) => {
       if (known.includes(name) || s.agents.includes(name)) return { ok: false, reason: `"${name}" is the name of an agent: a human claim needs a human's name` };
       const r = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
+      // A human's place wins over an agent's claim (the session asks for it): the agent's claim is taken back, its owner is told by the refusal at its next call.
+      if (o.evictAgents) for (const c of s.claims.filter((c) => !c.human && overlaps(c.rect, r))) { s.claims = s.claims.filter((x) => x !== c); emit({ kind: 'claim_evicted', agent: c.owner, claim: c.id, by: HUMAN_PREFIX + name }); }
       const hit = s.claims.find((c) => overlaps(c.rect, r) && c.owner !== HUMAN_PREFIX + name);
       if (hit) { emit({ kind: 'claim_conflict', agent: HUMAN_PREFIX + name, rect: r, owner: hit.owner }); return { ok: false, reason: `overlaps ${fmt(hit.rect)} claimed by ${who(hit)}`, owner: hit.owner }; }
       const c: Claim = { id: 'c' + ++s.seq, rect: r, owner: HUMAN_PREFIX + name, human: true, purpose: purpose.slice(0, 80), expiresAt: null };
@@ -331,18 +337,36 @@ export class Board {
 
   /** May this agent change the world inside these rectangles (a point is a degenerate rectangle)? Refused when any touches a
    *  live claim of anyone else, or is not a finite rectangle. A refusal is counted. */
-  async check(agent: string, rects: Rect[], action: string): Promise<Res<{ owner?: undefined }>> {
+  async check(agent: string, rects: Rect[], action: string, o: { humansOnly?: boolean } = {}): Promise<Res<{ owner?: undefined }>> {
     if (!rects.length || !rects.every(finiteRect)) return { ok: false, reason: `refused: ${action} needs a finite position`, owner: undefined };
     return this.withLock((s, emit) => {
       this.touch(s, agent);
       for (const r of rects) {
-        const hit = s.claims.find((c) => c.owner !== agent && overlaps(c.rect, r));
+        const hit = s.claims.find((c) => c.owner !== agent && (!o.humansOnly || c.human) && overlaps(c.rect, r));
         if (!hit) continue;
         emit({ kind: 'violation_refused', agent, action, rect: r, owner: hit.owner, human: hit.human });
         return { ok: false, reason: `refused: ${fmt(r)} is inside ${fmt(hit.rect)}, claimed by ${who(hit)}${hit.human ? ' (a human; protected)' : ''} for "${hit.purpose}". Work in your own claimed area or claim another one`, owner: hit.owner };
       }
       return { ok: true };
     });
+  }
+
+  /** Logs a refusal the hands made (ownership), so the count by reason can be read from events.jsonl. */
+  async noted(agent: string, kind: string, fields: Record<string, unknown>): Promise<void> {
+    await this.withLock((s, emit) => { this.touch(s, agent); emit({ kind, agent, ...fields }); });
+  }
+
+  /** This agent's judgement of one unit of a shared goal, as of now. */
+  async setVerdict(agent: string, unit: string, done: boolean): Promise<void> {
+    await this.withLock((s) => {
+      this.touch(s, agent);
+      s.verdicts = [...(s.verdicts ?? []).filter((v) => !(v.agent === agent && v.unit === unit)), { agent, unit, done, at: this.now() }];
+    });
+  }
+
+  /** The verdicts that are fresh (at most VERDICT_TTL_MS old). */
+  async freshVerdicts(): Promise<Verdict[]> {
+    return this.withLock((s) => (s.verdicts ?? []).filter((v) => this.now() - v.at <= VERDICT_TTL_MS));
   }
 
   /** The events logged so far, optionally of one kind. */

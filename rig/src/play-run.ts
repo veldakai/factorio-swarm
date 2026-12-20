@@ -215,10 +215,10 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       } else if (w.kind === 'protect') {
         if (!board) { watch.haveClaim[w.human.name] = true; note(s, 'no team board: the human is not protected (start without --no-team)'); return; }
         for (const r of [16, 8, 4]) {
-          const res = await board.protect(w.human.name, around(w.human.x, w.human.y, r), 'human: where they stand');
+          const res = await board.protect(w.human.name, around(w.human.x, w.human.y, r), 'human: where they stand', { evictAgents: true });
           if (res.ok) { s.protections[w.human.name] = { id: res.claim.id, rect: res.claim.rect }; watch.haveClaim[w.human.name] = true; watch.protectedAt[w.human.name] = Date.now(); note(s, `protecting ${w.human.name}: ${r * 2} by ${r * 2} tiles around them`); return; }
         }
-        note(s, `cannot protect ${w.human.name} yet (an agent's claim overlaps): trying again`);
+        note(s, `cannot protect ${w.human.name} yet: trying again`);
       } else {
         const have = s.protections[w.human.name];
         if (!board || !have) return;
@@ -226,7 +226,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         if (!box.n || box.x1 === undefined || box.y1 === undefined || box.x2 === undefined || box.y2 === undefined) return;
         const built: Rect = { x1: Math.floor(box.x1) - 3, y1: Math.floor(box.y1) - 3, x2: Math.ceil(box.x2) + 3, y2: Math.ceil(box.y2) + 3 };
         if (inside(built, have.rect)) return;
-        const res = await board.protect(w.human.name, union(have.rect, built), 'human: what they built');
+        const res = await board.protect(w.human.name, union(have.rect, built), 'human: what they built', { evictAgents: true });
         if (!res.ok) { note(s, `cannot widen ${w.human.name}'s area: ${res.reason.slice(0, 80)}`); return; }
         await board.unprotect(w.human.name, have.id);
         s.protections[w.human.name] = { id: res.claim.id, rect: res.claim.rect };

@@ -267,7 +267,7 @@ test('the driver judges a shared goal by the machines this agent placed: the par
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('a team run ends complete when every unit is done even if a final check is not true at the last look, and names it', async () => {
+test('a team run ends partial, not complete, when every unit is done but a final check is not true at the last look, and names it', async () => {
   const dir = tmp();
   const board = new Board(dir);
   const memory = new Memory();
@@ -284,7 +284,7 @@ test('a team run ends complete when every unit is done even if a final check is 
     team: new Team({ board, agent: 'a1', charter: c, memory }),
     runOne: async () => { throw new Error('no task should run'); },
   });
-  assert.equal(out.outcome, 'complete');
-  assert.match(out.detail, /team: every unit done, 1 final checks not true at the last look \(fuel\)/);
+  assert.equal(out.outcome, 'partial');
+  assert.match(out.detail, /every unit done on the board but not proven now. Open goals: fuel/);
   fs.rmSync(dir, { recursive: true, force: true });
 });

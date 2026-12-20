@@ -1,0 +1,88 @@
+// Who owns what on the map, for one agent: the entities it placed itself (recorded by every hand that places, saved next to the board
+// so a restart does not forget), the containers it marked shared, and the natural things nobody owns (ore, trees, rocks, fish, the
+// crash site). Everything else belongs to someone else: a human, or another agent, whose own record names it.
+import fs from 'node:fs';
+import path from 'node:path';
+
+export type Pos = { x: number; y: number };
+type Row = { name: string; x: number; y: number };
+type Saved = { placed: Row[]; shared: Pos[] };
+
+/** Ore, trees, rocks, fish, cliffs and the wreckage of the crash site: nobody's, anyone may mine them (outside a protected area). */
+const NATURAL_NAME = /^(crash-site|big-rock|huge-rock|fish$|cliff|iron-ore$|copper-ore$|coal$|stone$|uranium-ore$|crude-oil$|scrap$|dead-|dry-|green-coral|garballo|yumako|jellystem|ruined-)|(^|-)(tree|rock|trunk)(-|$)/;
+const NATURAL_TYPE = new Set(['resource', 'tree', 'simple-entity', 'fish', 'cliff']);
+export const isNatural = (name: string, type?: string): boolean => NATURAL_NAME.test(name) || (type !== undefined && NATURAL_TYPE.has(type));
+
+/** A container that can be shared: chests only. */
+export const isContainer = (name: string): boolean => /chest$/.test(name);
+
+const NEAR = 1; // tiles: the same machine seen from two looks sits within one tile
+const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y) < NEAR;
+const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+function load(file: string): Saved {
+  try {
+    const j = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Saved>;
+    return { placed: (j.placed ?? []).filter((r) => typeof r?.name === 'string' && num(r.x) && num(r.y)), shared: (j.shared ?? []).filter((p) => num(p?.x) && num(p?.y)) };
+  } catch { return { placed: [], shared: [] }; }
+}
+
+export class Ownership {
+  readonly me: string;
+  private readonly dir: string;
+  private readonly file: string;
+  private s: Saved;
+
+  /** dir is the board folder of the game: every agent's record lives there as owned-NAME.json. */
+  constructor(dir: string, me: string) {
+    this.dir = dir; this.me = me;
+    this.file = path.join(dir, `owned-${me}.json`);
+    this.s = load(this.file);
+  }
+
+  private save(): void {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.s));
+    fs.renameSync(tmp, this.file);
+  }
+
+  /** This agent placed an entity of this name here. */
+  record(name: string, p: Pos): void {
+    if (!num(p?.x) || !num(p?.y) || this.owns(name, p)) return;
+    this.s.placed.push({ name, x: p.x, y: p.y });
+    this.save();
+  }
+  /** It is gone (mined or picked up by this agent). */
+  forget(name: string, p: Pos): void {
+    const n = this.s.placed.length;
+    this.s.placed = this.s.placed.filter((r) => !(r.name === name && near(r, p)));
+    this.s.shared = this.s.shared.filter((q) => !near(q, p));
+    if (this.s.placed.length !== n) this.save();
+  }
+  owns(name: string, p: Pos): boolean { return this.s.placed.some((r) => r.name === name && near(r, p)); }
+  count(): number { return this.s.placed.length; }
+
+  /** Marks a container this agent placed as shared with the team. */
+  share(p: Pos): { ok: true; name: string } | { ok: false; reason: string } {
+    const r = this.s.placed.find((x) => isContainer(x.name) && near(x, p));
+    if (!r) return { ok: false, reason: 'you can share only a chest you placed yourself: none of yours stands there' };
+    if (!this.s.shared.some((q) => near(q, p))) { this.s.shared.push({ x: r.x, y: r.y }); this.save(); }
+    return { ok: true, name: r.name };
+  }
+
+  private others(): { agent: string; saved: Saved }[] {
+    let files: string[] = [];
+    try { files = fs.readdirSync(this.dir); } catch { return []; }
+    return files.filter((f) => /^owned-.+\.json$/.test(f) && f !== path.basename(this.file)).map((f) => ({ agent: f.slice(6, -5), saved: load(path.join(this.dir, f)) }));
+  }
+  /** The agent that placed this entity, when some other agent's record has it. */
+  ownerOf(name: string, p: Pos): string | undefined {
+    return this.others().find((o) => o.saved.placed.some((r) => r.name === name && near(r, p)))?.agent;
+  }
+  /** The agent that marked the container here as shared, if any. */
+  sharedBy(name: string, p: Pos): string | undefined {
+    if (!isContainer(name)) return undefined;
+    return this.others().find((o) => o.saved.shared.some((q) => near(q, p)) && o.saved.placed.some((r) => r.name === name && near(r, p)))?.agent;
+  }
+}

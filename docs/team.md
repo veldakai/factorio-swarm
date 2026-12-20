@@ -10,12 +10,27 @@ agents (below). Not yet tried with a real human building.
 | --- | --- | --- |
 | Board | Tasks, area claims, messages, one folder per game: `runtime/games/SERVER/board.json` plus `events.jsonl` (append-only log of everything) | `agent/src/board.ts` |
 | Guard | Refuses a world-changing tool inside an area claimed by someone else, names the owner, counts it | `agent/src/board-tools.ts` |
+| Hands guard | The one rule below, enforced at the hands every consumer uses | `agent/src/hands-guard.ts`, `agent/src/ownership.ts` |
 | Tools | `board_list`, `board_claim_task`, `board_claim_area`, `board_release`, `board_done`, `board_message` | `agent/src/board-tools.ts` |
 
 Several processes share one board safely: every operation takes the rig's cross-process lock
 (`rig/src/lock.ts`, atomic takeover of a dead owner's lock) after an in-process queue, then reads,
 changes and writes the file in one step. Tested with four parallel processes, also with a lock
 left by a dead process (no lost post, one winner per task and per area).
+
+## What an agent may touch
+
+Whenever a board is present (with or without `--team`, and always in a play session), by code at the hands, not by prompt:
+
+| Rule | Detail |
+| --- | --- |
+| Own things only | An agent changes only what it placed itself, natural things (ore, trees, rocks, fish) and the crash-site wreckage. Mine, pick up, rotate, take from, insert into (fuel included), set recipe, feed lab, build over: all refused on anything else, naming the owner when another agent's record has it. Recorded on every place (`place`, `setup_power`, `place_inserter`, `lay_belt`), saved as `runtime/games/SERVER/owned-NAME.json`, so a restart keeps it |
+| One choke point | The model's tools, wait_until's filler steps, fuel upkeep, watch rounds, refuel_round, help tasks and the final sequence all get hands wrapped by `guardHands`; the filler and upkeep accept only that type, and a test fails when `run.ts` reads the raw hands anywhere else |
+| Human areas | Inside a human's protected area an agent changes nothing: no placing, no mining, not even natural things; walking through is fine. Checked per call, so gather and belt runs stop at the first tile inside |
+| Sharing | The only way to use another's things is a chest its owner marked shared (`board_share`, for a chest the agent placed). A board request never unlocks the partner's machines: it is met by putting things into a shared chest. A human cannot mark a chest shared today (the chat rules have no such rule): not built |
+| Caps | At most 12 board requests per agent per run (a restart counts again) |
+
+Not covered: the raw input ops (`seq`, `call`) that routines use; an entity a human built and an agent never saw is protected by the rule above even outside any area, but an agent that finds an unrecorded entity of its own from before the record existed cannot use it.
 
 ## Rules
 
@@ -48,11 +63,11 @@ from the board. Unit tests cover it; one live game per variant is measured below
 | Shared units | Fuel, working and chest-coal goals (running, coal-reserve): every agent works them at once, each for the machines it placed. Its count is cut to the number it placed (none placed: nothing to do) and judged from its own machines only. Done when every agent on the board said so |
 | Exclusive units | Bag goals and the lab: one agent each, taken once every build unit is done |
 | No free agent waits | With nothing to take, an agent helps: a task that carries coal, ore or plates into a chest for the partner's part and closes board requests. At most 8 help tasks per run, then it waits (10 minutes at most) |
-| Requests | `board_request` ("need: 20 iron plates at chest X"): one short line, shown in the partner's prompt as data until `board_request_met`. At most 5 open per agent |
+| Requests | `board_request` ("need: 20 iron plates in your shared chest at X"): one short line, shown in the partner's prompt as data until `board_request_met`. At most 5 open per agent and 12 per run. A request never unlocks anything |
 | Prompt | Every task shows the whole team in one line (done, held and by whom, open), what this agent's part asks, and the partner's open requests |
-| Machines | Fuel upkeep, watch rounds and the model's `refuel_round` see only machines this agent placed. Inserting into the partner's machines is not blocked by code (only by claims); the prompt forbids it unless the partner asked |
+| Machines | Fuel upkeep, watch rounds and the model's `refuel_round` see only machines this agent placed; touching the partner's is refused by the hands (above) |
 | Failure | A unit whose attempts run out is marked failed, not released. The run ends stuck when nothing can open any more |
-| Complete | When every unit is done. The "true right now" checks are tried once and named in the result, not looped on |
+| Complete | Only when every unit is done, this agent's own fresh final verdicts all hold, and every other agent that worked a shared unit has a fresh (under 10 minutes) "done" verdict on the board for it. Otherwise the run ends `partial` and names the open goals and the missing verdicts; the first of two agents to finish is therefore partial until the other has reported. The checks are tried once, not looped on |
 
 ### Measured: seed 1577936, default map settings, Haiku 5.5, playbook burner-city, 1500 s per game
 
@@ -72,7 +87,7 @@ Server truth over RCON every 4 s (test side). Solo reference: one agent, 1405 s.
 
 Game (c) removed the stall: the agent without a part now takes bag goals, joins the shared units or helps, and the base was complete by truth at 704 s, half the solo time, at about 2.5 times its cost. What it showed is open:
 the agents did not end. The final check (sustained `furnaces-working`, stale chest and research looks, judged per agent) kept two tasks open; the fix (a team run is complete when every unit is done, open finals named) came after the game and is unit-tested only.
-Both agents also took coal from each other's furnaces and chest (18 touches): the prompt rule is not enforced by code.
+Both agents also took coal from each other's furnaces and chest (18 touches): measured before the ownership rule above, which now refuses it.
 
 What went wrong in (a), with trace steps (`runtime/traces/20261220-074010/`):
 
@@ -89,8 +104,8 @@ Not verified: touches through `refuel_round` (no position in the span), a human 
 | Question | Answer |
 | --- | --- |
 | Can the agent see who built an entity? | Not with our looks. The hover panel look returns name, type, status, health, contents, fuel, ore amount: no builder. The game's `last_user` exists server side, but whether a player's screen shows it was not found, so no sense uses it |
-| So how are human builds protected? | By area claims the human or the lead sets (`protect` above). An entity outside any claim is not protected |
-| What is not possible fair-play | Telling a human's lone entity from an agent's by looking, and protecting it without a claim |
+| So how are human builds protected? | By area claims the human or the lead sets (`protect` above), and by the ownership rule: an agent changes only what it placed, so a human's lone entity outside any claim is refused too |
+| What is not possible fair-play | Telling a human's lone entity from an agent's by looking: the agent does not need to, it touches only what it recorded placing |
 
 ## Measured
 

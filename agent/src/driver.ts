@@ -79,7 +79,7 @@ export type Claim = { goal: string; status: 'done' | 'blocked'; reason: string; 
 
 export type CharterResult = {
   /** blocked: the operator declared a goal blocked. stopped: budget, timeout, refusal or model error (a task that hit its step cap is not one). */
-  outcome: 'complete' | 'stuck' | 'blocked' | 'stopped';
+  outcome: 'complete' | 'partial' | 'stuck' | 'blocked' | 'stopped';
   /** Why it ended: the last report for stuck, the claim for blocked, the stop reason and detail for stopped. */
   detail: string;
   stopReason?: StopCause | 'planner';
@@ -381,7 +381,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       let goal: Goal | undefined;
       let unit: Unit | undefined;
       if (o.team) {
-        const turn = await o.team.assign(results);
+        let turn: Awaited<ReturnType<Team['assign']>>;
+        try { turn = await o.team.assign(results); } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'wait') {
           const t0 = Date.now();
           const w = o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': turn.reason } });
@@ -428,9 +429,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (!goal) {
         await finalSequence();
         if (killed) return await killedResult;
+        // A team run is complete only when its own fresh final verdicts hold and every owner of a shared unit has a fresh verdict that holds too;
+        // otherwise it is partial and names what is open. The "true right now" checks were tried once above and are not looped on.
+        if (o.team) {
+          const c = await o.team.completion(finalsOpen().map((g) => g.id));
+          if (!c.open.length && !c.waiting.length) return end('complete', completeText(nodes));
+          return end('partial', `${completeText(nodes)}; team: every unit done on the board but not proven now. Open goals: ${c.open.join(', ') || 'none'}${c.waiting.length ? `; waiting for the partner's verdict: ${c.waiting.join('; ')}` : ''}`);
+        }
         if (!finalsOpen().length) return end('complete', completeText(nodes));
-        // A team is complete when every unit is done on the board; the "true right now" checks were tried once above and are named, not looped on.
-        if (o.team) return end('complete', `${completeText(nodes)}; team: every unit done, ${finalsOpen().length} final checks not true at the last look (${finalsOpen().map((g) => g.id).join(', ')})`);
         goal = finalGoal;
       }
       const n = attempts.get(goal.id) ?? 0;
@@ -543,6 +549,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 /** The lines the CLI prints. The first starts with complete, stuck, blocked or stopped. */
 export function describeCharter(r: CharterResult, charter: Charter, traceFile: string): string[] {
   const head = r.outcome === 'complete' ? `complete: charter ${charter.name} v${charter.version}, ${r.detail}`
+    : r.outcome === 'partial' ? `partial: charter ${charter.name} v${charter.version}, ${r.detail}`
     : r.outcome === 'stuck' ? `stuck: ${r.detail}` : r.outcome === 'blocked' ? `blocked: the operator declared ${r.detail}`
       : `stopped (${r.stopReason}): ${r.detail.slice(r.detail.indexOf(': ') + 2)}`;
   return [head, ...r.goals.map((g) => `${'  '.repeat(g.depth)}[${g.status}] ${g.id}: ${g.reason}`),

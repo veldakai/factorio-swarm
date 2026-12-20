@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Board, overlaps, contains, MAX_CLAIM_SIDE } from '../../src/board.ts';
+import { Ownership } from '../../src/ownership.ts';
 import { guardTools, boardTools, withBoard, effectOf, EFFECTS } from '../../src/board-tools.ts';
 import { defaultTools, ToolRegistry, type Tool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
@@ -221,7 +222,7 @@ test('the guard: a declared effect gives the footprint: cells (a belt run), open
 test('every registered tool is classified: default tools, board tools, and the table names no tool that does not exist', () => {
   const dir = tmp();
   const b = new Board(dir);
-  const all = withBoard(defaultTools(), b, 'b1').tools;
+  const all = withBoard(defaultTools(), b, 'b1', undefined, new Ownership(dir, 'b1')).tools;
   const missing = all.specs().map((s) => s.name).filter((n) => effectOf(all.get(n)!) === undefined);
   assert.deepEqual(missing, [], 'declare Tool.effect (agent/src/tools.ts) or add the tool to EFFECTS: ' + missing.join(', '));
   const names = new Set(all.specs().map((s) => s.name));

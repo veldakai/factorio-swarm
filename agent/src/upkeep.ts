@@ -6,6 +6,8 @@
 // full furnaces, and supply(), the final sequence's version of the same supply. A failure is reported to the model, never thrown.
 // State lives in this object: a new process starts with fresh caps.
 import type { Memory } from '../../rig/src/memory.ts';
+import type { GuardedHands } from './hands-guard.ts';
+import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import { estimateFuel, rememberedBurners, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
@@ -45,6 +47,19 @@ export type UpkeepHands = {
   /** The inventory or the hover facts changed under Memory's feet. */
   changed(kind: string): void;
 };
+/** Upkeep's hands over the Player and its looks. Only guarded hands (agent/src/hands-guard.ts) are accepted: every fuel, collect and take is checked. */
+export function upkeepHandsOf(h: GuardedHands): UpkeepHands {
+  return {
+    guiOpen: async () => (await h.self()).opened !== 'none',
+    position: async () => (await h.self()).position,
+    carried: async (item) => { const inv = await h.looks.inventory({ refresh: true }); return inv.ok ? inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) : null; },
+    cursor: async () => (await h.self()).cursor?.name ?? null,
+    walkTo: (p, reach, ms) => h.walkTo(p, reach, ms),
+    takeFrom: (e, item) => h.takeFrom(e, item),
+    round: (r) => refuelRound(h as unknown as RefuelHands, { reserve: 0, ...r }),
+    changed: (k) => h.looks.changed(k),
+  };
+}
 export type UpkeepOptions = {
   memory: Memory;
   tick: () => Promise<number>;

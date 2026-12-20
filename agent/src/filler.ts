@@ -15,7 +15,7 @@ import { entityNames, type Check } from './goals.ts';
 import type { UpkeepHands } from './upkeep.ts';
 import { UPKEEP_TARGET } from './upkeep.ts';
 import type { Tracer } from './trace.ts';
-import type { Hands } from './tools.ts';
+import type { GuardedHands } from './hands-guard.ts';
 import { gather as gatherRoutine, type GatherHands } from '../../rig/src/routines/gather.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
@@ -350,16 +350,20 @@ export function makeWaiter(o: WaiterOptions): Waiter {
         const leftMs = () => deadline - now();
         if (stopping || leftMs() <= 0) { if (stopping) idleWhy ??= 'the run is stopping'; break; }
         let step: Step | undefined;
-        const focus = tooBad ? undefined : await o.focus?.();
+        let focus: Focus | undefined;
+        try { focus = tooBad ? undefined : await o.focus?.(); } catch (e) { idleWhy ??= `the goals could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 80)})`; }
         if (tooBad) idleWhy = `the hands stayed still: ${tooBad}`;
         else if (!focus) idleWhy ??= 'nothing useful left to do (no goal in hand)';
         else if (used.steps >= cap.steps || used.ms >= cap.seconds * 1000) idleWhy ??= 'the filler budget for this run is used up';
         else {
-          const tick = await o.tick();
-          const clock = { tick, wall: 0 };
-          invCache = await hands.inventory(false).catch(() => null);
-          const ctx: Ctx = { cond, focus, signal: ctl.signal, leftMs, tick, clock, me: await hands.position(), notes };
-          for (const f of FILLERS) {
+          let tick = 0, clock: Clock = { tick: 0, wall: 0 }, ctx: Ctx | undefined;
+          try { // the setup reads the game too: a failure here is an idle moment, not an error out of the wait
+            tick = await o.tick();
+            clock = { tick, wall: 0 };
+            invCache = await hands.inventory(false).catch(() => null);
+            ctx = { cond, focus, signal: ctl.signal, leftMs, tick, clock, me: await hands.position(), notes };
+          } catch (e) { idleWhy ??= `the game state could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 80)})`; }
+          if (ctx) for (const f of FILLERS) {
             if ((pausedUntil.get(f.kind) ?? 0) > tick) continue;
             let ready = false;
             try { ready = f.ready(ctx); } catch { ready = false; }
@@ -399,9 +403,9 @@ export function makeWaiter(o: WaiterOptions): Waiter {
   return { wait, stats: () => ({ steps: used.steps, seconds: Math.round(used.ms / 100) / 10, gathered: used.gathered, crafts: used.crafts, walks: used.walks }) };
 }
 
-/** The filler's hands over a real Player with its looks: the same primitives and looks the tools use. */
-export function fillerHandsOf(h: Hands): FillerHands {
-  const p = h as unknown as Hands & RefuelHands;
+/** The filler's hands over a real Player with its looks: the same primitives and looks the tools use. Only guarded hands (agent/src/hands-guard.ts) are accepted, so every step is checked one by one. */
+export function fillerHandsOf(h: GuardedHands): FillerHands {
+  const p = h as unknown as GuardedHands & RefuelHands;
   return {
     guiOpen: async () => (await h.self()).opened !== 'none',
     position: async () => (await h.self()).position,

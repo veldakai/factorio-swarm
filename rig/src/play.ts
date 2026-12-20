@@ -101,7 +101,7 @@ export type AgentPlan = { name: string; argv: string[]; env: Record<string, stri
 
 /** Arguments of swarm agent run for one agent (after the script path). */
 export function agentArgs(o: PlayOpts, name: string, shadowJev: boolean): string[] {
-  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), '--model', o.model, '--cap', String(o.agentCap), '--max-steps', String(o.maxSteps),
+  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), ...(o.team && !o.planner ? ['--team'] : []), '--model', o.model, '--cap', String(o.agentCap), '--max-steps', String(o.maxSteps),
     ...o.playbooks.flatMap((p) => ['--playbook', p]), ...o.owners.flatMap((w) => ['--owner', w]), ...(shadowJev ? ['--shadow-jev'] : [])];
 }
 

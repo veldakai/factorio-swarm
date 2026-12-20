@@ -81,8 +81,17 @@ When you join, both run again. With `--no-auto-pause` it never pauses. Autosave 
 (every 10 minutes).
 
 When you join, the board protects a 32 by 32 tile square around where you stand and
-whatever you build (checked every 20 s). Agents are refused inside it, and a standing
-rule tells them to leave your chests and buildings alone.
+whatever you build (checked every 20 s); an agent's claim in the way is taken back. The
+agents run with `--team` and the board, and the game code (not a prompt) enforces:
+
+- Agents change only what they placed themselves, natural things (ore, trees, rocks, fish)
+  and chests their owner marked shared. Your buildings and chests, wherever they stand,
+  are refused: no taking, fuelling, mining, rotating, building over.
+- Inside your protected area they change nothing at all, not even trees.
+- A request between agents never lets one touch the other's machines.
+- Not built: marking one of your chests shared by chat. Not tried with a real human yet.
+
+See [team.md](team.md#what-an-agent-may-touch).
 
 ## Talk to the agents
 
