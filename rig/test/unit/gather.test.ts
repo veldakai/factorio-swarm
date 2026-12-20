@@ -78,10 +78,44 @@ test('partial gains of a timed-out hold count and the tile is tried again', asyn
 test('timeout: stops with what it has, nothing held', async () => {
   const w = world({ stepMs: 4000, perTile: 1 });
   const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 10, now: () => w.st.ms });
-  assert.ok(!r.ok);
-  assert.equal(r.reason, 'timeout');
+  assert.ok(r.ok, JSON.stringify(r)); // part of the amount in time: progress, not a failure
   assert.equal(r.gathered, 3); // three calls of 4 s: the third starts at 8 s, the fourth at 12 s is refused
+  assert.equal((r as any).missing, 2);
+  assert.match((r as any).next, /call gather again for the missing 2/);
   assert.equal(w.st.released, 1);
+});
+
+test('the cap follows the amount: a large count gets a longer cap than a small one, never past maxSeconds', async () => {
+  // each mine call takes 4 s and gives one item. 5 items: cap 5*2+15 = 25 s; 20 items: 20*2+15 = 55 s.
+  const small = world({ stepMs: 4000, perTile: 1, tiles: Array.from({ length: 40 }, (_, i) => ({ x: 3 + i * 0.1, y: 0 })) });
+  const a = await gather(small.hands, { resource: 'iron-ore', count: 40, maxSeconds: 180, now: () => small.st.ms });
+  assert.ok(a.ok, JSON.stringify(a)); // 40 items: cap 95 s, 24 calls of 4 s fit before it
+  assert.equal(a.gathered, 24);
+  const few = world({ stepMs: 30000, perTile: 1 });
+  const b = await gather(few.hands, { resource: 'iron-ore', count: 5, maxSeconds: 180, now: () => few.st.ms });
+  assert.equal(b.gathered, 1); // cap 25 s: one call of 30 s, then the clock is past it
+  const capped = world({ stepMs: 4000, perTile: 1, tiles: Array.from({ length: 40 }, (_, i) => ({ x: 3 + i * 0.1, y: 0 })) });
+  const c = await gather(capped.hands, { resource: 'iron-ore', count: 10, maxSeconds: 20, now: () => capped.st.ms });
+  assert.equal(c.gathered, 5); // maxSeconds 20 is the upper limit: calls start at 0..16 s
+});
+
+test('time spent walking to the patch lengthens the cap', async () => {
+  // Ore shows only after the first walk, which takes 100 s. Cap for 5 ore: 5*2+15 = 25 s plus the 100 s walked.
+  const patch = { resource: 'iron-ore', tiles: 50, centroid: { x: 200, y: 0 }, box: { left_top: { x: 190, y: -5 }, right_bottom: { x: 210, y: 5 } } };
+  const w = world({ stepMs: 4000, perTile: 1, tiles: Array.from({ length: 30 }, (_, i) => ({ x: 3 + i * 0.1, y: 0 })), mapPatches: [patch] });
+  const nearby = w.hands.nearby, walk = w.hands.walkTo;
+  w.hands.nearby = (async (...a: any[]) => (w.st.walks.length ? (nearby as any)(...a) : [])) as any;
+  w.hands.walkTo = (async (p: any, ...a: any[]) => { w.st.ms += 100000; const r = await (walk as any)(p, ...a); w.st.pos = { x: 0, y: 0 }; return r; }) as any;
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 180, now: () => w.st.ms });
+  assert.ok(r.ok && r.gathered === 5, JSON.stringify(r)); // without the walking allowance the 100 s walk would have ended it
+});
+
+test('a cap hit with nothing mined is a failure with a reason', async () => {
+  const w = world({ stepMs: 30000, mine: () => ({ ok: false, reason: 'timeout', gained: {} }) });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 20, now: () => w.st.ms });
+  assert.ok(!r.ok);
+  assert.equal(r.gathered, 0);
+  assert.match(r.reason, /nothing was mined/);
 });
 
 test('releases everything and returns a failure when a primitive throws', async () => {

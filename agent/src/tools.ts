@@ -441,17 +441,17 @@ export const gather: Tool = changing({
   name: 'gather',
   description:
     'Gather a number of one resource by hand in one call: finds the nearest ore tiles or trees on screen, walks to them, mines tile after tile, ' +
-    'and when nothing is in view opens the map to find a charted patch (ores) or walks on to look for trees. Hand mining is slow (about 30 ore a minute, much faster for wood). ' +
+    'and when nothing is in view opens the map to find a charted patch (ores) or walks on to look for trees. Hand mining is slow (about 30 ore a minute, much faster for wood). The time limit follows the amount (walking, plus 2 s an ore, plus a margin), at most 180 s: one call fits about 80 ore, coal or stone, and 500 wood, a far patch less. ' +
     'Prefer it to repeated mine calls whenever you need more than a couple of items. Returns how many were gathered (as the inventory shows), the seconds used and the tiles mined. ' +
-    'Fails with a reason such as "timeout" (then gathered still tells how far it got; call it again for the rest), "no iron-ore charted near here" or "mining keeps failing"; it can stop a little after max_seconds. ' +
+    'When time runs out with part of the amount it still succeeds: gathered, missing and next say how to go on (call again for the rest). Fails with a reason such as "no iron-ore charted near here", "mining keeps failing" or nothing mined at all; it can stop a little after the limit. ' +
     'A count that hand mining cannot reach in max_seconds (2 s an ore, wood 4 a second) is refused with the largest that fits; after "no trees in view" asking for wood again nearby fails at once.',
   input_schema: schema({
     resource: { type: 'string', enum: [...GATHER_RESOURCES], description: 'What to gather: iron-ore, copper-ore, coal, stone, or wood from trees.' },
     count: bounded({ type: 'integer', description: 'How many items to gather.' }, 1, 500),
-    max_seconds: bounded({ type: 'integer', description: 'Give up after about this many seconds. Default 60.' }, 5, 80),
+    max_seconds: bounded({ type: 'integer', description: 'Upper limit in seconds; the call may end sooner, as the amount needs. Default 180.' }, 5, 180),
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },
-  run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 60 }),
+  run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180 }),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust ore tiles and trees, and the routine walks
 
 export const pickItem: Tool = changing({

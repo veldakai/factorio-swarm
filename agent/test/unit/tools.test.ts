@@ -317,11 +317,11 @@ test('research tools: look_technologies lists the queue and what can be started;
 test('gather: arguments are checked (resource list, bounds at the edges) and the result is the routine result', async () => {
   const schema = defaultTools().get('gather')!.input_schema;
   assert.equal(validateInput(schema, { resource: 'coal', count: 1 }), null);
-  assert.equal(validateInput(schema, { resource: 'coal', count: 500, max_seconds: 80 }), null);
+  assert.equal(validateInput(schema, { resource: 'coal', count: 500, max_seconds: 180 }), null);
   assert.match(validateInput(schema, { resource: 'coal', count: 0 })!, /out of range/);
   assert.match(validateInput(schema, { resource: 'coal', count: 501 })!, /out of range/);
   assert.match(validateInput(schema, { resource: 'coal', count: 5, max_seconds: 4 })!, /out of range/);
-  assert.match(validateInput(schema, { resource: 'coal', count: 5, max_seconds: 81 })!, /out of range/);
+  assert.match(validateInput(schema, { resource: 'coal', count: 5, max_seconds: 181 })!, /out of range/);
   assert.match(validateInput(schema, { resource: 'gold', count: 5 })!, /one of/);
   const { hands } = fakeHands({}, { map: async () => ({ ok: true, value: { rect: {}, position: { x: 0, y: 0 }, zoom: 0.3, render_mode: 'chart', patches: [] }, tick: 1, ageTicks: 0, remembered: false }) });
   const r = await run('gather', hands, { resource: 'coal', count: 3 }); // fake world: nothing charted

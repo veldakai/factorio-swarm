@@ -23,7 +23,9 @@ export type GatherOptions = {
   now?: () => number;
 };
 type Summary = { resource: string; gathered: number; seconds: number; tiles: number; routine: string; version: number };
-export type GatherResult = ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
+/** A call that ran out of time with part of the amount: `missing` is what is still to gather, `next` says how to go on. */
+type Partial = { missing: number; next: string };
+export type GatherResult = ({ ok: true } & Summary & Partial) | ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
 
 const VERIFY_EVERY_MS = 20000; // inventory look at this interval, besides the start and the end
 const MAP_SIDES = [400, 200, 100]; // map areas tried when nothing is on screen (tiles, the whole side)
@@ -31,6 +33,10 @@ const MAX_FAILS_IN_A_ROW = 12; // tiles skipped one after another without any ga
 const MAX_RELOCATIONS = 150;
 /** The reason when wood was asked for and no tree was ever on screen. Trees are not on the map, so no direction is known. */
 export const NO_TREES = 'no trees in view: none on screen or around where you stood';
+/** Slack on top of the mining time the amount needs (looking, stepping, a missed tile). Walking to the patch is added as it happens. */
+export const MARGIN_SECONDS = 15;
+/** The upper limit of one call, and the default when the caller gives none. */
+export const MAX_CALL_SECONDS = 180;
 const MINE_MS = 45000; // one hold on one tile
 /** A character that cannot craft or has no body is a dead or absent player. */
 const NO_BODY = /no manual crafter|no character|character is nil|nil value/i;
@@ -49,8 +55,10 @@ const clampTo = (p: Pos, b: Box): Pos => ({ x: Math.max(b.left_top.x, Math.min(b
 export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherResult> {
   const now = o.now ?? Date.now;
   const t0 = now();
-  const deadline = t0 + o.maxSeconds * 1000;
-  const left = () => deadline - now();
+  // The time cap follows the amount: mining time at hand speed plus a margin, plus the time spent walking so far; never past maxSeconds.
+  const hardEnd = t0 + Math.min(o.maxSeconds, MAX_CALL_SECONDS) * 1000;
+  let walkedMs = 0;
+  const left = () => Math.min(hardEnd, t0 + (o.count * (SECONDS_PER_ITEM[o.resource] ?? 2) + MARGIN_SECONDS) * 1000 + walkedMs) - now();
   const wood = o.resource === 'wood';
   const item = o.resource;
   let known = 0; // gained so far, from what each mine call reported
@@ -156,7 +164,9 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     const heading = Math.atan2(target.y - me.y, target.x - me.x) + turn;
     const len = Math.min(d, wood ? Math.max(8, half.w * 0.8) : 60); // a tree search looks again after about one screen
     target = { x: me.x + len * Math.cos(heading), y: me.y + len * Math.sin(heading) };
+    const walkStart = now();
     const w = await h.walkTo(target, 2, Math.max(1000, Math.min(left(), 40000)));
+    walkedMs += now() - walkStart;
     if (!w.ok && w.reason === 'not in game view') return w.reason;
     blocked = w.ok ? 0 : blocked + 1;
     return null; // a failed walk is not fatal: the next look decides
@@ -229,5 +239,11 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   if (c !== null && reason !== 'could not read the inventory') known = Math.max(0, c - base);
   for (const k of ['inventory', 'around', 'at', 'richness', 'map']) h.looks.changed(k);
   if (reason === null && known < o.count) reason = 'inventory shows less than was mined';
+  // Out of time with part of the amount in the inventory is progress, not a failure: say what is missing and how to go on.
+  if (reason === 'timeout' && known > 0 && known < o.count) {
+    const missing = o.count - known;
+    return { ok: true, ...summary(), missing, next: `time ran out with ${known} of ${o.count} ${o.resource}: call gather again for the missing ${missing}` };
+  }
+  if (reason === 'timeout' && known === 0) reason = 'timeout: nothing was mined (no path to ore, or none reachable in time)';
   return reason === null ? { ok: true, ...summary() } : fail(reason);
 }

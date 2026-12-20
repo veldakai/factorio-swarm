@@ -9,7 +9,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 
 | Routine | Version | Status |
 |---|---|---|
-| `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 not run live yet |
+| `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 and the amount-based time limit not run live yet |
 | `power` | 1 | working; live tests pass (see below) |
 
 ## gather
@@ -20,17 +20,19 @@ Collect N of one resource by hand.
 |---|---|
 | `resource` | `iron-ore`, `copper-ore`, `coal`, `stone` or `wood` (from trees) |
 | `count` | items wanted, a whole number of at least 1 (the tool allows up to 500) |
-| `maxSeconds` | time limit (the tool: `max_seconds`, 5 to 80, default 60; the agent loop stops a tool after 120 s) |
+| `maxSeconds` | upper limit of one call (the tool: `max_seconds`, 5 to 180, default 180). The call's own time limit is lower: 2 s per ore, coal or stone (0.25 s per wood) times the count, plus 15 s margin, plus the time spent walking so far |
 
 A count that cannot be mined by hand in `maxSeconds` is refused before anything is done (`ok: false`, the reason names the
 largest count that fits). Fastest hand speed: 2 s per ore, coal or stone, 0.25 s per wood (a tree takes 1 s and gives 4), walking not counted.
 
 Result: `{ok: true, resource, gathered, seconds, tiles}`, or `{ok: false, reason, gathered, seconds, tiles}`.
+When the time limit ends the call with part of the amount, the result is still ok and adds `missing` and `next`
+("call gather again for the missing N"). A time limit with nothing mined is a failure.
 `gathered` is the inventory difference read at the end, so it is what the player really holds.
 
 | Reason | Meaning |
 |---|---|
-| `timeout` | the time limit ran out; `gathered` says how far it got. Stops up to one action (walk or hold, a few seconds) after the limit |
+| `timeout: nothing was mined ...` | the time limit ran out with nothing gathered (no way to the ore, or none reachable in time). Stops up to one action (walk or hold, a few seconds) after the limit |
 | `inventory full` | the main inventory cannot take one more of the item (checked at the start and whenever a hold gains nothing) |
 | `patch exhausted` | everything in the patch was mined and no other patch of it is charted near |
 | `tile blocked by <entity>` | the cursor selects a building (a chest) instead of the ore; those tiles are skipped |
