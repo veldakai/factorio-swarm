@@ -5,11 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { executeRun, failedRun, rateReadable } from '../../src/run.ts';
+import { executeRun, failedRun, rateReadable, guardRejections } from '../../src/run.ts';
+import { Player, neutralState } from '../../../rig/src/player.ts';
+import { KEYS } from '../../../rig/src/keys.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { defaultTools, ToolRegistry } from '../../src/tools.ts';
 import type { PlanModel } from '../../src/planner.ts';
-import { AnthropicModel, ScriptedModel, say } from '../../src/model.ts';
+import { AnthropicModel, ScriptedModel, calls, say } from '../../src/model.ts';
 import { fakeHands } from './helpers.ts';
 import { takeLock } from '../../src/lock.ts';
 
@@ -166,4 +168,54 @@ test('--planner: the planner is told the production look exists, its calls are i
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a stop while a tool keeps sending keys: after the latch only neutral input reaches the bridge, and the abandoned tool fails without crashing the run', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'charters'));
+    fs.writeFileSync(path.join(dir, 'charters', 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'g', title: 't', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } }] }));
+    let map = false;
+    const sent: { at: string; key: string }[] = [];
+    let phase = 'running';
+    const bridge = { raw: async (r: any) => {
+      if (r.op === 'lua') return { ok: true, result: JSON.stringify({ name: 'a1', position: { x: 0, y: 0 }, zoom: 1, density: 2, tick: 1, health: 250, reach: { build: 10, reach: 10, resource: 2.7 }, render_mode: map ? 'chart_zoomed_in' : 'game', opened: 'none', cursor: '\0', inventory: [], crafting: [] }) };
+      for (const s of r.op === 'seq' ? r.steps : [r]) if (s.op === 'key' && s.down) { sent.push({ at: phase, key: s.key }); if (s.key === KEYS['toggle-map']) map = !map; }
+      return { ok: true };
+    }, close() {} };
+    const player = new Player(bridge as any, 'a1');
+    const fh = fakeHands({ walkTo: async () => { for (;;) { await player.tap('toggle-map'); await new Promise((r) => setTimeout(r, 15)); } } });
+    const ctl = new AbortController();
+    const unhandled: unknown[] = [];
+    const seen = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', seen);
+    const off = guardRejections(ctl.signal);
+    const t = deps(dir, new ScriptedModel([calls([['walk_to', { x: 5, y: 5 }]]), say('x') as any]));
+    const running = executeRun({ ...args, goal: undefined as any, charter: 'c', maxSteps: 6 }, { ...t.d, chartersDir: path.join(dir, 'charters'), signal: ctl.signal,
+      connect: async () => ({ hands: fh.hands, close: () => {}, memory: new Memory(), tick: async () => 100, halt: () => { phase = 'halted'; player.halt(); }, neutral: () => neutralState(player, { timeoutMs: 3000 }) }) });
+    for (let i = 0; i < 100 && sent.length < 3; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(sent.length >= 3, 'the tool is sending');
+    ctl.abort(new Error('SIGTERM'));
+    await running;
+    const n = sent.length;
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(sent.length, n, 'nothing after the run ended');
+    assert.equal(sent.filter((s) => s.at === 'halted').length <= 1, true, 'after the latch only neutral own map key');
+    assert.equal(map, false, 'the map is closed at the end');
+    off();
+    process.off('unhandledRejection', seen);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('guardRejections: an unhandled rejection after the signal is ignored; before it the error is rethrown', async () => {
+  const ctl = new AbortController();
+  const off = guardRejections(ctl.signal);
+  const handlers = process.listeners('unhandledRejection');
+  const mine = handlers[handlers.length - 1] as (e: unknown) => void;
+  assert.throws(() => mine(new Error('boom')), /boom/);
+  ctl.abort(new Error('SIGTERM'));
+  assert.doesNotThrow(() => mine(new Error('halted: the run is stopping')));
+  off();
 });

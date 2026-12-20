@@ -76,7 +76,9 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 /** memory and tick are what a charter run needs: the Memory the looks write to, and the game tick. */
 export type Connection = { hands: FullHands; close(): void;
   /** Back to the neutral state (keys released, map and windows closed, cursor cleared), bounded; what a stopped run does last. */
-  neutral?: () => Promise<{ ok: boolean; open: string[] }>; memory?: Memory; tick?: () => Promise<number>;
+  neutral?: () => Promise<{ ok: boolean; open: string[] }>;
+  /** Latch: from now on the hands send no input (an abandoned tool in flight fails at its next call), except neutral's own. Never cleared. */
+  halt?: () => void; memory?: Memory; tick?: () => Promise<number>;
   /** Console lines after a tick (Player.heard). Without it the agent does not listen to chat. */
   heard?: (sinceTick: number) => Promise<ConsoleLine[]>;
   /** The names of the players connected (the player list). Without it no chat notice is posted: nobody is known to read it. */
@@ -162,6 +164,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const ears = book && conn.heard
     ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: d.agentNames ?? [], owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
+  const halt = () => conn.halt?.();
+  d.signal?.addEventListener('abort', halt, { once: true }); // at once on the signal, so the abandoned tool stops as early as possible
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are; in a team game (--team) it works only on what this agent placed.
@@ -223,6 +227,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // A killed run may have a primitive in flight that holds a key or has the map open: put the client back to the plain game
     // view before the connection closes. Bounded well inside the supervisor's wait (30 s) and this process's own exit timer (20 s).
     if (d.signal?.aborted) {
+      halt(); // before neutral: nothing the abandoned tool sends can undo it
       let bound: any; // a timer handle
       const n = await Promise.race([(conn.neutral ? conn.neutral() : hands.releaseAll().then(() => undefined)).catch(() => undefined), new Promise<undefined>((r) => { bound = setTimeout(() => r(undefined), NEUTRAL_BOUND_MS); })]);
       clearTimeout(bound);
@@ -261,8 +266,15 @@ export async function connectPlayer(agent: string, sock = sockPath(agent)): Prom
   if (!up.ok) { p.close(); throw new Error(up.reason); }
   const looks = new Looks(p);
   return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
-    neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }),
+    neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }), halt: () => p.halt(),
     identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `${loadClient(agent).connect}|seed ${s}`; } }; // the address and port this client was started with: always present
+}
+
+/** After the signal an unhandled rejection (the abandoned tool failing with 'halted') is ignored; before it, the default stands (the error is rethrown). Returns the remover. */
+export function guardRejections(signal: AbortSignal): () => void {
+  const on = (e: unknown) => { if (!signal.aborted) throw e; };
+  process.on('unhandledRejection', on);
+  return () => { process.off('unhandledRejection', on); };
 }
 
 export async function runAgentCommand(argv: string[]): Promise<void> {
@@ -288,13 +300,15 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
     stop.abort(new Error(name));
     setTimeout(() => process.exit(code), 20_000).unref(); // the wind-down is bounded too
   };
+  // The tool abandoned by the signal fails at its next input ('halted'); a promise of it nobody awaits must not crash the wind-down.
+  const offRejections = guardRejections(stop.signal);
   const onTerm = onSignal('SIGTERM', 143), onInt = onSignal('SIGINT', 130);
   if (a.charter) { process.on('SIGTERM', onTerm); process.on('SIGINT', onInt); }
   const lines = await executeRun(a, {
     signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), shadowEnv: process.env, agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: () => connectPlayer(a.agent),
   });
-  process.off('SIGTERM', onTerm); process.off('SIGINT', onInt);
+  process.off('SIGTERM', onTerm); process.off('SIGINT', onInt); offRejections();
   for (const line of lines) console.log(line);
   if (stop.signal.aborted) process.exit(process.exitCode ?? 1); // a task in flight was abandoned: nothing else may keep the process alive
   const id = telemetry.traceIds[0];

@@ -2,6 +2,7 @@
 // the client in the plain game view. A scripted model (no network, no spend). Run against your own server and client:
 //   FSWARM_SOCK=runtime/clients/ch1/bridge.sock FSWARM_PLAYER=ch1 FSWARM_RCON=127.0.0.1:RCONPORT FSWARM_RCON_PASS=... node --test agent/test/live/clean-handover.test.ts
 import { test, after } from 'node:test';
+import { spawn, type ChildProcess } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,3 +62,57 @@ test('SIGTERM-style stop in the middle of look_map: the view is the game and no 
   assert.deepEqual([...(conn!.hands as any).heldKeys, ...(conn!.hands as any).heldButtons], []);
   assert.ok(seconds < 8, `${seconds} s`);
 });
+
+// A REAL process, as the play supervisor starts it (buildAgentArgs): SIGTERM at three different moments. Needs the real model (cap 0.05 USD per hour,
+// a few steps): runs only with FSWARM_REAL_PROCESS=1. Traces go to the shared runtime/traces.
+const root = path.resolve(import.meta.dirname, '../../..');
+const traces = process.env.FSWARM_TRACES ?? path.join(root, 'runtime', 'traces');
+const startAgent = () => spawn(path.join(root, 'swarm'), ['agent', 'run', env.player, '--charter', 'burner-city', '--stay', '--model', 'claude-haiku-5-5', '--cap', '0.05', '--max-steps', '12'],
+  { cwd: root, env: { ...process.env, ANTHROPIC_PROFILE: 'swarm' }, stdio: ['ignore', 'pipe', 'pipe'] });
+const exited = (c: ChildProcess, ms: number) => new Promise<{ code: number | null; signal: string | null; seconds: number }>((res, rej) => {
+  const t0 = Date.now();
+  const t = setTimeout(() => { c.kill('SIGKILL'); rej(new Error('did not exit')); }, ms);
+  c.on('exit', (code, signal) => { clearTimeout(t); res({ code, signal, seconds: (Date.now() - t0) / 1000 }); });
+});
+const traceLines = (since: number): number => { // lines in this agent's trace files created since the time given
+  let n = 0;
+  for (const d of fs.existsSync(traces) ? fs.readdirSync(traces) : []) { const f = path.join(traces, d, env.player + '.jsonl'); if (fs.existsSync(f) && fs.statSync(f).birthtimeMs >= since) n += fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).length; }
+  return n;
+};
+const neutralNow = async () => { const v = await p.view(), s = await p.self(); return { view: v.render_mode, opened: s.opened, walking: s.walking.walking }; };
+
+for (const [round, moment] of [['map', 'the map is open (look_map)'], ['walk', 'the character is walking'], ['any', '2 s after the first trace line']] as const) {
+  test(`real process, SIGTERM when ${moment}: view game, nothing open, no key held at 1 s and 3 s; the next process reaches its first step within 20 s`, { skip: process.env.FSWARM_REAL_PROCESS !== '1', timeout: 180_000 }, async () => {
+    await p.closeMap().catch(() => {}); await p.closeGui().catch(() => {}); await p.releaseAll().catch(() => {});
+    const t0 = Date.now();
+    const child = startAgent();
+    let out = ''; child.stdout!.on('data', (d) => { out += d; }); child.stderr!.on('data', (d) => { out += d; });
+    let hit = 0, firstLine = 0;
+    for (; Date.now() - t0 < 100_000 && !hit && child.exitCode === null; await sleep(150)) {
+      if (!firstLine && traceLines(t0 - 1000) > 0) firstLine = Date.now();
+      if (round === 'map') { if ((await p.view()).render_mode !== 'game') hit = Date.now(); }
+      else if (round === 'walk') { if ((await p.self()).walking.walking) hit = Date.now(); }
+      else if (firstLine && Date.now() - firstLine > 2000) hit = Date.now();
+    }
+    assert.ok(hit, `the moment came (${out.slice(-300)})`);
+    child.kill('SIGTERM');
+    const ex = await exited(child, 30_000);
+    const exitedAt = Date.now();
+    await sleep(1000 - (Date.now() - exitedAt));
+    const at1 = await neutralNow();
+    await sleep(2000);
+    const at3 = await neutralNow();
+    console.log(`# real process ${round}: signalled ${((hit - t0) / 1000).toFixed(1)} s after start, exit code ${ex.code} ${ex.signal ?? ''} after ${ex.seconds} s; at 1 s ${JSON.stringify(at1)}, at 3 s ${JSON.stringify(at3)}`);
+    for (const x of [at1, at3]) { assert.equal(x.view, 'game'); assert.equal(x.opened, 'none'); assert.equal(x.walking, false); }
+    // a player's keys are held by the client only while the process holds them: walking false and view game show none is held
+    const t1 = Date.now();
+    const next = startAgent();
+    next.stdout!.on('data', () => {}); next.stderr!.on('data', () => {});
+    let seconds = -1;
+    for (; Date.now() - t1 < 20_000; await sleep(200)) if (traceLines(t1 - 1000) > 0) { seconds = (Date.now() - t1) / 1000; break; }
+    next.kill('SIGTERM');
+    await exited(next, 30_000).catch(() => {});
+    console.log(`# real process ${round}: next process first trace line after ${seconds} s`);
+    assert.ok(seconds >= 0, 'the next process reached its first step within 20 s');
+  });
+}

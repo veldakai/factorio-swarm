@@ -2,12 +2,16 @@
 // (keys, text, mouse via the bridge) and verifies every effect through senses. Expected game
 // situations (stuck, out of reach, nothing there) come back as {ok: false, reason}; only broken
 // plumbing (bridge gone, Lua error) throws.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Bridge, type Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
+
+/** Set inside neutralState and releaseAll: the only input a halted Player still sends (an abandoned tool runs outside it). */
+const releasing = new AsyncLocalStorage<true>();
 
 export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
 export type View = { position: Pos; zoom: number; render_mode: string; density: number };
@@ -96,8 +100,17 @@ export class Player {
     }
   }
 
+  private halted = false;
+  /**
+   * Latch for a stopping run, never cleared: from now on every input call rejects with 'halted: the run is stopping', so a tool
+   * that was abandoned in flight cannot press a key or reopen the map after neutralState. Senses still read. Only releaseAll and
+   * neutralState (their own async scope) still send.
+   */
+  halt(): void { this.halted = true; }
+
   /** Releases every key and mouse button this Player may hold. Safe when nothing is held. Throws if the release fails. */
-  async releaseAll(): Promise<void> {
+  releaseAll(): Promise<void> { return releasing.run(true, () => this.releaseHeld()); }
+  private async releaseHeld(): Promise<void> {
     const steps: Step[] = [
       ...[...this.heldKeys].map((key) => ({ op: 'key', key, down: false })),
       ...[...this.heldButtons].map((button) => ({ op: 'mouse_button', button, down: false })),
@@ -107,6 +120,7 @@ export class Player {
 
   /** One bridge request with a timeout; throws on bridge errors. */
   async call(req: Step): Promise<any> {
+    if (this.halted && req.op !== 'lua' && !releasing.getStore()) throw new Error('halted: the run is stopping');
     this.track([req], 'before');
     let timer: ReturnType<typeof setTimeout> | undefined;
     const t = new Promise<never>((_, rej) => {
@@ -1307,10 +1321,14 @@ export type Neutral = { ok: boolean; open: string[] };
 /**
  * Back to the plain game view with nothing in the hands: keys and buttons released, the map closed (the map key), a window
  * closed (Escape), the cursor cleared (Q). What is open is read through the senses; closing is real input. Done when two reads
- * 250 ms apart find nothing open (a tool that was abandoned may still be moving), or at timeoutMs: then ok is false and
+ * 300 ms apart find nothing open (a tool that was abandoned may still be moving), or at timeoutMs: then ok is false and
  * `open` names what is still open. Not covered: the Escape menu and a focused text box, which no sense reports.
  */
-export async function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {}): Promise<Neutral> {
+export function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {}): Promise<Neutral> {
+  return releasing.run(true, () => neutralLoop(p, opts)); // its own input passes a halted Player
+}
+
+async function neutralLoop(p: NeutralHands, opts: { timeoutMs?: number }): Promise<Neutral> {
   const end = Date.now() + (opts.timeoutMs ?? 5000);
   let clean = 0;
   await p.releaseAll().catch(() => {});
@@ -1321,7 +1339,7 @@ export async function neutralState(p: NeutralHands, opts: { timeoutMs?: number }
     open = senses.openThings(s);
     if (open.length === 0) {
       if (++clean >= 2) return { ok: true, open };
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 300)); // the settle: input already queued in the bridge shows by now
       continue;
     }
     clean = 0;

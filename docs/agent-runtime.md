@@ -69,7 +69,7 @@ The game client must be in the plain game view with nothing in hand, or the next
 | When | What happens |
 |---|---|
 | Start | `Player.ready` finds the map, a window or a cursor item open and closes it, up to 3 tries; then it fails with `still open: the map (chart_zoomed_in) after 3 tries to close it`. This covers a client left open by a human or by an earlier process. |
-| Stop (SIGINT, SIGTERM) | After the loop abandons its tool, the run calls `neutralState` for at most 6 s (the process exits after 20 s, the supervisor waits 30 s). A tool abandoned mid `look_map` never reaches its own cleanup; this does. Seen live: map open mid-pan, run ended 0.4 s after the signal, view `game`, no key held. |
+| Stop (SIGINT, SIGTERM) | The signal sets a latch on the Player (`halt`): the abandoned tool's next input fails with `halted`, only neutral's own input passes. After the loop abandons its tool, the run calls `neutralState` for at most 6 s (the process exits after 20 s, the supervisor waits 30 s). A tool abandoned mid `look_map` never reaches its own cleanup; this does. Seen live: map open mid-pan, run ended 0.4 s after the signal, view `game`, no key held. |
 
 Not covered: the Escape menu and a focused chat box (no sense reports them), a dead character (the state cannot be read: the stop only warns `stop: still open: unreadable`).
 

@@ -94,3 +94,35 @@ test('ready without settle keeps its old meaning: only the view counts', async (
   const r = await ready(m.bridge, 't', 300);
   assert.match((r as any).reason, /view is chart_zoomed_in, not the game/);
 });
+
+test('halted: an input call rejects at once, senses still read, releaseAll and neutralState still send', async () => {
+  const f = fake({ map: true });
+  await f.p.key('w', true);
+  f.p.halt();
+  const before = f.keys.length;
+  await assert.rejects(f.p.tap('toggle-map'), /halted: the run is stopping/);
+  await assert.rejects(f.p.key('a', true), /halted/);
+  await assert.rejects(f.p.seq([{ op: 'key', key: 'q', down: true }]), /halted/);
+  assert.equal(f.keys.length, before, 'nothing reached the bridge');
+  assert.equal((await f.p.self()).render_mode, 'chart_zoomed_in', 'senses still read');
+  assert.equal((await neutralState(f.p)).ok, true);
+  assert.equal(f.st.map, false);
+  assert.equal(f.down.size, 0, 'the held key was released');
+  await assert.rejects(f.p.tap('toggle-map'), /halted/); // still latched after neutral
+});
+
+test('an abandoned tool that keeps sending cannot reopen the map after neutralState', async () => {
+  const f = fake({});
+  let rejected = '';
+  const tool = (async () => { for (;;) { await f.p.tap('toggle-map'); await new Promise((r) => setTimeout(r, 20)); } })().catch((e) => { rejected = e.message; });
+  await new Promise((r) => setTimeout(r, 110));
+  f.p.halt();
+  const n = await neutralState(f.p);
+  const sent = f.keys.length;
+  await new Promise((r) => setTimeout(r, 200));
+  await tool;
+  assert.equal(n.ok, true);
+  assert.match(rejected, /halted/);
+  assert.equal(f.keys.length, sent, 'no input after the latch except neutral own');
+  assert.equal(f.st.map, false);
+});
