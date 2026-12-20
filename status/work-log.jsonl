@@ -379,3 +379,4 @@
 {"at":"2026-12-20T18:18:30.038Z","item":"place-and-own","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"place-and-own: evidence then place/ownership fixes"}
 {"at":"2026-12-20T18:21:14.010Z","item":"chat-interrupt","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing chat interrupt"}
 {"at":"2026-12-20T18:21:37.548Z","item":"power-trial","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
+{"at":"2026-12-20T18:22:47.626Z","item":"chat-interrupt","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: stale signal, slicing cost, addressee, tool deadline"}

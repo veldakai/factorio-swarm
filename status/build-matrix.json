@@ -803,7 +803,7 @@
           "title": "A chat line from a human interrupts long routines within seconds; no line lost on a failed model call",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "reviewing chat interrupt"
+          "note": "review fixes: stale signal, slicing cost, addressee, tool deadline"
         }
       ]
     },
