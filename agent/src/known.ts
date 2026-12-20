@@ -33,7 +33,7 @@ function describe(h: Hovered): string {
 }
 
 /** Every entity the agent knows of, once each: a hover fact wins over a placement at the same spot. Stale first, then nearest to `from`. */
-export function knownThings(memory: Memory, now: Clock, from?: Pos): Known[] {
+export function knownThings(memory: Memory, now: Clock, from?: Pos, mine?: (name: string, position: Pos) => boolean): Known[] {
   const out: Known[] = [];
   for (const key of memory.keys('at')) {
     const f = memory.recall<Hovered>('at', key, now);
@@ -42,7 +42,7 @@ export function knownThings(memory: Memory, now: Clock, from?: Pos): Known[] {
     const base = `${h.name} at ${where(h.position)}`;
     const what = describe(h);
     out.push({ name: h.name, position: h.position, looked: true, stale: f.stale, ageTicks: f.ageTicks,
-      line: `${base}${what ? `: ${what}` : ''}; looked ${age(f.ageTicks)} ago${f.stale ? ' (stale: look_at it again)' : ''}` });
+      line: `${base}${what ? `: ${what}` : ''}; looked ${age(f.ageTicks)} ago${f.stale ? ' (stale: look_at it again)' : ''}${mine && !mine(h.name, h.position) ? ' [not placed by you: the partner\'s]' : ''}` });
   }
   for (const key of memory.keys('placed')) {
     const f = memory.recall<Placed>('placed', key, now);
@@ -54,8 +54,8 @@ export function knownThings(memory: Memory, now: Clock, from?: Pos): Known[] {
 }
 
 /** The "what you have built and know" lines of a task prompt, capped. Empty when nothing is known. */
-export function knownLines(memory: Memory, now: Clock, from?: Pos, cap = KNOWN_CAP): string[] {
-  const all = knownThings(memory, now, from);
+export function knownLines(memory: Memory, now: Clock, from?: Pos, cap = KNOWN_CAP, mine?: (name: string, position: Pos) => boolean): string[] {
+  const all = knownThings(memory, now, from, mine);
   if (!all.length) return [];
   const lines = all.slice(0, cap).map((k) => `- ${k.line}${from ? ` (${Math.round(dist(k.position, from))} tiles away)` : ''}`);
   if (all.length > cap) lines.push(`- and ${all.length - cap} more`);

@@ -16,7 +16,7 @@ import { defaultTools, type Hands, type ToolRegistry } from './tools.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
-import { loadCharter, rateChecks } from './goals.ts';
+import { loadCharter, rateChecks, type Charter } from './goals.ts';
 import { describeCharter, runCharter, type TaskHooks } from './driver.ts';
 import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type PlanModel } from './planner.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -31,6 +31,7 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { makeUpkeep, type UpkeepHands } from './upkeep.ts';
+import { ownView, placedByMe, Team } from './team.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 
@@ -99,6 +100,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
   const systemNow = () => { const w = book ? withRules(base, book) : base; return d.board ? `${w}\n\n${BOARD_PROMPT}` : w; }; // rules learned from chat show in the next task's prompt
   const charter = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined; // before anything is touched
+  if (a.team && !d.board) throw new Error('--team needs the board: set FSWARM_BOARD=SERVER'); // before anything is touched
+  const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, charter: charter as Charter }) : undefined;
   const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
   const tele = d.telemetry;
@@ -146,12 +149,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         round: (r) => refuelRound(h as RefuelHands, { reserve: 0, ...r }),
         changed: (k) => h.looks.changed(k),
       };
-      const upkeep = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHands, burn: burnOf(loadGameData()) });
+      const upkeep = makeUpkeep({ memory: team ? ownView(conn.memory) : conn.memory, tick: conn.tick, hands: upkeepHands, burn: burnOf(loadGameData()) });
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, clock: { tick: conn.tick }, tracer, upkeep,
         lookProduction: async (frames) => { for (const f of frames) await conn.hands.looks.production(f, { refresh: true }); },
         where: async () => (await conn.hands.self()).position,
         refuelRound: () => refuelRound(conn.hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
+        ...(team ? { team, mine: placedByMe(conn.memory) } : {}),
         ...(planner ? { planner } : {}) });
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
       return [...describeCharter(r, charter, file), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];

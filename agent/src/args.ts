@@ -5,12 +5,13 @@ import { DEFAULT_MODEL } from './defaults.ts';
 /** Exactly one of goal (one task) and charter (a run driven by charters/NAME.json). */
 export type RunArgs = { agent: string; goal?: string; charter?: string; model: string; capUsdPerHour: number; maxSteps: number; playbooks?: string[]; /** Players whose chat may become rules (--owner NAME, repeatable). */ owners?: string[];
   /** Rung 5: the planner owns the goal tree (--planner). */ planner?: boolean;
+  /** Team play (--team): take one part of the charter at a time from the board (FSWARM_BOARD=SERVER); needs --charter, not --planner. */ team?: boolean;
   /** Ask Jev beside the reflex provider and log it (--shadow-jev). Sends real chat lines to an outside vendor, so only on request. */ shadowJev?: boolean };
 
 export const DEFAULT_CAP_USD_PER_HOUR = 1;
 export const DEFAULT_MAX_STEPS = 50;
 
-const USAGE = 'usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--planner] [--shadow-jev]';
+const USAGE = 'usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--planner] [--shadow-jev] [--team]';
 
 export function parseRunArgs(argv: string[]): RunArgs {
   // parseArgs keeps one value per flag; --playbook may repeat, so take those out first.
@@ -18,6 +19,7 @@ export function parseRunArgs(argv: string[]): RunArgs {
   const owners: string[] = [];
   let planner = false;
   let shadowJev = false;
+  let team = false;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--playbook') {
@@ -28,6 +30,7 @@ export function parseRunArgs(argv: string[]): RunArgs {
       owners.push(argv[++i]);
     } else if (argv[i] === '--planner') planner = true;
     else if (argv[i] === '--shadow-jev') shadowJev = true;
+    else if (argv[i] === '--team') team = true;
     else rest.push(argv[i]);
   }
   const a = parseArgs(rest);
@@ -37,9 +40,10 @@ export function parseRunArgs(argv: string[]): RunArgs {
   if (goal && charter) throw new Error('give --goal or --charter, not both');
   if (!agent || (!goal && !charter) || a.pos.length > 1) throw new Error(USAGE);
   if (planner && !charter) throw new Error('--planner needs --charter');
+  if (team && (!charter || planner)) throw new Error('--team needs --charter and cannot be combined with --planner');
   const cap = Number(flag(a, 'cap') ?? DEFAULT_CAP_USD_PER_HOUR);
   const maxSteps = Number(flag(a, 'max-steps') ?? DEFAULT_MAX_STEPS);
   if (!Number.isFinite(cap) || cap < 0) throw new Error('--cap must be dollars per hour, 0 or more');
   if (!Number.isInteger(maxSteps) || maxSteps < 1) throw new Error('--max-steps must be a whole number, 1 or more');
-  return { agent, ...(goal ? { goal } : { charter }), model: flag(a, 'model') ?? DEFAULT_MODEL, capUsdPerHour: cap, maxSteps, ...(playbooks.length ? { playbooks } : {}), ...(owners.length ? { owners } : {}), ...(planner ? { planner } : {}), ...(shadowJev ? { shadowJev } : {}) };
+  return { agent, ...(goal ? { goal } : { charter }), model: flag(a, 'model') ?? DEFAULT_MODEL, capUsdPerHour: cap, maxSteps, ...(playbooks.length ? { playbooks } : {}), ...(owners.length ? { owners } : {}), ...(planner ? { planner } : {}), ...(shadowJev ? { shadowJev } : {}), ...(team ? { team } : {}) };
 }

@@ -129,6 +129,28 @@ export class Board {
     });
   }
 
+  /** Posts a task unless one with this goal text exists already (any state). Several agents may call it at the start; one post results. */
+  async ensureTask(goal: string, by = 'lead'): Promise<Task> {
+    return this.withLock((s, emit) => {
+      const had = s.tasks.find((t) => t.goal === goal);
+      if (had) return had;
+      const t: Task = { id: 't' + ++s.seq, goal, state: 'open', reason: '', by };
+      s.tasks.push(t);
+      emit({ kind: 'task_posted', task: t.id, goal, agent: by });
+      return t;
+    });
+  }
+
+  /** Every task in every state (the team reads who holds and who finished what). */
+  async allTasks(agent: string): Promise<Task[]> {
+    return this.withLock((s) => { this.touch(s, agent); return s.tasks.map((t) => ({ ...t })); });
+  }
+
+  /** The agent's own live area claims. */
+  async myClaims(agent: string): Promise<Claim[]> {
+    return this.withLock((s) => s.claims.filter((c) => c.owner === agent));
+  }
+
   async claimTask(id: string, agent: string): Promise<Res<{ task: Task }>> {
     return this.withLock((s, emit) => {
       this.touch(s, agent);
