@@ -21,6 +21,7 @@ export function sceneModel() {
       case 'SetSceneItemTransform': { const x = find(d), r = d.sceneItemTransform; Object.assign(x, { x: r.positionX, y: r.positionY, w: r.boundsWidth, h: r.boundsHeight, boundsType: r.boundsType, alignment: r.alignment, cropTop: r.cropTop }); return {}; }
       case 'RemoveSceneItem': { const l = scenes.get(d.sceneName)!; l.splice(l.indexOf(find(d)), 1); l.forEach((x, i) => (x.index = i)); return {}; }
       case 'RemoveInput': inputs.delete(d.inputName); for (const l of scenes.values()) { for (let i = l.length - 1; i >= 0; i--) if (l[i].source === d.inputName) l.splice(i, 1); l.forEach((x, i) => (x.index = i)); } return {}; 
+      case 'SetInputAudioMonitorType': return {};
       case 'RemoveScene': scenes.delete(d.sceneName); return {};
       case 'SetSceneItemIndex': { const l = scenes.get(d.sceneName)!; const x = find(d); l.splice(l.indexOf(x), 1); l.splice(d.sceneItemIndex, 0, x); l.forEach((y, i) => (y.index = i)); return {}; }
       default: throw { code: 204, comment: 'unknown request ' + t };

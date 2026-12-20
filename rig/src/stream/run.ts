@@ -7,7 +7,7 @@ import { DEFAULT_PORT, parseCommand, startControl, type CommandResult } from './
 import { StreamEngine } from './engine.ts';
 import { DEFAULT_LAYOUT, layoutText, parseLayout } from './layout.ts';
 import { ObsWs, obsConnection } from './obsws.ts';
-import { RESOLUTIONS, audioCheck, copyAudio, ensureCollection, ensureProfile, profileComplete, readAudioDefs, requireQuiet, setResolution, PROFILE } from './setup.ts';
+import { RESOLUTIONS, audioCheck, copyAudio, ensureCollection, ensureProfile, profileComplete, readAudioDefs, removeGlobalAudio, requireQuiet, setResolution, PROFILE } from './setup.ts';
 
 export const USAGE = `usage: swarm stream serve [--follow SESSION | --no-follow] [--port N]   run the control server (OBS must be running; it reconnects)
        swarm stream status | check | apply                     what OBS holds, what is live or black, make OBS match the layout
@@ -16,7 +16,7 @@ export const USAGE = `usage: swarm stream serve [--follow SESSION | --no-follow]
        swarm stream add NAME | remove NAME                     show or hide an agent
        swarm stream strip on|off | labels on|off               the small strip in Focus, name labels
        swarm stream setup [--from PROFILE] [--audio-from COLLECTION]   the Factorio Swarm profile, scene collection and audio (sources: the profile and collection current in OBS)
-       swarm stream audio [--from COLLECTION] | audio check    copy the microphone and desktop audio, or check their level
+       swarm stream audio [--from COLLECTION] | audio check    copy the microphone, or check its level
        swarm stream resolution 1080p|1440p                     canvas and output size of the Factorio Swarm profile
        swarm stream plugin                                      build the Stream Deck plugin and profile into runtime/stream/`;
 
@@ -107,6 +107,7 @@ export async function streamCommand(sub: string | undefined, rest: string[]): Pr
         if (was.currentSceneCollectionName !== DEFAULT_LAYOUT.collection) await c.request('SetCurrentSceneCollection', { sceneCollectionName: was.currentSceneCollectionName }, 8000).catch(() => {});
         throw e;
       }
+      try { (await removeGlobalAudio(c, DEFAULT_LAYOUT.collection)).forEach((l) => console.log('audio    ' + l)); } catch (e) { console.log('audio    global audio NOT removed: ' + (e as Error).message); }
       if (!audioFrom) throw new Error('the Factorio Swarm collection is already current: say where the audio is copied from with --audio-from COLLECTION');
       try { (await copyAudio(c, readAudioDefs(audioFrom), 'Overview')).forEach((l) => console.log('audio    ' + l)); } catch (e) { console.log('audio    not copied: ' + (e as Error).message); }
       const v = await c.request('GetVideoSettings');

@@ -15,6 +15,7 @@ test('handshake with the right password, a request and a batch', async () => {
   const obs = await fakeObs((t, d) => (t === 'GetVersion' ? { obsVersion: '32.1.2' } : t === 'Echo' ? d : undefined), 'pw-for-test');
   try {
     const c = await ObsWs.connect({ url: obs.url, password: 'pw-for-test' }, 2000);
+    c.experimental = true; // test requests the guard does not know
     assert.equal((await c.request('GetVersion')).obsVersion, '32.1.2');
     const res = await c.batch([{ requestType: 'Echo', requestData: { n: 1 } }, { requestType: 'Echo', requestData: { n: 2 } }]);
     assert.deepEqual(res.map((r) => [r.ok, r.data?.n]), [[true, 1], [true, 2]]);
@@ -38,6 +39,7 @@ test('a failed request carries OBS code and comment; events reach listeners; a s
   const obs = await fakeObs((t) => { if (t === 'Boom') throw { code: 600, comment: 'No scene was found' }; if (t === 'Silent') return new Promise(() => {}); return {}; });
   try {
     const c = await ObsWs.connect({ url: obs.url }, 2000);
+    c.experimental = true;
     await assert.rejects(c.request('Boom'), (e: any) => e.code === 600 && /No scene/.test(e.message));
     const seen: string[] = [];
     c.onEvent((e) => seen.push(e.eventType));

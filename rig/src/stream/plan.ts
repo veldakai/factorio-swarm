@@ -25,7 +25,7 @@ export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefre
 
 export type Env = {
   layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window */ windows: Record<string, number>;
-  /** audio inputs that exist (the microphone and desktop audio copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** title bar share of a window capture */ titleCrop: number;
+  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** title bar share of a window capture */ titleCrop: number;
 };
 
 export function desiredState(e: Env): Desired {
@@ -37,11 +37,16 @@ export function desiredState(e: Env): Desired {
     page(OVERLAY, e.control + '/overlay'), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'),
   ];
   const audio = (e.audio ?? []).map((source) => ({ source, rect: full, audio: true as const }));
+  // The owner's game sound comes with its window capture (the macOS Screen Capture source carries the sound of that window's application).
+  // A source is heard only while it is enabled in the scene on air, so where his tile is hidden it is parked just outside the canvas, still enabled.
+  // The cards leave it out: silent there.
+  const parked: Rect = { x: c.w, y: 0, w: 16, h: 9 };
+  const heard = (rect: Rect | null, kind: string | undefined) => (rect === null && kind === 'owner' ? parked : rect);
   const scenes = layout.scenes.map((name) => {
     if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...audio] };
     if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }, ...audio] };
     const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip });
-    return { name, items: [...(name === 'Board' ? [{ source: BOARD, rect: full }] : []), ...tiles.map((t) => ({ source: feedInput(t.feed), rect: t.rect, crop: feeds.find((f) => f.name === t.feed)?.kind === 'browser' ? 0 : e.titleCrop })), { source: OVERLAY, rect: full }, ...audio] };
+    return { name, items: [...(name === 'Board' ? [{ source: BOARD, rect: full }] : []), ...tiles.map((t) => ({ source: feedInput(t.feed), rect: heard(t.rect, feeds.find((f) => f.name === t.feed)?.kind), crop: feeds.find((f) => f.name === t.feed)?.kind === 'browser' ? 0 : e.titleCrop })), { source: OVERLAY, rect: full }, ...audio] };
   });
   const has = (n: string) => layout.scenes.includes(n);
   const kept = (e.audio ?? []).map((name) => ({ name, kind: '', settings: {}, keep: true }));
@@ -64,6 +69,7 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
     const home = want.scenes.find((s) => s.items.some((x) => x.source === i.name));
     if (!home) continue;
     prepare.push(req('CreateInput', { sceneName: home.name, inputName: i.name, inputKind: i.kind, inputSettings: i.settings, sceneItemEnabled: false }));
+    if (i.kind === 'screen_capture') prepare.push(req('SetInputAudioMonitorType', { inputName: i.name, monitorType: 'OBS_MONITORING_TYPE_NONE' })); // no monitoring: the owner hears his game once, not also through OBS
     madeIn.add(home.name + '|' + i.name);
   }
   for (const s of want.scenes) for (const it of s.items) {
@@ -143,7 +149,7 @@ export async function reconcile(c: ObsWs, wanted: Desired | ((have: Observed) =>
       res.forEach((r, i) => {
         if (r.ok) return;
         const q = part[i];
-        if (q?.requestType === 'CreateSceneItem' && /^swarm-(mic|desktop)$/.test(String(q.requestData?.sourceName))) refused.add(String(q.requestData!.sceneName) + '\n' + String(q.requestData!.sourceName));
+        if (q?.requestType === 'CreateSceneItem' && /^swarm-mic$/.test(String(q.requestData?.sourceName))) refused.add(String(q.requestData!.sceneName) + '\n' + String(q.requestData!.sourceName));
         else bad ??= r;
       });
       if (bad) throw new Error(`OBS refused ${bad.requestType}: ${bad.comment ?? bad.code}`);

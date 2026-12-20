@@ -25,7 +25,7 @@ test('an empty OBS: everything is made hidden first, nothing visible changes in 
   assert.equal(p.needsRefresh, true);
   assert.deepEqual(p.commit, []);
   assert.equal(types(p.prepare).filter((t) => t === 'CreateScene').length, 6);
-  assert.ok(p.prepare.filter((r) => r.requestType !== 'CreateScene').every((r) => r.requestData!.sceneItemEnabled === false));
+  assert.ok(p.prepare.filter((r) => r.requestType !== 'CreateScene' && r.requestType !== 'SetInputAudioMonitorType').every((r) => r.requestData!.sceneItemEnabled === false));
   const inputs = p.prepare.filter((r) => r.requestType === 'CreateInput').map((r) => r.requestData!.inputName);
   assert.deepEqual(inputs.sort(), ['feed:kit', 'feed:mira', 'feed:owner', 'swarm-board', 'swarm-card-brb', 'swarm-card-start', 'swarm-overlay']);
   // a shared source is created once and then added to the other scenes

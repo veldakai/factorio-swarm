@@ -7,7 +7,9 @@ import { DEFAULT_LAYOUT, feedsOf, focusFeed, layoutText, parseLayout, stepFocus,
 import { desiredState, feedInput, reconcile, type Desired } from './plan.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
 import { decodePng, dataUriBytes, isBlack } from './png.ts';
-import { anyOutput, ensureCollection, outputsActive, PROFILE, MIC, DESKTOP, type AudioReport } from './setup.ts';
+import { anyOutput, ensureCollection, outputsActive, PROFILE, MIC, type AudioReport } from './setup.ts';
+import { audioSources } from './guard.ts';
+import { crashReportsSince } from './crashes.ts';
 import type { Command, CommandResult, Engine } from './control.ts';
 
 export type FeedState = 'live' | 'down' | 'black';
@@ -50,7 +52,7 @@ export class StreamEngine implements Engine {
   private version = ''; private profile = ''; private collection = ''; private warn = ''; private live = '';
   private clientWins: ClientWindow[] = [];
   private winItems: WindowItem[] = [];
-  private ownerRunning = false;
+  private ownerRunning = false;  private started = Date.now();
   private session: PlaySession = { agents: [], alive: false };
   private goals: Record<string, string | undefined> = {};
   private black = new Map<string, number>();
@@ -196,7 +198,7 @@ export class StreamEngine implements Engine {
     const c = this.obs;
     if (!c) throw new Error('OBS is not connected');
     this.force = false;
-    const r = await reconcile(c, (have) => { this.audioNames = [MIC, DESKTOP].filter((n) => have.inputs[n]); return this.want(); }, this.onAir);
+    const r = await reconcile(c, (have) => { this.audioNames = [MIC].filter((n) => have.inputs[n]); return this.want(); }, this.onAir);
     this.lastKey = JSON.stringify(this.want());
     this.lastFull = this.now();
     if (r.requests > 0 && this.settle < 5) { this.settle++; this.force = true; } else this.settle = 0;
@@ -354,7 +356,14 @@ export class StreamEngine implements Engine {
     for (const cw of this.clientWins) lines.push(`client   ${cw.agent.padEnd(8)} ${cw.running ? 'running' : 'stopped'}  profile ${cw.profile ?? '?'}  ${cw.window ? 'window ' + cw.window : 'no window'}  ${cw.running && (cw.profile === 'background' || !cw.window) ? 'NOT capturable (background profile hides the window)' : cw.running ? 'capturable' : ''}`);
     lines.push(`game     owner's own game ${this.ownerRunning ? 'running' : 'not running'}`);
     const inputs = ((await c.request('GetInputList')).inputs as { inputName: string }[]).map((i) => i.inputName);
-    lines.push(`audio    ${[MIC, DESKTOP].map((n) => `${n} ${inputs.includes(n) ? 'present' : 'missing (swarm stream audio)'}`).join(', ')}`);
+    const all = (await c.request('GetInputList')).inputs as { inputName: string; inputKind: string }[];
+    const withSettings = await Promise.all(all.filter((i) => /audio|capture/.test(i.inputKind)).map(async (i) => ({ name: i.inputName, kind: i.inputKind, settings: (await c.request('GetInputSettings', { inputName: i.inputName }).catch(() => ({ inputSettings: {} }))).inputSettings as Record<string, unknown> })));
+    const special = (await c.request('GetSpecialInputs').catch(() => ({}))) as Record<string, string | null>;
+    for (const a of audioSources(withSettings)) lines.push(`audio    ${a.name.padEnd(18)} ${a.kind.padEnd(24)} ${a.global ? 'GLOBAL: remove it (swarm stream setup does)' : a.scope}`);
+    for (const [k, v] of Object.entries(special)) if (v) lines.push(`audio    ${v.padEnd(18)} special input ${k} GLOBAL: set Desktop Audio to disabled in the Factorio Swarm profile (swarm stream setup does)`);
+    lines.push(`audio    ${MIC} ${inputs.includes(MIC) ? 'present' : 'missing (swarm stream audio)'}; owner game sound: with the window capture of ${feedInput('owner')} (window ${this.windows().owner || 'none'})`);
+    const crashes = crashReportsSince(this.started);
+    lines.push(crashes.length ? `crash    OBS crashed since this server started: ${crashes.join(', ')}` : 'crash    no OBS crash report since this server started');
     const incomplete = this.deps.profileComplete?.() === false;
     lines.push(`profile  ${incomplete ? 'Factorio Swarm profile is INCOMPLETE (a setup failed half way): run swarm stream setup again, from the profile you want copied' : PROFILE === this.profile ? 'Factorio Swarm' : `${this.profile} (swarm stream setup makes the Factorio Swarm profile)`}`);
     lines.push(await this.micLine());

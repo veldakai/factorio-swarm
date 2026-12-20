@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { requestProblem } from './guard.ts';
 
 export const OBS_CONFIG = path.join(os.homedir(), 'Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json');
 
@@ -41,8 +42,7 @@ export type BatchRequest = { requestType: string; requestData?: Record<string, u
 export type BatchResult = { requestType: string; ok: boolean; code: number; comment?: string; data?: any };
 
 /** General | Config | Scenes | Inputs. INPUT_METERS (volume meters, many events per second) is asked for only by the audio check. */
-const EVENTS = 1 | 2 | 4 | 8;
-export const INPUT_METERS = 1 << 16;
+const EVENTS = 1 | 2 | 4 | 8;export const INPUT_METERS = 1 << 16;
 
 export class ObsWs {
   private ws: WebSocket;
@@ -51,6 +51,8 @@ export class ObsWs {
   private listeners = new Set<(e: ObsEvent) => void>();
   private closeListeners = new Set<() => void>();
   closed = false;
+  /** Developer flag: lets requests the guard has no test for through (never set by the control server). Still refuses null and desktop captures. */
+  experimental = false;
 
   private constructor(ws: WebSocket) {
     this.ws = ws;
@@ -121,6 +123,8 @@ export class ObsWs {
 
   /** One request; the response data, or an ObsError with OBS's code and comment. */
   async request(requestType: string, requestData?: Record<string, unknown>, ms = 3000): Promise<any> {
+    const bad = requestProblem(requestType, requestData, this);
+    if (bad) throw new ObsError(`refused to send ${requestType}: ${bad}`);
     const r = await this.send(6, { requestType, ...(requestData ? { requestData } : {}) }, ms, requestType);
     if (!r.requestStatus?.result) throw new ObsError(`${requestType}: ${r.requestStatus?.comment ?? 'failed'}`, r.requestStatus?.code ?? 0);
     return r.responseData ?? {};
@@ -129,7 +133,8 @@ export class ObsWs {
   /** A batch. serial 'realtime' runs the requests back to back; 'frame' one per video frame. Failures are in the results. */
   async batch(requests: BatchRequest[], opts: { executionType?: 'realtime' | 'frame' | 'parallel'; haltOnFailure?: boolean } = {}, ms = 5000): Promise<BatchResult[]> {
     if (!requests.length) return [];
-    const exec = { realtime: 1, frame: 2, parallel: 3 }[opts.executionType ?? 'realtime'];
+    for (const q of requests) { const bad = requestProblem(q.requestType, q.requestData, this); if (bad) throw new ObsError(`refused to send ${q.requestType} in a batch: ${bad}`); }
+    const exec = { realtime: 0, frame: 1, parallel: 2 }[opts.executionType ?? 'realtime']; // RequestBatchExecutionType: SerialRealtime 0, SerialFrame 1, Parallel 2
     const r = await this.send(8, { executionType: exec, haltOnFailure: opts.haltOnFailure ?? false, requests: requests.map((q, i) => ({ requestId: `b${i}`, ...q })) }, ms, 'a batch');
     return (r.results as any[]).map((x, i) => ({ requestType: requests[i]?.requestType ?? x.requestType, ok: !!x.requestStatus?.result, code: x.requestStatus?.code ?? 0, comment: x.requestStatus?.comment, data: x.responseData }));
   }

@@ -1,5 +1,5 @@
-// One-time and occasional OBS setup done through the websocket: the Factorio Swarm profile and scene collection, the microphone and
-// desktop audio copied from the owner's own setup, the output resolution. Nothing here starts or stops a stream, a recording, the
+// One-time and occasional OBS setup done through the websocket: the Factorio Swarm profile and scene collection, the microphone
+// copied from the owner's own setup, no global desktop audio, the output resolution. Nothing here starts or stops a stream, a recording, the
 // virtual camera or the replay buffer, and nothing touches the owner's profiles and collections: the profile is a copy made on disk
 // with cp (its contents, which include the stream key, are never read by this tool), the collection is new.
 import { execFileSync } from 'node:child_process';
@@ -11,7 +11,8 @@ import { INPUT_METERS, ObsWs, type ObsConnection } from './obsws.ts';
 export const OBS_HOME = path.join(os.homedir(), 'Library/Application Support/obs-studio');
 export const PROFILE = 'Factorio Swarm';
 export const MIC = 'swarm-mic';
-export const DESKTOP = 'swarm-desktop';
+/** Inputs an earlier version of this tool made that capture the whole desktop's sound: removed by setup and by the layout. */
+export const LEGACY_GLOBAL = ['swarm-desktop'];
 export const RESOLUTIONS = { '1080p': { w: 1920, h: 1080 }, '1440p': { w: 2560, h: 1440 } } as const;
 
 export type Outputs = { stream: boolean; record: boolean; virtualcam: boolean; replay: boolean };
@@ -33,10 +34,10 @@ export async function requireQuiet(c: ObsWs, what: string): Promise<void> {
 
 const scenesFile = (collection: string, home = OBS_HOME) => path.join(home, 'basic/scenes', collection.replace(/ /g, '_') + '.json');
 
-export type AudioDef = { role: 'mic' | 'desktop'; name: string; kind: string; settings: Record<string, unknown>; volume: number; muted: boolean; monitoring: number; sync: number; balance: number;
+export type AudioDef = { role: 'mic'; name: string; kind: string; settings: Record<string, unknown>; volume: number; muted: boolean; monitoring: number; sync: number; balance: number;
   filters: { name: string; kind: string; settings: Record<string, unknown>; enabled: boolean }[] };
 
-/** The microphone (Mic/Aux) and desktop audio of a scene collection's JSON, in the form this tool recreates them. */
+/** The microphone (Mic/Aux) of a scene collection's JSON, in the form this tool recreates it. The owner's Desktop Audio is deliberately not read. */
 export function parseAudioDefs(json: any): AudioDef[] {
   const one = (key: string, role: AudioDef['role']): AudioDef | undefined => {
     const s = json?.[key];
@@ -47,7 +48,7 @@ export function parseAudioDefs(json: any): AudioDef[] {
       filters: ((s.filters ?? []) as any[]).map((f) => ({ name: String(f.name), kind: String(f.versioned_id ?? f.id), settings: f.settings ?? {}, enabled: f.enabled !== false })),
     };
   };
-  return [one('AuxAudioDevice1', 'mic'), one('DesktopAudioDevice1', 'desktop')].filter((d): d is AudioDef => !!d);
+  return [one('AuxAudioDevice1', 'mic')].filter((d): d is AudioDef => !!d);
 }
 
 /** Reads the audio definitions of a collection of the owner's, read-only. Throws when the collection file is not there. */
@@ -58,8 +59,8 @@ export function readAudioDefs(collection: string, home = OBS_HOME): AudioDef[] {
 }
 
 /**
- * Makes the microphone and desktop audio inputs in the current collection with the same device, volume, balance, monitoring,
- * sync offset and every filter with its settings. Existing swarm-mic or swarm-desktop inputs are updated, never duplicated.
+ * Makes the microphone input in the current collection with the same device, volume, balance, monitoring,
+ * sync offset and every filter with its settings. An existing swarm-mic input is updated, never duplicated.
  * They join every scene on the next apply (the layout makes them shared). Returns what was done.
  */
 export async function copyAudio(c: ObsWs, defs: AudioDef[], homeScene: string): Promise<string[]> {
@@ -69,7 +70,7 @@ export async function copyAudio(c: ObsWs, defs: AudioDef[], homeScene: string): 
   if (!scenes.includes(homeScene)) { if (scenes.length) homeScene = scenes[0]; else await c.request('CreateScene', { sceneName: homeScene }); }
   const out: string[] = [];
   for (const d of defs) {
-    const name = d.role === 'mic' ? MIC : DESKTOP;
+    const name = MIC;
     if (have.has(name)) await c.request('SetInputSettings', { inputName: name, inputSettings: d.settings, overlay: false });
     else await c.request('CreateInput', { sceneName: homeScene, inputName: name, inputKind: d.kind, inputSettings: d.settings, sceneItemEnabled: true });
     const filters = ((await c.request('GetSourceFilterList', { sourceName: name })).filters as { filterName: string }[]);
@@ -88,9 +89,32 @@ export async function copyAudio(c: ObsWs, defs: AudioDef[], homeScene: string): 
   return out;
 }
 
+/**
+ * No global sound in the Factorio Swarm profile and collection: Desktop Audio and Desktop Audio 2 are set to disabled in this profile only
+ * (never the owner's own), inputs our tool made earlier that capture the desktop are removed, and so is any desktop or output input
+ * of this collection. Needs the Factorio Swarm profile and collection to be current. Returns what was done.
+ */
+export async function removeGlobalAudio(c: ObsWs, collection: string): Promise<string[]> {
+  const out: string[] = [];
+  const cur = (await c.request('GetProfileList')).currentProfileName;
+  const col = (await c.request('GetSceneCollectionList')).currentSceneCollectionName;
+  if (cur !== PROFILE || col !== collection) throw new Error(`global audio is only removed in the ${PROFILE} profile and collection (OBS is on ${cur} / ${col})`);
+  await requireQuiet(c, 'removing global audio');
+  for (const n of ['DesktopDevice1', 'DesktopDevice2']) await c.request('SetProfileParameter', { parameterCategory: 'Audio', parameterName: n, parameterValue: 'disabled' });
+  out.push('Desktop Audio and Desktop Audio 2 disabled in the profile');
+  const special = (await c.request('GetSpecialInputs')) as Record<string, string | null>;
+  const bad = new Set<string>([special.desktop1, special.desktop2].filter((x): x is string => !!x));
+  for (const i of (await c.request('GetInputList')).inputs as { inputName: string; inputKind: string }[]) {
+    if (['coreaudio_output_capture', 'display_capture', 'window_capture'].includes(i.inputKind) && (i.inputName.startsWith('swarm-') || i.inputName.startsWith('feed:'))) bad.add(i.inputName);
+    if (LEGACY_GLOBAL.includes(i.inputName)) bad.add(i.inputName);
+  }
+  for (const n of bad) { await c.request('RemoveInput', { inputName: n }); out.push(`removed ${n}`); }
+  return out;
+}
+
 export type AudioReport = { input: string; exists: boolean; muted?: boolean; volumeDb?: number; peakDb?: number | null; filters?: number };
 
-/** For the microphone and desktop audio: exists, muted, volume, and the highest level seen in `ms` of meter events (null: no meter events). Records nothing. */
+/** For the microphone: exists, muted, volume, and the highest level seen in `ms` of meter events (null: no meter events). Records nothing. */
 export async function audioCheck(conn: ObsConnection, ms = 2500): Promise<AudioReport[]> {
   const c = await ObsWs.connect(conn, 4000, INPUT_METERS | 8);
   try {
@@ -105,7 +129,7 @@ export async function audioCheck(conn: ObsConnection, ms = 2500): Promise<AudioR
     });
     await new Promise((r) => setTimeout(r, ms));
     const out: AudioReport[] = [];
-    for (const n of [MIC, DESKTOP]) {
+    for (const n of [MIC]) {
       if (!names.includes(n)) { out.push({ input: n, exists: false }); continue; }
       const [vol, mute, filters] = await Promise.all([c.request('GetInputVolume', { inputName: n }), c.request('GetInputMute', { inputName: n }), c.request('GetSourceFilterList', { sourceName: n })]);
       const p = peaks.get(n);
@@ -179,7 +203,10 @@ export async function ensureCollection(c: ObsWs, name: string): Promise<string> 
   if (l.currentSceneCollectionName === name) return `collection ${name} is current`;
   await requireQuiet(c, 'switching the OBS scene collection');
   try {
+    // obs-websocket: requests during a scene collection change are undefined behaviour and can crash OBS, so wait for its event first
+    const changed = new Promise<void>((r) => { const off = c.onEvent((e) => { if (e.eventType === 'CurrentSceneCollectionChanged') { off(); r(); } }); setTimeout(() => { off(); r(); }, 3000); });
     await c.request(l.sceneCollections.includes(name) ? 'SetCurrentSceneCollection' : 'CreateSceneCollection', { sceneCollectionName: name }, 8000);
+    await changed;
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 250));
       if ((await c.request('GetSceneCollectionList')).currentSceneCollectionName === name) return `${l.sceneCollections.includes(name) ? 'switched to' : 'made'} collection ${name}`;

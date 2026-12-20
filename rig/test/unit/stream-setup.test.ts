@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ObsWs } from '../../src/stream/obsws.ts';
-import { PROFILE, copyAudio, copyProfile, ensureProfile, profileComplete, parseAudioDefs, setResolution, outputsActive } from '../../src/stream/setup.ts';
+import { PROFILE, removeGlobalAudio, copyAudio, copyProfile, ensureProfile, profileComplete, parseAudioDefs, setResolution, outputsActive } from '../../src/stream/setup.ts';
 import { fakeObs } from './fake-obs.ts';
 
 const collection = {
@@ -14,10 +14,10 @@ const collection = {
 };
 
 test('audio definitions: device, volume, monitoring, sync and every filter in order, with the versioned filter kind', () => {
-  const [mic, desk] = parseAudioDefs(collection);
+  const [mic, ...rest] = parseAudioDefs(collection);
   assert.equal(mic.role, 'mic'); assert.equal(mic.monitoring, 2); assert.equal(mic.sync, 20_000_000);
   assert.deepEqual(mic.filters.map((f) => [f.name, f.kind, f.enabled]), [['Gain', 'gain_filter', true], ['Noise Suppression', 'noise_suppress_filter_v2', true], ['Gate', 'noise_gate_filter', false]]);
-  assert.equal(desk.role, 'desktop'); assert.deepEqual(desk.filters, []);
+  assert.deepEqual(rest, [], 'the owner\'s Desktop Audio is never copied');
   assert.deepEqual(parseAudioDefs({}), []);
 });
 
@@ -157,4 +157,24 @@ test('ensureProfile: on an incomplete Factorio Swarm profile with no other sourc
     assert.match(await ensureProfile(c, 'Mine', home), /repaired/);
     c.close();
   } finally { await obs.close(); fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('removeGlobalAudio disables both desktop devices in this profile, removes our legacy and any global input, and only in the Factorio Swarm collection', async () => {
+  const inputs = [{ inputName: 'swarm-desktop', inputKind: 'coreaudio_output_capture' }, { inputName: 'Desktop Audio', inputKind: 'coreaudio_output_capture' }, { inputName: 'swarm-mic', inputKind: 'coreaudio_input_capture' }, { inputName: 'My Music', inputKind: 'coreaudio_output_capture' }, { inputName: 'feed:x', inputKind: 'display_capture' }];
+  const obs = await fakeObs((t) => (t === 'GetProfileList' ? { currentProfileName: PROFILE, profiles: [PROFILE] } : t === 'GetSceneCollectionList' ? { currentSceneCollectionName: 'Factorio Swarm' } : t === 'GetSpecialInputs' ? { desktop1: 'Desktop Audio', desktop2: null } : t === 'GetInputList' ? { inputs } : /Status$/.test(t) ? { outputActive: false } : {}));
+  try {
+    const c = await ObsWs.connect({ url: obs.url }, 2000);
+    await removeGlobalAudio(c, 'Factorio Swarm');
+    const removed = obs.requests.filter((r) => r.type === 'RemoveInput').map((r) => r.data.inputName).sort();
+    assert.deepEqual(removed, ['Desktop Audio', 'feed:x', 'swarm-desktop'], 'the owner\'s own named sources are not ours to remove');
+    assert.deepEqual(obs.requests.filter((r) => r.type === 'SetProfileParameter').map((r) => [r.data.parameterName, r.data.parameterValue]), [['DesktopDevice1', 'disabled'], ['DesktopDevice2', 'disabled']]);
+    c.close();
+  } finally { await obs.close(); }
+  const other = await fakeObs((t) => (t === 'GetProfileList' ? { currentProfileName: 'Mine', profiles: ['Mine'] } : t === 'GetSceneCollectionList' ? { currentSceneCollectionName: 'Mine' } : {}));
+  try {
+    const c = await ObsWs.connect({ url: other.url }, 2000);
+    await assert.rejects(removeGlobalAudio(c, 'Factorio Swarm'), /only removed in the Factorio Swarm profile/);
+    assert.ok(other.requests.every((r) => /^Get/.test(r.type)), 'nothing was changed in the owner\'s profile');
+    c.close();
+  } finally { await other.close(); }
 });
