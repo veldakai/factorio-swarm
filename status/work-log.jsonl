@@ -272,3 +272,9 @@
 {"at":"2026-12-20T07:28:51.516Z","item":"work-isolation","phase":"committed","commit":"80cce49"}
 {"at":"2026-12-20T07:30:53.874Z","item":"reflex-layer","phase":"review","agent":"reviewer"}
 {"at":"2026-12-20T07:32:10.280Z","item":"reflex-layer","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"review fixes: https only, redirect error, shadow log cap, docs, deny list scope"}
+{"at":"2026-12-20T07:33:24.470Z","item":"reflex-layer","phase":"accepted","note":"Reviewed. Jev key works; held-out: Jev 95.8/97.9 percent vs Haiku 100/95.8, 0.15 s vs 0.70 s, similar cost. Shadow mode only with --shadow-jev; not yet run against the vendor in a game"}
+{"at":"2026-12-20T07:33:24.566Z","item":"reflex-layer","phase":"committed","commit":"754d035"}
+{"at":"2026-12-20T07:34:08.317Z","item":"multi-agent-map","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"wiring two model agents to the board, then playing two games"}
+{"at":"2026-12-20T07:37:50.124Z","item":"charter-v2","phase":"review","agent":"play-reviewer","model":"claude-sonnet-5-5"}
+{"at":"2026-12-20T07:38:48.805Z","item":"charter-v2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"final sequence supply, fresh verdicts, watch rounds, gather limits"}
+{"at":"2026-12-20T07:48:36.751Z","item":"flow-study","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"measure flow from traces, Jev vs Haiku case sets, Flow section"}

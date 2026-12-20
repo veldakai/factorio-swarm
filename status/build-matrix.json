@@ -215,6 +215,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Council of three reviewed; lead decisions applied. Numbers beyond burner city are guesses until the baseline"
+        },
+        {
+          "id": "flow-study",
+          "title": "Flow study: idle share, async hands, decisions for Jev",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "measure flow from traces, Jev vs Haiku case sets, Flow section"
         }
       ]
     },
@@ -350,7 +357,7 @@
           "title": "Burner city v2 charter, entity checks, done detection, trace text",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "Haiku: 20/20 goals by truth on all 4 dev seeds, 2 of 4 inside the 30 min limit; held-out gate not run"
+          "note": "final sequence supply, fresh verdicts, watch rounds, gather limits"
         }
       ]
     },
@@ -492,7 +499,7 @@
           "title": "Reflex layer: typed small-model decisions, Haiku now, Jev slot",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "review fixes: https only, redirect error, shadow log cap, docs, deny list scope"
+          "note": "Haiku answers; Jev provider real and measured; shadow mode behind an explicit flag, untried in a game"
         },
         {
           "id": "work-isolation",
@@ -511,8 +518,8 @@
           "id": "multi-agent-map",
           "title": "Two or three agents and a human on one map",
           "state": "doing",
-          "changed": "2026-12-19",
-          "note": "Two scripted agents share a map without collisions; no model-driven team run yet"
+          "changed": "2026-12-20",
+          "note": "wiring two model agents to the board, then playing two games"
         },
         {
           "id": "roles-live",
