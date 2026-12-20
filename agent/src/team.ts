@@ -187,6 +187,40 @@ export class Team {
     return out;
   }
 
+  /**
+   * Stay mode: failed units go back to claimed by this agent (a retry), unless somebody took them meanwhile. onlyOwn: only units this agent failed.
+   * Returns the ids it took back; a unit the partner holds is left (the caller helps).
+   */
+  async retryFailed(unitIds: string[], onlyOwn: boolean): Promise<string[]> {
+    const tasks = await this.board.allTasks(this.agent);
+    const out: string[] = [];
+    for (const u of this.units) {
+      const t = tasks.find((x) => x.goal === unitText(u));
+      if (!t || t.state !== 'failed' || !unitIds.includes(u.id)) continue;
+      if ((await this.board.retryFailed(t.id, this.agent, 'tried again', onlyOwn)).ok) { out.push(u.id); this.held.add(u.id); this.sharedDone.delete(u.id); }
+    }
+    return out;
+  }
+
+  /** The unit of a goal or unit id. */
+  unitOf(id: string): Unit | undefined { return this.units.find((u) => u.id === id || containsId(u.goal, id)); }
+
+  /**
+   * What would make a stuck agent look again early, apart from chat: inbox = board requests of others and messages to this agent or all;
+   * state = the board state of the units of these goals and, for a unit that is not a build unit, of every build unit (it waits for them).
+   */
+  async wakeSigs(ids: string[]): Promise<{ inbox: string; state: string }> {
+    const v = await this.board.list(this.agent);
+    const tasks = await this.board.allTasks(this.agent);
+    const mine = ids.map((i) => this.unitOf(i)).filter((u): u is Unit => !!u);
+    const watched = this.units.filter((u) => mine.includes(u) || (u.mode === 'build' && mine.some((m) => m.mode !== 'build')));
+    const texts = new Set(watched.map(unitText));
+    return {
+      inbox: JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), v.messages.filter((m) => m.from !== this.agent).map((m) => m.id)]),
+      state: JSON.stringify(tasks.filter((t) => texts.has(t.goal)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])),
+    };
+  }
+
   /** The unit failed for this agent: marked failed (the partner does not repeat it) and its claims are given back. */
   async fail(unit: Unit, reason: string): Promise<void> {
     const t = (await this.board.allTasks(this.agent)).find((x) => x.goal === unitText(unit) && x.state === 'claimed' && (x.agent === this.agent || x.also?.includes(this.agent)));

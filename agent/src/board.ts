@@ -195,6 +195,22 @@ export class Board {
     });
   }
 
+  /** Stay mode retry: a failed task goes straight to claimed by this agent, only if it is still failed (nobody took it meanwhile); onlyOwn: only when this agent failed it. */
+  async retryFailed(id: string, agent: string, reason: string, onlyOwn = false): Promise<Res<{ task: Task }>> {
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t) return { ok: false, reason: `no task ${id}` };
+      if (t.state !== 'failed') return { ok: false, reason: `task ${id} is ${t.state}${t.agent ? ' (' + t.agent + ')' : ''}, not failed` };
+      if (onlyOwn && t.agent !== agent) return { ok: false, reason: `task ${id} failed for ${t.agent}` };
+      t.state = 'claimed'; t.agent = agent; t.reason = reason.slice(0, 200);
+      if (t.shared) { t.also = []; t.doneBy = []; }
+      emit({ kind: 'task_reopened', task: id, agent, reason: t.reason });
+      emit({ kind: 'task_claimed', task: id, agent });
+      return { ok: true, task: t };
+    });
+  }
+
   /** Marks a task the agent holds done or failed, with a one-line reason. Only the holder can. */
   async complete(id: string, agent: string, state: 'done' | 'failed', reason: string): Promise<Res<{ task: Task }>> {
     return this.withLock((s, emit) => {

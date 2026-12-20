@@ -213,7 +213,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         refuelRound: () => refuelRound(modelHands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
-        ...(a.stay ? { stay: { ...(book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !(d.agentNames ?? []).includes(l.from)) } : {}) } } : {}),
+        ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !(d.agentNames ?? []).includes(l.from)) } : {}) } } : {}),
         ...(planner ? { planner } : {}) });
       emitFlow(tracer, file); // idle share and longest stall of this run, by the definition of swarm flow
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);

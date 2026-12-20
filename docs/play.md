@@ -140,11 +140,20 @@ check for the old goal still runs.
 Agents run with `--stay`: a run does not end while goals are open. Units the team board marks done by an
 earlier run (a restarted session) are checked against what the agent's senses show and reopened when they do
 not hold. When every goal holds, the agent stands by: fuel upkeep, and one model call every 5 minutes or when
-a chat line arrives. A run that would end stuck or failed does not end: the agent says once in game chat and on
-the board what it is stuck on (for example "mira: I am stuck on Drills with 8 coal each (...), looking again in
-a few minutes."), keeps doing upkeep, and tries again with fresh counters after 5 game minutes, at once on a
-chat line or a board change. After 3 rounds on the same goals without a goal getting done it stops retrying on
-its own, says so once, and retries only on a chat line or a board change. Without `--stay` stuck still ends the run. If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
+a chat line arrives. A run that would end stuck or failed does not end: the agent says once in game chat (typed directly, no model
+turn) and on the board what it is stuck on (for example "mira: I am stuck on Drills with 8 coal each (...),
+looking again in a few minutes."), keeps doing upkeep, and tries again with fresh counters after 5 game minutes.
+Early retries, at most one per 2 game minutes: a chat line for this agent or everyone; a board request or message
+for this agent (until the rounds are used up); a state change of the stuck unit or of a unit it waits for. After 3
+rounds on the same goals without a goal getting done it stops retrying on its own, says so once, and retries only
+on a chat line or a state change. When a person asks again, three more rounds follow and the stop is said again.
+Without `--stay` stuck still ends the run.
+
+If the model does not answer (a provider error or a timeout of a model call; not a bad key, billing, the spend
+cap or a tool timeout), the process stays: it says "mira: my model is not answering, I keep the base fuelled and
+try again", keeps upkeep going, and asks again after 30 s, 60 s, 120 s, then every 120 s. When it answers it says
+"mira: my model answers again, back to work." After 15 minutes without a successful call the process ends and the
+supervisor restarts it. These waits are not attempts. If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
 40, 80 s), at most 5 times per agent per hour, logging the exit summary line; `play status` shows
 "restarted N times". It does not restart on session stop or at the spend cap.
 

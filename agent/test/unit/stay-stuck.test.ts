@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { charterSig, MAX_STUCK_ROUNDS, MAX_LOOK_TURNS, STUCK_RETRY_TICKS, runCharter, type LatchState } from '../../src/driver.ts';
+import { charterSig, MAX_STUCK_ROUNDS, MAX_LOOK_TURNS, MODEL_DOWN_MAX_MS, STUCK_RETRY_TICKS, runCharter, type LatchState } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { Team } from '../../src/team.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -108,20 +108,163 @@ test('stay: an addressed chat line retries at once, before the 5 minutes are ove
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('stay: attempts that run out on an open goal do not fail the unit or end the run', async () => {
-  const dir = tmp(), board = new Board(dir);
-  const c: Charter = { name: 'one', version: 1, text: 'x', profile: {}, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [{ id: 'wood', title: 'Carry 2 wood', kind: 'task', check: inv('wood', 2) }] }] };
+const oneWood = (): Charter => ({ name: 'one', version: 1, text: 'x', profile: {}, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [{ id: 'wood', title: 'Carry 2 wood', kind: 'task', check: inv('wood', 2) }] }] });
+const seen = (n: string) => ({ kind: 'state', is: 'seen_at_least', entity: n, count: 1 }) as const;
+/** A build unit (furnace) and an exclusive one (wood in the bag, which waits for the build units). */
+const buildAndBag = (): Charter => ({ name: 'bb', version: 1, text: 'x', profile: {}, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
+  { id: 'furn', title: 'Furnace part', kind: 'milestone', children: [{ id: 'furnace', title: 'A furnace', kind: 'task', check: seen('stone-furnace') }] },
+  { id: 'bag', title: 'Bag part', kind: 'milestone', children: [{ id: 'wood', title: 'Carry 2 wood', kind: 'task', check: inv('wood', 2) }] }] }] });
+
+test('stay: attempts that run out fail the unit on the board (claims given back), the stuck line is said once, the retry takes the unit back', async () => {
+  const dir = tmp(), board = new Board(dir), c = oneWood();
   const said: string[] = [];
   const ac = new AbortController();
-  let turns = 0;
-  const out = await runCharter({ agent: 'a1', charter: c, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal, limits: { maxAttempts: 2 },
-    team: new Team({ board, agent: 'a1', charter: c }), sleep: async () => {}, stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => turns >= 2, say: async (l) => { said.push(l); } },
-    runOne: async (goal) => { if (/stuck on part/.test(goal)) { ac.abort(new Error('over')); } else turns++; return OK; } });
+  const states: string[] = [];
+  let turns = 0, tick = 100, modelAskedForStuckLine = false;
+  const out = await runCharter({ agent: 'a1', charter: c, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => tick }, signal: ac.signal, limits: { maxAttempts: 2 },
+    team: new Team({ board, agent: 'a1', charter: c }), sleep: async () => { states.push((await board.allTasks('a1'))[0]!.state); tick += 3600; }, stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async (l) => { said.push(l); } },
+    runOne: async (goal) => { if (/Say exactly/.test(goal)) modelAskedForStuckLine = true; turns++; states.push((await board.allTasks('a1'))[0]!.state); if (turns >= 4) ac.abort(new Error('over')); return OK; } });
   assert.equal(out.outcome, 'stopped');
   assert.equal(said.length, 1);
   assert.match(said[0]!, /I am stuck on Carry 2 wood/);
-  assert.equal((await board.allTasks('a1')).some((t) => t.state === 'failed'), false);
+  assert.equal(modelAskedForStuckLine, false);
+  // turns 1 and 2 are attempts (claimed); then failed while waiting 5 game minutes (the first sleep); the retry claims it again for turns 3 and 4
+  assert.deepEqual(states.slice(0, 2), ['claimed', 'claimed']);
+  assert.equal(states[2], 'failed');
+  assert.equal(states.at(-1), 'claimed');
+  assert.equal(turns, 4);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('two agents: a1 stuck on a build unit fails it, which unblocks a2; a1 retry takes it back only when a2 did not', async () => {
+  for (const partnerTakes of [false, true]) {
+    const dir = tmp(), board = new Board(dir), c = buildAndBag();
+    const a = new Team({ board, agent: 'a1', charter: c }), b = new Team({ board, agent: 'a2', charter: c });
+    const ta = await a.assign(new Map());
+    assert.equal(ta.kind === 'work' && ta.unit.id, 'furn');
+    assert.notEqual((await b.assign(new Map())).kind, 'work', 'bag waits while the build unit is held');
+    await a.fail((ta as any).unit, 'furnace: attempts ran out');
+    const tb = await b.assign(new Map());
+    assert.equal(tb.kind === 'work' && tb.unit.id, 'bag', 'a1 failing its build unit unblocks a2');
+    if (partnerTakes) assert.deepEqual(await b.retryFailed(['furn'], false), ['furn']); // a2 has nothing else and takes it over
+    assert.deepEqual(await a.retryFailed(['furn'], true), partnerTakes ? [] : ['furn']);
+    const t = (await board.allTasks('a1')).find((x) => /furn/.test(x.goal))!;
+    assert.equal(t.state, 'claimed');
+    assert.equal(t.agent, partnerTakes ? 'a2' : 'a1');
+    const next = await a.assign(new Map());
+    assert.equal(next.kind, partnerTakes ? 'help' : 'work');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('stay: the stuck line is said directly, never through a model turn; a human line that arrived before is still offered to the next real model turn', async () => {
+  const dir = tmp(), c = charterOf(2), w = world(2);
+  const said: string[] = [];
+  const prompts: string[] = [];
+  let chat = true, chatAtFirstModelTurnAfterSay: boolean | undefined;
+  const ac = new AbortController();
+  await runCharter({ ...base(c, w, new Board(dir)), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => chat, say: async (l) => { said.push(l); } },
+    runOne: async (goal) => {
+      prompts.push(goal);
+      if (/stuck on part/.test(goal)) { chatAtFirstModelTurnAfterSay = chat; chat = false; ac.abort(new Error('over')); }
+      return OK;
+    } });
+  assert.equal(said.length, 1);
+  assert.equal(prompts.filter((p) => /Say exactly|chat tool/.test(p)).length, 0);
+  assert.equal(chatAtFirstModelTurnAfterSay, true, 'the human line was still waiting for the model turn that answers chat');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stay: a partner posting every 10 s does not keep this agent retrying: 3 rounds, then nothing', async () => {
+  const dir = tmp(), c = charterOf(2), w = world(2), board = new Board(dir);
+  const said: string[] = [];
+  let goalTurns = 0, sleeps = 0;
+  const ac = new AbortController();
+  const out = await runCharter({ ...base(c, w, board), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    sleep: async () => { w.state.tick += 600; await board.message('a2', 'all', `still here ${++sleeps}`); if (sleeps > 300) ac.abort(new Error('50 game minutes over')); },
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async (l) => { said.push(l); } },
+    runOne: async () => { goalTurns++; return OK; } });
+  assert.equal(out.outcome, 'stopped');
+  assert.equal(goalTurns, MAX_STUCK_ROUNDS * MAX_LOOK_TURNS);
+  assert.equal(said.length, 2); // stuck, stopped retrying
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stay: a partner message is an early retry at most once per 2 game minutes', async () => {
+  const dir = tmp(), c = charterOf(2), w = world(2), board = new Board(dir);
+  const starts: number[] = [];
+  let sleeps = 0, goalTurns = 0;
+  const ac = new AbortController();
+  await runCharter({ ...base(c, w, board), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    sleep: async () => { w.state.tick += 600; await board.message('a2', 'all', `m ${++sleeps}`); },
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async () => {} },
+    runOne: async () => { if (goalTurns++ % MAX_LOOK_TURNS === 0) starts.push(w.state.tick); if (goalTurns > 2 * MAX_LOOK_TURNS) ac.abort(new Error('over')); return OK; } });
+  assert.ok(starts.length >= 3);
+  assert.ok(starts[2]! - starts[1]! >= 7200, `rounds 2 and 3 began ${starts[2]! - starts[1]!} ticks apart`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stay: after a human asks again and 3 more rounds fail, the stopped-retrying line is said again (once per stop)', async () => {
+  const dir = tmp(), c = charterOf(2), w = world(2);
+  const said: string[] = [];
+  let chat = false, asked = 0;
+  const ac = new AbortController();
+  await runCharter({ ...base(c, w, new Board(dir)), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    sleep: async () => { w.state.tick += 3600; if (said.filter((l) => /stopped retrying/.test(l)).length >= 2) ac.abort(new Error('over')); },
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => chat, say: async (l) => { said.push(l); if (/stopped retrying/.test(l) && !asked++) chat = true; } },
+    runOne: async (goal) => { if (/stuck on part/.test(goal)) chat = false; return OK; } });
+  assert.equal(said.filter((l) => /stopped retrying/.test(l)).length, 2);
+  assert.equal(said.filter((l) => /I am stuck on/.test(l)).length, 1, 'the first line is not repeated');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const modelErr = (detail = 'overloaded: try later', reason = 'model_error'): any => ({ kind: 'stopped', reason, detail, steps: 1, costUsd: 0, messages: [] });
+test('stay: a model that fails 3 times and then answers does not end the run; two chat lines, upkeep ran, the attempt was not used', async () => {
+  const dir = tmp(), c = charterOf(1), w = world(1);
+  const said: string[] = [];
+  let calls = 0, upkeepSteps = 0;
+  const ac = new AbortController();
+  const out = await runCharter({ ...base(c, w, new Board(dir)), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    upkeep: { step: async () => { upkeepSteps++; return undefined; } } as any,
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async (l) => { said.push(l); } },
+    runOne: async () => { if (++calls <= 3) return modelErr(calls === 2 ? 'task exceeded 600 s during a model call' : 'overloaded: x', calls === 2 ? 'timeout' : 'model_error'); w.hover(0); ac.abort(new Error('over')); return OK; } });
+  assert.equal(out.outcome, 'stopped');
+  assert.equal(out.stopReason, 'interrupted', 'ended by the signal, not by the model errors');
+  assert.equal(calls, 4);
+  assert.equal(said.length, 2, said.join(' | '));
+  assert.equal(said[0], 'a1: my model is not answering, I keep the base fuelled and try again');
+  assert.match(said[1]!, /^a1: my model answers again/);
+  assert.ok(upkeepSteps >= (30 + 60 + 120) / 5, `upkeep ran during the waits (${upkeepSteps})`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stay: a model that fails for 15 minutes ends the run as today (boundary: not before the 15 minutes are used up)', async () => {
+  const dir = tmp(), c = charterOf(1), w = world(1);
+  const said: string[] = [];
+  let calls = 0, slept = 0;
+  const out = await runCharter({ ...base(c, w, new Board(dir)), seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+    sleep: async () => { slept += 5000; },
+    stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async (l) => { said.push(l); } },
+    runOne: async () => { calls++; return modelErr(); } });
+  assert.equal(out.outcome, 'stopped');
+  assert.equal(out.stopReason, 'model_error');
+  assert.equal(said.length, 1);
+  assert.ok(slept >= MODEL_DOWN_MAX_MS && slept < MODEL_DOWN_MAX_MS + 120_000, `waited ${slept} ms`);
+  assert.equal(calls, 10);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stay: errors that no wait cures, a budget stop and a whole-task timeout still end the run at once', async () => {
+  for (const [reason, detail] of [['model_error', 'auth: bad key'], ['model_error', 'billing: no credit'], ['model_error', 'bad_request: x'], ['budget', 'cap reached'], ['timeout', 'task exceeded 600 s'], ['timeout', 'tool look_at did not finish in time'], ['refusal', 'x']] as const) {
+    const dir = tmp(), c = charterOf(1), w = world(1);
+    let calls = 0;
+    const out = await runCharter({ ...base(c, w, new Board(dir)), seed: seedOf(c, { attempts: 0, lookTurns: 0 }), stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async () => {} },
+      runOne: async () => { calls++; return modelErr(detail, reason); } });
+    assert.equal(out.outcome, 'stopped', `${reason} ${detail}`);
+    assert.equal(calls, 1, `${reason} ${detail}`);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a look turn for a goal naming several stale machines is not used up by looking at some: all six get looked at', async () => {
