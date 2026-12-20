@@ -490,16 +490,16 @@
         {
           "id": "reflex-layer",
           "title": "Reflex layer: typed small-model decisions, Haiku now, Jev slot",
-          "state": "done",
-          "changed": "2026-12-19",
-          "note": "Reviewed; owner-only rules and quoting fixed. Cases are builder-written, not real chat; Jev is a stub"
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "rename handles, live key test, eval, shadow flag"
         },
         {
           "id": "work-isolation",
           "title": "Work isolation: one worktree per builder, swarm land, main guard",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "reviewing a1f6d11"
+          "note": "Reviewed: nothing loses work; land is the only way onto main once the guard is set (after the last main-checkout builder finishes)"
         }
       ]
     },
