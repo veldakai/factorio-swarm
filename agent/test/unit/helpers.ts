@@ -64,6 +64,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     at: ['at', () => ({ name: 'wooden-chest', type: 'container', position: { x: 3, y: 3 }, contents: [{ name: 'wood', count: 10 }] })],
     map: ['map', () => ({ rect: { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 60 } }, position: { x: 50, y: 30 }, zoom: 0.3, render_mode: 'chart', patches: [{ resource: 'coal', tiles: 20, centroid: { x: 40.25, y: 20 }, box: {} }] })],
     richness: ['richness', () => ({ resource: 'iron-ore', position: { x: 10, y: 5 }, amount: 1234 })],
+    shore: ['shore', () => ({ area: { left_top: { x: 0, y: 0 }, right_bottom: { x: 40, y: 40 } }, water: 30, spots: [{ position: { x: 12.5, y: 20.5 }, direction: 'south', stand: { x: 12.5, y: 18.5 }, distance: 3.2 }] })],
     crafting: ['crafting', () => [{ recipe: 'iron-gear-wheel', count: 2 }]],
     research: ['research', () => ({ name: 'automation', progress: 0.25 })],
     production: ['production_10m', () => ({ frame: '10m', rows: [{ item: 'iron-plate', produced: 30, consumed: 12 }, { item: 'iron-ore', produced: 32, consumed: 30 }] })],

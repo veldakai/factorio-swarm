@@ -11,6 +11,7 @@ import { MOUSE } from './keys.ts';
 import * as research from './research.ts';
 import * as recipes from './recipes.ts';
 import * as production from './production.ts';
+import { readShore, SHORE_RADIUS, type ShoreView } from './shore.ts';
 
 /** What a look returns: the value, when it was seen, and whether it came from memory (no gesture made). */
 export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembered: boolean }>;
@@ -19,6 +20,7 @@ export type Around = { rect: Box; entities: Entity[]; resources: SeenPatch[] };
 export type MapView = { rect: Box; position: Pos; zoom: number; render_mode: string; patches: SeenPatch[] };
 export type TechnologiesView = research.ResearchView;
 export type ProductionView = production.ProductionView;
+export type { ShoreView };
 export type Richness = { resource: string; position: Pos; amount: number }; // amount of the hovered tile
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -166,6 +168,30 @@ export class Looks {
     } finally {
       if (!opts.keepOpen) await this.p.closeMap().catch(() => {});
     }
+  }
+
+  /**
+   * Where an offshore pump fits along a shore near `near`, with the facing it takes and a tile to stand on. Near the character, on
+   * screen: a glance at the game view (only what is on screen). Elsewhere: opens the map and pans to the area, as look_map does
+   * (charted land only). Remembered like any look, for a short while: building near the water makes it stale.
+   */
+  async shore(near: Pos, opts: { refresh?: boolean; radius?: number } = {}): Promise<Seen<ShoreView>> {
+    const r = Math.max(4, Math.min(opts.radius ?? SHORE_RADIUS, 40));
+    const key = `${posKey({ x: Math.round(near.x), y: Math.round(near.y) })}|${r}`;
+    const { now, hit } = await this.recalled<ShoreView>('shore', key, opts.refresh);
+    if (hit) return hit;
+    const g = await this.gameView();
+    if (!g.ok) return g;
+    const box: Box = { left_top: { x: near.x - r, y: near.y - r }, right_bottom: { x: near.x + r, y: near.y + r } };
+    const rect = viewRect(this.p, await this.p.view());
+    const onScreen = near.x > rect.left_top.x + 3 && near.x < rect.right_bottom.x - 3 && near.y > rect.left_top.y + 3 && near.y < rect.right_bottom.y - 3;
+    let area = box;
+    if (onScreen) area = { left_top: { x: Math.max(box.left_top.x, rect.left_top.x), y: Math.max(box.left_top.y, rect.left_top.y) }, right_bottom: { x: Math.min(box.right_bottom.x, rect.right_bottom.x), y: Math.min(box.right_bottom.y, rect.right_bottom.y) } };
+    else {
+      const m = await this.map(box, { refresh: true });
+      if (!m.ok) return m;
+    }
+    return this.fresh('shore', key, await readShore(this.p, area, near), now);
   }
 
   /**

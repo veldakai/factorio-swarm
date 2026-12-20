@@ -28,7 +28,7 @@ type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | '
   | 'rotateEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
-  | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory'>;
+  | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
 /** What the player itself has: Hands and the raw operations. Only guardHands and the named capabilities see this. */
@@ -545,7 +545,7 @@ export const setupPower: Tool = changing({
     const r = await powerRoutine(powerHands(h), { consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: 100 });
     return { ...r, placed: r.placed.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction })) };
   },
-}, ['inventory', 'around', 'at']); // walks and builds; the lab's status is an "at" fact
+}, ['inventory', 'around', 'at', 'shore']); // walks and builds; the lab's status is an "at" fact; a pump now stands on the shore
 
 export const craft: Tool = changing({
   name: 'craft',
@@ -922,6 +922,23 @@ export const refuelRoundTool: Tool = {
   },
 };
 
+export const lookShore: Tool = {
+  name: 'look_shore',
+  description:
+    'Look at the water near a point (the screen when the point is on it, else the map, panned there) and read where an offshore pump fits: up to 5 spots, nearest first, ' +
+    'each with the facing the pump will take from the shore (it cannot be turned), a tile to stand on while building and the distance. Only charted land. ' +
+    'Prefer it before placing a pump by hand; setup_power uses it itself. Give your own position to look around you. Fails with "no water charted there".',
+  input_schema: schema({ x, y }),
+  effect: 'read',
+  async run(h, i) {
+    const r = await h.looks.shore({ x: i.x as number, y: i.y as number });
+    if (!r.ok) return r;
+    const v = r.value;
+    if (!v.spots.length) return { ok: false, reason: v.water === 0 ? 'no water charted there: look_map elsewhere or walk toward water' : 'water charted there but no free shore for a pump', age_ticks: r.ageTicks };
+    return { ok: true, spots: v.spots.map((s) => ({ x: s.position.x, y: s.position.y, facing: s.direction, stand_x: s.stand.x, stand_y: s.stand.y, distance: s.distance })), age_ticks: r.ageTicks, remembered: r.remembered, seen_at_tick: r.tick };
+  },
+};
+
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter } = {}): ToolRegistry {
   return new ToolRegistry().add(
@@ -929,5 +946,6 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true })), keepingFarLooks(gather, { target: false }), pickItem, withReason(rememberingPlace(keepingFarLooks(place, { target: true }))), withReason(rotate), withReason(forgettingPickUp(pickUpEntity)), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterInsert(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS))), withReason(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS))), withReason(walkingFirst(pickFromSlot, REACH_WHYS)), walkingFirst(putInSlot, REACH_WHYS), refuelRoundTool,
     lookTechnologies, startResearch, withReason(setRecipe), feedLab, lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter), finishTask,
+    lookShore,
   );
 }

@@ -12,7 +12,7 @@ test('the default registry lists the tool set in a fixed order, with strict-read
     'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research',
     'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'setup_power', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
     'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot', 'refuel_round',
-    'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'look_production', 'gap_report', 'wait_until', 'finish_task']);
+    'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'look_production', 'gap_report', 'wait_until', 'finish_task', 'look_shore']);
   for (const s of specs) {
     assert.ok(s.description.length > 40, s.name);
     assert.equal((s.input_schema as any).additionalProperties, false, s.name);
@@ -132,6 +132,19 @@ test('look_around lists nearest first with counts by name; look_at and look_map 
   assert.deepEqual(at.contents, [{ name: 'wood', count: 10 }]);
 });
 
+test('look_shore returns the spots with facing and stand tile and nothing else; it is a read; no shore says why', async () => {
+  const { hands } = fakeHands();
+  const r = await run('look_shore', hands, { x: 12, y: 18 });
+  assert.deepEqual(r.spots, [{ x: 12.5, y: 20.5, facing: 'south', stand_x: 12.5, stand_y: 18.5, distance: 3.2 }]);
+  assert.deepEqual(Object.keys(r).sort(), ['age_ticks', 'ok', 'remembered', 'seen_at_tick', 'spots']);
+  assert.equal(defaultTools().get('look_shore')!.effect, 'read');
+  const dry = fakeHands({}, { shore: async () => ({ ok: true, value: { area: {}, water: 0, spots: [] }, tick: 1, ageTicks: 0, remembered: false }) }).hands;
+  const d = await run('look_shore', dry, { x: 0, y: 0 });
+  assert.ok(!d.ok && /no water charted/.test(d.reason), JSON.stringify(d));
+  const blocked = fakeHands({}, { shore: async () => ({ ok: true, value: { area: {}, water: 9, spots: [] }, tick: 1, ageTicks: 0, remembered: false }) }).hands;
+  assert.ok(/no free shore/.test((await run('look_shore', blocked, { x: 0, y: 0 })).reason));
+});
+
 test('long look outputs are bounded and say what was left out', async () => {
   const many = Array.from({ length: 200 }, (_, i) => ({ name: i % 2 ? 'tree-01' : 'iron-ore', type: 'x', position: { x: i, y: 0 }, box: {}, direction: 0, minable: true, dist: 200 - i }));
   const inv = Array.from({ length: 45 }, (_, i) => ({ name: 'item-' + i, count: i + 1 }));
@@ -241,7 +254,7 @@ test('each changing tool marks the kinds it can change as stale, and leaves the 
     open_entity: ['inventory'], insert_into: ['inventory', 'at'], take_from: ['inventory', 'at'], pick_from_slot: ['inventory', 'at'], put_in_slot: ['inventory', 'at'],
     start_research: ['research', 'technologies'], set_recipe: ['inventory', 'at'], feed_lab: ['inventory', 'at'],
     rotate: ['around', 'at'], pick_up_entity: ['inventory', 'around', 'at'], place_inserter: ['inventory', 'around', 'at'],
-    lay_belt: ['inventory', 'around', 'at'], setup_power: ['inventory', 'around', 'at'], // the last three fail on the fake bridge: the kinds are marked anyway
+    lay_belt: ['inventory', 'around', 'at'], setup_power: ['inventory', 'around', 'at', 'shore'], // the last three fail on the fake bridge: the kinds are marked anyway
   };
   for (const [name, kinds] of Object.entries(want)) {
     const { hands, calls } = fakeHands();
