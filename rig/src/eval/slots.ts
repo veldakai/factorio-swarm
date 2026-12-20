@@ -2,6 +2,7 @@
 // holds the slot lock and the client lock while in use, and stops only what it started.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { ROOT, RUNTIME, serverDir } from '../paths.ts';
 import { sleep, waitFor, withTimeout } from '../proc.ts';
@@ -17,7 +18,9 @@ import { requireFreshSave, zipPath } from './saves.ts';
 
 export const MAP_GEN = path.join(ROOT, 'eval/maps/eval-gen.json');
 export const MAP_SETTINGS = path.join(ROOT, 'eval/maps/eval-settings.json');
-export const MIN_FREE_GB = 6;
+export const MIN_FREE_GB_PER_CLIENT = 2.5;
+export const MAX_SLOTS = 8;
+export const STAGGER_MS = 5000;
 
 /** The map a server is made with. default: the game's own settings (no map files), the standard for every level 3 and 4 run
  *  and for development. peaceful: eval/maps files (peaceful mode, no enemy bases, expansion off), only for a hand-level case
@@ -31,10 +34,36 @@ export const mapMatches = (map: MapProfile, expansion: unknown, peaceful: unknow
 
 /** Slot ev1 plays as client e11, ev2 as e21, and so on (the evaluation plan's names). */
 export function slotNames(slot: string): { server: string; client: string } {
-  const m = /^ev([1-9])$/.exec(slot);
-  if (!m) throw new Error(`slot must be ev1 to ev9, got "${slot}"`);
+  const m = new RegExp(`^ev([1-${MAX_SLOTS}])$`).exec(slot);
+  if (!m) throw new Error(`slot must be ev1 to ev${MAX_SLOTS}, got "${slot}"`);
   return { server: slot, client: `e${m[1]}1` };
 }
+
+/** --slots N (ev1..evN) or a list "ev1,ev3". At most MAX_SLOTS, no repeats. */
+export function expandSlots(spec: string): string[] {
+  const list = /^\d+$/.test(spec.trim()) ? Array.from({ length: Number(spec) }, (_, i) => `ev${i + 1}`) : spec.split(',').map((s) => s.trim());
+  if (!list.length || list.length > MAX_SLOTS) throw new Error(`give 1 to ${MAX_SLOTS} slots, got ${list.length}`);
+  if (new Set(list).size !== list.length) throw new Error('a slot is named twice');
+  for (const s of list) slotNames(s);
+  return list;
+}
+
+/** Why new clients may not start now, or undefined: 2.5 GB free per new client and a 1-minute load average not above the core count. */
+export function preflight(o: { availableGb: number; load: number; cores: number; newClients: number }): string | undefined {
+  const need = o.newClients * MIN_FREE_GB_PER_CLIENT;
+  if (o.availableGb < need) return `${o.availableGb.toFixed(1)} GB free, ${o.newClients} new client(s) need ${need.toFixed(1)} GB (${MIN_FREE_GB_PER_CLIENT} each)`;
+  if (o.load > o.cores) return `load average ${o.load.toFixed(1)} is above the ${o.cores} cores`;
+  return undefined;
+}
+
+/** Client starts are spaced STAGGER_MS apart across all slots of this process. */
+let nextClientStart = 0;
+export async function staggerClientStart(now: () => number = Date.now, wait: (ms: number) => Promise<void> = sleep): Promise<void> {
+  const at = Math.max(now(), nextClientStart);
+  nextClientStart = at + STAGGER_MS;
+  if (at > now()) await wait(at - now());
+}
+export const resetStagger = (): void => { nextClientStart = 0; };
 
 /** Gigabytes the machine can give a new process: free, inactive and speculative pages from vm_stat's text. */
 export function availableGb(vmStat: string): number {
@@ -43,9 +72,16 @@ export function availableGb(vmStat: string): number {
   return ((pages('free') + pages('inactive') + pages('speculative')) * size) / 2 ** 30;
 }
 
-async function waitForMemory(timeoutMs: number): Promise<void> {
-  const free = () => availableGb(spawnSync('vm_stat', { encoding: 'utf8', timeout: 5000 }).stdout ?? '');
-  await waitFor(`${MIN_FREE_GB} GB of free memory (now ${free().toFixed(1)})`, () => free() >= MIN_FREE_GB, timeoutMs);
+const machine = () => ({ availableGb: availableGb(spawnSync('vm_stat', { encoding: 'utf8', timeout: 5000 }).stdout ?? ''), load: os.loadavg()[0], cores: os.cpus().length });
+
+/** Refuses at once when the machine cannot take `newClients` more clients (a run's pre-flight). */
+export function requireRoom(newClients: number): void {
+  const why = preflight({ ...machine(), newClients });
+  if (why) throw new Error(`not enough room to start ${newClients} client(s): ${why}`);
+}
+
+async function waitForRoom(timeoutMs: number): Promise<void> {
+  await waitFor('room for one more client (2.5 GB free, load under the core count)', () => preflight({ ...machine(), newClients: 1 }) === undefined, timeoutMs);
 }
 
 /** Server-side Lua through RCON, with `P` the slot's player; retries while the fresh server's first replies are not JSON. */
@@ -138,7 +174,8 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     let running = false;
     try { const c = loadClient(client); running = clientRunning(c); if (running && c.connect !== connect) throw new Error(`client ${client} is connected to ${c.connect}, not ${connect}`); } catch (e) { if (/connected to/.test((e as Error).message)) throw e; }
     if (!running) {
-      await waitForMemory(120_000);
+      await waitForRoom(120_000);
+      await staggerClientStart();
       await startClient(client, connect, { size: '1280x720', attached: false });
       started.client = true;
     }

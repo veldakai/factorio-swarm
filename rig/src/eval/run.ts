@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, RUNTIME } from '../paths.ts';
 import { sleep, withTimeout } from '../proc.ts';
-import { openSlot, type MapProfile, type Slot } from './slots.ts';
+import { clientRunning, loadClient } from '../client.ts';
+import { openSlot, requireRoom, slotNames, type MapProfile, type Slot } from './slots.ts';
 import { readSeedSets, requireNotHeldOut, seedSetOf } from './seeds.ts';
 import { CALLS, loadCases, type ActionCase, type BehaviourCase, type Check, type Loaded, type MilestoneCase } from './schema.ts';
 import { AGENT_ENV_BLOCKED, addSpend, attemptMilestone, checkBudget, type GoalRow } from './milestone.ts';
@@ -177,11 +178,11 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   }
   for (const { seed: s } of bySeed.values()) if (s !== undefined) requireNotHeldOut(s, o.viaGate === true);
   const suite = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + `-${o.level}-${o.slots.join('+')}${o.variant ? '-' + o.variant : ''}`;
-  const commit = git(['rev-parse', '--short', 'HEAD']);
-  const dirty = git(['status', '--porcelain']).length > 0;
+  const suiteCommit = git(['rev-parse', '--short', 'HEAD']);
+  const suiteDirty = git(['status', '--porcelain']).length > 0;
   fs.mkdirSync(resultsDir(), { recursive: true });
   const file = path.join(resultsDir(), suite + '.jsonl');
-  fs.writeFileSync(file, JSON.stringify({ kind: 'suite', id: suite, level: o.level, slots: o.slots, commit, dirty, startedAt: new Date().toISOString(), rconEnvRemoved: removed.length > 0, viaGate: o.viaGate === true }) + '\n');
+  fs.writeFileSync(file, JSON.stringify({ kind: 'suite', id: suite, level: o.level, slots: o.slots, commit: suiteCommit, dirty: suiteDirty, startedAt: new Date().toISOString(), rconEnvRemoved: removed.length > 0, viaGate: o.viaGate === true }) + '\n');
   const episodes: Episode[] = [];
   const queue = [...bySeed.values()];
   let spent = 0;
@@ -190,6 +191,10 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
     const est = checkBudget(jobs, o.budget);
     log(`estimated cost ${est.toFixed(2)} USD for ${jobs.length} episode(s), budget ${o.budget} USD`);
   }
+  // Pre-flight: refuse before anything starts when the machine cannot take the clients this run will add (one seed per slot at a time).
+  const used = o.slots.slice(0, Math.max(1, queue.length));
+  const fresh = used.filter((s) => { try { return !clientRunning(loadClient(slotNames(s).client)); } catch { return true; } }).length;
+  if (fresh) requireRoom(fresh);
   const worker = async (slotName: string) => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       const { seed, save, map, list } = job;
@@ -200,6 +205,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
           const slot = await openSlot({ slot: slotName, seed, save, map, keep: o.keep, viaGate: o.viaGate, pristine: true });
           try {
             const startedAt = new Date().toISOString();
+            const commit = git(['rev-parse', '--short', 'HEAD']), dirty = git(['status', '--porcelain']).length > 0; // the code this episode runs on
             const r = await attemptMilestone(slot, o.playbooks ? { ...mc, agents: [{ ...mc.agents[0], playbooks: o.playbooks }] } : mc, log);
             spent += r.costUsd;
             addSpend(r.costUsd);
@@ -223,6 +229,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
       try {
         for (const { case: c, hash } of list as { case: ActionCase | BehaviourCase; hash: string }[]) {
           const startedAt = new Date().toISOString();
+          const commit = git(['rev-parse', '--short', 'HEAD']), dirty = git(['status', '--porcelain']).length > 0;
           const attempts: Attempt[] = [];
           for (;;) { // infra errors retry once; a first failure gets two reruns (docs/evaluation.md, flakiness)
             let a = await attempt(slot, c);

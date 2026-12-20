@@ -4,12 +4,13 @@ import { flag, parseArgs } from '../proc.ts';
 import { loadCases } from './schema.ts';
 import { runSuite, summary } from './run.ts';
 import { SCREEN_FILE, SEEDS_FILE, TRAIT_TEXT, chooseSets, readSeedSets, requireNotHeldOut, screen, type ScreenRow } from './seeds.ts';
+import { expandSlots } from './slots.ts';
 import { runGate } from './gate.ts';
 import { runAb } from './ab.ts';
 import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './saves.ts';
 
 const USAGE = `usage: swarm eval check
-       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N[,N]] [--slot ev1[,ev2]] [--keep]
+       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N[,N]] [--slot ev1[,ev2] | --slots N] [--keep]
        swarm eval ab --case ID --playbook NAME --budget USD [--seed N[,N]] [--slot ev1[,ev2]]
        swarm eval seeds screen --from N --count 60 [--step 104729] [--map default|peaceful] | choose [--force] | list
        swarm eval saves build NAME [--seeds N,N] | check
@@ -85,7 +86,7 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
     const seeds = flag(a, 'seed')?.split(',').map(Number);
     if (seeds?.some((n) => !Number.isInteger(n))) throw new Error('--seed must be whole numbers');
     for (const s of seeds ?? []) requireNotHeldOut(s, false);
-    const r = await runAb({ caseId, playbook, slots: (flag(a, 'slot') ?? 'ev1').split(','), seeds, budget: Number(b) });
+    const r = await runAb({ caseId, playbook, slots: expandSlots(flag(a, 'slots') ?? flag(a, 'slot') ?? 'ev1'), seeds, budget: Number(b) });
     console.log(r.lines.join('\n'));
     return;
   }
