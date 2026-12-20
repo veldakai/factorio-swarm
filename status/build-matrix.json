@@ -566,7 +566,7 @@
           "title": "Play reload: deploy changed agent code into a running session without disconnecting the human",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "works live on a playing two-agent session from main: 7.9 s, agents away 1 to 4 s, 0 desync; not yet tried with --stream or a human online"
+          "note": "works under stress (5 reloads in 17 min, agents keep goals and memory); still to check with the owner: reload with --stream and OBS, a human online"
         },
         {
           "id": "agent-resume",
@@ -585,16 +585,23 @@
         {
           "id": "clean-handover",
           "title": "An agent stopped or restarted with the map or a window open comes back: stop closes them, start closes them instead of waiting",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "halt latch on Player for in-flight tools"
+          "note": "landed; live: three real SIGTERMs and 5 reloads of lab6 without a dropout"
         },
         {
           "id": "stay-not-stuck",
           "title": "In a play session a stuck agent stays, says so and retries; a restart gives look turns back",
+          "state": "done",
+          "changed": "2026-12-20",
+          "note": "landed after three review rounds; live: lab6 reloaded 5 times in 17 min, both agents back each time, no stuck exit"
+        },
+        {
+          "id": "play-map-report",
+          "title": "play start prints distances from spawn to water and ores and warns on a hard map",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "second review fix: chat turns, retire count, modelWait"
+          "note": "review fixes: scan budget, existing server, pick-map failure, wording, SIGINT"
         }
       ]
     },
@@ -657,9 +664,9 @@
         {
           "id": "shore-reach",
           "title": "look_shore without coordinates: nearest reachable shore from the charted map",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-20",
-          "note": "review fixes: docs, POWER v3, shore time budget"
+          "note": "landed: look_shore without coordinates finds the nearest reachable shore in under 2 s (live); reviewed with one fix round"
         },
         {
           "id": "fresh-after-act",
@@ -673,7 +680,14 @@
           "title": "place walks until the target is on screen as well as in reach (poles failed off screen half the time)",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "shared stand-off and on-screen helper for click primitives"
+          "note": "standForClick: candidates, re-check, named failure; band measurement"
+        },
+        {
+          "id": "power-resume",
+          "title": "setup_power continues a half-built plant and crafts missing parts; refuel fetch failure; wait_until up to 150 s",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "setup_power continues standing plant; crafts parts; refuel boundary; wait_until 150"
         }
       ]
     },
@@ -736,6 +750,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "landed; reviewed; saves 0 to 150 s per run"
+        },
+        {
+          "id": "goal-freshness",
+          "title": "Goal checks trust what cannot have changed: fuel decays at a known rate, placed things stay placed",
+          "state": "doing",
+          "changed": "2026-12-20",
+          "note": "review fixes: final margin, static invalid, seen-gone drop"
         }
       ]
     },
@@ -913,7 +934,7 @@
           "title": "Trial: charter past power (electric drills, assembler, automated red science) with today's tools; list what blocks",
           "state": "doing",
           "changed": "2026-12-20",
-          "note": "trial: electric-start charter, playbook, 45 min episode"
+          "note": "electric-trial second run"
         }
       ]
     },
