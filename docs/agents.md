@@ -444,7 +444,7 @@ and the four studied runs.
 | of which waiting for the model | 11 to 13% | 16% | 13% |
 | Longest stall | 62 to 122 s | 5 s (see note) | 42 s |
 | All required goals held, by server truth | 1405 s | 987 s | 995 s |
-| Model calls, cost | about 120, - | 117, 0.049 USD | 93, 0.037 USD |
+| Model calls, cost | - | 117, 0.049 USD | 93, 0.037 USD |
 | Desync lines in server and client log | - | 0 | 0 |
 
 Note on the first try: it counted the no-op probes of the filler (a step asked and found nothing due, 41 s of the run) as
