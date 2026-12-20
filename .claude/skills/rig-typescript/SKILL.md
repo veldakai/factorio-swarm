@@ -50,6 +50,8 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - Fail on missing external credentials or configuration before touching a live client.
 - A test that no key stays held must make the sequence fail in the middle and assert the release; clicking again afterwards proves nothing.
 - A comparison such as >= gets a test at exactly the boundary value.
+- An existing test that fails after your change is a finding, not an obstacle: changing its fixture or expectation (or deleting it) means behaviour changed. Do it only when the brief asks for that change, and list each such edit with its reason in the report.
+- Cleanup after abandoned work (a stop, an abort, a timeout) gets a test that late input from the abandoned step cannot arrive after the cleanup.
 - A look returns exactly the fields the game UI shows for that gesture, and its test asserts the absence of anything else.
 - A tool that changes game state marks every kind of remembered fact it can make untrue as stale, also when it fails.
 - Development-only files (examples, fixtures) live under a test directory, never where a real run would load them.
