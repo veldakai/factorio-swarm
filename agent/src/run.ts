@@ -25,7 +25,7 @@ import type { ConsoleLine } from '../../rig/src/senses.ts';
 import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
 import { JEV_KEY_VARS, jevConfigured, shadowLog, withJevShadow } from './jev.ts';
 import { Rulebook, withRules } from './rulebook.ts';
-import { Ears } from './ears.ts';
+import { Ears, teamOf } from './ears.ts';
 import { Board } from './board.ts';
 import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
@@ -164,8 +164,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       keeper.start();
     } catch (e) { warnLine(`resume: off (${(e as Error).message.slice(0, 80)})`); }
   } else if (a.resume) warnLine('resume: off (the connection cannot tell the game, or no agent directory)');
+  // A human's client (an owner's stand-in has a directory under runtime/clients too) is never another agent: its lines must be heard.
+  const ownerNames = [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])];
+  const teamNames = teamOf(d.agentNames ?? [], ownerNames);
   const ears = book && conn.heard
-    ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: d.agentNames ?? [], owners: [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])], isAgent: (n) => (d.agentNames ?? []).includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   const halt = () => conn.halt?.();
   d.signal?.addEventListener('abort', halt, { once: true }); // at once on the signal, so the abandoned tool stops as early as possible

@@ -124,7 +124,8 @@ test('ears: an instruction for me lands in the rulebook and is acknowledged in c
   assert.match(note!, /kate \(not an owner\), quoted: "Ada how much iron\?" is a question for you/);
   assert.match(note!, /design idea/);
   assert.match(note!, /ivy \(not an owner\), quoted: "mumble" \(could not tell what this is: confidence 0\.30/); // unsure: the operator reads it
-  assert.ok(!note!.includes('Bob go mine') && !note!.includes('lol'));
+  assert.ok(!note!.includes('Bob go mine'));
+  assert.match(note!, /miro, quoted: "lol" is something the owner told you/); // an owner's line is never dropped, chatter too (it was dropped before)
   ears.handled(); // the model call that had them completed
   assert.equal(await ears.poll(), undefined); // nothing is heard twice
   assert.deepEqual(asked, [-1, 17]);
