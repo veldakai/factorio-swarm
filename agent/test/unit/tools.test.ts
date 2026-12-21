@@ -560,3 +560,81 @@ test('wait_until ends within one slice when the character dies (the hook reaches
   assert.equal(r.interrupted, 'died');
   assert.ok(Date.now() - t0 < 12_000, String(Date.now() - t0));
 });
+
+// ---------- tools-walk-first: set_recipe and feed_lab walk like insert_into; turret ammunition ----------
+
+test('set_recipe and feed_lab 30 tiles away walk first, then act; in reach they do not walk', async () => {
+  const cases: [string, 'setRecipe' | 'feedLab', Record<string, unknown>][] = [
+    ['set_recipe', 'setRecipe', { name: 'assembling-machine-1', x: 31, y: 2, recipe: 'iron-gear-wheel', reason: '' }],
+    ['feed_lab', 'feedLab', { name: 'lab', x: 31, y: 2, pack: 'automation-science-pack', count: 5 }],
+  ];
+  for (const [tool, method, input] of cases) {
+    let walked = false;
+    const out = { ok: true, moved: 5, recipe: 'iron-gear-wheel', changed: true };
+    const { hands, calls } = fakeHands({ walkTo: async (p: any) => { walked = true; return { ok: true, position: p }; } },
+      { [method]: async () => (walked ? out : { ok: false, reason: 'out of reach', distance: 0 }) });
+    const r = await run(tool, hands, input);
+    assert.equal(r.ok, true, tool);
+    assert.deepEqual(r.walked, { from: { x: 1, y: 2 }, to: { x: 31, y: 2 }, tiles: 30 }, tool);
+    assert.deepEqual(calls.find((c) => c[0] === 'walkTo')!.slice(1), [{ x: 31, y: 2 }, 4], tool); // the stand point: within reach and on screen
+    assert.deepEqual(calls.map((c) => c[0]).filter((n) => n === 'walkTo' || n === 'looks.' + method), ['looks.' + method, 'walkTo', 'looks.' + method], tool);
+    const near = fakeHands();
+    const n = await run(tool, near.hands, { ...input, x: 3, y: 3 });
+    assert.equal(n.ok, true, tool);
+    assert.equal(n.walked, undefined, tool);
+    assert.ok(!near.calls.some((c) => c[0] === 'walkTo'), tool + ' in reach: no walk');
+    // a failed walk gives the existing walk failure text; too far gives the existing too-far text
+    const bad = fakeHands({ walkTo: async () => ({ ok: false, reason: 'no path' }) }, { [method]: async () => ({ ok: false, reason: 'out of reach' }) });
+    assert.match((await run(tool, bad.hands, input)).reason, /^could not walk there first: no path/, tool);
+    const farAway = fakeHands({}, { [method]: async () => ({ ok: false, reason: 'out of reach' }) });
+    assert.match((await run(tool, farAway.hands, { ...input, x: 500 })).reason, /^too far to walk first: 499 tiles/, tool);
+    const other = fakeHands({}, { [method]: async () => ({ ok: false, reason: 'unknown recipe' }) }); // another failure does not walk
+    assert.equal((await run(tool, other.hands, input)).reason, 'unknown recipe');
+    assert.ok(!other.calls.some((c) => c[0] === 'walkTo'));
+  }
+});
+
+test('insert_into: "not in inventory" says when the item is still in the crafting queue', async () => {
+  const notThere = { insertInto: async () => ({ ok: false, reason: 'not in inventory', moved: 0 }) };
+  const input = { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 10 };
+  const queued = fakeHands(notThere, { crafting: async () => ({ ok: true, value: [{ recipe: 'firearm-magazine', count: 6 }, { recipe: 'firearm-magazine', count: 4 }, { recipe: 'iron-gear-wheel', count: 2 }], tick: 1, ageTicks: 0, remembered: false }) });
+  const a = await run('insert_into', queued.hands, input);
+  assert.equal(a.ok, false);
+  assert.match(a.reason, /^firearm-magazine is still being crafted: 10 in the queue: wait_until it is in your bag/);
+  assert.deepEqual(queued.calls.find((c) => c[0] === 'looks.crafting')!.slice(1), [{ refresh: true }]); // a fresh look at the HUD queue
+  const other = fakeHands(notThere, { crafting: async () => ({ ok: true, value: [{ recipe: 'iron-gear-wheel', count: 2 }], tick: 1, ageTicks: 0, remembered: false }) });
+  assert.equal((await run('insert_into', other.hands, input)).reason, 'not in inventory'); // the queue does not hold it: the plain reason
+  const empty = fakeHands(notThere, { crafting: async () => ({ ok: true, value: [], tick: 1, ageTicks: 0, remembered: false }) });
+  assert.equal((await run('insert_into', empty.hands, input)).reason, 'not in inventory');
+  const unreadable = fakeHands(notThere, { crafting: async () => { throw new Error('no bridge'); } });
+  assert.equal((await run('insert_into', unreadable.hands, input)).reason, 'not in inventory');
+  const noQueue = fakeHands(notThere, { crafting: async () => ({ ok: false, reason: 'not in game view' }) });
+  assert.equal((await run('insert_into', noQueue.hands, input)).reason, 'not in inventory');
+  const fine = fakeHands(); // no failure: the queue is not looked at
+  await run('insert_into', fine.hands, input);
+  assert.ok(!fine.calls.some((c) => c[0] === 'looks.crafting'));
+});
+
+test('insert_into passes any ammunition item to a turret as the normal insert (no item filter in the tool)', async () => {
+  for (const item of ['firearm-magazine', 'piercing-rounds-magazine', 'uranium-rounds-magazine']) {
+    const { hands, calls } = fakeHands();
+    const r = await run('insert_into', hands, { name: 'gun-turret', x: 3, y: 3, item, count: 10 });
+    assert.equal(r.ok, true, item);
+    assert.deepEqual(calls.find((c) => c[0] === 'insertInto')!.slice(1), [{ name: 'gun-turret', position: { x: 3, y: 3 } }, item, 10]);
+  }
+});
+
+test('put_in_slot accepts and ignores a reason, and refuses a turret with the way to arm it', async () => {
+  const specs = Object.fromEntries(defaultTools().specs().map((s: any) => [s.name, s.input_schema]));
+  assert.equal(validateInput(specs.put_in_slot, { name: 'wooden-chest', x: 1, y: 1, role: 'contents', slot: 1, item: 'wood', reason: 'feed it' }), null);
+  assert.equal(validateInput(specs.put_in_slot, { name: 'wooden-chest', x: 1, y: 1, role: 'contents', slot: 1, item: 'wood', reason: '' }), null); // an empty string is a valid reason, as for take_from
+  assert.ok(specs.put_in_slot.required.includes('reason')); // required like take_from and pick_from_slot: the optional-parameter budget is spent
+  const { hands, calls } = fakeHands();
+  assert.equal((await run('put_in_slot', hands, { name: 'wooden-chest', x: 3, y: 3, role: 'contents', slot: 1, item: 'wood', reason: 'feed it' })).ok, true);
+  assert.deepEqual(calls.find((c) => c[0] === 'putInSlot')!.slice(1, 4), [{ name: 'wooden-chest', position: { x: 3, y: 3 } }, 'contents', 1]);
+  const t = fakeHands();
+  const r = await run('put_in_slot', t.hands, { name: 'gun-turret', x: 3, y: 3, role: 'inventory1', slot: 1, item: 'firearm-magazine', n: 10, reason: 'feed turret ammo' });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /use insert_into for ammunition/);
+  assert.ok(!t.calls.some((c) => c[0] === 'putInSlot' || c[0] === 'openEntity'), 'nothing is clicked');
+});

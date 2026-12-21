@@ -843,13 +843,31 @@ export const readOpened: Tool = {
   },
 };
 
+/**
+ * "not in inventory" for an item: when the crafting queue on the HUD still holds it, say so (and how to wait), because the bag only
+ * gets the item once the craft is done. The queue is the HUD sense look_crafting reads; when it cannot be read the plain reason stands.
+ */
+async function notInBagReason(h: Hands, item: string): Promise<string> {
+  try {
+    const q = await h.looks.crafting({ refresh: true });
+    const n = q.ok ? (q.value ?? []).filter((c) => c.recipe === item).reduce((s, c) => s + c.count, 0) : 0;
+    if (n > 0) return `${item} is still being crafted: ${n} in the queue: wait_until it is in your bag (until items, what ${item}, where inventory), then insert_into again`;
+  } catch { /* the plain reason stands */ }
+  return 'not in inventory';
+}
+
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
     'Put items from your inventory into a chest or machine with Ctrl+click (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). For fuel (coal, wood) exactly count goes into the fuel slot; for anything else whole stacks move, so more than count can move. ' +
-    'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved.' + REACH_NOTE,
+    'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
+    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): the whole stack goes in, so craft only what that turret needs before each insert.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Exactly this many for fuel; at least this many for other items; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
-  run: (h, i) => h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined),
+  async run(h, i) {
+    const r = await h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined);
+    if (r.ok || r.reason !== 'not in inventory') return r;
+    return { ...r, reason: await notInBagReason(h, i.item as string) };
+  },
 }, ['inventory', 'at']);
 
 export const takeFrom: Tool = changing({
@@ -860,6 +878,9 @@ export const takeFrom: Tool = changing({
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there.' } }, ['name', 'x', 'y']),
   run: (h, i) => h.takeFrom({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string | undefined),
 }, ['inventory', 'at']);
+
+/** The turret window's ammo slot is not in the measured slot layouts (rig/src/layout.ts): ammunition goes in by the fast transfer. */
+export const TURRET_SLOT_REFUSAL: ToolResult = { ok: false, reason: 'put_in_slot does not know the slots of a turret window: use insert_into for ammunition (item firearm-magazine, 10 per gun turret)' };
 
 const slotProps = { ...target, role: { type: 'string', description: 'Inventory role in the window: "contents", "fuel", "input", "output" or "modules".' }, slot: bounded({ type: 'integer', description: 'Slot number in that role, counting from 1.' }, 1, 200) } as const;
 
@@ -876,9 +897,9 @@ export const putInSlot: Tool = changing({
   name: 'put_in_slot',
   description:
     'Put items into one slot of a chest or machine (walks within reach first when it is farther, up to 150 tiles). With item: opens it and takes that item from your inventory first. Without: your hand must already hold a stack and its window be open. ' +
-    'With n, puts exactly n. What is left stays in your hand. Use it for a particular slot or amount; otherwise insert_into is simpler.' + REACH_NOTE,
+    'With n, puts exactly n. What is left stays in your hand. Use it for a particular slot or amount; otherwise insert_into is simpler. Not for ammunition: use insert_into for a turret.' + REACH_NOTE,
   input_schema: schema({ ...slotProps, item: { type: 'string', description: 'Item to take from your inventory; omit to use what is in your hand.' }, n: bounded({ type: 'integer', description: 'Put exactly this many; omit for the whole stack.' }, 1, 10000) }, ['name', 'x', 'y', 'role', 'slot']),
-  run: (h, i) => h.putInSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, { item: i.item as string | undefined, n: i.n as number | undefined }),
+  run: (h, i) => /-turret$/.test(String(i.name)) ? Promise.resolve(TURRET_SLOT_REFUSAL) : h.putInSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, { item: i.item as string | undefined, n: i.n as number | undefined }),
 }, ['inventory', 'at']);
 
 // ---------- research, labs and recipes ----------
@@ -914,7 +935,7 @@ export const setRecipe: Tool = changing({
   description:
     'Choose what an assembling machine in reach makes: opens its window, opens the recipe picker, searches the recipe and clicks it, then closes the window. ' +
     'Afterwards put the ingredients in with insert_into and collect the product with take_from. Changing a recipe returns the old contents to your inventory. ' +
-    'Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or "out of reach".',
+    'Walks within reach first when it is farther (up to 150 tiles; no need to walk_to before).' + REACH_NOTE + ' Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or the walk\'s reason.',
   input_schema: schema({ ...target, recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' } }),
   run: (h, i) => h.looks.setRecipe({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.recipe as string),
 }, ['inventory', 'at']); // the machine's hover panel shows its recipe; around lists names and positions only
@@ -922,8 +943,8 @@ export const setRecipe: Tool = changing({
 export const feedLab: Tool = changing({
   name: 'feed_lab',
   description:
-    'Put science packs from your inventory into a lab in reach (Ctrl+click; whole stacks move, so more than count can move) and read the lab: its status ' +
-    '(for example "working", "no_power", "no_research_in_progress", "missing_science_packs") and the packs inside. Returns how many moved.',
+    'Put science packs from your inventory into a lab (Ctrl+click; walks within reach first when it is farther, up to 150 tiles; whole stacks move, so more than count can move) and read the lab: its status ' +
+    '(for example "working", "no_power", "no_research_in_progress", "missing_science_packs") and the packs inside. Returns how many moved.' + REACH_NOTE,
   input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'At least this many; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
   run: (h, i) => h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined),
 }, ['inventory', 'at']); // research is left on purpose: a lab fed with packs changes progress over time and its short window covers that
@@ -1313,8 +1334,8 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
-    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window'), refuelRoundWith(opts.interrupted),
-    lookTechnologies, startResearch, withReason(keepingFarLooks(setRecipe, { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(feedLab), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
+    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
+    lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,
   );
 }

@@ -18,7 +18,7 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 6. One small pole covers things within 2.5 tiles of it: the two machines and all three inserters need one. An inserter outside the pole area reads no_power: add a pole, do not move the inserter.
 7. Two labs: the second within pole reach. `take_from` the packs chest, `feed_lab` both, `start_research`.
 8. Research in this order (red packs only): gun-turret (10), logistic-science-pack (75), steel-processing (50), military (10). Never craft a thing before its technology: gun-turret, then craft turrets.
-9. Turrets: 2 near the base, 10 firearm-magazine each (4 iron plates per magazine, `insert_into`). No magazines reads no_ammo.
+9. Turrets: 2 near the base. Per turret: `craft` 10 firearm-magazine (4 iron plates each), `wait_until` they are in your bag, `insert_into` the turret (the whole stack goes in: craft the next 10 only after). Not `put_in_slot`. No magazines reads no_ammo.
 10. Green: after logistic-science-pack, a third machine set to logistic-science-pack, fed inserters and transport belts (craft them; both need the plates). Put 5 packs in a chest, then `start_research` military-2 (needs 20 red + 20 green in each lab).
 
 ## Numbers
