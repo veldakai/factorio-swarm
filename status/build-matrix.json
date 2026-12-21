@@ -609,6 +609,13 @@
           "state": "done",
           "changed": "2026-12-21",
           "note": "landed e02a878: the runtime knows the character is dead, waits for the respawn without model calls, remembers the death and the corpse, releases its unit, says one chat line; long waits end on death; live: next model call 13.6 s after a kill, corpse emptied by mine; reviewed with one fix round. Fleeing and defence not built"
+        },
+        {
+          "id": "reload-client-ready",
+          "title": "After a reload an agent's client always becomes ready again (found: client stopped answering mouse moves)",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "diagnose juno not ready after reload, fix settle and restart policy"
         }
       ]
     },
@@ -729,7 +736,7 @@
           "title": "Fetching coal from a chest keeps only what the round needs and returns the rest",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "fetch keeps only the round's need"
+          "note": "review fixes: whole-stack returns via bag ctrl-click"
         }
       ]
     },
@@ -927,9 +934,9 @@
         {
           "id": "team-verdicts-told",
           "title": "A teammate's finished unit counts as known without re-checking",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "review fixes: teller withdraws, listener re-asks, report order, contradicts, trace/scorer"
+          "note": "landed eb46092: a unit a teammate finished reads done by word with the built positions; own contradicting look or the teller's later not_done withdraws it; old words on sustained units are re-asked at completion; trace and scorer show the source; unit-tested only, first live in lab9"
         }
       ]
     },
