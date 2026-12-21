@@ -139,6 +139,28 @@ Every look takes `refresh` and returns `age_ticks` (60 per second), `remembered`
 `seen_at_tick`. Mining, crafting, placing and every transfer call `looks.changed` for
 inventory (and what else they touch: around, at, richness, map, crafting) even when they fail, so the next look repeats the gesture. The kinds each tool marks are listed beside it in `tools.ts`.
 
+## Death and respawn
+
+Status: working. Unit-tested and run live (server and client of one agent, killed by the operator console mid-run:
+the agent made its next tool call 13 s after the death and took its corpse back 15 s after).
+
+A dead player sees no character and a respawn countdown (10 s) in multiplayer, then gets a new character at the spawn
+point with an empty bag. The corpse stays where the player died and holds the items.
+
+| Step | What happens | Where |
+| --- | --- | --- |
+| Notice | `senses.life`: character present or not, respawn ticks, body number. Every input call reads it (at most once a second); a dead player's input fails at once with `you are dead: respawning in N s`, and a primitive without a character says the same instead of `no character` | `rig/src/player.ts` |
+| Stop | After every tool the driver reads the same sense; a death (or a new body: a death that happened during a long tool such as gather or wait_until) ends the task, no more model calls | `agent/src/driver.ts` |
+| Wait | Polls the countdown (bounded to 2 minutes), then the settle step of a reload: nothing held, no window open (`ready()`, `neutralState`) | `agent/src/death.ts` |
+| Remember | Remembered bag voided (bag goals are read again); fact `death/me`: place, tick, enemies within 25 tiles (the death message itself cannot be read from the client), corpse place. Goal progress stays | `agent/src/death.ts` |
+| Say | One chat line per death: "I was killed by biters at X, Y; back in a moment." | `agent/src/death.ts` |
+| Release | Team mode: the unit goes to the board with the reason and is parked (retry rules as for a blocked unit); not an attempt | `agent/src/driver.ts` |
+| Tell the model | Every goal prompt for 30 game minutes starts with one line: where it died, that the bag is lost, where the corpse is, the `mine` call that empties it, and that enemies were there N s ago | `agent/src/death.ts` |
+| Trace | Span `death`: `swarm.death_x`, `_y`, `_tick`, `_cause`, `_respawn_s`, `_recovered`, `_corpse_x`, `_corpse_y` | `agent/src/driver.ts` |
+
+The corpse needs no new tool: walk there and call `mine` with name `character-corpse`; the items go into the bag
+(live: 50 iron plates and 20 coal back, corpse gone). Not done: fleeing, fighting, turrets, walls.
+
 ## Playbooks
 
 A playbook is written know-how a model loads when relevant (an LLM skill): one Markdown

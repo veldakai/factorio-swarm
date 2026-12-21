@@ -177,9 +177,11 @@ check for the old goal still runs.
 Agents run with `--stay`: a run does not end while goals are open. Units the team board marks done by an
 earlier run (a restarted session) are checked against what the agent's senses show and reopened when they do
 not hold. When every goal holds, the agent stands by: fuel upkeep, and one model call every 5 minutes or when
-a chat line arrives. A run that would end stuck or failed does not end: the agent says once in game chat (typed directly, no model
-turn) and on the board what it is stuck on (for example "mira: I am stuck on Drills with 8 coal each (...),
-looking again in a few minutes."), keeps doing upkeep, and tries again with fresh counters after 5 game minutes.
+a chat line arrives. A unit that ends blocked or out of attempts does not end the run: it is released on the board with the reason
+(the partner sees it) and parked, and the agent goes on to other work. Only when nothing else is left it says once in
+game chat (typed directly, no model turn) what it is stuck on (for example "mira: I am stuck on Drills with 8 coal
+each (...); nothing else to do, so I wait and try again when something changes."), keeps doing upkeep, and takes the
+parked unit back when the board, the research or the bag changed, or after 2 game minutes.
 A chat line for this agent or everyone always gets its own model turn at once (it may tell the agent to do
 something else); that turn is not a retry round and spends no look turns, and the stuck goals are retried only if it
 did more than answer. Early retries of the stuck goals, at most one per 2 game minutes: a board request or message
