@@ -13,8 +13,11 @@
 //   6. Fuel upkeep and the watch rounds work only on machines this agent placed.
 //   7. A teammate's finished unit is known by word (told): the board entry carries who, when and where its entities stand. Its goals read done
 //      "told by NAME", are not open work and are not re-checked; the places are kept as told facts (memory kind 'told', never a look). Only
-//      this agent's own later look at one of those entities that reads not_done wins: the unit is re-opened once, with the reason.
-import type { Board, Built, Task } from './board.ts';
+//      this agent's own later look at one of those entities (at the reported place, within a tile) that reads not_done wins: the unit is re-opened
+//      once, with the reason. The word follows the teller's knowledge too: when the teller's own evaluation of a unit it finished reads not_done
+//      it takes its report back (withdrawFailing). A sustained unit's word older than VERDICT_TTL_MS is re-asked at completion, and when the
+//      teller has been silent on the board for PRESENCE_MS the unit is dropped from the word and taken for this agent's own look.
+import { orderBuilt, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, type Board, type Built, type Task } from './board.ts';
 import type { Goal, Charter, Results, Verdict } from './goals.ts';
 import { entityNames } from './goals.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -114,7 +117,7 @@ export class Team {
     const add = (name: string, p: Pos) => { if (names.has(name) && !out.some((b) => b.name === name && Math.hypot(b.x - p.x, b.y - p.y) < 1)) out.push({ name, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }); };
     for (const k of m.keys('at')) { const v = m.recall<{ name?: string; position?: Pos }>('at', k, ZERO)?.value; if (v?.name && v.position) add(v.name, v.position); }
     for (const p of placedFacts(m)) add(p.name, p.position);
-    return out;
+    return orderBuilt(out, [...names]).slice(0, MAX_BUILT);
   }
 
   /** What the board says teammates finished (units this agent never held): the told units, their goals and their places as told facts. */
@@ -156,12 +159,55 @@ export class Team {
     return undefined;
   }
 
-  /** Whether this agent's own look, taken after the teammate's word, says otherwise: its check over its own facts reads not_done and it looked at an entity of the goal since. */
+  /**
+   * Whether this agent's own look, taken after the teammate's word, says otherwise: its check over its own facts reads not_done and it looked
+   * since at the reported place of an entity of the goal (within a tile): a hover of it there, or a look around that covers the place and does not show it.
+   * A machine of the same name elsewhere (its own) is no contradiction.
+   */
   contradicts(g: Goal, own: Verdict | undefined): boolean {
     const t = this.toldGoal(g.id), c = g.check, m = this.memory;
     if (!t || !m || own?.status !== 'not_done' || c?.kind !== 'state' || !('entity' in c)) return false;
-    const names = entityNames(c);
-    return m.keys('at').some((k) => { const f = m.recall<{ name?: string }>('at', k, ZERO); return !!f && !!f.value.name && names.includes(f.value.name) && f.wall > (t.at ?? 0); });
+    const names = entityNames(c), since = t.at ?? 0;
+    const near = (a: Pos, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) <= 1;
+    return t.built.filter((b) => names.includes(b.name)).some((b) =>
+      m.keys('at').some((k) => { const f = m.recall<{ name?: string; position?: Pos }>('at', k, ZERO); return !!f && f.wall > since && f.value.name === b.name && !!f.value.position && near(f.value.position, b); })
+      || m.keys('around').some((k) => {
+        const f = m.recall<{ rect?: { left_top: Pos; right_bottom: Pos }; entities?: { name: string; position?: Pos }[] }>('around', k, ZERO);
+        const r = f?.value.rect;
+        if (!f || f.wall <= since || !r || b.x < r.left_top.x || b.x > r.right_bottom.x || b.y < r.left_top.y || b.y > r.right_bottom.y) return false;
+        return !(f.value.entities ?? []).some((e) => names.includes(e.name) && (!e.position || near(e.position, b)));
+      }));
+  }
+
+  private readonly withdrawnAt = new Map<string, number>(); // unit id to the time this agent last took its report back
+  private readonly asked = new Map<string, number>(); // unit id to the time this agent last asked its teller for a verdict
+  private readonly reasons = new Map<string, string>(); // unit id to the board reason of its next re-open
+  private withdrawals = 0;
+
+  /**
+   * The word follows the teller's knowledge: a unit this agent finished whose goals read not_done now (not unknown) in these verdicts goes back
+   * to open on the board with the reason, at most once per unit per WITHDRAW_EVERY_MS, and MAX_WITHDRAWALS times in a run. Returns the unit ids.
+   */
+  async withdrawFailing(fresh: Results): Promise<string[]> {
+    if (this.withdrawals >= MAX_WITHDRAWALS) return [];
+    const bad = this.units.filter((u) => u.mode !== 'shared' && this.held.has(u.id) && tasksOf(u.goal).some((g) => !g.later && fresh.get(g.id)?.status === 'not_done'));
+    if (!bad.length) return [];
+    const tasks = await this.board.allTasks(this.agent);
+    const out: string[] = [];
+    for (const u of bad) {
+      const t = tasks.find((x) => x.goal === unitText(u));
+      const last = this.withdrawnAt.get(u.id);
+      if (!t || t.state !== 'done' || t.agent !== this.agent || (last !== undefined && this.now() - last < WITHDRAW_EVERY_MS) || this.withdrawals >= MAX_WITHDRAWALS) continue;
+      this.withdrawnAt.set(u.id, this.now());
+      const g = tasksOf(u.goal).find((x) => !x.later && fresh.get(x.id)?.status === 'not_done')!;
+      if ((await this.board.reopen(t.id, this.agent, `my report is withdrawn: ${g.id}: ${fresh.get(g.id)!.reason}`)).ok) { out.push(u.id); this.withdrawals++; this.sharedDone.delete(u.id); }
+    }
+    return out;
+  }
+
+  /** A sustained or counted goal ("keeps working", fuel, contents) can stop holding after it was reported; existence goals cannot be asked again. */
+  private decays(u: Unit): boolean {
+    return tasksOf(u.goal).some((g) => !g.later && (g.sustainMinutes !== undefined || (g.check?.kind === 'state' && ['working_count', 'has_fuel', 'holds_item'].includes(g.check.is))));
   }
 
   /** Own look wins: the unit stops being told now and is re-opened on the board by reopenContradicted, once per unit and process. False when it was done before. */
@@ -172,6 +218,7 @@ export class Team {
     const m = this.memory;
     if (m) for (const k of m.keys('told')) if (m.recall<ToldFact>('told', k, ZERO)?.value.unit === unitId) m.forget('told', k);
     this.pendingReopen.push({ unit: unitId, reason });
+    this.reasons.set(unitId, reason);
     return true;
   }
 
@@ -261,12 +308,30 @@ export class Team {
     const tasks = await this.board.allTasks(this.agent);
     const verdicts = await this.board.freshVerdicts();
     const waiting: string[] = [];
+    const extra: string[] = []; // goals of a unit whose teller is gone: open until this agent's own look
     // A teammate's finished unit counts by word; it stops counting when the teammate's own fresh final check of it says it does not hold.
     for (const u of this.units) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (u.mode === 'shared' || this.held.has(u.id) || !t || t.state !== 'done' || !t.agent || t.agent === this.agent) continue;
       const v = verdicts.find((x) => x.agent === t.agent && x.unit === u.id);
       if (v && !v.done) waiting.push(`${u.id}: ${t.agent}'s own final check says it does not hold`);
+      else if (!v && this.toldUnits.has(u.id) && this.decays(u) && (t.report?.at === undefined || this.now() - t.report.at > VERDICT_TTL_MS)) {
+        // A sustained or counted goal told long ago, with no fresh verdict of the teller: ask it; when it is gone take one look of its own.
+        const seen = (await this.board.lastSeen(t.agent)) ?? t.report?.at;
+        if (seen === undefined || this.now() - seen > PRESENCE_MS) {
+          const places = (t.report?.built ?? []).slice(0, 4).map((b) => `${b.name} at ${b.x},${b.y}`).join('; ');
+          this.dropTold(u.id, `${t.agent} is gone and its word is old: my own look at ${places || 'its place'}`.slice(0, 200));
+          waiting.push(`${u.id}: ${t.agent} is gone; its word is dropped and the unit is taken for my own look`);
+          extra.push(...tasksOf(u.goal).filter((g) => !g.later && g.check).map((g) => g.id));
+        } else {
+          const last = this.asked.get(u.id);
+          if (last === undefined || this.now() - last >= VERDICT_TTL_MS) {
+            this.asked.set(u.id, this.now());
+            try { await this.board.message(this.agent, t.agent, `Your word on "${u.id}" is over ${Math.round(VERDICT_TTL_MS / 60_000)} min old and it can stop holding. Please check it and post a fresh verdict (finish your run's completion).`, null); } catch { /* the wait below stays */ }
+          }
+          waiting.push(`${u.id}: asked ${t.agent} for a fresh verdict`);
+        }
+      }
     }
     for (const u of shared) {
       const t = tasks.find((x) => x.goal === unitText(u));
@@ -277,7 +342,7 @@ export class Team {
         else if (!v.done) waiting.push(`${u.id}: ${owner}'s part is not done`);
       }
     }
-    return { open: openIds, waiting };
+    return { open: [...openIds, ...extra], waiting };
   }
 
   /**
@@ -291,7 +356,7 @@ export class Team {
     for (const u of this.units) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (!t || t.state !== 'done' || !openIds.some((id) => containsId(u.goal, id))) continue;
-      if ((await this.board.reopen(t.id, this.agent, 'its goals do not hold now')).ok) { out.push(u.id); this.sharedDone.delete(u.id); }
+      if ((await this.board.reopen(t.id, this.agent, this.reasons.get(u.id) ?? 'its goals do not hold now')).ok) { out.push(u.id); this.sharedDone.delete(u.id); }
     }
     return out;
   }
@@ -485,6 +550,9 @@ export class Team {
 }
 
 const RECHECK_MS = 5 * 60_000;
+/** A unit this agent finished is taken back at most this often when its own evaluation reads not_done, and at most MAX_WITHDRAWALS times in a run. */
+export const WITHDRAW_EVERY_MS = 5 * 60_000;
+export const MAX_WITHDRAWALS = 20;
 const RECHECK_PREFIX = 'recheck ';
 export const RECHECKS_PER_UNIT = 2;
 export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; done?: () => Promise<void> } | { kind: 'idle' };

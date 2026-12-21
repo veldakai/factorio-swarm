@@ -17,13 +17,15 @@ import { beliefAgreement, falseDoneAtEnd, earlyDone, finalAgreement, finalUnknow
 export type GoalRow = { goal: string; leaf: boolean; truthFirstTick: number | null; agentFirstDoneTick: number | null; agentFinal: string | null; truthFinal: boolean | null };
 export type MilestoneResult = {
   pass: boolean; infra: boolean; reason: string; ticks: number; wallMs: number; modelCalls: number; costUsd: number; toolCalls: number; toolFailures: number;
-  beliefAgree: number; beliefTotal: number; finalAgree: number; finalTotal: number; /** the same share by end-state truth, for comparison with older results */ finalAgreeEnd: number; falseDoneEnd: number | null; /** scored goals unknown at the agent's last evaluation */ finalUnknown: number; falseDone: number | null; earlyDone: number; earlyLeadS: number | null; timeToKnow: number | null; goals: GoalRow[]; traceId: string | null; outcome: string; threat?: Threat; checks: { check: string; ok: boolean; actual: unknown; expected: string }[];
+  /** Leaf goals the agent's last evaluation read done by a teammate's word (a count beside the others: a told done still counts as done against server truth). Absent in results from before it was kept. */ toldDone?: number; beliefAgree: number; beliefTotal: number; finalAgree: number; finalTotal: number; /** the same share by end-state truth, for comparison with older results */ finalAgreeEnd: number; falseDoneEnd: number | null; /** scored goals unknown at the agent's last evaluation */ finalUnknown: number; falseDone: number | null; earlyDone: number; earlyLeadS: number | null; timeToKnow: number | null; goals: GoalRow[]; traceId: string | null; outcome: string; threat?: Threat; checks: { check: string; ok: boolean; actual: unknown; expected: string }[];
 };
 
 /** What the agent's trace says: model calls and their cost, tool calls and failures, and every goal evaluation with its tick. */
-export function readTrace(text: string): { modelCalls: number; costUsd: number; toolCalls: number; toolFailures: number; evals: Evaluation[]; traceId: string | null } {
+export function readTrace(text: string): { modelCalls: number; costUsd: number; toolCalls: number; toolFailures: number; evals: Evaluation[]; traceId: string | null; /** goals whose verdict at the last evaluation or the charter's end was a teammate's word */ told: string[] } {
   let modelCalls = 0, costUsd = 0, toolCalls = 0, toolFailures = 0, traceId: string | null = null;
   const evals: Evaluation[] = [];
+  let told: string[] = [];
+  const toldIn = (a: Record<string, unknown>): string[] => Object.entries(a).filter(([k, v]) => k.startsWith('swarm.verdict_source.') && v === 'told').map(([k]) => k.slice(21));
   let ended: Record<string, string> | undefined;
   for (const line of text.split('\n')) {
     let s: any;
@@ -38,15 +40,16 @@ export function readTrace(text: string): { modelCalls: number; costUsd: number; 
       for (const [k, v] of Object.entries(a)) if (k.startsWith('swarm.goal.') && typeof v === 'string') verdicts[k.slice(11)] = v.split(':')[0];
       if (a['swarm.final'] === true) for (const [k, v] of Object.entries(a)) if (k.startsWith('swarm.verdict.') && typeof v === 'string') verdicts[k.slice(14)] = v; // the fresh verdict, never the latch
       evals.push({ tick: Number(a['swarm.tick']), verdicts });
+      told = toldIn(a);
     } else if (s.name === 'charter') {
       // The agent's last word, written when the charter ends: fresh verdicts, also when the last evaluation was not a final one.
       const verdicts: Record<string, string> = {};
       for (const [k, v] of Object.entries(a)) if (k.startsWith('swarm.verdict.') && typeof v === 'string') verdicts[k.slice(14)] = v;
-      if (Object.keys(verdicts).length) ended = verdicts;
+      if (Object.keys(verdicts).length) { ended = verdicts; told = toldIn(a); }
     }
   }
   if (ended && evals.length) evals.push({ tick: evals[evals.length - 1].tick, verdicts: { ...evals[evals.length - 1].verdicts, ...ended } });
-  return { modelCalls, costUsd, toolCalls, toolFailures, evals, traceId };
+  return { modelCalls, costUsd, toolCalls, toolFailures, evals, traceId, told };
 }
 
 /** Settings the agent process never sees: RCON, and the test-only roots of servers and locks. */
@@ -123,7 +126,7 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     await watch();
     const tick1 = samples[samples.length - 1].tick;
     const traceFile = findTrace(slot.client, startedAt);
-    const tr = traceFile ? readTrace(fs.readFileSync(traceFile, 'utf8')) : { modelCalls: 0, costUsd: 0, toolCalls: 0, toolFailures: 0, evals: [] as Evaluation[], traceId: null as string | null };
+    const tr = traceFile ? readTrace(fs.readFileSync(traceFile, 'utf8')) : { modelCalls: 0, costUsd: 0, toolCalls: 0, toolFailures: 0, evals: [] as Evaluation[], traceId: null as string | null, told: [] as string[] };
     const urlId = /trace ([0-9a-f]{32})/.exec(out)?.[1] ?? null;
     const traceId = tr.traceId ?? urlId;
     const firsts = firstTrue(nodes, samples);
@@ -135,6 +138,7 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     const lastEval = tr.evals[tr.evals.length - 1];
     const fa = finalAgreement(nodes, last, lastEval, firsts);
     const faEnd = finalAgreement(nodes, last, lastEval);
+    const toldDone = nodes.filter((n) => n.leaf && !n.later && tr.told.includes(n.id) && agentFinal[n.id] === 'done').length;
     const fu = finalUnknown(nodes, tr.evals[tr.evals.length - 1]);
     const fd = falseDoneAtEnd(nodes, samples, lastEval, firsts);
     const fdEnd = falseDoneAtEnd(nodes, samples, lastEval);
@@ -151,11 +155,11 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     checks.push({ check: 'cost_within_limit', ok: tr.costUsd <= c.limits.usd, actual: tr.costUsd, expected: `at most ${c.limits.usd} USD` });
     checks.push({ check: 'wall_within_limit', ok: !overran, actual: Math.round((Date.now() - startedAt) / 1000), expected: `at most ${c.limits.wallSeconds} s` });
     const outcome = out.split('\n').find((l) => l.trim()) ?? '(no output)';
-    log(`  agent exit ${code}, ${tr.modelCalls} model calls, $${tr.costUsd.toFixed(4)}, final agreement ${fa.agree}/${fa.total}, false done at end ${fd ?? 'null (no final evaluation: gate failed)'}, early done ${ed.count}, time to know ${ttk.median ?? '-'} ticks, goals by truth ${twins.length - missing.length}/${twins.length}; ${outcome.slice(0, 160)}`);
+    log(`  agent exit ${code}, ${tr.modelCalls} model calls, $${tr.costUsd.toFixed(4)}, final agreement ${fa.agree}/${fa.total}, done by a teammate's word ${toldDone}, false done at end ${fd ?? 'null (no final evaluation: gate failed)'}, early done ${ed.count}, time to know ${ttk.median ?? '-'} ticks, goals by truth ${twins.length - missing.length}/${twins.length}; ${outcome.slice(0, 160)}`);
     const bad = checks.find((k) => !k.ok);
     return {
       pass: !bad, infra: !traceFile && code !== 0 && tr.modelCalls === 0, reason: bad ? `${bad.check}: ${JSON.stringify(bad.actual)}` : '', ticks: tick1 - first.tick, wallMs: Date.now() - startedAt,
-      modelCalls: tr.modelCalls, costUsd: tr.costUsd, toolCalls: tr.toolCalls, toolFailures: tr.toolFailures, beliefAgree: b.agree, beliefTotal: b.total, finalAgree: fa.agree, finalTotal: fa.total, finalAgreeEnd: faEnd.agree, falseDoneEnd: fdEnd, finalUnknown: fu.unknown, falseDone: fd, earlyDone: ed.count, earlyLeadS: ed.medianLeadS, timeToKnow: ttk.median, goals, traceId, outcome, threat: foldThreat(threats), checks,
+      modelCalls: tr.modelCalls, costUsd: tr.costUsd, toolCalls: tr.toolCalls, toolFailures: tr.toolFailures, beliefAgree: b.agree, beliefTotal: b.total, finalAgree: fa.agree, finalTotal: fa.total, finalAgreeEnd: faEnd.agree, falseDoneEnd: fdEnd, finalUnknown: fu.unknown, toldDone, falseDone: fd, earlyDone: ed.count, earlyLeadS: ed.medianLeadS, timeToKnow: ttk.median, goals, traceId, outcome, threat: foldThreat(threats), checks,
     };
   } catch (e) {
     await slot.player.seq(RELEASE).catch(() => {});

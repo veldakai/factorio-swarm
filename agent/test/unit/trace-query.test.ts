@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { normaliseReason, resolveRuns, traceQuery } from '../../src/trace-query.ts';
 
@@ -84,4 +86,22 @@ test('errors are one line: unknown run, unknown subcommand, timeline without a w
   assert.throws(() => q('sess', 'bogus'), /unknown subcommand/);
   assert.throws(() => q('sess', 'timeline'), /usage: swarm trace/);
   assert.throws(() => resolveRuns('20990101-000001', 'ghost', opts), /no trace files/);
+});
+
+test('goals: a verdict that came from a teammate\'s word reads done (told by NAME) at the end; an own verdict does not', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tq-told-'));
+  fs.mkdirSync(path.join(dir, '20990202-000001'));
+  const span = (id: string, sec: number, attributes: object) => JSON.stringify({ traceId: 't', spanId: id, parentSpanId: null, name: 'evaluate', kind: 'INTERNAL', startTimeUnixNano: String(sec) + '000000000', endTimeUnixNano: String(sec) + '000000000', status: { code: 'UNSET' }, attributes, resource: {} });
+  fs.writeFileSync(path.join(dir, '20990202-000001', 'juno.jsonl'), [
+    span('a', 1900000005, { 'swarm.goals_done': 0, 'swarm.goals_total': 2, 'swarm.verdict.boiler': 'unknown', 'swarm.verdict.wood': 'unknown' }),
+    span('b', 1900000015, { 'swarm.goals_done': 2, 'swarm.goals_total': 2, 'swarm.verdict.boiler': 'done', 'swarm.verdict_source.boiler': 'told', 'swarm.told_by.boiler': 'pax', 'swarm.told_age_s.boiler': 30, 'swarm.verdict.wood': 'done' }),
+  ].join('\n') + '\n');
+  const o = { tracesDir: dir, playDir: dir };
+  const text = traceQuery('20990202-000001', 'goals', o);
+  assert.match(text.find((l) => l.includes('boiler'))!, /end done \(told by pax\)/);
+  assert.doesNotMatch(text.find((l) => l.includes('wood'))!, /told/);
+  const j = JSON.parse(traceQuery('20990202-000001', 'goals', { ...o, json: true })[0]!)[0];
+  assert.equal(j.goals.find((x: any) => x.goal === 'boiler').toldBy, 'pax');
+  assert.equal(j.goals.find((x: any) => x.goal === 'wood').toldBy, undefined);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

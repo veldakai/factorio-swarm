@@ -18,14 +18,21 @@ export type Built = { name: string; x: number; y: number };
 /** The finisher's word on a done task: who, when, and where the things are (a teammate may rely on it and walk there). */
 export type Report = { by: string; at: number; built: Built[] };
 export const MAX_BUILT = 12;
-const cleanBuilt = (b: unknown): Built[] => (Array.isArray(b) ? b : []).filter((e): e is Built => !!e && typeof e.name === 'string' && Number.isFinite(e.x) && Number.isFinite(e.y)).slice(0, MAX_BUILT).map((e) => ({ name: e.name.slice(0, 60), x: e.x, y: e.y }));
+const INFRA = /belt|splitter|pipe|pole/;
+/** The report in the order that survives the cap: entities named in the unit's goals first, one per distinct name before repeats, belts, pipes and poles last (else memory order). */
+export function orderBuilt(list: Built[], named: string[] = []): Built[] {
+  const seen = new Map<string, number>();
+  const keyed = list.map((b, i) => { const n = seen.get(b.name) ?? 0; seen.set(b.name, n + 1); return { b, i, k: [INFRA.test(b.name) ? 1 : 0, named.includes(b.name) ? 0 : 1, n] }; });
+  return keyed.sort((x, y) => x.k[0]! - y.k[0]! || x.k[1]! - y.k[1]! || x.k[2]! - y.k[2]! || x.i - y.i).map((e) => e.b);
+}
+const cleanBuilt = (b: unknown): Built[] => orderBuilt((Array.isArray(b) ? b : []).filter((e): e is Built => !!e && typeof e.name === 'string' && Number.isFinite(e.x) && Number.isFinite(e.y))).slice(0, MAX_BUILT).map((e) => ({ name: e.name.slice(0, 60), x: e.x, y: e.y }));
 /** A short request from one agent to the team ("need: 20 iron plates at chest X"), open until met. */
 export type Request = { id: string; from: string; text: string; state: 'open' | 'met'; by?: string; at: number };
 export type Claim = { id: string; rect: Rect; owner: string; human: boolean; purpose: string; expiresAt: number | null };
 export type Msg = { id: number; from: string; to: string; text: string; tick: number | null; at: number };
 /** What one agent last judged about one unit of a shared goal, with the time (a fresh one is the proof the part holds now). */
 export type Verdict = { agent: string; unit: string; done: boolean; at: number };
-type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; verdicts?: Verdict[]; evictions?: Eviction[]; plans?: Plan[] };
+type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; evictions?: Eviction[]; plans?: Plan[] };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
@@ -36,6 +43,8 @@ const PLAN_CHARS = 200;
 export type Eviction = { agent: string; claim: string; rect: Rect; purpose: string; by: string };
 /** A verdict older than this is not fresh. */
 export const VERDICT_TTL_MS = 10 * 60_000;
+/** An agent with no board activity for this long is taken as gone (a teammate's word is then not waited for). */
+export const PRESENCE_MS = 5 * 60_000;
 export const MAX_OPEN_REQUESTS = 5;
 const REQUEST_CHARS = 160;
 /** What an act inside a teammate's claim may count as: additive help, gathering a natural thing by hand, or a thing the holder asked for (item). */
@@ -146,6 +155,7 @@ export class Board {
   private touch(s: State, agent: string) {
     agentName(agent);
     if (!s.agents.includes(agent)) s.agents.push(agent);
+    (s.seen ??= {})[agent] = this.now();
     for (const c of s.claims) if (c.owner === agent) c.expiresAt = this.now() + this.ttl;
   }
 
@@ -479,6 +489,11 @@ export class Board {
       this.touch(s, agent);
       s.verdicts = [...(s.verdicts ?? []).filter((v) => !(v.agent === agent && v.unit === unit)), { agent, unit, done, at: this.now() }];
     });
+  }
+
+  /** When this agent last did anything on the board (ms, board clock); undefined on a board from before this was kept. */
+  async lastSeen(agent: string): Promise<number | undefined> {
+    return this.withLock((s) => s.seen?.[agent]);
   }
 
   /** The verdicts that are fresh (at most VERDICT_TTL_MS old). */

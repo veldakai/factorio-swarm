@@ -361,3 +361,17 @@ test('truth score: a sustained or window goal that held mid-run counts at the en
   // a plain goal that is false at the end is still false done
   assert.equal(falseDoneAtEnd([plain], [{ tick: 0, truth: { p: false } }], { tick: 1, verdicts: { p: 'done' } }, { p: null }), 1);
 });
+
+test('readTrace lists the goals the last evaluation read by a teammate\'s word, and changes no other field', () => {
+  const span = (name: string, attributes: object) => JSON.stringify({ traceId: 't', spanId: 's', name, attributes });
+  const base = { 'swarm.tick': 100, 'swarm.goal.boiler': 'done: told by pax 4 min ago', 'swarm.goal.wood': 'done: x', 'swarm.verdict.boiler': 'done', 'swarm.verdict.wood': 'done' };
+  const withTold = [span('evaluate', { ...base, 'swarm.verdict_source.boiler': 'told', 'swarm.told_by.boiler': 'pax' })].join('\n');
+  const without = [span('evaluate', base)].join('\n');
+  const a = readTrace(withTold), b = readTrace(without);
+  assert.deepEqual(a.told, ['boiler']);
+  assert.deepEqual(b.told, []);
+  assert.deepEqual({ ...a, told: [] }, b); // verdicts, evals, counts are the same: a told done is a done
+  assert.equal(a.evals[0]!.verdicts.boiler, 'done');
+  // a later evaluation without the source replaces the earlier list: it is the last evaluation that counts
+  assert.deepEqual(readTrace(withTold + '\n' + span('evaluate', { ...base, 'swarm.tick': 200 })).told, []);
+});

@@ -6,16 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board } from '../../src/board.ts';
+import { Board, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, orderBuilt } from '../../src/board.ts';
 import { Budget } from '../../src/budget.ts';
 import { runCharter } from '../../src/driver.ts';
-import { evaluate, type Charter, type Results } from '../../src/goals.ts';
+import { evaluate, type Charter, type Results, type Verdict } from '../../src/goals.ts';
 import { toldLines } from '../../src/known.ts';
 import { runTask } from '../../src/loop.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
-import { Team, RECHECK_DONE_AFTER_MS } from '../../src/team.ts';
+import { Team, RECHECK_DONE_AFTER_MS, WITHDRAW_EVERY_MS } from '../../src/team.ts';
 import { fakeHands } from './helpers.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'told-'));
@@ -235,4 +235,164 @@ test('a single agent run is unchanged: no source attribute, no told lines, the p
   assert.equal(out.outcome, 'complete');
   assert.doesNotMatch(goalsSeen.join('\n'), /told|says \(/);
   assert.ok(!spans.some((x) => Object.keys(x.attributes).some((k) => /verdict_source|told_/.test(k))));
+  assert.ok(!spans.some((x) => x.name === 'team_reopen')); // no board, no told code: nothing withdrawn or re-opened
+});
+
+const nd = (id: string): Results => new Map([[id, { status: 'not_done' as const, reason: 'no fuel' }]]);
+const freshReasons = async (s: Awaited<ReturnType<typeof setup>>) => (await s.board.allTasks('pax')).find((x) => x.goal.startsWith('plant:'))!;
+
+test('the teller takes its report back when its own evaluation reads not_done, once per unit per 5 minutes, never on unknown', async () => {
+  const s = await setup();
+  s.at(60_000);
+  assert.deepEqual(await s.pax.withdrawFailing(unknown('fuelled')), []); // unknown is no reason
+  assert.equal((await freshReasons(s)).state, 'done');
+  assert.deepEqual(await s.pax.withdrawFailing(nd('fuelled')), ['plant']);
+  const t = await freshReasons(s);
+  assert.equal(t.state, 'open');
+  assert.match(t.reason, /my report is withdrawn: fuelled: no fuel/);
+  assert.equal(t.report, undefined);
+  await (s.juno as any).refreshTold(await s.board.allTasks('juno'));
+  assert.equal(s.juno.toldGoal('boiler'), undefined); // the listener's word is gone with it
+  // pax takes it again and finishes it; not_done again soon after is not withdrawn again, at 5 minutes it is (boundary)
+  assert.ok((await s.pax.assign(new Map())).kind === 'work');
+  await s.pax.assign(done(...PLANT, 'working'));
+  s.at(60_000 + WITHDRAW_EVERY_MS - 1);
+  assert.deepEqual(await s.pax.withdrawFailing(nd('fuelled')), []);
+  s.at(60_000 + WITHDRAW_EVERY_MS);
+  assert.deepEqual(await s.pax.withdrawFailing(nd('fuelled')), ['plant']);
+  assert.equal(s.board.events('task_reopened').filter((e) => e.agent === 'pax').length, 2);
+  fs.rmSync(s.dir, { recursive: true, force: true });
+});
+
+test('the listener at completion: an old word on a sustained unit asks the teller once; a fresh verdict settles it; existence units are not asked', async () => {
+  const s = await setup(sustained);
+  await s.juno.assign(done('bag', 'wood'));
+  s.at(VERDICT_TTL_MS); // exactly as old as the limit: not older
+  await s.board.list('pax'); // pax is on the board
+  await (s.juno as any).refreshTold(await s.board.allTasks('juno'));
+  assert.deepEqual(await s.juno.completion([]), { open: [], waiting: [] });
+  s.at(VERDICT_TTL_MS + 1);
+  await s.board.list('pax');
+  const c = await s.juno.completion([]);
+  assert.deepEqual(c, { open: [], waiting: ['plant: asked pax for a fresh verdict'] });
+  await s.juno.completion([]);
+  const asks = (await s.board.list('pax')).messages.filter((m) => m.from === 'juno');
+  assert.equal(asks.length, 1); // one board line
+  assert.match(asks[0]!.text, /fresh verdict/);
+  await s.pax.completion([]); // pax's fresh verdict: it holds
+  assert.deepEqual(await s.juno.completion([]), { open: [], waiting: [] });
+  fs.rmSync(s.dir, { recursive: true, force: true });
+  // existence only: nothing asked, whatever the age
+  const dir = tmp();
+  let clock = T0;
+  const board = new Board(dir, { now: () => clock });
+  const ex: Charter = { ...charter, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [{ ...charter.goals[0]!.children![0]!, children: charter.goals[0]!.children![0]!.children!.slice(0, 2) }] }] };
+  const paxMem = new Memory();
+  paxMem.remember('placed', 'b', { name: 'boiler', position: { x: 12, y: 40 } }, { tick: 1, wall: T0 });
+  const pax = new Team({ board, agent: 'pax', charter: ex, memory: paxMem, now: () => clock }), juno = new Team({ board, agent: 'juno', charter: ex, memory: new Memory(), now: () => clock });
+  assert.ok((await pax.assign(new Map())).kind === 'work');
+  await pax.assign(done('plant', 'boiler', 'engine'));
+  clock = T0 + RECHECK_DONE_AFTER_MS * 3;
+  await juno.assign(new Map());
+  assert.ok(juno.toldGoal('boiler')); // told, and old
+  assert.deepEqual(await juno.completion([]), { open: [], waiting: [] });
+  assert.equal((await board.list('pax')).messages.length, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the listener at completion: a teller silent for more than 5 minutes is gone; its word is dropped and the unit goes back for the listener\'s own look', async () => {
+  const s = await setup(sustained);
+  await s.juno.assign(done('bag', 'wood'));
+  s.at(VERDICT_TTL_MS + 1); // pax last did something on the board at T0
+  await (s.juno as any).refreshTold(await s.board.allTasks('juno'));
+  assert.ok(s.juno.toldGoal('boiler'));
+  const c = await s.juno.completion([]);
+  assert.match(c.waiting[0]!, /plant: pax is gone/);
+  assert.deepEqual(c.open, ['boiler', 'working']);
+  assert.equal(s.juno.toldGoal('boiler'), undefined);
+  assert.deepEqual(await s.juno.reopen(c.open), ['plant']);
+  const t = await freshReasons(s);
+  assert.equal(t.state, 'open');
+  assert.match(t.reason, /pax is gone .* boiler at 12,40/);
+  assert.equal((await s.board.list('pax')).messages.length, 0); // nobody to ask
+  assert.ok((await s.juno.assign(new Map())).kind === 'work'); // it takes the unit, and looks itself
+  fs.rmSync(s.dir, { recursive: true, force: true });
+  // presence boundary: exactly PRESENCE_MS of silence is still present
+  const p = await setup(sustained);
+  await p.juno.assign(done('bag', 'wood'));
+  p.at(VERDICT_TTL_MS + 1);
+  await p.board.list('pax'); // seen now
+  p.at(VERDICT_TTL_MS + 1 + PRESENCE_MS);
+  await (p.juno as any).refreshTold(await p.board.allTasks('juno'));
+  assert.deepEqual((await p.juno.completion([])).waiting, ['plant: asked pax for a fresh verdict']);
+  fs.rmSync(p.dir, { recursive: true, force: true });
+});
+
+test('the report keeps the engine when 20 belts stand: goal entities first, one per name before repeats, belts and poles last, then the cap', async () => {
+  const dir = tmp();
+  const board = new Board(dir, { now: () => T0 });
+  const ch: Charter = { name: 'belts', version: 1, text: 'x', profile: {}, goals: [{ id: 'line', title: 'Line', kind: 'milestone', children: [
+    { id: 'belts', title: 'Belts', kind: 'task', check: seen('transport-belt') },
+    { id: 'engine', title: 'Engine', kind: 'task', check: seen('steam-engine') },
+  ] }] };
+  const mem = new Memory();
+  for (let i = 0; i < 20; i++) mem.remember('placed', 'b' + i, { name: 'transport-belt', position: { x: 10 + i, y: 5 } }, { tick: 1, wall: T0 });
+  mem.remember('placed', 'e', { name: 'steam-engine', position: { x: 3, y: 4 } }, { tick: 1, wall: T0 });
+  const team = new Team({ board, agent: 'pax', charter: ch, memory: mem, now: () => T0 });
+  assert.ok((await team.assign(new Map())).kind === 'work');
+  await team.assign(done('line', 'belts', 'engine'));
+  const t = (await board.allTasks('pax')).find((x) => x.goal.startsWith('line:'))!;
+  assert.equal(t.report!.built.length, MAX_BUILT);
+  assert.equal(t.report!.built[0]!.name, 'steam-engine');
+  // the board orders too: a plain list of 20 belts and an engine, belts first in memory order
+  const list = [...Array.from({ length: 20 }, (_, i) => ({ name: 'transport-belt', x: i, y: 0 })), { name: 'steam-engine', x: 3, y: 4 }, { name: 'small-electric-pole', x: 0, y: 1 }, { name: 'boiler', x: 1, y: 1 }];
+  assert.deepEqual(orderBuilt(list).slice(0, 3).map((b) => b.name), ['steam-engine', 'boiler', 'transport-belt']);
+  await board.reopen(t.id, 'pax', 'again');
+  await board.claimTask(t.id, 'pax');
+  await board.complete(t.id, 'pax', 'done', 'x', list);
+  const r = (await board.allTasks('pax')).find((x) => x.id === t.id)!.report!;
+  assert.equal(r.built.length, MAX_BUILT);
+  assert.ok(r.built.some((b) => b.name === 'steam-engine') && r.built.some((b) => b.name === 'boiler'));
+  assert.equal(r.built.at(-1)!.name, 'transport-belt'); // poles and belts after the rest, the cap cuts them
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a look contradicts only at the reported place: a machine of the same name elsewhere does not, a look around over the place that does not show it does', async () => {
+  const s = await setup();
+  s.at(60_000);
+  await (s.juno as any).refreshTold(await s.board.allTasks('juno'));
+  const g = (s.juno.units[0]!.goal.children!.find((c) => c.id === 'fuelled'))!;
+  const no: Verdict = { status: 'not_done', reason: 'x' };
+  s.junoMem.remember('at', 'mine', { name: 'boiler', position: { x: 30, y: 40 } }, { tick: 2, wall: T0 + 5 }); // its own boiler elsewhere
+  assert.equal(s.juno.contradicts(g, no), false);
+  s.junoMem.remember('at', 'near', { name: 'boiler', position: { x: 12.9, y: 40.2 } }, { tick: 3, wall: T0 + 6 }); // within a tile of the reported place
+  assert.equal(s.juno.contradicts(g, no), true);
+  s.junoMem.forget('at', 'near');
+  const box = { left_top: { x: 0, y: 30 }, right_bottom: { x: 20, y: 50 } };
+  s.junoMem.remember('around', 'a', { rect: { left_top: { x: 50, y: 30 }, right_bottom: { x: 70, y: 50 } }, entities: [] }, { tick: 4, wall: T0 + 7 }); // does not cover the place
+  assert.equal(s.juno.contradicts(g, no), false);
+  s.junoMem.remember('around', 'a', { rect: box, entities: [{ name: 'boiler', position: { x: 12, y: 40 } }] }, { tick: 5, wall: T0 + 8 }); // shows it
+  assert.equal(s.juno.contradicts(g, no), false);
+  s.junoMem.remember('around', 'a', { rect: box, entities: [{ name: 'boiler', position: { x: 18, y: 45 } }] }, { tick: 6, wall: T0 + 9 }); // covers the place, shows another one
+  assert.equal(s.juno.contradicts(g, no), true);
+  fs.rmSync(s.dir, { recursive: true, force: true });
+});
+
+test('driver: the teller\'s own look reading not_done takes its report back on the board, once, and traces it', async () => {
+  const s = await setup();
+  s.at(60_000);
+  s.paxMem.remember('at', 'k', { name: 'boiler', type: 'boiler', position: { x: 12, y: 40 }, fuel: [] }, { tick: 90, wall: s.clock() }); // pax looks: no fuel
+  const spans: SpanRecord[] = [];
+  const tracer = createTracer({ sink: (r) => spans.push(r) });
+  let tick = 100;
+  const model = new ScriptedModel(Array.from({ length: 12 }, () => say('no')));
+  await runCharter({
+    agent: 'pax', charter, memory: s.paxMem, events: [], tracer, clock: { tick: async () => (tick += 10) }, team: s.pax, sleep: async () => {},
+    runOne: async (goal, tr) => runTask({ agent: 'pax', goal, system: 'S', model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: tr, maxSteps: 3, timeoutMs: 5000 }),
+  });
+  const rs = s.board.events('task_reopened').filter((e) => e.agent === 'pax');
+  assert.equal(rs.length, 1); // once, not each evaluation
+  assert.match(String(rs[0]!.reason), /my report is withdrawn: fuelled/);
+  assert.equal(spans.filter((x) => x.name === 'team_reopen' && x.attributes['swarm.team_withdrawn'] === 'plant').length, 1);
+  fs.rmSync(s.dir, { recursive: true, force: true });
 });

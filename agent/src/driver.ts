@@ -267,6 +267,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     };
     for (const g of charter.goals) settle(g);
     if (o.team) try { const back = await o.team.reopenContradicted(); if (back.length) o.tracer.startSpan('team_reopen', { parent: span, attributes: { 'swarm.team_reopened': back.join(','), 'swarm.team_contradicted': true } }).end(); } catch { /* the next evaluation does not retry: the unit stays dropped for this process */ }
+    // Team: the word follows the teller's knowledge: a unit this agent finished whose goals read not_done now is taken back on the board.
+    if (o.team && reopens < MAX_REOPENS) try { const w = await o.team.withdrawFailing(reported(out)); if (w.length) { reopens++; o.tracer.startSpan('team_reopen', { parent: span, attributes: { 'swarm.team_withdrawn': w.join(','), 'swarm.team_reopens': reopens } }).end(); } } catch { /* the next evaluation asks again, at most once per unit per WITHDRAW_EVERY_MS */ }
     emitLatch();
     if (!quiet) {
       // Progress reads the latch; the final evaluation reads the fresh verdict of every goal whose check can become untrue again.

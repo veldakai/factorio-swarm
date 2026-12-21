@@ -158,7 +158,7 @@ function formatBoard(b: ReturnType<typeof boardEvents>, multi: boolean): string[
 // ---------- goals ----------
 
 export type GoalChange = { at: number; state: string };
-export type GoalLine = { goal: string; firstDone: number | null; changes: GoalChange[]; end: string };
+export type GoalLine = { goal: string; firstDone: number | null; changes: GoalChange[]; end: string; /** Who told the verdict at the end (a teammate's word), when it was not this agent's own look. */ toldBy?: string };
 export type GoalRun = { run: string; agent: string; goals: GoalLine[]; allDone: number | null; total: number };
 
 /** Each evaluate span carries every goal's verdict; the charter span carries the verdicts at the end. */
@@ -181,6 +181,7 @@ export function goalTimeline(r: Loaded): GoalRun {
         last.set(goal, state);
       }
       g.end = state;
+      if (s.attributes['swarm.verdict_source.' + goal] === 'told') g.toldBy = String(s.attributes['swarm.told_by.' + goal] ?? '?'); else delete g.toldBy;
     }
     const done = Number(s.attributes['swarm.goals_done']), tot = Number(s.attributes['swarm.goals_total']);
     if (Number.isFinite(tot) && tot > 0) { total = tot; if (allDone === null && done >= tot) allDone = at; }
@@ -194,7 +195,7 @@ function formatGoals(gs: GoalRun[]): string[] {
     out.push(g.run + ' ' + g.agent + ': ' + g.goals.filter((x) => x.end === 'done').length + ' of ' + g.goals.length + ' goals done at the end; all done ' + (g.allDone === null ? 'never' : 'at ' + f0(g.allDone) + 's'));
     for (const x of g.goals) {
       const ch = x.changes.slice(0, 4).map((c) => f0(c.at) + 's ' + c.state).join(', ') + (x.changes.length > 4 ? ', +' + (x.changes.length - 4) + ' more' : '');
-      out.push('  ' + clip(x.goal, 30).padEnd(31) + (x.firstDone === null ? 'never done' : 'done ' + f0(x.firstDone) + 's').padEnd(16) + 'end ' + x.end.padEnd(9) + clip(ch, 50));
+      out.push('  ' + clip(x.goal, 30).padEnd(31) + (x.firstDone === null ? 'never done' : 'done ' + f0(x.firstDone) + 's').padEnd(16) + 'end ' + (x.end + (x.toldBy ? ' (told by ' + x.toldBy + ')' : '')).padEnd(9) + clip(ch, 50));
     }
   }
   return out;
