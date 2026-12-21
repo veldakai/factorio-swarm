@@ -620,9 +620,16 @@
         {
           "id": "play-on-after-done",
           "title": "After the last goal the agents keep playing: free play, owner requests, visible spans",
+          "state": "done",
+          "changed": "2026-12-21",
+          "note": "landed with review fixes; live in lab11: the done line said once by the first-named agent, free-play turns after done (one built toward power and asked for wood in chat); slow resume and model-outage back-off unit-tested only"
+        },
+        {
+          "id": "wait-is-not-standing",
+          "title": "While a goal only needs time (a chest filling, research running) the agent does other useful work",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "landed with review fixes; live observation by the lead pending"
+          "note": "review fixes: wait prompt, absent teammate, shared signature, recheck test"
         }
       ]
     },
@@ -860,7 +867,7 @@
           "title": "Stages follow each other in one session: when a charter is complete the next one starts",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "review fix: playbooks in charters, dedupe"
+          "note": "landed with review fix; live run of the chain by the lead pending"
         }
       ]
     },
@@ -1019,6 +1026,13 @@
           "state": "done",
           "changed": "2026-12-21",
           "note": "review fixes landed: FSWARM_AGENTS list, chatter not offered, 4 s stagger for non-first agents, 1 chat turn per 10 s, replay skips answered/handled, one clean chat abort per run; live oc2: hana heard, lol/ok carry on silent, 2 agents answered hi 12 s and 18 s"
+        },
+        {
+          "id": "rulebook-per-game",
+          "title": "Owner orders and the heard-until mark belong to one game: a new game starts with clean ears",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "reviewer fix: rewind heardUntil on fresh start"
         }
       ]
     },

@@ -472,3 +472,9 @@
 {"at":"2026-12-21T03:44:40.476Z","item":"charter-chain","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"charter chain next/stage"}
 {"at":"2026-12-21T03:51:14.922Z","item":"charter-chain","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing 535854b"}
 {"at":"2026-12-21T03:53:07.605Z","item":"charter-chain","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fix: playbooks in charters, dedupe"}
+{"at":"2026-12-21T04:07:55.928Z","item":"rulebook-per-game","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"rulebook and ears per game"}
+{"at":"2026-12-21T04:08:52.457Z","item":"wait-is-not-standing","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"wait path free play"}
+{"at":"2026-12-21T04:13:41.857Z","item":"wait-is-not-standing","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing wait-work"}
+{"at":"2026-12-21T04:14:27.818Z","item":"rulebook-per-game","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
+{"at":"2026-12-21T04:15:46.877Z","item":"wait-is-not-standing","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: wait prompt, absent teammate, shared signature, recheck test"}
+{"at":"2026-12-21T04:16:33.091Z","item":"rulebook-per-game","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"reviewer fix: rewind heardUntil on fresh start"}
