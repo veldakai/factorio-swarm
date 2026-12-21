@@ -105,3 +105,33 @@ test('refuel_round with an empty bag fetches coal from a chest 15 tiles away and
   assert.equal(chestLeft, 10, 'the chest keeps its goal of 10');
 });
 
+
+test('refuel_round fetch: a chest with 20 iron plates in its first slot and 300 coal, a boiler at 3 and two drills at 0: the machines reach their targets, the bag keeps at most one stack plus the reserve, the rest of the coal is in the chest, the plates are untouched', async () => {
+  await clean();
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{position = {${home.x}, ${home.y}}, radius = 40, name = {'boiler', 'wooden-chest'}}) do e.destroy() end return true`);
+  looks.memory.forget();
+  const boilerAt = await truth(`local b = P.surface.create_entity{name = 'boiler', position = {${Math.floor(home.x) + 0.5}, ${Math.floor(home.y) + 1}}, direction = defines.direction.north, force = P.force}
+    b.get_fuel_inventory().insert{name = 'coal', count = 3} return {x = b.position.x, y = b.position.y}`);
+  const ents = [await build('burner-mining-drill', -4, -3), await build('burner-mining-drill', -4, 3), { name: 'boiler', position: boilerAt }];
+  const cx = Math.floor(home.x) + 8.5, cy = Math.floor(home.y) + 1.5;
+  await truth(`P.get_main_inventory().clear() P.clear_cursor()
+    local c = P.surface.create_entity{name = 'wooden-chest', position = {${cx}, ${cy}}, force = P.force}
+    c.insert{name = 'iron-plate', count = 20} c.insert{name = 'coal', count = 300} return true`);
+  await sleep(600);
+  for (const e of ents) assert.ok((await looks.at(e)).ok, 'hover ' + e.name);
+  looks.memory.remember('at', `wooden-chest@${cx},${cy}`, { name: 'wooden-chest', type: 'container', position: { x: cx, y: cy }, contents: [{ name: 'iron-plate', count: 20 }, { name: 'coal', count: 300 }] }, { tick: await (await import('../../src/senses.ts')).tick(p.bridge), wall: Date.now() });
+  const t0 = Date.now();
+  const r: any = await defaultTools().get('refuel_round')!.run(hands as Hands, { target: 10, reserve: 0, machines: [] });
+  const seconds = Math.round((Date.now() - t0) / 100) / 10;
+  console.log('refuel_round whole-stack return live seconds:', seconds, JSON.stringify(r.fetch));
+  const chest = (item: string) => truth(`return P.surface.find_entities_filtered{position = {${cx}, ${cy}}, radius = 0.5, name = 'wooden-chest'}[1].get_inventory(defines.inventory.chest).get_item_count('${item}')`);
+  const fuel = await Promise.all(ents.map(fuelOf));
+  assert.equal(r.ok, true, JSON.stringify([r, 'bag', await bag(), 'chest', await chest('coal'), fuel]));
+  const inBag = await bag(), inChest = await chest('coal');
+  console.log('fuel', fuel, 'bag', inBag, 'chest', inChest);
+  for (const [i, e] of ents.entries()) assert.ok(fuel[i] >= (r.machines.find((m: any) => m.name === e.name && Math.abs(m.x - e.position.x) < 1 && Math.abs(m.y - e.position.y) < 1)?.now ?? 99) - 1, e.name + ' at its target: ' + JSON.stringify(r.machines));
+  assert.ok(inBag <= 59, 'the bag keeps at most one stack plus a few: ' + inBag);
+  assert.equal(await chest('iron-plate'), 20, 'the plates were not touched');
+  const total = inChest + inBag + fuel.reduce((s, n) => s + n, 0);
+  assert.ok(total <= 303 && total >= 300, 'no coal lost (the boiler started with 3 more; a burning item is one less in the slot, one per machine): ' + total);
+});

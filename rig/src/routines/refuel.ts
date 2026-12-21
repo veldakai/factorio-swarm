@@ -9,7 +9,7 @@ import type { Hovered, Pos } from '../senses.ts';
 import type { GameData } from '../gamedata.ts';
 import type { Clock, Memory } from '../memory.ts';
 
-export const REFUEL = { name: 'refuel_round', version: 4 } as const;
+export const REFUEL = { name: 'refuel_round', version: 5 } as const;
 /** A boiler is fuelled first and to a target that lasts this long at the rate the plant draws (a fuel slot holds one stack: BOILER_STACK). */
 export const BOILER_LASTS_SECONDS = 600;
 /** A boiler slot holds one stack of coal. */
@@ -80,6 +80,10 @@ export type CoalHands = {
   takeFrom(e: Machine, item: string): Promise<{ ok: true; taken: Record<string, number> } | { ok: false; reason: string; refused?: boolean }>;
   /** Puts n items (at most one stack) back into slot `slot` of a chest (default 1): the part the chest keeps and what the bag does not need. Absent: nothing is put back. */
   putBack?(e: Machine, item: string, n: number, slot?: number): Promise<{ ok: boolean; reason?: string }>;
+  /** Gives whole stacks of the item back to the chest, up to n in all, the way a player does (the chest window open, Ctrl+click a stack in the bag): the game puts it wherever it fits. moved is what left the bag. A full chest: ok false, the stack stays in the bag. */
+  putStacks?(e: Machine, item: string, n: number): Promise<{ ok: boolean; moved?: number; reason?: string }>;
+  /** Empties the hand (a put-back that failed in the middle may leave a stack in it). */
+  clearCursor?(): Promise<unknown>;
   /** Hovers an entity again (a chest just taken from, after the put-back), so its fact is fresh. */
   look?(e: Machine): Promise<void>;
   changed(kind: string): void;
@@ -290,18 +294,25 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     h.changed('inventory'); staleMachine(memory, c); // a take changes the bag and this chest, no other machine's look
     if (t.ok) {
       const got = t.taken.coal ?? 0;
-      const keepBack = h.putBack ? Math.min(keep, urgent ? Math.max(0, carried + got - urgent) : got) : 0;
-      const excess = h.putBack ? Math.max(0, carried + got - o.need) : 0; // more than the round needs: the chest is where the team looks for coal
-      const back = Math.min(got, Math.max(keepBack, excess));
+      const roundedNeed = Math.ceil(o.need / COAL_STACK) * COAL_STACK; // the bag keeps whole stacks: a part stack would need single clicks
+      const stackBack = h.putStacks ? Math.min(got, Math.floor(Math.max(0, carried + got - roundedNeed) / COAL_STACK) * COAL_STACK) : 0; // more than the round needs: the chest is where the team looks for coal
+      const keepBack = h.putBack ? Math.min(keep, urgent ? Math.max(0, carried + got - urgent) : got) : 0; // the chest must not end under its keep amount
+      const back = Math.max(stackBack, keepBack);
       let put: { ok: boolean; reason?: string } | undefined;
-      let returned = 0; // chest slots take one stack each: the overshoot goes back a stack at a time, into slot 1, 2, ...
+      let returned = 0;
       try { h.changed('inventory'); staleMachine(memory, c); } finally { // no interrupt check between the take and the put-back
-        for (let slot = 1; returned < back; slot++) {
-          const n = Math.min(COAL_STACK, back - returned);
-          put = await h.putBack!({ name: c.name, position: c.position }, 'coal', n, slot).catch((e) => ({ ok: false, reason: String(e?.message ?? e) }));
-          if (!put.ok) break;
-          returned += n;
-        }
+        try {
+          if (stackBack > 0) {
+            const r = await h.putStacks!({ name: c.name, position: c.position }, 'coal', stackBack).catch((e) => ({ ok: false, moved: 0, reason: String(e?.message ?? e) }));
+            returned += r.moved ?? 0;
+            put = r;
+          }
+          if ((!put || put.ok) && returned < keepBack) { // the chest would end under its keep amount: single clicks, as a player does for a few
+            const n = Math.min(COAL_STACK, keepBack - returned);
+            put = await h.putBack!({ name: c.name, position: c.position }, 'coal', n, 1).catch((e) => ({ ok: false, reason: String(e?.message ?? e) }));
+            if (put.ok) returned += n;
+          }
+        } finally { await h.clearCursor?.().catch(() => {}); }
       }
       if (put && !put.ok) {
         stranded.push({ chest: c.position, coal: back - returned });
@@ -309,7 +320,7 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
       }
       h.changed('inventory'); staleMachine(memory, c);
       await h.look?.({ name: c.name, position: c.position }).catch(() => {}); // after the put-back: what is left, so the goals read the real count
-      took.push(`took ${got - returned} coal from ${where}${put?.ok ? `${back > 0 ? ` (it held ${got}, ${back} went back)` : ''}, left ${back} in it` : put ? ` (could not put ${back - returned} back${returned ? ` after ${returned}` : ''}: ${put.reason}; ${back - returned} coal that belongs in the chest at ${r0(c.position)} is still in the bag)` : ''}`);
+      took.push(`took ${got - returned} coal from ${where}${put?.ok ? `${returned > 0 ? ` (it held ${got}, ${returned} went back)` : ''}, left ${returned} in it` : put ? ` (could not put ${back - returned} back${returned ? ` after ${returned}` : ''}: ${put.reason}; ${back - returned} coal that belongs in the chest at ${r0(c.position)} is still in the bag)` : ''}`);
     } else {
       await h.look?.({ name: c.name, position: c.position }).catch(() => {});
       if (t.refused) refused.push(c.position);

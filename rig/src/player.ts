@@ -1315,6 +1315,65 @@ export class Player {
     }
   }
 
+  /**
+   * Gives bag stacks of item to a chest in reach, the way a player does with its window open: pick a stack up in the bag (left
+   * click), put it down in a chest slot that fits it (one holding the item with room, else an empty one, read from the window), and
+   * repeat. Whole stacks only, biggest first, while the sum stays within n. (A Ctrl+click on a bag stack was measured to move every
+   * stack of that item, so it cannot give back a part.) Every click is verified by the hand and by the window; a chest with no slot
+   * that fits leaves the stack in the bag and the result says so. moved is what left the bag; the hand is empty on every exit.
+   */
+  async stashInto(e: { name: string; position: Pos }, item: string, n: number): Promise<Result<{ moved: number }>> {
+    const c = await this.clearCursor();
+    if (!c.ok) return c;
+    const o = await this.openEntity(e);
+    if (!o.ok) return o;
+    const stackSize: number = (await senses.query(this.bridge, 'local p = prototypes.item[A.item] return p and p.stack_size or 1', { item })) || 1;
+    const bag = async (): Promise<[number, number][]> => {
+      const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
+      return slots.filter(([, name]) => name === item).map(([s, , count]) => [s, count] as [number, number]);
+    };
+    const role = Object.keys(o.opened.inventories).find((r) => r === 'contents') ?? Object.keys(o.opened.inventories).find((r) => r !== 'trash');
+    if (!role) return { ok: false, reason: `${e.name} has no inventory to put ${item} in`, moved: 0 };
+    const chestSlots = async () => (await this.opened())?.inventories[role] ?? o.opened.inventories[role];
+    const hand = () => this.until(() => this.self(), (x) => !x.cursor, 900);
+    let moved = 0, why: string | undefined;
+    try {
+      const startChest = (await chestSlots()).items.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0);
+      for (let guard = 0; guard < 40 && !why; guard++) {
+        const stacks = (await bag()).filter(([, k]) => k <= n - moved).sort((a, b) => b[1] - a[1]);
+        if (!stacks.length) break;
+        const [slot, count] = stacks[0];
+        const from = await this.guiSlot(o.opened, 'character', slot);
+        if (!from.ok) { why = from.reason; break; }
+        await this.click(from.at);
+        const up = await this.until(() => this.self(), (x) => x.cursor?.name === item, 900);
+        if (!up.held) { why = 'could not pick the stack up in the bag'; break; }
+        // down: a chest slot that holds the item with room first, else an empty one, until the hand is empty
+        for (let tries = 0; tries < 6 && (await this.self()).cursor; tries++) {
+          const inv = await chestSlots();
+          const held = (await this.self()).cursor!;
+          const fit = inv.items.find((i) => i.name === item && i.count < stackSize)
+            ?? Array.from({ length: inv.size }, (_, i) => i + 1).find((s) => !inv.items.some((i) => i.slot === s));
+          const slotNo = typeof fit === 'number' ? fit : fit?.slot;
+          if (slotNo === undefined) { why = `chest is full: ${held.count} ${item} stayed in the bag`; break; }
+          const to = await this.guiSlot(o.opened, role, slotNo);
+          if (!to.ok) { why = to.reason; break; }
+          await this.click(to.at);
+          await this.until(() => this.self(), (x) => (x.cursor?.count ?? 0) < held.count, 900);
+        }
+        if (why) break;
+        moved += count;
+      }
+      const have = (await this.until(() => this.opened(), (op) => (op?.inventories[role].items.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) ?? 0) >= startChest + moved, 1500)).value;
+      const inChest = (have?.inventories[role].items.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) ?? 0) - startChest;
+      if (inChest !== moved) why ??= `the chest window shows ${inChest} more ${item} but ${moved} left the bag`;
+      return why ? { ok: false, reason: why, moved: Math.max(0, Math.min(moved, inChest)) } : { ok: true, moved };
+    } finally {
+      await this.clearCursor().catch(() => {});
+      await this.closeGui().catch(() => {});
+    }
+  }
+
   /** Clicks a slot to put the hand's stack back and waits for the hand to be empty; says so when it is not. */
   private async putBack(at: Pos): Promise<boolean> {
     await this.click(at);

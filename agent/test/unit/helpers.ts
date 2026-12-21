@@ -43,6 +43,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     takeFrom: async () => ({ ok: true, taken: { 'iron-plate': 3 } }),
     pickFromSlot: async () => ({ ok: true, item: 'wood', count: 10 }),
     putInSlot: async () => ({ ok: true, item: 'wood', count: 10 }),
+    stashInto: async () => ({ ok: true, moved: 0 }),
     releaseAll: async () => {},
     rotateEntity: async (e: any, d: any) => ({ ok: true, entity: { ...e, direction: d } }),
     pickUpEntity: async () => ({ ok: true, gained: { 'transport-belt': 1 } }),

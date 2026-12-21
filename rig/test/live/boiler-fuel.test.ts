@@ -14,7 +14,7 @@ import { loadGameData } from '../../src/gamedata.ts';
 import { tick as readTick } from '../../src/senses.ts';
 import { makeUpkeep, boardBoilerTeam, upkeepHandsOf, type UpkeepHands } from '../../../agent/src/upkeep.ts';
 import { Board } from '../../../agent/src/board.ts';
-import { guardHands, codedHands } from '../../../agent/src/hands-guard.ts';
+import { guardHands } from '../../../agent/src/hands-guard.ts';
 import { Ownership } from '../../../agent/src/ownership.ts';
 const ctx = await connect();
 const { p, truth } = ctx;
@@ -80,12 +80,14 @@ function upkeepHands(): UpkeepHands {
     walkTo: (pos, reach, ms) => p.walkTo(pos, reach, ms),
     takeFrom: (e, item) => p.takeFrom(e, item) as never,
     putBack: putBackVia(p),
+    putStacks: (e, item, n) => p.stashInto(e, item, n) as never,
+    clearCursor: () => p.clearCursor(),
     round: (r) => refuelRound(hands as unknown as RefuelHands, { reserve: 0, burn, ...r }),
     look: async (e) => { await looks.at({ name: e.name, position: e.position }, { refresh: true }); },
     changed: (k) => looks.changed(k),
   };
 }
-/** The put-back gesture: a whole stack is one left click, fewer are single right clicks; the chest slot is the one the routine names. */
+/** The put-back gesture for the chest's keep amount: a few items by single right clicks into the slot named. Whole stacks go by Ctrl+click in the bag (putStacks). */
 const putBackVia = (pl: { putInSlot: Player['putInSlot']; clearCursor: Player['clearCursor'] }) => async (e: { name: string; position: { x: number; y: number } }, item: string, n: number, slot = 1) => {
   const r = await pl.putInSlot(e, 'contents', slot, n >= 50 ? { item } : { item, n });
   await pl.clearCursor().catch(() => {});
@@ -116,6 +118,7 @@ test('3 coal in the boiler, coal 20 tiles away: the upkeep path keeps the boiler
   let dryMs = 0, minHeld = Infinity, last = Date.now();
   while (Date.now() - t0 < 300_000) {
     const r = await up.step({ boundary: false });
+    if (r && series.length === 0) { const left = await bag(); console.log('upkeep boiler step: bag after =', left); assert.ok(left <= 50, 'the bag keeps at most one stack after the boiler step: ' + left); }
     if (r) { lines.push(`+${Math.round((Date.now() - t0) / 1000)} s: ${r.line}`); if (!/^the boiler/.test(r.line)) assert.fail('boiler line must come first: ' + r.line); }
     const t = await fuelTruth();
     const held = t.count + t.burning / 4e6;
@@ -205,7 +208,7 @@ test('two players: the teammate\'s coal chest feeds the boiler through the guard
       new Ownership(dir, 'bf2').record('iron-chest', CHEST); // bf2 placed it
       const mk = (pl: typeof p, lk: Looks, name: string) => {
         const g = guardHands(Object.assign(pl, { looks: lk }) as never, { board, agent: name, own: new Ownership(dir, name), mode: 'norm', agentNames: ['bf1', 'bf2'], tick: () => readTick(pl.bridge) });
-        return makeUpkeep({ memory: lk.memory, tick: () => readTick(pl.bridge), hands: { ...upkeepHandsOf(g), putBack: putBackVia(codedHands(g) as never) }, burn, boilerTeam: boardBoilerTeam(board, name, () => readTick(pl.bridge)) });
+        return makeUpkeep({ memory: lk.memory, tick: () => readTick(pl.bridge), hands: upkeepHandsOf(g), burn, boilerTeam: boardBoilerTeam(board, name, () => readTick(pl.bridge)) });
       };
       return { board, up1: mk(p, looks, 'bf1'), up2: mk(p2, looks2, 'bf2') };
     };
@@ -221,7 +224,7 @@ test('two players: the teammate\'s coal chest feeds the boiler through the guard
     assert.ok(r1.ran && r1.ok, JSON.stringify(r1));
     assert.ok(boiler1.count > 15, 'the boiler holds more than 15 coal: ' + JSON.stringify(boiler1));
     assert.ok(chest1 >= 10 && chest1 > 300 - 80, 'the chest keeps its keep amount and the coal the boiler did not need: ' + chest1);
-    assert.ok((await bag()) <= 10, 'the bag does not become the coal store: ' + (await bag()));
+    assert.ok((await bag()) <= 50, 'the bag does not become the coal store (one stack at most): ' + (await bag()));
     const lines = (await a.board.list('lead')).messages.filter((m) => /for the boiler/.test(m.text));
     assert.equal(lines.length, 1, JSON.stringify(lines));
     assert.match(lines[0].text, /^bf1 took \d+ coal from the chest at /);
@@ -239,7 +242,7 @@ test('two players: the teammate\'s coal chest feeds the boiler through the guard
     assert.equal([s1, s2].filter((s) => s?.ran).length, 1, 'one upkeep went: ' + JSON.stringify([s1, s2]));
     // the runner walked to the chest and back (it carries the coal it took); the other stood still with an empty bag
     const bags = [await bag(), await truth2(`return P.get_main_inventory().get_item_count('coal')`)];
-    assert.ok(bags[0] + bags[1] <= 10, 'only what the plant needed stays in a bag: ' + bags.join(', '));
+    assert.ok(bags[0] + bags[1] <= 50, 'at most one stack stays in a bag: ' + bags.join(', '));
     const idle = [s1, s2].findIndex((s) => !s?.ran);
     assert.ok(moved[idle] < 1 && bags[idle] === 0, 'the other did not walk: moved ' + moved[idle] + ', bag ' + bags[idle]);
     assert.ok((await fuelTruth()).count > 15, 'the boiler was fuelled');
@@ -249,9 +252,10 @@ test('two players: the teammate\'s coal chest feeds the boiler through the guard
 
 // One refuel round with the fetch: chest with 300 coal, the boiler at 3 and two burner drills at 0. After it the machines hold their
 // targets, the bag holds no more than the reserve, the chest holds the rest (coal-take-need).
-test('refuel_round fetch takes only what the round needs: machines at target, the bag at most the reserve, the chest the rest', { timeout: 300_000 }, async () => {
+test('refuel_round fetch takes only what the round needs: machines at target, the bag at most a stack over the reserve, the chest the rest, plates in its first slot untouched', { timeout: 300_000 }, async () => {
   await truth(`P.clear_cursor() P.get_main_inventory().clear() return true`);
-  await setChest(300); await setBoiler(3);
+  await truth(`local c = P.surface.find_entities_filtered{name = 'iron-chest', position = {${CHEST.x}, ${CHEST.y}}, radius = 1}[1] c.get_inventory(defines.inventory.chest).clear() c.insert{name = 'iron-plate', count = 20} c.insert{name = 'coal', count = 300} return true`);
+  await setBoiler(3);
   const DR = [{ x: bx + 8.5, y: by + 5 }, { x: bx + 11.5, y: by + 5 }];
   await truth(`for _, e in ipairs(P.surface.find_entities_filtered{name = 'burner-mining-drill', area = {{${bx - 12}, ${by - 14}}, {${bx + 30}, ${by + 14}}}}) do e.destroy() end
     for _, d in ipairs({{${DR[0].x}, ${DR[0].y}}, {${DR[1].x}, ${DR[1].y}}}) do P.surface.create_entity{name = 'burner-mining-drill', position = d, direction = defines.direction.north, force = P.force} end return true`);
@@ -270,6 +274,7 @@ test('refuel_round fetch takes only what the round needs: machines at target, th
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(drills, [20, 20]);
   assert.ok(boiler.count >= boilerTarget(135_000 / 4e6) - 3, 'the boiler is at its target: ' + boiler.count);
-  assert.ok(inBag <= 10, 'the bag holds no more than the reserve: ' + inBag);
+  assert.ok(inBag <= 59, 'the bag holds at most the need rounded up to a stack, plus the reserve: ' + inBag);
+  assert.equal(await truth(`return P.surface.find_entities_filtered{name = 'iron-chest', position = {${CHEST.x}, ${CHEST.y}}, radius = 1}[1].get_inventory(defines.inventory.chest).get_item_count('iron-plate')`), 20, 'the plates were not touched');
   assert.ok(Math.abs(chestNow + inBag + (boiler.count - 3) + 40 - 300) <= 6, 'coal is conserved (the boiler burns a little): ' + JSON.stringify({ chestNow, inBag, boiler: boiler.count }));
 });
