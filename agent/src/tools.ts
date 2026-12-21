@@ -8,7 +8,7 @@ import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
-import { refuelRound, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
+import { refuelRound, burnOf, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import { forgetEntity } from './known.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
@@ -1179,6 +1179,7 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
     `tops each up to target fuel (use ${DEFAULT_TARGET}; it never spends the last reserve you carry, use ${DEFAULT_RESERVE}) and hovers each one in the same visit, so the answer and your facts are fresh. ` +
     'Returns per machine what it held, what was added and its status, and the ones it could not reach. Prefer it to fuelling one by one: use it when goals ask for fuel or working, and before leaving the base. ' +
     'When you carry too little coal it first fetches what it needs: from a coal chest you may take from (it keeps 10 in the chest), else by hand-mining a charted patch within 60 tiles. ' +
+    'A boiler comes first and is filled to what lasts about 10 minutes at what your plant draws (at most a stack of 50), whatever target you give; the result names its fuel and how long it lasts. ' +
     'It stops after about four minutes. Fails with "no burner machine remembered", "inventory: ..." or, when no coal source was found, a message that says what was looked for.',
   // Every parameter is required: the API allows 24 optional ones across all tools and the set is at that limit.
   input_schema: schema({
@@ -1198,7 +1199,7 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
     const hook = orDied(h, interrupted);
     const gatherCoal = (count: number, maxSeconds: number) => gatherRoutine(gatherHands(h), { resource: 'coal', count, maxSeconds, ...(hook ? { interrupted: hook } : {}) });
     const r = await refuelRound(h as unknown as RefuelHands, {
-      target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(hook ? { interrupted: hook } : {}),
+      target: i.target as number, reserve: i.reserve as number, burn: burnOf(loadGameData()), ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(hook ? { interrupted: hook } : {}),
       maxSeconds: REFUEL_MAX_SECONDS, fetch: { hands, gather: async (count, maxSeconds) => { const g = await gatherCoal(count, maxSeconds); return { ok: g.ok, gathered: g.gathered, ...(g.ok ? {} : { reason: g.reason }) }; } },
     });
     return r as ToolResult;

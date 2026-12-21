@@ -32,7 +32,9 @@ Goal: power runs, so mine, craft and research with it, not with burner drills al
 | --- | --- |
 | Electric mining drill | 30 ore a minute, 90 kW; one engine (900 kW) runs 10 |
 | Assembling machine 1 | a gear takes 1 s, a science pack 10 s; 75 kW |
-| Boiler | still burns coal: `refuel_round` every 10 minutes |
+| Boiler | burns what the plant draws (a lab 60 kW, an assembling machine 75 kW, a drill 90 kW; at most 27 coal a minute); upkeep fills it to last 10 minutes |
 
 - Powered but idle: no recipe or no ingredients. Set the recipe first, then feed it.
 - The same failure twice means change the plan, not the arguments.
+- When power drops, look at the boiler first: dry means no power for everything. `refuel_round` fuels it first.
+- Once you have inserters, feed the boiler from a coal chest with a burner inserter beside it (later a belt from the coal drill); then it never runs dry.

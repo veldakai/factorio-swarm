@@ -254,6 +254,23 @@ still counts; the next look replaces the estimate. A machine that was only place
 | Wall time of one step | 60 s for the chest walk and the round together; the round ends between machines and reports the rest |
 | Furnace output | a round (fuel or watch) empties a visited furnace whose output is above 50 (half a stack) and says so in its line |
 
+**The boiler comes first** (version 4; `boardBoilerTeam` for teams). A boiler burns what the plant draws, 1 W is 1 J/s, so
+4 MJ of coal feeds 100 kW for 40 s. Upkeep reckons the draw from the electric machines the agent looked at (lab 60 kW, assembling
+machine 75 kW, electric drill 90 kW, inserter 13.2 kW; at least 100 kW, at most the boiler's 1.8 MW) and replaces it with the rate
+measured between two looks that both saw the boiler working. Working, unit-tested; live check: see the test list in the report of the change.
+
+| Rule | Value |
+|---|---|
+| Trigger | the boiler's fuel runs out within 180 s; its own clock, not held by the 300 s gap or by a build in hand; a window open or an item in the hand still defers it |
+| Order | before any drill: the step fuels the boiler alone, the drills follow in the next slot |
+| Target | coal for 10 minutes at the rate, at least 20, at most 50 (the slot holds one stack): 161 kW is 25 coal, 270 kW is 41 |
+| Coal | the bag, else a remembered chest (the same fetch as above) |
+| Team | the agent that reaches the boiler first claims a 5 x 5 area round it on the board; the others read the post `boiler-fuelled X,Y coal=N lasts=M min` and do not repeat it while it lasts |
+| No coal | one board post `boiler-dry` with the amount needed, per dry spell; the model's top line: `the boiler at X, Y runs dry in about 2 min: power will drop; bring coal`; retry after 90 s, at most 40 attempts per run |
+
+`refuel_round` visits a boiler first and fills it to the same target (never below the `target` asked, at least 20); the result has `boiler`
+(fuel and minutes it lasts) and `lastsMinutes` on the boiler's row. Not done: a coal feed built into the base (burner inserter from a chest).
+
 **Watch rounds** (same file). While the open goal is a sustained working goal (`working_count` with `sustainMinutes`), the driver passes
 upkeep the machines the goal names, from Memory. Before a model step a look-only tour hovers them all, so the window gets samples
 the model's sparse looks would not give. Rules: one per 40 game seconds, never with a window open or an item in the hand (not an

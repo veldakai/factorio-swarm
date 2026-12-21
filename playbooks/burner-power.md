@@ -18,7 +18,7 @@ Goal: a lab with electricity, fed red science packs, so research runs.
    near the lab that you can walk to, walks there, builds pump, boiler, engine and the pole line, fuels the
    boiler and checks the lab shows power. Do not hand-place the pump: a spot you cannot reach stays unfinished.
 4. `missing ...` lists the parts still to get: get them, call it again. Coal is not needed to build: with none,
-   the result says `powered: false` and where to put coal. The boiler burns coal: refuel it now and then.
+   the result says `powered: false` and where to put coal. The boiler burns coal: upkeep and `refuel_round` fuel it first.
 
 ## Partial result
 After any stop, call `setup_power` again with the same lab: it keeps what stands and builds the rest.

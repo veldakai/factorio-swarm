@@ -264,7 +264,7 @@ test('insert_into leaves the fact fresh and says what the machine holds now; a f
 
 test('the refuel_round tool: arguments are checked, a bad machine name is refused, the routine name is on the tool', async () => {
   const tool = defaultTools().get('refuel_round')!;
-  assert.deepEqual(tool.routine, { name: 'refuel_round', version: 3 });
+  assert.deepEqual(tool.routine, { name: 'refuel_round', version: 4 });
   assert.deepEqual(tool.input_schema.required, ['target', 'reserve', 'machines']);
   const { hands } = fakeHands();
   assert.deepEqual(await tool.run(hands, { target: 20, reserve: 10, machines: ['nonsense'] }), { ok: false, reason: 'machines: cannot read "nonsense", write name@x,y' });

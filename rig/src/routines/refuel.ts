@@ -9,7 +9,16 @@ import type { Hovered, Pos } from '../senses.ts';
 import type { GameData } from '../gamedata.ts';
 import type { Clock, Memory } from '../memory.ts';
 
-export const REFUEL = { name: 'refuel_round', version: 3 } as const;
+export const REFUEL = { name: 'refuel_round', version: 4 } as const;
+/** A boiler is fuelled first and to a target that lasts this long at the rate the plant draws (a fuel slot holds one stack: BOILER_STACK). */
+export const BOILER_LASTS_SECONDS = 600;
+/** A boiler slot holds one stack of coal. */
+export const BOILER_STACK = 50;
+/** The plant draws at least this much (one lab); reckoned draw below it is not believed. */
+export const BOILER_MIN_WATTS = 100_000;
+/** Power an inserter takes when it moves (the game data lists no inserters). */
+export const INSERTER_WATTS = 13_200;
+export const BOILER = 'boiler';
 /** Coal a chest keeps when the round takes from it (the charter goal "The coal chest holds at least 10 coal"). */
 export const COAL_CHEST_KEEP = 10;
 /** A machine holding under this share of the target is dry or low: it comes before the chest goal (the chest may be emptied for it). */
@@ -40,6 +49,10 @@ export type RefuelOptions = {
   target?: number;
   /** Fuel items that stay in the inventory. Default 10. */
   reserve?: number;
+  /** What machines burn: with it a boiler's target comes from the draw of the plant (see boilerRate); without, the plain target or the boiler minimum. */
+  burn?: Burn;
+  /** Coal per second a boiler burns, when upkeep has measured it; else reckoned from the machines looked at. */
+  boilerRate?: number;
   /** Which machines; default every remembered burner machine. */
   machines?: Machine[];
   /** Machines the others depend on (a drill that feeds the coal chest): visited first and filled to the target before the rest share what is left. */
@@ -76,8 +89,8 @@ export type FetchOptions = {
   /** Coal that stays in a chest. Default COAL_CHEST_KEEP. */
   keep?: number;
 };
-export type Row = { name: string; x: number; y: number; had?: number; added: number; now?: number; status?: string; note?: string; /** Items taken out of the machine (collect). */ took?: Record<string, number> };
-type Summary = { item: string; /** What the fetch did or looked for, when it ran. */ fetch?: string[]; target: number; reserve: number; carried: number; left: number; machines: Row[]; unreachable: { name: string; x: number; y: number; reason: string }[]; seconds: number; routine: string; version: number };
+export type Row = { name: string; x: number; y: number; had?: number; added: number; now?: number; status?: string; note?: string; /** A boiler: minutes its fuel lasts at the reckoned rate. */ lastsMinutes?: number; /** Items taken out of the machine (collect). */ took?: Record<string, number> };
+type Summary = { item: string; /** The boiler, when the round did one: fuel held and how long it lasts. */ boiler?: string; /** What the fetch did or looked for, when it ran. */ fetch?: string[]; target: number; reserve: number; carried: number; left: number; machines: Row[]; unreachable: { name: string; x: number; y: number; reason: string }[]; seconds: number; routine: string; version: number };
 export type RefuelResult = ({ ok: true; interrupted?: 'chat' } & Summary) | ({ ok: false; reason: string } & Summary);
 
 /** Fuel items the last look of a machine showed (0 when it was never looked at). */
@@ -128,13 +141,34 @@ export function rememberedBurners(memory: Looks['memory'], now = { tick: 0, wall
 }
 
 /** What a machine burns and what its fuel holds, from the game data (data/gamedata.json). */
-export type Burn = { watts(machine: string): number | undefined; joules(item: string): number };
-export function burnOf(data: Pick<GameData, 'machines' | 'drills' | 'fuels' | 'power'>): Burn {
+export type Burn = { watts(machine: string): number | undefined; joules(item: string): number; /** Watts an electric machine draws when it works (lab, assembling machine, electric drill, inserter). */ electric?(machine: string): number | undefined };
+export function burnOf(data: Pick<GameData, 'machines' | 'drills' | 'fuels' | 'power' | 'labs'>): Burn {
   return {
     watts: (n) => data.drills[n]?.watts || data.machines[n]?.watts || (n === data.power.boiler.name ? data.power.boiler.watts : undefined) || undefined,
     joules: (i) => data.fuels[i]?.joules ?? data.fuels.coal?.joules ?? 4e6,
+    electric: (n) => (n === 'inserter' ? INSERTER_WATTS : data.labs?.[n]?.watts ?? [data.drills[n], data.machines[n]].find((m) => m?.source === 'electric')?.watts),
   };
 }
+
+/**
+ * Coal per second the boiler burns: the draw of the electric machines the agent has looked at (a boiler burns what its engines supply, 1 W is 1 J/s),
+ * at least BOILER_MIN_WATTS, at most what one boiler gives. A rate measured from two looks (upkeep) replaces this.
+ */
+export function boilerRate(memory: Looks['memory'] | Memory, now: Clock, burn: Burn, boilerWatts = 1.8e6): number {
+  let w = 0;
+  const seen: Pos[] = [];
+  for (const key of memory.keys('at')) {
+    const f = memory.recall<Hovered>('at', key, now)?.value;
+    if (!f || seen.some((p) => dist(p, f.position) < 0.5)) continue;
+    const e = burn.electric?.(f.name);
+    if (e) { w += e; seen.push(f.position); }
+  }
+  return Math.min(boilerWatts, Math.max(BOILER_MIN_WATTS, w)) / burn.joules('coal');
+}
+/** Coal items that last BOILER_LASTS_SECONDS at this rate (never above a stack, never under the plain target). */
+export const boilerTarget = (rate: number, plain = DEFAULT_TARGET) => Math.min(BOILER_STACK, Math.max(plain, Math.ceil(rate * BOILER_LASTS_SECONDS)));
+/** Seconds that this many coal last at this rate. */
+export const lastsSeconds = (coal: number, rate: number) => (rate > 0 ? coal / rate : Infinity);
 
 /** The status lines of a machine that is not doing its work: it burns no fuel while it is seen so. */
 const IDLE = /waiting|no.?minable|full.?output|no.?ingredients|no.?input|disabled|no.?power/i;
@@ -290,7 +324,11 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
   const unreachable: Summary['unreachable'] = [];
   let carried = 0, left = 0;
   const fetchOut: string[] = [];
-  const summary = (): Summary => ({ item, ...(fetchOut.length ? { fetch: fetchOut } : {}), target, reserve, carried, left, machines: rows, unreachable, seconds: r1((now() - t0) / 1000), routine: REFUEL.name, version: REFUEL.version });
+  let boilerLine: string | undefined;
+  const isBoiler = (m: Machine) => m.name === BOILER;
+  const rate = o.boilerRate ?? boilerRate(h.looks.memory, { tick: 0, wall: 0 }, o.burn ?? { watts: () => undefined, joules: () => 4e6 });
+  const tgt = (m: Machine) => (isBoiler(m) && item === 'coal' ? boilerTarget(rate, Math.max(target, DEFAULT_TARGET)) : target);
+  const summary = (): Summary => ({ item, ...(boilerLine ? { boiler: boilerLine } : {}), ...(fetchOut.length ? { fetch: fetchOut } : {}), target, reserve, carried, left, machines: rows, unreachable, seconds: r1((now() - t0) / 1000), routine: REFUEL.name, version: REFUEL.version });
   const fail = (reason: string): RefuelResult => ({ ok: false, reason, ...summary() });
   if (!Number.isInteger(target) || target < 1) return fail('target must be a whole number of at least 1');
   if (!Number.isInteger(reserve) || reserve < 0) return fail('reserve must be a whole number, 0 or more');
@@ -308,13 +346,13 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
     let chatted = false;
     const fetchLog = fetchOut;
     // A short bag: do what a player does, fetch what the round needs from a coal source this agent may use (shared with fuel upkeep).
-    const wanted = o.lookOnly ? 0 : todo.reduce((s, m) => s + Math.max(0, target - heldBefore(mem, m)), 0);
+    const wanted = o.lookOnly ? 0 : todo.reduce((s, m) => s + Math.max(0, tgt(m) - heldBefore(mem, m)), 0);
     if (!o.lookOnly && o.fetch && item === 'coal' && left - reserve < wanted) {
       const f = o.fetch;
       const nowC = { tick: 0, wall: 0 };
       const missing = wanted + reserve - left;
-      const dry = todo.map((m) => heldBefore(mem, m)).filter((n) => n < target * LOW_SHARE); // dry or low as last seen
-      const urgent = dry.length ? reserve + dry.reduce((s, n) => s + target - n, 0) : 0; // coal in the bag that keeps them running
+      const dry = todo.map((m) => ({ n: heldBefore(mem, m), t: tgt(m) })).filter((d) => d.n < d.t * LOW_SHARE); // dry or low as last seen
+      const urgent = dry.length ? reserve + dry.reduce((s, d) => s + d.t - d.n, 0) : 0; // coal in the bag that keeps them running
       const leftMs = () => maxMs - (now() - t0);
       const t = await takeCoalFromChests(f.hands, mem, { now: nowC, need: carried + missing, left: leftMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.interrupted ? { interrupted: o.interrupted } : {}), keep: f.keep, urgent });
       if (t.chests === 0) fetchLog.push('no remembered chest holds coal');
@@ -342,9 +380,12 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       const f = fetchLog.length ? `; looked for coal: ${fetchLog.join('; ')}` : o.fetch ? '; looked for coal: no remembered chest holds any and no coal patch is known' : ': take some from your coal chest or gather first';
       return fail(`you carry ${left} ${item}, and ${reserve} must stay in the bag as the reserve, so none can be spent${f} (nothing was visited)`);
     }
-    const isPri = (m: Machine) => !!o.priority?.some((p) => p.name === m.name && dist(p.position, m.position) < 0.5);
-    const first = shortWay(me, todo.filter(isPri));
-    todo = [...first, ...shortWay(first.length ? first[first.length - 1].position : me, todo.filter((m) => !isPri(m)))];
+    const isPri = (m: Machine) => isBoiler(m) || !!o.priority?.some((p) => p.name === m.name && dist(p.position, m.position) < 0.5);
+    // The boiler first (every machine on the grid stops without it), then the other priority machines, then the rest.
+    const boil = shortWay(me, todo.filter(isBoiler));
+    const first = shortWay(boil.length ? boil[boil.length - 1].position : me, todo.filter((m) => isPri(m) && !isBoiler(m)));
+    const lastAt = (l: Machine[], d: Pos) => (l.length ? l[l.length - 1].position : d);
+    todo = [...boil, ...first, ...shortWay(lastAt(first, lastAt(boil, me)), todo.filter((m) => !isPri(m)))];
     if (chatted) for (const r of todo) unreachable.push({ name: r.name, x: r1(r.position.x), y: r1(r.position.y), reason: 'not visited: a chat line is waiting' });
     for (let k = 0; k < (chatted ? 0 : todo.length); k++) {
       const m = todo[k];
@@ -384,9 +425,9 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       const had = fuelOf(look.value);
       if (o.lookOnly) { rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}) })); continue; }
       // Scarce fuel is shared out over the machines still to visit (nearest-first would give all of it to the first ones and leave the last dry).
-      const add = Math.min(target - had, left - reserve, isPri(m) ? Infinity : Math.ceil((left - reserve) / (todo.length - k)));
+      const add = Math.min(tgt(m) - had, left - reserve, isPri(m) ? Infinity : Math.ceil((left - reserve) / (todo.length - k)));
       if (add <= 0) {
-        rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}), ...(target - had > 0 ? { note: 'kept the reserve' } : {}) }));
+        rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}), ...(tgt(m) - had > 0 ? { note: 'kept the reserve' } : {}) }));
         continue;
       }
       const ins = await h.insertInto({ name: m.name, position: look.value.position }, item, add);
@@ -395,7 +436,10 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       left -= moved;
       const after = await h.looks.at({ name: m.name, position: m.position }, { refresh: true });
       if (!after.ok) staleMachine(mem, m); // could not read it again after the fuel went in: this machine's fact is doubtful, the others are not
-      rows.push(row({ had, added: moved, ...(took ? { took } : {}), ...(after.ok ? { now: fuelOf(after.value), status: after.value.status } : {}), ...(ins.ok ? {} : { note: ins.reason }) }));
+      const nowHeld = after.ok ? fuelOf(after.value) : had + moved;
+      const lasts = isBoiler(m) && item === 'coal' ? Math.round(lastsSeconds(nowHeld, rate) / 6) / 10 : undefined;
+      if (lasts !== undefined && boilerLine === undefined) boilerLine = `the boiler at ${r0(m.position)} holds ${nowHeld} coal, enough for about ${lasts} min at ${r1(rate * 60)} coal a minute`;
+      rows.push(row({ had, added: moved, ...(took ? { took } : {}), ...(after.ok ? { now: nowHeld, status: after.value.status } : {}), ...(lasts !== undefined ? { lastsMinutes: lasts } : {}), ...(ins.ok ? {} : { note: ins.reason }) }));
     }
     return { ok: true, ...(chatted ? { interrupted: 'chat' as const } : {}), ...summary() };
   } catch (e) {
