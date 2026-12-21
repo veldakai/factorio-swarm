@@ -68,7 +68,7 @@ test('duty twin and the agent judge 4000 random sequences alike', () => {
 test('nodesOf: duty goals of the charters carry duty, every other window has the old shape exactly', () => {
   const win = (name: string) => nodesOf(loadCharter(name)).filter((n) => n.window);
   assert.deepEqual(win('electric-start-1').filter((n) => n.window!.duty).map((n) => n.id), ['inserter-working']);
-  assert.equal(win('science-line-1').filter((n) => n.window!.duty).length, 2);
+  assert.equal(win('science-line-1').filter((n) => n.window!.duty).length, 3); // chain-working, emd-working-4, feed-inserter-working
   for (const name of ['burner-city-2', 'burner-city-3']) for (const n of win(name)) assert.deepEqual(Object.keys(n.window!), ['entity', 'count', 'ticks'], n.id);
 });
 

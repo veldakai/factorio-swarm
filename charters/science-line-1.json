@@ -1,8 +1,8 @@
 {
   "name": "science-line-1",
-  "version": 2,
+  "version": 3,
   "playbooks": ["science-line"],
-  "text": "Stage after electric-start-1 (draft). It expects steam power with at least one boiler and engine, 2 or more electric mining drills, a lab, an assembling machine and an inserter; on a fresh map none of that stands, so the agents first have to build it (burner-city and electric-start playbooks) and this stage takes much longer. Goals: (1) a second steam engine so power is not the limit. (2) Smelting without hands: 7 electric mining drills on iron ore in all (3 stand from the earlier stage), dropping straight into stone furnaces (an electric drill drops ore on the tile just past its edge on the side it faces), or onto a belt that inserters feed to furnaces; coal for the furnaces is still hand-fed. (3) Red science by machine: an assembling machine on iron-gear-wheel, an inserter that moves its gears into a second assembling machine on automation-science-pack (gear + 1 copper plate), an inserter that moves the packs into a chest; both machines inside small-pole reach and powered; iron plates arrive from a chest by an inserter, copper plates by hand (insert_into): without copper the pack machine idles. (4) Two labs working, research from red packs only: gun-turret, logistic-science-pack, steel-processing, military. (5) Two gun turrets with magazines (4 iron plates each) near the base: the nearest enemy base on the lab10 map is about 160 tiles away and biters have killed an agent. (6) Green science: after logistic-science-pack, an assembling machine on logistic-science-pack hand-fed with inserters and transport belts, 5 packs in a chest, then military-2 (20 red + 20 green). Team split: one player takes power, smelting and defence, the other the red and green science line; a human may hold any unit. electronics is a trigger technology (it unlocks by itself), not researchable.",
+  "text": "Stage after electric-start-1 (draft). It expects steam power with at least one boiler and engine, 2 or more electric mining drills, a lab, an assembling machine and an inserter; on a fresh map none of that stands, so the agents first have to build it (burner-city and electric-start playbooks) and this stage takes much longer. Goals: (1) a second steam engine so power is not the limit, then a coal feed for the boiler: a chest of coal one tile from a free side of it and a burner inserter between them (a burner inserter needs no power and fuels itself from the coal it moves), because two engines, drills, machines and labs burn 11 to 15 coal a minute and hand-feeding took a trip a minute. (2) Smelting without hands: 7 electric mining drills on iron ore in all (3 stand from the earlier stage), dropping straight into stone furnaces (an electric drill drops ore on the tile just past its edge on the side it faces), or onto a belt that inserters feed to furnaces; coal for the furnaces is still hand-fed. (3) Red science by machine: an assembling machine on iron-gear-wheel, an inserter that moves its gears into a second assembling machine on automation-science-pack (gear + 1 copper plate), an inserter that moves the packs into a chest; both machines inside small-pole reach and powered; iron plates arrive from a chest by an inserter, copper plates by hand (insert_into): without copper the pack machine idles. (4) Two labs working, research from red packs only: gun-turret, logistic-science-pack, steel-processing, military. (5) Two gun turrets with magazines (4 iron plates each) near the base: the nearest enemy base on the lab10 map is about 160 tiles away and biters have killed an agent. (6) Green science: after logistic-science-pack, an assembling machine on logistic-science-pack hand-fed with inserters and transport belts, 5 packs in a chest, then military-2 (20 red + 20 green). Team split: one player takes power, smelting and defence, the other the red and green science line; a human may hold any unit. electronics is a trigger technology (it unlocks by itself), not researchable.",
   "profile": {
     "speed": "relaxed",
     "scale": "small",
@@ -28,6 +28,76 @@
             "is": "seen_at_least",
             "entity": "steam-engine",
             "count": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "boiler-feed",
+      "title": "The boiler feeds itself: a chest of coal and a burner inserter beside it, so nobody hand-feeds it",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "feed-inserter-placed",
+          "title": "Place a burner inserter between a coal chest and the boiler (chest one tile from a free side of the boiler, the inserter in the gap carrying coal toward the boiler)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "burner-inserter",
+            "count": 1
+          }
+        },
+        {
+          "id": "feed-chest-stocked",
+          "title": "Put 100 or more coal in the feed chest (one trip with 200: about 15 minutes of a boiler burning 13 a minute)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "holds_item",
+            "entity": [
+              "wooden-chest",
+              "iron-chest"
+            ],
+            "item": "coal",
+            "min": 100,
+            "count": 1
+          }
+        },
+        {
+          "id": "feed-inserter-fuelled",
+          "title": "The burner inserter has fuel (it takes it from the coal it moves; put 2 coal in by hand if it reads no_fuel)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "has_fuel",
+            "entity": "burner-inserter",
+            "count": 1
+          }
+        },
+        {
+          "id": "feed-inserter-working",
+          "title": "The burner inserter keeps working for 2 game minutes (it swings in bursts: one look working, none no_fuel, over 2 minutes)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "burner-inserter",
+            "count": 1
+          },
+          "sustainMinutes": 2,
+          "duty": true
+        },
+        {
+          "id": "feed-boiler-holds",
+          "title": "The boiler holds 3 or more coal while the feed runs (an inserter keeps it near 5; under 3 means the feed is not reaching it)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "has_fuel",
+            "entity": "boiler",
+            "count": 1,
+            "min": 3
           }
         }
       ]
