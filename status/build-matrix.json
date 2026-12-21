@@ -761,16 +761,16 @@
         {
           "id": "tool-messages-next-step",
           "title": "Refuel and craft refusals say the next step (where coal is, research first)",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "next-step text in refuel_round and craft locked failures"
+          "note": "landed: refuel refusal names the coal chest or patch to use; a locked craft says the research state and the next step, repeat within 5 min is one short line; 13 unit tests; lead read the diff"
         },
         {
           "id": "reach-by-water",
           "title": "Reaching a machine on the shore: no more enclosed-by-water failures",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "evidence from lab10 trace then fix"
+          "note": "reviewing c000dd4"
         }
       ]
     },

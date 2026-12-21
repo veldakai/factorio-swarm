@@ -465,3 +465,4 @@
 {"at":"2026-12-21T03:01:29.646Z","item":"tool-messages-next-step","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"next-step text in refuel_round and craft locked failures"}
 {"at":"2026-12-21T03:01:29.951Z","item":"play-on-after-done","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"free play after charter done in stay mode"}
 {"at":"2026-12-21T03:01:30.293Z","item":"reach-by-water","phase":"build","agent":"factorio-builder","model":"claude-sonnet-5-5","note":"evidence from lab10 trace then fix"}
+{"at":"2026-12-21T03:14:02.612Z","item":"reach-by-water","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing c000dd4"}
