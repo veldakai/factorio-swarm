@@ -715,14 +715,14 @@
           "title": "Upkeep keeps the boiler fuelled so power does not drop",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "boiler fuel upkeep, evidence first"
+          "note": "review fixes: boiler team claim, try/finally, supply, high draw, teammate fuel chest"
         },
         {
           "id": "power-feedback",
           "title": "Placing a powered machine says when it has no power and where a pole is needed",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "review fixes: early end, pole spot, drop network scan"
+          "note": "landed c8b685c: placing or looking at an unpowered machine says why (not connected: nearest pole and a spot for a new one; connected but no power: check the boiler); wait_until ends early on no power or no recipe, and on no fuel or full output after one filler round; live 5 of 5 twice; reviewed with one fix round"
         }
       ]
     },
@@ -920,8 +920,9 @@
         {
           "id": "team-verdicts-told",
           "title": "A teammate's finished unit counts as known without re-checking",
-          "state": "todo",
-          "changed": "2026-12-20"
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "review fixes: teller withdraws, listener re-asks, report order, contradicts, trace/scorer"
         }
       ]
     },
