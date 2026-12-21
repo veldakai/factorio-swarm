@@ -108,29 +108,24 @@ export async function self(b: Bridge, player: string): Promise<SelfState> {
 const LIFE = PRE + `
 local c = P.character
 local alive = c ~= nil and c.valid
-local out = {alive = alive, tick = game.tick, position = P.position, respawn = (not alive and P.ticks_to_respawn) or N, body = alive and c.unit_number or N, enemies = {}, corpses = {}}
-if A.detail then -- what the screen and the map show about a death: the corpses of this player, and the enemies around the newest one
-  local at = P.position
+local out = {alive = alive, tick = game.tick, position = P.position, respawn = (not alive and P.ticks_to_respawn) or N, body = alive and c.unit_number or N, corpses = {}}
+if A.detail then -- what the map shows about a death: the corpses of this player (the marker the game shows its owner)
   for _, e in ipairs(P.surface.find_entities_filtered{name = 'character-corpse'}) do
     if e.character_corpse_player_index == P.index then out.corpses[#out.corpses + 1] = {position = e.position, tick = e.character_corpse_tick_of_death} end
   end
   table.sort(out.corpses, function(x, y) return (x.tick or 0) > (y.tick or 0) end)
-  if out.corpses[1] then at = out.corpses[1].position end
-  for _, e in ipairs(P.surface.find_entities_filtered{position = at, radius = 25, force = 'enemy', type = {'unit', 'turret'}}) do
-    out.enemies[e.name] = (out.enemies[e.name] or 0) + 1
-  end
 end
 return J(out)`;
 
 /**
  * Whether this player has a character (and which body: a respawn is a new one), the respawn countdown while dead. With detail:
- * the corpses of this player, newest first, and the enemies within 25 tiles of the newest. Reads only.
+ * the corpses of this player, newest first (what caused the death is not read: the death message is not exposed to a read). Reads only.
  */
-export type Life = { alive: boolean; tick: number; position: Pos; respawnTicks: number | null; body: number | null; enemies: Record<string, number>; corpses: { position: Pos; tick: number }[] };
+export type Life = { alive: boolean; tick: number; position: Pos; respawnTicks: number | null; body: number | null; corpses: { position: Pos; tick: number }[] };
 export async function life(b: Bridge, player: string, detail = false): Promise<Life> {
   const s = await query(b, LIFE, { player, detail });
   return { alive: s.alive !== false, tick: Number(s.tick) || 0, position: s.position, respawnTicks: typeof s.respawn === 'number' ? s.respawn : null,
-    body: typeof s.body === 'number' ? s.body : null, enemies: s.enemies && !Array.isArray(s.enemies) ? s.enemies : {}, corpses: Array.isArray(s.corpses) ? s.corpses : [] };
+    body: typeof s.body === 'number' ? s.body : null, corpses: Array.isArray(s.corpses) ? s.corpses : [] };
 }
 
 /** Whether alt mode (the detailed entity info overlay) is on in this player's own view. Reads only. */

@@ -76,6 +76,8 @@ test('the death watch with the real player: finds the death, waits, settles, rem
   const d = (await watch.probe())!;
   assert.ok(d, 'the death is seen');
   assert.ok(close(d.at, at, 1.5));
+  assert.equal(d.cause, 'cause unknown', 'no look of enemies: nothing is searched near the corpse');
+  assert.deepEqual(d.enemies, {});
   const t0 = Date.now();
   const r = await watch.recover(d);
   assert.ok(r.ok, r.reason);

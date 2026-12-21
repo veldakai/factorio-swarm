@@ -282,7 +282,8 @@ async function runTool(o: RunTaskOptions, call: ToolUseBlock, parent: Span, limi
         }
         result = t.value;
       } catch (e) {
-        result = { ok: false, reason: `tool crashed: ${e instanceof Error ? e.message : String(e)}` };
+        const m = e instanceof Error ? e.message : String(e);
+        result = { ok: false, reason: m.startsWith('you are dead') ? m : `tool crashed: ${m}` }; // a death is a state of the game, not a crash
       }
     }
   }

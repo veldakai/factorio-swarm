@@ -455,6 +455,25 @@ const REFUEL_MAX_SECONDS = 240;
 /** The setup_power routine's own cap, passed below. Worst case: hand-crafting missing parts (40 s), two walks of 80 tiles to a shore with detours (about 40 s), up to 12 pieces at 3 s (36 s), the walk back to fuel and the status looks (25 s). */
 const POWER_MAX_SECONDS = 170;
 
+/** The hook of a long tool: true once the character is dead or was replaced by a new body (a death meanwhile), or the chat hook says so. One life read a second at most. */
+export function orDied(h: unknown, chat?: () => Promise<boolean>): (() => Promise<boolean>) | undefined {
+  const p = h as { life?: () => Promise<{ alive: boolean; body: number | null }> };
+  if (typeof p.life !== 'function') return chat;
+  let body: number | null | undefined, at = 0, gone = false;
+  return async () => {
+    if (chat && (await chat())) return true;
+    if (gone) return true;
+    if (Date.now() - at < 1000) return false;
+    at = Date.now();
+    try {
+      const l = await p.life!();
+      if (!l.alive || (body !== undefined && l.body !== body)) return (gone = true);
+      body ??= l.body;
+    } catch { /* a failed read is no signal */ }
+    return false;
+  };
+}
+
 /** The gather tool; interrupted tells it when a chat line is waiting (agent/src/ears.ts waiting()). */
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
@@ -471,7 +490,7 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },
   deadlineSeconds: (i) => Math.min((i.max_seconds as number | undefined) ?? MAX_CALL_SECONDS, MAX_CALL_SECONDS) + DEADLINE_MARGIN_SECONDS,
-  run: (h, i) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...(interrupted ? { interrupted } : {}) }),
+  run: (h, i) => { const hook = orDied(h, interrupted); return gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...(hook ? { interrupted: hook } : {}) }); },
 }, ['inventory', 'around', 'richness', 'map']); // not "at": gathering changes no machine
 export const gather: Tool = gatherTool(); // mining can exhaust ore tiles and trees, and the routine walks
 
@@ -876,7 +895,7 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
       if (!p.ok) return { ok: false, reason: p.reason };
       const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick, ...(interrupted ? { interrupted } : {}) }); // no focus: it only looks
-      const r = await w.wait(p.cond, i.max_seconds as number);
+      const r = await w.wait(p.cond, i.max_seconds as number, orDied(h)); // the waiter's own hook is the chat; this one ends the wait when the character dies
       return { ok: true, held: r.held, ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
     },
   };
@@ -1139,9 +1158,10 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
     if (bad) return { ok: false, reason: `machines: cannot read "${bad.s}", write name@x,y` };
     // A short bag is not the end: the round fetches coal from a chest this agent may take from (the guarded take_from), else hand-mines it (gather).
     const hands = upkeepHandsOf(h as unknown as GuardedHands);
-    const gatherCoal = (count: number, maxSeconds: number) => gatherRoutine(gatherHands(h), { resource: 'coal', count, maxSeconds, ...(interrupted ? { interrupted } : {}) });
+    const hook = orDied(h, interrupted);
+    const gatherCoal = (count: number, maxSeconds: number) => gatherRoutine(gatherHands(h), { resource: 'coal', count, maxSeconds, ...(hook ? { interrupted: hook } : {}) });
     const r = await refuelRound(h as unknown as RefuelHands, {
-      target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(interrupted ? { interrupted } : {}),
+      target: i.target as number, reserve: i.reserve as number, ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(hook ? { interrupted: hook } : {}),
       maxSeconds: REFUEL_MAX_SECONDS, fetch: { hands, gather: async (count, maxSeconds) => { const g = await gatherCoal(count, maxSeconds); return { ok: g.ok, gathered: g.gathered, ...(g.ok ? {} : { reason: g.reason }) }; } },
     });
     return r as ToolResult;

@@ -15,6 +15,8 @@ import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
 const LIFE_EVERY_MS = 1000;
+/** The longest an input call waits for the life read; a hung read lets the input through and the next call asks again. */
+const LIFE_READ_MS = 2000;
 /** The one sentence every primitive fails with while the player is dead. Its first words are what callers and tools test for. */
 export const DEAD_PREFIX = 'you are dead';
 export function deadReason(l: Pick<senses.Life, 'respawnTicks'>): string {
@@ -368,7 +370,8 @@ export class Player {
   private async aliveOrThrow(): Promise<void> {
     if (Date.now() - this.lifeAt < LIFE_EVERY_MS) return;
     let l: senses.Life;
-    try { l = await this.life(); } catch { return; }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try { l = await Promise.race([this.life(), new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('life read timed out')), LIFE_READ_MS); })]); } catch { return; } finally { clearTimeout(timer); }
     if (l.alive) { this.lifeAt = Date.now(); return; }
     throw new Error(deadReason(l));
   }

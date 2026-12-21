@@ -2,7 +2,7 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
-import { deathLine, DEATH_KIND, type DeathFact, type DeathWatch } from './death.ts';
+import { deathLine, DEATH_KIND, DEATH_SLICE_MS, type DeathFact, type DeathWatch } from './death.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { createHash } from 'node:crypto';
 import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
@@ -465,7 +465,18 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const d = pendingDeath;
     if (!d) return undefined;
     pendingDeath = undefined;
-    const r = await o.death.recover(d, o.signal);
+    let r = await o.death.recover(d, o.signal);
+    // No respawn within the bound: no model call while the player is dead. Stay mode keeps waiting in slices; without it the run ends.
+    for (let slices = 0; !r.ok && o.stay && !killed && !o.signal?.aborted; slices++) {
+      o.tracer.startSpan('death_wait', { attributes: { 'swarm.agent': o.agent, 'swarm.death_wait_reason': r.reason, 'swarm.death_wait_slice': slices } }).end();
+      if (slices === 0) await sayLine(`${o.agent}: still waiting to respawn.`);
+      r = await o.death.recover(d, o.signal, DEATH_SLICE_MS);
+    }
+    if (!r.ok && !o.stay && !killed && !o.signal?.aborted) { // the same end as a kill, with the reason: the character is dead and no respawn came
+      killed = true;
+      o.signal?.removeEventListener('abort', onAbort);
+      killedDone(end('stopped', `interrupted: ${r.reason}`, 'interrupted'));
+    }
     o.tracer.startSpan('death', { attributes: {
       'swarm.agent': o.agent, 'swarm.death_x': d.at.x, 'swarm.death_y': d.at.y, 'swarm.death_tick': d.tick, 'swarm.death_cause': d.cause,
       'swarm.death_respawn_s': r.respawnS, 'swarm.death_recovered': r.ok, ...(d.corpse ? { 'swarm.death_corpse_x': d.corpse.x, 'swarm.death_corpse_y': d.corpse.y } : {}),

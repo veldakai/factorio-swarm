@@ -8,11 +8,13 @@ import type { Life, Pos } from '../../rig/src/senses.ts';
 export const DEATH_KIND = 'death';
 /** The longest wait for the respawn (the game's countdown is about 10 s). */
 export const RESPAWN_MAX_MS = 120_000;
+/** In stay mode, a death whose respawn does not come is waited for in slices of this length (the life read goes on, no model call). */
+export const DEATH_SLICE_MS = 30_000;
 /** How long after a death the prompts still tell it: 30 game minutes. */
 export const DEATH_LINE_TICKS = 30 * 3600;
 
 export type DeathFact = {
-  tick: number; at: Pos; /** Enemies within 25 tiles of the place: name to count. */ enemies: Record<string, number>; cause: string;
+  tick: number; at: Pos; /** Enemies the agent's own last look near the place showed: name to count (empty: none seen). */ enemies: Record<string, number>; /** Seconds from that look to the death. */ enemiesAgeS?: number; cause: string;
   /** Where the corpse with the items lies, when one was seen. */ corpse: Pos | null; /** Seconds from the death to the new character. */ respawnS?: number;
 };
 
@@ -23,15 +25,36 @@ export type DeathWatch = {
   /** One cheap read: the death when this player is dead now, or a new body shows that it died unseen; undefined while all is well. The same death is returned until recovered. */
   probe(): Promise<DeathFact | undefined>;
   /** Waits for the respawn (bounded), settles the view, voids the bag memory, remembers the fact, says it once. */
-  recover(d: DeathFact, signal?: AbortSignal): Promise<Recovered>;
+  recover(d: DeathFact, signal?: AbortSignal, maxWaitMs?: number): Promise<Recovered>;
 };
 
 const BITERS = /biter|spitter|worm/;
-/** "killed by small-biter x4" from the enemies seen near the place; the death message itself is not readable from the client. */
-export function causeOf(enemies: Record<string, number>): string {
+const ENEMY = /biter|spitter|worm|spawner/;
+/** How far from the death place a look still counts as a look at that place (tiles). */
+const NEAR_TILES = 25;
+/**
+ * The enemies the agent's own looks around (remembered facts) showed near a place, from the newest look that showed any, with its age
+ * in seconds before nowTick. Nothing is read from the game here: the cause of a death is not readable from the client.
+ */
+export function seenEnemies(memory: Memory, place: Pos, nowTick: number): { enemies: Record<string, number>; ageS: number } | undefined {
+  let best: { enemies: Record<string, number>; tick: number } | undefined;
+  for (const k of memory.keys('around')) {
+    const r = memory.recall<{ entities?: { name: string; position: Pos }[] }>('around', k, { tick: nowTick, wall: 0 });
+    if (!r || r.tick > nowTick || nowTick - r.tick > 5 * 3600 || (best && r.tick <= best.tick)) continue; // a look older than 5 game minutes says nothing about now
+    const near = (r.value.entities ?? []).filter((e) => ENEMY.test(e.name) && Math.hypot(e.position.x - place.x, e.position.y - place.y) <= NEAR_TILES);
+    if (!near.length) continue;
+    const enemies: Record<string, number> = {};
+    for (const e of near) enemies[e.name] = (enemies[e.name] ?? 0) + 1;
+    best = { enemies, tick: r.tick };
+  }
+  return best && { enemies: best.enemies, ageS: Math.round((nowTick - best.tick) / 60) };
+}
+
+/** "probably killed by small-biter x4 (seen 12 s before)" from what the agent's own looks showed; without one: "cause unknown". */
+export function causeOf(enemies: Record<string, number>, ageS?: number): string {
   const list = Object.entries(enemies).sort((a, b) => b[1] - a[1]);
-  if (!list.length) return 'no enemy seen near the place';
-  return `probably killed by ${list.map(([n, c]) => `${n} x${c}`).join(', ')}`;
+  if (!list.length) return 'cause unknown';
+  return `probably killed by ${list.map(([n, c]) => `${n} x${c}`).join(', ')}${ageS === undefined ? '' : ` (seen ${ageS} s before)`}`;
 }
 const round = (n: number) => Math.round(n * 10) / 10;
 const at = (p: Pos) => `${round(p.x)}, ${round(p.y)}`;
@@ -41,9 +64,9 @@ export function deathLine(f: DeathFact | undefined, nowTick: number): string {
   if (!f || nowTick - f.tick > DEATH_LINE_TICKS) return '';
   const ago = Math.max(0, Math.round((nowTick - f.tick) / 60));
   const items = f.corpse
-    ? ` The corpse with your items lies at ${at(f.corpse)}: walk there and call mine with name "character-corpse", x ${f.corpse.x}, y ${f.corpse.y} and a reason ("recover my own items") to take them back. Enemies were near that place ${ago} s ago (${causeOf(f.enemies)}); decide if it is safe.`
+    ? ` The corpse with your items lies at ${at(f.corpse)}: walk there and call mine with name "character-corpse", x ${f.corpse.x}, y ${f.corpse.y} and a reason ("recover my own items") to take them back. ${Object.keys(f.enemies).length ? `Your last look near that place showed enemies (${causeOf(f.enemies, f.enemiesAgeS)}); they may still be there, ${ago} s have passed since the death` : `You do not know what killed you, ${ago} s have passed since the death`}: decide if it is safe.`
     : ' No corpse was seen.';
-  return `You died at ${at(f.at)} at tick ${f.tick} (${causeOf(f.enemies)}) and came back after ${f.respawnS ?? '?'} s at the spawn point. Your bag was lost: you carry only what the respawn gave. What you remembered of your bag is void; look at your inventory.${items}`;
+  return `You died at ${at(f.at)} at tick ${f.tick} (${causeOf(f.enemies, f.enemiesAgeS)}) and came back after ${f.respawnS ?? '?'} s at the spawn point. Your bag was lost: you carry only what the respawn gave. What you remembered of your bag is void; look at your inventory.${items}`;
 }
 
 /** The chat line, said once per death. */
@@ -69,8 +92,10 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
   const factOf = (l: Life): DeathFact => {
     const c = l.corpses.find((x) => x.tick > known) ?? (l.alive ? undefined : l.corpses[0]);
     const place = c?.position ?? l.position;
-    const enemies = l.enemies;
-    return { tick: c?.tick ?? l.tick, at: place, enemies, cause: causeOf(enemies), corpse: c?.position ?? null };
+    const tick = c?.tick ?? l.tick;
+    const seen = seenEnemies(o.memory, place, tick);
+    const enemies = seen?.enemies ?? {};
+    return { tick, at: place, enemies, ...(seen ? { enemiesAgeS: seen.ageS } : {}), cause: causeOf(enemies, seen?.ageS), corpse: c?.position ?? null };
   };
 
   return {
@@ -94,14 +119,15 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
       return open;
     },
 
-    async recover(d, signal) {
+    async recover(d, signal, maxWaitMs) {
       const t0 = now();
+      const bound = maxWaitMs ?? o.maxWaitMs ?? RESPAWN_MAX_MS;
       let l: Life | undefined;
       for (;;) {
         try { l = await o.hands.life(); } catch { l = undefined; }
         if (l?.alive) break;
         if (signal?.aborted) return { ok: false, reason: 'the run is stopping', respawnS: Math.round((now() - t0) / 1000) };
-        if (now() - t0 >= (o.maxWaitMs ?? RESPAWN_MAX_MS)) return { ok: false, reason: `you died and the respawn did not come within ${Math.round((o.maxWaitMs ?? RESPAWN_MAX_MS) / 1000)} s`, respawnS: Math.round((now() - t0) / 1000) };
+        if (now() - t0 >= bound) return { ok: false, reason: `you died and the respawn did not come within ${Math.round(bound / 1000)} s`, respawnS: Math.round((now() - t0) / 1000) };
         await sleep(o.pollMs ?? 500);
       }
       body = l.body;

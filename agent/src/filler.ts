@@ -117,7 +117,7 @@ export type WaitOutcome = {
   /** Whether the condition held at the last look; null for plain seconds, undefined-looking never. */
   held: boolean | null;
   /** Set when the wait ended because a chat line is waiting. */
-  interrupted?: 'chat';
+  interrupted?: 'chat' | 'died';
   waited: number;
   idle: number;
   seen?: string;
@@ -147,7 +147,7 @@ export type WaiterOptions = {
   tracer?: Tracer;
   caps?: Partial<{ seconds: number; steps: number; gathered: number; crafts: number; walks: number }>;
 };
-export type Waiter = { wait(c: Condition, maxSeconds: number): Promise<WaitOutcome>; stats(): { steps: number; seconds: number; gathered: number; crafts: number; walks: number } };
+export type Waiter = { wait(c: Condition, maxSeconds: number, also?: () => Promise<boolean>): Promise<WaitOutcome>; stats(): { steps: number; seconds: number; gathered: number; crafts: number; walks: number } };
 
 const COLLECT = { items: FURNACE_OUTPUTS, above: HALF_STACK };
 const FURNACES = ['stone-furnace', 'steel-furnace'];
@@ -331,13 +331,13 @@ export function makeWaiter(o: WaiterOptions): Waiter {
   const FILLERS: Filler[] = [upkeepFiller('fuel'), upkeepFiller('watch'), collect, gather, craft, walk];
 
   // ---------- one wait ----------
-  const wait = async (cond: Condition, maxSeconds: number): Promise<WaitOutcome> => {
+  const wait = async (cond: Condition, maxSeconds: number, also?: () => Promise<boolean>): Promise<WaitOutcome> => {
     const t0 = now();
     const deadline = t0 + Math.max(1, maxSeconds) * 1000;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), Math.max(1, maxSeconds) * 1000 + 1500); // a round in flight winds down after the deadline
     const steps: Step[] = [], notes: string[] = [];
-    let chatted = false;
+    let chatted = false, byAlso = false; // byAlso: the caller's own hook ended it (the tool passes "the character died")
     let idleMs = 0, seen: string | undefined, held: boolean | undefined, idleWhy: string | undefined;
     const sleepFor = async (ms: number) => { const sp = span('idle', false); const a = now(); try { await sleep(ms); } finally { idleMs += now() - a; sp?.end(); } };
     try {
@@ -355,6 +355,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
           } catch (e) { seen = `the look failed (${(e as Error).message.slice(0, 80)})`; sp?.setStatus('ERROR', seen); } finally { sp?.end(); }
         }
         if (!stopping && o.interrupted) { try { chatted = (await o.interrupted()) === true; } catch { chatted = false; } if (chatted) break; }
+        if (!stopping && also) { try { byAlso = (await also()) === true; } catch { byAlso = false; } if (byAlso) break; }
         const leftMs = () => deadline - now();
         if (stopping || leftMs() <= 0) { if (stopping) idleWhy ??= 'the run is stopping'; break; }
         let step: Step | undefined;
@@ -401,13 +402,14 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const idle = Math.round(idleMs / 100) / 10;
     const ended = held ? 'held' : 'max';
     const what = cond.kind === 'seconds' ? 'time to pass' : cond.kind === 'research' ? `${cond.tech} to finish` : cond.kind === 'status' ? `the ${cond.at.name} at ${at2(cond.at.position)} to be ${cond.status}` : `${cond.count} ${cond.item} in ${cond.at === 'inventory' ? 'your inventory' : `the ${cond.at.name} at ${at2(cond.at.position)}`}`;
-    const l1 = chatted ? `Waited ${waited} s${held ? ` for ${what}: it holds now (${seen})` : ''}: stopped because a chat line is waiting for you.`
+    const l1 = byAlso ? `Waited ${waited} s: stopped because you died or your body was replaced.`
+      : chatted ? `Waited ${waited} s${held ? ` for ${what}: it holds now (${seen})` : ''}: stopped because a chat line is waiting for you.`
       : cond.kind === 'seconds' ? `Waited ${waited} s (plain time).`
       : held ? `Waited ${waited} s for ${what}: it holds now (${seen}).`
         : `Waited ${waited} s for ${what}: not yet (${seen ?? 'not looked at'}), the ${maxSeconds} s maximum is used up.`;
     const did = steps.map((s) => `${s.line}${s.ok ? '' : ' (failed)'} [${s.seconds} s]`);
     const l2 = `Meanwhile: ${did.length ? did.join('; ') : 'no work'}${idle >= 1 ? `; idle ${idle} s${idleWhy ? ` (${idleWhy})` : ''}` : idleWhy && !did.length ? ` (${idleWhy})` : ''}${notes.length ? `. Note: ${[...new Set(notes)].join(' ')}` : ''}.`;
-    return { ended, held: cond.kind === 'seconds' ? null : !!held, ...(chatted ? { interrupted: 'chat' as const } : {}), waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
+    return { ended, held: cond.kind === 'seconds' ? null : !!held, ...(byAlso ? { interrupted: 'died' as const } : chatted ? { interrupted: 'chat' as const } : {}), waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
   };
   return { wait, stats: () => ({ steps: used.steps, seconds: Math.round(used.ms / 100) / 10, gathered: used.gathered, crafts: used.crafts, walks: used.walks }) };
 }

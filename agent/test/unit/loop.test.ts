@@ -294,3 +294,11 @@ test('a result that is still too long comes back as a valid JSON error, never cu
   assert.equal(parsed.ok, false);
   assert.match(parsed.reason, /narrow the query/);
 });
+
+test('a tool that fails with the dead error reads plainly, without the word crashed', async () => {
+  const model = new ScriptedModel([calls([['chat', { text: 'hi', places: [] }]]), say('ok')]);
+  const t = setup(model, {}, fakeHands({ chat: async () => { throw new Error('you are dead: respawning in 7 s'); } }));
+  await t.run();
+  const rs = results(model.requests[1].messages[2]);
+  assert.equal(JSON.parse(rs[0].content).reason, 'you are dead: respawning in 7 s');
+});

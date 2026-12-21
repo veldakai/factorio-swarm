@@ -16,13 +16,13 @@ import { createTracer } from '../../src/trace.ts';
 
 /** A game the watch can read: die() starts a countdown of polls; each life read while dead counts one down. */
 function sim(countdown = 3) {
-  const s = { dead: false, left: 0, body: 1, tick: 1000, corpses: [] as { position: { x: number; y: number }; tick: number }[], at: { x: 21, y: -59 }, enemies: { 'small-biter': 4 } as Record<string, number>, order: [] as string[], lifeReads: 0 };
+  const s = { dead: false, left: 0, body: 1, tick: 1000, corpses: [] as { position: { x: number; y: number }; tick: number }[], at: { x: 21, y: -59 }, order: [] as string[], lifeReads: 0 };
   const hands = {
     life: async (detail = false): Promise<Life> => {
       s.lifeReads++;
       if (s.dead && --s.left <= 0) { s.dead = false; s.body++; s.order.push('respawn'); }
       const alive = !s.dead;
-      return { alive, tick: s.tick, position: alive ? { x: 0, y: 0 } : s.at, respawnTicks: alive ? null : s.left * 60, body: alive ? s.body : null, enemies: detail ? s.enemies : {}, corpses: detail ? s.corpses : [] };
+      return { alive, tick: s.tick, position: alive ? { x: 0, y: 0 } : s.at, respawnTicks: alive ? null : s.left * 60, body: alive ? s.body : null, corpses: detail ? s.corpses : [] };
     },
     ready: async () => { s.order.push('ready'); return { ok: true }; },
   };
@@ -33,7 +33,9 @@ function sim(countdown = 3) {
   };
   return { s, hands, die };
 }
-const watchOf = (w: ReturnType<typeof sim>, memory = new Memory(), said: string[] = []) => ({ memory, said, watch: makeDeathWatch({ agent: 'a1', hands: w.hands, memory, clock: { tick: async () => w.s.tick }, say: async (t) => { said.push(t); }, sleep: async () => { w.s.tick += 60; }, pollMs: 1 }) });
+/** What the agent's own last look around showed: 4 small biters near the place of the death, 10 game seconds before it. */
+const biters = (): Memory => { const m = new Memory(); m.remember('around', 'k', { rect: { left_top: { x: 0, y: -80 }, right_bottom: { x: 40, y: -40 } }, entities: Array.from({ length: 4 }, (_, i) => ({ name: 'small-biter', type: 'unit', position: { x: 20 + i, y: -58 } })) }, { tick: 400, wall: 1 }); return m; };
+const watchOf = (w: ReturnType<typeof sim>, memory = biters(), said: string[] = []) => ({ memory, said, watch: makeDeathWatch({ agent: 'a1', hands: w.hands, memory, clock: { tick: async () => w.s.tick }, say: async (t) => { said.push(t); }, sleep: async () => { w.s.tick += 60; }, pollMs: 1 }) });
 
 test('probe: nothing while alive; dead gives the place, the enemies near and the corpse; the same death again is the same fact', async () => {
   const w = sim(); const { watch } = watchOf(w);
@@ -42,8 +44,21 @@ test('probe: nothing while alive; dead gives the place, the enemies near and the
   const d = (await watch.probe())!;
   assert.deepEqual(d.at, { x: 21, y: -59 });
   assert.deepEqual(d.corpse, { x: 21, y: -59 });
-  assert.match(d.cause, /small-biter x4/);
+  assert.match(d.cause, /small-biter x4 \(seen 10 s before\)/);
   assert.equal(await watch.probe(), d);
+});
+
+test('cause: only from the agent\'s own looks; no look of enemies near the place (or an old one, or one far away) says cause unknown and the game is never asked', async () => {
+  for (const memory of [new Memory(), (() => { const m = biters(); m.remember('around', 'k', { entities: [{ name: 'small-biter', position: { x: 300, y: 300 } }] }, { tick: 400, wall: 1 }); return m; })(),
+    (() => { const m = new Memory(); m.remember('around', 'k', { entities: [{ name: 'small-biter', position: { x: 21, y: -59 } }] }, { tick: -20000, wall: 1 }); m.remember('around', 'j', { entities: [] }, { tick: 900, wall: 1 }); return m; })()]) {
+    const w = sim(); const { watch } = watchOf(w, memory);
+    await watch.probe(); w.die();
+    const d = (await watch.probe())!;
+    assert.equal(d.cause, 'cause unknown');
+    assert.deepEqual(d.enemies, {});
+    assert.match(deathLine(d, 1600), /do not know what killed you/);
+    assert.doesNotMatch(deathLine(d, 1600), /Enemies were near|small-biter/);
+  }
 });
 
 test('recover waits for the respawn with no model call, settles the view after it, voids the bag, remembers one fact and says one line', async () => {
@@ -98,16 +113,17 @@ test('a respawn that does not come ends the wait with a reason, and the same dea
 });
 
 test('the line names the facts, the tool call for the corpse and the danger, and ends after 30 game minutes', () => {
-  const f: DeathFact = { tick: 600, at: { x: 21, y: -59 }, enemies: { 'small-biter': 4 }, cause: causeOf({ 'small-biter': 4 }), corpse: { x: 23.2, y: -59.4 }, respawnS: 10 };
+  const f: DeathFact = { tick: 600, at: { x: 21, y: -59 }, enemies: { 'small-biter': 4 }, enemiesAgeS: 10, cause: causeOf({ 'small-biter': 4 }, 10), corpse: { x: 23.2, y: -59.4 }, respawnS: 10 };
   const l = deathLine(f, 1200);
   assert.match(l, /died at 21, -59 at tick 600/);
   assert.match(l, /small-biter x4/);
   assert.match(l, /bag was lost/);
   assert.match(l, /mine with name "character-corpse", x 23\.2, y -59\.4/);
-  assert.match(l, /Enemies were near that place 10 s ago/);
-  assert.equal(deathLine(f, 600 + DEATH_LINE_TICKS), l.replace('10 s ago', '1800 s ago'));
+  assert.match(l, /Your last look near that place showed enemies \(probably killed by small-biter x4 \(seen 10 s before\)\).*10 s have passed/);
+  assert.equal(deathLine(f, 600 + DEATH_LINE_TICKS), l.replace('10 s have passed', '1800 s have passed'));
   assert.equal(deathLine(f, 600 + DEATH_LINE_TICKS + 1), '');
   assert.equal(deathChat('a1', { ...f, enemies: {} }), 'a1: I was killed at 21, -59; back in a moment.');
+  assert.match(deathLine({ ...f, enemies: {}, cause: 'cause unknown' }, 1200), /\(cause unknown\)/);
 });
 
 // ---- the driver
@@ -117,15 +133,17 @@ const oneWood = (): Charter => ({ name: 'one', version: 1, text: 'x', profile: {
 const OK = { kind: 'done', steps: 1, costUsd: 0, text: 'ok' } as any;
 const hook = async (hooks: TaskHooks, tool: string) => hooks.afterTool(tool);
 
-async function drive(opts: { deaths: ('seen' | 'unseen')[]; tool: string; stay?: boolean }) {
-  const dir = tmp(), board = new Board(dir), c = oneWood(), w = sim(3), memory = new Memory();
-  const said: string[] = [], spans: any[] = [], prompts: string[] = [], boardStates: string[] = [];
+async function drive(opts: { deaths: ('seen' | 'unseen')[]; tool: string; stay?: boolean; never?: boolean }) {
+  const dir = tmp(), board = new Board(dir), c = oneWood(), w = sim(opts.never ? 1e9 : 3), memory = biters();
+  const said: string[] = [], told: string[] = [], spans: any[] = [], prompts: string[] = [], boardStates: string[] = [];
   const ac = new AbortController();
+  let wall = 0;
   let models = 0, modelsWhileDead = 0, died = 0, tick = 1000;
-  const watch = makeDeathWatch({ agent: 'a1', hands: w.hands, memory, clock: { tick: async () => tick }, say: async (t) => { said.push(t); }, sleep: async () => { tick += 60; w.s.tick = tick; }, pollMs: 1 });
-  const out = await runCharter({ agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: (s: any) => spans.push(s) }), clock: { tick: async () => tick }, signal: ac.signal,
+  const watch = makeDeathWatch({ agent: 'a1', hands: w.hands, memory, clock: { tick: async () => tick }, say: async (t) => { said.push(t); }, sleep: async () => { tick += 60; w.s.tick = tick; wall += 10_000; }, pollMs: 1, now: () => wall, maxWaitMs: 30_000 });
+  const sink = (s: any) => { spans.push(s); if (s.name === 'death_wait' && spans.filter((x) => x.name === 'death_wait').length >= 3) ac.abort(new Error('over')); };
+  const out = await runCharter({ agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink }), clock: { tick: async () => tick }, signal: ac.signal,
     team: new Team({ board, agent: 'a1', charter: c, memory }), death: watch, sleep: async () => { tick += 3600; },
-    ...(opts.stay === false ? {} : { stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async () => {} } }),
+    ...(opts.stay === false ? {} : { stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async (t: string) => { told.push(t); } } }),
     runOne: async (goal, _t, hooks) => {
       models++; if (w.s.dead) modelsWhileDead++;
       prompts.push(goal); boardStates.push((await board.allTasks('a1'))[0]?.state ?? '-');
@@ -140,7 +158,7 @@ async function drive(opts: { deaths: ('seen' | 'unseen')[]; tool: string; stay?:
       return OK;
     } });
   fs.rmSync(dir, { recursive: true, force: true });
-  return { out, said, spans, prompts, models, modelsWhileDead, memory, w, boardStates };
+  return { out, said, told, spans, prompts, models, modelsWhileDead, memory, w, boardStates };
 }
 
 test('driver: a death after a tool ends the task, waits for the respawn with no model call, releases the unit, says one line, traces a death span', async () => {
@@ -181,4 +199,22 @@ test('driver: without stay the death still ends the task and is reported to the 
   const r = await drive({ deaths: ['seen'], tool: 'walk_to', stay: false });
   assert.equal(r.said.length, 1);
   assert.match(r.prompts[1]!, /I died at 21, -59|You died at 21, -59/);
+});
+
+test('driver: a respawn that never comes: no model call after the death, stay mode waits in slices, says one line, traces each wait', async () => {
+  const r = await drive({ deaths: ['seen'], tool: 'walk_to', never: true });
+  assert.equal(r.models, 1, 'the one model call is the one that died');
+  assert.equal(r.modelsWhileDead, 0);
+  assert.equal(r.told.filter((s) => /still waiting to respawn/.test(s)).length, 1);
+  const waits = r.spans.filter((s) => s.name === 'death_wait');
+  assert.ok(waits.length >= 3);
+  assert.match(waits[0].attributes['swarm.death_wait_reason'], /respawn did not come within 30 s/);
+  assert.deepEqual(r.spans.filter((s) => s.name === 'death').map((s) => s.attributes['swarm.death_recovered']), [false], 'one death span, at the end, not recovered');
+});
+
+test('driver: a respawn that never comes without stay ends the run with a clear outcome and no second model call', async () => {
+  const r = await drive({ deaths: ['seen'], tool: 'walk_to', never: true, stay: false });
+  assert.equal(r.models, 1);
+  assert.equal(r.out.outcome, 'stopped');
+  assert.match(String((r.out as any).detail ?? JSON.stringify(r.out)), /respawn did not come within 30 s/);
 });

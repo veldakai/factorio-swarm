@@ -1,7 +1,7 @@
 // Unit tests: the tool registry, argument validation and every tool against a fake player with fake looks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultTools, ToolRegistry, validateInput, walkTo, type Tool } from '../../src/tools.ts';
+import { defaultTools, orDied, ToolRegistry, validateInput, walkTo, type Tool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 
 const run = (name: string, h: any, input: Record<string, unknown> = {}): Promise<any> => defaultTools().get(name)!.run(h, input);
@@ -529,4 +529,34 @@ test('a window of another machine is not recorded as the target; a look that thr
   const r = await run('insert_into', t.hands, w.input);
   assert.equal(r.ok, true);
   assert.equal(t.memory.recall('at', keyOf('burner-mining-drill', DRILL_AT), w.now)!.stale, true);
+});
+
+test('orDied: true once the character is dead or a new body appears, one read a second, a failed read is no signal, no life read means only the chat hook', async () => {
+  let alive = true, body: number | null = 5, reads = 0, boom = false;
+  const h = { life: async () => { reads++; if (boom) throw new Error('x'); return { alive, body }; } };
+  const hook = orDied(h)!;
+  assert.equal(await hook(), false);
+  assert.equal(await hook(), false); assert.equal(reads, 1, 'one read a second');
+  assert.equal(orDied({}), undefined);
+  assert.equal(await orDied({}, async () => true)!(), true);
+  assert.equal(await orDied(h, async () => true)!(), true);
+  const dead = orDied(h)!; await dead(); alive = false; await new Promise((r) => setTimeout(r, 1050));
+  assert.equal(await dead(), true);
+  assert.equal(await dead(), true, 'stays true');
+  alive = true; boom = true;
+  const flaky = orDied(h)!; assert.equal(await flaky(), false);
+  boom = false; body = 5; const renewed = orDied(h)!; await renewed(); body = 6; await new Promise((r) => setTimeout(r, 1050));
+  assert.equal(await renewed(), true, 'a new body is a death too');
+});
+
+test('wait_until ends within one slice when the character dies (the hook reaches the waiter through the tool)', async () => {
+  let alive = true;
+  const fh = fakeHands().hands as any;
+  fh.life = async () => ({ alive, body: alive ? 1 : null });
+  setTimeout(() => { alive = false; }, 1500);
+  const t0 = Date.now();
+  const r = await defaultTools().get('wait_until')!.run(fh, { until: 'seconds', what: '', where: '', count: 0, max_seconds: 60 });
+  assert.equal(r.ok, true);
+  assert.equal(r.interrupted, 'died');
+  assert.ok(Date.now() - t0 < 12_000, String(Date.now() - t0));
 });

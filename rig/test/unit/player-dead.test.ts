@@ -12,7 +12,7 @@ function fake(state: { dead: boolean; respawn: number }) {
     raw: async (r: Req) => {
       sent.push(r);
       if (r.op !== 'lua') return { ok: true, window: { w: 1, h: 1, pixel_w: 1 } };
-      if (/ticks_to_respawn/.test(r.code)) { lifeReads++; return { ok: true, result: JSON.stringify(state.dead ? { alive: false, tick: 10, position: { x: 1, y: 2 }, respawn: state.respawn, enemies: [], corpses: [] } : { alive: true, tick: 10, position: { x: 1, y: 2 }, body: 7, enemies: [], corpses: [] }) }; }
+      if (/ticks_to_respawn/.test(r.code)) { lifeReads++; return { ok: true, result: JSON.stringify(state.dead ? { alive: false, tick: 10, position: { x: 1, y: 2 }, respawn: state.respawn, corpses: [] } : { alive: true, tick: 10, position: { x: 1, y: 2 }, body: 7, corpses: [] }) }; }
       return { ok: true, result: JSON.stringify({ name: 't', tick: 10, position: { x: 1, y: 2 }, opened: 'none', health: state.dead ? '\0' : 250, reach: state.dead ? '\0' : { build: 10, reach: 10, resource: 2.7 }, inventory: [], crafting: [] }) };
     }, close() {},
   };
@@ -60,4 +60,19 @@ test('a failing life read lets the input go on (the check never blocks play by i
   (p as any).bridge.raw = async (r: Req) => (r.op === 'lua' && /ticks_to_respawn/.test(r.code) ? { ok: false, error: 'lua: boom' } : orig(r));
   await p.key('A', true);
   assert.equal(inputs(sent).length, 1);
+});
+
+test('a life read that never answers lets the input through after about 2 s, and the next call asks again', async () => {
+  const { p, sent } = fake({ dead: false, respawn: 0 });
+  const orig = (p as any).bridge.raw;
+  let asked = 0;
+  (p as any).bridge.raw = async (r: Req) => (r.op === 'lua' && /ticks_to_respawn/.test(r.code) ? (asked++, new Promise(() => {})) : orig(r));
+  p.timeoutMs = 60_000;
+  const t0 = Date.now();
+  await p.key('A', true);
+  const ms = Date.now() - t0;
+  assert.ok(ms >= 1800 && ms < 3500, String(ms));
+  assert.equal(inputs(sent).length, 1);
+  await p.key('A', false);
+  assert.equal(asked, 2);
 });

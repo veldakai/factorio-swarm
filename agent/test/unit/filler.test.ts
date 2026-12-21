@@ -304,3 +304,14 @@ test('flow: filler steps and looks inside wait_until are active time, the idle r
     void tracer;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a death during the wait ends it within one slice (the also hook of the tool); the result says so', async () => {
+  const m = new Memory();
+  patch(m, 'coal', { x: 10, y: 0 });
+  const r = rig({ memory: m, focus: { checks: [need('coal', 30)] } });
+  let asks = 0;
+  const out = await r.waiter.wait({ kind: 'seconds' } as Condition, 150, async () => ++asks > 1);
+  assert.equal(out.interrupted, 'died');
+  assert.ok(out.waited < 20, String(out.waited));
+  assert.match(out.lines[0], /you died or your body was replaced/);
+});
