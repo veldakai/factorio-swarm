@@ -1,7 +1,7 @@
 // Unit: the owner is always heard (the "dress" deafness): a stand-in human client is no agent, every owner line is offered, a pending order never blocks a later line, every heard line has a span, a restart hears recent unanswered owner lines.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Ears, ANSWER_TICKS, MAX_TRIES, REPLAY_TICKS, teamOf } from '../../src/ears.ts';
+import { Ears, MAX_TRIES, REPLAY_TICKS, teamOf } from '../../src/ears.ts';
 import { Rulebook } from '../../src/rulebook.ts';
 import type { ReflexProvider, ReflexReply, ReflexRequest } from '../../src/reflex.ts';
 import type { ConsoleLine } from '../../../rig/src/senses.ts';
@@ -40,10 +40,13 @@ test('the owner whose client directory is among the client names is not an agent
 
 test('an owner order is pending: a second owner line (stop) is classified, offered and acted on beside it', async () => {
   const lines = [line(1, 'hana', 'ada, bring me 20 iron plates')];
-  const { ears, said, book } = mk(lines, { 'bring me 20 iron': ['instruction', 'me'], 'stop, everyone': ['instruction', 'everyone'] });
+  let clock = 1000;
+  const { ears, said, book } = mk(lines, { 'bring me 20 iron': ['instruction', 'me'], 'stop, everyone': ['instruction', 'everyone'] }, { nowMs: () => clock });
   assert.match((await ears.poll())!, /new rule \[r1\]/);
   // the order is not finished and no model call has completed
   lines.push(line(2, 'hana', 'stop, everyone stand still'));
+  assert.equal(await ears.waiting(), false); // 10 s have not passed since the chat turn began
+  clock += 10_000; // exactly BURST_MS
   assert.equal(await ears.waiting(), true);
   const note = (await ears.poll())!;
   assert.match(note, /new rule \[r1\] from owner hana/); // the pending order is still in the note
@@ -54,7 +57,7 @@ test('an owner order is pending: a second owner line (stop) is classified, offer
   assert.equal(await ears.poll(), undefined);
 });
 
-test('every owner line is offered, whatever it is, unless it is plainly for the other agent; a guest chatter or other-agent line is not', async () => {
+test('an owner line is offered unless it is chatter, to nobody or plainly for the other agent; a guest chatter or other-agent line is not', async () => {
   const lines = [
     line(1, 'hana', 'hi, what are you two working on?'), // question to everyone
     line(2, 'hana', 'you can use my chest'), // chatter to nobody
@@ -66,8 +69,7 @@ test('every owner line is offered, whatever it is, unless it is plainly for the 
   const { ears } = mk(lines, { 'what are you two': ['question', 'everyone'], 'use my chest': ['chatter', 'nobody'], 'carry on': ['chatter', 'nobody'], 'bo, bring coal': ['instruction', 'another_agent'], 'tell ada to stop': ['instruction', 'another_agent'], 'nice base': ['chatter', 'nobody'] });
   const note = (await ears.poll())!;
   assert.match(note, /what are you two working on/);
-  assert.match(note, /use my chest/);
-  assert.match(note, /carry on/);
+  assert.ok(!note.includes('use my chest') && !note.includes('carry on')); // talk to nobody is not offered (a span says so)
   assert.ok(!note.includes('bo, bring coal'));
   assert.match(note, /new rule \[r1\]/); // "bo, tell ada to stop" names me: it is mine whatever the reflex says
   assert.ok(!note.includes('nice base'));
@@ -97,24 +99,24 @@ test('restart: an owner line 60 s old that no line of mine followed is heard aga
   const NOW = 100_000;
   const lines = [
     line(NOW - REPLAY_TICKS - 1, 'hana', 'ada, too old'), // 2 min and a tick
-    line(NOW - REPLAY_TICKS, 'hana', 'ada, exactly two minutes'), // the boundary: heard
     line(NOW - 3600, 'hana', 'ada, sixty seconds ago'),
     line(NOW - 3000, 'zed', 'ada, a guest'),
-    line(NOW - 1000, 'hana', 'ada, you answered this'),
-    line(NOW - 900, 'ada', 'Yes hana.'),
-    line(NOW - 6000, 'hana', 'ada, unrelated chatter of mine came 31 s later'),
-    line(NOW - 6000 + ANSWER_TICKS + 1, 'ada', 'ada: furnace fuelled'),
+    line(NOW - 4000, 'hana', 'ada, you answered this'),
+    line(NOW - 3900, 'ada', 'Yes hana.'), // a line of mine after it, however late, is the answer
+    line(NOW - 7000, 'hana', 'ada, unrelated chatter of mine came 45 s later'),
+    line(NOW - 7000 + 2700, 'ada', 'ada: furnace fuelled'), // 45 s later: it answered, and a late answer counts
   ].sort((x, y) => x.tick - y.tick);
   const book = new Rulebook();
   book.setHeardUntil(NOW); // an earlier run took everything
   const { ears } = mk(lines, { 'sixty seconds': ['question', 'me'], 'exactly two': ['question', 'me'], 'too old': ['question', 'me'], 'a guest': ['question', 'me'], 'you answered': ['question', 'me'], 'unrelated chatter': ['question', 'me'] }, { book, now: async () => NOW });
   const note = (await ears.poll())!;
   assert.match(note, /sixty seconds ago/);
-  assert.match(note, /exactly two minutes/);
-  assert.match(note, /unrelated chatter of mine came 31 s later/); // my line came too late to be the reaction
-  assert.ok(!note.includes('too old') && !note.includes('a guest') && !note.includes('you answered'));
+  assert.ok(!note.includes('too old') && !note.includes('a guest') && !note.includes('you answered') && !note.includes('45 s later')); // answered 45 s later: not answered twice
   ears.handled();
   assert.equal(await ears.poll(), undefined); // only at the first poll
+  // the boundary: exactly two minutes old is heard
+  const bk = new Rulebook(); bk.setHeardUntil(NOW);
+  assert.match((await mk([line(NOW - REPLAY_TICKS, 'hana', 'ada, exactly two minutes')], { 'exactly two': ['question', 'me'] }, { book: bk, now: async () => NOW }).ears.poll())!, /exactly two minutes/);
   // a line that already has a rule is not ruled twice
   const book2 = new Rulebook();
   book2.add({ words: 'ada, mine coal', speaker: 'hana', tick: NOW - 100, kind: 'instruction', rule: 'Mine coal.', scope: { kind: 'phase', value: '' } });

@@ -46,6 +46,21 @@ export function readResume(file: string, identity: string, nowTick: number, memo
   }
 }
 
+/** The ears state file next to the resume file: the ticks of chat lines a model call already handled, so a restart does not answer them again. */
+export const EARS_FILE = 'ears.json';
+export function readEarsState(file: string): number[] {
+  try {
+    const v = JSON.parse(fs.readFileSync(file, 'utf8'))?.handled;
+    return Array.isArray(v) ? v.filter((t: unknown) => typeof t === 'number' && Number.isFinite(t)) : [];
+  } catch { return []; } // no file, or an unreadable one: nothing is known as handled
+}
+export function writeEarsState(file: string, handled: number[]): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ handled }));
+  fs.renameSync(tmp, file);
+}
+
 /** The one line the first prompt after a resume starts with. */
 /** How many goals the saved latch carries as done for this charter (0 for another name, version or goal sig). */
 export function carriedDone(latch: LatchState | undefined, charter: { name: string; version: number; goals: Goal[] } | undefined): number {

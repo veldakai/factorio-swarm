@@ -116,7 +116,7 @@ export type DriverOptions = {
    * Play-session mode (--stay): the run does not end while goals are open and it can act (units marked done by an earlier run are reopened when the
    * senses say they do not hold), and when everything holds it stands by: upkeep, and one model call every helpEveryMs or when chatWaiting says a chat line arrived.
    */
-  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number; /** Says one line in game chat (hands.chat, no model turn). Without it the stuck line goes to the board only. */ say?: (line: string) => Promise<void> };
+  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number; /** Says one line in game chat (hands.chat, no model turn). Without it the stuck line goes to the board only. */ say?: (line: string) => Promise<void>; /** An order or a line naming this agent is waiting: after one chat abort of a final sequence only this stops the next one. */ chatUrgent?: () => Promise<boolean>; /** Empties the hand and closes any window: run after a final sequence was stopped by chat. */ settle?: () => Promise<void> };
 };
 
 export type GoalLine = { id: string; title: string; depth: number; status: Verdict['status']; reason: string };
@@ -448,6 +448,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const newMilestones = () => nodes.filter((n) => n.g.kind === 'milestone' && results.get(n.g.id)?.status === 'done' && !seenMilestones.has(n.g.id)).map((n) => { seenMilestones.add(n.g.id); return n.g.id; });
 
   /** The final check, in code: refuel and hover every burner machine when a final check is open, look at production for the rate frames, evaluate (a span). */
+  let chatAborted = false; // a chat line has stopped a final sequence in this run
   const finalSequence = async (): Promise<void> => {
     results = await check(true, true); // the facts may have aged since the last evaluation; a final check, so reckoned fuel keeps its margin
     let ran = false;
@@ -457,8 +458,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       // The upkeep's supply is the one code path: coal from a remembered chest first, then the round. Without upkeep the plain round runs.
       // A chat line that arrives during the supply stops it at its next safe point (once; a line already waiting at the start does not), so the owner is not left waiting for the round.
       const chatStop = new AbortController();
-      const chatAtStart = await o.stay?.chatWaiting?.().catch(() => false);
-      chatWatch = o.stay?.chatWaiting && !chatAtStart ? setInterval(() => { void o.stay!.chatWaiting!().then((w) => { if (w) chatStop.abort(); }).catch(() => {}); }, 2000) : undefined;
+      // After one such stop in this run, chatter does not stop the next final sequence: only an order or a line naming this agent does (chatUrgent).
+      const watch = chatAborted ? o.stay?.chatUrgent : o.stay?.chatWaiting;
+      const chatAtStart = await watch?.().catch(() => false);
+      chatWatch = watch && !chatAtStart ? setInterval(() => { void watch().then((w) => { if (w) chatStop.abort(); }).catch(() => {}); }, 2000) : undefined;
       const sig = o.signal ? AbortSignal.any([o.signal, chatStop.signal]) : chatStop.signal;
       const supply = o.upkeep ? () => o.upkeep!.supply({ signal: sig, ...(refusedSources.length ? { skip: [...refusedSources] } : {}) }) : o.refuelRound;
       if (supply && finalsOpen().length && !killed) {
@@ -468,6 +471,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           for (const p of (res as { refused?: { x: number; y: number }[] } | undefined)?.refused ?? []) if (!refusedSources.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.5)) refusedSources.push({ x: p.x, y: p.y });
           seq.setAttributes({ 'swarm.refuel': JSON.stringify(res).slice(0, 1500) });
         } catch (e) { seq.setAttributes({ 'swarm.refuel': `failed: ${(e as Error).message}`.slice(0, 300) }); }
+        if (chatStop.signal.aborted && !o.signal?.aborted) {
+          // The supply stops only between chests and between machines, where the hand is empty; the cleanup makes sure of it. The checks below still run, and the next final check runs the sequence again.
+          chatAborted = true;
+          try { await o.stay?.settle?.(); } catch { /* best effort */ }
+          seq.setAttributes({ 'swarm.chat_abort': 'supply stopped by a chat line; hand cleared, window closed; the model attempt at the final goal follows and the sequence runs again at the next final check (chatter no longer stops it in this run, only an order or a line naming this agent)' });
+        }
       }
       const frames = rateFrames(charter);
       if (o.lookProduction && frames.length && !killed) { ran = true; try { await o.lookProduction(frames); } catch (e) { seq.setAttributes({ 'swarm.production_look': `failed: ${(e as Error).message}`.slice(0, 300) }); } }
@@ -730,7 +739,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const wait = MODEL_BACKOFF_MS[Math.min(down.step++, MODEL_BACKOFF_MS.length - 1)]!;
     for (let waited = 0; waited < wait && !killed; waited += TEAM_POLL_MS) {
       try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
-      if (waited >= MODEL_BACKOFF_MS[0]! && await o.stay?.chatWaiting?.().catch(() => false)) break; // a person wrote: try now
+      if (await o.stay?.chatWaiting?.().catch(() => false)) break; // a person wrote: try now
       await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
       down.ms += TEAM_POLL_MS;
     }

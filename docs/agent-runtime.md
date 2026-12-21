@@ -211,18 +211,35 @@ with the `chat-line` reflex ([reflexes.md](reflexes.md)) and acts by who spoke.
 | Another agent | Ignored, not even classified |
 | Anyone else, and the server console unless named as an owner | Never a rule. An instruction or question for the agent reaches the operator as a note marked "not an owner": help if it fits the goals and the owners' rules |
 
-Every owner line is offered to the operator (question, statement, chatter, "stop"), whatever else is pending: only a line
-plainly for another agent is left to it, and a line that names this agent or everyone is always its own. A pending order
-never blocks a later line. Questions for the agent, design ideas and lines the reflex cannot place (low confidence, error,
-budget) reach the operator as notes; a guest's chatter and lines for others cost nothing beyond the reflex call.
-The names of the other agents are the client directories of the game without the owners (a stand-in human client has one too).
+An owner line is offered to the operator (question, order, remark, "stop"), whatever else is pending, with these norms:
+
+| Line | What happens |
+| --- | --- |
+| Chatter or talk to nobody ("lol nice") that does not name this agent | Not offered; its `chat_heard` span says "chatter: not offered" |
+| Plainly for another agent | Not offered |
+| A line that names this agent, an order or a question | Always offered |
+| An order to everyone ("stop", "everyone come here") | Every agent at once |
+| A question or remark to everyone | The agent whose name sorts first at once; the others after 4 s, with the note "NAME has already answered: add something only if it is about your own work and new; saying nothing is fine" |
+| Any offered line | The header allows silence when no answer is needed |
+
+At most one chat-triggered model turn per 10 s per agent: the first line starts a turn at once, lines within 10 s of it wait
+and are coalesced into the next (one reflex call per line, 6 lines shown, older ones summarised as "and N more earlier
+lines"). A pending order never blocks a later line. Lines the reflex cannot place reach the operator as notes; a guest's chatter and lines for others cost
+nothing beyond the reflex call. The agents of a session come from `FSWARM_AGENTS` (set by `swarm play`, comma separated):
+every other player is a human, whatever client directories exist. A single agent run by hand falls back to the client
+directories without the owners.
 
 Each heard line gets a `chat_heard` span (`swarm.chat_from`, `swarm.chat_owner`, `swarm.chat_did`: ignored and why, classified
 as what to whom, offered to the model); `chat_handled` follows when a model call that had it in the prompt completed, and
 `chat_dropped` when 3 failed calls dropped it (the agent says so once in chat). After a restart the first poll hears again
-the owner's lines of the last 2 minutes that no chat line of this agent followed within 30 s and that have no rule yet.
+the owner's lines of the last 2 minutes that this agent has not said anything after, that no model call handled (the
+handled ticks are kept in `runtime/agents/AGENT/ears.json`) and that have no rule yet; a late answer counts.
+A chat line that arrives during the final sequence's refuel supply stops it at its next safe point (between chests and
+machines, hand empty); the hand is cleared and the window closed, the model's attempt at the final goal follows and the
+sequence runs again at the next final check. After one such stop in a run only an order or a line naming the agent stops
+it again.
 Every wait of the driver wakes on a chat line (`chatWaiting` = `Ears.waiting()`) except the death wait: stand-by, stuck wait,
-team wait and idle help (`team_wake`), model-down wait; tests in `agent/test/unit/chat-wake.test.ts`, `stay-stuck.test.ts`,
+team wait and idle help (`team_wake`), model-down wait (at once, like the others); tests in `agent/test/unit/chat-wake.test.ts`, `stay-stuck.test.ts`,
 `team.test.ts`. Every answer under the reflex threshold is
 logged for review (`runtime/agents/AGENT/low-confidence.jsonl`).
 

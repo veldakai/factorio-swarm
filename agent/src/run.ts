@@ -25,7 +25,7 @@ import type { ConsoleLine } from '../../rig/src/senses.ts';
 import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
 import { JEV_KEY_VARS, jevConfigured, shadowLog, withJevShadow } from './jev.ts';
 import { Rulebook, withRules } from './rulebook.ts';
-import { Ears, teamOf } from './ears.ts';
+import { Ears, teamOf, agentList } from './ears.ts';
 import { Board } from './board.ts';
 import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
@@ -37,7 +37,7 @@ import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
 import { emitFlow } from './flow.ts';
-import { readResume, resumeLine, ResumeKeeper, RESUME_FILE } from './resume.ts';
+import { readResume, resumeLine, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 /** After SIGTERM or SIGINT the client is put back to the neutral state for at most this long (the supervisor waits 30 s, the process exits after 20 s). */
@@ -168,7 +168,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const ownerNames = [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])];
   const teamNames = teamOf(d.agentNames ?? [], ownerNames);
   const ears = book && conn.heard
-    ? new Ears({ heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE)), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   const halt = () => conn.halt?.();
   d.signal?.addEventListener('abort', halt, { once: true }); // at once on the signal, so the abandoned tool stops as early as possible
@@ -220,7 +220,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         refuelRound: () => refuelRound(modelHands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
-        ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !(d.agentNames ?? []).includes(l.from)) } : {}) } } : {}),
+        ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent() } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });
       emitFlow(tracer, file); // idle share and longest stall of this run, by the definition of swarm flow
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
@@ -312,7 +312,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const onTerm = onSignal('SIGTERM', 143), onInt = onSignal('SIGINT', 130);
   if (a.charter) { process.on('SIGTERM', onTerm); process.on('SIGINT', onInt); }
   const lines = await executeRun(a, {
-    signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), shadowEnv: process.env, agentNames: fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [], tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), shadowEnv: process.env, agentNames: agentList(process.env, () => (fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [])), tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: () => connectPlayer(a.agent),
   });
   process.off('SIGTERM', onTerm); process.off('SIGINT', onInt); offRejections();

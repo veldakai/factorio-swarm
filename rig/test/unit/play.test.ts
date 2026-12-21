@@ -94,7 +94,7 @@ test('the environment of an agent child: the profile and the board on the child 
   assert.equal(a.env.PATH, '/bin');
   assert.equal(JSON.stringify(base), before, 'the caller\'s environment is not touched');
   assert.equal(process.env.ANTHROPIC_PROFILE === 'swarm', false, 'the profile is never exported by this process');
-  assert.deepEqual(a.envNames, ['ANTHROPIC_PROFILE', 'FSWARM_BOARD', 'JEV_API_KEY_FACTORIO']);
+  assert.deepEqual(a.envNames, ['ANTHROPIC_PROFILE', 'FSWARM_AGENTS', 'FSWARM_BOARD', 'JEV_API_KEY_FACTORIO']);
   const off = agentEnv(opts(['--no-jev', '--no-team']), base, jevVarIn(base));
   assert.equal(off.JEV_API_KEY_FACTORIO, undefined);
   assert.equal(off.FSWARM_BOARD, undefined);

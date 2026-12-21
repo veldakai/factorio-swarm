@@ -34,7 +34,7 @@ test('stand-by: every goal holds; a chat line makes the model turn at once, with
   assert.match(prompts[0]!, /Every goal of the charter holds.*answer anything the owner said in chat/);
 });
 
-test('model-down wait: with a chat line waiting the retry comes after 30 s of waiting instead of the whole backoff', async () => {
+test('model-down wait: with a chat line waiting the retry comes at once instead of after the whole backoff', async () => {
   const waits: number[] = [];
   for (const chat of [false, true]) {
     const dir = tmp(), memory = new Memory(), c: Charter = { name: 'w', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry 2 wood', kind: 'task', check: inv('wood', 99) }] };

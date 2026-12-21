@@ -138,12 +138,13 @@ export function agentArgs(o: PlayOpts, name: string, shadowJev: boolean): string
 export function agentEnv(o: PlayOpts, base: Record<string, string | undefined>, jevVar: string | undefined): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
-    if (v === undefined || AGENT_ENV_BLOCKED.test(k) || k === 'ANTHROPIC_PROFILE' || k === 'FSWARM_BOARD' || k === 'FSWARM_TEST_HOLD_DONE') continue;
+    if (v === undefined || AGENT_ENV_BLOCKED.test(k) || k === 'ANTHROPIC_PROFILE' || k === 'FSWARM_BOARD' || k === 'FSWARM_AGENTS' || k === 'FSWARM_TEST_HOLD_DONE') continue;
     if (JEV_KEY_VARS.includes(k) && !(o.jev && k === jevVar)) continue;
     env[k] = v;
   }
   env.ANTHROPIC_PROFILE = 'swarm';
   if (o.team) env.FSWARM_BOARD = o.name;
+  env.FSWARM_AGENTS = o.agents.join(','); // the session's agents: any other player, whatever client directories exist, is a human
   return env;
 }
 
@@ -151,7 +152,7 @@ export function buildAgents(o: PlayOpts, base: Record<string, string | undefined
   const jevVar = o.jev ? jevVarIn(base) : undefined;
   return o.agents.map((name) => {
     const env = agentEnv(o, base, jevVar);
-    const added = ['ANTHROPIC_PROFILE', ...(o.team ? ['FSWARM_BOARD'] : []), ...(jevVar ? [jevVar] : [])];
+    const added = ['ANTHROPIC_PROFILE', 'FSWARM_AGENTS', ...(o.team ? ['FSWARM_BOARD'] : []), ...(jevVar ? [jevVar] : [])];
     return { name, argv: [path.join(ROOT, 'rig/src/cli.ts'), ...agentArgs(o, name, jevVar !== undefined)], env, envNames: added, shadowJev: jevVar !== undefined };
   });
 }
