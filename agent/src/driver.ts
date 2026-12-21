@@ -730,6 +730,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return true;
   };
 
+  const LOST_CHECK_MS = 10_000; // the takeover check after a tool runs at most this often
   let lastModelAt = Date.now();
   let lastLow: string | undefined; // the last line the upkeep rung said (what runs low), for the free-play prompt
   let lastIdleWhy: string | undefined; // the last stand-by reason put on a wait span
@@ -753,6 +754,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return true;
   };
 
+  const stopBeat = o.team ? o.team.startHeartbeat() : () => {}; // a sign of life every 45 s from an unref'd timer: no long awaited tool can starve it
+  let lostLine: string | undefined; // set when a teammate took over the unit this agent is working
+  let lostCheckAt = 0;
   o.team?.enableIdleWork(!!o.stay); // stay mode: an absent teammate's unit is taken over and idle time is work ahead; an evaluation run does neither
   const body = async (): Promise<CharterResult> => { try {
     await deadNow(); // the first read: the body this run starts with, so a death later shows as a new one (a run that starts dead recovers first)
@@ -923,6 +927,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       });
       const hooks: TaskHooks = { beforeStep: async (signal) => (await upkeepNow(stepNo++ === 0, signal, true))?.line, afterTool: async (tool) => {
         if (killed) return 'stop';
+        if (o.team && unit && !final && Date.now() - lostCheckAt >= LOST_CHECK_MS) { // a teammate took this unit over meanwhile: end the turn, no finish_task
+          lostCheckAt = Date.now();
+          try { lostLine = await o.team.lostTo(unit); } catch { /* the next tool asks again */ }
+          if (lostLine) return 'stop';
+        }
         if (!tool.startsWith('look_')) return; // only a look adds a fact
         const r = await check(true);
         return (final ? finalsOpen().length === 0 : r.get(goal!.id)?.status === 'done') ? 'stop' : undefined;
@@ -931,6 +940,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const out = await runModel(text, tracer, hooks);
       costUsd += out.costUsd; inflight = 0; // also when killed meanwhile: the task did return its total
       if (killed) return await killedResult;
+      if (!lostLine && o.team && unit && !final) { try { lostLine = await o.team.lostTo(unit); } catch { /* no verdict on it either way */ } }
+      if (lostLine) { // the unit is another agent's now: no claim, no attempt, no verdict for it; back to assign
+        o.tracer.startSpan('team_lost', { parent: span, attributes: { 'swarm.team_lost': lostLine.slice(0, 300), 'swarm.team_lost_unit': unit?.id ?? '' } }).end();
+        lostLine = undefined; tasks++; steps += out.steps; lastModelAt = Date.now();
+        results = await check();
+        continue;
+      }
       tasks++; steps += out.steps; teamWaitMs = 0; lastModelAt = Date.now();
       if (diedReason) { // the character died during the task: not an attempt; the unit is released with the reason and the agent goes on after the respawn
         const why = diedReason;
@@ -1014,7 +1030,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   try {
     return await Promise.race([body(), killedResult]);
   } finally {
-    drop();
+    drop(); stopBeat();
   }
 }
 

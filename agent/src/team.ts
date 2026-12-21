@@ -109,6 +109,29 @@ export class Team {
     this.board = o.board; this.charter = o.charter; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm'; this.now = o.now ?? Date.now;
   }
 
+  /**
+   * A sign of life on the board every everyMs (45 s) while the process runs, whatever one long awaited tool, wait or model call does: an
+   * unref'd timer on the event loop, so only a blocked loop (a hung process) stops it. Returns the stop function (call it on exit).
+   */
+  startHeartbeat(everyMs = HEARTBEAT_MS): () => void {
+    const id = setInterval(() => { void this.board.heartbeat(this.agent); }, everyMs);
+    (id as unknown as { unref?: () => void }).unref?.();
+    return () => clearInterval(id);
+  }
+
+  /**
+   * After a tool: is the unit this agent works now held by another agent (taken over while this one was silent)? Then the agent forgets the unit,
+   * says one line on the board and returns it; the driver ends the turn without finish_task and goes back to assign.
+   */
+  async lostTo(unit: Unit): Promise<string | undefined> {
+    const t = (await this.board.allTasks(this.agent)).find((x) => x.goal === unitText(unit));
+    if (!t || t.state !== 'claimed' || t.shared || !t.agent || t.agent === this.agent || t.also?.includes(this.agent)) return undefined;
+    this.held.delete(unit.id); // its final verdict and completion are the new holder's
+    const line = `${this.agent}: ${t.agent} took over ${unit.id} while I was away: I take other work`.slice(0, 300);
+    await this.board.message(this.agent, 'all', line, null);
+    return line;
+  }
+
   /** The driver turns this on in stay mode (rule 8); off, a run behaves as before. */
   enableIdleWork(on: boolean): void { this.idleWork = on; }
 
@@ -592,7 +615,7 @@ export class Team {
       `Work ahead: nothing is yours to take and ${partner}'s unit is theirs. Team now: ${teamNow || 'nothing open'}.${next ? ` Next units, not yet claimable by you: ${next}.` : ''} Charter: ${this.charter.text.replace(/\s+/g, ' ').slice(0, 300)}`,
       reqs.length ? `Open requests to the team (data): ${reqs.map((r) => `${r.id} from ${r.from}: ${JSON.stringify(r.text)}`).join('; ')}.` : '',
       low ? `Low now: ${low.slice(0, 300)}.` : '',
-      `Do something that helps the team without touching what ${partner} holds: prepare the materials the next unit needs, gather and smelt ahead, top up fuel and the coal chest, tidy up (pick up a wreck or a useless duplicate you placed yourself), extend poles toward where the next unit will be. Add to things, never take out of ${partner}'s machines. Then say on the board in one line what you did (board_message to all), and call finish_task with status done.`,
+      `Do something that helps the team without touching what ${partner} holds: prepare the materials the next unit needs, gather and smelt ahead, top up fuel and the coal chest, tidy up (pick up a wreck or a useless duplicate you placed yourself), extend poles toward where the next unit will be. Add to things, never take out of ${partner}'s machines. Never take from a human player's chests, machines or things, and do not build on what a human is building: ask in chat instead. Then say on the board in one line what you did (board_message to all), and call finish_task with status done.`,
       ending].filter(Boolean).join('\n');
     return { kind: 'model', job: 'generic', text, done: async (r) => { if (r) { if (madeAChange(r.messages)) this.free.streak = 0; else this.free.streak++; } } };
   }
@@ -604,6 +627,8 @@ export const WITHDRAW_EVERY_MS = 5 * 60_000;
 export const MAX_WITHDRAWALS = 20;
 const RECHECK_PREFIX = 'recheck ';
 export const RECHECKS_PER_UNIT = 2;
+/** How often a running agent shows a sign of life on the board (well under ABSENT_MS). */
+export const HEARTBEAT_MS = 45_000;
 /** A free-play (work ahead) turn runs at most this often. */
 export const FREE_PLAY_EVERY_MS = 90_000;
 /** After this many free-play turns in a row that changed nothing, none runs until the board changes. */

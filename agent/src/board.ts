@@ -240,6 +240,11 @@ export class Board {
     });
   }
 
+  /** A sign of life: updates the agent's last-seen time (and keeps its claims alive) and nothing else: no claim, task or message changes, no event. Never throws. */
+  async heartbeat(agent: string): Promise<void> {
+    try { await this.withLock((s) => { this.touch(s, agent); }); } catch { /* a missed beat is made up by the next one */ }
+  }
+
   /** Stay mode retry: a failed task goes straight to claimed by this agent, only if it is still failed (nobody took it meanwhile); onlyOwn: only when this agent failed it. */
   async retryFailed(id: string, agent: string, reason: string, onlyOwn = false): Promise<Res<{ task: Task }>> {
     return this.withLock((s, emit) => {
@@ -265,7 +270,8 @@ export class Board {
       if (t.shared && state === 'done' && t.state === 'claimed' && (t.agent === agent || t.also!.includes(agent))) { // done when every agent on the board said so
         if (!t.doneBy!.includes(agent)) t.doneBy!.push(agent);
         if (!s.agents.every((a) => t.doneBy!.includes(a))) return { ok: true, task: t };
-      } else if (t.state !== 'claimed' || t.agent !== agent) return { ok: false, reason: `task ${id} is not claimed by ${agent} (it is ${t.state}${t.agent ? ', ' + t.agent : ''})` };
+      } else if (t.state === 'claimed' && t.agent && t.agent !== agent) return { ok: false, reason: `task ${id} is held by ${t.agent} now (taken over or retaken): only the holder can finish it, not ${agent}` };
+      else if (t.state !== 'claimed' || t.agent !== agent) return { ok: false, reason: `task ${id} is not claimed by ${agent} (it is ${t.state}${t.agent ? ', ' + t.agent : ''})` };
       t.state = state; t.reason = reason.slice(0, 200);
       if (state === 'done' && !t.shared) t.report = { by: agent, at: this.now(), built: cleanBuilt(built) };
       emit({ kind: 'task_' + state, task: id, agent, reason: t.reason });

@@ -11,7 +11,7 @@ import { Budget } from '../../src/budget.ts';
 import { runCharter } from '../../src/driver.ts';
 import type { Charter, Results } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
-import { ScriptedModel, say, type Message } from '../../src/model.ts';
+import { ScriptedModel, calls, say, type Message } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { FREE_PLAY_EVERY_MS, MAX_FREE_NOEFFECT, Team, madeAChange } from '../../src/team.ts';
@@ -207,4 +207,86 @@ test('driver, no stay (evaluation): the silent holder stays the holder, no takeo
   assert.equal(r.events.length, 0);
   assert.ok(!r.spans.some((s) => s.name === 'team_takeover'));
   assert.ok(!r.prompts.some((p) => /Work ahead/.test(p)));
+});
+
+const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+test('heartbeat: a healthy agent inside a 4 minute turn of long tools is not taken over; one that stopped touching for 3 minutes is', async () => {
+  const { dir, clock, board, mk } = setup();
+  const juno = mk('juno'), pax = mk('pax');
+  await juno.assign(new Map()); // juno holds wood-part and goes into one long work turn: it calls no board function from here on
+  const before = JSON.stringify([await board.allTasks('pax'), (await board.list('pax')).messages]);
+  const stop = juno.startHeartbeat(10);
+  for (let i = 0; i < 8; i++) { // eight long tools of 30 s of board time each: 4 minutes, one awaited call at a time
+    clock.t += 30_000;
+    await sleepMs(30);
+    assert.equal((await pax.assign(new Map())).kind, 'help', 'tool ' + i); // present: helped, not taken over
+  }
+  assert.ok(clock.t - (await board.seenAll())['juno']! < ABSENT_MS, 'juno shows a recent sign of life');
+  assert.equal((await board.allTasks('pax')).find((x) => x.goal.startsWith('wood-part'))!.agent, 'juno');
+  assert.equal(board.events('task_takeover').length, 0);
+  assert.equal(JSON.stringify([await board.allTasks('pax'), (await board.list('pax')).messages]), before, 'a beat changes no task and writes no message');
+  stop();
+  await sleepMs(40); // the process stopped touching (hung or gone)
+  clock.t += ABSENT_MS;
+  const t = await pax.assign(new Map());
+  assert.equal(t.kind, 'work'); assert.equal(t.kind === 'work' && !!t.tookOver, true);
+  assert.equal(board.events('task_takeover').length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the old holder: lostTo says one board line and forgets the unit; finish_task by it is refused with a reason', async () => {
+  const { dir, clock, board, mk } = setup();
+  const juno = mk('juno'), pax = mk('pax');
+  await juno.assign(new Map());
+  const unit = juno.units[0]!;
+  assert.equal(await juno.lostTo(unit), undefined); // still its own
+  clock.t += ABSENT_MS;
+  assert.equal((await pax.assign(new Map())).kind, 'work');
+  const line = await juno.lostTo(unit);
+  assert.equal(line, 'juno: pax took over wood-part while I was away: I take other work');
+  assert.ok((await board.list('pax')).messages.some((m) => m.from === 'juno' && m.text === line));
+  assert.equal(juno.owns('wood'), false, 'its final checks are no longer its own');
+  const task = (await board.allTasks('juno')).find((x) => x.goal.startsWith('wood-part'))!;
+  const r = await board.complete(task.id, 'juno', 'done', 'I did it');
+  assert.equal(r.ok, false);
+  assert.match(r.ok ? '' : r.reason, /held by pax now.*only the holder can finish it/);
+  assert.equal((await board.allTasks('pax')).find((x) => x.goal.startsWith('wood-part'))!.state, 'claimed');
+  assert.equal((await board.complete(task.id, 'pax', 'done', 'mine')).ok, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('driver: a takeover mid-turn ends the turn after the next tool, with no finish_task, no claim and one board line', async () => {
+  const { dir, clock, board, mk } = setup();
+  const pax = mk('pax');
+  const memory = new Memory(), spans: SpanRecord[] = [], ctl = new AbortController();
+  const tracer = createTracer({ sink: (r) => spans.push(r) });
+  const model = new ScriptedModel([calls([['glance', {}]]), calls([['finish_task', { status: 'done', reason: 'all done' }]]), ...Array.from({ length: 6 }, () => say('ok'))]);
+  const hands = fakeHands().hands;
+  let tick = 100, runs = 0, sleeps = 0;
+  await runCharter({
+    agent: 'pax', charter: oneUnit, memory, events: [], tracer, clock: { tick: async () => (tick += 10) }, team: pax, signal: ctl.signal,
+    stay: { chatWaiting: async () => false, helpEveryMs: 1e12, waitMs: 0 },
+    sleep: async () => { if (++sleeps >= 3) ctl.abort(); },
+    runOne: async (goal, t) => {
+      if (runs++ === 0) { clock.t += ABSENT_MS; assert.equal((await board.takeOver((await board.allTasks('juno')).find((x) => x.goal.startsWith('wood-part'))!.id, 'juno', 'wood-part')).ok, true); } // pax was silent: juno takes the unit
+      return runTask({ agent: 'pax', goal, system: 'S', model, tools: defaultTools(), hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 4, timeoutMs: 5000 });
+    },
+  });
+  const task = (await board.allTasks('juno')).find((x) => x.goal.startsWith('wood-part'))!;
+  assert.equal(task.agent, 'juno'); assert.equal(task.state, 'claimed', 'pax did not finish it');
+  assert.ok((await board.list('juno')).messages.some((m) => m.from === 'pax' && m.text === 'pax: juno took over wood-part while I was away: I take other work'));
+  assert.ok(spans.some((s) => s.name === 'team_lost'));
+  assert.ok(!spans.some((s) => s.name === 'claim'), 'no claim was recorded');
+  assert.ok(!model.requests.some((q) => JSON.stringify(q.messages).includes('"all done"')), 'finish_task never ran');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the free-play prompt tells the agent never to take from a human player', async () => {
+  const { dir, mk } = setup();
+  const juno = mk('juno'), pax = mk('pax');
+  await juno.assign(new Map());
+  const h = await pax.helpTurn(pax.units[0]!, 'juno', allDone);
+  assert.match(h.kind === 'model' ? h.text : '', /Never take from a human player's chests, machines or things, and do not build on what a human is building: ask in chat instead\./);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
