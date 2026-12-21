@@ -9,7 +9,7 @@ import type { Hovered, Pos } from '../senses.ts';
 import type { GameData } from '../gamedata.ts';
 import type { Clock, Memory } from '../memory.ts';
 
-export const REFUEL = { name: 'refuel_round', version: 5 } as const;
+export const REFUEL = { name: 'refuel_round', version: 6 } as const;
 /** A boiler is fuelled first and to a target that lasts this long at the rate the plant draws (a fuel slot holds one stack: BOILER_STACK). */
 export const BOILER_LASTS_SECONDS = 600;
 /** A boiler slot holds one stack of coal. */
@@ -21,6 +21,13 @@ export const INSERTER_WATTS = 13_200;
 export const BOILER = 'boiler';
 /** Coal a chest keeps when the round takes from it (the charter goal "The coal chest holds at least 10 coal"). */
 export const COAL_CHEST_KEEP = 10;
+/** Coal a burner mining drill mines a second on coal: the game data speed (0.25, coal mines in 1 s: data/gamedata.json) halved for caution. */
+export const DRILL_COAL_RATE = 0.125;
+/** Seconds one coal runs a burner mining drill (4 MJ at 150 kW). */
+export const DRILL_COAL_SECONDS = 4e6 / 150_000;
+/** A drill-fed chest that was found empty this many visits in a row is left alone for EMPTY_WAIT_SECONDS. */
+export const EMPTY_VISITS_MAX = 2;
+export const EMPTY_WAIT_SECONDS = 300;
 /** A stack of coal (a chest slot or the bag holds this many). */
 export const COAL_STACK = 50;
 /** A machine holding under this share of the target is dry or low: it comes before the chest goal (the chest may be emptied for it). */
@@ -235,9 +242,60 @@ export function shortWay<T extends { position: Pos }>(from: Pos, list: T[]): T[]
 const r0 = (p: Pos) => `${r1(p.x)}, ${r1(p.y)}`;
 type Now = { tick: number; wall: number };
 
-/** Remembered chests that hold coal as last looked at, or that a coal drill drops into and were never looked at; nearest first. */
-export function coalChests(memory: Looks['memory'] | Memory, now: Now, from: Pos): { name: string; position: Pos; known?: number }[] {
-  const found: { name: string; position: Pos; known?: number }[] = [];
+/** A drill-fed chest that was looked at empty: what it probably holds by now, reckoned from the drill's rate and the age of the look. */
+export type RefillChest = { name: string; position: Pos; /** The coal drill that fills it (the first of them). */ drill: Machine; ageSeconds: number; estimate: number; /** Reckoned to hold enough to be worth a walk. */ source: boolean; why?: 'no_fuel' | 'few' | 'waits' };
+const STOPPED = /no.?fuel|no.?power|disabled|waiting|full.?output|no.?minable|no.?input/i;
+const visitKey = (p: Pos) => `${p.x},${p.y}`;
+
+/** The visit of a drill-fed chest found empty (got false) counts toward the wait; one that gave coal clears it. */
+export function noteChestVisit(memory: Looks['memory'] | Memory, now: Now, p: Pos, got: boolean): void {
+  if (got) { memory.forget('coalvisit', visitKey(p)); return; }
+  const was = memory.recall<{ empty: number }>('coalvisit', visitKey(p), now)?.value.empty ?? 0;
+  memory.remember('coalvisit', visitKey(p), { empty: was + 1 }, now);
+}
+
+/**
+ * Chests that a coal drill fills and that the agent looked at empty. The estimate is the last seen count (0) plus DRILL_COAL_RATE times the
+ * seconds the drill ran since that look: from the look to now, but not past the fuel its own last look showed (DRILL_COAL_SECONDS a coal),
+ * and not at all when that look read a stopped status. It is a source once it reaches min(need, COAL_CHEST_KEEP); after EMPTY_VISITS_MAX
+ * empty visits in a row it waits EMPTY_WAIT_SECONDS. A chest without a coal drill is never listed.
+ */
+export function refillChests(memory: Looks['memory'] | Memory, now: Now, need = COAL_CHEST_KEEP): RefillChest[] {
+  const keys = memory.keys('at');
+  const facts = keys.map((k) => memory.recall<Hovered>('at', k, now)).filter((r): r is NonNullable<typeof r> => !!r?.value.position);
+  const out: RefillChest[] = [];
+  for (const c of facts) {
+    if (!/chest$/.test(c.value.name) || (c.value.contents ?? []).some((i) => i.name === 'coal' && i.count > 0)) continue;
+    const drills = facts.filter((d) => d.value.mining_target?.name === 'coal' && d.value.drop_target && d.value.drop_target.name === c.value.name && dist(d.value.drop_target.position, c.value.position) < 0.5);
+    if (!drills.length) continue;
+    let seconds = 0, stopped = false;
+    for (const d of drills) {
+      if (d.value.status && STOPPED.test(d.value.status)) { stopped = true; continue; }
+      const runs = fuelOf(d.value) * DRILL_COAL_SECONDS; // seconds its last look's fuel keeps it running
+      const until = Math.min(now.tick, d.tick + runs * 60);
+      const s = Math.max(0, until - c.tick) / 60;
+      if (s <= 0) stopped = stopped || until <= c.tick; else seconds += s;
+    }
+    const estimate = Math.floor(DRILL_COAL_RATE * seconds);
+    const visits = memory.recall<{ empty: number }>('coalvisit', visitKey(c.value.position), now);
+    const why = visits && visits.value.empty >= EMPTY_VISITS_MAX && visits.ageTicks / 60 < EMPTY_WAIT_SECONDS ? 'waits' as const
+      : estimate < Math.max(1, Math.min(need, COAL_CHEST_KEEP)) ? (seconds <= 0 && stopped ? 'no_fuel' as const : 'few' as const) : undefined;
+    out.push({ name: c.value.name, position: c.value.position, drill: { name: drills[0].value.name, position: drills[0].value.position }, ageSeconds: Math.round(c.ageTicks / 60), estimate, source: !why, ...(why ? { why } : {}) });
+  }
+  return out;
+}
+
+/** The words for a drill-fed chest: an estimate says so, a stopped coal drill says to fuel it first. */
+export function refillNote(c: RefillChest): string {
+  const chest = `the chest at ${r0(c.position)} that your coal drill fills`;
+  if (c.why === 'no_fuel') return `${chest} is empty (looked ${c.ageSeconds} s ago) and the coal drill at ${r0(c.drill.position)} has no fuel, so it stays empty: gather a little coal by hand and fuel the coal drill first`;
+  if (c.why === 'waits') return `${chest} was found empty ${EMPTY_VISITS_MAX} times in a row: it waits ${EMPTY_WAIT_SECONDS / 60} minutes before the next try`;
+  return `${chest} probably holds about ${c.estimate} coal by now (empty ${c.ageSeconds} s ago)${c.why === 'few' ? ': too little yet' : ''}`;
+}
+
+/** Remembered chests that hold coal as last looked at, that a coal drill drops into and were never looked at, or that a drill fills and were looked at empty long enough ago (refillChests); nearest first. */
+export function coalChests(memory: Looks['memory'] | Memory, now: Now, from: Pos, need = COAL_CHEST_KEEP): { name: string; position: Pos; known?: number; estimate?: { count: number; ageSeconds: number } }[] {
+  const found: { name: string; position: Pos; known?: number; estimate?: { count: number; ageSeconds: number } }[] = [];
   const hovered: Hovered[] = memory.keys('at').map((k) => memory.recall<Hovered>('at', k, now)?.value).filter((v): v is Hovered => !!v?.position);
   for (const h of hovered) {
     if (!/chest$/.test(h.name)) continue;
@@ -247,9 +305,10 @@ export function coalChests(memory: Looks['memory'] | Memory, now: Now, from: Pos
   for (const h of hovered) {
     const d = h.drop_target;
     if (h.mining_target?.name !== 'coal' || !d || !/chest$/.test(d.name) || found.some((f) => dist(f.position, d.position) < 0.5)) continue;
-    if (hovered.some((c) => c.name === d.name && dist(c.position, d.position) < 0.5)) continue; // looked at, and it held no coal then
+    if (hovered.some((c) => c.name === d.name && dist(c.position, d.position) < 0.5)) continue; // looked at, and it held no coal then (refillChests may bring it back)
     found.push({ name: d.name, position: d.position });
   }
+  for (const r of refillChests(memory, now, need)) if (r.source && !found.some((f) => dist(f.position, r.position) < 0.5)) found.push({ name: r.name, position: r.position, estimate: { count: r.estimate, ageSeconds: r.ageSeconds } });
   return found.sort((a, b) => dist(a.position, from) - dist(b.position, from));
 }
 
@@ -278,8 +337,9 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
   const keep = o.keep ?? COAL_CHEST_KEEP;
   let carried = (await h.carried('coal')) ?? 0;
   const me = await h.position();
-  const list = coalChests(memory, o.now, me);
+  const list = coalChests(memory, o.now, me, Math.max(1, o.need - carried));
   if (carried >= o.need) return { carried, took, refused, chests: list.length };
+  const waiting = refillChests(memory, o.now, Math.max(1, o.need - carried)).filter((r) => !r.source).map(refillNote); // said at the end, when the bag is still short
   for (const c of list) {
     const where = `the ${c.name} at ${r0(c.position)}`;
     if (o.skip?.some((p) => dist(p, c.position) < 0.5)) { took.push(`skipped ${where}: refused earlier in this run`); continue; }
@@ -291,6 +351,8 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     const w = dist(here, c.position) > 6 ? await h.walkTo(c.position, 3.5, Math.max(1000, o.left() - 3000)) : { ok: true as const };
     if (!w.ok) { took.push(`could not walk to ${where} (${w.reason})`); continue; }
     const t = await h.takeFrom({ name: c.name, position: c.position }, 'coal');
+    if (c.estimate && (t.ok ? (t.taken.coal ?? 0) === 0 : /item not in the entity|nothing taken/.test(t.reason))) noteChestVisit(memory, o.now, c.position, false); // the estimate was wrong: the look below restarts it
+    else if (c.estimate && t.ok) noteChestVisit(memory, o.now, c.position, true);
     h.changed('inventory'); staleMachine(memory, c); // a take changes the bag and this chest, no other machine's look
     if (t.ok) {
       const got = t.taken.coal ?? 0;
@@ -332,6 +394,7 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     carried = (await h.carried('coal')) ?? carried;
     if (carried >= o.need) break;
   }
+  if (carried < o.need) took.push(...waiting);
   return { carried, took, refused, chests: list.length, ...(stranded.length ? { stranded } : {}) };
 }
 
@@ -364,14 +427,16 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       if (!inv.ok) return fail(`inventory: ${inv.reason}`);
       carried = left = inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0);
     }
-    let me = (await h.self()).position;
+    const self0 = await h.self() as { position: Pos; tick?: number };
+    let me = self0.position;
+    const tick0 = self0.tick ?? 0; // the age of a look: a drill-fed chest seen empty is reckoned to refill
     let chatted = false;
     const fetchLog = fetchOut;
     // A short bag: do what a player does, fetch what the round needs from a coal source this agent may use (shared with fuel upkeep).
     const wanted = o.lookOnly ? 0 : todo.reduce((s, m) => s + Math.max(0, tgt(m) - heldBefore(mem, m)), 0);
     if (!o.lookOnly && o.fetch && item === 'coal' && left - reserve < wanted) {
       const f = o.fetch;
-      const nowC = { tick: 0, wall: 0 };
+      const nowC = { tick: tick0, wall: 0 };
       const missing = wanted + Math.min(reserve, COAL_CHEST_KEEP) - left; // the bag reserve taken from a chest is capped at the chest keep
       const dry = todo.map((m) => ({ n: heldBefore(mem, m), t: tgt(m) })).filter((d) => d.n < d.t * LOW_SHARE); // dry or low as last seen
       const urgent = dry.length ? reserve + dry.reduce((s, d) => s + d.t - d.n, 0) : 0; // coal in the bag that keeps them running

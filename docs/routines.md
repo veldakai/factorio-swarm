@@ -212,6 +212,20 @@ Fuel for every burner machine the agent placed or looked at, and a fresh look at
 When the fuel above the reserve cannot fill every machine, it is shared over the machines still to visit (each gets at most
 its share, rounded up), so the last ones are not left dry. The coded final sequence of a charter run uses reserve 0.
 
+Coal sources for the fetch (`coalChests`, shared with fuel upkeep):
+
+| Chest | Counts as a source |
+|---|---|
+| Looked at, held coal | yes, with that count (the chest keeps 10) |
+| A coal drill drops into it, never looked at | yes |
+| A coal drill drops into it, looked at empty | when the estimate reaches the smaller of the coal needed and 10: last count plus 0.125 coal a second (half the drill's 0.25) for the seconds since the look, counted only while the drill's own last look showed fuel (26.7 s a coal) and no stopped status |
+| The same, drill seen `no_fuel` or out of fuel by reckoning | no; the line says to gather a little coal by hand and fuel the coal drill first |
+| The same, found empty on 2 visits in a row | no for 5 minutes (the memory kind `coalvisit`) |
+| Any other chest looked at empty | no |
+
+The line and the `refuel_round` refusal say it is an estimate (`probably holds about N coal by now (empty T s ago)`). The take
+re-reads the real content; the look after it restarts the estimate. Unit-tested; live: `agent/test/live/upkeep-coal-refill.test.ts`.
+
 It orders the machines by nearest neighbour and 2-opt from where the body stands, walks only when a machine is more than
 6 tiles away, hovers it (`refresh`), adds `min(target - held, carried - reserve)` with `insertInto` (exact count), and hovers again,
 so the facts that fuel and working goals read are fresh. A machine it cannot reach or see is listed in `unreachable` with the reason

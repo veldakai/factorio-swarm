@@ -8,7 +8,7 @@ import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
-import { refuelRound, burnOf, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPatches, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
+import { refuelRound, burnOf, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPatches, refillChests, refillNote, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
@@ -1284,9 +1284,12 @@ async function coalNextStep(h: Hands, reason: string, i: Record<string, unknown>
   if (chest) {
     const f = mem.keys('at').map((k) => mem.recall<Hovered>('at', k, now)).find((x) => x?.value.name === chest.name && Math.hypot(x.value.position.x - chest.position.x, x.value.position.y - chest.position.y) < 0.5);
     const seenAt = f ? `, looked ${secondsOld(f.ageTicks)} s ago` : ', never looked at';
+    if (chest.estimate) return cap(`${head}take coal from the chest at ${at1(chest.position)} that your coal drill fills, probably about ${chest.estimate.count} by now (empty ${chest.estimate.ageSeconds} s ago): take_from, then refuel_round again`);
     return cap(`${head}take coal from ${chest.name} at ${at1(chest.position)} (${chest.known !== undefined ? `holds ${chest.known}` : 'a coal drill fills it'}${seenAt}): take_from, then refuel_round again`);
   }
   const patch = coalPatches(mem, now, me)[0];
+  const dryDrill = refillChests(mem, now).find((c) => c.why === 'no_fuel'); // its chest stays empty until that drill is fuelled
+  if (dryDrill && patch) return cap(`${head}${refillNote(dryDrill)} (gather coal near ${at1(patch)})`);
   if (patch) {
     const want = Math.max(1, Math.min(100, (i.target as number) + (i.reserve as number) - Number(carry)));
     return cap(`${head}mine coal by hand at ${at1(patch)} (${Math.round(Math.hypot(patch.x - me.x, patch.y - me.y))} tiles away): gather coal ${want}`);

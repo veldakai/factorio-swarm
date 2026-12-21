@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../src/memory.ts';
-import { refuelRound, takeCoalFromChests, rememberedBurners, shortWay, COAL_CHEST_KEEP, type CoalHands, type FetchOptions, type RefuelHands } from '../../src/routines/refuel.ts';
+import { refuelRound, takeCoalFromChests, rememberedBurners, shortWay, coalChests, refillChests, refillNote, COAL_CHEST_KEEP, DRILL_COAL_RATE, EMPTY_WAIT_SECONDS, type CoalHands, type FetchOptions, type RefuelHands } from '../../src/routines/refuel.ts';
 import type { Pos } from '../../src/senses.ts';
+import { loadGameData } from '../../src/gamedata.ts';
 
 type M = { name: string; type: string; position: Pos; fuel: number; status: string; plates?: number };
 const drill = (x: number, y: number, fuel = 0): M => ({ name: 'burner-mining-drill', type: 'mining-drill', position: { x, y }, fuel, status: fuel ? 'working' : 'no_fuel' });
@@ -516,4 +517,138 @@ test('the cursor is cleared after a put-back that throws', async () => {
   const hands: CoalHands = { ...fetchHands(w, { held: 300 }, calls), putStacks: async () => { throw new Error('bridge lost'); } };
   await refuelRound(w.hands, { reserve: 0, fetch: { hands } });
   assert.ok(calls.includes('clearCursor'));
+});
+
+// --- a chest a coal drill fills, looked at empty: reckoned to refill (the estimate), so it is a coal source again ---
+const CH = { x: 15, y: 40 }, DR = { x: 13, y: 40 };
+/** A wooden chest looked at empty at tick `at`, and the coal drill that drops into it looked at the same tick (status and fuel as given). */
+function drillChest(w: ReturnType<typeof world>, at: number, d: { status?: string; fuel?: number; drillAt?: number } = {}, chestPos = CH) {
+  w.memory.remember('at', `wooden-chest@${chestPos.x},${chestPos.y}`, { name: 'wooden-chest', type: 'container', position: chestPos, contents: [] }, { tick: at, wall: 0 });
+  w.memory.remember('at', 'burner-mining-drill@coal', { name: 'burner-mining-drill', type: 'mining-drill', position: DR, status: d.status ?? 'working', ...(d.fuel === 0 ? {} : { fuel: [{ name: 'coal', count: d.fuel ?? 20 }] }), mining_target: { name: 'coal', position: DR }, drop_target: { name: 'wooden-chest', position: chestPos } }, { tick: d.drillAt ?? at, wall: 0 });
+}
+const T0 = 1000, secs = (s: number) => ({ tick: T0 + s * 60, wall: 0 });
+const take = (w: ReturnType<typeof world>, chest: { held: number }, s: number, need = 20, calls: string[] = []) =>
+  takeCoalFromChests(fetchHands(w, chest, calls), w.memory, { now: secs(s), need, left: () => 60_000 });
+
+test('the rate in use is the game data speed of a burner mining drill on coal, halved', () => {
+  const d = loadGameData().drills['burner-mining-drill'];
+  assert.equal(DRILL_COAL_RATE, d.speed * 0.5);
+});
+
+test('drill-fed chest seen empty 300 s ago: a source again with an estimate of 37; the take walks there and takes by the usual gesture', async () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0);
+  const list = coalChests(w.memory, secs(300), { x: 0, y: 0 });
+  assert.deepEqual(list.map((c) => [c.name, c.position, c.known, c.estimate]), [['wooden-chest', CH, undefined, { count: 37, ageSeconds: 300 }]]);
+  const chest = { held: 40 }, calls: string[] = [];
+  const r = await take(w, chest, 300, 20, calls);
+  assert.ok(calls.includes('take 15 coal'), calls.join());
+  assert.ok(r.took.some((l) => /^took/.test(l)), r.took.join());
+  assert.equal(chest.held, COAL_CHEST_KEEP, 'the chest keeps its goal; the fetch takes only what it needs');
+});
+
+test('seen empty 20 s ago: not yet a source; the note says it is an estimate, and nothing is walked to', async () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0);
+  assert.deepEqual(coalChests(w.memory, secs(20), { x: 0, y: 0 }), []);
+  const chest = { held: 40 }, calls: string[] = [];
+  const r = await take(w, chest, 20, 20, calls);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(r.took, ['the chest at 15, 40 that your coal drill fills probably holds about 2 coal by now (empty 20 s ago): too little yet']);
+});
+
+test('the source threshold is the smaller of what the fetch needs and 10: 3 needed, 3 estimated (24 s) is a source, 23 s is not', () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0);
+  assert.equal(coalChests(w.memory, secs(24), { x: 0, y: 0 }, 3).length, 1); // 0.125 * 24 = 3
+  assert.equal(coalChests(w.memory, secs(23), { x: 0, y: 0 }, 3).length, 0);
+  assert.equal(coalChests(w.memory, secs(79), { x: 0, y: 0 }, 50).length, 0); // need 50: threshold 10 = 80 s
+  assert.equal(coalChests(w.memory, secs(80), { x: 0, y: 0 }, 50).length, 1);
+});
+
+test('the coal drill seen with no fuel: the chest is not a source; the note says to fuel the drill first', async () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0, { status: 'no_fuel', fuel: 0 });
+  assert.deepEqual(coalChests(w.memory, secs(900), { x: 0, y: 0 }), []);
+  const r = await take(w, { held: 40 }, 900);
+  assert.equal(r.took.length, 1);
+  assert.match(r.took[0], /coal drill at 13, 40 has no fuel/);
+  assert.match(r.took[0], /gather a little coal by hand and fuel the coal drill first/);
+});
+
+test('the drill runs only as long as the fuel its last look showed: 2 coal last 53 s, so a look long ago adds 6 coal and no more', () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0, { fuel: 2 });
+  const r = refillChests(w.memory, secs(3000))[0];
+  assert.equal(r.estimate, 6); // 53.3 s * 0.125
+  assert.equal(r.source, false);
+  assert.equal(r.why, 'few');
+});
+
+test('two empty visits in a row: the chest waits 5 minutes, then it is a source again', async () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0);
+  const chest = { held: 0 };
+  await take(w, chest, 300); // visit 1: empty (nothing taken)
+  drillChest(w, T0 + 300 * 60); // the look after the take: empty again, estimate restarts
+  assert.equal(coalChests(w.memory, secs(300 + 100), { x: 0, y: 0 }).length, 1, 'after one empty visit the estimate may still bring it back');
+  await take(w, chest, 400); // visit 2: empty
+  drillChest(w, T0 + 400 * 60);
+  const calls: string[] = [];
+  const r = await take(w, chest, 400 + 200, 20, calls); // estimate 25, but the chest waits
+  assert.deepEqual(calls, []);
+  assert.match(r.took[0], /found empty 2 times in a row: it waits 5 minutes/);
+  assert.equal(coalChests(w.memory, secs(400 + EMPTY_WAIT_SECONDS - 1), { x: 0, y: 0 }).length, 0);
+  assert.equal(coalChests(w.memory, secs(400 + EMPTY_WAIT_SECONDS), { x: 0, y: 0 }).length, 1, 'the wait ends at exactly 300 s');
+});
+
+test('a visit that gave coal clears the count', async () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0);
+  await take(w, { held: 0 }, 300);
+  const got = await take(w, { held: 40 }, 310);
+  assert.ok(got.took.some((l) => /^took/.test(l)));
+  assert.equal(w.memory.recall('coalvisit', '15,40', secs(320)), undefined);
+});
+
+test('a plain chest (no drill) seen empty is never a source, as before; a chest a drill fills but never looked at still is', async () => {
+  const w = world([], { coal: 0 });
+  w.memory.remember('at', 'wooden-chest@15,40', { name: 'wooden-chest', type: 'container', position: CH, contents: [] }, { tick: T0, wall: 0 });
+  assert.deepEqual(coalChests(w.memory, secs(5000), { x: 0, y: 0 }), []);
+  assert.deepEqual(refillChests(w.memory, secs(5000)), []);
+  const w2 = world([], { coal: 0 });
+  w2.memory.remember('at', 'd', { name: 'burner-mining-drill', type: 'mining-drill', position: DR, status: 'working', fuel: [{ name: 'coal', count: 5 }], mining_target: { name: 'coal', position: DR }, drop_target: { name: 'wooden-chest', position: CH } }, { tick: T0, wall: 0 });
+  assert.equal(coalChests(w2.memory, secs(0), { x: 0, y: 0 }).length, 1);
+});
+
+test('a chest that held coal by its last look is unchanged: known count, the keep rule still skips it at 10', async () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0);
+  w.memory.remember('at', 'wooden-chest@15,40', { name: 'wooden-chest', type: 'container', position: CH, contents: [{ name: 'coal', count: 10 }] }, { tick: T0, wall: 0 });
+  const list = coalChests(w.memory, secs(900), { x: 0, y: 0 });
+  assert.deepEqual(list.map((c) => [c.known, c.estimate]), [[10, undefined]]);
+  const calls: string[] = [];
+  const r = await take(w, { held: 10 }, 900, 20, calls);
+  assert.deepEqual(calls, []);
+  assert.match(r.took[0], /holds 10 coal, the chest goal keeps 10/);
+});
+
+test('refuel_round end to end: bag empty, two dry furnaces, a drill-fed chest seen empty 300 s ago: it fetches from the chest and fuels, no hand-mining', async () => {
+  const w = world([furnace(40, 0), furnace(42, 0)], { coal: 0 });
+  seen(w);
+  drillChest(w, T0);
+  const chest = { held: 60 }, calls: string[] = [];
+  const hands = { ...w.hands, self: async () => ({ position: (await w.hands.self()).position, tick: T0 + 300 * 60 }) } as unknown as RefuelHands;
+  let gathered = 0;
+  const r = await refuelRound(hands, { reserve: 0, fetch: { hands: fetchHands(w, chest, calls), gather: async () => { gathered++; return { ok: true, gathered: 0 }; } } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(gathered, 0);
+  assert.ok(r.machines.every((m) => m.added > 0), JSON.stringify(r.machines));
+  assert.ok(calls.includes('take 15 coal'));
+});
+
+test('refillNote: the words say it is an estimate', () => {
+  const w = world([], { coal: 0 });
+  drillChest(w, T0);
+  assert.equal(refillNote(refillChests(w.memory, secs(300))[0]), 'the chest at 15, 40 that your coal drill fills probably holds about 37 coal by now (empty 300 s ago)');
 });

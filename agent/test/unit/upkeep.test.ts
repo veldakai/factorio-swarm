@@ -202,6 +202,19 @@ test('a chest a coal drill drops into counts when it was never looked at; one th
   assert.ok(!e.st.calls.some((c) => c.startsWith('take')));
 });
 
+test('a drill-fed chest seen empty 300 s ago is a source again: upkeep walks there and takes; seen empty 20 s ago it is not', async () => {
+  for (const [ago, took] of [[300, true], [20, false]] as const) {
+    const r = rig({ carried: 0 });
+    see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+    see(r.memory, hover({ position: { x: 20, y: 0 }, mining_target: { name: 'coal', position: { x: 20, y: 0 } }, drop_target: { name: 'wooden-chest', position: { x: 20, y: -2 } } }), 1000);
+    see(r.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 20, y: -2 }, fuel: undefined, contents: undefined }), 1000);
+    r.st.tick = 1000 + ago * 60;
+    const rep = (await r.up.step())!;
+    assert.equal(r.st.calls.includes('take wooden-chest coal'), took, rep.line);
+    if (!took) assert.match(rep.line, /the chest at 20, -2 that your coal drill fills probably holds about 2 coal by now \(empty 20 s ago\): too little yet/);
+  }
+});
+
 test('no coal anywhere: the model is told to get coal, with the patch position when it is charted; once per gap, capped per run', async () => {
   const r = rig({ carried: 0, maxNotes: 2 });
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);

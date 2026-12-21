@@ -29,6 +29,38 @@ test('refuel: a chest a coal drill fills, never looked at, is named as such', as
   assert.equal(r.reason, 'you carry 0 coal (10 stay as reserve): take coal from wooden-chest at 10, 9 (a coal drill fills it, never looked at): take_from, then refuel_round again');
 });
 
+const drillChest = (m: any, tick: number, d: Record<string, unknown> = {}) => {
+  m.remember('at', 'wooden-chest@10,9', { name: 'wooden-chest', type: 'container', position: { x: 10, y: 9 }, contents: [] }, at(tick));
+  m.remember('at', 'drill', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 9, y: 9 }, status: 'working', mining_target: { name: 'coal' }, drop_target: { name: 'wooden-chest', position: { x: 10, y: 9 } }, fuel: [{ name: 'coal', count: 20 }], ...d }, at(tick));
+};
+
+test('refuel: a chest a coal drill fills, seen empty 300 s ago, is named with the words of an estimate', async () => {
+  const { hands, memory } = fakeHands({}, {});
+  withBoiler(memory);
+  drillChest(memory, 1 - 18000);
+  const r = await refuel(hands);
+  assert.equal(r.reason, 'you carry 0 coal (10 stay as reserve): take coal from the chest at 10, 9 that your coal drill fills, probably about 37 by now (empty 300 s ago): take_from, then refuel_round again');
+  assert.ok(r.reason.length < 240);
+});
+
+test('refuel: the chest was seen empty 20 s ago: not named as a source, the patch is', async () => {
+  const { hands, memory } = fakeHands({}, {});
+  withBoiler(memory);
+  drillChest(memory, 1 - 1200);
+  memory.remember('map', 'k', { patches: [{ resource: 'coal', centroid: { x: 40, y: 20 } }] }, at(0));
+  assert.match((await refuel(hands)).reason, /mine coal by hand at 40, 20/);
+});
+
+test('refuel: the coal drill seen with no fuel and the chest empty: the message says to fuel the coal drill first', async () => {
+  const { hands, memory } = fakeHands({}, {});
+  withBoiler(memory);
+  drillChest(memory, 1 - 18000, { status: 'no_fuel', fuel: [] });
+  memory.remember('map', 'k', { patches: [{ resource: 'coal', centroid: { x: 40, y: 20 } }] }, at(0));
+  const r = await refuel(hands);
+  assert.match(r.reason, /has no fuel, so it stays empty: gather a little coal by hand and fuel the coal drill first/);
+  assert.ok(r.reason.length < 240, String(r.reason.length));
+});
+
 test('refuel: no chest but a known coal patch says where to mine by hand and how much', async () => {
   const { hands, memory } = fakeHands({}, {});
   withBoiler(memory);
