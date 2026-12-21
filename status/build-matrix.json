@@ -851,9 +851,16 @@
         {
           "id": "science-line-charter",
           "title": "Next stage charter after electric-start: automated red science and green science, trial on a continued game",
+          "state": "done",
+          "changed": "2026-12-21",
+          "note": "landed as draft v2: 30 goals after electric-start (assembler chain, 2 labs, turrets, green science, military 2); trial on the continued lab10 game: 22 to 23 of 32 goals in 38 min, 0.22 USD; v2 (drill duty goal) not yet played; works only on a game where electric-start is complete"
+        },
+        {
+          "id": "charter-chain",
+          "title": "Stages follow each other in one session: when a charter is complete the next one starts",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "science-line-1 charter, playbook, test, live trial"
+          "note": "review fix: playbooks in charters, dedupe"
         }
       ]
     },
