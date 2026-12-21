@@ -743,6 +743,13 @@
           "title": "Settle closes any full-window screen, not only the research screen and menus",
           "state": "todo",
           "changed": "2026-12-21"
+        },
+        {
+          "id": "power-hint-right-boiler",
+          "title": "Power hint names the boiler that feeds the engine; upkeep fetches coal when the bag is empty",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "boiler hint, upkeep coal fetch"
         }
       ]
     },
@@ -812,6 +819,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "landed 1b902ec: existence until seen gone, fuel by reckoning with a 2 item margin in the final check, research never stale; replay on lab6 memory 14 unknown goals to 3; reviewed with one fix round; not yet played live"
+        },
+        {
+          "id": "inserter-goal",
+          "title": "Inserter goal reachable: an inserter that moves an item now and then counts as working",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "review duty option"
         }
       ]
     },
@@ -950,6 +964,13 @@
           "state": "done",
           "changed": "2026-12-21",
           "note": "landed eb46092: a unit a teammate finished reads done by word with the built positions; own contradicting look or the teller's later not_done withdraws it; old words on sustained units are re-asked at completion; trace and scorer show the source; unit-tested only, first live in lab9"
+        },
+        {
+          "id": "idle-takes-work",
+          "title": "An agent with no unit takes over an absent teammate's work or works ahead instead of waiting",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "evidence, takeover, work-ahead in team.ts"
         }
       ]
     },
