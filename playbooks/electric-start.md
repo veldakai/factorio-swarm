@@ -12,7 +12,7 @@ Goal: power runs, so mine, craft and research with it, not with burner drills al
 
 1. Keep the lab fed. `look_technologies`, then `start_research` electric-mining-drill (25 red packs),
    then logistics (20). Red pack: 1 copper plate + 1 gear; craft in batches of 10.
-2. Craft before you walk: electric mining drill = 3 circuits + 5 gears + 10 plates; circuit = 1 iron
+2. A craft that says "not available yet" means research first (`start_research`, then wait): do not retry it. Craft before you walk: electric mining drill = 3 circuits + 5 gears + 10 plates; circuit = 1 iron
    plate + 3 cable (1 copper plate makes 2 cable). Two drills need 6 circuits.
 3. `place` the drills on iron ore with a direction. A drill is 3x3 and drops ore on the tile just past
    its edge on the side it faces: furnace or belt centre 2 tiles from the drill centre.

@@ -8,7 +8,9 @@ import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
-import { refuelRound, burnOf, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
+import { refuelRound, burnOf, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPatches, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
+import type { ResearchView } from '../../rig/src/research.ts';
+import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
@@ -696,6 +698,43 @@ export const setupPower: Tool = changing({
   },
 }, ['inventory', 'around', 'at', 'shore']); // walks and builds; the lab's status is an "at" fact; a pump now stands on the shore
 
+const TICKS_PER_S = 60;
+const secondsOld = (ticks: number) => Math.round(ticks / TICKS_PER_S);
+const at1 = (p: { x: number; y: number }) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
+const LOCKED_AGAIN_MS = 5 * 60 * 1000;
+/** The last locked craft per hands: the technology and when (wall ms), so the same refusal within 5 minutes is one short line. */
+const lockedSeen = new WeakMap<object, Map<string, number>>();
+
+/** What the agent knows of a technology from its own looks (research HUD, research screen), as the clause that follows "needs the technology". */
+function techState(memory: Memory, now: Clock, tech: string): string {
+  const cur = memory.recall<{ name: string; progress: number } | null>('research', 'me', now);
+  const view = memory.recall<ResearchView>('technologies', 'me', now);
+  const running = cur?.value?.name === tech ? { progress: cur.value.progress, age: cur.ageTicks }
+    : view?.value.current?.name === tech ? { progress: view.value.current.progress, age: view.ageTicks } : undefined;
+  if (running) return `research ${tech} is running: ${Math.round(running.progress * 100)} percent when last seen ${secondsOld(running.age)} s ago: wait for it or do something else; do not retry the craft before it finishes`;
+  if (view?.value.queue.includes(tech)) return `research ${tech} is queued behind ${view.value.current?.name ?? 'another'}: wait for it or do something else; do not retry the craft before it finishes`;
+  const open = view?.value.available.find((t) => t.name === tech);
+  if (open) {
+    const packs = Object.entries(open.packs).map(([n, c]) => `${c * open.units} ${n === 'automation-science-pack' ? 'red' : n.replace(/-science-pack$/, '').replace(/-/g, ' ')} packs`).join(' and ');
+    return `start it: start_research ${tech}; it needs ${packs || 'science packs'} and a working lab`;
+  }
+  return `research ${tech}: state not known: open the research screen to see (look_technologies)`;
+}
+
+/** The refusal of a craft locked behind a technology, with that technology's state; a repeat within 5 minutes is one short line. */
+async function lockedCraft(h: Hands, why: string, fix: string | undefined): Promise<string | undefined> {
+  const tech = /^research (\S+) first$/.exec(fix ?? '')?.[1];
+  if (!tech) return undefined;
+  const seen = lockedSeen.get(h) ?? new Map<string, number>();
+  lockedSeen.set(h, seen);
+  const t = Date.now();
+  const before = seen.get(tech);
+  seen.set(tech, t);
+  if (before !== undefined && t - before < LOCKED_AGAIN_MS) return `still locked: ${tech} not finished`;
+  const now = { tick: (await h.self()).tick, wall: t };
+  return `${why}; ${techState(h.looks.memory, now, tech)}`;
+}
+
 /** The last failed craft per hands (one per agent run): its signature (recipe, count, reason code, bag) and how many times in a row. */
 const craftFailed = new WeakMap<object, { sig: string; n: number }>();
 
@@ -709,6 +748,10 @@ export const craft: Tool = changing({
     const r = await h.craft(i.recipe as string, i.count as number | undefined);
     if (r.ok) { craftFailed.delete(h); return r; }
     const { why, fix, bag, ...rest } = r as typeof r & { why?: string; fix?: string; bag?: string };
+    if (r.reason === 'recipe not researched') {
+      const locked = await lockedCraft(h, why ?? r.reason, fix);
+      if (locked) return { ...rest, reason: locked };
+    }
     const reason = why ?? r.reason;
     // The same failure of the same craft with an unchanged bag, twice: say so (the tool's own memory per agent run; the claim-refusal memory in hands-guard.ts judges places, not crafts).
     const sig = JSON.stringify([i.recipe, i.count ?? 1, r.reason, bag ?? '']);
@@ -1172,6 +1215,43 @@ const parseMachine = (s: string): Machine | undefined => {
   return m ? { name: m[1], position: { x: Number(m[2]), y: Number(m[3]) } } : undefined;
 };
 
+const BURNERS = /^(burner-mining-drill|stone-furnace|steel-furnace|boiler)$/;
+const MAX_NEXT = 239;
+
+/** Whether the agent knows of a burner machine that may need fuel: one only placed (never looked at), or looked at with little or no fuel. */
+function knowsMachineLow(memory: Memory, now: Clock): boolean {
+  for (const k of memory.keys('at')) {
+    const v = memory.recall<Hovered>('at', k, now)?.value;
+    if (v && BURNERS.test(v.name) && (v.fuel ?? []).reduce((s, f) => s + f.count, 0) < 5) return true;
+  }
+  return memory.keys('placed').some((k) => BURNERS.test(memory.recall<{ name: string }>('placed', k, now)?.value.name ?? ''));
+}
+
+/**
+ * The refuel round's "none can be spent" refusal, as the next step from what the agent already remembers: a chest holding coal, else a
+ * coal patch, else nothing known. Nothing is read from the game beyond the tick and the position.
+ */
+async function coalNextStep(h: Hands, reason: string, i: Record<string, unknown>, named: boolean): Promise<string> {
+  const self = await h.self();
+  const now = { tick: self.tick, wall: Date.now() }, mem = h.looks.memory, me = self.position;
+  const carry = /you carry (\d+) coal/.exec(reason)?.[1] ?? '0';
+  const head = `you carry ${carry} coal (${i.reserve} stay as reserve): `;
+  const cap = (s: string) => (s.length > MAX_NEXT ? s.slice(0, MAX_NEXT - 1) + '.' : s);
+  if (!named && !knowsMachineLow(mem, now)) return cap('no machine known to be low: nothing to do');
+  const chest = coalChests(mem, now, me)[0];
+  if (chest) {
+    const f = mem.keys('at').map((k) => mem.recall<Hovered>('at', k, now)).find((x) => x?.value.name === chest.name && Math.hypot(x.value.position.x - chest.position.x, x.value.position.y - chest.position.y) < 0.5);
+    const seenAt = f ? `, looked ${secondsOld(f.ageTicks)} s ago` : ', never looked at';
+    return cap(`${head}take coal from ${chest.name} at ${at1(chest.position)} (${chest.known !== undefined ? `holds ${chest.known}` : 'a coal drill fills it'}${seenAt}): take_from, then refuel_round again`);
+  }
+  const patch = coalPatches(mem, now, me)[0];
+  if (patch) {
+    const want = Math.max(1, Math.min(100, (i.target as number) + (i.reserve as number) - Number(carry)));
+    return cap(`${head}mine coal by hand at ${at1(patch)} (${Math.round(Math.hypot(patch.x - me.x, patch.y - me.y))} tiles away): gather coal ${want}`);
+  }
+  return cap(`${head}no coal source known: look around for coal (the map)`);
+}
+
 export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'refuel_round',
   description:
@@ -1202,6 +1282,7 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
       target: i.target as number, reserve: i.reserve as number, burn: burnOf(loadGameData()), ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(hook ? { interrupted: hook } : {}),
       maxSeconds: REFUEL_MAX_SECONDS, fetch: { hands, gather: async (count, maxSeconds) => { const g = await gatherCoal(count, maxSeconds); return { ok: g.ok, gathered: g.gathered, ...(g.ok ? {} : { reason: g.reason }) }; } },
     });
+    if (!r.ok && /must stay in the bag as the reserve/.test(r.reason)) return { ...(r as ToolResult), reason: await coalNextStep(h, r.reason, i, !!named?.length) };
     return r as ToolResult;
   },
 });
