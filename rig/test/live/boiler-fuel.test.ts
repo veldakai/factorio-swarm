@@ -6,14 +6,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { connect, arena } from './fixture.ts';
+import { connect, arena, env } from './fixture.ts';
+import { Player } from '../../src/player.ts';
 import { Looks } from '../../src/looks.ts';
 import { refuelRound, burnOf, boilerTarget, type RefuelHands } from '../../src/routines/refuel.ts';
 import { loadGameData } from '../../src/gamedata.ts';
 import { tick as readTick } from '../../src/senses.ts';
-import { makeUpkeep, boardBoilerTeam, type UpkeepHands } from '../../../agent/src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, upkeepHandsOf, type UpkeepHands } from '../../../agent/src/upkeep.ts';
 import { Board } from '../../../agent/src/board.ts';
-
+import { guardHands } from '../../../agent/src/hands-guard.ts';
+import { Ownership } from '../../../agent/src/ownership.ts';
 const ctx = await connect();
 const { p, truth } = ctx;
 after(async () => { await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {}); await p.clearCursor().catch(() => {}); p.close(); ctx.rcon.close(); });
@@ -165,4 +167,74 @@ test('refuel_round visits the boiler first, though a drill is nearer, and fills 
   assert.ok(typeof r.boiler === 'string' && /minutes?|min/.test(r.boiler), String(r.boiler));
   const t = await fuelTruth();
   assert.ok(t.count >= 17, 'the boiler holds about the target (19 put in, a few burnt since): ' + JSON.stringify(t));
+});
+
+// Two players through the real guard and a real board: the coal chest was placed by bf2 (its record in the shared ownership folder),
+// the boiler holds 3 coal. bf1's upkeep takes coal from it (a teammate agent's chest), fuels the boiler, leaves the keep amount and the
+// board gets one line. Then both upkeeps run at the same moment: only one walks.
+test('two players: the teammate\'s coal chest feeds the boiler through the guard, and only one of two upkeeps walks', { timeout: 300_000 }, async () => {
+  const p2 = await Player.connect(path.join(path.dirname(path.dirname(env.sock)), 'bf2', 'bridge.sock'), 'bf2'); // the teammate: the client next to the test player's
+  try {
+    const looks2 = new Looks(p2);
+    const truth2 = async (lua: string) => { const out = await ctx.rcon.lua(`local P = game.get_player('bf2') rcon.print(helpers.table_to_json({(function() ${lua} end)()}))`); return JSON.parse(out)[0]; };
+    const chestCount = (): Promise<number> => truth(`return P.surface.find_entities_filtered{name = 'iron-chest', position = {${CHEST.x}, ${CHEST.y}}, radius = 1}[1].get_inventory(defines.inventory.chest).get_item_count('coal')`);
+    const reset = async () => {
+      await truth(`P.clear_cursor() P.get_main_inventory().clear() return true`);
+      await truth2(`P.clear_cursor() P.get_main_inventory().clear() P.teleport({${bx + 5}, ${by + 8}}) return true`);
+      await setChest(300); await setBoiler(3);
+      await sleep(500);
+    };
+    const learnOne = async (pl: typeof p, lk: Looks, from: { x: number; y: number }) => { // walk to the chest and hover it, then the boiler
+      lk.memory.forget();
+      await pl.walkTo({ x: CHEST.x - 2, y: CHEST.y + 2 }, 2);
+      assert.ok((await lk.at({ name: 'iron-chest', position: CHEST }, { refresh: true })).ok, 'hover the chest');
+      await pl.walkTo({ x: bx + 3, y: by + 3 }, 2);
+      assert.ok((await lk.at({ name: 'boiler', position: BOILER }, { refresh: true })).ok, 'hover the boiler');
+      void from;
+    };
+    const setup = async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-two-'));
+      const board = new Board(dir);
+      new Ownership(dir, 'bf2').record('iron-chest', CHEST); // bf2 placed it
+      const mk = (pl: typeof p, lk: Looks, name: string) => {
+        const g = guardHands(Object.assign(pl, { looks: lk }) as never, { board, agent: name, own: new Ownership(dir, name), mode: 'norm', agentNames: ['bf1', 'bf2'], tick: () => readTick(pl.bridge) });
+        return makeUpkeep({ memory: lk.memory, tick: () => readTick(pl.bridge), hands: upkeepHandsOf(g), burn, boilerTeam: boardBoilerTeam(board, name, () => readTick(pl.bridge)) });
+      };
+      return { board, up1: mk(p, looks, 'bf1'), up2: mk(p2, looks2, 'bf2') };
+    };
+
+    // 1) bf1 alone, through the guard
+    await reset();
+    const a = await setup();
+    await learnOne(p, looks, { x: 0, y: 0 });
+    const r1 = (await a.up1.step({ boundary: false }))!;
+    console.log(r1?.line);
+    const boiler1 = await fuelTruth(), chest1 = await chestCount();
+    console.log(JSON.stringify({ boilerCoal: boiler1.count, chest: chest1, bag: await bag() }));
+    assert.ok(r1.ran && r1.ok, JSON.stringify(r1));
+    assert.ok(boiler1.count > 15, 'the boiler holds more than 15 coal: ' + JSON.stringify(boiler1));
+    assert.equal(chest1, 10, 'the chest keeps its keep amount of 10');
+    const lines = (await a.board.list('lead')).messages.filter((m) => /for the boiler/.test(m.text));
+    assert.equal(lines.length, 1, JSON.stringify(lines));
+    assert.match(lines[0].text, /^bf1 took \d+ coal from the chest at /);
+
+    // 2) both at the same moment: one walks
+    await reset();
+    const b = await setup();
+    await learnOne(p, looks, { x: 0, y: 0 });
+    await learnOne(p2, looks2, { x: 0, y: 0 });
+    const before = [(await p.self()).position, (await p2.self()).position];
+    const [s1, s2] = await Promise.all([b.up1.step({ boundary: false }), b.up2.step({ boundary: false })]);
+    const after2 = [(await p.self()).position, (await p2.self()).position];
+    const moved = after2.map((q, i) => Math.hypot(q.x - before[i].x, q.y - before[i].y));
+    console.log(JSON.stringify({ ran: [s1?.ran, s2?.ran], moved }));
+    assert.equal([s1, s2].filter((s) => s?.ran).length, 1, 'one upkeep went: ' + JSON.stringify([s1, s2]));
+    // the runner walked to the chest and back (it carries the coal it took); the other stood still with an empty bag
+    const bags = [await bag(), await truth2(`return P.get_main_inventory().get_item_count('coal')`)];
+    assert.equal(bags.filter((n) => n > 0).length, 1, 'one bag holds the coal taken: ' + bags.join(', '));
+    const idle = [s1, s2].findIndex((s) => !s?.ran);
+    assert.ok(moved[idle] < 1 && bags[idle] === 0, 'the other did not walk: moved ' + moved[idle] + ', bag ' + bags[idle]);
+    assert.ok((await fuelTruth()).count > 15, 'the boiler was fuelled');
+    assert.equal((await b.board.list('lead')).messages.filter((m) => /^boiler-fuelled/.test(m.text)).length, 1);
+  } finally { p2.close(); }
 });
