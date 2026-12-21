@@ -1,7 +1,7 @@
 {
   "name": "science-line-1",
-  "version": 1,
-  "text": "Stage after electric-start-1 (draft). It expects steam power with at least one boiler and engine, 2 or more electric mining drills, a lab, an assembling machine and an inserter; on a fresh map none of that stands, so the agents first have to build it (burner-city and electric-start playbooks) and this stage takes much longer. Goals: (1) a second steam engine so power is not the limit. (2) Smelting without hands: electric mining drills on iron ore dropping straight into stone furnaces (an electric drill drops ore on the tile just past its edge on the side it faces), or onto a belt that inserters feed to furnaces; coal for the furnaces is still hand-fed. (3) Red science by machine: an assembling machine on iron-gear-wheel, an inserter that moves its gears into a second assembling machine on automation-science-pack (gear + 1 copper plate), an inserter that moves the packs into a chest; both machines inside small-pole reach and powered; plates arrive from a chest or by hand. (4) Two labs working, research from red packs only: gun-turret, logistic-science-pack, steel-processing, military. (5) Two gun turrets with magazines (4 iron plates each) near the base: the nearest enemy base on the lab10 map is about 160 tiles away and biters have killed an agent. (6) Green science: after logistic-science-pack, an assembling machine on logistic-science-pack hand-fed with inserters and transport belts, 5 packs in a chest, then military-2 (20 red + 20 green). Team split: one player takes power, smelting and defence, the other the red and green science line; a human may hold any unit. electronics is a trigger technology (it unlocks by itself), not researchable.",
+  "version": 2,
+  "text": "Stage after electric-start-1 (draft). It expects steam power with at least one boiler and engine, 2 or more electric mining drills, a lab, an assembling machine and an inserter; on a fresh map none of that stands, so the agents first have to build it (burner-city and electric-start playbooks) and this stage takes much longer. Goals: (1) a second steam engine so power is not the limit. (2) Smelting without hands: 7 electric mining drills on iron ore in all (3 stand from the earlier stage), dropping straight into stone furnaces (an electric drill drops ore on the tile just past its edge on the side it faces), or onto a belt that inserters feed to furnaces; coal for the furnaces is still hand-fed. (3) Red science by machine: an assembling machine on iron-gear-wheel, an inserter that moves its gears into a second assembling machine on automation-science-pack (gear + 1 copper plate), an inserter that moves the packs into a chest; both machines inside small-pole reach and powered; iron plates arrive from a chest by an inserter, copper plates by hand (insert_into): without copper the pack machine idles. (4) Two labs working, research from red packs only: gun-turret, logistic-science-pack, steel-processing, military. (5) Two gun turrets with magazines (4 iron plates each) near the base: the nearest enemy base on the lab10 map is about 160 tiles away and biters have killed an agent. (6) Green science: after logistic-science-pack, an assembling machine on logistic-science-pack hand-fed with inserters and transport belts, 5 packs in a chest, then military-2 (20 red + 20 green). Team split: one player takes power, smelting and defence, the other the red and green science line; a human may hold any unit. electronics is a trigger technology (it unlocks by itself), not researchable.",
   "profile": {
     "speed": "relaxed",
     "scale": "small",
@@ -37,20 +37,20 @@
       "kind": "milestone",
       "children": [
         {
-          "id": "iron-emd-6",
-          "title": "Place electric mining drills on iron ore: 6 in all",
+          "id": "iron-emd-7",
+          "title": "Place electric mining drills on iron ore: 7 in all (the 3 of the earlier stage and 4 new)",
           "kind": "task",
           "check": {
             "kind": "state",
             "is": "on_resource",
             "entity": "electric-mining-drill",
             "resource": "iron-ore",
-            "count": 6
+            "count": 7
           }
         },
         {
-          "id": "emd-output-6",
-          "title": "Aim each iron drill so its output lands in a stone furnace or on a transport belt (6 in all)",
+          "id": "emd-output-7",
+          "title": "Aim each iron drill so its output lands in a stone furnace or on a transport belt (7 in all)",
           "kind": "task",
           "check": {
             "kind": "state",
@@ -61,17 +61,6 @@
               "stone-furnace",
               "transport-belt"
             ],
-            "count": 6
-          }
-        },
-        {
-          "id": "furnaces-7",
-          "title": "Place stone furnaces so that 7 stand in all (the 3 of the burner base and 4 for the new drills)",
-          "kind": "task",
-          "check": {
-            "kind": "state",
-            "is": "seen_at_least",
-            "entity": "stone-furnace",
             "count": 7
           }
         }
@@ -79,7 +68,7 @@
     },
     {
       "id": "red-line",
-      "title": "Two assembling machines and the inserters between them",
+      "title": "Two assembling machines and the inserters between them, a chest for the packs",
       "kind": "milestone",
       "children": [
         {
@@ -102,20 +91,6 @@
             "is": "seen_at_least",
             "entity": "inserter",
             "count": 3
-          }
-        },
-        {
-          "id": "pack-chest-placed",
-          "title": "Place a chest (wooden or iron) where the pack machine inserter drops the packs",
-          "kind": "task",
-          "check": {
-            "kind": "state",
-            "is": "seen_at_least",
-            "entity": [
-              "wooden-chest",
-              "iron-chest"
-            ],
-            "count": 1
           }
         }
       ]
@@ -273,7 +248,7 @@
       "children": [
         {
           "id": "emd-working-4",
-          "title": "4 electric mining drills keep working for 1 game minute",
+          "title": "4 electric mining drills keep working for 1 game minute (a drill that drops into a furnace waits when the furnace is full: that does not break the window; no power does)",
           "kind": "task",
           "check": {
             "kind": "state",
@@ -281,7 +256,8 @@
             "entity": "electric-mining-drill",
             "count": 4
           },
-          "sustainMinutes": 1
+          "sustainMinutes": 1,
+          "duty": true
         },
         {
           "id": "furnaces-working-4",

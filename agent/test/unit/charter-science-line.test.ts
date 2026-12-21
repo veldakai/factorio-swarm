@@ -13,9 +13,9 @@ const find = (id: string): Goal => { const g = leaves(charter.goals).find((x) =>
 const part = (name: string, x: number, over: Partial<Hovered> = {}): Hovered => ({ name, type: 'x', position: { x, y: 0 }, status: 'working', ...over } as Hovered);
 const one = (id: string): Charter => ({ name: 'x', version: 1, text: 't', profile: {}, goals: [find(id)] });
 
-test('science-line-1: loads as version 1, every check kind and state word exists (the loader refuses others), ids are unique, nothing is later', () => {
+test('science-line-1: loads as version 2, every check kind and state word exists (the loader refuses others), ids are unique, nothing is later', () => {
   assert.equal(charter.name, 'science-line-1');
-  assert.equal(charter.version, 1);
+  assert.equal(charter.version, 2);
   const ids = leaves(charter.goals).map((g) => g.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(leaves(charter.goals).every((g) => !g.later && g.check));
@@ -73,6 +73,33 @@ test('chain-working: no_power on one machine restarts its window, so the goal do
   assert.equal(verdicts[12].status, 'not_done');
   assert.equal(look(7800 + 600).status, 'not_done'); // the new window since no_power spans 60 s only
   assert.equal(look(3600 + 7200 + 600).status, 'done');
+});
+
+test('emd-working-4: a duty goal, so a drill throttled by its furnace (waiting_for_space_in_destination) does not break the window, no_power does', () => {
+  const g = find('emd-working-4');
+  assert.equal(g.duty, true);
+  const rig = (status: (t: number) => string) => {
+    const memory = new Memory();
+    const looks = new Map<string, LookSample[]>();
+    return (tick: number) => {
+      for (let i = 0; i < 4; i++) memory.remember('at', `electric-mining-drill@${i * 4},0`, part('electric-mining-drill', i * 4, { status: status(tick) }), { tick, wall: 0 });
+      return evaluate(one('emd-working-4'), { memory, events: [], tick, looks }).get('emd-working-4')!.status;
+    };
+  };
+  const throttled = rig((t) => (t === 0 ? 'working' : 'waiting_for_space_in_destination'));
+  assert.equal(throttled(0), 'not_done');
+  assert.equal(throttled(3600), 'done');
+  const dead = rig((t) => (t === 1800 ? 'no_power' : 'working'));
+  assert.equal(dead(0), 'not_done');
+  dead(1800);
+  assert.equal(dead(3600), 'not_done'); // the window restarts after no_power
+});
+
+test('science-line-1: no goal is true on the continued game before anything is built (placed chests and furnaces of the earlier stage are not goals)', () => {
+  const ids = leaves(charter.goals).map((g) => g.id);
+  assert.equal(ids.includes('furnaces-7'), false);
+  assert.equal(ids.includes('pack-chest-placed'), false);
+  assert.equal(find('iron-emd-7').check?.kind === 'state' && (find('iron-emd-7').check as { count: number }).count, 7);
 });
 
 test('red-packs-in-chest and green-packs-chest: read the chest contents, 5 exactly is done, 4 is not', () => {

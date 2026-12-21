@@ -12,7 +12,7 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
 | `burner-city-2` | 2 | default | burner-city | Same, with fuel reserve goals |
 | `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
 | `electric-start-1` | 2 | **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); no rate goal (hand-crafting counts in the production window) |
-| `science-line-1` | 1 | **draft**, trial | burner-city, burner-power, electric-start, science-line | Stage after electric-start-1 (started on a game where it is complete): second engine, 6 electric drills into furnaces, a two-machine red line with a chest, 2 labs, red-only research (gun-turret, logistic-science-pack, steel-processing, military), 2 armed gun turrets, green science and military-2. Gaps: see [science-line-1](#science-line-1) |
+| `science-line-1` | 2 | **draft**, trial (one 40 minute run, see below) | burner-city, burner-power, electric-start, science-line | Stage after electric-start-1 (started on a game where it is complete): second engine, 7 electric drills into furnaces, a two-machine red line with a chest, 2 labs, red-only research (gun-turret, logistic-science-pack, steel-processing, military), 2 armed gun turrets, green science and military-2. Gaps: see [science-line-1](#science-line-1) |
 
 ## science-line-1
 
@@ -26,6 +26,11 @@ agents first rebuild power and the lab, so it takes much longer. No check kind e
 | Ammunition count in a turret | `ammo` is read but `holds_item` ignores it; a working turret (not `no_ammo`) stands in |
 | Turret near the base, walls | no distance or area check |
 | Packs inside a lab, furnace fed by inserter | lab contents and inserter targets are not read |
+
+Trial (version 1, continued game lab10, claude-haiku-5-5, two agents, 38 minutes, 0.22 USD): 22 and 23 of 32 goals done
+per agent; the first done time of each goal was 82 s (second engine) to 2154 s (military-2). Two goals were true at second 0 and
+were removed, and the drill working goal was unreachable for drills that drop into furnaces (a throttled drill reads
+`waiting_for_space_in_destination`) and became a duty goal in version 2, which was not played.
 
 ## burner-city-2
 

@@ -1,6 +1,6 @@
 ---
 name: science-line
-version: 1
+version: 2
 description: Load after electric-start: a second engine, electric drills feeding furnaces, a red science line of two assembling machines and inserters, turrets with ammunition, then green science.
 applies: science-line-1, builder
 ---
@@ -30,8 +30,9 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 
 ## Mistakes seen
 
+- The pack machine with no copper plates: in the trial it stood idle for 20 minutes. Put 50 copper plates in at once, look again in a minute.
+- A drill that drops into a furnace shows waiting_for_space_in_destination when the furnace is full: that is normal, not a fault.
 - A second boiler placed but not joined to the pump: it never gets water; the second engine idles.
 - An inserter that carries the wrong way (it takes from the machine it should fill): rotate by placing again.
-- Hand-feeding packs into the lab while the machine's chest fills unseen: look at the chest.
 - Turrets with no magazines look like defence and are not.
 - The same failure twice means change the plan, not the arguments.
