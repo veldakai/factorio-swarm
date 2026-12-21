@@ -98,7 +98,12 @@ type Wrap = (f: (...a: any[]) => Promise<any>) => (...a: any[]) => Promise<any>;
 
 export type GuardOptions = { board: Board; agent: string; own: Ownership; /** Default norm. */ mode?: OwnershipMode; /** Changing acts on others' builds per run in norm mode (default MAX_CHANGES). */ maxChanges?: number;
   /** The game tick, stamped on what this agent places. */ tick?: () => Promise<number>; now?: () => number;
-  /** Says one line in game chat (the announcement before an agent changes another's build). */ say?: (line: string) => Promise<unknown> };
+  /** Says one line in game chat (the announcement before an agent changes another's build). */ say?: (line: string) => Promise<unknown>;
+  /** The other agents of the team: coded upkeep may take fuel from a chest one of them placed (a human's chest stays untouched). */ agentNames?: string[] };
+/** Items a coded routine may take from a teammate agent's chest: what the fuel upkeep carries to machines. */
+export const FUEL_ITEMS = ['coal', 'wood'];
+/** Seconds between two board lines about coal taken from one teammate chest. */
+export const FUEL_TAKE_NOTE_MS = 10 * 60 * 1000;
 
 /** What the model is told: whose it is and what it may do instead. */
 const notYours = (verb: string, e: Ent, owner: string | undefined) =>
@@ -167,9 +172,10 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       "Usually leave other players' builds alone. If it clearly improves things, call again with a short reason (one sentence); nothing is refused once you give one." };
   };
 
-  type Decision = { stop: Refusal | ReturnType<typeof thinkFirst> } | { after?: () => Promise<void>; before?: () => Promise<void> };
+  type Decision = { stop: Refusal | ReturnType<typeof thinkFirst> } | { after?: (r?: any) => Promise<void>; before?: () => Promise<void> };
   /** The decision for one act on an entity: a refusal (or think-first), or what to do around the act. */
-  const decide = async (verb: string, group: Group, e: Ent | undefined, mode2: 'any' | 'share', coded: boolean): Promise<Decision> => {
+  const fuelNoted = new Map<string, number>(); // chest -> wall time of the last board line about a take from it
+  const decide = async (verb: string, group: Group, e: Ent | undefined, mode2: 'any' | 'share', coded: boolean, item?: unknown): Promise<Decision> => {
     const p = e?.position;
     if (!e || typeof e.name !== 'string' || !p || !isNum(p.x) || !isNum(p.y)) return { stop: { ok: false, refused: true, reason: 'refused: ' + verb + ' needs the entity and a finite position' } };
     const stop = await early(e.name, p, coded);
@@ -197,6 +203,16 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     }
     // norm
     if (group === 'additive') return { after: () => touch(verb, group, e, owner, '', coded) };
+    // Fuel for the machines (coal, wood) may be taken from a chest a teammate AGENT placed: the coded upkeep and the refuel routine put the keep amount back.
+    // A human's chest, and anything but fuel, stays off limits to coded routines.
+    if (coded && verb === 'take_from' && typeof item === 'string' && FUEL_ITEMS.includes(item) && owner && (o.agentNames ?? []).includes(owner)) {
+      return { after: async (r) => {
+        const k = key(e.name, p), n = (r?.taken?.[item] ?? 0) as number;
+        if (now() - (fuelNoted.get(k) ?? -Infinity) < FUEL_TAKE_NOTE_MS) return;
+        fuelNoted.set(k, now());
+        try { await o.board.message(o.agent, 'all', `${o.agent} took ${n} ${item} from the chest at ${at(p)} for the boiler`, o.tick ? await o.tick() : null); } catch { /* the board line is a courtesy */ }
+      } };
+    }
     if (coded) {
       stats.codedSkipped++; seenCoded.set(key(e.name, p), p); // once per spot: upkeep and the filler do not retry it every round
       await o.board.noted(o.agent, 'coded_skipped', { action: verb, entity: e.name, x: p.x, y: p.y, owner: owner ?? 'unknown' });
@@ -216,11 +232,11 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
 
   const build = (coded: boolean) => {
     const gate = (verb: string, group: Group, mode2: 'any' | 'share', onOk?: (r: any, a: any[]) => void): Wrap => (f) => async (...a: any[]) => {
-      const d = await decide(verb, group, a[0], mode2, coded);
+      const d = await decide(verb, group, a[0], mode2, coded, a[1]);
       if ('stop' in d) return d.stop;
       await d.before?.();
       const r = await f(...a);
-      if (r?.ok) { onOk?.(r, a); await d.after?.(); }
+      if (r?.ok) { onOk?.(r, a); await d.after?.(r); }
       return r;
     };
     const wrappers: Record<string, Wrap> = {

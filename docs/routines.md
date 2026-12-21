@@ -265,11 +265,13 @@ measured between two looks that both saw the boiler working. Working, unit-teste
 | Order | before any drill: the step fuels the boiler alone, the drills follow in the next slot |
 | Target | coal for 10 minutes at the rate, at least 20, at most 50 (the slot holds one stack): 161 kW is 25 coal, 270 kW is 41 |
 | Coal | the bag, else a remembered chest (the same fetch as above) |
-| Team | the agent that reaches the boiler first claims a 5 x 5 area round it on the board; the others read the post `boiler-fuelled X,Y coal=N lasts=M min` and do not repeat it while it lasts |
-| No coal | one board post `boiler-dry` with the amount needed, per dry spell; the model's top line: `the boiler at X, Y runs dry in about 2 min: power will drop; bring coal`; retry after 90 s, at most 40 attempts per run |
+| Team | the agent that reaches the boiler first claims a 5 x 5 area round it on the board; the others read the post `boiler-fuelled X,Y coal=N lasts=M min` and do not repeat it while it lasts. A claim refused for another reason (4 claims held, a build claim or a human's area over the boiler) is no teammate fuelling: that agent goes without the claim. Wired in `run.ts` for `--team` runs with a board; a single agent fuels alone |
+| Coal from a teammate | the coal chest of a teammate agent may be taken from by upkeep and `refuel_round` (coal, wood only; the chest keeps 10, and the board gets one line per chest per 10 minutes). A human's chest and other items are not touched by routines |
+| High draw | a full slot (50 coal) that lasts under 180 s: the line and one board post say `hand-fuelling cannot keep up, build a coal feed`, and the step goes once per 5 minutes |
+| No coal | one board post `boiler-dry` with the amount needed, per dry spell; the model's top line: `the boiler at X, Y runs dry in about 2 min: power will drop; bring coal`; retry after 90 s, at most 40 attempts without a fill that lasts (a successful fill resets the count). A measured rate holds 10 game minutes and ends when the electric machines known change |
 
 `refuel_round` visits a boiler first and fills it to the same target (never below the `target` asked, at least 20); the result has `boiler`
-(fuel and minutes it lasts) and `lastsMinutes` on the boiler's row. Not done: a coal feed built into the base (burner inserter from a chest).
+(fuel and minutes it lasts) and `lastsMinutes` on the boiler's row. Not done: a coal feed built into the base (burner inserter from a chest). The final supply reckons the boiler by the same rate.
 
 **Watch rounds** (same file). While the open goal is a sustained working goal (`working_count` with `sustainMinutes`), the driver passes
 upkeep the machines the goal names, from Memory. Before a model step a look-only tour hovers them all, so the window gets samples

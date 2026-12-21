@@ -31,7 +31,7 @@ import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
-import { makeUpkeep, upkeepHandsOf } from './upkeep.ts';
+import { boardBoilerTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
@@ -140,7 +140,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
-  const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) }), ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
+  const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) }), agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   // what is this agent's to work on: what it placed, minus what was refused before and what lies inside a protected area (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const strict = !!d.board && mode === 'strict';
@@ -209,7 +209,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // The planner has its own hourly cap and spend file: the operator's cap does not pay for plans.
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
-      const upkeep = makeUpkeep({ memory: view(conn.memory), tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()) });
+      const upkeep = makeUpkeep({ memory: view(conn.memory), tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick) } : {}) });
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { seed, onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
         lookProduction: async (frames) => { for (const f of frames) await hands.looks.production(f, { refresh: true }); },
         where: async () => (await hands.self()).position,
