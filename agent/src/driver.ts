@@ -680,7 +680,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const tellOnce = async (key: string, line: string): Promise<void> => {
     if (stuckSaid.has(key)) return;
     const last = stuckSaidAt.get(key);
-    if (last !== undefined && Date.now() - last < STUCK_SAY_GAP_MS) return; // the same goal is not announced again within 10 minutes
+    if (last !== undefined && !key.endsWith('|retired') && Date.now() - last < STUCK_SAY_GAP_MS) return; // the same goal is not announced again within 10 minutes
     stuckSaid.add(key);
     stuckSaidAt.set(key, Date.now());
     o.tracer.startSpan('stuck_said', { parent: span, attributes: { 'swarm.stuck_line': line } }).end();

@@ -185,8 +185,8 @@ stops until a chat line, a board change (a task or request, not chatter) or an u
 holding is worked first. Worst case per agent and hour: 40 turns, about 600 model calls, $0.30 at 0.0005 USD a call.
 The hourly cap (`--agent-cap`) is checked in the agent loop before each model step; the session cap is enforced by the play supervisor (`rig/src/play-run.ts`), which stops the agents. Both apply to these turns. After the stop, one slow turn every 10 minutes runs even when nothing changed. A unit that ends blocked or out of attempts does not end the run: it is released on the board with the reason
 (the partner sees it) and parked, and the agent goes on to other work. Only when nothing else is left it says once in
-game chat (typed directly, no model turn) what it is stuck on (for example "I am stuck on Drills with 8 coal
-each (...); nothing else to do, so I wait and try again when something changes."), keeps doing upkeep, and takes the
+game chat (typed directly, no model turn) what it is stuck on (for example "Stuck: "Drills with 8 coal
+each" does not hold (0 of 1). I will look again in a few minutes; tell me if you see why.", at most once per 10 minutes for the same goal), keeps doing upkeep, and takes the
 parked unit back when the board, the research or the bag changed, or after 2 game minutes.
 A chat line for this agent or everyone always gets its own model turn at once (it may tell the agent to do
 something else); that turn is not a retry round and spends no look turns, and the stuck goals are retried only if it

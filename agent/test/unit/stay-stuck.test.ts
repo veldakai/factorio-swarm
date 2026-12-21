@@ -84,7 +84,7 @@ test('stay: a stuck unit says one chat line and one board line, keeps running, r
     } });
   assert.equal(out.outcome, 'stopped'); // ended by the signal, never by itself
   assert.equal(said.length, 2, said.join(' | '));
-  assert.match(said[0]!, /^I am stuck on Drills with 5 coal \(.*\); nothing else to do, so I wait and try again when something changes\.$/);
+  assert.match(said[0]!, /^Stuck: "Drills with 5 coal" does not hold( \(.*\))?\. I will look again in a few minutes; tell me if you see why\.$/);
   assert.match(said[1]!, /^I stopped retrying Drills with 5 coal on my own after 3 tries; tell me in chat what to do and I look again\.$/);
   assert.ok(said[0]!.length < 250);
   const msgs = (await board.list('kit')).messages.filter((m) => m.from === 'a1');
@@ -128,7 +128,7 @@ test('stay: attempts that run out fail the unit on the board (claims given back)
     runOne: async (goal) => { if (/Say exactly/.test(goal)) modelAskedForStuckLine = true; turns++; states.push((await board.allTasks('a1'))[0]!.state); if (turns >= 4) ac.abort(new Error('over')); return OK; } });
   assert.equal(out.outcome, 'stopped');
   assert.equal(said.length, 1);
-  assert.match(said[0]!, /I am stuck on Carry 2 wood/);
+  assert.match(said[0]!, /Stuck: "Carry 2 wood" does not hold/);
   assert.equal(modelAskedForStuckLine, false);
   // turns 1 and 2 are attempts (claimed); then failed while waiting 5 game minutes (the first sleep); the retry claims it again for turns 3 and 4
   assert.deepEqual(states.slice(0, 2), ['claimed', 'claimed']);
@@ -217,7 +217,7 @@ test('stay: after a human asks again and 3 more rounds fail, the stopped-retryin
     stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => chat, say: async (l) => { said.push(l); if (/stopped retrying/.test(l) && !asked++) chat = true; } },
     runOne: async (goal) => { if (/stuck on part/.test(goal)) { chat = false; return ACT; } return OK; } });
   assert.equal(said.filter((l) => /stopped retrying/.test(l)).length, 2);
-  assert.equal(said.filter((l) => /I am stuck on/.test(l)).length, 1, 'the first line is not repeated');
+  assert.equal(said.filter((l) => /^Stuck: /.test(l)).length, 1, 'the first line is not repeated');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

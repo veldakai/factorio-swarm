@@ -57,7 +57,7 @@ test('blocked with another unit open: the next model call is for that unit, with
   const t = (await r.board.allTasks('a1')).find((x) => /^a:/.test(x.goal))!;
   assert.equal(t.state, 'failed');
   assert.match(t.reason ?? '', /research automation/, 'the reason is on the board for the teammate');
-  assert.equal(r.said.filter((l) => /I am stuck on/.test(l)).length, 0, 'it goes on to other work: the board entry says why, no chat line');
+  assert.equal(r.said.filter((l) => /^Stuck: /.test(l)).length, 0, 'it goes on to other work: the board entry says why, no chat line');
   assert.equal(r.spans.filter((s) => s.name === 'team_park').length, 1);
   r.done();
 });
@@ -100,7 +100,7 @@ test('the same block again with nothing changed: no tight loop, 2 minutes betwee
   await runCharter({ ...base, runOne: async () => { at.push(r.state.tick); return BLOCKED(REASON); } });
   assert.ok(at.length >= 2 && at.length <= 1 + MAX_STUCK_ROUNDS, `${at.length} tries`);
   for (let i = 1; i < at.length; i++) assert.ok(at[i]! - at[i - 1]! >= STUCK_RETRY_TICKS, 'a try before the 2 minutes were over');
-  assert.equal(r.said.filter((l) => /I am stuck on/.test(l)).length, 1);
+  assert.equal(r.said.filter((l) => /^Stuck: /.test(l)).length, 1);
   assert.equal(r.said.filter((l) => /stopped retrying/.test(l)).length, 1);
   r.done();
 });
@@ -123,7 +123,7 @@ test('the partner holds the only other unit: the blocked unit comes back by time
   assert.ok(goalAt.length >= 2 && goalAt.length <= 1 + MAX_STUCK_ROUNDS, `${goalAt.length} goal calls`);
   for (let i = 1; i < goalAt.length; i++) assert.ok(goalAt[i]! - goalAt[i - 1]! >= STUCK_RETRY_TICKS);
   assert.ok(helps.length <= 12, `help turns are capped by their job counts (${helps.length})`);
-  assert.equal(r.said.filter((l) => /I am stuck on/.test(l)).length, 1);
+  assert.equal(r.said.filter((l) => /^Stuck: /.test(l)).length, 1);
   assert.equal(r.said.filter((l) => /stopped retrying/.test(l)).length, 1);
   assert.ok(r.spans.some((s) => s.name === 'team_wait' && /blocked: b \(/.test(s.attributes['swarm.team_wait_reason'])), 'the idle wait names the blocked unit');
   fs.rmSync(dir, { recursive: true, force: true });
@@ -158,9 +158,9 @@ test('stay mode, a parked unit and the partner holding the other unit for over 1
   const out = await runCharter({ ...base, runOne: async (p: string) => (goalOf(p) ? BLOCKED(REASON) : OK) });
   assert.equal(out.outcome, 'stopped', `ended as ${out.outcome}`);
   assert.ok(r.state.slept > MAX_TEAM_WAIT_MS / POLL, 'it waited past the cap');
-  const lines = r.said.filter((l) => /I am stuck on/.test(l));
+  const lines = r.said.filter((l) => /^Stuck: /.test(l));
   assert.equal(lines.length, 1);
-  assert.match(lines[0]!, /try again when something changes/);
+  assert.match(lines[0]!, /I will look again in a few minutes/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
