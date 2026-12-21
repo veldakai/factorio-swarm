@@ -149,7 +149,7 @@ by name ("mira, ...") or everyone ("everyone, ...").
 | --- | --- | --- |
 | `mira, put a wooden chest next to the furnace` | Stored as a rule, shown in every later prompt; mira replies "Understood"; her operator is told it is top priority, ahead of the current goal | Rule, reply and priority note: unit tested. Whether the build succeeds depends on her hands |
 | `everyone, always keep coal in the furnaces` | A standing rule for each agent, each replies | Unit tested |
-| A question to an agent | The operator is told it was asked and may answer in chat | Not reliable |
+| A question or a remark to an agent or to everyone | Every line of an owner reaches the agent's model, which answers or acts; 5 to 12 s measured live (also after `swarm play reload`). A stand-in human client with an owner's name does not make the agents deaf to it | Verified live |
 | A place: `mira, build furnaces here [gps=10,20]` (Ctrl+Alt-click the map or ground inserts the tag) | Stored as a rule with your raw words; the agent's operator also gets the position (10, 20) as data to walk to or look at. Several tags and a surface (`[gps=3,4,vulcanus]`) work; a broken tag stays plain text | Parsing unit tested; typing the tag verified live |
 | Any line, while an agent is in the middle of a long action (gather, fuel round, wait) | The action stops at its next safe point and the agent reads the line: 1 to 4 s measured on a background client; building actions (power, belts) finish first. A line is never lost: a failed model call offers it again, 3 failures drop it with a chat reply | Verified live once; see [routines.md](routines.md#chat-interrupts) |
 | A line from someone who is not an owner | No rule; the agent replies "I take orders only from NAME" | Verified live |

@@ -10,7 +10,7 @@
 // a line that starts with, or directly addresses, another agent's name and neither names this agent nor calls everyone does not trigger it.
 // Every chat line gets a "chat_heard" span saying what was done with it (ignored: why / classified: kind to whom / offered), and a line that
 // is handled or dropped later gets "chat_handled" / "chat_dropped". An owner's line is never silently dropped: only a line plainly to another agent is not offered.
-// The pending list lives in the process. At the first poll after a start, an owner line of the last 2 minutes that no line of this agent followed is heard again (now()).
+// The pending list lives in the process. At the first poll after a start, an owner line of the last 2 minutes that no line of this agent followed within 30 s is heard again (now()).
 import type { ConsoleLine, Ping } from '../../rig/src/senses.ts';
 import { ask, loadReflex, type AskDeps, type ReflexDef } from './reflex.ts';
 import type { Rulebook, ScopeKind } from './rulebook.ts';
@@ -42,6 +42,8 @@ export type EarsDeps = {
 };
 /** The names of the other agents: the client names of the game without the owners, whose client directory (a stand-in human) is no agent. */
 export const teamOf = (clientNames: string[], owners: string[]): string[] => clientNames.filter((n) => !owners.includes(n));
+/** A line of this agent within 30 s of an owner line counts as the reaction to it. */
+export const ANSWER_TICKS = 1800;
 /** 2 minutes of game time. */
 export const REPLAY_TICKS = 7200;
 
@@ -166,9 +168,9 @@ export class Ears {
     let now: number;
     try { now = await this.d.now(); } catch { return lines.filter((l) => l.tick > until); }
     const chat = lines.filter((l) => l.kind === 'chat');
-    const lastMine = chat.reduce((m, l) => (oneLine(l.from) === this.d.me ? Math.max(m, l.tick) : m), -1);
+    const mine = chat.filter((l) => oneLine(l.from) === this.d.me).map((l) => l.tick);
     const done = new Set(this.d.book.all().filter((r) => r.speaker !== 'play-session').map((r) => r.tick));
-    return lines.filter((l) => l.tick > until || (l.kind === 'chat' && this.owners.has(oneLine(l.from)) && l.tick >= now - REPLAY_TICKS && l.tick > lastMine && !done.has(l.tick)));
+    return lines.filter((l) => l.tick > until || (l.kind === 'chat' && this.owners.has(oneLine(l.from)) && l.tick >= now - REPLAY_TICKS && !mine.some((t) => t > l.tick && t <= l.tick + ANSWER_TICKS) && !done.has(l.tick)));
   }
 
   private async handle(from: string, text: string, tick: number, recent: string[], pings: Ping[]): Promise<{ note?: string; did: string }> {
