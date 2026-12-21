@@ -943,8 +943,9 @@
         {
           "id": "duty-in-scorer",
           "title": "Ground-truth scorer, charter signature and planner schema know the duty option",
-          "state": "todo",
-          "changed": "2026-12-21"
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "reviewing duty in scorer"
         }
       ]
     },
@@ -1037,16 +1038,16 @@
         {
           "id": "named-question-answered",
           "title": "A question to an agent by name always gets a chat answer",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "review fixes: immediate follow-up, fallback text, retry, guests"
+          "note": "Live nq: 6 named/ask-all lines answered by each addressed agent in 3-12 s by the model, 'lol nice' silent, no repeats after reload; follow-up step and fallback not triggered live (unit-tested only)"
         },
         {
           "id": "chat-plain-words",
           "title": "Coded chat lines read as plain words: no internal ids on stream",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "plain words in coded chat lines"
+          "note": "landed e902f4d: coded chat lines in plain words (stage, done, stuck, death, claim lines), one prompt sentence for model-written lines; unit-tested exact text; the take-announcement line in hands-guard still starts with the agent name (stripped at typing)"
         }
       ]
     },

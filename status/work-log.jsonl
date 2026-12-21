@@ -482,3 +482,5 @@
 {"at":"2026-12-21T04:40:39.814Z","item":"named-question-answered","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
 {"at":"2026-12-21T04:42:57.528Z","item":"named-question-answered","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: immediate follow-up, fallback text, retry, guests"}
 {"at":"2026-12-21T04:43:47.528Z","item":"chat-plain-words","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"plain words in coded chat lines"}
+{"at":"2026-12-21T05:00:18.379Z","item":"duty-in-scorer","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"duty ground truth, sigGoal, planner, wallSeconds"}
+{"at":"2026-12-21T05:03:33.400Z","item":"duty-in-scorer","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing duty in scorer"}
