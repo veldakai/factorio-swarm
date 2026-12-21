@@ -826,9 +826,9 @@
         {
           "id": "coal-fed-boiler",
           "title": "The boiler is fed from a coal chest by an inserter instead of by hand every 30 s",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "boiler advice in hint, tests, inserterEnds drop_into fix"
+          "note": "advice in the trip line every 3 min at a draw where a full slot lasts under 5 min, stops with a feed pair; proof/cadence unit tests; inserterEnds drop_into not reproduced live (4 cases right), live test added"
         }
       ]
     },
