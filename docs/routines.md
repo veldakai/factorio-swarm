@@ -377,17 +377,18 @@ electric energy source in its prototype: inserter, assembling machine, drill, la
 | Hover reads | `power` says |
 |---|---|
 | not connected (no pole's supply square covers it) | outside every supply area; nearest pole on screen with distance and supply size; a free tile for a new pole within wire reach of that pole and supply reach of the machine. No pole on screen: says so and names the remembered pole or engine |
-| connected, nothing on the network produced power in the last 5 s | the network has no power; check the boiler fuel at the boiler's position |
-| connected and producing | nothing |
+| connected, but its status is `no_power` or its energy buffer is empty (and it is not working) | connected, but the network has no power: check the boiler fuel at the boiler's position and the steam engine |
+| connected and powered | nothing |
 
-Fields read, all read-only, on the entity under the cursor (`rig/src/senses.ts`, `Hovered.electric`): `electric_network_id` (empty =
-the tooltip's "not connected to electric network"), the network's flow count over 5 s (`electric_network_statistics`), and
-`energy` / `electric_buffer_size` (the satisfaction bar). The pole's supply half-side and wire reach come from its prototype; the
-free tile from the placement probe (the green or red ghost). The geometry is in `rig/src/pole-geometry.ts`.
+Fields read, all read-only, on the entity under the cursor alone (`rig/src/senses.ts`, `Hovered.electric`): `electric_network_id` (empty =
+the tooltip's "not connected to electric network") and `energy` / `electric_buffer_size` (the satisfaction bar). The network's
+production is not read: a player sees it on the pole's own window, not on the machine. The pole's supply half-side and wire reach come from its prototype; the
+free tile from the placement probe (the green or red ghost). Tiles in front of and behind an inserter on screen and along a mining drill's output side are never suggested (a belt or chest goes there later). The geometry is in `rig/src/pole-geometry.ts`.
 
-`wait_until` on a machine ends at once, and says why, when the hover shows it cannot reach the condition: `no_power` (not
-connected, or nothing produces), `no_fuel`, `no_recipe`, `full_output` (not for furnaces: the collect filler empties those).
-The result has `blocked` and `ended_early`. A wait that runs out names the machine's status at the end. A network that stops producing reads as dry about 20 s later (the flow count window); until then a machine in it shows no `power` line. Not done: "nothing to
+`wait_until` on a machine ends early, and says why, when the hover shows it cannot reach the condition. `no_power` (not
+connected, or the network has no power) and `no_recipe` end at once. `no_fuel` and `full_output` (not for furnaces: the collect
+filler empties those) end after one round of the wait's own filler steps (refuel, collect) with the status unchanged, or at once
+when no step is left that could fix it. The result has `blocked` and `ended_early`. A wait that runs out names the machine's status at the end. A network that stops producing shows on its machines when their status turns `no_power` (the game's delay: with the boiler and engines emptied, an inserter on the network read `no_power` after 21.8 s in two runs, game 2.1.25, background client; that is the time the energy left in the engine and the buffers lasts, not a read delay). Not done: "nothing to
 pick up" for an inserter (it flips between working and waiting for items while the source makes things).
 
 ## craft: hand crafting says why

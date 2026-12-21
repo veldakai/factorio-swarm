@@ -331,10 +331,10 @@ export type Hovered = {
   /**
    * Machines that draw electricity (the prototype has an input electric energy source): read-only fields of the entity under the cursor.
    * connected: electric_network_id is set (a pole's supply square covers it); false is the tooltip's "not connected to electric network".
-   * producing: some generator on that network delivered energy in the last 5 seconds (electric_network_statistics output flow count).
    * charge: energy / electric_buffer_size (the satisfaction bar), 0 to 1. Only for connected machines.
+   * Nothing of the network is read: a player sees the machine's status icon and whether it is connected, not the network's production.
    */
-  electric?: { connected: boolean; producing?: boolean; charge?: number };
+  electric?: { connected: boolean; charge?: number };
 };
 
 const HOVERED = PRE + `
@@ -375,17 +375,6 @@ if es and (es.usage_priority == 'primary-input' or es.usage_priority == 'seconda
   local id = e.electric_network_id
   el = {connected = id ~= nil}
   if id then
-    local prod = false
-    local st -- the statistics belong to the network, read through a pole of it (what the pole's window shows); "output" is what generators deliver
-    for _, pole in ipairs(e.surface.find_entities_filtered{type = 'electric-pole', position = e.position, radius = 20}) do
-      if pole.electric_network_id == id then st = pole.electric_network_statistics break end
-    end
-    if st then
-      for n in pairs(st.output_counts) do
-        if st.get_flow_count{name = n, category = 'output', precision_index = defines.flow_precision_index.five_seconds, count = false} > 0 then prod = true break end
-      end
-    end
-    el.producing = prod
     local buf = e.electric_buffer_size
     if buf and buf > 0 then el.charge = math.floor(e.energy / buf * 100 + 0.5) / 100 end
   end

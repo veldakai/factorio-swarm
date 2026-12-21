@@ -344,6 +344,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const steps: Step[] = [], notes: string[] = [];
     let chatted = false, byAlso = false; // byAlso: the caller's own hook ended it (the tool passes "the character died")
     let idleMs = 0, seen: string | undefined, held: boolean | undefined, idleWhy: string | undefined, blocked: Blocker | undefined;
+    let soft: Blocker | undefined, softFrom = 0; // no_fuel and full_output: the filler's own step may fix them, so they end the wait only after a round of steps (or when no step is left)
     const sleepFor = async (ms: number) => { const sp = span('idle', false); const a = now(); try { await sleep(ms); } finally { idleMs += now() - a; sp?.end(); } };
     try {
       for (;;) {
@@ -357,7 +358,10 @@ export function makeWaiter(o: WaiterOptions): Waiter {
             seen = c.seen; held = c.held;
             sp?.setAttributes({ 'swarm.filler_line': cut(c.seen, 200) });
             if (c.held) break;
-            if (c.blocked) { blocked = c.blocked; break; } // it cannot hold while this stands: end now, say why
+            if (c.blocked && !c.blocked.soft) { blocked = c.blocked; break; } // no power, no recipe: nothing the wait does fixes it: end now, say why
+            if (!c.blocked) soft = undefined;
+            else if (!soft || soft.why !== c.blocked.why) { soft = c.blocked; softFrom = steps.length; }
+            else if (steps.length > softFrom) { blocked = soft; break; } // a round of steps ran and the status is the same
           } catch (e) { seen = `the look failed (${(e as Error).message.slice(0, 80)})`; sp?.setStatus('ERROR', seen); } finally { sp?.end(); }
         }
         if (!stopping && o.interrupted) { try { chatted = (await o.interrupted()) === true; } catch { chatted = false; } if (chatted) break; }
@@ -396,8 +400,8 @@ export function makeWaiter(o: WaiterOptions): Waiter {
             sp?.end();
             break;
           }
-          if (!step) idleWhy ??= 'nothing useful left to do';
-        }
+          if (!step) idleWhy ??= 'nothing useful left to do';        }
+        if (!step && soft && !tooBad) { blocked = soft; break; } // no step is left that could fix it
         if (step) { steps.push(step); continue; }
         await sleepFor(Math.max(1, Math.min(IDLE_CHUNK_SECONDS * 1000, leftMs())));
       }

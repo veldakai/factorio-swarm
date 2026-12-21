@@ -18,7 +18,7 @@ const hands: any = Object.assign(p, { looks }); // the tools read the player and
 
 const home = await arena(truth, { x: 0, y: 24 });
 let O: { x: number; y: number } | null = null;
-for (const [dx, dy] of [[0, 45], [45, 0], [-45, 0], [0, -75], [70, 70], [-70, 70], [90, -40]]) {
+for (const [dx, dy] of [[0, 45], [45, 0], [-45, 0], [0, -75], [70, 70], [-70, 70], [90, -40], [100, 100], [-100, 100], [0, 150], [150, 0], [-150, 0]]) {
   const x = Math.floor(home.x) + dx, y = Math.floor(home.y) + dy;
   const water = await truth(`return #P.surface.find_tiles_filtered{area = {{${x - 20}, ${y - 30}}, {${x + 20}, ${y + 12}}}, collision_mask = 'player'}`);
   const gen = await truth(`return P.surface.is_chunk_generated({${Math.floor(x / 32)}, ${Math.floor((y - 24) / 32)}}) and P.surface.is_chunk_generated({${Math.floor(x / 32)}, ${Math.floor((y + 8) / 32)}})`);
@@ -113,14 +113,15 @@ test('with the boiler emptied the network has no power, and the result says so',
     return true`);
   const t0 = Date.now();
   let seen: any;
-  while (Date.now() - t0 < 90000) { // the flow count is over 5 s: wait until the hover of an inserter that stands there reads dry
+  while (Date.now() - t0 < 90000) { // the machines stop when the energy in the engine and the buffers is used: wait until an inserter on the network reads no_power
     await settle(3000);
     seen = await looks.at({ name: 'inserter', position: { x: pole.x + 1, y: pole.y } }, { refresh: true });
-    if (seen.ok && seen.value.electric && seen.value.electric.producing === false) break;
+    if (seen.ok && seen.value.electric?.connected && seen.value.status === 'no_power') break;
   }
-  console.log('  dry after ' + (Date.now() - t0) + ' ms: ' + JSON.stringify(seen?.value?.electric));
+  console.log('  status no_power after ' + (Date.now() - t0) + ' ms: ' + JSON.stringify(seen?.value?.electric) + ' ' + seen?.value?.status);
+  assert.equal(seen?.value?.status, 'no_power', 'the dry network shows on the machine');
   const r = await tool('place_inserter').run(hands, { x: pole.x - 1, y: pole.y, carries: 'north', item: 'inserter' }) as any;
   assert.equal(r.ok, true, JSON.stringify(r));
   console.log('  dry: ' + r.power);
-  assert.match(r.power ?? '', /^placed, but it has no power: it is connected, but the network has no power: check the boiler fuel at /, JSON.stringify(r));
+  assert.match(r.power ?? '', /^placed, but it has no power: it is connected, but the network has no power: check the boiler fuel at -?[\d.]+, -?[\d.]+ and the steam engine\.$/, JSON.stringify(r));
 });

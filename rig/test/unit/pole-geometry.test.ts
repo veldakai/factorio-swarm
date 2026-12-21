@@ -1,7 +1,7 @@
 // Pole geometry: where one more pole goes so that a machine is powered.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { covers, suggestPole, boxGap, type PoleKind, type StandingPole } from '../../src/pole-geometry.ts';
+import { covers, reservedTiles, suggestPole, boxGap, type PoleKind, type StandingPole } from '../../src/pole-geometry.ts';
 import type { Box, Pos } from '../../src/senses.ts';
 
 const small: PoleKind = { name: 'small-electric-pole', supply: 2.5, wire: 7.5 };
@@ -72,4 +72,28 @@ test('a medium pole reaches the shorter of the two wires', async () => {
   if (r.ok) assert.ok(Math.hypot(r.spot.x - 0.5, r.spot.y - 0.5) <= 7.5);
   const out = await suggestPole({ box: tile(10.5, 0.5), poles: [pole(0.5, 0.5, medium)], kind: small, free: allFree }); // 8 tiles: the medium pole's 9 would do, the small pole's 7.5 does not
   assert.equal(out.ok, false);
+});
+
+const e = (name: string, type: string, x: number, y: number, h: number, direction: number) => ({ name, type, position: { x, y }, box: tile(x, y), direction, minable: true } as any as Parameters<typeof reservedTiles>[0][0]);
+
+test('reserved tiles: in front of and behind an inserter, along the output side of a drill', () => {
+  const key = (l: Pos[]) => l.map((p) => p.x + ',' + p.y).sort();
+  assert.deepEqual(key(reservedTiles([e('inserter', 'inserter', 5.5, 5.5, 0.5, 0)])), ['5.5,4.5', '5.5,6.5']); // north-south
+  assert.deepEqual(key(reservedTiles([e('inserter', 'inserter', 5.5, 5.5, 0.5, 4)])), ['4.5,5.5', '6.5,5.5']); // east-west
+  assert.deepEqual(key(reservedTiles([e('long-handed-inserter', 'inserter', 5.5, 5.5, 0.5, 0)])), ['5.5,3.5', '5.5,4.5', '5.5,6.5', '5.5,7.5']);
+  const drill = { ...e('electric-mining-drill', 'mining-drill', 10.5, 10.5, 1.5, 4), box: { left_top: { x: 9, y: 9 }, right_bottom: { x: 12, y: 12 } } };
+  assert.deepEqual(key(reservedTiles([drill])), ['12.5,10.5'.replace('12.5,10.5', '12.5,10.5'), '12.5,9.5', '12.5,11.5'].sort()); // east side, the three tiles
+  assert.deepEqual(reservedTiles([e('stone-furnace', 'furnace', 1.5, 1.5, 1, 0)]), []);
+});
+
+test('a reserved tile is not suggested even when the probe says it is free', async () => {
+  const box = tile(10.5, 0.5), p = pole(4.5, 0.5);
+  const first = await suggestPole({ box, poles: [p], kind: small, free: allFree });
+  assert.ok(first.ok);
+  if (!first.ok) return;
+  const r = await suggestPole({ box, poles: [p], kind: small, free: allFree, avoid: [first.spot] });
+  assert.ok(r.ok);
+  if (r.ok) assert.notDeepEqual(r.spot, first.spot);
+  const none = await suggestPole({ box, poles: [p], kind: small, free: allFree, avoid: Array.from({ length: 40 }, (_, i) => Array.from({ length: 40 }, (_, j) => ({ x: i - 10 + 0.5, y: j - 20 + 0.5 }))).flat() });
+  assert.equal(none.ok, false);
 });

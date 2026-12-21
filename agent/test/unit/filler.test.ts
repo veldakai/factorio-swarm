@@ -335,6 +335,31 @@ test('a wait on a machine with no fuel ends at once; an item wait on it too', as
   assert.equal(b.ended, 'blocked');
 });
 
+test('no_fuel: the wait refuels with its own fuel step and goes on; with no coal anywhere it ends blocked after one round', async () => {
+  const r: ReturnType<typeof rig> = rig({ hovered: () => furnace(r.st.calls.includes('upkeep') ? { status: 'working', contents: [{ name: 'iron-plate', count: 60 }] } : { status: 'no_fuel' }) });
+  const ok = await r.waiter.wait(items(50), 150);
+  assert.equal(ok.ended, 'held', ok.lines[0]);
+  assert.equal(ok.steps[0].kind, 'fuel');
+  const none = rig({ hovered: () => furnace({ status: 'no_fuel' }), focus: { upkeep: async () => undefined } });
+  const out = await none.waiter.wait(items(50), 150);
+  assert.equal(out.ended, 'blocked');
+  assert.ok(out.waited < 10, String(out.waited)); // far from the 150 s maximum
+  assert.ok(out.steps.length <= 1 && out.steps.every((s) => s.kind !== 'fuel'), JSON.stringify(out.steps)); // at most one unrelated step (a walk) ran
+  assert.match(out.lines[0], /has no fuel: put coal in it/);
+  // a step ran (it failed, so nothing changed): the next look ends the wait
+  const failed = rig({ hovered: () => furnace({ status: 'no_fuel' }), focus: { upkeep: async () => ({ line: 'Fuel upkeep: no coal anywhere.', ran: true, ok: false }) } });
+  const f = await failed.waiter.wait(items(50), 150);
+  assert.equal(f.ended, 'blocked');
+  assert.ok(f.steps.length >= 1 && f.steps.length <= 2, String(f.steps.length));
+});
+
+test('no_power and no_recipe still end at once, before any filler step', async () => {
+  const r = rig({ hovered: () => furnace({ name: 'assembling-machine-1', type: 'assembling-machine', status: 'no_recipe' }) });
+  const out = await r.waiter.wait({ kind: 'status', status: 'working', at: { name: 'assembling-machine-1', position: FURNACE } }, 150);
+  assert.equal(out.ended, 'blocked');
+  assert.equal(out.steps.length, 0);
+});
+
 test('a wait that runs out says the status the machine had at the end', async () => {
   const r = rig({ hovered: () => furnace({ status: 'working' }), focus: null });
   const out = await r.waiter.wait(items(10), 3);

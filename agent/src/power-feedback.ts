@@ -1,11 +1,11 @@
 // Why a machine has no power, said the way a player sees it: the flashing no-power icon, the blue supply squares of a pole, the
 // ghost that is red or green. Used by place, place_inserter and look_at (the first field "power") and by wait_until (it ends at once).
-// The state comes from Hovered.electric (rig/src/senses.ts: electric_network_id, the network's flow count, the energy buffer: all
-// read-only); the poles are the ones on screen (the look around the character); the free tile comes from the placement probe.
+// The state comes from the hovered machine alone (Hovered.electric: electric_network_id and the energy buffer, plus its status; all
+// read-only: the network's production is on the pole's own window, not on the machine); the poles are the ones on screen (the look around the character); the free tile comes from the placement probe.
 import type { Hands } from './tools.ts';
 import { buildHands } from './hands-guard.ts';
 import { canPlace, protos } from '../../rig/src/build.ts';
-import { boxGap, suggestPole, type PoleKind, type StandingPole } from '../../rig/src/pole-geometry.ts';
+import { boxGap, reservedTiles, suggestPole, type PoleKind, type StandingPole } from '../../rig/src/pole-geometry.ts';
 import type { Box, Hovered, Pos } from '../../rig/src/senses.ts';
 
 const POLES = ['small-electric-pole', 'medium-electric-pole', 'big-electric-pole', 'substation'];
@@ -16,29 +16,30 @@ const at2 = (p: Pos) => `${round1(p.x)}, ${round1(p.y)}`;
 const far = (a: Pos, b: Pos) => round1(Math.hypot(a.x - b.x, a.y - b.y));
 
 export type ElectricState = 'unconnected' | 'dry' | 'fine' | 'unknown';
-/** unconnected: no pole's supply square covers it. dry: covered, but nothing on the network delivers energy. unknown: not a machine that draws power, or not read. */
+/** unconnected: no pole's supply square covers it. dry: connected, but its status is no_power or its energy buffer is empty (and it is not working). unknown: not a machine that draws power, or not read. */
 export function electricState(v: Hovered): ElectricState {
   const e = v.electric;
   if (!e) return 'unknown';
   if (!e.connected) return 'unconnected';
-  return e.producing === false ? 'dry' : 'fine';
+  return v.status === 'no_power' || (e.charge === 0 && v.status !== 'working') ? 'dry' : 'fine';
 }
 
 /** Why a machine cannot reach a wanted status now, from its hover alone; undefined when nothing visible stops it. */
-export type Blocker = { why: string; electric?: 'unconnected' | 'dry' };
+/** soft: the wait's own filler steps (refuel, collect) may fix it, so it ends a wait only after a round of them. */
+export type Blocker = { why: string; electric?: 'unconnected' | 'dry'; soft?: boolean };
 export function blockerOf(v: Hovered, wanting: string | undefined): Blocker | undefined {
   const s = v.status;
   if (!s || s === wanting) return undefined;
   const st = electricState(v);
   if (s === 'no_power') {
     if (st === 'unconnected') return { why: 'has no power: it is not connected to an electric network (no pole supplies it)', electric: 'unconnected' };
-    if (st === 'dry') return { why: 'has no power: it is connected, but nothing on the network produces power', electric: 'dry' };
+    if (st === 'dry') return { why: 'has no power: it is connected, but the network has no power: check the boiler fuel and the steam engine', electric: 'dry' };
     if (st === 'unknown') return { why: 'shows no_power: check the poles that supply it and the boiler fuel' };
-    return undefined; // the network produces: the status is a moment old
+    return undefined;
   }
-  if (s === 'no_fuel') return { why: 'has no fuel: put coal in it (insert_into)' };
+  if (s === 'no_fuel') return { why: 'has no fuel: put coal in it (insert_into)', soft: true };
   if (s === 'no_recipe') return { why: 'has no recipe set: choose one with set_recipe' };
-  if (s === 'full_output' && !/furnace$/.test(v.name)) return { why: 'has a full output: take the products out (take_from) or put an inserter and a chest after it' };
+  if (s === 'full_output' && !/furnace$/.test(v.name)) return { why: 'has a full output: take the products out (take_from) or put an inserter and a chest after it', soft: true };
   return undefined;
 }
 
@@ -56,7 +57,7 @@ function remembered(h: Hands, names: string[], p: Pos): { name: string; position
 }
 
 /** Entities of the look around the character (what is on screen). */
-async function onScreen(h: Hands): Promise<Seen<{ rect: Box; list: { name: string; type: string; position: Pos; box: Box }[] }>> {
+async function onScreen(h: Hands): Promise<Seen<{ rect: Box; list: { name: string; type: string; position: Pos; box: Box; direction: number }[] }>> {
   const a = await h.looks.around({ refresh: true });
   return a.ok ? { ok: true, value: { rect: a.value.rect, list: a.value.entities } } : { ok: false };
 }
@@ -95,6 +96,7 @@ async function unconnectedText(h: Hands, v: Hovered, first: string, io: PoleIo):
   }
   const r = await suggestPole({
     box, poles: standing, kind, within: scr.ok ? scr.value.rect : undefined,
+    avoid: scr.ok ? reservedTiles(scr.value.list) : undefined,
     free: (spots) => io.free(kind.name, spots),
   }).catch(() => undefined);
   if (r?.ok) {
@@ -110,7 +112,7 @@ async function dryText(h: Hands, v: Hovered, first: string): Promise<string> {
   const scr = await onScreen(h);
   const seen = scr.ok ? scr.value.list.filter((e) => e.name === 'boiler').sort((a, b) => far(a.position, v.position) - far(b.position, v.position))[0] : undefined;
   const b = seen ?? remembered(h, ['boiler'], v.position)[0];
-  return `${first}: it is connected, but the network has no power: ${b ? `check the boiler fuel at ${at2(b.position)}` : 'no boiler is on screen or remembered: find your boiler and steam engine, then check the boiler fuel and the water'}.`;
+  return `${first}: it is connected, but the network has no power: ${b ? `check the boiler fuel at ${at2(b.position)} and the steam engine` : 'no boiler is on screen or remembered: find your boiler and steam engine, then check the boiler fuel and the water'}.`;
 }
 
 /** The line for a machine that has no power, or undefined when it has some (or does not need any). first: "placed, but it has no power" after building, "no power" on a look. Never throws. */
