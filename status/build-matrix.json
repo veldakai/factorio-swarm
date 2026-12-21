@@ -895,7 +895,13 @@
           "title": "The end-of-stage check closes: draining goals do not hold a finished stage open",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "review stage-end closes: team assign rejoin, drains, driver stay rule"
+          "note": "review fixes: withdraw by stage view, span gating, text, allDoneAt reset"
+        },
+        {
+          "id": "drill-goal-and-stuck-line",
+          "title": "Drill output goal accepts a chest; the stuck line in chat reads cleanly",
+          "state": "doing",
+          "changed": "2026-12-21"
         }
       ]
     },
