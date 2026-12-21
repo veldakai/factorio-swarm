@@ -12,6 +12,7 @@ import { runTask, type Outcome } from './loop.ts';
 import { AnthropicModel, type Model } from './model.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
+import { makeDeathWatch, type DeathHands } from './death.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
@@ -75,6 +76,8 @@ export function describeOutcome(o: Outcome, traceFile: string): string[] {
 
 /** memory and tick are what a charter run needs: the Memory the looks write to, and the game tick. */
 export type Connection = { hands: FullHands; close(): void;
+  /** Without it the agent does not watch for its own death (a fake connection). */
+  lifeHands?: DeathHands;
   /** Back to the neutral state (keys released, map and windows closed, cursor cleared), bounded; what a stopped run does last. */
   neutral?: () => Promise<{ ok: boolean; open: string[] }>;
   /** Latch: from now on the hands send no input (an abandoned tool in flight fails at its next call), except neutral's own. Never cleared. */
@@ -210,6 +213,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { seed, onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
         lookProduction: async (frames) => { for (const f of frames) await hands.looks.production(f, { refresh: true }); },
         where: async () => (await hands.self()).position,
+        ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => refuelRound(modelHands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
@@ -265,7 +269,7 @@ export async function connectPlayer(agent: string, sock = sockPath(agent)): Prom
   const up = await p.ready(); // a client that has just joined has no character for about 30 s; a map or window left open is closed first
   if (!up.ok) { p.close(); throw new Error(up.reason); }
   const looks = new Looks(p);
-  return { hands: Object.assign(p, { looks }), close: () => p.close(), memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+  return { hands: Object.assign(p, { looks }), close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
     neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }), halt: () => p.halt(),
     identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `${loadClient(agent).connect}|seed ${s}`; } }; // the address and port this client was started with: always present
 }

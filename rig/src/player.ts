@@ -3,7 +3,7 @@
 // situations (stuck, out of reach, nothing there) come back as {ok: false, reason}; only broken
 // plumbing (bridge gone, Lua error) throws.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Bridge, type Step } from './bridge.ts';
+import { Bridge, READ_ONLY, type Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
@@ -12,6 +12,14 @@ import { readTree, entitySlot, characterSlot, noteDrift, lastTreeError, DISAGREE
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
+
+/** How often an input call may read whether the player is alive (ms). */
+const LIFE_EVERY_MS = 1000;
+/** The one sentence every primitive fails with while the player is dead. Its first words are what callers and tools test for. */
+export const DEAD_PREFIX = 'you are dead';
+export function deadReason(l: Pick<senses.Life, 'respawnTicks'>): string {
+  return l.respawnTicks === null ? `${DEAD_PREFIX}: waiting to respawn` : `${DEAD_PREFIX}: respawning in ${Math.ceil(l.respawnTicks / 60)} s`;
+}
 
 /** Set inside neutralState and releaseAll: the only input a halted Player still sends (an abandoned tool runs outside it). */
 const releasing = new AsyncLocalStorage<true>();
@@ -326,6 +334,7 @@ export class Player {
   /** One bridge request with a timeout; throws on bridge errors. */
   async call(req: Step): Promise<any> {
     if (this.halted && req.op !== 'lua' && !releasing.getStore()) throw new Error('halted: the run is stopping');
+    if (!READ_ONLY.has(req.op) && !releasing.getStore()) await this.aliveOrThrow();
     this.track([req], 'before');
     let timer: ReturnType<typeof setTimeout> | undefined;
     const t = new Promise<never>((_, rej) => {
@@ -343,6 +352,29 @@ export class Player {
 
   seq(steps: Step[]): Promise<any> {
     return this.call({ op: 'seq', steps });
+  }
+
+  // ---------- life ----------
+
+  /** What the screen shows about being alive: a character, or after a death the respawn countdown. One read. */
+  life(detail = false): Promise<senses.Life> {
+    return senses.life(this.bridge, this.name, detail);
+  }
+  private lifeAt = 0;
+  /**
+   * Every input call passes here (not more than one read a second while alive): a dead player's input does nothing in the game,
+   * so a tool called now fails at once with one clear sentence instead of "no character" or "not found". A failed read lets the call go on.
+   */
+  private async aliveOrThrow(): Promise<void> {
+    if (Date.now() - this.lifeAt < LIFE_EVERY_MS) return;
+    let l: senses.Life;
+    try { l = await this.life(); } catch { return; }
+    if (l.alive) { this.lifeAt = Date.now(); return; }
+    throw new Error(deadReason(l));
+  }
+  /** Why there is no character: the dead sentence when the player is dead, else "no character" (just joined, remote view). */
+  private async noCharacter(): Promise<string> {
+    try { const l = await this.life(); return l.alive ? 'no character' : deadReason(l); } catch { return 'no character'; }
   }
 
   // ---------- senses ----------
@@ -704,7 +736,7 @@ export class Player {
    */
   async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number> }>> {
     const me = await this.self();
-    if (!me.reach) return { ok: false, reason: 'no character' };
+    if (!me.reach) return { ok: false, reason: await this.noCharacter() };
     // An open GUI covers the cursor and the world action would fail as "not selectable": close it, as a player would.
     if (me.opened !== 'none') {
       const g = await this.closeGui();
@@ -850,7 +882,7 @@ export class Player {
     if (opts.direction && !(opts.direction in DIR_NUM)) return { ok: false, reason: `unknown direction "${opts.direction}"` };
     const want = info.rot ? opts.direction : undefined;
     const me = await this.self();
-    if (!me.reach) return { ok: false, reason: 'no character' };
+    if (!me.reach) return { ok: false, reason: await this.noCharacter() };
     // A far target is walked toward first; a walk that fails there is not final: standForClick decides from where we stand.
     if (!inClickReach({ x: pos.x - me.position.x, y: pos.y - me.position.y }, me.reach.build)) await this.walkTo(pos, me.reach.build - 2);
     const st = await this.standForClick(pos, me.reach.build);
@@ -1101,7 +1133,7 @@ export class Player {
   /** Finds the entity with the game's reach check; walking into reach is the caller's job. */
   private async inReach(e: { name: string; position: Pos }): Promise<Result<{ entity: Entity }>> {
     const me = await this.self();
-    if (!me.reach) return { ok: false, reason: 'no character' };
+    if (!me.reach) return { ok: false, reason: await this.noCharacter() };
     const [found] = await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1, reach: true });
     if (!found) return { ok: false, reason: 'not found' };
     if (!found.reachable) return { ok: false, reason: 'out of reach', distance: found.dist };

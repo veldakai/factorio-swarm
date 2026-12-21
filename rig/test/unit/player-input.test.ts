@@ -46,9 +46,10 @@ test('ctrlClick that fails after Ctrl went down releases Ctrl and the button', a
 test('ctrlClick that succeeds sends one request and nothing extra', async () => {
   const { p, sent } = fake();
   await p.ctrlClick({ x: 5, y: 5 });
-  assert.equal(sent.length, 1);
+  const input = () => sent.filter((r) => r.op !== 'lua'); // the alive check before an input call is a read (lua), not input
+  assert.equal(input().length, 1);
   await p.releaseAll();
-  assert.equal(sent.length, 1); // nothing left held
+  assert.equal(input().length, 1); // nothing left held
 });
 
 test('a failed release throws instead of being swallowed', async () => {

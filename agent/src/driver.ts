@@ -2,6 +2,7 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
+import { deathLine, DEATH_KIND, type DeathFact, type DeathWatch } from './death.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { createHash } from 'node:crypto';
 import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
@@ -107,6 +108,8 @@ export type DriverOptions = {
   onLatch?: (s: LatchState) => void;
   /** The state a run of the same game left: goals of the same charter name and version that were latched done stay done, attempts and look turns carry on. */
   seed?: LatchState;
+  /** Death and respawn (agent/src/death.ts): after each tool a cheap read tells if the character died; the task then ends at once, the respawn is awaited without a model call, and the unit is released with the reason. */
+  death?: DeathWatch;
   /** Waits in team mode, milliseconds; a test replaces them. */
   sleep?: (ms: number) => Promise<void>;
   /**
@@ -448,8 +451,38 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   // Stay mode, the model does not answer: a provider error or a timeout of a model call (not auth, billing or a bad request, which no wait cures).
   let down: { wall: number; ms: number; step: number } | undefined;
   const modelTrouble = (out: Outcome): boolean => out.kind === 'stopped' && ((out.reason === 'model_error' && !/^(auth|billing|bad_request|client):/.test(out.detail)) || (out.reason === 'timeout' && /during a model call/.test(out.detail)));
+  // Death: afterTool reads whether the character died (one cheap read) and stops the task; runModel then waits for the respawn, with no model call.
+  let pendingDeath: DeathFact | undefined;
+  let diedReason: string | undefined; // set by runModel when the task ended in a death: the callers do not count it as an attempt
+  const deadNow = async (): Promise<boolean> => {
+    if (!o.death || killed) return false;
+    try { pendingDeath = await o.death.probe(); } catch { pendingDeath = undefined; }
+    return !!pendingDeath;
+  };
+  const settleDeath = async (): Promise<string | undefined> => {
+    if (!o.death || killed) return undefined;
+    if (!pendingDeath) await deadNow(); // a death that came after the last tool (while the model thought)
+    const d = pendingDeath;
+    if (!d) return undefined;
+    pendingDeath = undefined;
+    const r = await o.death.recover(d, o.signal);
+    o.tracer.startSpan('death', { attributes: {
+      'swarm.agent': o.agent, 'swarm.death_x': d.at.x, 'swarm.death_y': d.at.y, 'swarm.death_tick': d.tick, 'swarm.death_cause': d.cause,
+      'swarm.death_respawn_s': r.respawnS, 'swarm.death_recovered': r.ok, ...(d.corpse ? { 'swarm.death_corpse_x': d.corpse.x, 'swarm.death_corpse_y': d.corpse.y } : {}),
+    } }).end();
+    return r.reason;
+  };
+  const deathText = async (): Promise<string> => {
+    if (!o.death) return '';
+    const f = memory.recall<DeathFact>(DEATH_KIND, 'me', { tick: 0, wall: 0 })?.value;
+    const line = deathLine(f, await gameTick() ?? 0);
+    return line ? `\n${line}` : '';
+  };
   const runModel = async (...a: Parameters<RunOne>): Promise<Outcome> => {
-    const out = await o.runOne(...a);
+    diedReason = undefined;
+    const hooks = o.death ? { ...a[2], afterTool: async (tool: string) => ((await deadNow()) ? 'stop' as const : a[2].afterTool(tool)) } : a[2];
+    const out = await o.runOne(a[0], a[1], hooks);
+    diedReason = await settleDeath();
     if (down && (out.kind === 'done' || (out.kind === 'stopped' && out.reason === 'max_steps'))) { down = undefined; await sayLine(`${o.agent}: my model answers again, back to work.`); }
     return out;
   };
@@ -683,6 +716,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
 
   const body = async (): Promise<CharterResult> => { try {
+    await deadNow(); // the first read: the body this run starts with, so a death later shows as a new one (a run that starts dead recovers first)
     results = await check();
     await replan('start');
     if (o.planner && !nodes.length) return end('stopped', `planner: the start plan gave no goals (${planFail ?? 'not asked'})`, 'planner'); // an intent charter has no tree of its own
@@ -819,7 +853,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const hint = final ? undefined : o.planner?.hint(goal.id);
       const idLine = o.team ? `${await o.team.identityLine()}\n` : ''; // every prompt of a team agent starts with who it is
       const text = idLine + (final ? finalText(await known()) : goalText(charter, goal, lookVerdict ?? results.get(goal.id), reports.get(goal.id), outline(results), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, lookVerdict ?? results.get(goal.id)), refuel: burnerGoal(goal) })
-        + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : ''));
+        + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '')) + await deathText();
       let stepNo = 0;
       /** The upkeep rung: before a model step, and as a filler of wait_until. The line is what the model is told. */
       const upkeepNow = async (boundary: boolean, signal: AbortSignal | undefined, withWatch: boolean): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> => {
@@ -857,6 +891,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       costUsd += out.costUsd; inflight = 0; // also when killed meanwhile: the task did return its total
       if (killed) return await killedResult;
       tasks++; steps += out.steps; teamWaitMs = 0; lastModelAt = Date.now();
+      if (diedReason) { // the character died during the task: not an attempt; the unit is released with the reason and the agent goes on after the respawn
+        const why = diedReason;
+        if (lookVerdict) lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1)); else attempts.set(goal.id, n);
+        results = await check();
+        if (o.stay && o.team && unit && goal.id !== FINAL) {
+          await stuckOnUnit(unit, [goal.id], goal.title, why);
+          attempts.delete(goal.id); reports.delete(goal.id); blockedBy.delete(goal.id);
+          results = await check();
+        } else reports.set(goal.id, why.slice(0, REPORT_CHARS));
+        continue;
+      }
       if (!lookVerdict) attempts.set(goal.id, n + 1); // a look turn is bounded by MAX_LOOK_TURNS alone
       blockedBy.delete(goal.id);
       results = await check(); // after every task, so a claim is recorded next to what the checks say
