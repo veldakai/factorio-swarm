@@ -45,7 +45,7 @@ test('not connected, no free spot: it says what to do instead of inventing one',
 });
 
 test('connected but nothing produces power: it says the network has no power and where the boiler is', async () => {
-  const { hands } = fakeHands({}, { around: around([ent('boiler', 'boiler', 3.5, 6.5, 1.5)]) });
+  const { hands } = fakeHands({ self: async () => ({ tick: 5000 }) }, { around: around([ent('boiler', 'boiler', 3.5, 6.5, 1.5)]) });
   const line = await powerLine(hands as any, ins({ connected: true, charge: 0 }), true, io());
   assert.equal(line, 'placed, but it has no power: it is connected, but the network has no power: check the boiler fuel at 3.5, 6.5 and the steam engine.');
 });
@@ -107,4 +107,45 @@ test('blockers: the reason and the fix, from the hover', () => {
   assert.match(blockerOf(ins(undefined, { name: 'assembling-machine-1', status: 'full_output' }), 'working')!.why, /full output/);
   assert.equal(blockerOf(ins(undefined, { name: 'stone-furnace', status: 'full_output' }), 'working'), undefined); // the filler takes plates out of furnaces
   assert.equal(blockerOf(ins({ connected: false }), 'no_power'), undefined); // waiting for that very status
+});
+
+const seeBoiler = (f: ReturnType<typeof fakeHands>, x: number, y: number, over: Partial<Hovered>, tick: number) =>
+  f.memory.remember('at', `boiler@${x},${y}`, { name: 'boiler', type: 'boiler', position: { x, y }, ...over } as Hovered, { tick, wall: 0 });
+const dryIns = () => ins({ connected: true, charge: 0 });
+
+test('two boilers, one with no water: the dry one is named as the problem and the working one as the plant', async () => {
+  const f = fakeHands({ self: async () => ({ tick: 5000 }) }, { around: around([ent('boiler', 'boiler', 31.5, 29, 1.5), ent('boiler', 'boiler', 25, 32.5, 1.5)]) });
+  const now = (await f.hands.self()).tick;
+  seeBoiler(f, 31.5, 29, { status: 'no_input_fluid', fuel: [{ name: 'coal', count: 5 }] }, now);
+  seeBoiler(f, 25, 32.5, { status: 'no_fuel', fuel: [] }, now);
+  const line = (await powerLine(f.hands as any, dryIns(), false, io()))!;
+  assert.match(line, /the boiler at 31\.5, 29 has no water: it is not connected to the pump: it does nothing/);
+  assert.match(line, /the plant's boiler is at 25, 32\.5 \(last seen no_fuel with 0 coal, 0 s ago\): check its fuel/);
+  assert.doesNotMatch(line, /check the boiler fuel at 31\.5/);
+});
+
+test('the feeding boiler last seen working with coal: no "check the fuel", what is known instead', async () => {
+  const f = fakeHands({ self: async () => ({ tick: 5000 }) }, { around: around([ent('boiler', 'boiler', 31.5, 29, 1.5), ent('boiler', 'boiler', 25, 32.5, 1.5)]) });
+  const now = (await f.hands.self()).tick;
+  seeBoiler(f, 31.5, 29, { status: 'no_input_fluid' }, now);
+  seeBoiler(f, 25, 32.5, { status: 'working', fuel: [{ name: 'coal', count: 14 }] }, now - 2400);
+  const line = (await powerLine(f.hands as any, dryIns(), false, io()))!;
+  assert.match(line, /the boiler at 25, 32\.5 had 14 coal 40 s ago and was working: the machine may be outside the pole network or the engine is saturated/);
+  assert.doesNotMatch(line, /check the boiler fuel/);
+});
+
+test('several boilers and no way to tell: each is named with its last status and age', async () => {
+  const f = fakeHands({ self: async () => ({ tick: 5000 }) }, { around: around([ent('boiler', 'boiler', 1.5, 1, 1.5), ent('boiler', 'boiler', 9.5, 1, 1.5)]) });
+  const now = (await f.hands.self()).tick;
+  seeBoiler(f, 1.5, 1, { status: 'working', fuel: [{ name: 'coal', count: 3 }] }, now - 600);
+  seeBoiler(f, 9.5, 1, { status: 'working', fuel: [{ name: 'coal', count: 4 }] }, now - 7200);
+  const line = (await powerLine(f.hands as any, dryIns(), false, io()))!;
+  assert.match(line, /you know 2 boilers and cannot tell which feeds the engine: 9\.5, 1 \(last seen working with 4 coal, 2 min ago\); 1\.5, 1 \(last seen working with 3 coal, 10 s ago\)/);
+});
+
+test('a boiler with no water and no other known: it says so and what to do', async () => {
+  const f = fakeHands({ self: async () => ({ tick: 5000 }) }, { around: around([ent('boiler', 'boiler', 31.5, 29, 1.5)]) });
+  seeBoiler(f, 31.5, 29, { status: 'no_input_fluid' }, (await f.hands.self()).tick);
+  const line = (await powerLine(f.hands as any, dryIns(), false, io()))!;
+  assert.match(line, /has no water: it is not connected to the pump: it does nothing; no other boiler is known/);
 });

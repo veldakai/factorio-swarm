@@ -108,11 +108,49 @@ async function unconnectedText(h: Hands, v: Hovered, first: string, io: PoleIo):
     + `No free tile on screen is both within ${Math.min(n.wire, kind.wire)} tiles of it and within ${kind.supply} tiles of this machine: place poles in a chain from it toward the machine (at most ${Math.min(n.wire, kind.wire)} tiles apart), the last one within ${kind.supply} tiles of this machine.`;
 }
 
+type BoilerKnown = { position: Pos; status?: string; coal?: number; ageSeconds?: number };
+const ageOf = (s: number) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
+const lastLook = (k: BoilerKnown) => (k.status ? `last seen ${k.status}${k.coal !== undefined ? ` with ${k.coal} coal` : ''}, ${ageOf(k.ageSeconds ?? 0)} ago` : 'never looked at');
+/** Boilers the agent knows (on screen, hovered before, placed) with the status of the last hover. */
+function knownBoilers(h: Hands, onscreen: Pos[], tick: number, from: Pos): BoilerKnown[] {
+  const list: BoilerKnown[] = [];
+  const add = (position: Pos) => { if (!list.some((k) => far(k.position, position) < 0.5)) list.push({ position }); };
+  for (const key of h.looks.memory.keys('at')) {
+    const f = h.looks.memory.recall<Hovered>('at', key, { tick, wall: 0 });
+    const v = f?.value;
+    if (!f || v?.name !== 'boiler' || !v.position) continue;
+    const same = list.find((k) => far(k.position, v.position) < 0.5);
+    if (same && same.ageSeconds !== undefined && same.ageSeconds <= f.ageTicks / 60) continue;
+    const k: BoilerKnown = { position: v.position, ...(v.status ? { status: v.status } : {}), ...(v.fuel ? { coal: v.fuel.reduce((s, i) => s + i.count, 0) } : {}), ageSeconds: f.ageTicks / 60 };
+    if (same) Object.assign(same, k); else list.push(k);
+  }
+  for (const p of onscreen) add(p);
+  for (const m of remembered(h, ['boiler'], from)) add(m.position);
+  return list.sort((a, b) => far(a.position, from) - far(b.position, from));
+}
+
 async function dryText(h: Hands, v: Hovered, first: string): Promise<string> {
   const scr = await onScreen(h);
-  const seen = scr.ok ? scr.value.list.filter((e) => e.name === 'boiler').sort((a, b) => far(a.position, v.position) - far(b.position, v.position))[0] : undefined;
-  const b = seen ?? remembered(h, ['boiler'], v.position)[0];
-  return `${first}: it is connected, but the network has no power: ${b ? `check the boiler fuel at ${at2(b.position)} and the steam engine` : 'no boiler is on screen or remembered: find your boiler and steam engine, then check the boiler fuel and the water'}.`;
+  const tick = await h.self().then((s) => s.tick).catch(() => 0);
+  const all = knownBoilers(h, scr.ok ? scr.value.list.filter((e) => e.name === 'boiler').map((e) => e.position) : [], tick, v.position);
+  const head = `${first}: it is connected, but the network has no power`;
+  if (!all.length) return `${head}: no boiler is on screen or remembered: find your boiler and steam engine, then check the boiler fuel and the water.`;
+  const noWater = all.filter((k) => k.status === 'no_input_fluid');
+  const rest = all.filter((k) => k.status !== 'no_input_fluid');
+  const dead = noWater.map((k) => `the boiler at ${at2(k.position)} has no water: it is not connected to the pump: it does nothing`).join('; ');
+  const working = rest.filter((k) => k.status === 'working' || (k.coal ?? 0) > 0 && k.status !== 'no_fuel');
+  const pre = dead ? `${dead}; ` : '';
+  const one = (k: BoilerKnown) => `the boiler at ${at2(k.position)} had ${k.coal} coal ${ageOf(k.ageSeconds ?? 0)} ago${k.status ? ` and was ${k.status}` : ''}`;
+  if (working.length === 1 && rest.length === 1 && working[0].coal !== undefined) {
+    return `${head}: ${pre}${one(working[0])}: the machine may be outside the pole network or the engine is saturated; look again to find out.`;
+  }
+  if (rest.length === 1 && !rest[0].status) return `${head}: ${pre}check the boiler fuel at ${at2(rest[0].position)} and the steam engine.`;
+  if (rest.length === 1) {
+    const k = rest[0];
+    return `${head}: ${pre}the plant's boiler is at ${at2(k.position)} (${lastLook(k)}): check its fuel and the steam engine.`;
+  }
+  if (!rest.length) return `${head}: ${pre}no other boiler is known: connect the boiler to the pump, or find the plant's boiler.`;
+  return `${head}: ${pre}you know ${rest.length} boilers and cannot tell which feeds the engine: ${rest.map((k) => `${at2(k.position)} (${lastLook(k)})`).join('; ')}. Look at each.`;
 }
 
 /** The line for a machine that has no power, or undefined when it has some (or does not need any). first: "placed, but it has no power" after building, "no power" on a look. Never throws. */

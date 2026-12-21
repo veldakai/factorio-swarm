@@ -39,6 +39,8 @@ export const FEEDER_VISIT_SECONDS = 900;
 export const MAX_ROUNDS = 20;
 /** A machine reported unreachable twice in a row is skipped for 10 game minutes. */
 export const SKIP_TICKS = 36000;
+/** A boiler with no water this long (2 min) while another works is offered as a tidy job. */
+export const TIDY_TICKS = 7200;
 /** Notes that coal is missing, per run. */
 export const MAX_NOTES = 10;
 export const MAX_SECONDS = 60;
@@ -299,6 +301,22 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
   };
 
+  // A boiler seen with no water for over 2 minutes while another one works is offered once to the model as a tidy job (never picked up by code).
+  const noWaterSince = new Map<string, number>(), tidyOffered = new Set<string>();
+  const tidyBoilers = (now: { tick: number; wall: number }): UpkeepReport | undefined => {
+    const list = boilerFacts(now);
+    for (const b of list) {
+      const k = keyOf(b.m);
+      if (b.status !== 'no_input_fluid') noWaterSince.delete(k);
+      else if (!noWaterSince.has(k)) noWaterSince.set(k, b.lookTick);
+    }
+    if (!list.some((b) => b.status === 'working')) return undefined;
+    const dead = list.find((b) => b.status === 'no_input_fluid' && now.tick - noWaterSince.get(keyOf(b.m))! > TIDY_TICKS && !tidyOffered.has(keyOf(b.m)));
+    if (!dead) return undefined;
+    tidyOffered.add(keyOf(dead.m));
+    return { ran: false, ok: true, line: `Tidy job: the boiler at ${at(dead.m.position)} is not connected to the pump (no water for over 2 min) while another boiler works: pick it up.`, detail: { tidy: at(dead.m.position) } };
+  };
+
   /** Burner drills that mine coal as last looked at: every machine's fuel comes from them, so they are never left to run dry. */
   const feeders = (now: { tick: number; wall: number }): Machine[] =>
     o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)?.value).filter((v): v is Hovered => !!v?.position && v.mining_target?.name === 'coal')
@@ -340,6 +358,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const now = { tick, wall: 0 };
     const boilerReport = await boilerStep(tick, now, s);
     if (boilerReport) return boilerReport;
+    const tidy = tidyBoilers(now);
+    if (tidy) return tidy;
     const fuelOpen = rounds < maxRounds && (nextAt === undefined || tick >= nextAt);
     const all = fuelOpen || s.watch ? estimateFuel(o.memory, now, o.burn).filter((e) => e.name !== BOILER) : []; // the boiler has its own rung above
     const reachable = all.filter((e) => !skipped(e, tick));

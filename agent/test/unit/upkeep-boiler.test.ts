@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, boilerRate, boilerTarget, lastsSeconds, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, BOILER_SOON_SECONDS, QUICK_GAP_TICKS, MAX_BOILER_TRIES, type BoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, BOILER_SOON_SECONDS, QUICK_GAP_TICKS, MAX_BOILER_TRIES, TIDY_TICKS, type BoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -238,4 +238,29 @@ test('a measured rate ends when the set of electric machines changes', async () 
   assert.equal(await a.up.step(), undefined, 'measured: not due');
   see(a.memory, { name: 'lab', type: 'lab', position: { x: 9, y: 5 }, status: 'working' }, 4800); // a second lab: 120 kW, 0.03 coal/s, 133 s
   assert.ok((await a.up.step())?.ran, 'the plant changed: reckoned again');
+});
+
+test('tidy job: a boiler with no water for over 2 minutes while another works is offered once, never picked up', async () => {
+  const a = agent({ carried: 0 });
+  lab(a.memory);
+  const work = hover({ position: { x: 25, y: 32.5 }, fuel: [{ name: 'coal', count: 50 }] });
+  const dead = hover({ position: { x: 31.5, y: 29 }, status: 'no_input_fluid', fuel: [{ name: 'coal', count: 50 }] });
+  see(a.memory, work, 0); see(a.memory, dead, 0);
+  a.st.tick.v = TIDY_TICKS; // exactly 2 minutes: not yet
+  assert.equal(await a.up.step(), undefined);
+  a.st.tick.v = TIDY_TICKS + 1;
+  const rep = (await a.up.step())!;
+  assert.equal(rep.ran, false);
+  assert.match(rep.line, /^Tidy job: the boiler at 31\.5, 29 is not connected to the pump \(no water for over 2 min\) while another boiler works: pick it up\./);
+  assert.equal(await a.up.step(), undefined, 'said once');
+  assert.deepEqual(a.st.rounds, [], 'no coded pick-up or fuelling');
+});
+
+test('tidy job: not offered when no other boiler works', async () => {
+  const a = agent({ carried: 0 });
+  lab(a.memory);
+  see(a.memory, hover({ position: { x: 31.5, y: 29 }, status: 'no_input_fluid', fuel: [{ name: 'coal', count: 50 }] }), 0);
+  see(a.memory, hover({ position: { x: 25, y: 32.5 }, status: 'no_fuel', fuel: [{ name: 'coal', count: 50 }] }), 0);
+  a.st.tick.v = TIDY_TICKS + 100;
+  assert.equal(await a.up.step(), undefined);
 });

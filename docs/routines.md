@@ -227,7 +227,7 @@ When the bag holds too little coal for the machines (fuel above the reserve is l
 
 It takes what the machines need plus the reserve. A chat line ends the fetch at a safe point: ok, `interrupted: "chat"`, nothing visited.
 With no source it fails as `you carry N coal ...; looked for coal: <chests tried and why not>; <patch known or not> (nothing was visited)`.
-Fuel upkeep takes from chests with the same code (`takeCoalFromChests`). A coal drill that drops on the ground is not a source: it holds one piece.
+Fuel upkeep takes from chests with the same code (`takeCoalFromChests`), once per round for all drills and furnaces; with no chest known it says so (`you carry no coal and no remembered chest holds any`): a chest the agent never looked at is not known. A boiler last seen with no water for over 2 game minutes while another boiler works is offered to the model once as a tidy job (`Tidy job: ... pick it up`); code never picks it up. A coal drill that drops on the ground is not a source: it holds one piece.
 Without fetch hands a short bag fails at once (`you carry N coal, and R must stay in the bag as the reserve, so none can be spent`) without walking. A chest the guard skips (a teammate's, or refused before) is reported as `did not try to take coal from the CHEST (it held N): it is off limits to you`, not as a failed take. A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
 driver runs the same routine in its final sequence and, as fuel upkeep, between model steps ([goals.md](goals.md)).
 
@@ -396,7 +396,7 @@ electric energy source in its prototype: inserter, assembling machine, drill, la
 | Hover reads | `power` says |
 |---|---|
 | not connected (no pole's supply square covers it) | outside every supply area; nearest pole on screen with distance and supply size; a free tile for a new pole within wire reach of that pole and supply reach of the machine. No pole on screen: says so and names the remembered pole or engine |
-| connected, but its status is `no_power` or its energy buffer is empty (and it is not working) | connected, but the network has no power: check the boiler fuel at the boiler's position and the steam engine |
+| connected, but its status is `no_power` or its energy buffer is empty (and it is not working) | connected, but the network has no power, then from the boilers the agent knows (on screen, hovered, placed) with their last status and age: one boiler last seen `no_input_fluid` is named as having no water (not connected to the pump); the one last seen working with coal is named with its coal and age ("the machine may be outside the pole network or the engine is saturated"); one of unknown state: check its fuel and the steam engine; several that cannot be told apart: each with last status and age |
 | connected and powered | nothing |
 
 Fields read, all read-only, on the entity under the cursor alone (`rig/src/senses.ts`, `Hovered.electric`): `electric_network_id` (empty =
