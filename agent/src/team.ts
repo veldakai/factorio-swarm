@@ -286,6 +286,12 @@ export class Team {
       this.adopted = true;
       for (const t of tasks) { const u = this.units.find((x) => t.goal === unitText(x)); if (u && (t.agent === this.agent || t.also?.includes(this.agent) || t.doneBy?.includes(this.agent))) this.held.add(u.id); }
     }
+    // A shared unit this agent said done that the board re-opened since (a teammate's final check or withdrawal clears its done marks): this
+    // agent's share counts again, so it joins the unit once more instead of leaving the holder waiting for a mark that never comes.
+    for (const u of this.units) {
+      const t = this.sharedDone.has(u.id) ? tasks.find((x) => x.goal === unitText(u)) : undefined;
+      if (t && (t.state === 'open' || t.state === 'claimed') && !(t.doneBy ?? []).includes(this.agent)) this.sharedDone.delete(u.id);
+    }
     const mine = tasks.filter((t) => t.state === 'claimed' && (t.agent === this.agent || t.also?.includes(this.agent)));
     await this.refreshTold(tasks);
     for (const t of mine) {

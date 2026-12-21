@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { contradicted, knownLines, knownNames, knownSignature, staleOf, toldLines } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
-import { entityNames, evaluate, goalLatch, lookAgeSeconds, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
+import { drains, entityNames, evaluate, goalLatch, lookAgeSeconds, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
@@ -28,6 +28,8 @@ export const WAIT_RECHECK_MS = 2 * 60_000;
 export const MAX_HELP_TURNS = 8;
 /** Times one stay-mode run reopens units found done on the board that do not hold now. */
 export const MAX_REOPENS = 20;
+/** A stage end that has not closed this long after every goal first read done is said once on the board and in a span, with what is open. */
+export const STAGE_BOUND_MS = 6 * 60_000;
 /** What the driver keeps of one goal between evaluations: whether it latched done, why, when, and the model attempts and look turns spent on it. */
 export type LatchEntry = { done: boolean; reason: string; tick: number; attempts: number; lookTurns: number };
 /** The latched state of one charter run, saved by the resume keeper and handed back to a run of the same charter name and version. */
@@ -301,6 +303,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return v;
   };
   const finalsOpen = () => (o.team ? finalsOf() : finals).filter((g) => live.get(g.id)?.status !== 'done');
+  // Moving to the next stage (stay mode, the charter has a next): a draining goal that latched done earlier in the stage and does not hold now
+  // does not block; it is left to upkeep (the fuel upkeep and the next stage carry it). The last stage and a charter without next stay strict.
+  const leftToUpkeep = (): Goal[] => (o.stay && charter.next ? finalsOpen().filter((g) => drains(g) && latched.get(g.id)?.status === 'done') : []);
+  /** reported() for the team's unit decisions when moving on: a draining goal that latched done counts as held (left to upkeep), not as open or unknown. */
+  const stageView = (r: Results): Results => {
+    const v = reported(r);
+    if (!(o.stay && charter.next)) return v;
+    for (const n of nodes) if (drains(n.g) && latched.get(n.g.id)?.status === 'done' && v.get(n.g.id)?.status !== 'done') v.set(n.g.id, { status: 'done', reason: `held earlier, left to upkeep (now: ${v.get(n.g.id)?.reason ?? 'not looked at'})` });
+    return v;
+  };
+  const blocking = (): Goal[] => { const left = new Set(leftToUpkeep().map((g) => g.id)); return finalsOpen().filter((g) => !left.has(g.id)); };
   /** The verdicts as they stand now: a goal whose check can become untrue again (fuel, working, output, a rate) reads its fresh verdict, never the latch. */
   const reported = (r: Results): Results => {
     const out: Results = new Map();
@@ -498,6 +511,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
 
   let reopens = 0;
+  let allDoneAt: number | undefined, boundSaid = false; // the first final pass of this process; the 6 minute bound was said (both per process)
   // Stay mode, the model does not answer: a provider error or a timeout of a model call (not auth, billing or a bad request, which no wait cures).
   let down: { wall: number; ms: number; step: number } | undefined;
   const modelTrouble = (out: Outcome): boolean => out.kind === 'stopped' && ((out.reason === 'model_error' && !/^(auth|billing|bad_request|client):/.test(out.detail)) || (out.reason === 'timeout' && /during a model call/.test(out.detail)));
@@ -600,11 +614,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /** Stay mode, the charter is complete and has a next: one line from the first-named agent (once per stage, kept in the saved state), then the run ends and the caller moves on. */
   const advance = async (): Promise<CharterResult> => {
+    const left = leftToUpkeep();
+    if (left.length) o.tracer.startSpan('stage_left_to_upkeep', { parent: span, attributes: { 'swarm.left_to_upkeep': left.map((g) => `${g.id}: ${live.get(g.id)?.reason ?? 'not looked at'}`).join('; ').slice(0, 1000), 'swarm.left_count': left.length } }).end();
+    const leftText = left.length ? `; left to upkeep: ${left.map((g) => `${g.title} (${live.get(g.id)?.reason ?? 'not looked at'})`).join('; ')}`.slice(0, 600) : '';
     if (!doneSaid) {
       doneSaid = true; emitLatch();
       if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(stageDoneLine(charter.name, charter.next!));
     }
-    return { ...end('complete', `${completeText(nodes)}; next stage ${charter.next}`), advance: charter.next! };
+    return { ...end('complete', `${completeText(nodes)}; next stage ${charter.next}${leftText}`), advance: charter.next! };
   };
   /** One model turn of a stay-mode wait (the chat is in the prompt). */
   const standCall = async (text: string, spanName: string): Promise<Outcome> => {
@@ -845,7 +862,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { await serviceParked(); } catch { /* the next turn tries again */ }
-        try { turn = await o.team.assign(results, reported(results)); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; results = await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
+        try { turn = await o.team.assign(results, stageView(results)); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; results = await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();
         if (turn.kind === 'wait') {
           if (await wakeTurn('wait')) { results = await check(); continue; }
@@ -933,7 +950,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           goal = next({ ...charter, goals: [o.team.goalOf(unit)] }, results);
           if (!goal) {
             // No open goal but the unit is not done: a goal of it is unknown (its look is stale or missing). Look, as the unknown goal names.
-            const view = reported(results);
+            const view = stageView(results);
             const unk = unknownIn(unit.goal, view);
             const fresh = unk.find((g) => (lookTurns.get(g.id) ?? 0) < MAX_LOOK_TURNS);
             if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; lookVerdict = view.get(goal.id); }
@@ -952,10 +969,21 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (!goal) {
         await finalSequence();
         if (killed) return await killedResult;
+        const nowMs = o.team?.now() ?? Date.now();
+        allDoneAt ??= nowMs;
+        const passS = Math.round((nowMs - allDoneAt) / 1000);
+        const stillOpen = blocking().map((g) => `${g.id}: ${live.get(g.id)?.reason ?? 'not looked at'}`);
         // A team run is complete only when its own fresh final verdicts hold and every owner of a shared unit has a fresh verdict that holds too;
         // otherwise it is partial and names what is open. The "true right now" checks were tried once above and are not looped on.
         if (o.team) {
-          const c = await o.team.completion(finalsOpen().map((g) => g.id));
+          const c = await o.team.completion(blocking().map((g) => g.id));
+          o.tracer.startSpan('stage_final_pass', { parent: span, attributes: { 'swarm.stage_open': stillOpen.join('; ').slice(0, 1000), 'swarm.stage_waiting': c.waiting.join('; ').slice(0, 1000), 'swarm.stage_left_to_upkeep': leftToUpkeep().map((g) => g.id).join(','), 'swarm.stage_seconds': passS } }).end();
+          if ((c.open.length || c.waiting.length) && o.stay && passS * 1000 >= STAGE_BOUND_MS && !boundSaid) {
+            boundSaid = true;
+            const line = `Stage end not closed ${Math.round(passS / 60)} min after every goal read done. Still open: ${[...stillOpen, ...c.waiting].join('; ') || 'nothing listed'}. These are worked as normal goals now.`.slice(0, 600);
+            o.tracer.startSpan('stage_final_pass', { parent: span, attributes: { 'swarm.stage_bound': line, 'swarm.stage_seconds': passS } }).end();
+            try { await o.team.tell(line); } catch { /* the span keeps it */ }
+          }
           if (!c.open.length && !c.waiting.length) {
             if (!o.stay) return end('complete', completeText(nodes));
             if (charter.next) return await advance();
@@ -973,7 +1001,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           }
           return end('partial', `${completeText(nodes)}; team: every unit done on the board but not proven now. Open goals: ${c.open.join(', ') || 'none'}${c.waiting.length ? `; waiting for the partner's verdict: ${c.waiting.join('; ')}` : ''}`);
         }
-        if (!finalsOpen().length) {
+        if (o.stay && charter.next) o.tracer.startSpan('stage_final_pass', { parent: span, attributes: { 'swarm.stage_open': stillOpen.join('; ').slice(0, 1000), 'swarm.stage_left_to_upkeep': leftToUpkeep().map((g) => g.id).join(','), 'swarm.stage_seconds': passS } }).end();
+        if (!blocking().length) {
           if (!o.stay) return end('complete', completeText(nodes));
           if (charter.next) return await advance();
           await standBy();

@@ -172,6 +172,18 @@ export function goalLatch(g: Goal): 'latched' | 'final' {
   return g.sustainMinutes !== undefined ? 'latched' : latchOf(g.check);
 }
 
+/**
+ * Whether a final goal drains by normal play: fuel in a machine, a chest's or machine's contents, machines working, a machine status, a rate.
+ * Such a goal that held earlier in a stage and does not hold now is left to upkeep when the team moves to the next stage. A structural
+ * final goal (output_into: where a machine drops) stays true until someone changes it, so it must hold at the stage end.
+ */
+export function drains(g: Goal): boolean {
+  const c = g.check;
+  if (!c || goalLatch(g) !== 'final') return false;
+  if (c.kind === 'rate') return true;
+  return c.kind === 'state' && ['has_fuel', 'holds_item', 'working_count', 'machine_status'].includes(c.is);
+}
+
 /** Every node's verdict, by id. A parent with its own check uses it; without one it rolls up its children. */
 export function evaluate(charter: Charter, input: EvalInput): Results {
   const out: Results = new Map();
