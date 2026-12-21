@@ -44,7 +44,9 @@ export type RunTaskOptions = {
   /** Called after every tool call that ran, with its name. Returning 'stop' ends the task at once as done with no claim (the goal check turned done). Never throws into the run. */
   afterTool?: (tool: string) => Promise<'stop' | void>;
   /** Called once after every model call that the beforeStep text went into: ok is true when the call completed, false when it failed or ran out of time. Never throws into the run. */
-  afterModel?: (ok: boolean) => Promise<void> | void;
+  afterModel?: (ok: boolean, tools?: string[]) => Promise<void> | void;
+  /** Only these tools are offered to the model (a follow-up step that may only chat). Default: all. */
+  only?: string[];
 };
 
 // Last resort: tools bound their own output, so a result this long means a tool needs a narrower query.
@@ -98,7 +100,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
   const toolTimeout = o.toolTimeoutMs ?? 120_000;
   const rung = o.rung ?? 'operator';
   const messages: Message[] = o.resume ? [...o.resume] : [{ role: 'user', content: o.goal }];
-  const specs = o.tools.specs();
+  const specs = o.tools.specs().filter((s) => !o.only || o.only.includes(s.name));
   let cost = 0;
   let steps = 0;
   let recorded = 0; // messages already in the sidecar
@@ -162,7 +164,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
         recorded = messages.length;
       } catch { /* the sidecar never breaks the run */ }
     };
-    const modelDone = async (ok: boolean) => { if (o.afterModel) { try { await within(Promise.resolve(o.afterModel(ok)), 10_000); } catch { /* the hook never breaks the run */ } } };
+    const modelDone = async (ok: boolean, tools?: string[]) => { if (o.afterModel) { try { await within(Promise.resolve(o.afterModel(ok, tools)), 10_000); } catch { /* the hook never breaks the run */ } } };
     let res;
     try {
       const t = await within(o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), deadline - Date.now(), () => ctl.abort());
@@ -175,7 +177,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
       }
       res = t.value;
       note({ response: res });
-      await modelDone(true);
+      await modelDone(true, toolUses(res.content).map((c) => c.name));
     } catch (e) {
       const err = toModelError(e);
       span.setAttributes({ 'error.type': err.kind });

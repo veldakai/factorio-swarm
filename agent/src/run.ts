@@ -8,7 +8,7 @@ import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
 import { Budget, costUsd } from './budget.ts';
-import { runTask, type Outcome } from './loop.ts';
+import { runTask, type Outcome, type RunTaskOptions } from './loop.ts';
 import { AnthropicModel, type Model } from './model.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
@@ -208,13 +208,26 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (out.kind === 'done') keeper?.setDoing({ goal: goal.split('\n')[0], finished: true, note: out.text });
       return out;
     };
-    const task = (goal: string, t: Tracer, hooks?: TaskHooks) => runTask({
+    const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands: modelHands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
-      ...(ears ? { afterModel: async (ok: boolean) => { if (ok) ears.handled(); else await ears.failed(); } } : {}),
+      ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
       ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await hands.spots?.refresh().then(() => undefined), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
     });
+    // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
+    // follow-up step follows the task, with only the chat tool; when that yields nothing too, the agent types a coded line (Ears.settle, span chat_fallback).
+    const task = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
+      const out = await runTask(taskOpts(goal, t, hooks));
+      const owed = ears?.owedText();
+      if (!ears || !owed) return out;
+      let spoke = false;
+      try {
+        await runTask({ ...taskOpts(`${owed}\nYou are working on ${charter?.name ?? 'the base'}.`, t), only: ['chat'], maxSteps: 2, beforeStep: async () => undefined, afterTool: undefined, afterModel: (ok, tools) => { if (ok && tools?.includes('chat')) spoke = true; } });
+      } catch { /* no follow-up: the coded line below */ }
+      await ears.settle(spoke, charter?.name ?? 'the base');
+      return out;
+    };
     const firstCallFailed = (detail: string, steps: number) => {
       const auth = /^(auth|client):/.test(detail);
       if ((!auth && !/^bad_request:/.test(detail)) || steps > 1) return;

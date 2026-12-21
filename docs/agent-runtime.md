@@ -225,8 +225,15 @@ An owner line is offered to the operator (question, order, remark, "stop"), what
 | Plainly for another agent | Not offered |
 | A line that names this agent, an order or a question | Always offered |
 | An order to everyone ("stop", "everyone come here") | Every agent at once |
-| A question or remark to everyone | The agent whose name sorts first at once; the others after 4 s, with the note "NAME has already answered: add something only if it is about your own work and new; saying nothing is fine" |
-| Any offered line | The header allows silence when no answer is needed |
+| A remark or question to everyone that does not ask directly | The agent whose name sorts first at once; the others after 4 s, with the note "NAME has already answered: add something only if it is about your own work and new; saying nothing is fine" |
+| A question or greeting that names this agent ("mira, ...", "hey mira", "@mira"), or asks all directly ("both", "you two", "everyone", "all" with a question mark or hear/there/status) | Owed a chat answer. The note says answer now with the chat tool. Each agent answers for itself; the later one after 4 s, and its note says "NAME has already answered, but you answer too" (`namesAgent`, `asksAll` in `ears.ts`) |
+| Any other offered line | The header allows silence when no answer is needed |
+
+Owed answer (unit-tested with fakes, not yet seen live): a model call that had such a line in its prompt but used no `chat` tool does not
+mark it handled (span `chat_owed`). When the task ends, one follow-up step runs with only the `chat` tool and the text "NAME asked you
+directly: answer in one short line now" (`task` in `agent/src/run.ts`). If that step does not chat either, the agent types
+"here; working on CHARTER" once (span `chat_fallback`), then the line is handled. Orders are not owed: the acknowledgement stays as it was.
+A restart forgets an owed line; the first poll then hears an owner line of the last 2 minutes again if no line of the agent followed it.
 
 At most one chat-triggered model turn per 10 s per agent: the first line starts a turn at once, lines within 10 s of it wait
 and are coalesced into the next (one reflex call per line, 6 lines shown, older ones summarised as "and N more earlier

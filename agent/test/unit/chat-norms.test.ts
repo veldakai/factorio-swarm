@@ -77,7 +77,7 @@ test('(b) an order to everyone reaches every agent at once; (c) a question to ev
   assert.match(note1, /is a question for you and the team/);
   assert.ok(!/already answered/.test(note1));
   assert.match(note1, /saying nothing is fine/); // (d) in the header
-  assert.match(note1, /if no answer is needed, say nothing/); // and in the note of a broadcast question (a question put to this agent by name gets its answer)
+  assert.match(note1, /a person is waiting: answer it NOW in chat/); // "you two" with a question mark asks all of them directly: no "say nothing" (changed: it was "if no answer is needed, say nothing")
   const second = mk('bo', lines, spec);
   assert.equal(await second.ears.poll(), undefined); // held: the stagger
   assert.match(String(second.spans.find((s) => s.name === 'chat_heard')!.a['swarm.chat_did']), /offered to the model after 4 s/);
@@ -87,7 +87,7 @@ test('(b) an order to everyone reaches every agent at once; (c) a question to ev
   second.clock.t += 1; // exactly the stagger
   assert.equal(await second.ears.waiting(), true);
   const note2 = (await second.ears.poll())!;
-  assert.match(note2, /ada has already answered: add something only if it is about your own work and new; saying nothing is fine/);
+  assert.match(note2, /ada has already answered, but you answer too: do not repeat their words/); // changed with the same line: a direct question to all is answered by each
 });
 
 test('bursts: 10 owner lines in 10 s make at most 2 model turns, every line has a chat_heard span, the first starts a turn at once', async () => {
