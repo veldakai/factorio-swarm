@@ -459,3 +459,9 @@
 {"at":"2026-12-21T02:02:09.563Z","item":"idle-takes-work","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing c027d08"}
 {"at":"2026-12-21T02:02:13.883Z","item":"power-hint-right-boiler","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"boilerStep skips a boiler last seen with no water"}
 {"at":"2026-12-21T02:04:18.586Z","item":"idle-takes-work","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: heartbeat, takeover notice, prompt line"}
+{"at":"2026-12-21T02:46:35.141Z","item":"owner-chat-deaf","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing owner chat fix"}
+{"at":"2026-12-21T02:48:48.488Z","item":"owner-chat-deaf","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: agent list, chatter norms, bursts, replay, abort"}
+{"at":"2026-12-21T02:59:00.409Z","item":"science-line-charter","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"science-line-1 charter, playbook, test, live trial"}
+{"at":"2026-12-21T03:01:29.646Z","item":"tool-messages-next-step","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"next-step text in refuel_round and craft locked failures"}
+{"at":"2026-12-21T03:01:29.951Z","item":"play-on-after-done","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"free play after charter done in stay mode"}
+{"at":"2026-12-21T03:01:30.293Z","item":"reach-by-water","phase":"build","agent":"factorio-builder","model":"claude-sonnet-5-5","note":"evidence from lab10 trace then fix"}

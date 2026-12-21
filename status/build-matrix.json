@@ -616,6 +616,13 @@
           "state": "done",
           "changed": "2026-12-21",
           "note": "landed 08d5120: settle closes a covering window (research screen) left open by a stop; supervisor retries a not-ready agent every 2 min after the fast restarts; found and proven live on lab9"
+        },
+        {
+          "id": "play-on-after-done",
+          "title": "After the last goal the agents keep playing: free play, owner requests, visible spans",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "free play after charter done in stay mode"
         }
       ]
     },
@@ -750,6 +757,20 @@
           "state": "doing",
           "changed": "2026-12-21",
           "note": "boilerStep skips a boiler last seen with no water"
+        },
+        {
+          "id": "tool-messages-next-step",
+          "title": "Refuel and craft refusals say the next step (where coal is, research first)",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "next-step text in refuel_round and craft locked failures"
+        },
+        {
+          "id": "reach-by-water",
+          "title": "Reaching a machine on the shore: no more enclosed-by-water failures",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "evidence from lab10 trace then fix"
         }
       ]
     },
@@ -826,6 +847,13 @@
           "state": "done",
           "changed": "2026-12-21",
           "note": "landed 511376c: goal option duty for machines that work now and then; inserter-working reads done at 50 s on the recorded lab9 looks; charter electric-start-1 v4; reviewed, accepted. Follow-up: ground-truth scorer and charter signature do not know duty yet"
+        },
+        {
+          "id": "science-line-charter",
+          "title": "Next stage charter after electric-start: automated red science and green science, trial on a continued game",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "science-line-1 charter, playbook, test, live trial"
         }
       ]
     },
@@ -974,16 +1002,16 @@
         {
           "id": "idle-takes-work",
           "title": "An agent with no unit takes over an absent teammate's work or works ahead instead of waiting",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "review fixes: heartbeat, takeover notice, prompt line"
+          "note": "review fixes landed e3ee49b..c4a51eb: 45 s heartbeat, takeover notice, non-holder refusal; unit-tested only, 1494 pass"
         },
         {
           "id": "owner-chat-deaf",
           "title": "Agents keep hearing and answering the owner's chat for a whole session and across reloads",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "diagnosing owner chat deafness"
+          "note": "review fixes: agent list, chatter norms, bursts, replay, abort"
         }
       ]
     },
@@ -1043,8 +1071,8 @@
           "id": "electric-trial",
           "title": "Trial: charter past power (electric drills, assembler, automated red science) with today's tools; list what blocks",
           "state": "done",
-          "changed": "2026-12-20",
-          "note": "landed 821e118: burner-city-3 v2 (lab-working latches), draft electric-start-1 v3 and playbook; trial 2: power 14 min, electric drills and assembler working, inserter blocked by craft (item craft-says-why)"
+          "changed": "2026-12-21",
+          "note": "lab10 (seed 980606009, two agents, no human): all 51 goals of electric-start-1 v4 done at 2525 s, 0.22 USD; inserter goal held at 2019 s"
         }
       ]
     },
