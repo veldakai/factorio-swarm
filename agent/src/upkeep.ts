@@ -31,6 +31,7 @@ const BOILER_CLAIM = 'fuelling the boiler';
 const MEASURED_TICKS = 10 * 3600;
 /** When hand-fuelling cannot keep up with the boiler, one trip per this many ticks. */
 const FEED_GAP_TICKS = 5 * 3600;
+const DRY_LINE_TICKS = 3 * 3600; // the no-water line for a boiler is said once per 3 minutes
 /** Boiler attempts (fuelled or short of coal) without a successful fill. */
 export const MAX_BOILER_TRIES = 40;
 const BOILER_LASTS_MIN = BOILER_LASTS_SECONDS / 60;
@@ -229,7 +230,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       if (!prev || b.lookTick > prev.lookTick) samples.set(k, b);
     }
   };
-  let boilerTries = 0, boilerNextAt: number | undefined, feedSaid = false;
+  let boilerTries = 0, boilerNextAt: number | undefined, feedSaid = false, dryLineAt: number | undefined;
   let measuredAt = 0, measuredSig = '';
   /** The electric machines known: a measured rate holds only for this set. */
   const electricSig = (now: { tick: number; wall: number }) => o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)?.value).filter((v): v is Hovered => !!v?.position && !!o.burn.electric?.(v.name)).map((v) => keyOf(v)).sort().join('|');
@@ -242,10 +243,17 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const list = boilerFacts(now);
     if (!list.length) return undefined;
     measure(list, now);
+    const watered = list.filter((b) => b.status !== 'no_input_fluid'); // a boiler last seen with no water burns nothing: never fuelled
+    if (!watered.length) {
+      const dryOne = list[0];
+      if (dryLineAt !== undefined && tick - dryLineAt < DRY_LINE_TICKS) return undefined;
+      dryLineAt = tick;
+      return { ran: false, ok: true, line: `the boiler at ${at(dryOne.m.position)} has no water: connect it to the pump`, detail: { boiler: true, noWater: at(dryOne.m.position) } };
+    }
     if (boilerTries >= MAX_BOILER_TRIES || (boilerNextAt !== undefined && tick < boilerNextAt)) return undefined;
     const rate = rateOf(now);
     const secsOf = (b: BoilerFact) => Math.max(0, lastsSeconds(b.items, rate) - b.ageSeconds);
-    const due = list.filter((b) => secsOf(b) < BOILER_SOON_SECONDS && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick)).sort((a, b) => secsOf(a) - secsOf(b));
+    const due = watered.filter((b) => secsOf(b) < BOILER_SOON_SECONDS && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick)).sort((a, b) => secsOf(a) - secsOf(b));
     if (!due.length) return undefined;
     if (await o.hands.guiOpen()) return undefined;
     if ((await o.hands.cursor()) && secsOf(due[0]) > 0) return undefined;

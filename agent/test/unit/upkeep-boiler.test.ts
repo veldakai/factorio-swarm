@@ -264,3 +264,38 @@ test('tidy job: not offered when no other boiler works', async () => {
   a.st.tick.v = TIDY_TICKS + 100;
   assert.equal(await a.up.step(), undefined);
 });
+
+test('a boiler last seen with no water and no coal is not fuelled: the round goes to the working boiler with low coal', async () => {
+  const a = agent({ carried: 100 });
+  lab(a.memory);
+  see(a.memory, hover({ position: { x: 31.5, y: 29 }, status: 'no_input_fluid', fuel: undefined }), 0); // 0 coal: secsOf 0, it would sort first
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), 0);
+  const rep = (await a.up.step({ boundary: false }))!;
+  assert.ok(rep.ran && rep.ok, JSON.stringify(rep));
+  assert.deepEqual(a.st.rounds, [{ machines: ['boiler'], target: 20 }]);
+  assert.match(rep.line, /^the boiler at -41\.5, -2 runs dry/);
+});
+
+test('only a boiler with no water: no round, and one line per 3 minutes', async () => {
+  const a = agent({ carried: 100 });
+  lab(a.memory);
+  see(a.memory, hover({ status: 'no_input_fluid', fuel: undefined }), 0);
+  const rep = (await a.up.step())!;
+  assert.equal(rep.ran, false);
+  assert.equal(rep.line, 'the boiler at -41.5, -2 has no water: connect it to the pump');
+  a.st.tick.v = 3 * 3600 - 1;
+  assert.equal(await a.up.step(), undefined, 'said once');
+  a.st.tick.v = 3 * 3600;
+  assert.match((await a.up.step())!.line, /has no water/);
+  assert.deepEqual(a.st.rounds, []);
+  assert.deepEqual(a.st.calls, []);
+});
+
+test('a boiler of unknown status (remembered, never hovered) is treated as before', async () => {
+  const a = agent({ carried: 100 });
+  lab(a.memory);
+  see(a.memory, hover({ status: undefined, fuel: [{ name: 'coal', count: 3 }] }), 0);
+  const rep = (await a.up.step({ boundary: false }))!;
+  assert.ok(rep.ran && rep.ok, JSON.stringify(rep));
+  assert.deepEqual(a.st.rounds, [{ machines: ['boiler'], target: 20 }]);
+});
