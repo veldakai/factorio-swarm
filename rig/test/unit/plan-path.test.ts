@@ -159,3 +159,16 @@ test('no way across water names the nearest spot reached and how far it is from 
   assert.match(why, /^cannot be reached on foot from here: water in between; nearest point I can stand is \d+\.\d, \d+\.\d, \d+ tiles from it$/);
   assert.match(noWay({ boxes: [[0, 0, 1, 1]], water: [], names: ['iron-chest'] }, { x: 0.5, y: 0.5 }, { x: 5, y: 5 }), /^no path/, 'without water the plain reason stays');
 });
+
+test('a start pinned by a real box beside a 1-tile water channel does not hop across the water', () => {
+  const obs = { boxes: [[0, -1, 1, 2]], water: Array.from({ length: 60 }, (_, k) => [1, k - 30]) };
+  assert.notEqual(enclosedBy({ x: 1.1, y: 0.5 }, obs), null, 'a box-pinned start must stay enclosed');
+  assert.equal(planPath({ x: 1.1, y: 0.5 }, { x: 4, y: 0.5 }, 1, obs, { x: 2, y: 0.5 }, 12), null);
+});
+
+test('the second pass (margin 0.21) keeps a sensible nearest point in the no-way message', () => {
+  const miss: { nearest?: { x: number; y: number } } = {};
+  assert.equal(planPath({ x: 1.5, y: 1.5 }, { x: 26, y: 1.5 }, 2, island, { x: 10, y: 0 }, 22, 0.21, true, miss), null);
+  assert.ok(miss.nearest && miss.nearest.x >= 0 && miss.nearest.x < 3.5 && miss.nearest.y >= 0 && miss.nearest.y < 3.5, JSON.stringify(miss));
+  assert.match(noWay(island, { x: 26, y: 1.5 }, miss.nearest), /nearest point I can stand is [0-3]\.\d, [0-3]\.\d, \d+ tiles from it$/);
+});

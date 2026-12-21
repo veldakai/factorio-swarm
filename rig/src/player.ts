@@ -1623,7 +1623,7 @@ function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, w
   const si = Math.round(R / S), sj = si;
   // The game's shore is cut diagonally across a water tile, so a character can stand up to about a tile inside the
   // square this model blocks. A start like that may cross water squares (not real boxes) within LENIENT tiles of it.
-  const LENIENT = 1.2, startInWater = !standsFree(from, near);
+  const LENIENT = 1.2, startInWater = standsFree(from, { boxes: near.boxes, water: [] }) && !standsFree(from, near); // only water pins it, not a real box
   const stepFree = (p: Pos) => standsFree(p, near) || (startInWater && Math.hypot(p.x - from.x, p.y - from.y) <= LENIENT && standsFree(p, { boxes: near.boxes, water: [] }));
   const prev = new Int32Array(n * n).fill(-2);
   prev[sj * n + si] = -1;
