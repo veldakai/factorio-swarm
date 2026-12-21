@@ -606,8 +606,9 @@
         {
           "id": "death-respawn",
           "title": "An agent killed by biters respawns and carries on",
-          "state": "todo",
-          "changed": "2026-12-20"
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "review fixes: life timeout, dead wait, no corpse-radius scan"
         }
       ]
     },
@@ -712,14 +713,16 @@
         {
           "id": "boiler-fuel",
           "title": "Upkeep keeps the boiler fuelled so power does not drop",
-          "state": "todo",
-          "changed": "2026-12-20"
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "boiler fuel upkeep, evidence first"
         },
         {
           "id": "power-feedback",
           "title": "Placing a powered machine says when it has no power and where a pole is needed",
-          "state": "todo",
-          "changed": "2026-12-20"
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "review fixes: early end, pole spot, drop network scan"
         }
       ]
     },
@@ -910,9 +913,9 @@
         {
           "id": "blocked-not-idle",
           "title": "An agent blocked on a goal works on something else instead of waiting five minutes",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "review fixes: stay wait cap, stuck chat line, per-unit rounds"
+          "note": "landed: a blocked unit is parked and the agent takes other work at once; bounded retries on change; stay mode never exits on a wait cap; reviewed with one fix round; not yet seen live"
         },
         {
           "id": "team-verdicts-told",

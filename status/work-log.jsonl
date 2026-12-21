@@ -432,3 +432,11 @@
 {"at":"2026-12-20T22:45:46.661Z","item":"blocked-not-idle","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"blocked units never idle: evidence first"}
 {"at":"2026-12-20T22:58:34.255Z","item":"blocked-not-idle","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review"}
 {"at":"2026-12-20T23:00:32.391Z","item":"blocked-not-idle","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: stay wait cap, stuck chat line, per-unit rounds"}
+{"at":"2026-12-20T23:54:13.491Z","item":"death-respawn","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"death detection, respawn, corpse"}
+{"at":"2026-12-20T23:54:13.580Z","item":"power-feedback","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"power feedback: unpowered machine first lines, wait_until early end"}
+{"at":"2026-12-20T23:54:13.794Z","item":"boiler-fuel","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"boiler fuel upkeep, evidence first"}
+{"at":"2026-12-21T00:10:35.929Z","item":"death-respawn","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing death handling"}
+{"at":"2026-12-21T00:10:51.180Z","item":"power-feedback","phase":"review","note":"built, checks green, awaiting review"}
+{"at":"2026-12-21T00:11:34.625Z","item":"power-feedback","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review"}
+{"at":"2026-12-21T00:12:37.402Z","item":"death-respawn","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: life timeout, dead wait, no corpse-radius scan"}
+{"at":"2026-12-21T00:13:13.600Z","item":"power-feedback","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: early end, pole spot, drop network scan"}
