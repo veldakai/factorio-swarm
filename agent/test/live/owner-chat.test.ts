@@ -29,18 +29,21 @@ test('an owner order is pending and a later owner line is still heard and offere
   await rcon.command(`order ${tag}: bring me 20 iron plates`);
   await sleep(500);
   assert.equal(await ears.waiting(), true, 'the order wakes the agent');
-  assert.match((await ears.poll()) ?? '', new RegExp(`order ${tag}`));
+  assert.match((await ears.poll()) ?? '', /new rule \[r1\]/);
   // not handled yet: the order is pending
   await rcon.command(`stop ${tag}, everyone stand still`);
   await sleep(500);
   assert.equal(await ears.waiting(), true, 'a pending order does not make the next line unheard');
   const note = (await ears.poll()) ?? '';
-  assert.match(note, new RegExp(`order ${tag}`));
-  assert.match(note, new RegExp(`stop ${tag}`));
+  assert.match(note, /new rule \[r1\]/); // the pending order is still offered
+  assert.match(note, /new rule \[r2\]/); // and the later line is heard beside it
+  assert.deepEqual(book.all().map((r) => r.words), [`order ${tag}: bring me 20 iron plates`, `stop ${tag}, everyone stand still`]);
   ears.handled();
   // a restart: the saved heard-until tick is past the line, nothing followed it: it is heard again
   const tick = (await p.heard()).reduce((m: number, l: { tick: number }) => Math.max(m, l.tick), 0);
-  const restarted = mk(book, async () => tick + 60);
-  assert.match((await restarted.poll()) ?? '', new RegExp(`stop ${tag}`));
+  const book2 = new Rulebook(); book2.setHeardUntil(tick); // a new process: no rules of its own yet
+  const restarted = mk(book2, async () => tick + 60);
+  assert.match((await restarted.poll()) ?? '', /new rule/);
+  assert.ok(book2.all().some((r) => r.words === `stop ${tag}, everyone stand still`), 'the unanswered line was heard again');
   assert.ok(REPLAY_TICKS > 60);
 });

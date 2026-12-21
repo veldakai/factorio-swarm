@@ -50,3 +50,33 @@ test('model-down wait: with a chat line waiting the retry comes after 30 s of wa
   }
   assert.ok(waits[1]! < waits[0]!, `a chat line shortens the model-down wait: ${waits.join(' vs ')} ms`);
 });
+
+test('final sequence: a chat line arriving during the coded refuel supply aborts it at once, once; a line already waiting at the start does not', async () => {
+  const finalCharter: Charter = { name: 'fin', version: 1, text: 'Fuel.', profile: {}, goals: [
+    { id: 'fuelled', title: 'A drill holds fuel', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } },
+    { id: 'rate', title: 'Plates later', kind: 'task', later: 'not yet', check: { kind: 'rate', item: 'iron-plate', perMinute: 5, windowMinutes: 10 } },
+  ] };
+  const result: { atStart: boolean; ms: number; aborted: boolean }[] = [];
+  for (const atStart of [false, true]) {
+    const memory = new Memory();
+    memory.remember('at', 'd0', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 12, y: 3 }, fuel: [{ name: 'coal', count: 5 }], status: 'working' }, { tick: 0, wall: 0 });
+    let n = 0, tick = 0, chat = atStart, supplyStart = 0, ms = -1, aborted = false; const ctl = new AbortController();
+    await runCharter({
+      agent: 'a1', charter: finalCharter, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick = n++ === 0 ? 0 : 8000 + n) }, signal: ctl.signal,
+      stay: { chatWaiting: async () => chat, helpEveryMs: 1e12, waitMs: 0, say: async () => {} },
+      sleep: async () => {},
+      upkeep: { step: async () => undefined, supply: async (s: { signal?: AbortSignal }) => {
+        supplyStart = Date.now(); setTimeout(() => { chat = true; }, 100); // the line arrives 100 ms into the round
+        await new Promise<void>((r) => { let over = false; const t = setTimeout(() => { over = true; r(); }, 3000); s.signal?.addEventListener('abort', () => { if (over) return; clearTimeout(t); aborted = true; r(); }); });
+        ms = Date.now() - supplyStart; ctl.abort(new Error('over'));
+        return { ok: true } as never;
+      } } as never,
+      lookProduction: async () => {},
+      runOne: async () => OK,
+    }).catch(() => {});
+    result.push({ atStart, ms, aborted });
+  }
+  assert.equal(result[0]!.aborted, true, 'the line that came during the round stopped it');
+  assert.ok(result[0]!.ms < 2800, 'at its next poll (2 s), not after the whole round: ' + result[0]!.ms + ' ms');
+  assert.equal(result[1]!.aborted, false, 'a line already waiting at the start is the next model turn, not a reason to skip the round');
+});

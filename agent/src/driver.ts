@@ -451,10 +451,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const finalSequence = async (): Promise<void> => {
     results = await check(true, true); // the facts may have aged since the last evaluation; a final check, so reckoned fuel keeps its margin
     let ran = false;
+    let chatWatch: ReturnType<typeof setInterval> | undefined;
     const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': finalsOpen().length } });
     try {
       // The upkeep's supply is the one code path: coal from a remembered chest first, then the round. Without upkeep the plain round runs.
-      const supply = o.upkeep ? () => o.upkeep!.supply({ ...(o.signal ? { signal: o.signal } : {}), ...(refusedSources.length ? { skip: [...refusedSources] } : {}) }) : o.refuelRound;
+      // A chat line that arrives during the supply stops it at its next safe point (once; a line already waiting at the start does not), so the owner is not left waiting for the round.
+      const chatStop = new AbortController();
+      const chatAtStart = await o.stay?.chatWaiting?.().catch(() => false);
+      chatWatch = o.stay?.chatWaiting && !chatAtStart ? setInterval(() => { void o.stay!.chatWaiting!().then((w) => { if (w) chatStop.abort(); }).catch(() => {}); }, 2000) : undefined;
+      const sig = o.signal ? AbortSignal.any([o.signal, chatStop.signal]) : chatStop.signal;
+      const supply = o.upkeep ? () => o.upkeep!.supply({ signal: sig, ...(refusedSources.length ? { skip: [...refusedSources] } : {}) }) : o.refuelRound;
       if (supply && finalsOpen().length && !killed) {
         ran = true;
         try {
@@ -466,6 +472,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const frames = rateFrames(charter);
       if (o.lookProduction && frames.length && !killed) { ran = true; try { await o.lookProduction(frames); } catch (e) { seq.setAttributes({ 'swarm.production_look': `failed: ${(e as Error).message}`.slice(0, 300) }); } }
     } finally {
+      if (chatWatch) clearInterval(chatWatch);
       if (ran && !killed) results = await check(false, true); // the evaluate span, whatever happened above (a kill has written its own)
       seq.setAttributes({ 'swarm.finals_open_after': finalsOpen().length });
       seq.end();

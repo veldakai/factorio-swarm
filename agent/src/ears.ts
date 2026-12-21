@@ -196,7 +196,7 @@ export class Ears {
     }
     if (kind === 'question') return { note: `${said} is a question${to === 'me' ? ' for you' : ' for you and the team'}; answer it in chat if you know`, did };
     if (kind === 'design') return { note: `${said} is a design idea; remember it, no action needed`, did };
-    if (kind === 'chatter') return { note: `${said} is something the owner told you; take it in, and answer in chat if it needs an answer`, did };
+    if (kind === 'chatter') return { note: `${said} is something the owner told you; take it in and say one short line in chat (an answer, or that you got it)`, did };
     // instruction or pattern, for me or everyone
     if (!owner) {
       if (to === 'me' && this.owners.size) await this.reply(`Sorry, I take orders only from ${[...this.owners].join(' or ')} (not ${from.replace(/^[\s/!.]+/, '').slice(0, 30)}).`);
