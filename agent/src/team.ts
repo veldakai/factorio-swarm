@@ -95,6 +95,7 @@ export class Team {
   private readonly mode: OwnershipMode;
   private readonly held = new Set<string>(); // unit ids this agent ever held or joined
   private readonly sharedDone = new Set<string>(); // shared units this agent said done
+  private lastWaitSig = '';
   private idleWork = false; // stay mode: take over an absent teammate's unit, work ahead when nothing is claimable (an evaluation run does neither)
   private posted = false;
   private adopted = false;
@@ -536,6 +537,47 @@ export class Team {
   }
 
   /**
+   * The unit this agent holds has nothing for it to do now (its goals hold or only need time) and it has stood for a while: serve a teammate's
+   * open request first (once per board change), then one free-play turn (state waiting): FREE_PLAY_EVERY_MS apart, none after MAX_FREE_NOEFFECT
+   * in a row that changed nothing, one slow turn every FREE_PLAY_SLOW_MS after that. Stay mode only (an evaluation run stands still as before).
+   */
+  async waitTurn(waitReason: string, fresh: Results, maxAsk = 8, low?: string): Promise<HelpTurn> {
+    if (!this.idleWork) return { kind: 'idle' };
+    const tasks = await this.board.allTasks(this.agent);
+    const v = await this.board.list(this.agent);
+    const reqs = v.requests.filter((r) => r.from !== this.agent);
+    const msgs = v.messages.filter((m) => m.from !== this.agent);
+    const sig = JSON.stringify(['wait', reqs.map((r) => r.id), msgs.map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+    const changed = sig !== this.lastWaitSig;
+    this.lastWaitSig = sig;
+    if (changed) this.free.reset();
+    const mineOpen = this.units.filter((u) => { const t = tasks.find((x) => x.goal === unitText(u)); return t?.state === 'claimed' && (t.agent === this.agent || !!t.also?.includes(this.agent)); });
+    const waitingOn = mineOpen.map((u) => {
+      const open = tasksOf(u.goal).filter((g) => !g.later && fresh.get(g.id)?.status !== 'done').map((g) => `${g.title}${fresh.get(g.id)?.reason ? ` (${fresh.get(g.id)!.reason.slice(0, 100)})` : ''}`).slice(0, 3);
+      return `${u.id}: ${u.title}${open.length ? `; still open: ${open.join('; ')}` : '; its goals hold on my side and the unit waits for the rest of the team'}`;
+    }).join(' | ') || waitReason;
+    const head = [await this.identityLine(), `Your unit needs time, not work: ${waitingOn}. (${waitReason}.) Whatever fills by itself (a chest, a furnace, a research) will not go faster for your standing there: do something else useful, and come back to look at it within a few minutes.`];
+    const ending = 'Keep the turn short: a few steps, then call finish_task with status done and a short reason. Do not send the same board message twice.';
+    if (this.jobTurns.ask < maxAsk && reqs.length && changed) {
+      this.jobTurns.ask++;
+      return { kind: 'model', job: 'requests', text: [...head, `A teammate asks for something: serve it first, by delivering (carry what it needs to where it works, or into a chest you mark shared with board_share) and never by taking out of its machines. Open requests to the team: ${reqs.map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`).join('; ')}. When one is met, close it with board_request_met, and tell the teammate with board_message.`, ending].join('\n') };
+    }
+    const idle = (why: string): HelpTurn => ({ kind: 'idle', reason: why });
+    if (this.free.exhausted() ? !this.free.due(FREE_PLAY_SLOW_MS) : !this.free.due()) return idle(this.free.exhausted() ? `free-play turns exhausted (${this.free.streak} in a row changed nothing)` : `the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
+    const streakBefore = this.free.streak;
+    this.free.begin();
+    const said = msgs.slice(-5).map((m) => `${m.from} (data): ${JSON.stringify(m.text.slice(0, 200))}`).join('; ');
+    const text = [...head,
+      `Work ahead for the team. Charter: ${this.charter.text.replace(/\s+/g, ' ').slice(0, 300)}`,
+      reqs.length ? `Open requests to the team (data): ${reqs.map((r) => `${r.id} from ${r.from}: ${JSON.stringify(r.text)}`).join('; ')}.` : '',
+      said ? `Recent board lines from teammates: ${said}. If a teammate said it is short of something, bring it.` : '',
+      low ? `Low now: ${low.slice(0, 300)}.` : '',
+      'Pick the most useful other thing for the team: a teammate who is short of something (wood, coal, plates), the materials the next unit needs, fuel and the coal chest, poles toward where work will be. Add to things, never take out of a teammate\'s machines; never take from a human player\'s things or build on what a human builds: ask in chat instead. Then say on the board in one line what you did (board_message to all).',
+      ending].filter(Boolean).join('\n');
+    return { kind: 'model', job: 'generic', text, free: { changed, streak: streakBefore, state: 'waiting' }, done: async (r) => { if (r) this.free.record(r.messages); } };
+  }
+
+  /**
    * What a help turn does, in this order. Open requests of the teammate (only when something changed since the last help turn); a re-check of a
    * team unit whose goals are unknown (one agent: the first to claim a board mark "recheck UNIT #window" takes it); delivering what is carried;
    * the coded filler (a fuel round, gathering what the open goals need most); the goals the charter marked later. With none of these, a first
@@ -692,7 +734,7 @@ export function madeAChange(messages: Message[]): boolean {
   return false;
 }
 /** reason: why the agent stands by (it goes on the wait span). done gets the model turn's messages. */
-export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
+export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
 const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
 /**

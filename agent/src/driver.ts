@@ -19,6 +19,10 @@ import type { Focus } from './filler.ts';
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
 export const MAX_TEAM_WAIT_MS = 10 * 60_000;
 const TEAM_POLL_MS = 5000;
+/** Stay mode, team: a wait that has lasted this long makes the agent available for other work (a teammate's request, then free play). */
+export const WAIT_WORK_AFTER_MS = 30_000;
+/** Stay mode, team: the waited goal is evaluated again this often during a wait. */
+export const WAIT_RECHECK_MS = 2 * 60_000;
 /** Tasks one run spends helping a partner's part; after that it waits. */
 export const MAX_HELP_TURNS = 8;
 /** Times one stay-mode run reopens units found done on the board that do not hold now. */
@@ -325,7 +329,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };  const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
   const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}${toldMark.has(r.get(n.g.id) ?? {}) ? ` (${r.get(n.g.id)!.reason})` : ''}`);
 
-  let teamWaitMs = 0, idleTurns = 0, helpTurns = 0, toldSeen = '[]'; // toldSeen: the teammates' words the verdicts above were evaluated with
+  let waitSinceCheck = 0, teamWaitMs = 0, idleTurns = 0, helpTurns = 0, toldSeen = '[]'; // toldSeen: the teammates' words the verdicts above were evaluated with
   const lookTurns = new Map<string, number>(); // look turns per unknown goal id
   const lookRefunds = new Map<string, number>(); // look turns not counted because they made progress, per goal
   /** The latched state as a snapshot, for the resume file. */
@@ -842,6 +846,33 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();
         if (turn.kind === 'wait') {
           if (await wakeTurn('wait')) { results = await check(); continue; }
+          // Stay mode, team: the unit needs time. The waited goal is re-checked every WAIT_RECHECK_MS; after WAIT_WORK_AFTER_MS of standing a teammate's request, then a free-play turn (state waiting), takes the time.
+          if (o.stay && !killed) {
+            waitSinceCheck += TEAM_POLL_MS;
+            if (waitSinceCheck >= WAIT_RECHECK_MS) { waitSinceCheck = 0; results = await check(true); continue; }
+            if (teamWaitMs >= WAIT_WORK_AFTER_MS) {
+              const wt = await o.team.waitTurn(turn.reason, reported(results), MAX_HELP_TURNS, lastLow);
+              if (wt.kind === 'model') {
+                teamWaitMs = 0; waitSinceCheck = 0; helpTurns++; lastModelAt = Date.now(); lastIdleWhy = undefined;
+                const ws = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_job': wt.job, 'swarm.team_help_turn': helpTurns, 'swarm.team_help_waiting': true } });
+                if (wt.free) o.tracer.startSpan('free_play', { parent: ws, attributes: { 'swarm.free_play_state': wt.free.state ?? 'waiting', 'swarm.free_play_changed': wt.free.changed, 'swarm.free_play_streak': wt.free.streak } }).end();
+                let stepW = 0;
+                inflight = 0;
+                o.filler?.setFocus(undefined);
+                const out = await runModel(wt.text, tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
+                  if (!o.upkeep || killed) return;
+                  try { const line = (await o.upkeep.step({ boundary: stepW++ === 0, ...(signal ? { signal } : {}) }))?.line; if (line) lastLow = line; return line; } catch { return undefined; }
+                } });
+                ws.end();
+                try { await wt.done?.({ messages: out.messages }); } catch { /* the mark lapses by itself */ }
+                costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps;
+                if (killed) return await killedResult;
+                if (out.kind === 'stopped' && out.reason !== 'max_steps') { if (modelTrouble(out) && await modelWait()) { results = await check(); continue; } return end('stopped', `${out.reason}: ${out.detail}`, out.reason); }
+                results = await check();
+                continue;
+              }
+            }
+          }
           const t0 = Date.now();
           const w = o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': `${turn.reason}${waitNote()}`.slice(0, 500) } });
           teamWaitMs += TEAM_POLL_MS;
