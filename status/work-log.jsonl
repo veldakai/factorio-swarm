@@ -448,3 +448,4 @@
 {"at":"2026-12-21T01:05:52.538Z","item":"coal-take-need","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing coal fetch"}
 {"at":"2026-12-21T01:07:48.474Z","item":"coal-take-need","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes: whole-stack returns via bag ctrl-click"}
 {"at":"2026-12-21T01:15:43.705Z","item":"reload-client-ready","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"diagnose juno not ready after reload, fix settle and restart policy"}
+{"at":"2026-12-21T01:25:21.393Z","item":"dress-rehearsal","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"dress rehearsal 2: live session with stand-in human"}
