@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, boilerRate, boilerTarget, lastsSeconds, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, BOILER_SOON_SECONDS, QUICK_GAP_TICKS, MAX_BOILER_TRIES, TIDY_TICKS, type BoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, ADVICE_TICKS, BOILER_SOON_SECONDS, QUICK_GAP_TICKS, MAX_BOILER_TRIES, TIDY_TICKS, type BoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -19,13 +19,16 @@ const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}
 const lab = (m: Memory, tick = 0) => see(m, { name: 'lab', type: 'lab', position: { x: 5, y: 5 }, status: 'working' }, tick); // 60 kW: under the 100 kW floor, so 0.025 coal/s
 
 /** One agent's upkeep over a fake body: it records the walk, the takes and every round. */
-function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: string; chestCoal?: number | 'refused'; tick?: { v: number }; takeThrows?: boolean; team?: BoilerTeam }) {
+function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: string; chestCoal?: number | 'refused'; tick?: { v: number }; takeThrows?: boolean; team?: BoilerTeam; feedChest?: { at: Pos; coal: number } }) {
   const memory = o.memory ?? new Memory();
-  const st = { tick: o.tick ?? { v: 0 }, carried: o.carried ?? 0, calls: [] as string[], rounds: [] as { machines: string[]; target: number }[] };
+  const st = { tick: o.tick ?? { v: 0 }, carried: o.carried ?? 0, calls: [] as string[], puts: [] as { at: Pos; n: number }[], looks: [] as Pos[], feedCoal: o.feedChest?.coal ?? 0, rounds: [] as { machines: string[]; target: number }[] };
   const hands: UpkeepHands = {
     guiOpen: async () => false, cursor: async () => null, position: async () => ({ x: 0, y: 0 }), carried: async () => st.carried,
     walkTo: async () => ({ ok: true }),
     takeFrom: async () => { st.calls.push('take'); if (o.takeThrows) throw new Error('hand broke'); if (o.chestCoal === 'refused' || o.chestCoal === undefined) return { ok: false, reason: 'off limits to you', refused: true } as never; st.carried += o.chestCoal; return { ok: true, taken: { coal: o.chestCoal } }; },
+    putStacks: async (e, _item, n) => { st.puts.push({ at: e.position, n }); const moved = Math.min(n, st.carried); st.carried -= moved; st.feedCoal += moved; return { ok: true, moved }; },
+    clearCursor: async () => {},
+    look: async (e) => { st.looks.push(e.position); if (o.feedChest) see(memory, chestFact(o.feedChest.at, st.feedCoal), st.tick.v); },
     round: async (r) => {
       st.rounds.push({ machines: r.machines.map((m) => m.name), target: r.target });
       const rows = r.machines.map((m) => { const added = Math.min(r.target, st.carried); st.carried -= added; return { name: m.name, x: m.position.x, y: m.position.y, had: 0, added, now: added, status: 'working' }; });
@@ -38,6 +41,7 @@ function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: str
   const up = makeUpkeep({ memory, tick: async () => st.tick.v, hands, burn, now: () => 0, ...(o.team ? { boilerTeam: o.team } : o.board ? { boilerTeam: boardBoilerTeam(o.board, name, async () => st.tick.v) } : {}) });
   return { memory, st, up };
 }
+const chestFact = (at: Pos, coal: number): Hovered => ({ name: 'wooden-chest', type: 'container', position: at, ...(coal > 0 ? { contents: [{ name: 'coal', count: coal }] } : {}) } as Hovered);
 const tmpBoard = () => new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'boiler-board-')));
 
 test('a boiler reckoned to run dry in 2 minutes is fuelled in the next slot, before any drill, to a target that lasts 10 minutes', async () => {
@@ -186,14 +190,14 @@ test('high draw: a full slot lasting under 180 s says hand-fuelling cannot keep 
   see(a.memory, hover({ fuel: [{ name: 'coal', count: 5 }] }), 0);
   const r1 = (await a.up.step())!;
   assert.ok(r1.ran, r1.line);
-  assert.match(r1.line, /the boiler burns 27 coal per minute: hand-fuelling cannot keep up, build a coal feed \(a burner inserter from a coal chest, or a belt\)/);
+  assert.match(r1.line, /the boiler burns 27 coal a minute: put a chest of coal beside it with a burner inserter feeding the boiler, or bring a coal belt/);
   a.st.tick.v = 18000 - 10; assert.equal(await a.up.step(), undefined, 'not before 5 minutes');
   see(a.memory, hover({ fuel: [{ name: 'coal', count: 1 }] }), 17990);
   a.st.tick.v = 18000 + 10;
   const r2 = (await a.up.step())!;
   assert.ok(r2.ran, 'a trip after 5 minutes');
-  assert.doesNotMatch(r2.line, /cannot keep up/, 'said once');
-  assert.equal((await board.list('lead')).messages.filter((m) => /^boiler-feed/.test(m.text) && /cannot keep up/.test(m.text)).length, 1);
+  assert.doesNotMatch(r2.line, /put a chest of coal/, 'said once per 10 minutes');
+  assert.equal((await board.list('lead')).messages.filter((m) => /^boiler-feed/.test(m.text) && /put a chest of coal/.test(m.text)).length, 1);
 });
 
 test('the attempt cap resets after a fill that lasts', async () => {
@@ -298,4 +302,177 @@ test('a boiler of unknown status (remembered, never hovered) is treated as befor
   const rep = (await a.up.step({ boundary: false }))!;
   assert.ok(rep.ran && rep.ok, JSON.stringify(rep));
   assert.deepEqual(a.st.rounds, [{ machines: ['boiler'], target: 20 }]);
+});
+
+// ---- no empty trips: a trip is due only when it adds a worthwhile fill ----
+const ROW: Pos = { x: 5, y: 5 };
+/** A plant of lab, 6 assembling-machine-2 and an inserter: 973 kW, 14.6 coal a minute. */
+const plant146 = (m: Memory) => { lab(m); for (let i = 0; i < 6; i++) see(m, { name: 'assembling-machine-2', type: 'assembling-machine', position: { x: 10 + 4 * i, y: ROW.y }, status: 'working' }, 0); see(m, { name: 'inserter', type: 'inserter', position: { x: 7, y: 6 }, status: 'working' }, 0); };
+const rate146 = (m: Memory) => boilerRate(m, { tick: 0, wall: 0 }, burn);
+const visited = async (setup: (m: Memory) => void, coal: number, ageSeconds: number) => {
+  const a = agent({ carried: 200 });
+  setup(a.memory);
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: coal }] }), 0);
+  a.st.tick.v = ageSeconds * 60;
+  return { rep: await a.up.step(), a };
+};
+
+test('14.6 coal a minute: a boiler at 49 of 50 is not visited (the old trigger fired at 176 s left), at 20 of 50 it is', async () => {
+  const probe = new Memory(); plant146(probe);
+  assert.equal(Math.round(rate146(probe) * 600) / 10, 14.6);
+  assert.equal((await visited(plant146, 49, 25)).rep, undefined, '49 coal seen 25 s ago: about 43 left, over half: no trip for 7 coal');
+  const low = await visited(plant146, 20, 0);
+  assert.ok(low.rep?.ran && low.rep.ok, 'dry in 82 s: visited');
+  assert.deepEqual(low.a.st.rounds, [{ machines: ['boiler'], target: 50 }], 'a full slot as the target');
+});
+
+test('14.6 coal a minute: half a slot is the line (25 does not go, 24 does) and the fill is the other half', async () => {
+  assert.equal((await visited(plant146, 25, 0)).rep, undefined);
+  const r = await visited(plant146, 24, 0);
+  assert.ok(r.rep?.ran, 'under half a slot: due');
+  assert.match(r.rep!.line, /added 50 coal|it holds 50 now/);
+});
+
+test('dry within 90 s goes whatever the half-slot rule says (27 coal a minute: 40 coal last 89 s, 41 last 91 s)', async () => {
+  const hot = (m: Memory) => { see(m, { name: 'lab', type: 'lab', position: { x: 5, y: 5 }, status: 'working' }, 0); for (let i = 0; i < 40; i++) see(m, { name: 'assembling-machine-2', type: 'assembling-machine', position: { x: 10 + 4 * i, y: 5 }, status: 'working' }, 0); };
+  assert.ok((await visited(hot, 40, 0)).rep?.ran, '89 s left: due though 40 is over half');
+  assert.equal((await visited(hot, 41, 0)).rep, undefined, '91 s left and over half: not yet');
+});
+
+test('early base, 2 coal a minute: the trigger and the fill are what they were (6 coal go at 178 s, a 10 minute target of 21)', async () => {
+  const base = (m: Memory) => { lab(m); see(m, { name: 'assembling-machine-1', type: 'assembling-machine', position: { x: 8, y: 5 }, status: 'working' }, 0); }; // 135 kW
+  assert.equal((await visited(base, 7, 0)).rep, undefined, '207 s: not yet');
+  const r = await visited(base, 6, 0);
+  assert.ok(r.rep?.ran && r.rep.ok, '178 s: due');
+  assert.deepEqual(r.a.st.rounds, [{ machines: ['boiler'], target: 21 }]);
+  assert.match(r.rep!.line, /added 21 coal, it holds 21 now/);
+});
+
+test('trips at 14.6 coal a minute are about 100 s apart (before: every 30 s), 25 coal or more each', async () => {
+  const a = agent({ carried: 5000 });
+  plant146(a.memory);
+  const trips: number[] = [];
+  for (let sec = 0; sec <= 600; sec += 5) {
+    a.st.tick.v = sec * 60;
+    // the boiler as a look at this moment would show it: 50 at the last fill, less 14.6 a minute
+    const last = trips.length ? trips[trips.length - 1] : 0, left = Math.max(0, Math.floor(50 - (sec - last) * 0.2433));
+    if (sec === 0) continue;
+    see(a.memory, hover({ fuel: [{ name: 'coal', count: left }] }), a.st.tick.v);
+    if ((await a.up.step())?.ran) trips.push(sec);
+  }
+  assert.ok(trips.length >= 5 && trips.length <= 7, 'trips in 10 minutes: ' + trips.join(','));
+  for (let i = 1; i < trips.length; i++) assert.ok(trips[i] - trips[i - 1] >= 95, 'gap ' + (trips[i] - trips[i - 1]));
+});
+
+test('hand-feeding that cannot keep up: the advice (chest, burner inserter, belt) once per 10 minutes, to the model and the board', async () => {
+  const board = tmpBoard();
+  const a = agent({ carried: 5000, board, name: 'juno' });
+  plant146(a.memory);
+  const advised: number[] = [];
+  for (let tick = 0; tick <= 40 * 3600; tick += 6000) { // a look every 100 s: the boiler nearly dry at each
+    a.st.tick.v = tick;
+    see(a.memory, hover({ fuel: [{ name: 'coal', count: 10 }] }), tick);
+    const r = await a.up.step();
+    if (r && /put a chest of coal beside it with a burner inserter feeding the boiler, or bring a coal belt/.test(r.line)) advised.push(tick);
+  }
+  assert.equal(advised[0], 24000, 'the 5th fill in 10 minutes is more than 4');
+  assert.ok(advised[1] - advised[0] >= ADVICE_TICKS, 'not again before 10 minutes: ' + advised.join(','));
+  assert.equal(advised.length, Math.floor((40 * 3600 - 24000) / ADVICE_TICKS) + 1);
+  assert.equal((await board.list('lead')).messages.filter((m) => /^boiler-feed/.test(m.text)).length, advised.length, 'the board hears each time too');
+  assert.match((await board.list('lead')).messages.find((m) => /^boiler-feed/.test(m.text))!.text, /the boiler burns 14\.6 coal a minute: put a chest of coal/);
+});
+
+// ---- a feed chest beside the boiler ----
+const INS: Pos = { x: -41.5, y: -0.5 }, CHEST: Pos = { x: -41.5, y: 0.5 }, SOURCE: Pos = { x: 3, y: 3 };
+const chestFed = (o: { chestCoal: number; boilerCoal: number; insStatus?: string; carried?: number; board?: Board; name?: string; tick?: { v: number }; placedOnly?: boolean }) => {
+  const a = agent({ carried: o.carried ?? 0, chestCoal: 400, feedChest: { at: CHEST, coal: o.chestCoal }, ...(o.board ? { board: o.board } : {}), ...(o.name ? { name: o.name } : {}), ...(o.tick ? { tick: o.tick } : {}) });
+  lab(a.memory); chestOf(a.memory, 500);
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: o.boilerCoal }] }), 0);
+  see(a.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status: o.insStatus ?? 'working' } as Hovered, 0);
+  if (o.placedOnly) a.memory.remember('placed', `wooden-chest@${CHEST.x},${CHEST.y}`, { name: 'wooden-chest', position: CHEST }, { tick: 0, wall: 0 });
+  else see(a.memory, chestFact(CHEST, o.chestCoal), 0);
+  return a;
+};
+
+test('feed chest reckoned above 100: no boiler trip, even with the boiler nearly dry in the look', async () => {
+  const a = chestFed({ chestCoal: 150, boilerCoal: 3 }); // 3 coal would be 120 s: due without the chest
+  assert.equal(await a.up.step(), undefined);
+  assert.deepEqual(a.st.calls, []);
+  assert.deepEqual(a.st.rounds, []);
+});
+
+test('feed chest drains at the measured rate since its look: 130 coal at 0.025 coal/s are under 100 after 20 minutes', async () => {
+  const a = chestFed({ chestCoal: 130, boilerCoal: 50 });
+  a.st.tick.v = 19 * 3600; assert.equal(await a.up.step(), undefined, '130 - 28.5 = 101');
+  a.st.tick.v = 21 * 3600;
+  assert.match((await a.up.step())!.line, /^feed chest topped up/);
+});
+
+test('feed chest under 100: one trip brings up to 400 from the source chest into it, looks at it, posts one line; the boiler is not touched', async () => {
+  const board = tmpBoard();
+  const a = chestFed({ chestCoal: 50, boilerCoal: 3, board, name: 'juno' });
+  const rep = (await a.up.step())!;
+  assert.ok(rep.ran && rep.ok, rep.line);
+  assert.match(rep.line, /^feed chest topped up: 400 coal into the wooden-chest at -41\.5, 0\.5 \(it held about 50\)/);
+  assert.deepEqual(a.st.puts, [{ at: CHEST, n: 400 }]);
+  assert.deepEqual(a.st.looks.filter((p) => p.x === CHEST.x && p.y === CHEST.y).length, 1, 'the hover that makes the fact fresh');
+  assert.equal(a.st.calls.length, 1, 'one take, from the source: never from the feed chest');
+  assert.deepEqual(a.st.rounds, [], 'the boiler is not hand-fuelled');
+  assert.deepEqual((await board.list('lead')).messages.filter((m) => /^feed chest topped up: 400 coal/.test(m.text)).length, 1);
+  assert.equal(await a.up.step(), undefined, 'now 450: nothing to do');
+});
+
+test('a chest known only from placing it (never looked at) counts as empty: it is served', async () => {
+  const a = chestFed({ chestCoal: 0, boilerCoal: 50, placedOnly: true });
+  assert.match((await a.up.step())!.line, /^feed chest topped up/);
+});
+
+test('feed chest empty and the boiler nearly dry: the boiler is hand-fed first, the chest next', async () => {
+  const a = chestFed({ chestCoal: 0, boilerCoal: 3, carried: 100 });
+  const first = (await a.up.step())!;
+  assert.match(first.line, /^the boiler at -41\.5, -2 runs dry/);
+  assert.equal(a.st.rounds.length, 1);
+  assert.doesNotMatch(first.line, /put a chest of coal/, 'it has a feed: no advice to build one');
+  a.st.tick.v = 60;
+  const second = (await a.up.step())!;
+  assert.match(second.line, /^feed chest topped up/);
+  assert.equal(a.st.rounds.length, 1);
+});
+
+test('feed chest empty, boiler not dry: the chest first', async () => {
+  const a = chestFed({ chestCoal: 0, boilerCoal: 40 });
+  assert.match((await a.up.step())!.line, /^feed chest topped up/);
+  assert.equal(a.st.rounds.length, 0);
+});
+
+test('a burner inserter with no fuel is said once, and the boiler is hand-fed meanwhile', async () => {
+  const a = chestFed({ chestCoal: 300, boilerCoal: 3, carried: 100, insStatus: 'no_fuel' });
+  const first = (await a.up.step())!;
+  assert.match(first.line, /^the burner-inserter at -41\.5, -0\.5 that feeds the boiler has no fuel/);
+  assert.equal(first.ran, false);
+  a.st.tick.v = 30;
+  assert.match((await a.up.step())!.line, /^the boiler at -41\.5, -2 runs dry/);
+  assert.equal(a.st.rounds.length, 1);
+});
+
+test('a chest with no inserter, or an inserter on the wrong side, is no feed: the boiler is hand-fed as before', async () => {
+  const a = agent({ carried: 100 });
+  lab(a.memory); see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), 0);
+  see(a.memory, chestFact({ x: -41.5, y: 0.5 }, 300), 0);
+  assert.ok((await a.up.step())?.ran, 'chest only');
+  const b = agent({ carried: 100 });
+  lab(b.memory); see(b.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), 0);
+  see(b.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status: 'working' } as Hovered, 0);
+  see(b.memory, chestFact({ x: -41.5, y: -1.5 }, 300), 0); // between the inserter and the boiler: not on the other side
+  assert.ok((await b.up.step())?.ran, 'wrong side');
+  assert.equal(b.st.rounds.length, 1);
+});
+
+test('two agents, one chest service: one claims, the other does nothing', async () => {
+  const board = tmpBoard(), tick = { v: 0 };
+  const a = chestFed({ chestCoal: 50, boilerCoal: 40, board, name: 'juno', tick }), b = chestFed({ chestCoal: 50, boilerCoal: 40, board, name: 'pax', tick });
+  const out = await Promise.all([a.up.step(), b.up.step()]);
+  assert.equal(out.filter((r) => r?.ran).length, 1);
+  assert.equal(a.st.puts.length + b.st.puts.length, 1);
+  assert.equal((await board.list('lead')).claims.length, 0, 'the claim is let go');
 });

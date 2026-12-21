@@ -275,17 +275,20 @@ measured between two looks that both saw the boiler working. Working, unit-teste
 
 | Rule | Value |
 |---|---|
-| Trigger | the boiler's fuel runs out within 180 s; its own clock, not held by the 300 s gap or by a build in hand; a window open or an item in the hand still defers it |
+| Trigger | the boiler's fuel runs out within 180 s, and the trip is worth it (next row); its own clock, not held by the 300 s gap or by a build in hand; a window open or an item in the hand still defers it |
+| Worth a trip | the boiler holds under half a slot (25 coal) or runs dry within 90 s, and the fill adds 10 coal or more unless it runs dry within 90 s. Otherwise no trip: at 14.6 coal a minute the old trigger fired about 25 s after a fill and added 1 to 4 coal. Now a trip comes when 24 coal are left (about every 100 s, 25 or more coal each, 6 trips in 10 minutes instead of 20); at 2 coal a minute nothing changes (a trip at 6 coal left, about every 7 minutes, to 21) |
 | Order | before any drill: the step fuels the boiler alone, the drills follow in the next slot |
 | Target | coal for 10 minutes at the rate, at least 20, at most 50 (the slot holds one stack): 161 kW is 25 coal, 270 kW is 41 |
 | Coal | the bag, else a remembered chest (the same fetch as above) |
 | Team | the agent that reaches the boiler first claims a 5 x 5 area round it on the board; the others read the post `boiler-fuelled X,Y coal=N lasts=M min` and do not repeat it while it lasts. A claim refused for another reason (4 claims held, a build claim or a human's area over the boiler) is no teammate fuelling: that agent goes without the claim. Wired in `run.ts` for `--team` runs with a board; a single agent fuels alone |
 | Coal from a teammate | the coal chest of a teammate agent may be taken from by upkeep and `refuel_round` (coal, wood only; the chest keeps 10, and the board gets one line per chest per 10 minutes). A human's chest and other items are not touched by routines |
-| High draw | a full slot (50 coal) that lasts under 180 s: the line and one board post say `hand-fuelling cannot keep up, build a coal feed`, and the step goes once per 5 minutes |
+| High draw | a full slot (50 coal) that lasts under 180 s: the step goes once per 5 minutes |
+| Advice | when hand-feeding cannot keep up (the row above, or more than 4 fills in 10 minutes), once per 10 minutes the top line and one board post say `the boiler burns N coal a minute: put a chest of coal beside it with a burner inserter feeding the boiler, or bring a coal belt`. Nothing is built by code |
+| Feed chest | a burner inserter (or inserter) within 2 tiles of the boiler and a chest within 2 tiles of it on the far side, from the agent's own looks and placings. While the chest is reckoned to hold coal (last look, less the boiler's rate since) the boiler is never hand-fed. A chest reckoned under 100 coal (a chest never looked at counts as empty) gets one trip: coal from the known chest (the fetch above, never the feed chest itself), up to 400, put in with the stack gesture, a hover look, one board post `feed chest topped up: N coal`. Chest empty and the boiler under the trigger: the boiler is hand-fed first, the chest next. An inserter seen without fuel, or a boiler seen dry beside a chest reckoned full, is said once and the boiler is hand-fed. The chest trip takes the same one-agent claim (a post that the boiler was fuelled does not stop it). Unit-tested only, not yet live |
 | No coal | one board post `boiler-dry` with the amount needed, per dry spell; the model's top line: `the boiler at X, Y runs dry in about 2 min: power will drop; bring coal`; retry after 90 s, at most 40 attempts without a fill that lasts (a successful fill resets the count). A measured rate holds 10 game minutes and ends when the electric machines known change |
 
 `refuel_round` visits a boiler first and fills it to the same target (never below the `target` asked, at least 20); the result has `boiler`
-(fuel and minutes it lasts) and `lastsMinutes` on the boiler's row. Not done: a coal feed built into the base (burner inserter from a chest). The final supply reckons the boiler by the same rate.
+(fuel and minutes it lasts) and `lastsMinutes` on the boiler's row. Building the coal feed is the model's job (see Advice). The final supply reckons the boiler by the same rate.
 
 **Watch rounds** (same file). While the open goal is a sustained working goal (`working_count` with `sustainMinutes`), the driver passes
 upkeep the machines the goal names, from Memory. Before a model step a look-only tour hovers them all, so the window gets samples
