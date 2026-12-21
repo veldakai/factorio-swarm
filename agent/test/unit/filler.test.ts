@@ -315,3 +315,29 @@ test('a death during the wait ends it within one slice (the also hook of the too
   assert.ok(out.waited < 20, String(out.waited));
   assert.match(out.lines[0], /you died or your body was replaced/);
 });
+
+test('a wait on a machine that has no power ends at once with the reason (not after the full wait)', async () => {
+  const r = rig({ hovered: () => furnace({ name: 'inserter', type: 'inserter', status: 'no_power', electric: { connected: false } }), focus: null });
+  const out = await r.waiter.wait({ kind: 'status', status: 'working', at: { name: 'inserter', position: FURNACE } }, 150);
+  assert.equal(out.ended, 'blocked');
+  assert.equal(out.held, false);
+  assert.ok(out.waited < 2, String(out.waited));
+  assert.equal(out.blocked?.electric, 'unconnected');
+  assert.match(out.lines[0], /ended early because it cannot happen now: the inserter at 40, 0 has no power: it is not connected to an electric network/);
+});
+
+test('a wait on a machine with no fuel ends at once; an item wait on it too', async () => {
+  const r = rig({ hovered: () => furnace({ status: 'no_fuel' }), focus: null });
+  const a = await r.waiter.wait({ kind: 'status', status: 'working', at: { name: 'stone-furnace', position: FURNACE } }, 150);
+  assert.deepEqual([a.ended, a.waited < 2], ['blocked', true]);
+  assert.match(a.lines[0], /has no fuel: put coal in it/);
+  const b = await rig({ hovered: () => furnace({ status: 'no_fuel' }), focus: null }).waiter.wait(items(10), 150);
+  assert.equal(b.ended, 'blocked');
+});
+
+test('a wait that runs out says the status the machine had at the end', async () => {
+  const r = rig({ hovered: () => furnace({ status: 'working' }), focus: null });
+  const out = await r.waiter.wait(items(10), 3);
+  assert.equal(out.ended, 'max');
+  assert.match(out.lines[0], /not yet \(3 iron-plate in the stone-furnace at 40, 0, which is working\)/);
+});

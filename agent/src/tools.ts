@@ -20,6 +20,7 @@ import type { RateCheck } from './goals.ts';
 import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waiter } from './filler.ts';
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
+import { powerLine, withPower } from './power-feedback.ts';
 import { actWith, buildHands, gatherHands, powerHands, readOnlyHands } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
@@ -287,12 +288,15 @@ export const lookAt: Tool = {
   description:
     'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
-    'If the thing is off screen it walks within reach of it first (up to 150 tiles) and says how far it walked; no need to walk_to before.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer.',
+    'If the thing is off screen it walks within reach of it first (up to 150 tiles) and says how far it walked; no need to walk_to before.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
+    'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
     const r = await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined });
     if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it
-    return seen(r, hoveredOut);
+    const out = seen(r, hoveredOut);
+    if (!r.ok || !out.ok) return out;
+    try { return withPower(out, await powerLine(h, r.value, false)); } catch { return out; }
   },
 };
 
@@ -578,7 +582,8 @@ export const place: Tool = changing({
     'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, an inserter picks up from that side ' +
     '(and drops on the opposite one), a boiler puts its steam out that side. Leave it out for things that do not turn. The result says which way it ended up facing. ' +
     'Returns the new entity once it is visible there; a mining drill also says where it drops ("drops_at": the tile a chest or furnace goes on). If your own character stands on the spot it steps aside and builds. ' +
-    'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block.',
+    'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block. ' +
+    'A machine that needs electricity (assembling machine, inserter, drill, lab) is hovered afterwards: with no power the first field "power" says why and what to do (the nearest pole and a spot for a new one).',
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction }, ['item', 'x', 'y']),
   run: (h, i) => placeMakingRoom(h, i.item as string, { x: i.x as number, y: i.y as number }, i.direction as (typeof DIRS)[number] | undefined),
 }, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
@@ -601,7 +606,7 @@ export const pickUpEntity: Tool = changing({
   run: (h, i) => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
 }, ['inventory', 'around', 'at']);
 
-export const placeInserterTool: Tool = changing({
+export const placeInserterTool: Tool = checkingPower(changing({
   name: 'place_inserter',
   description:
     'Build an inserter on a tile so that it carries items toward a direction: it picks up from the tile behind it and drops on the tile in front. ' +
@@ -616,7 +621,24 @@ export const placeInserterTool: Tool = changing({
     if (!r.ok) return r;
     return { ok: true, name: r.entity.name, pickup_tile: r.pickupTile, drop_tile: r.dropTile, pickup_from: r.pickupFrom ?? null, drop_into: r.dropInto ?? null };
   },
-}, ['inventory', 'around', 'at']);
+}, ['inventory', 'around', 'at']));
+
+/** place_inserter: afterwards the inserter is hovered once; with no power its first field "power" says why and what to do. A failing look leaves the result as it was. */
+function checkingPower(tool: Tool): Tool {
+  return {
+    ...tool,
+    description: `${tool.description} An inserter that stands where no pole reaches (it needs electricity) gets a first field "power": the nearest pole and a spot for a new one.`,
+    async run(h, i) {
+      const r = await tool.run(h, i);
+      if (!r.ok) return r;
+      try {
+        const l = await h.looks.at({ name: r.name as string, position: { x: i.x as number, y: i.y as number } }, { refresh: true });
+        if (l.ok) return withPower(r, await powerLine(h, l.value, true));
+      } catch { /* the inserter stands; the look is only a memory */ }
+      return r;
+    },
+  };
+}
 
 export const layBeltTool: Tool = changing({
   name: 'lay_belt',
@@ -881,7 +903,8 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       'until "status": the machine (where) shows the status (what), for example working or full_output; ' +
       'until "research": the technology (what) is researched; ' +
       'until "seconds": only time passing, the last resort (what and where are empty, count 0). ' +
-      'It stays still while a window is open or your hand holds an item, so close windows first. Returns two lines: how the wait ended, and what was done meanwhile.',
+      'It stays still while a window is open or your hand holds an item, so close windows first. Returns two lines: how the wait ended, and what was done meanwhile. ' +
+      'When the machine you wait on cannot reach the condition for a reason visible now (no power, not connected to a pole, no fuel, no recipe, full output) the wait ends at once with "blocked" saying why and what to do; a wait that runs out says the machine\'s status at the end.',
     input_schema: schema({
       until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'seconds'] },
       what: { type: 'string', description: 'The item (iron-plate), the status (working) or the technology (automation) to wait for. Empty for seconds.' },
@@ -896,7 +919,18 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       if (!p.ok) return { ok: false, reason: p.reason };
       const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick, ...(interrupted ? { interrupted } : {}) }); // no focus: it only looks
       const r = await w.wait(p.cond, i.max_seconds as number, orDied(h)); // the waiter's own hook is the chat; this one ends the wait when the character dies
-      return { ok: true, held: r.held, ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
+      let blocked: string | undefined;
+      if (r.blocked) {
+        blocked = `the ${r.blocked.machine.name} at ${r.blocked.machine.position.x}, ${r.blocked.machine.position.y} ${r.blocked.why}`;
+        if (r.blocked.electric) { // the same advice a look gives: nearest pole and a spot, or the boiler
+          try {
+            const l = await h.looks.at({ name: r.blocked.machine.name, position: r.blocked.machine.position }, { refresh: true });
+            const line = l.ok ? await powerLine(h, l.value, false) : undefined;
+            if (line) blocked = line;
+          } catch { /* the plain reason stands */ }
+        }
+      }
+      return { ok: true, held: r.held, ...(blocked ? { blocked, ended_early: true } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
     },
   };
 }
@@ -947,7 +981,10 @@ export function lookingAfterPlace(tool: Tool): Tool {
       const r = await tool.run(h, i);
       if (!r.ok) return r;
       const e = r.entity as { name?: string; position?: { x: number; y: number } } | undefined;
-      try { await h.looks.at({ name: e?.name ?? (i.item as string), position: e?.position ?? { x: i.x as number, y: i.y as number } }, { refresh: true }); } catch { /* the entity is placed; its look is only a memory */ }
+      try {
+        const l = await h.looks.at({ name: e?.name ?? (i.item as string), position: e?.position ?? { x: i.x as number, y: i.y as number } }, { refresh: true });
+        if (l.ok) return withPower(r, await powerLine(h, l.value, true)); // a machine that draws power and has none: the first field says why
+      } catch { /* the entity is placed; its look is only a memory */ }
       return r;
     },
   };

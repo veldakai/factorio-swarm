@@ -323,7 +323,7 @@ moment the condition holds.
 | `until` status | machine `where` shows status `what` (hover) |
 | `until` research | technology `what` is researched (HUD, then the research screen) |
 | `until` seconds | plain time, the last resort |
-| `max_seconds` | 1 to 150 (ends at once on a chat line) |
+| `max_seconds` | 1 to 150 (ends at once on a chat line, or when the machine waited on is blocked: see Power feedback) |
 
 Between steps the condition is looked at again (about every step, and every 5 s while idle). Filler steps, in this order; the
 first one that has something to do runs, at most about 10 s each:
@@ -367,6 +367,28 @@ The `place` tool (live-tested on server `po`: own character on a drill's drop ti
 | Another player's character or a building is there | Fails with `not placed: blocked by NAME at X, Y` (`another player's character` for a person); it does not move |
 | An item lies on the spot | Does not block (measured: can_place is true with only an item there); named in the failure if something else blocks |
 | A mining drill was placed | The result has `drops_at`, the centre of the tile its output lands on, turned with its direction |
+
+## Power feedback: why a machine has no power
+
+Status: built, unit tested and live tested (server and client of one run, background profile: unpowered inserter 6 tiles from a pole gets the pole and a spot, a pole at that spot powers it by ground truth, a powered spot gives no line, a dry network is named, a wait ends in 0.1 s). A machine that draws electricity (the hover finds an input
+electric energy source in its prototype: inserter, assembling machine, drill, lab, nothing hard-coded) is looked at after `place` and
+`place_inserter`, and on `look_at`. With no power the result's first field after `ok` is `power`:
+
+| Hover reads | `power` says |
+|---|---|
+| not connected (no pole's supply square covers it) | outside every supply area; nearest pole on screen with distance and supply size; a free tile for a new pole within wire reach of that pole and supply reach of the machine. No pole on screen: says so and names the remembered pole or engine |
+| connected, nothing on the network produced power in the last 5 s | the network has no power; check the boiler fuel at the boiler's position |
+| connected and producing | nothing |
+
+Fields read, all read-only, on the entity under the cursor (`rig/src/senses.ts`, `Hovered.electric`): `electric_network_id` (empty =
+the tooltip's "not connected to electric network"), the network's flow count over 5 s (`electric_network_statistics`), and
+`energy` / `electric_buffer_size` (the satisfaction bar). The pole's supply half-side and wire reach come from its prototype; the
+free tile from the placement probe (the green or red ghost). The geometry is in `rig/src/pole-geometry.ts`.
+
+`wait_until` on a machine ends at once, and says why, when the hover shows it cannot reach the condition: `no_power` (not
+connected, or nothing produces), `no_fuel`, `no_recipe`, `full_output` (not for furnaces: the collect filler empties those).
+The result has `blocked` and `ended_early`. A wait that runs out names the machine's status at the end. A network that stops producing reads as dry about 20 s later (the flow count window); until then a machine in it shows no `power` line. Not done: "nothing to
+pick up" for an inserter (it flips between working and waiting for items while the source makes things).
 
 ## craft: hand crafting says why
 

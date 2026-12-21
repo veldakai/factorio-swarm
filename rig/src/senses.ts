@@ -328,6 +328,13 @@ export type Hovered = {
   ammo?: Item[]; // ammo turrets
   drop_target?: { name: string; position: Pos }; // mining drills: what the output arrow points at (a furnace, a chest), nothing when it drops on the ground
   mining_target?: { name: string; position: Pos }; // mining drills: the ore tile under the drill's mining area that it works
+  /**
+   * Machines that draw electricity (the prototype has an input electric energy source): read-only fields of the entity under the cursor.
+   * connected: electric_network_id is set (a pole's supply square covers it); false is the tooltip's "not connected to electric network".
+   * producing: some generator on that network delivered energy in the last 5 seconds (electric_network_statistics output flow count).
+   * charge: energy / electric_buffer_size (the satisfaction bar), 0 to 1. Only for connected machines.
+   */
+  electric?: { connected: boolean; producing?: boolean; charge?: number };
 };
 
 const HOVERED = PRE + `
@@ -362,7 +369,28 @@ elseif t == 'assembling-machine' or t == 'furnace' then
 elseif t == 'ammo-turret' then
   ammo = items(e.get_inventory(defines.inventory.turret_ammo))
 end
-return J{name = e.name, type = t, position = e.position,
+local el
+local es = e.prototype.electric_energy_source_prototype
+if es and (es.usage_priority == 'primary-input' or es.usage_priority == 'secondary-input') then
+  local id = e.electric_network_id
+  el = {connected = id ~= nil}
+  if id then
+    local prod = false
+    local st -- the statistics belong to the network, read through a pole of it (what the pole's window shows); "output" is what generators deliver
+    for _, pole in ipairs(e.surface.find_entities_filtered{type = 'electric-pole', position = e.position, radius = 20}) do
+      if pole.electric_network_id == id then st = pole.electric_network_statistics break end
+    end
+    if st then
+      for n in pairs(st.output_counts) do
+        if st.get_flow_count{name = n, category = 'output', precision_index = defines.flow_precision_index.five_seconds, count = false} > 0 then prod = true break end
+      end
+    end
+    el.producing = prod
+    local buf = e.electric_buffer_size
+    if buf and buf > 0 then el.charge = math.floor(e.energy / buf * 100 + 0.5) / 100 end
+  end
+end
+return J{name = e.name, type = t, position = e.position, electric = el,
   status = e.status and rev(defines.entity_status, e.status) or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,

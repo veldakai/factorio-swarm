@@ -1,0 +1,89 @@
+// Unit: what a machine without power is told (first field "power" of place, place_inserter and look_at; wait_until ends early).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Hovered } from '../../../rig/src/senses.ts';
+import { blockerOf, electricState, powerLine, withPower, type PoleIo } from '../../src/power-feedback.ts';
+import { defaultTools } from '../../src/tools.ts';
+import { fakeHands } from './helpers.ts';
+
+const box = (x: number, y: number, h = 0.5) => ({ left_top: { x: x - h, y: y - h }, right_bottom: { x: x + h, y: y + h } });
+const ent = (name: string, type: string, x: number, y: number, h = 0.5) => ({ name, type, position: { x, y }, box: box(x, y, h), direction: 0, minable: true, dist: 1 });
+const ins = (electric: Hovered['electric'], over: Partial<Hovered> = {}): Hovered => ({ name: 'inserter', type: 'inserter', position: { x: 10.5, y: 0.5 }, status: 'no_power', electric, ...over });
+const PRO = { 'small-electric-pole': { name: 'small-electric-pole', supplyArea: 2.5, wireReach: 7.5 }, 'steam-engine': undefined, inserter: { name: 'inserter', box: box(0, 0, 0.15) } } as any;
+const io = (free = true): PoleIo => ({ protos: async () => PRO, free: async (_n, spots) => spots.map(() => free) });
+const SCREEN = { left_top: { x: -20, y: -20 }, right_bottom: { x: 30, y: 20 } };
+const around = (entities: any[]) => async () => ({ ok: true, value: { rect: SCREEN, entities, resources: [] }, tick: 1, ageTicks: 0, remembered: false });
+
+test('the three electric states come from what the hover reads', () => {
+  assert.equal(electricState(ins({ connected: false })), 'unconnected');
+  assert.equal(electricState(ins({ connected: true, producing: false, charge: 0 })), 'dry');
+  assert.equal(electricState(ins({ connected: true, producing: true, charge: 1 })), 'fine');
+  assert.equal(electricState(ins(undefined)), 'unknown'); // a chest, a furnace: nothing to say
+});
+
+test('not connected: the first line names the nearest pole, its distance, and a free spot within reach of both', async () => {
+  const { hands } = fakeHands({}, { around: around([ent('small-electric-pole', 'electric-pole', 4.5, 0.5), ent('inserter', 'inserter', 10.5, 0.5, 0.5)]) });
+  const line = await powerLine(hands as any, ins({ connected: false }), true, io());
+  assert.match(line!, /^placed, but it has no power: it is outside every pole's supply area\. Nearest pole: small-electric-pole at 4\.5, 0\.5, 6 tiles away \(it supplies 2\.5 tiles around itself\)\. Place a small-electric-pole at about [\d.-]+, [\d.-]+ \(within 7\.5 tiles of that pole and within 2\.5 tiles of this machine\)\.$/);
+});
+
+test('not connected, no pole on screen: it says so and names the remembered engine', async () => {
+  const f = fakeHands({}, { around: around([]) });
+  f.memory.remember('placed', 'steam-engine@2,0', { name: 'steam-engine', position: { x: 2, y: 0 } }, { tick: 1, wall: 0 });
+  const line = await powerLine(f.hands as any, ins({ connected: false }), true, io());
+  assert.match(line!, /No pole is on screen\. The nearest one you remember: steam-engine at 2, 0, 8\.5 tiles away\./);
+  const none = await powerLine(fakeHands({}, { around: around([]) }).hands as any, ins({ connected: false }), false, io());
+  assert.match(none!, /^no power: .* No pole is on screen\. You remember no pole or engine\./);
+});
+
+test('not connected, no free spot: it says what to do instead of inventing one', async () => {
+  const { hands } = fakeHands({}, { around: around([ent('small-electric-pole', 'electric-pole', 4.5, 0.5)]) });
+  const line = await powerLine(hands as any, ins({ connected: false }), true, io(false));
+  assert.match(line!, /No free tile on screen is both within 7\.5 tiles of it and within 2\.5 tiles of this machine: place poles in a chain/);
+});
+
+test('connected but nothing produces power: it says the network has no power and where the boiler is', async () => {
+  const { hands } = fakeHands({}, { around: around([ent('boiler', 'boiler', 3.5, 6.5, 1.5)]) });
+  const line = await powerLine(hands as any, ins({ connected: true, producing: false, charge: 0 }), true, io());
+  assert.equal(line, 'placed, but it has no power: it is connected, but the network has no power: check the boiler fuel at 3.5, 6.5.');
+});
+
+test('a powered machine gets no line, and nothing is said of a chest', async () => {
+  const { hands } = fakeHands();
+  assert.equal(await powerLine(hands as any, ins({ connected: true, producing: true, charge: 1 }, { status: 'working' }), true, io()), undefined);
+  assert.equal(await powerLine(hands as any, { name: 'iron-chest', type: 'container', position: { x: 1, y: 1 } }, true, io()), undefined);
+});
+
+test('the line is the first field after ok', () => {
+  assert.deepEqual(Object.keys(withPower({ ok: true as const, entity: 1, direction: 'north' }, 'x')), ['ok', 'power', 'entity', 'direction']);
+  assert.deepEqual(Object.keys(withPower({ ok: true as const, entity: 1 }, undefined)), ['ok', 'entity']);
+});
+
+test('place and look_at carry the line as their first field (a hover that fails leaves the result as it was)', async () => {
+  const hov = ins({ connected: false });
+  const f = fakeHands({ place: async () => ({ ok: true, entity: { name: 'inserter', position: { x: 10.5, y: 0.5 } } }), self: async () => ({ position: { x: 9, y: 0 }, reach: { build: 10, reach: 10, resource: 2.7 } }) },
+    { at: async () => ({ ok: true, value: hov, tick: 1, ageTicks: 0, remembered: false }), around: around([]) });
+  const placed = await defaultTools().get('place')!.run(f.hands as any, { item: 'inserter', x: 10.5, y: 0.5 }) as any;
+  assert.equal(placed.ok, true);
+  assert.equal(Object.keys(placed)[1], 'power', JSON.stringify(Object.keys(placed)));
+  assert.match(placed.power, /^placed, but it has no power: it is outside every pole's supply area/);
+  const looked = await defaultTools().get('look_at')!.run(f.hands as any, { name: 'inserter', x: 10.5, y: 0.5 }) as any;
+  assert.equal(Object.keys(looked)[1], 'power');
+  assert.match(looked.power, /^no power: it is outside every pole's supply area/);
+  const dead = fakeHands({ place: async () => ({ ok: true, entity: { name: 'inserter', position: { x: 10.5, y: 0.5 } } }), self: async () => ({ position: { x: 9, y: 0 }, reach: { build: 10, reach: 10, resource: 2.7 } }) }, { at: async () => { throw new Error('dead'); } });
+  const quiet = await defaultTools().get('place')!.run(dead.hands as any, { item: 'inserter', x: 10.5, y: 0.5 }) as any;
+  assert.equal(quiet.ok, true);
+  assert.equal(quiet.power, undefined);
+});
+
+test('blockers: the reason and the fix, from the hover', () => {
+  assert.match(blockerOf(ins({ connected: false }), 'working')!.why, /not connected to an electric network/);
+  assert.equal(blockerOf(ins({ connected: false }), 'working')!.electric, 'unconnected');
+  assert.equal(blockerOf(ins({ connected: true, producing: false }), 'working')!.electric, 'dry');
+  assert.equal(blockerOf(ins({ connected: true, producing: true, charge: 0.9 }), 'working'), undefined); // the status is a moment old
+  assert.match(blockerOf(ins(undefined, { name: 'stone-furnace', status: 'no_fuel' }), 'working')!.why, /no fuel: put coal in it/);
+  assert.match(blockerOf(ins(undefined, { name: 'assembling-machine-1', status: 'no_recipe' }), 'working')!.why, /no recipe set/);
+  assert.match(blockerOf(ins(undefined, { name: 'assembling-machine-1', status: 'full_output' }), 'working')!.why, /full output/);
+  assert.equal(blockerOf(ins(undefined, { name: 'stone-furnace', status: 'full_output' }), 'working'), undefined); // the filler takes plates out of furnaces
+  assert.equal(blockerOf(ins({ connected: false }), 'no_power'), undefined); // waiting for that very status
+});
