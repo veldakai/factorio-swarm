@@ -828,7 +828,7 @@
           "title": "The boiler is fed from a coal chest by an inserter instead of by hand every 30 s",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "charter part landed (science-line-1 v3: boiler-feed unit and playbook step); upkeep part in live checks"
+          "note": "boiler advice in hint, tests, inserterEnds drop_into fix"
         }
       ]
     },
@@ -889,6 +889,13 @@
           "state": "done",
           "changed": "2026-12-21",
           "note": "live in lab12 (seed 1762014451): both agents moved from electric-start-1 to science-line-1 at about 44 min in the same session, across one reload; stage shown in play status; the stage chat line still shows internal names"
+        },
+        {
+          "id": "stage-end-closes",
+          "title": "The end-of-stage check closes: draining goals do not hold a finished stage open",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "review stage-end closes: team assign rejoin, drains, driver stay rule"
         }
       ]
     },
