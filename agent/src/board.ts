@@ -12,7 +12,13 @@ export type Rect = { x1: number; y1: number; x2: number; y2: number };
 export type Pos = { x: number; y: number };
 export type TaskState = 'open' | 'claimed' | 'done' | 'failed';
 /** A shared task is worked by every agent on the board (each its own share) and is done when all of them said so. */
-export type Task = { id: string; goal: string; state: TaskState; agent?: string; reason: string; by: string; shared?: boolean; also?: string[]; doneBy?: string[] };
+export type Task = { id: string; goal: string; state: TaskState; agent?: string; reason: string; by: string; shared?: boolean; also?: string[]; doneBy?: string[]; report?: Report };
+/** What a finished unit built: the entities of its goals with their places, from the finisher's own placements and looks. */
+export type Built = { name: string; x: number; y: number };
+/** The finisher's word on a done task: who, when, and where the things are (a teammate may rely on it and walk there). */
+export type Report = { by: string; at: number; built: Built[] };
+export const MAX_BUILT = 12;
+const cleanBuilt = (b: unknown): Built[] => (Array.isArray(b) ? b : []).filter((e): e is Built => !!e && typeof e.name === 'string' && Number.isFinite(e.x) && Number.isFinite(e.y)).slice(0, MAX_BUILT).map((e) => ({ name: e.name.slice(0, 60), x: e.x, y: e.y }));
 /** A short request from one agent to the team ("need: 20 iron plates at chest X"), open until met. */
 export type Request = { id: string; from: string; text: string; state: 'open' | 'met'; by?: string; at: number };
 export type Claim = { id: string; rect: Rect; owner: string; human: boolean; purpose: string; expiresAt: number | null };
@@ -203,7 +209,7 @@ export class Board {
       if (!t) return { ok: false, reason: `no task ${id}` };
       if (t.state !== 'failed') return { ok: false, reason: `task ${id} is ${t.state}${t.agent ? ' (' + t.agent + ')' : ''}, not failed` };
       if (onlyOwn && t.agent !== agent) return { ok: false, reason: `task ${id} failed for ${t.agent}` };
-      t.state = 'claimed'; t.agent = agent; t.reason = reason.slice(0, 200);
+      t.state = 'claimed'; t.agent = agent; t.reason = reason.slice(0, 200); delete t.report;
       if (t.shared) { t.also = []; t.doneBy = []; }
       emit({ kind: 'task_reopened', task: id, agent, reason: t.reason });
       emit({ kind: 'task_claimed', task: id, agent });
@@ -212,7 +218,7 @@ export class Board {
   }
 
   /** Marks a task the agent holds done or failed, with a one-line reason. Only the holder can. */
-  async complete(id: string, agent: string, state: 'done' | 'failed', reason: string): Promise<Res<{ task: Task }>> {
+  async complete(id: string, agent: string, state: 'done' | 'failed', reason: string, built?: Built[]): Promise<Res<{ task: Task }>> {
     return this.withLock((s, emit) => {
       this.touch(s, agent);
       const t = s.tasks.find((x) => x.id === id);
@@ -222,6 +228,7 @@ export class Board {
         if (!s.agents.every((a) => t.doneBy!.includes(a))) return { ok: true, task: t };
       } else if (t.state !== 'claimed' || t.agent !== agent) return { ok: false, reason: `task ${id} is not claimed by ${agent} (it is ${t.state}${t.agent ? ', ' + t.agent : ''})` };
       t.state = state; t.reason = reason.slice(0, 200);
+      if (state === 'done' && !t.shared) t.report = { by: agent, at: this.now(), built: cleanBuilt(built) };
       emit({ kind: 'task_' + state, task: id, agent, reason: t.reason });
       return { ok: true, task: t };
     });
@@ -234,7 +241,7 @@ export class Board {
       const t = s.tasks.find((x) => x.id === id);
       if (!t) return { ok: false, reason: `no task ${id}` };
       if (t.state !== 'done') return { ok: false, reason: `task ${id} is ${t.state}, not done` };
-      t.state = 'open'; t.reason = reason.slice(0, 200); delete t.agent;
+      t.state = 'open'; t.reason = reason.slice(0, 200); delete t.agent; delete t.report;
       if (t.shared) { t.also = []; t.doneBy = []; }
       emit({ kind: 'task_reopened', task: id, agent, reason: t.reason });
       return { ok: true, task: t };

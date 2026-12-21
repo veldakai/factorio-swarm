@@ -62,6 +62,19 @@ export function knownLines(memory: Memory, now: Clock, from?: Pos, cap = KNOWN_C
   return ['What you have built and know (from your own looks and placements; stale ones need a look_at before they count):', ...lines];
 }
 
+/** What a teammate said it built, from Memory (kind 'told', written by the team from the board): shown apart from the looks, and never read by a goal check. */
+export function toldLines(memory: Memory, nowMs: number, cap = 8): string[] {
+  const facts = memory.keys('told').map((k) => memory.recall<{ name: string; position: Pos; by: string; at?: number; unit: string }>('told', k, { tick: 0, wall: 0 })?.value).filter((v): v is NonNullable<typeof v> => !!v);
+  if (!facts.length) return [];
+  const groups = new Map<string, typeof facts>();
+  for (const f of facts) groups.set(`${f.by}|${f.unit}|${f.at ?? ''}`, [...(groups.get(`${f.by}|${f.unit}|${f.at ?? ''}`) ?? []), f]);
+  const lines = [...groups.values()].slice(0, cap).map((g) => {
+    const f = g[0]!;
+    return `- ${f.by} says (${f.unit}${f.at !== undefined ? `, ${age(Math.max(0, nowMs - f.at) / 1000 * 60)} ago` : ''}): ${g.map((x) => `${x.name} at ${where(x.position)}`).join('; ')}`;
+  });
+  return ['What teammates told you (their word, not your looks: walk there and look_at before it counts for your own checks):', ...lines];
+}
+
 /** What the agent knows, as one string: names, places and whether each was looked at (not ages). Equal strings mean the known list did not change. */
 export function knownSignature(memory: Memory, now: Clock): string {
   return knownThings(memory, now).map((k) => `${k.name}@${where(k.position)}${k.looked ? '+' : '-'}`).sort().join('|');

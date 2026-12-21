@@ -237,6 +237,11 @@ floods it. We start simple and make the channel a setting we can vary:
 In every variant, all agent-to-agent messages are logged and shown on the dashboard, so
 we and stream viewers can always read what agents say to each other.
 
+A teammate's report is knowledge, as when a player says "power is up, the plant is at the
+lake": a unit a teammate finished on the board counts as done for this agent by that word, with
+the places it built, until this agent's own look says otherwise (working, unit-tested, not yet
+seen live; details in [agent-runtime.md](agent-runtime.md)).
+
 ## Working with humans
 
 A chat line or ping is classified by a reflex: question, instruction, design, pattern,

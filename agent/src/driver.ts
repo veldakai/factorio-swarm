@@ -5,7 +5,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { deathLine, DEATH_KIND, DEATH_SLICE_MS, type DeathFact, type DeathWatch } from './death.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { createHash } from 'node:crypto';
-import { contradicted, knownLines, knownNames, knownSignature, staleOf } from './known.ts';
+import { contradicted, knownLines, knownNames, knownSignature, staleOf, toldLines } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
 import { entityNames, evaluate, goalLatch, lookAgeSeconds, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
@@ -243,11 +243,20 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const raw = evaluate(charter, { memory, events, tick, since, looks, final });
     live = raw;
     const out: Results = new Map();
+    // Team: a goal of a unit a teammate finished reads done by its word. This agent's own later look at such an entity that reads not_done wins:
+    // the unit stops being told and is re-opened on the board with the reason (once).
+    if (o.team) for (const n of nodes) {
+      const t = n.g.check ? o.team.toldGoal(n.g.id) : undefined;
+      if (t && o.team.contradicts(n.g, raw.get(n.g.id))) o.team.dropTold(o.team.unitOf(n.g.id)?.id ?? '', `${t.by}'s word contradicted by my own look: ${n.g.id}: ${raw.get(n.g.id)!.reason}`.slice(0, 200));
+    }
     const settle = (g: Goal): Verdict => {
       const kids = (g.children ?? []).map(settle);
       let v = latched.get(g.id) ?? raw.get(g.id)!;
-      if (!latched.has(g.id) && !g.check && kids.length && kids.every((k) => k.status === 'done')) v = { status: 'done', reason: `all ${kids.length} done` };
-      if (v.status === 'done' && !latched.has(g.id)) {
+      let told = false;
+      if (!latched.has(g.id) && !g.check && kids.length && kids.every((k) => k.status === 'done')) { v = { status: 'done', reason: `all ${kids.length} done` }; told = kids.some((k) => toldMark.has(k)); }
+      if (v.status !== 'done') { const t = toldVerdict(g.id); if (t) { v = t; told = true; } }
+      if (told && !latched.has(g.id)) { if (!toldMark.has(v)) { v = { ...v, reason: `${v.reason} (told)` }; toldMark.add(v); } } // by word: never latched, so it can be withdrawn
+      else if (v.status === 'done' && !latched.has(g.id)) {
         if (g.sustainMinutes !== undefined && g.check) v = { ...v, reason: `${v.reason} (held the full window once, at tick ${tick}: kept for the final check)` };
         latched.set(g.id, v);
         latchTicks.set(g.id, tick);
@@ -257,6 +266,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       return v;
     };
     for (const g of charter.goals) settle(g);
+    if (o.team) try { const back = await o.team.reopenContradicted(); if (back.length) o.tracer.startSpan('team_reopen', { parent: span, attributes: { 'swarm.team_reopened': back.join(','), 'swarm.team_contradicted': true } }).end(); } catch { /* the next evaluation does not retry: the unit stays dropped for this process */ }
     emitLatch();
     if (!quiet) {
       // Progress reads the latch; the final evaluation reads the fresh verdict of every goal whose check can become untrue again.
@@ -271,6 +281,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     }
     return out;
   };
+  /** Verdicts that came from a teammate's word on the board, not from this agent's own looks. */
+  const toldMark = new WeakSet<object>();
+  const toldAge = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
+  const toldVerdict = (id: string): Verdict | undefined => {
+    const t = o.team?.toldGoal(id);
+    if (!t) return undefined;
+    const v: Verdict = { status: 'done', reason: `told by ${t.by}${t.ageMs !== undefined ? ` ${toldAge(t.ageMs)} ago` : ''}` };
+    toldMark.add(v);
+    return v;
+  };
   const finalsOpen = () => (o.team ? finalsOf() : finals).filter((g) => live.get(g.id)?.status !== 'done');
   /** The verdicts as they stand now: a goal whose check can become untrue again (fuel, working, output, a rate) reads its fresh verdict, never the latch. */
   const reported = (r: Results): Results => {
@@ -283,6 +303,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         const l = live.get(g.id);
         v = l && l.status !== 'done' ? l : { status: 'not_done', reason: `${kids.filter((k) => k.status !== 'done').length} of ${kids.length} parts not done now` };
       }
+      if (v.status !== 'done') v = toldVerdict(g.id) ?? v;
       out.set(g.id, v);
       return v;
     };
@@ -293,12 +314,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const verdictAttrs = (g: Goal, tick: number, view: Results): Record<string, string | number> => {
     const v = view.get(g.id);
     if (!v) return {};
+    const told = toldMark.has(v) ? o.team?.toldGoal(g.id) : undefined;
+    if (told) return { [`swarm.verdict.${g.id}`]: v.status, [`swarm.verdict_source.${g.id}`]: 'told', [`swarm.told_by.${g.id}`]: told.by, ...(told.ageMs !== undefined ? { [`swarm.told_age_s.${g.id}`]: Math.round(told.ageMs / 1000) } : {}) };
     const age = g.check ? lookAgeSeconds(memory, { tick, wall: 0 }, g.check) : undefined;
     return { [`swarm.verdict.${g.id}`]: v.status, ...(age !== undefined ? { [`swarm.verdict_age_s.${g.id}`]: age } : {}) };
   };  const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
-  const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}`);
+  const outline = (r: Results) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' ? 'x' : ' '}] ${n.g.title}${toldMark.has(r.get(n.g.id) ?? {}) ? ` (${r.get(n.g.id)!.reason})` : ''}`);
 
-  let teamWaitMs = 0, idleTurns = 0, helpTurns = 0;
+  let teamWaitMs = 0, idleTurns = 0, helpTurns = 0, toldSeen = '[]'; // toldSeen: the teammates' words the verdicts above were evaluated with
   const lookTurns = new Map<string, number>(); // look turns per unknown goal id
   const lookRefunds = new Map<string, number>(); // look turns not counted because they made progress, per goal
   /** The latched state as a snapshot, for the resume file. */
@@ -341,7 +364,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   // What Memory holds of what the agent built, for the prompts, and the entities the latched goals already stand for.
   const bodyAt = async (): Promise<Pos | undefined> => { try { return await o.where?.(); } catch { return undefined; } };
-  const known = async (): Promise<string[]> => knownLines(memory, { tick: await o.clock.tick(), wall: 0 }, await bodyAt(), undefined, o.mine);
+  const known = async (): Promise<string[]> => [...knownLines(memory, { tick: await o.clock.tick(), wall: 0 }, await bodyAt(), undefined, o.mine), ...(o.team ? toldLines(memory, o.team.now()) : [])];
   /** The machines a sustained working goal names, from Memory (hover and placement facts), for the watch round. */
   const watchSpec = async (gs: Goal[]): Promise<WatchSpec | undefined> => {
     const g = gs.find((x) => x.sustainMinutes && x.check?.kind === 'state' && x.check.is === 'working_count');
@@ -741,7 +764,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { await serviceParked(); } catch { /* the next turn tries again */ }
-        try { turn = await o.team.assign(results, reported(results)); } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
+        try { turn = await o.team.assign(results, reported(results)); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; results = await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'wait') {
           if (await wakeTurn('wait')) { results = await check(); continue; }
           const t0 = Date.now();

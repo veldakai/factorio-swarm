@@ -11,8 +11,11 @@
 //      reason, as the ownership mode says (agent/src/hands-guard.ts). A request is met by delivering into a chest.
 //   5. A finished unit gives back its area claims. A failed unit is marked failed, not released.
 //   6. Fuel upkeep and the watch rounds work only on machines this agent placed.
-import type { Board, Task } from './board.ts';
-import type { Goal, Charter, Results } from './goals.ts';
+//   7. A teammate's finished unit is known by word (told): the board entry carries who, when and where its entities stand. Its goals read done
+//      "told by NAME", are not open work and are not re-checked; the places are kept as told facts (memory kind 'told', never a look). Only
+//      this agent's own later look at one of those entities that reads not_done wins: the unit is re-opened once, with the reason.
+import type { Board, Built, Task } from './board.ts';
+import type { Goal, Charter, Results, Verdict } from './goals.ts';
 import { entityNames } from './goals.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { OwnershipMode } from './ownership.ts';
@@ -64,7 +67,16 @@ export type Turn =
   | { kind: 'wait'; reason: string }
   | { kind: 'end'; failed: string[] };
 
-export type TeamOptions = { board: Board; agent: string; charter: Charter; /** This agent's Memory: its own machines are the ones fuel upkeep and the watch rounds work. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode };
+/** A teammate's finished unit as this agent knows it: who said so, when (board clock, ms; undefined on an old board entry) and what stands where. */
+export type Told = { by: string; at?: number; unit: string; built: Built[] };
+/** A told fact in Memory (kind 'told', key BY:NAME@X,Y). It is read only by the prompt, never by a goal check. */
+export type ToldFact = { name: string; position: Pos; by: string; at?: number; unit: string };
+const ZERO = { tick: 0, wall: 0 };
+/** A finished unit that holds a sustained goal ("keeps working") may be looked at again once it is this old. */
+export const RECHECK_DONE_AFTER_MS = 10 * 60_000;
+const ASKS_CHECK = /check|look|verify|confirm|still/i;
+
+export type TeamOptions = { /** The clock of the board (ms), for the age of a teammate's word; tests set it. */ now?: () => number; board: Board; agent: string; charter: Charter; /** This agent's Memory: its own machines are the ones fuel upkeep and the watch rounds work. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode };
 
 export class Team {
   readonly agent: string;
@@ -77,16 +89,104 @@ export class Team {
   private readonly sharedDone = new Set<string>(); // shared units this agent said done
   private posted = false;
   private adopted = false;
+  private toldUnits = new Map<string, Told>(); // unit id to the teammate's finished report (refreshed by assign)
+  private readonly contradicted = new Set<string>(); // units this agent's own look re-opened (once each, this process)
+  private pendingReopen: { unit: string; reason: string }[] = [];
+  readonly now: () => number;
   /** Claims of tasks that lost a race, for the report. */
   refusedClaims = 0;
 
   constructor(o: TeamOptions) {
-    this.board = o.board; this.charter = o.charter; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm';
+    this.board = o.board; this.charter = o.charter; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm'; this.now = o.now ?? Date.now;
   }
 
   /** Whether a goal belongs to a unit this agent held (its final checks are this agent's to settle). */
   owns(goalId: string): boolean {
     return this.units.some((u) => this.held.has(u.id) && containsId(u.goal, goalId));
+  }
+
+  /** The entities of a unit's goals with their places, from this agent's own placements and looks (what the board report carries). */
+  private builtOf(u: Unit): Built[] {
+    const m = this.memory;
+    if (!m) return [];
+    const names = new Set(tasksOf(u.goal).flatMap((t) => (t.check?.kind === 'state' && 'entity' in t.check ? entityNames(t.check) : [])));
+    const out: Built[] = [];
+    const add = (name: string, p: Pos) => { if (names.has(name) && !out.some((b) => b.name === name && Math.hypot(b.x - p.x, b.y - p.y) < 1)) out.push({ name, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }); };
+    for (const k of m.keys('at')) { const v = m.recall<{ name?: string; position?: Pos }>('at', k, ZERO)?.value; if (v?.name && v.position) add(v.name, v.position); }
+    for (const p of placedFacts(m)) add(p.name, p.position);
+    return out;
+  }
+
+  /** What the board says teammates finished (units this agent never held): the told units, their goals and their places as told facts. */
+  private async refreshTold(tasks: Task[]): Promise<void> {
+    const verdicts = await this.board.freshVerdicts().catch(() => []);
+    const next = new Map<string, Told>();
+    for (const u of this.units) {
+      if (u.mode === 'shared' || this.held.has(u.id) || this.contradicted.has(u.id)) continue;
+      const t = tasks.find((x) => x.goal === unitText(u));
+      if (!t || t.state !== 'done' || !t.agent || t.agent === this.agent) continue;
+      const by = t.report?.by ?? t.agent, at = t.report?.at;
+      const w = verdicts.find((v) => v.agent === by && v.unit === u.id);
+      if (w && !w.done && (at === undefined || w.at >= at)) continue; // the finisher's own later final check says it does not hold: not told
+      next.set(u.id, { by, ...(at !== undefined ? { at } : {}), unit: u.id, built: t.report?.built ?? [] });
+    }
+    this.toldUnits = next;
+    const m = this.memory;
+    if (!m) return;
+    const keep = new Set<string>();
+    for (const t of next.values()) for (const b of t.built) {
+      const key = `${t.by}:${b.name}@${b.x},${b.y}`;
+      keep.add(key);
+      const had = m.recall<ToldFact>('told', key, ZERO)?.value;
+      if (had && had.at === t.at && had.unit === t.unit) continue;
+      m.remember<ToldFact>('told', key, { name: b.name, position: { x: b.x, y: b.y }, by: t.by, ...(t.at !== undefined ? { at: t.at } : {}), unit: t.unit }, { tick: 0, wall: t.at ?? this.now() });
+    }
+    for (const k of m.keys('told')) if (!keep.has(k)) m.forget('told', k);
+  }
+
+  /** What is told now, as a string: it changes when a teammate's finished unit appears, changes or is withdrawn (the driver then evaluates again). */
+  toldSig(): string { return JSON.stringify([...this.toldUnits.values()].map((t) => [t.unit, t.by, t.at ?? null])); }
+
+  /** The teammate's word on this goal, when its unit is known by word: who, when, how long ago. */
+  toldGoal(id: string): (Told & { ageMs?: number }) | undefined {
+    for (const t of this.toldUnits.values()) {
+      const u = this.units.find((x) => x.id === t.unit);
+      if (u && containsId(u.goal, id)) return { ...t, ...(t.at !== undefined ? { ageMs: Math.max(0, this.now() - t.at) } : {}) };
+    }
+    return undefined;
+  }
+
+  /** Whether this agent's own look, taken after the teammate's word, says otherwise: its check over its own facts reads not_done and it looked at an entity of the goal since. */
+  contradicts(g: Goal, own: Verdict | undefined): boolean {
+    const t = this.toldGoal(g.id), c = g.check, m = this.memory;
+    if (!t || !m || own?.status !== 'not_done' || c?.kind !== 'state' || !('entity' in c)) return false;
+    const names = entityNames(c);
+    return m.keys('at').some((k) => { const f = m.recall<{ name?: string }>('at', k, ZERO); return !!f && !!f.value.name && names.includes(f.value.name) && f.wall > (t.at ?? 0); });
+  }
+
+  /** Own look wins: the unit stops being told now and is re-opened on the board by reopenContradicted, once per unit and process. False when it was done before. */
+  dropTold(unitId: string, reason: string): boolean {
+    if (this.contradicted.has(unitId) || !this.toldUnits.has(unitId)) return false;
+    this.contradicted.add(unitId);
+    this.toldUnits.delete(unitId);
+    const m = this.memory;
+    if (m) for (const k of m.keys('told')) if (m.recall<ToldFact>('told', k, ZERO)?.value.unit === unitId) m.forget('told', k);
+    this.pendingReopen.push({ unit: unitId, reason });
+    return true;
+  }
+
+  /** Puts the contradicted units back to open on the board with the reason (this agent takes them by assign). Returns the ids. */
+  async reopenContradicted(): Promise<string[]> {
+    const todo = this.pendingReopen; this.pendingReopen = [];
+    if (!todo.length) return [];
+    const tasks = await this.board.allTasks(this.agent);
+    const out: string[] = [];
+    for (const p of todo) {
+      const u = this.units.find((x) => x.id === p.unit);
+      const t = u && tasks.find((x) => x.goal === unitText(u));
+      if (t && (await this.board.reopen(t.id, this.agent, p.reason)).ok) out.push(p.unit);
+    }
+    return out;
   }
 
   /** The goal of a unit as this agent works it: the charter's own counts, over every machine it has looked at. */
@@ -109,12 +209,13 @@ export class Team {
       for (const t of tasks) { const u = this.units.find((x) => t.goal === unitText(x)); if (u && (t.agent === this.agent || t.also?.includes(this.agent) || t.doneBy?.includes(this.agent))) this.held.add(u.id); }
     }
     const mine = tasks.filter((t) => t.state === 'claimed' && (t.agent === this.agent || t.also?.includes(this.agent)));
+    await this.refreshTold(tasks);
     for (const t of mine) {
       const u = this.units.find((x) => t.goal === unitText(x));
       if (!u || this.sharedDone.has(u.id)) continue;
       this.held.add(u.id);
       if (holds(u)) {
-        await this.board.complete(t.id, this.agent, 'done', 'its goals hold');
+        await this.board.complete(t.id, this.agent, 'done', 'its goals hold', u.mode === 'shared' ? undefined : this.builtOf(u));
         if (u.mode === 'shared') this.sharedDone.add(u.id);
         else for (const c of await this.board.myClaims(this.agent)) await this.board.release(this.agent, c.id);
       } else return { kind: 'work', unit: u };
@@ -155,10 +256,18 @@ export class Team {
    */
   async completion(openIds: string[]): Promise<{ open: string[]; waiting: string[] }> {
     const shared = this.units.filter((u) => u.mode === 'shared');
-    for (const u of shared) if (this.held.has(u.id)) await this.board.setVerdict(this.agent, u.id, !openIds.some((id) => containsId(u.goal, id)));
+    // Every unit this agent held gets its fresh final verdict on the board: a teammate takes a finished unit by word unless this says it does not hold.
+    for (const u of this.units) if (this.held.has(u.id)) await this.board.setVerdict(this.agent, u.id, !openIds.some((id) => containsId(u.goal, id)));
     const tasks = await this.board.allTasks(this.agent);
     const verdicts = await this.board.freshVerdicts();
     const waiting: string[] = [];
+    // A teammate's finished unit counts by word; it stops counting when the teammate's own fresh final check of it says it does not hold.
+    for (const u of this.units) {
+      const t = tasks.find((x) => x.goal === unitText(u));
+      if (u.mode === 'shared' || this.held.has(u.id) || !t || t.state !== 'done' || !t.agent || t.agent === this.agent) continue;
+      const v = verdicts.find((x) => x.agent === t.agent && x.unit === u.id);
+      if (v && !v.done) waiting.push(`${u.id}: ${t.agent}'s own final check says it does not hold`);
+    }
     for (const u of shared) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (!t) continue;
@@ -273,6 +382,20 @@ export class Team {
     return `You are ${this.agent}, one of the players on this team${p.length ? `; your teammate${p.length > 1 ? 's are' : ' is'} ${p.join(', ')}` : ''}.`;
   }
 
+  /**
+   * Whether a unit with unknown goals is looked at again by a help turn. Only a unit somebody works (claimed) is: a unit nobody started has nothing
+   * to look at (lab8: seven re-check turns on units still open on the board), and a failed one is reported already. A unit the board shows done is
+   * not (the senses are not asked about work nobody doubts), unless a teammate asked for a check of it (a request or message naming the unit with a word like check or look), or it holds
+   * a sustained goal ("keeps working") and was finished RECHECK_DONE_AFTER_MS ago or at an unknown time. A human's ask comes by chat, which has its own turn.
+   */
+  private recheckWanted(u: Unit, t: Task | undefined, reqs: { text: string }[], said: string[]): boolean {
+    if (!t || t.state === 'open' || t.state === 'failed') return false;
+    if (t.state === 'claimed') return true;
+    if ([...reqs.map((r) => r.text), ...said].some((s) => s.toLowerCase().includes(u.id.toLowerCase()) && ASKS_CHECK.test(s))) return true;
+    const sustained = tasksOf(u.goal).some((g) => g.sustainMinutes !== undefined || (g.check?.kind === 'state' && g.check.is === 'working_count'));
+    return sustained && (t.report?.at === undefined || this.now() - t.report.at >= RECHECK_DONE_AFTER_MS);
+  }
+
   private lastHelpSig?: string;
   private readonly jobTurns = { ask: 0, deliver: 0, filler: 0, later: 0 };
   private readonly rechecks = new Map<string, number>(); // re-check jobs started per unit, this run
@@ -317,6 +440,7 @@ export class Team {
     for (const u of this.units) {
       const unk = unknownIn(u.goal, fresh);
       if (!unk.length) continue;
+      if (!this.recheckWanted(u, tasks.find((x) => x.goal === unitText(u)), reqs, v.messages.filter((m) => m.from !== this.agent && (m.to === this.agent || m.to === 'all')).map((m) => m.text))) continue;
       const n = this.rechecks.get(u.id) ?? 0;
       if (n >= RECHECKS_PER_UNIT) {
         if (!this.noticed.has(u.id)) {
