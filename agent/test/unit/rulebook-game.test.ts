@@ -113,3 +113,37 @@ test('self prefix: the agent own name is dropped (any case), a line to someone e
   assert.deepEqual(said, ['lab at X']);
   assert.equal(h.other(), 7);
 });
+
+test('fresh book in a running game: only the last 2 minutes of old chat are offered', async () => {
+  const lines = Array.from({ length: 30 }, (_, i) => chat(1000 + Math.round(i * 59000 / 29), 'juno, old line ' + i));
+  const book = new Rulebook();
+  await book.rewindFresh(async () => 60000);
+  assert.equal(book.heardUntil, 52800);
+  const { e } = ears(book, 60000, lines);
+  const note = (await e.poll()) ?? '';
+  const heard = lines.filter((l) => note.includes(l.text + '"') || note.includes(l.text + ' '));
+  assert.ok(heard.length > 0, 'the recent lines are heard');
+  assert.ok(heard.every((l) => l.tick > 52800), 'nothing older than 2 minutes: ' + heard.map((l) => l.tick));
+  assert.ok(!note.includes('old line 0'), 'the oldest line is not offered');
+});
+
+test('fresh book in a new game at tick 30: a line at tick 20 is heard; a read error leaves the mark', async () => {
+  const book = new Rulebook();
+  await book.rewindFresh(async () => 30);
+  assert.equal(book.heardUntil, -1);
+  const { e } = ears(book, 30, [chat(20, 'juno, hello there')]);
+  assert.match((await e.poll()) ?? '', /hello there/);
+  const b2 = new Rulebook(); b2.setHeardUntil(77);
+  await b2.rewindFresh(async () => { throw new Error('no game'); });
+  assert.equal(b2.heardUntil, 77);
+});
+
+test('chat typing works through the self-prefix wrapper around the real Player class shape', async () => {
+  const typed: string[] = [];
+  class FakePlayer { n = 0; async chat(t: string) { typed.push(t); this.n++; return { ok: true, n: this.n }; } async look() { return this.n; } }
+  const h = withoutSelfPrefix(new FakePlayer(), 'kit');
+  assert.deepEqual(await h.chat('kit: I carry 5 coal'), { ok: true, n: 1 });
+  assert.deepEqual(await h.chat('hana: you there?'), { ok: true, n: 2 });
+  assert.equal(await h.look(), 2);
+  assert.deepEqual(typed, ['I carry 5 coal', 'hana: you there?']);
+});

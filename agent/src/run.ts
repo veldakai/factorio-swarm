@@ -184,6 +184,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (book && gameId) {
     const r = book.adopt(gameId, { owners: ownerNames, span: (n, at) => { tracer.startSpan(n, { attributes: { 'swarm.agent': a.agent, ...at } }).end(); } });
     if (r.fresh) warnLine(`rulebook: from another game, starting clean${r.movedTo ? ` (old file kept as ${path.basename(r.movedTo)})` : ''}`);
+    if (r.fresh && conn.tick) await book.rewindFresh(conn.tick); // the game may have run: old lines are not new
   }
   const ears = book && conn.heard
     ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE), gameId), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t, gameId); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })

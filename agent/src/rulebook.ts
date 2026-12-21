@@ -85,6 +85,11 @@ export class Rulebook {
     this.save();
   }
 
+  /** A clean start in a game that may have run already: the chat sense returns old lines, so only the last 7200 ticks (2 minutes) count as new. A read error leaves the mark. */
+  async rewindFresh(readTick: () => Promise<number>): Promise<void> {
+    try { this.rewindHeard(Math.max(-1, (await readTick()) - 7200)); } catch { /* keep the mark */ }
+  }
+
   /** Forget which chat was heard: a new map starts its ticks again, so an old mark would make the agent deaf. */
   resetHeard(): void {
     this.data.heardUntil = -1;
