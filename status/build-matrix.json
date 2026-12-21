@@ -749,7 +749,7 @@
           "title": "Power hint names the boiler that feeds the engine; upkeep fetches coal when the bag is empty",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "reviewing"
+          "note": "boilerStep skips a boiler last seen with no water"
         }
       ]
     },
@@ -976,7 +976,7 @@
           "title": "An agent with no unit takes over an absent teammate's work or works ahead instead of waiting",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "evidence, takeover, work-ahead in team.ts"
+          "note": "review fixes: heartbeat, takeover notice, prompt line"
         },
         {
           "id": "owner-chat-deaf",

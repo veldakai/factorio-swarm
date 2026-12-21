@@ -456,3 +456,6 @@
 {"at":"2026-12-21T01:56:11.785Z","item":"inserter-goal","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review duty option"}
 {"at":"2026-12-21T01:58:56.024Z","item":"power-hint-right-boiler","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing"}
 {"at":"2026-12-21T02:01:01.176Z","item":"owner-chat-deaf","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"diagnosing owner chat deafness"}
+{"at":"2026-12-21T02:02:09.563Z","item":"idle-takes-work","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing c027d08"}
+{"at":"2026-12-21T02:02:13.883Z","item":"power-hint-right-boiler","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-5","note":"boilerStep skips a boiler last seen with no water"}
+{"at":"2026-12-21T02:04:18.586Z","item":"idle-takes-work","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: heartbeat, takeover notice, prompt line"}
