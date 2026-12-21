@@ -326,10 +326,10 @@ test('14.6 coal a minute: a boiler at 49 of 50 is not visited (the old trigger f
   assert.deepEqual(low.a.st.rounds, [{ machines: ['boiler'], target: 50 }], 'a full slot as the target');
 });
 
-test('14.6 coal a minute: half a slot is the line (25 does not go, 24 does) and the fill is the other half', async () => {
-  assert.equal((await visited(plant146, 25, 0)).rep, undefined);
-  const r = await visited(plant146, 24, 0);
-  assert.ok(r.rep?.ran, 'under half a slot: due');
+test('14.6 coal a minute: the line is what burns in 150 s (36.5 coal): 37 does not go, 36 does, and the fill is 14', async () => {
+  assert.equal((await visited(plant146, 37, 0)).rep, undefined);
+  const r = await visited(plant146, 36, 0);
+  assert.ok(r.rep?.ran, 'under the line: due');
   assert.match(r.rep!.line, /added 50 coal|it holds 50 now/);
 });
 
@@ -348,20 +348,35 @@ test('early base, 2 coal a minute: the trigger and the fill are what they were (
   assert.match(r.rep!.line, /added 21 coal, it holds 21 now/);
 });
 
-test('trips at 14.6 coal a minute are about 100 s apart (before: every 30 s), 25 coal or more each', async () => {
+/** Trips over 10 minutes by a plant: the boiler as a look would show it (full at each fill, burning at the plant's rate), looked at every 5 s. */
+const cycle = async (setup: (m: Memory) => void) => {
   const a = agent({ carried: 5000 });
-  plant146(a.memory);
-  const trips: number[] = [];
-  for (let sec = 0; sec <= 600; sec += 5) {
+  setup(a.memory);
+  const rate = rate146(a.memory), goal = boilerTarget(rate, 20);
+  const trips: { at: number; coal: number }[] = [];
+  let last = 0, atFill = goal;
+  for (let sec = 5; sec <= 600; sec += 5) {
     a.st.tick.v = sec * 60;
-    // the boiler as a look at this moment would show it: 50 at the last fill, less 14.6 a minute
-    const last = trips.length ? trips[trips.length - 1] : 0, left = Math.max(0, Math.floor(50 - (sec - last) * 0.2433));
-    if (sec === 0) continue;
-    see(a.memory, hover({ fuel: [{ name: 'coal', count: left }] }), a.st.tick.v);
-    if ((await a.up.step())?.ran) trips.push(sec);
+    const coal = Math.max(0, Math.floor(atFill - (sec - last) * rate));
+    see(a.memory, hover({ fuel: [{ name: 'coal', count: coal }] }), a.st.tick.v);
+    if ((await a.up.step())?.ran) { trips.push({ at: sec, coal }); last = sec; atFill = goal; }
   }
-  assert.ok(trips.length >= 5 && trips.length <= 7, 'trips in 10 minutes: ' + trips.join(','));
-  for (let i = 1; i < trips.length; i++) assert.ok(trips[i] - trips[i - 1] >= 95, 'gap ' + (trips[i] - trips[i - 1]));
+  return { trips, per: Math.round(rate * 600) / 10, goal };
+};
+const plantOf = (n: number) => (m: Memory) => { lab(m); for (let i = 0; i < n; i++) see(m, { name: 'assembling-machine-2', type: 'assembling-machine', position: { x: 10 + 4 * i, y: ROW.y }, status: 'working' }, 0); };
+
+test('trip intervals by draw: 2, 7.7 and 14.6 coal a minute (the line grows with the draw, a fill is always 10 or more)', async () => {
+  const early = await cycle((m) => { lab(m); see(m, { name: 'assembling-machine-1', type: 'assembling-machine', position: { x: 8, y: 5 }, status: 'working' }, 0); });
+  const mid = await cycle(plantOf(3)), high = await cycle(plant146);
+  const gaps = (c: { trips: { at: number }[] }) => c.trips.map((t, i) => t.at - (i ? c.trips[i - 1].at : 0));
+  assert.equal(early.per, 2.0);
+  // intervals in seconds: 2/min every 415 s (fill 14 of 20); 7.7/min every 215 s (fills of 28 to 50); 14.6/min every 55 s (fills of 14: a slot of 50 lasts 205 s, a trip needs about 40 s plus the fetch)
+  assert.ok(early.trips.length === 1 && early.trips[0].coal <= 6, JSON.stringify(early.trips));
+  assert.ok(mid.trips.length === 2 && mid.trips.every((t) => t.coal <= 24), JSON.stringify(mid.trips));
+  assert.equal(high.per, 14.6);
+  assert.ok(high.trips.length === 10, JSON.stringify(high.trips));
+  for (const c of [mid, high]) for (const t of c.trips) assert.ok(c.goal - t.coal >= 10, 'a fill of 10 or more');
+  for (let i = 1; i < high.trips.length; i++) assert.ok(high.trips[i].at - high.trips[i - 1].at >= 55, 'gap ' + (high.trips[i].at - high.trips[i - 1].at));
 });
 
 test('hand-feeding that cannot keep up: the advice (chest, burner inserter, belt) once per 10 minutes, to the model and the board', async () => {
@@ -475,4 +490,53 @@ test('two agents, one chest service: one claims, the other does nothing', async 
   assert.equal(out.filter((r) => r?.ran).length, 1);
   assert.equal(a.st.puts.length + b.st.puts.length, 1);
   assert.equal((await board.list('lead')).claims.length, 0, 'the claim is let go');
+});
+
+test('a chest reckoned at 300 and a boiler dry in 60 s: the boiler is hand-fed whatever the chest state', async () => {
+  const a = chestFed({ chestCoal: 300, boilerCoal: 1, carried: 100 }); // 1 coal at 0.025 coal/s: 40 s
+  const r = (await a.up.step())!;
+  assert.match(r.line, /^the boiler at -41\.5, -2 runs dry in about/);
+  assert.equal(a.st.rounds.length, 1);
+  const b = chestFed({ chestCoal: 300, boilerCoal: 2, carried: 100 }); // 80 s: still under 90
+  assert.ok((await b.up.step())?.ran && b.st.rounds.length === 1);
+  const c = chestFed({ chestCoal: 300, boilerCoal: 3, carried: 100 }); // 120 s: the chest feeds it
+  assert.equal(await c.up.step(), undefined);
+});
+
+test('the coal falls across two looks 30 s apart while the chest is reckoned above 100: the belief is dropped for 10 minutes, once, and hand-feeding resumes by the normal rule', async () => {
+  const a = chestFed({ chestCoal: 300, boilerCoal: 8, carried: 100 });
+  assert.equal(await a.up.step(), undefined, 'first look: nothing yet');
+  a.st.tick.v = 20 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 6 }] }), a.st.tick.v);
+  assert.equal(await a.up.step(), undefined, '20 s apart: too soon to tell');
+  a.st.tick.v = 40 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 4 }] }), a.st.tick.v);
+  const said = (await a.up.step())!;
+  assert.equal(said.ran, false);
+  assert.match(said.line, /the chest beside the boiler at -41\.5, -2 does not feed it: check the inserter/);
+  a.st.tick.v = 41 * 60; // 4 coal less 1 s: 160 s left, over the 90 s line, under the 180 s trigger: due by the normal rule
+  const next = (await a.up.step())!;
+  assert.match(next.line, /^the boiler at/);
+  assert.equal(a.st.rounds.length, 1);
+  a.st.tick.v = 20 * 3600; // 10 minutes on: the chest is believed again (and its line may be said again)
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: 40 }] }), a.st.tick.v);
+  assert.equal(await a.up.step(), undefined);
+});
+
+test('a boiler that holds steady while the chest is above 100 keeps the belief', async () => {
+  const a = chestFed({ chestCoal: 300, boilerCoal: 5 });
+  await a.up.step();
+  for (let i = 1; i <= 5; i++) { a.st.tick.v = i * 40 * 60 / 2; see(a.memory, hover({ fuel: [{ name: 'coal', count: i % 2 ? 5 : 4 }] }), a.st.tick.v); assert.equal(await a.up.step(), undefined); }
+});
+
+test('an inserter that feeds an assembler 2 tiles away, with a chest behind it, is no feed pair', async () => {
+  const a = agent({ carried: 100 });
+  lab(a.memory); see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), 0);
+  see(a.memory, { name: 'inserter', type: 'inserter', position: { x: -41.5, y: 1 }, status: 'working' } as Hovered, 0); // 2 tiles from the box edge, assembler side
+  see(a.memory, chestFact({ x: -41.5, y: 2 }, 300), 0);
+  assert.ok((await a.up.step())?.ran, 'hand-fed');
+  assert.equal(a.st.rounds.length, 1);
+  const b = agent({ carried: 100 }); // beside the box but dropping elsewhere (look carries its drop target)
+  lab(b.memory); see(b.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), 0);
+  see(b.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status: 'working', drop_target: { name: 'assembling-machine-2', position: { x: -41.5, y: 3 } } } as Hovered, 0);
+  see(b.memory, chestFact(CHEST, 300), 0);
+  assert.ok((await b.up.step())?.ran);
 });

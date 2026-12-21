@@ -35,6 +35,12 @@ const FEED_GAP_TICKS = 5 * 3600;
 export const BOILER_DRY_SECONDS = 90;
 /** Otherwise a trip adds at least this many coal (and the boiler holds under half a slot). */
 export const MIN_FILL = 10;
+/** A trip is due while the boiler still holds this many seconds of coal at the measured rate (a trip takes about 40 s plus the fetch). */
+export const TRIP_LEAD_SECONDS = 150;
+/** A feed chest that does not keep the boiler fed is not believed for this long. */
+export const FEED_DOUBT_TICKS = 10 * 3600;
+/** Two looks this far apart (seconds) show whether the boiler's coal falls. */
+export const FALL_LOOKS_SECONDS = 30;
 /** The feed chest of a boiler is served when it is reckoned under this many coal; a trip brings up to FEED_CHEST_FILL. */
 export const FEED_CHEST_LOW = 100;
 export const FEED_CHEST_FILL = 400;
@@ -247,6 +253,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const fillTicks: number[] = []; // ticks of the hand fills of the boiler (the last 20)
   const chestNote = new Map<string, { tick: number; coal: number }>(); // what a feed chest held when this agent last filled it, if no look is newer
   const feedSaid = new Set<string>(); // feed problems said once
+  const feedDoubt = new Map<string, number>(); // boiler -> tick until which its feed chest is not believed
+  const fallRef = new Map<string, BoilerFact>(); // boiler -> the look its coal is compared with while a feed chest is believed
   type Known = { name: string; position: Pos; fact?: Hovered; tick?: number };
   /** Everything the agent remembers by name and place: its own looks ('at') and what it placed ('placed'). */
   const knownEntities = (now: { tick: number; wall: number }): Known[] => {
@@ -263,12 +271,23 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
     return out;
   };
-  /** A boiler fed by a chest: a (burner) inserter within 2 tiles of the boiler (a boiler is 3 x 2: measured from its centre, 2.5) and a chest within 2 tiles of the inserter, on the side away from the boiler. */
+  /** The boiler is 3 x 2 tiles: 3 wide along the axis where its centre is on a half tile. Returns the gap from the box to a point and the way out of the box. */
+  const outOf = (boiler: Pos, p: Pos) => {
+    const wideX = Math.abs(boiler.x * 2 % 2) === 1, hx = wideX ? 1.5 : 1, hy = wideX ? 1 : 1.5;
+    const dx = Math.abs(p.x - boiler.x) - hx, dy = Math.abs(p.y - boiler.y) - hy;
+    const out = dx > dy ? { x: Math.sign(p.x - boiler.x), y: 0 } : { x: 0, y: Math.sign(p.y - boiler.y) };
+    return { gap: Math.hypot(Math.max(0, dx), Math.max(0, dy)), inside: dx < 0 && dy < 0, out };
+  };
+  /** A boiler fed by a chest: a (burner) inserter that stands next to the boiler's box (1 tile or less from its edge) and a chest one tile further out on the same line (its pickup side). */
   type FeedFacts = { inserter: Known; chest: Known; /** coal reckoned in the chest now: the last look or fill, less what the boiler burns since */ coal: number; /** the inserter or the boiler was seen not working */ broken: string | undefined };
   const feedOf = (b: BoilerFact, known: Known[], now: { tick: number; wall: number }, rate: number): FeedFacts | undefined => {
     for (const i of known) {
-      if (!/^(burner-)?inserter$/.test(i.name) || dist(i.position, b.m.position) > 2.5) continue;
-      const chest = known.find((c) => /chest$/.test(c.name) && dist(c.position, i.position) <= 2 && (c.position.x - i.position.x) * (i.position.x - b.m.position.x) + (c.position.y - i.position.y) * (i.position.y - b.m.position.y) > 0);
+      if (!/^(burner-)?inserter$/.test(i.name)) continue;
+      const o2 = outOf(b.m.position, i.position);
+      if (o2.inside || o2.gap > 1) continue;
+      const drop = (i.fact as { drop_target?: { position: Pos } } | undefined)?.drop_target; // when the look carries it: the inserter must drop on the boiler
+      if (drop && dist(drop.position, b.m.position) > 1.6) continue;
+      const chest = known.find((c) => /chest$/.test(c.name) && Math.abs(c.position.x - (i.position.x + o2.out.x)) <= 0.6 && Math.abs(c.position.y - (i.position.y + o2.out.y)) <= 0.6);
       if (!chest) continue;
       let base = chest.fact && chest.tick !== undefined ? { tick: chest.tick, coal: (chest.fact.contents ?? []).filter((x) => x.name === 'coal').reduce((t, x) => t + x.count, 0) } : undefined;
       const note = chestNote.get(keyOf(chest));
@@ -312,22 +331,41 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const rate = rateOf(now);
     const secsOf = (b: BoilerFact) => Math.max(0, lastsSeconds(b.items, rate) - b.ageSeconds);
     const plain = target < 20 ? target : 20;
-    // A trip is worth walking only when it adds a fill: the boiler holds under half a slot (or runs dry within 90 s), and the fill is 10 coal or more (unless dry within 90 s).
+    // A trip is worth walking only when it adds a fill: the coal is under the line (what burns in 150 s, at least 25, at most a slot less 10) within the 180 s trigger,
+    // and the fill is 10 coal or more; dry within 90 s always goes. A trip takes about 40 s and a long routine may delay it, so the line grows with the draw.
     const worth = (b: BoilerFact) => {
       const secs = secsOf(b);
       if (secs < BOILER_DRY_SECONDS) return true;
-      const coal = secs * rate;
-      return secs < BOILER_SOON_SECONDS && coal < BOILER_STACK / 2 && boilerTarget(rate, plain) - Math.floor(coal) >= MIN_FILL;
+      const coal = secs * rate, line = Math.min(BOILER_STACK - MIN_FILL, Math.max(25, rate * TRIP_LEAD_SECONDS));
+      return secs < BOILER_SOON_SECONDS && coal < line && boilerTarget(rate, plain) - Math.floor(coal) >= MIN_FILL;
     };
     // A burner inserter and a chest beside a boiler: the chest feeds it, so the chest is what upkeep serves.
     const known = knownEntities(now);
     const feeds = new Map<BoilerFact, FeedFacts>();
-    for (const b of watered) { const f = feedOf(b, known, now, rate); if (f) feeds.set(b, f); }
+    let doubted: string | undefined;
+    for (const b of watered) {
+      const k = keyOf(b.m), until = feedDoubt.get(k);
+      if (until !== undefined && until <= tick) { feedDoubt.delete(k); feedSaid.delete('nofeed@' + k); }
+      if (until !== undefined && until > tick) continue; // the chest is not believed for now
+      const f = feedOf(b, known, now, rate);
+      if (!f) continue;
+      // The boiler's coal falls across two looks at least 30 s apart while the chest is reckoned above 100: the inserter does not feed it.
+      const ref = fallRef.get(k);
+      if (f.coal <= FEED_CHEST_LOW || !ref || b.items > ref.items) fallRef.set(k, b);
+      else if (b.lookTick > ref.lookTick && (b.lookTick - ref.lookTick) / 60 >= FALL_LOOKS_SECONDS) {
+        if (b.items <= ref.items - 2) { feedDoubt.set(k, tick + FEED_DOUBT_TICKS); fallRef.delete(k); if (!feedSaid.has('nofeed@' + k)) { feedSaid.add('nofeed@' + k); doubted = `the chest beside the boiler at ${at(b.m.position)} does not feed it: check the inserter; until then the boiler is fuelled by hand`; } continue; }
+        fallRef.set(k, b);
+      }
+      feeds.set(b, f);
+    }
+    if (doubted) return { ran: false, ok: true, line: doubted, detail: { boiler: true, feed: true } };
     for (const [b, f] of feeds) {
       const said = feedProblemLine(b, f);
       if (said) return { ran: false, ok: true, line: said, detail: { boiler: true, feed: true } };
     }
-    const hand = watered.filter((b) => { const f = feeds.get(b); return (!f || f.broken || f.coal <= 0) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
+    // SAFETY: a boiler that runs dry within BOILER_DRY_SECONDS is hand-fed whatever the chest state or any belief about a feed. The chest-fed belief is an inference
+    // (an inserter and a chest stand beside the boiler) and must never switch this rule off: a dead boiler is a dead plant. Keep this check first in the filter.
+    const hand = watered.filter((b) => { const f = feeds.get(b); return (!f || f.broken || f.coal <= 0 || secsOf(b) < BOILER_DRY_SECONDS) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
     const serve = hand.length ? [] : watered.filter((b) => { const f = feeds.get(b); return !!f && !f.broken && f.coal < FEED_CHEST_LOW; });
     if (!hand.length && !serve.length) return undefined;
     if (await o.hands.guiOpen()) return undefined;
