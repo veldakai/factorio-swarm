@@ -374,8 +374,8 @@ test('fetch: the put-back throws: the coal stays in the bag, the result says how
   chestAt(w, 15, 40);
   const hands = { ...fetchHands(w, { held: 40 }), putBack: async () => { throw new Error('bridge lost'); } };
   const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands } });
-  const line = r.fetch?.find((l) => /could not put 10 back/.test(l));
-  assert.ok(line && /bridge lost/.test(line) && /10 coal that belongs in the chest at 15, 0 is still in the bag/.test(line), String(r.fetch));
+  const line = r.fetch?.find((l) => /could not put 30 back/.test(l)); // need 10 of 40: 30 belong in the chest
+  assert.ok(line && /bridge lost/.test(line) && /30 coal that belongs in the chest at 15, 0 is still in the bag/.test(line), String(r.fetch));
   assert.equal(w.memory.recall('at', 'wooden-chest@15,0', { tick: 1, wall: 0 })?.stale, true);
 });
 
@@ -386,8 +386,8 @@ test('fetch: a chat line arriving right after the take does not skip the put-bac
   const calls: string[] = [];
   const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest, calls) }, interrupted: async () => calls.some((c) => c.startsWith('take')) });
   assert.equal(r.ok && r.interrupted, 'chat');
-  assert.equal(chest.held, COAL_CHEST_KEEP);
-  assert.ok(calls.indexOf('putback 15 10') > calls.findIndex((c) => c.startsWith('take')));
+  assert.equal(chest.held, 20); // the drill needs 20 of the 40: the rest goes back
+  assert.ok(calls.indexOf('putback 15 20') > calls.findIndex((c) => c.startsWith('take')));
 });
 
 
@@ -418,4 +418,61 @@ test('a round over the named machines leaves the look of a machine it did not vi
   }
   assert.equal(f('stone-furnace@60,0').stale, false);
   assert.deepEqual(r.machines.map((m) => m.now), [20, 20]);
+});
+
+test('need 15 of 300 in the chest: the bag gains 15, the chest keeps the rest, the line says so', async () => {
+  const w = world([drill(10, 0, 5)], { coal: 0 });
+  seen(w);
+  chestAt(w, 15, 300);
+  const chest = { held: 300 };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest) } });
+  assert.equal(r.ok, true);
+  assert.equal(chest.held, 285);
+  assert.equal(w.coal(), 0, '15 taken, 15 burned in: nothing stays in the bag');
+  assert.ok(r.fetch?.some((l) => /took 15 coal from the wooden-chest at 15, 0 \(it held 300, 285 went back\), left 285 in it/.test(l)), String(r.fetch));
+});
+
+test('the bag reserve is fetched too: need 15 plus the reserve of 10 leave the chest, the reserve stays in the bag', async () => {
+  const w = world([drill(10, 0, 5)], { coal: 0 });
+  seen(w);
+  chestAt(w, 15, 300);
+  const chest = { held: 300 };
+  await refuelRound(w.hands, { reserve: 10, fetch: { hands: fetchHands(w, chest) } });
+  assert.equal(w.coal(), COAL_CHEST_KEEP, 'the bag holds the capped reserve');
+  assert.equal(300 - chest.held, 15 + COAL_CHEST_KEEP, 'need 15 plus the capped reserve left the chest');
+});
+
+test('dry machine and a chest of 8: the urgent rule still takes below the keep', async () => {
+  const w = world([drill(10, 0, 0)], { coal: 0 });
+  seen(w);
+  chestAt(w, 15, 8);
+  const chest = { held: 8 };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest) } });
+  assert.equal(chest.held, 0);
+  assert.equal(r.machines[0].added, 8);
+});
+
+test('the bag already holds enough: no take', async () => {
+  const w = world([drill(10, 0, 5)], { coal: 40 });
+  seen(w);
+  chestAt(w, 15, 300);
+  const calls: string[] = [];
+  await refuelRound(w.hands, { reserve: 10, fetch: { hands: fetchHands(w, { held: 300 }, calls) } });
+  assert.ok(!calls.some((c) => c.startsWith('take')));
+});
+
+test('put-back goes a stack at a time into slots 1, 2, ...; a failure after the first stack says how much is still in the bag', async () => {
+  const w = world([drill(10, 0, 10)], { coal: 0 });
+  seen(w);
+  chestAt(w, 15, 300);
+  const slots: (number | undefined)[] = [];
+  const chest = { held: 300 };
+  const base = fetchHands(w, chest);
+  const hands: CoalHands = { ...base, putBack: async (e, item, n, slot) => { slots.push(slot); if (slots.length === 3) return { ok: false, reason: 'chest slot busy' }; return base.putBack!(e, item, n, slot); } };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands } });
+  assert.deepEqual(slots, [1, 2, 3], 'one stack per slot, stops at the first failure');
+  const line = r.fetch?.find((l) => /could not put 190 back after 100: chest slot busy; 190 coal/.test(l));
+  assert.ok(line, String(r.fetch)); // need 10 of 300: 290 belong back, 100 went, 190 stay
+  assert.equal(chest.held, 100);
+  assert.equal(w.coal(), 190, 'the rest is in the bag and reported, nothing lost silently');
 });

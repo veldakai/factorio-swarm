@@ -54,8 +54,8 @@ test('the take leaves the keep amount in the teammate\'s chest (through the real
     changed: () => {}, look: async () => {},
   };
   const res = await takeCoalFromChests(hands as any, mem, { now: { tick: 0, wall: 0 }, need: 20, left: () => 60000 });
-  assert.equal(put, COAL_CHEST_KEEP, 'the keep amount goes back');
-  assert.equal(res.carried, 60 - COAL_CHEST_KEEP);
+  assert.equal(put, 40, 'everything above the need of 20 goes back (more than the keep amount)');
+  assert.equal(res.carried, 20);
   assert.equal(r.h.touches().codedSkipped, 0);
 });
 

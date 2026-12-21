@@ -14,7 +14,7 @@ import { loadGameData } from '../../src/gamedata.ts';
 import { tick as readTick } from '../../src/senses.ts';
 import { makeUpkeep, boardBoilerTeam, upkeepHandsOf, type UpkeepHands } from '../../../agent/src/upkeep.ts';
 import { Board } from '../../../agent/src/board.ts';
-import { guardHands } from '../../../agent/src/hands-guard.ts';
+import { guardHands, codedHands } from '../../../agent/src/hands-guard.ts';
 import { Ownership } from '../../../agent/src/ownership.ts';
 const ctx = await connect();
 const { p, truth } = ctx;
@@ -79,12 +79,18 @@ function upkeepHands(): UpkeepHands {
     cursor: async () => (await p.self()).cursor?.name ?? null,
     walkTo: (pos, reach, ms) => p.walkTo(pos, reach, ms),
     takeFrom: (e, item) => p.takeFrom(e, item) as never,
-    putBack: async (e, item, n) => { const r = await p.putInSlot(e, 'contents', 1, { item, n }); await p.clearCursor().catch(() => {}); return r as never; },
+    putBack: putBackVia(p),
     round: (r) => refuelRound(hands as unknown as RefuelHands, { reserve: 0, burn, ...r }),
     look: async (e) => { await looks.at({ name: e.name, position: e.position }, { refresh: true }); },
     changed: (k) => looks.changed(k),
   };
 }
+/** The put-back gesture: a whole stack is one left click, fewer are single right clicks; the chest slot is the one the routine names. */
+const putBackVia = (pl: { putInSlot: Player['putInSlot']; clearCursor: Player['clearCursor'] }) => async (e: { name: string; position: { x: number; y: number } }, item: string, n: number, slot = 1) => {
+  const r = await pl.putInSlot(e, 'contents', slot, n >= 50 ? { item } : { item, n });
+  await pl.clearCursor().catch(() => {});
+  return (r.ok && r.count !== n ? { ok: false, reason: `put ${r.count} of ${n}` } : r) as never;
+};
 const learn = async () => { // what the agent has looked at: the chest (walked to), then the plant
   looks.memory.forget();
   await p.walkTo({ x: CHEST.x - 2, y: CHEST.y + 2 }, 2);
@@ -173,10 +179,11 @@ test('refuel_round visits the boiler first, though a drill is nearer, and fills 
 // the boiler holds 3 coal. bf1's upkeep takes coal from it (a teammate agent's chest), fuels the boiler, leaves the keep amount and the
 // board gets one line. Then both upkeeps run at the same moment: only one walks.
 test('two players: the teammate\'s coal chest feeds the boiler through the guard, and only one of two upkeeps walks', { timeout: 300_000 }, async () => {
-  const p2 = await Player.connect(path.join(path.dirname(path.dirname(env.sock)), 'bf2', 'bridge.sock'), 'bf2'); // the teammate: the client next to the test player's
+  const mate = process.env.FSWARM_TEAMMATE ?? 'bf2'; // the teammate's client name (the agent label stays bf2)
+  const p2 = await Player.connect(path.join(path.dirname(path.dirname(env.sock)), mate, 'bridge.sock'), mate); // the teammate: the client next to the test player's
   try {
     const looks2 = new Looks(p2);
-    const truth2 = async (lua: string) => { const out = await ctx.rcon.lua(`local P = game.get_player('bf2') rcon.print(helpers.table_to_json({(function() ${lua} end)()}))`); return JSON.parse(out)[0]; };
+    const truth2 = async (lua: string) => { const out = await ctx.rcon.lua(`local P = game.get_player('${mate}') rcon.print(helpers.table_to_json({(function() ${lua} end)()}))`); return JSON.parse(out)[0]; };
     const chestCount = (): Promise<number> => truth(`return P.surface.find_entities_filtered{name = 'iron-chest', position = {${CHEST.x}, ${CHEST.y}}, radius = 1}[1].get_inventory(defines.inventory.chest).get_item_count('coal')`);
     const reset = async () => {
       await truth(`P.clear_cursor() P.get_main_inventory().clear() return true`);
@@ -198,7 +205,7 @@ test('two players: the teammate\'s coal chest feeds the boiler through the guard
       new Ownership(dir, 'bf2').record('iron-chest', CHEST); // bf2 placed it
       const mk = (pl: typeof p, lk: Looks, name: string) => {
         const g = guardHands(Object.assign(pl, { looks: lk }) as never, { board, agent: name, own: new Ownership(dir, name), mode: 'norm', agentNames: ['bf1', 'bf2'], tick: () => readTick(pl.bridge) });
-        return makeUpkeep({ memory: lk.memory, tick: () => readTick(pl.bridge), hands: upkeepHandsOf(g), burn, boilerTeam: boardBoilerTeam(board, name, () => readTick(pl.bridge)) });
+        return makeUpkeep({ memory: lk.memory, tick: () => readTick(pl.bridge), hands: { ...upkeepHandsOf(g), putBack: putBackVia(codedHands(g) as never) }, burn, boilerTeam: boardBoilerTeam(board, name, () => readTick(pl.bridge)) });
       };
       return { board, up1: mk(p, looks, 'bf1'), up2: mk(p2, looks2, 'bf2') };
     };
@@ -213,7 +220,8 @@ test('two players: the teammate\'s coal chest feeds the boiler through the guard
     console.log(JSON.stringify({ boilerCoal: boiler1.count, chest: chest1, bag: await bag() }));
     assert.ok(r1.ran && r1.ok, JSON.stringify(r1));
     assert.ok(boiler1.count > 15, 'the boiler holds more than 15 coal: ' + JSON.stringify(boiler1));
-    assert.equal(chest1, 10, 'the chest keeps its keep amount of 10');
+    assert.ok(chest1 >= 10 && chest1 > 300 - 80, 'the chest keeps its keep amount and the coal the boiler did not need: ' + chest1);
+    assert.ok((await bag()) <= 10, 'the bag does not become the coal store: ' + (await bag()));
     const lines = (await a.board.list('lead')).messages.filter((m) => /for the boiler/.test(m.text));
     assert.equal(lines.length, 1, JSON.stringify(lines));
     assert.match(lines[0].text, /^bf1 took \d+ coal from the chest at /);
@@ -231,10 +239,37 @@ test('two players: the teammate\'s coal chest feeds the boiler through the guard
     assert.equal([s1, s2].filter((s) => s?.ran).length, 1, 'one upkeep went: ' + JSON.stringify([s1, s2]));
     // the runner walked to the chest and back (it carries the coal it took); the other stood still with an empty bag
     const bags = [await bag(), await truth2(`return P.get_main_inventory().get_item_count('coal')`)];
-    assert.equal(bags.filter((n) => n > 0).length, 1, 'one bag holds the coal taken: ' + bags.join(', '));
+    assert.ok(bags[0] + bags[1] <= 10, 'only what the plant needed stays in a bag: ' + bags.join(', '));
     const idle = [s1, s2].findIndex((s) => !s?.ran);
     assert.ok(moved[idle] < 1 && bags[idle] === 0, 'the other did not walk: moved ' + moved[idle] + ', bag ' + bags[idle]);
     assert.ok((await fuelTruth()).count > 15, 'the boiler was fuelled');
     assert.equal((await b.board.list('lead')).messages.filter((m) => /^boiler-fuelled/.test(m.text)).length, 1);
   } finally { p2.close(); }
+});
+
+// One refuel round with the fetch: chest with 300 coal, the boiler at 3 and two burner drills at 0. After it the machines hold their
+// targets, the bag holds no more than the reserve, the chest holds the rest (coal-take-need).
+test('refuel_round fetch takes only what the round needs: machines at target, the bag at most the reserve, the chest the rest', { timeout: 300_000 }, async () => {
+  await truth(`P.clear_cursor() P.get_main_inventory().clear() return true`);
+  await setChest(300); await setBoiler(3);
+  const DR = [{ x: bx + 8.5, y: by + 5 }, { x: bx + 11.5, y: by + 5 }];
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{name = 'burner-mining-drill', area = {{${bx - 12}, ${by - 14}}, {${bx + 30}, ${by + 14}}}}) do e.destroy() end
+    for _, d in ipairs({{${DR[0].x}, ${DR[0].y}}, {${DR[1].x}, ${DR[1].y}}}) do P.surface.create_entity{name = 'burner-mining-drill', position = d, direction = defines.direction.north, force = P.force} end return true`);
+  await learn();
+  for (const d of DR) {
+    await p.walkTo({ x: d.x, y: d.y + 3 }, 2);
+    assert.ok((await looks.at({ name: 'burner-mining-drill', position: d }, { refresh: true })).ok, 'hover a drill');
+  }
+  const t0 = Date.now();
+  const r = await refuelRound(hands as unknown as RefuelHands, { target: 20, reserve: 10, burn, maxSeconds: 200, fetch: { hands: upkeepHands() as never } });
+  const seconds = (Date.now() - t0) / 1000;
+  const drills: number[] = await truth(`local o = {} for _, e in ipairs(P.surface.find_entities_filtered{name = 'burner-mining-drill', area = {{${bx - 12}, ${by - 14}}, {${bx + 30}, ${by + 14}}}}) do o[#o + 1] = e.get_fuel_inventory().get_item_count('coal') end return o`);
+  const boiler = await fuelTruth(), chestNow = await (async () => truth(`return P.surface.find_entities_filtered{name = 'iron-chest', position = {${CHEST.x}, ${CHEST.y}}, radius = 1}[1].get_inventory(defines.inventory.chest).get_item_count('coal')`))();
+  const inBag = await bag();
+  console.log(JSON.stringify({ seconds, fetch: r.fetch, drills, boilerCoal: boiler.count, chest: chestNow, bag: inBag }));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(drills, [20, 20]);
+  assert.ok(boiler.count >= boilerTarget(135_000 / 4e6) - 3, 'the boiler is at its target: ' + boiler.count);
+  assert.ok(inBag <= 10, 'the bag holds no more than the reserve: ' + inBag);
+  assert.ok(Math.abs(chestNow + inBag + (boiler.count - 3) + 40 - 300) <= 6, 'coal is conserved (the boiler burns a little): ' + JSON.stringify({ chestNow, inBag, boiler: boiler.count }));
 });

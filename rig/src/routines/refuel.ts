@@ -21,6 +21,8 @@ export const INSERTER_WATTS = 13_200;
 export const BOILER = 'boiler';
 /** Coal a chest keeps when the round takes from it (the charter goal "The coal chest holds at least 10 coal"). */
 export const COAL_CHEST_KEEP = 10;
+/** A stack of coal (a chest slot or the bag holds this many). */
+export const COAL_STACK = 50;
 /** A machine holding under this share of the target is dry or low: it comes before the chest goal (the chest may be emptied for it). */
 export const LOW_SHARE = 0.25;
 /** A coal patch farther than this (tiles) is not walked to for hand-mining. */
@@ -76,8 +78,8 @@ export type CoalHands = {
   carried(item: string): Promise<number | null>;
   walkTo(p: Pos, reach: number, timeoutMs?: number): Promise<{ ok: true } | { ok: false; reason: string }>;
   takeFrom(e: Machine, item: string): Promise<{ ok: true; taken: Record<string, number> } | { ok: false; reason: string; refused?: boolean }>;
-  /** Puts items back into slot 1 of a chest (the part the chest keeps). Absent: nothing is put back. */
-  putBack?(e: Machine, item: string, n: number): Promise<{ ok: boolean; reason?: string }>;
+  /** Puts n items (at most one stack) back into slot `slot` of a chest (default 1): the part the chest keeps and what the bag does not need. Absent: nothing is put back. */
+  putBack?(e: Machine, item: string, n: number, slot?: number): Promise<{ ok: boolean; reason?: string }>;
   /** Hovers an entity again (a chest just taken from, after the put-back), so its fact is fresh. */
   look?(e: Machine): Promise<void>;
   changed(kind: string): void;
@@ -260,8 +262,9 @@ export function coalPatches(memory: Looks['memory'] | Memory, now: Now, from: Po
 }
 
 /**
- * Walks to remembered coal chests, nearest first, and takes coal until the bag holds `need`; a chest keeps `keep` of it (take_from takes all,
- * so the part to keep is put back, in a finally: on every exit after the take). Machines come before the chest goal: while the bag holds
+ * Walks to remembered coal chests, nearest first, and takes coal until the bag holds `need`; a chest keeps `keep` of it. take_from moves
+ * every stack of coal (no smaller take exists), so what the bag does not need (everything above `need`) and the part the chest keeps are
+ * put back in the same visit, in a finally: on every exit after the take. The bag ends at `need` (plus nothing), the chest holds the rest. Machines come before the chest goal: while the bag holds
  * less than `urgent` (what the dry or low machines need), a chest at or under the keep is taken too and only the coal above `urgent` goes back. The hands are guarded: a chest of another agent is refused and the reason (it names the owner) is reported.
  * One implementation for the refuel round and for fuel upkeep.
  */
@@ -287,18 +290,26 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     h.changed('inventory'); staleMachine(memory, c); // a take changes the bag and this chest, no other machine's look
     if (t.ok) {
       const got = t.taken.coal ?? 0;
-      const back = h.putBack ? Math.min(keep, urgent ? Math.max(0, carried + got - urgent) : got) : 0;
+      const keepBack = h.putBack ? Math.min(keep, urgent ? Math.max(0, carried + got - urgent) : got) : 0;
+      const excess = h.putBack ? Math.max(0, carried + got - o.need) : 0; // more than the round needs: the chest is where the team looks for coal
+      const back = Math.min(got, Math.max(keepBack, excess));
       let put: { ok: boolean; reason?: string } | undefined;
+      let returned = 0; // chest slots take one stack each: the overshoot goes back a stack at a time, into slot 1, 2, ...
       try { h.changed('inventory'); staleMachine(memory, c); } finally { // no interrupt check between the take and the put-back
-        if (back > 0) put = await h.putBack!({ name: c.name, position: c.position }, 'coal', back).catch((e) => ({ ok: false, reason: String(e?.message ?? e) }));
+        for (let slot = 1; returned < back; slot++) {
+          const n = Math.min(COAL_STACK, back - returned);
+          put = await h.putBack!({ name: c.name, position: c.position }, 'coal', n, slot).catch((e) => ({ ok: false, reason: String(e?.message ?? e) }));
+          if (!put.ok) break;
+          returned += n;
+        }
       }
       if (put && !put.ok) {
-        stranded.push({ chest: c.position, coal: back });
+        stranded.push({ chest: c.position, coal: back - returned });
         staleMachine(memory, c);
       }
       h.changed('inventory'); staleMachine(memory, c);
       await h.look?.({ name: c.name, position: c.position }).catch(() => {}); // after the put-back: what is left, so the goals read the real count
-      took.push(`took ${put?.ok ? got - back : got} coal from ${where}${put?.ok ? `, left ${back} in it` : put ? ` (could not put ${back} back: ${put.reason}; ${back} coal that belongs in the chest at ${r0(c.position)} is still in the bag)` : ''}`);
+      took.push(`took ${got - returned} coal from ${where}${put?.ok ? `${back > 0 ? ` (it held ${got}, ${back} went back)` : ''}, left ${back} in it` : put ? ` (could not put ${back - returned} back${returned ? ` after ${returned}` : ''}: ${put.reason}; ${back - returned} coal that belongs in the chest at ${r0(c.position)} is still in the bag)` : ''}`);
     } else {
       await h.look?.({ name: c.name, position: c.position }).catch(() => {});
       if (t.refused) refused.push(c.position);
@@ -350,7 +361,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
     if (!o.lookOnly && o.fetch && item === 'coal' && left - reserve < wanted) {
       const f = o.fetch;
       const nowC = { tick: 0, wall: 0 };
-      const missing = wanted + reserve - left;
+      const missing = wanted + Math.min(reserve, COAL_CHEST_KEEP) - left; // the bag reserve taken from a chest is capped at the chest keep
       const dry = todo.map((m) => ({ n: heldBefore(mem, m), t: tgt(m) })).filter((d) => d.n < d.t * LOW_SHARE); // dry or low as last seen
       const urgent = dry.length ? reserve + dry.reduce((s, d) => s + d.t - d.n, 0) : 0; // coal in the bag that keeps them running
       const leftMs = () => maxMs - (now() - t0);
