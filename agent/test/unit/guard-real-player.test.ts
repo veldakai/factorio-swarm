@@ -78,6 +78,14 @@ for (const mode of ['norm'] as const) test('the real Player behind the guard (' 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('takeFromAmmoSlot is not part of the hands: the motor type does not list it and only the Player calls it inside insertInto', () => {
+  const src = (f: string) => fs.readFileSync(new URL('../../src/' + f, import.meta.url), 'utf8');
+  const motor = /type Motor = Pick<Player, ([^;]*)>;/.exec(src('tools.ts'))?.[1] ?? '';
+  assert.ok(motor.includes("'insertInto'"), 'the Motor list was found');
+  assert.ok(!motor.includes('takeFromAmmoSlot'));
+  for (const f of fs.readdirSync(new URL('../../src/', import.meta.url)).filter((n) => n.endsWith('.ts'))) assert.ok(!src(f).includes('takeFromAmmoSlot'), f + ' must reach the ammo slot only through insert_into');
+});
+
 test('every tool gives the same result on the real Player behind the guard as on the bare one', { timeout: 120_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-'));
   try {

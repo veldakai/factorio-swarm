@@ -869,7 +869,10 @@ function movedNote(r: ToolResult, item: string): ToolResult {
   if (!r.ok || typeof r.moved !== 'number') return r;
   const asked = typeof r.requested === 'number' ? r.requested : null;
   const parts: string[] = [];
-  if (r.from) parts.push(`the ${item} came from ${r.from}`);
+  if (r.from) {
+    parts.push(`the ${item} came from ${r.from}`);
+    parts.push(`${r.from} is now empty: craft more ${item} if you want to stay armed (crafted ones go to your weapon first, so to arm another turret craft that many more on top)`);
+  }
   if (asked !== null && r.moved > asked) parts.push(`moved ${r.moved} of ${asked} asked: the whole stack went in`);
   else if (asked !== null && r.moved < asked) parts.push(`moved ${r.moved} of ${asked} asked`);
   return parts.length ? { ...r, note: parts.join('; ') } : r;
