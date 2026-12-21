@@ -45,6 +45,8 @@ export type RunTaskOptions = {
   afterTool?: (tool: string) => Promise<'stop' | void>;
   /** Called once after every model call that the beforeStep text went into: ok is true when the call completed, false when it failed or ran out of time. Never throws into the run. */
   afterModel?: (ok: boolean, tools?: string[]) => Promise<void> | void;
+  /** A line is owed a chat answer (agent/src/ears.ts). owed(): the one-line instruction, or nothing. clear(): close what may block typing. settle(said): the answer was typed (or not). chatFailed(): a chat call of the work step failed. */
+  followUp?: { owed: () => string | undefined; clear?: () => Promise<void>; settle: (said: boolean) => Promise<void>; chatFailed?: () => void };
   /** Only these tools are offered to the model (a follow-up step that may only chat). Default: all. */
   only?: string[];
 };
@@ -223,6 +225,9 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
       return ended(stop('model_error', `unexpected stop reason ${res.stopReason}${calls.length ? ' with tool calls' : ''}`))!;
     }
 
+    // ----- an owed chat answer comes first: a person is waiting, the work step's tools (possibly minutes) run after it
+    let told: string | undefined;
+    if (o.followUp && !calls.some((c) => c.name === 'chat')) told = await followStep(o, step, deadline, (usd) => { cost += usd; });
     // ----- tool calls, one after another
     const results: Block[] = [];
     let claim: FinishClaim | undefined;
@@ -247,11 +252,40 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
         break;
       }
     }
+    if (!told && o.followUp?.chatFailed && calls.some((c, i) => c.name === 'chat' && results[i]?.is_error)) { o.followUp.chatFailed(); told = await followStep(o, step, deadline, (usd) => { cost += usd; }); }
+    if (told) results.push({ type: 'text', text: `(You answered in chat while the tools above ran: "${told}")` });
     messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results });
     if (checked) return ended(finish({ kind: 'done', text: 'the goal check turned done', problem: false, steps, costUsd: cost, messages }))!;
     if (claim) return ended(finish({ kind: 'done', text: claim.reason, problem: claim.status === 'blocked', claim, steps, costUsd: cost, messages }))!;
     ended(null);
   }
+}
+
+const FOLLOW_MS = 30_000;
+/** One extra model call that may only chat, run on its own short conversation so the work step's history stays valid (a tool_use is followed by its tool_result).
+ *  A failed chat call is tried once more after the clear helper; with no chat at all the hook types its coded line. Returns what was said. */
+async function followStep(o: RunTaskOptions, step: Span, deadline: number, spend: (usd: number) => void): Promise<string | undefined> {
+  const f = o.followUp;
+  const text = f?.owed();
+  if (!f || !text) return undefined;
+  let said: string | undefined;
+  try {
+    const ctl = new AbortController();
+    const t = await within(o.model.call({ system: o.system, tools: o.tools.specs().filter((s) => s.name === 'chat'), messages: [{ role: 'user', content: text }] }, ctl.signal), Math.min(FOLLOW_MS, deadline - Date.now()), () => ctl.abort());
+    if (!t.timedOut) {
+      const usd = costUsd(t.value.model || o.model.id, t.value.usage);
+      spend(usd);
+      o.budget.spend(usd);
+      const call = toolUses(t.value.content).find((c) => c.name === 'chat');
+      for (let attempt = 0; call && attempt < 2 && said === undefined; attempt++) {
+        if (attempt) await f.clear?.().catch(() => {});
+        const r = await runTool(o, call, step, Math.min(toolLimitMs(o, call, 30_000), Math.max(1, deadline - Date.now())));
+        if (r !== 'timeout' && !r.is_error) said = String(call.input.text ?? '').slice(0, 200);
+      }
+    }
+  } catch { /* no answer from the model: the coded line */ }
+  try { await within(f.settle(said !== undefined), 15_000); } catch { /* the hook never breaks the run */ }
+  return said;
 }
 
 /** The loop's deadline for one tool call: the default, or what the tool declares for these arguments when that is longer. Never shorter than the routine's own cap. */

@@ -229,10 +229,14 @@ An owner line is offered to the operator (question, order, remark, "stop"), what
 | A question or greeting that names this agent ("mira, ...", "hey mira", "@mira"), or asks all directly ("both", "you two", "everyone", "all" with a question mark or hear/there/status) | Owed a chat answer. The note says answer now with the chat tool. Each agent answers for itself; the later one after 4 s, and its note says "NAME has already answered, but you answer too" (`namesAgent`, `asksAll` in `ears.ts`) |
 | Any other offered line | The header allows silence when no answer is needed |
 
-Owed answer (unit-tested with fakes, not yet seen live): a model call that had such a line in its prompt but used no `chat` tool does not
-mark it handled (span `chat_owed`). When the task ends, one follow-up step runs with only the `chat` tool and the text "NAME asked you
-directly: answer in one short line now" (`task` in `agent/src/run.ts`). If that step does not chat either, the agent types
-"here; working on CHARTER" once (span `chat_fallback`), then the line is handled. Orders are not owed: the acknowledgement stays as it was.
+Owed answer (unit-tested with fakes; live proof: see the build matrix): a model call that had such a line in its prompt but used
+no `chat` tool does not mark it handled (span `chat_owed`). Right then, before that step's tools run, the loop makes one extra model
+call with only the `chat` tool and the text "NAME asked you directly: answer in one short line now" (`followStep` in `agent/src/loop.ts`).
+The step's own tools run after it, and its tool result message carries a note of what was said. A chat call that fails is tried once
+more after closing windows and clearing the cursor. With no chat, the agent types "here: working on TITLE" (the goal title, cut to 80
+characters) or "here, working", once (span `chat_fallback`), then the line is handled. A task that ends before the follow-up ran gets
+it at its end (`task` in `agent/src/run.ts`), also when the task throws. A guest (not an owner) who names the agent or asks all
+directly is answered too; a guest's order still gets the refusal. Orders are not owed: the acknowledgement stays as it was.
 A restart forgets an owed line; the first poll then hears an owner line of the last 2 minutes again if no line of the agent followed it.
 
 At most one chat-triggered model turn per 10 s per agent: the first line starts a turn at once, lines within 10 s of it wait
