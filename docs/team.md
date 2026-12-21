@@ -79,7 +79,7 @@ Measured in strict mode, before the modes existed. Not covered: the three named 
 
 - The prompt gets one line "Board. Claims: ... Tasks: ..." when it changed since the last step, and new messages, quoted.
 - Every board event is a short span on the trace (`board claim_area`, `board violation_refused`, ...) and a line in `events.jsonl`. The loader reads `runtime/games/*/events.jsonl` into the Postgres table `swarm.board_event` (migration 0012; not yet run against the database).
-- Game chat gets one line only when an agent claims an area within 30 tiles of a human's claim: `[b1] working at [gps=cx,cy] (WxH tiles): purpose` (the centre of the claim as a map tag).
+- Game chat gets one line only when an agent claims an area within 30 tiles of a human's claim: `Working at [gps=cx,cy] (WxH tiles): purpose` (the centre of the claim as a map tag).
 - Turn it on for a real run with `FSWARM_BOARD=SERVER swarm agent run ...`. `swarm play` ([play.md](play.md)) turns it on and wires the human protection to the join: with `--protect-humans` it protects a square around each human who joins and widens it to what they build (by the game's `last_user`, every 20 s); by default it does not. Not tried with a real human. Add `--team` (with `--charter`, no `--planner`) to split the charter between the agents.
 
 ## Team play with model agents (`--team`)

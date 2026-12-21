@@ -46,7 +46,7 @@ test('every goal done in stay mode, no team: one chat line, free-play turns by n
   const r = await run({ helpEveryMs: 0 });
   const turns = r.prompts.filter(isStand);
   assert.equal(turns.length, MAX_FREE_NOEFFECT, 'five turns, then none until something changes');
-  assert.equal(r.said.filter((l) => /all goals done: I keep improving the base; tell me if you want something else/.test(l)).length, 1);
+  assert.equal(r.said.filter((l) => /All planned work is done: I keep improving the base; tell me if you want something else/.test(l)).length, 1);
   assert.deepEqual(frees(r).map((s) => s.attributes['swarm.free_play_streak']), [0, 1, 2, 3, 4]);
   assert.ok(frees(r).every((s) => s.attributes['swarm.free_play_state'] === 'after_done'));
   assert.equal(frees(r)[0]!.attributes['swarm.free_play_changed'], true);
@@ -89,7 +89,7 @@ test('the cadence is one turn per FREE_PLAY_EVERY_MS on the team clock; the firs
   assert.equal(turns, 4, 'turns at 90, 180, 270 and 360 s');
   // 80 polls of 5 s = 400 s: at most one turn per 90 s
   assert.ok(turns <= Math.floor(400_000 / FREE_PLAY_EVERY_MS) + 1, 'turns ' + turns + ' in 400 s');
-  assert.equal(r.said.filter((l) => /all goals done/.test(l)).length, 1, 'juno sorts first among juno and an absent pax');
+  assert.equal(r.said.filter((l) => /^All planned work is done/.test(l)).length, 1, 'juno sorts first among juno and an absent pax');
 });
 
 test('only the first-named agent says the done line', async () => {
@@ -122,13 +122,13 @@ test('a failing model: a stopped turn is no turn without effect, and the retry b
   const calls = r.prompts.filter(isStand).length;
   assert.ok(calls >= 2 && calls <= 3, 'calls in 150 s of waiting: ' + calls + ' (back-off 30 s, 60 s, 120 s)');
   assert.ok(frees(r).every((s) => s.attributes['swarm.free_play_streak'] === 0), 'no failed turn was counted');
-  assert.equal(r.said.filter((l) => /my model is not answering/.test(l)).length, 1);
+  assert.equal(r.said.filter((l) => /My AI is not answering/.test(l)).length, 1);
 });
 
 test('the done line is said once per game: not again after a restart in the same game, again in a new game', async () => {
   const dir = tmp(), file = path.join(dir, 'memory.json');
   const first = await run({ helpEveryMs: 0, maxSleeps: 3, latches: [] as LatchState[] });
-  assert.equal(first.said.filter((l) => /all goals done/.test(l)).length, 1);
+  assert.equal(first.said.filter((l) => /^All planned work is done/.test(l)).length, 1);
   const latches: LatchState[] = [];
   await run({ helpEveryMs: 0, maxSleeps: 3, latches });
   const last = latches[latches.length - 1]!;
@@ -140,9 +140,9 @@ test('the done line is said once per game: not again after a restart in the same
   const same = readResume(file, 'srv|seed 7', 200, new Memory(), () => {});
   const other = readResume(file, 'srv|seed 8', 200, new Memory(), () => {});
   const again = await run({ helpEveryMs: 0, maxSleeps: 3, ...(same?.saved.latch ? { seed: same.saved.latch } : {}) });
-  assert.equal(again.said.filter((l) => /all goals done/.test(l)).length, 0, 'same game: not said again');
+  assert.equal(again.said.filter((l) => /^All planned work is done/.test(l)).length, 0, 'same game: not said again');
   assert.equal(other, undefined);
   const fresh = await run({ helpEveryMs: 0, maxSleeps: 3, ...(other ? { seed: (other as any).saved.latch } : {}) });
-  assert.equal(fresh.said.filter((l) => /all goals done/.test(l)).length, 1, 'new game: said again');
+  assert.equal(fresh.said.filter((l) => /^All planned work is done/.test(l)).length, 1, 'new game: said again');
   fs.rmSync(dir, { recursive: true, force: true });
 });

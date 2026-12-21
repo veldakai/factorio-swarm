@@ -22,7 +22,7 @@ Status: unit-tested with fakes (`agent/test/unit/charter-chain.test.ts`); not ye
 | Part | Rule |
 | --- | --- |
 | Chain | `next` is a charter name. An unknown name, a bad name or a cycle fails when the charter loads, with the chain in the message. Now: `electric-start-1` has next `science-line-1`; the burner charters have none |
-| `--stay` | When the final check holds and there is a next, the agent says one line (`stage electric-start-1 complete: next: science-line-1: NAME`, first-named agent only, once per stage), loads the next charter and its `playbooks`, and assigns as at a session start. Free play after the last goal comes only after the last stage |
+| `--stay` | When the final check holds and there is a next, the agent says one line (`Stage done: Electric start. Next: Science line.`, titles made from the charter names, first-named agent only, once per stage), loads the next charter and its `playbooks`, and assigns as at a session start. Free play after the last goal comes only after the last stage |
 | No `--stay` | The next is ignored: an evaluation episode ends at the first charter's completion |
 | Goals | The next stage has its own goals. The finished stage's goals are not checked again; upkeep goes on |
 | Board | The units of the next stage are posted once (a unit is posted only if no task of that text exists), so two agents moving on together leave one set. Units of the finished stage stay on the board as done |

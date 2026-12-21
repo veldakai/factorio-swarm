@@ -15,6 +15,7 @@ import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep, WatchSpec } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_EVERY_MS, FREE_PLAY_SLOW_MS, FreePlay, tasksOf, unknownIn, type Team, type Unit } from './team.ts';
 import type { Focus } from './filler.ts';
+import { ALL_DONE_LINE, MODEL_BACK_LINE, MODEL_DOWN_LINE, WAITING_RESPAWN_LINE, plainWords, retiredLine, stageDoneLine, stuckAgainLine, stuckParkedLine } from './chat-words.ts';
 
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
 export const MAX_TEAM_WAIT_MS = 10 * 60_000;
@@ -518,7 +519,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     // No respawn within the bound: no model call while the player is dead. Stay mode keeps waiting in slices; without it the run ends.
     for (let slices = 0; !r.ok && o.stay && !killed && !o.signal?.aborted; slices++) {
       o.tracer.startSpan('death_wait', { attributes: { 'swarm.agent': o.agent, 'swarm.death_wait_reason': r.reason, 'swarm.death_wait_slice': slices } }).end();
-      if (slices === 0) await sayLine(`${o.agent}: still waiting to respawn.`);
+      if (slices === 0) await sayLine(WAITING_RESPAWN_LINE);
       r = await o.death.recover(d, o.signal, DEATH_SLICE_MS);
     }
     if (!r.ok && !o.stay && !killed && !o.signal?.aborted) { // the same end as a kill, with the reason: the character is dead and no respawn came
@@ -543,7 +544,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const hooks = o.death ? { ...a[2], afterTool: async (tool: string) => ((await deadNow()) ? 'stop' as const : a[2].afterTool(tool)) } : a[2];
     const out = await o.runOne(a[0], a[1], hooks);
     diedReason = await settleDeath();
-    if (down && (out.kind === 'done' || (out.kind === 'stopped' && out.reason === 'max_steps'))) { down = undefined; await sayLine(`${o.agent}: my model answers again, back to work.`); }
+    if (down && (out.kind === 'done' || (out.kind === 'stopped' && out.reason === 'max_steps'))) { down = undefined; await sayLine(MODEL_BACK_LINE); }
     return out;
   };
   const pause = (ms: number) => (o.sleep ?? ((m) => new Promise<void>((r) => setTimeout(r, m))))(ms);
@@ -565,7 +566,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (fp.lastAt === undefined) fp.begin(); // the first turn is due one cadence after the last goal turned done
     if (!doneSaid) { // one line, from the agent whose name sorts first, once per game (it is in the saved state)
       doneSaid = true; emitLatch();
-      if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(`${o.agent}: all goals done: I keep improving the base; tell me if you want something else`);
+      if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(ALL_DONE_LINE);
     }
     let sig = o.team ? await o.team.changeSig(false).catch(() => '') : '';
     let low0 = lastLow, changed = true, exhaustedSaid = false;
@@ -601,7 +602,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const advance = async (): Promise<CharterResult> => {
     if (!doneSaid) {
       doneSaid = true; emitLatch();
-      if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(`stage ${charter.name} complete: next: ${charter.next}: ${o.agent}`);
+      if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(stageDoneLine(charter.name, charter.next!));
     }
     return { ...end('complete', `${completeText(nodes)}; next stage ${charter.next}`), advance: charter.next! };
   };
@@ -654,7 +655,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     try { await o.stay?.say?.(line); } catch { /* the board line stays */ }
     try { await o.team?.tell(line); } catch { /* the log line stays */ }
   };
-  const stuckLine = (titles: string, why: string): string => `${o.agent}: I am stuck on ${titles} (${why.replace(/\s+/g, ' ').slice(0, 110)}); nothing else to do, so I wait and try again when something changes.`.slice(0, 250);
+  /** Ids in a reason become the goal's title: what is typed in chat is for people. */
+  const idTitles = (): Map<string, string> => new Map(nodes.map((n) => [n.g.id, n.g.title]));
+  const stuckLine = (titles: string, why: string): string => stuckParkedLine(titles, plainWords(why, idTitles()));
   const tellOnce = async (key: string, line: string): Promise<void> => {
     if (stuckSaid.has(key)) return;
     stuckSaid.add(key);
@@ -680,8 +683,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const key = [...ids].sort().join(',');
     const round = countRound(key);
     const retired = round >= MAX_STUCK_ROUNDS;
-    if (retired) await tellOnce(`${key}|retired`, `${o.agent}: I stopped retrying ${titles} on my own after ${MAX_STUCK_ROUNDS} rounds; tell me in chat or change the board and I look again.`.slice(0, 250));
-    else if (!quiet) await tellOnce(key, `${o.agent}: I am stuck on ${titles} (${why.replace(/\s+/g, ' ').slice(0, 110)}), looking again in a few minutes.`.slice(0, 250));
+    if (retired) await tellOnce(`${key}|retired`, retiredLine(titles, MAX_STUCK_ROUNDS));
+    else if (!quiet) await tellOnce(key, stuckAgainLine(titles, plainWords(why, idTitles())));
     const sig0 = await o.team?.wakeSigs(ids).catch(() => undefined);
     const world0 = worldSig(ids);
     const t0 = await gameTick(), w0 = Date.now();
@@ -753,7 +756,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       }
       if (!kind && !moved && aged) {
         if (rounds < MAX_STUCK_ROUNDS) kind = 'timer';
-        else await tellOnce(`${uid}|retired`, `${o.agent}: I stopped retrying ${p.titles} on my own after ${MAX_STUCK_ROUNDS} rounds; tell me in chat or change the board and I look again.`.slice(0, 250));
+        else await tellOnce(`${uid}|retired`, retiredLine(p.titles, MAX_STUCK_ROUNDS));
       }
       if (!kind && progress) kind = 'progress';
       if (!kind) continue;
@@ -787,7 +790,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
    * chat line to the Ears poll and a failure counts toward its drop after 3 offers; fixing that needs a change in ears.ts (not done here). Returns false when 15 minutes passed without a successful call: the run ends as today.
    */
   const modelWait = async (chatBreaks = true): Promise<boolean> => {
-    if (!down) { down = { wall: Date.now(), ms: 0, step: 0 }; await sayLine(`${o.agent}: my model is not answering, I keep the base fuelled and try again`); }
+    if (!down) { down = { wall: Date.now(), ms: 0, step: 0 }; await sayLine(MODEL_DOWN_LINE); }
     if (Math.max(Date.now() - down.wall, down.ms) >= MODEL_DOWN_MAX_MS) return false;
     const wait = MODEL_BACKOFF_MS[Math.min(down.step++, MODEL_BACKOFF_MS.length - 1)]!;
     for (let waited = 0; waited < wait && !killed; waited += TEAM_POLL_MS) {
@@ -886,7 +889,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         }
         if (turn.kind === 'end' && turn.failed.length) {
           if (o.stay && !killed) { // nothing else is open or held: wait in short slices (stuckStay), and take the failed units back when due
-            const titles = turn.failed.map((id) => parked.get(id)?.titles).filter(Boolean).join('; ') || `the failed unit${turn.failed.length > 1 ? 's' : ''} ${turn.failed.join(', ')}`;
+            const titles = turn.failed.map((id) => parked.get(id)?.titles).filter(Boolean).join('; ') || `the failed part${turn.failed.length > 1 ? 's' : ''} of the work`;
             await sayParked();
             await stuckStay(turn.failed, titles, turn.failed.map((id) => parked.get(id)?.why).filter(Boolean).join('; ') || 'its attempts ran out', parked.size > 0);
             await retryFailedUnits(turn.failed); results = await check(); continue;
@@ -935,7 +938,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
             const fresh = unk.find((g) => (lookTurns.get(g.id) ?? 0) < MAX_LOOK_TURNS);
             if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; lookVerdict = view.get(goal.id); }
             else if (o.stay && !killed && (unk.length || idleTurns + 1 > 3)) {
-              await stuckOnUnit(unit, unk.length ? unk.map((g) => g.id) : [unit.id], unk.length ? unk.map((g) => g.title).join('; ') : unit.id, unk.length ? `I cannot confirm it: ${view.get(unk[0]!.id)?.reason}` : 'nothing to do');
+              await stuckOnUnit(unit, unk.length ? unk.map((g) => g.id) : [unit.id], unk.length ? unk.map((g) => g.title).join('; ') : unit.title, unk.length ? `I cannot confirm it: ${view.get(unk[0]!.id)?.reason}` : 'nothing to do');
               for (const g of unk) lookTurns.delete(g.id);
               idleTurns = 0; results = await check();
               continue;

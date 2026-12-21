@@ -93,8 +93,8 @@ test('two agents finish stage A at nearly the same time: both move to B, one cha
       assert.equal(x.spans.filter((s) => s.name === 'charter').map((s) => s.attributes['swarm.charter']).join(), 'stage-a,stage-b');
     }
     const all = [...juno.said, ...pax.said];
-    assert.deepEqual(all.filter((l) => /stage stage-a complete/.test(l)), ['stage stage-a complete: next: stage-b: juno'], 'once, by the first-named agent');
-    assert.equal(all.filter((l) => /all goals done/.test(l)).length, 1, 'the end line after B only');
+    assert.deepEqual(all.filter((l) => /^Stage done/.test(l)), ['Stage done: Stage a. Next: Stage b.'], 'once, by the first-named agent');
+    assert.equal(all.filter((l) => /^All planned work is done/.test(l)).length, 1, 'the end line after B only');
     const goals = (await board.allTasks('juno')).map((t) => t.goal);
     assert.equal(goals.filter((g) => g === 'part-fuel-b: Part fuel-b').length, 1, 'B unit posted once: ' + goals.join(' | '));
     assert.equal(goals.length, new Set(goals).size, 'no unit twice');

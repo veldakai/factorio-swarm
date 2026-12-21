@@ -84,8 +84,8 @@ test('stay: a stuck unit says one chat line and one board line, keeps running, r
     } });
   assert.equal(out.outcome, 'stopped'); // ended by the signal, never by itself
   assert.equal(said.length, 2, said.join(' | '));
-  assert.match(said[0]!, /^a1: I am stuck on Drills with 5 coal \(.*\); nothing else to do, so I wait and try again when something changes\.$/);
-  assert.match(said[1]!, /^a1: I stopped retrying Drills with 5 coal on my own after 3 rounds/);
+  assert.match(said[0]!, /^I am stuck on Drills with 5 coal \(.*\); nothing else to do, so I wait and try again when something changes\.$/);
+  assert.match(said[1]!, /^I stopped retrying Drills with 5 coal on my own after 3 tries; tell me in chat what to do and I look again\.$/);
   assert.ok(said[0]!.length < 250);
   const msgs = (await board.list('kit')).messages.filter((m) => m.from === 'a1');
   assert.equal(msgs.length, 2);
@@ -235,8 +235,8 @@ test('stay: a model that fails 3 times and then answers does not end the run; tw
   assert.equal(out.stopReason, 'interrupted', 'ended by the signal, not by the model errors');
   assert.equal(calls, 4);
   assert.equal(said.length, 2, said.join(' | '));
-  assert.equal(said[0], 'a1: my model is not answering, I keep the base fuelled and try again');
-  assert.match(said[1]!, /^a1: my model answers again/);
+  assert.equal(said[0], 'My AI is not answering, I keep the base fuelled and try again.');
+  assert.match(said[1]!, /^My AI answers again, back to work\.$/);
   assert.ok(upkeepSteps >= (30 + 60 + 120) / 5, `upkeep ran during the waits (${upkeepSteps})`);
   fs.rmSync(dir, { recursive: true, force: true });
 });

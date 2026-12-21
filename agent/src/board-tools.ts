@@ -3,7 +3,8 @@
 import { ToolRegistry, type Effect, type Hands, type Tool, type ToolResult, type Schema } from './tools.ts';
 import { Board, rectOf, who, type BoardEvent, type Claim, type Msg, type Rect } from './board.ts';
 import type { Tracer } from './trace.ts';
-import { clipChat, gpsTag, tagPlaces } from '../../rig/src/chat-text.ts';
+import { clipChat, tagPlaces } from '../../rig/src/chat-text.ts';
+import { claimLine } from './chat-words.ts';
 import type { Ownership, OwnershipMode } from './ownership.ts';
 
 /**
@@ -200,7 +201,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         if (!r.ok) return r;
         // A human nearby is told in game chat, in one short line; nothing else goes to chat.
         if ((await board.humansNear(rect, NEAR_HUMAN_TILES)).length) {
-          const line = clipChat(`[${agent}] working at ${gpsTag({ x: (rect.x1 + rect.x2) / 2, y: (rect.y1 + rect.y2) / 2 })} (${Math.abs(rect.x2 - rect.x1)}x${Math.abs(rect.y2 - rect.y1)} tiles): ${tagPlaces(String(i.purpose).slice(0, 60))}`, 200);
+          const line = clipChat(claimLine({ x: (rect.x1 + rect.x2) / 2, y: (rect.y1 + rect.y2) / 2 }, Math.abs(rect.x2 - rect.x1), Math.abs(rect.y2 - rect.y1), tagPlaces(String(i.purpose).slice(0, 60))), 200);
           try { await h.chat(line); } catch { /* chat is a courtesy */ }
         }
         return { ok: true, claim: claimText(r.claim) };

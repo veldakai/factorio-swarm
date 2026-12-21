@@ -1,6 +1,7 @@
 // What an agent does when its character dies: notice it from what the player sees (no character, the respawn countdown, a new
 // body), wait for the respawn without a model call, settle the view, void the remembered bag, remember where the corpse is, say it
 // once in chat. The driver (agent/src/driver.ts) decides what happens to the task and the unit. Reads and typed chat only.
+import { deathLine as deathSaid } from './chat-words.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Life, Pos } from '../../rig/src/senses.ts';
 
@@ -70,9 +71,8 @@ export function deathLine(f: DeathFact | undefined, nowTick: number): string {
 }
 
 /** The chat line, said once per death. */
-export function deathChat(agent: string, f: DeathFact): string {
-  const by = Object.keys(f.enemies).some((n) => BITERS.test(n)) ? 'killed by biters' : 'killed';
-  return `${agent}: I was ${by} at ${at(f.at)}; back in a moment.`;
+export function deathChat(f: DeathFact): string {
+  return deathSaid(Object.keys(f.enemies).some((n) => BITERS.test(n)), f.at);
 }
 
 export type DeathWatchOptions = {
@@ -139,7 +139,7 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
       const clock = { tick: await o.clock.tick().catch(() => d.tick), wall: Date.now() };
       o.memory.forget('inventory', 'me'); // the bag is gone: what was remembered of it is void
       o.memory.remember(DEATH_KIND, 'me', fact, clock);
-      if (o.say) { try { await o.say(deathChat(o.agent, fact)); } catch { /* the line is only a courtesy */ } }
+      if (o.say) { try { await o.say(deathChat(fact)); } catch { /* the line is only a courtesy */ } }
       return { ok: true, respawnS, reason: `I died at ${at(d.at)} (${d.cause}); my bag was lost, the corpse is ${d.corpse ? `at ${at(d.corpse)}` : 'not seen'}${ready.ok ? '' : `; the view did not settle: ${ready.reason}`}` };
     },
   };

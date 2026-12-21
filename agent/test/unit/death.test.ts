@@ -72,7 +72,7 @@ test('recover waits for the respawn with no model call, settles the view after i
   const f = memory.recall<DeathFact>(DEATH_KIND, 'me', { tick: 1000, wall: 1 })!.value;
   assert.deepEqual(f.corpse, { x: 21, y: -59 });
   assert.equal(said.length, 1);
-  assert.match(said[0]!, /^a1: I was killed by biters at 21, -59; back in a moment\.$/);
+  assert.match(said[0]!, /^I was killed by biters at \[gps=21,-59\]; back in a moment\.$/);
   assert.equal(await watch.probe(), undefined); // the new character is alive
 });
 
@@ -122,7 +122,7 @@ test('the line names the facts, the tool call for the corpse and the danger, and
   assert.match(l, /Your last look near that place showed enemies \(probably killed by small-biter x4 \(seen 10 s before\)\).*10 s have passed/);
   assert.equal(deathLine(f, 600 + DEATH_LINE_TICKS), l.replace('10 s have passed', '1800 s have passed'));
   assert.equal(deathLine(f, 600 + DEATH_LINE_TICKS + 1), '');
-  assert.equal(deathChat('a1', { ...f, enemies: {} }), 'a1: I was killed at 21, -59; back in a moment.');
+  assert.equal(deathChat({ ...f, enemies: {} }), 'I was killed at [gps=21,-59]; back in a moment.');
   assert.match(deathLine({ ...f, enemies: {}, cause: 'cause unknown' }, 1200), /\(cause unknown\)/);
 });
 
@@ -165,7 +165,7 @@ test('driver: a death after a tool ends the task, waits for the respawn with no 
   const r = await drive({ deaths: ['seen'], tool: 'walk_to' });
   assert.equal(r.modelsWhileDead, 0);
   assert.equal(r.said.length, 1);
-  assert.match(r.said[0]!, /killed by biters at 21, -59/);
+  assert.match(r.said[0]!, /killed by biters at \[gps=21,-59\]/);
   const d = r.spans.filter((s) => s.name === 'death');
   assert.equal(d.length, 1);
   assert.equal(d[0].attributes['swarm.death_x'], 21);
@@ -205,7 +205,7 @@ test('driver: a respawn that never comes: no model call after the death, stay mo
   const r = await drive({ deaths: ['seen'], tool: 'walk_to', never: true });
   assert.equal(r.models, 1, 'the one model call is the one that died');
   assert.equal(r.modelsWhileDead, 0);
-  assert.equal(r.told.filter((s) => /still waiting to respawn/.test(s)).length, 1);
+  assert.equal(r.told.filter((s) => /^Still waiting to respawn/.test(s)).length, 1);
   const waits = r.spans.filter((s) => s.name === 'death_wait');
   assert.ok(waits.length >= 3);
   assert.match(waits[0].attributes['swarm.death_wait_reason'], /respawn did not come within 30 s/);
