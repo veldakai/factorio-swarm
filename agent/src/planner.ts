@@ -65,7 +65,7 @@ export function handsSection(tools: ToolSpec[]): string {
 export type PlanTask = { goal: string; reason: string; playbooks: string[] };
 export type PlanLook = { look: string; why: string };
 export type RawPlan = {
-  goals: { id: string; title: string; kind: string; parent: string | null; check?: Record<string, unknown>; countNote?: string; later?: string; deadlineHours?: number; sustainMinutes?: number }[];
+  goals: { id: string; title: string; kind: string; parent: string | null; check?: Record<string, unknown>; countNote?: string; later?: string; deadlineHours?: number; sustainMinutes?: number; duty?: boolean }[];
   drops: { id: string; reason: string }[];
   tasks: { goal: string; reason: string; playbooks: string[] }[];
   looks: PlanLook[];
@@ -96,7 +96,7 @@ export const PLAN_SCHEMA = {
         type: 'object',
         properties: {
           id: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['milestone', 'task'] },
-          parent: { type: ['string', 'null'] }, check: CHECK_SCHEMA, countNote: { type: 'string' }, later: { type: 'string' }, deadlineHours: { type: 'number' }, sustainMinutes: { type: 'number' },
+          parent: { type: ['string', 'null'] }, check: CHECK_SCHEMA, countNote: { type: 'string' }, later: { type: 'string' }, deadlineHours: { type: 'number' }, sustainMinutes: { type: 'number' }, duty: { type: 'boolean' },
         },
         required: ['id', 'title', 'kind', 'parent'],
         additionalProperties: false,
@@ -128,7 +128,7 @@ export type Validated = { ok: true; goals: Goal[]; changed: boolean; tasks: Plan
 
 const flat = (gs: Goal[]): Goal[] => gs.flatMap((g) => [g, ...flat(g.children ?? [])]);
 /** The tree without the fields that do not change what it means, for comparing two trees. */
-const canon = (gs: Goal[]): unknown => gs.map((g) => ({ id: g.id, title: g.title, kind: g.kind, check: g.check ?? null, later: g.later ?? null, deadlineHours: g.deadlineHours ?? null, sustainMinutes: g.sustainMinutes ?? null, children: canon(g.children ?? []) }));
+const canon = (gs: Goal[]): unknown => gs.map((g) => ({ id: g.id, title: g.title, kind: g.kind, check: g.check ?? null, later: g.later ?? null, deadlineHours: g.deadlineHours ?? null, sustainMinutes: g.sustainMinutes ?? null, ...(g.duty ? { duty: true } : {}), children: canon(g.children ?? []) }));
 // Fields each check reads. The model fills the others with zeros or empty strings when it can, so they are cut before the check is read.
 const CHECK_FIELDS: Record<string, string[]> = {
   rate: ['kind', 'item', 'perMinute', 'windowMinutes'],
@@ -147,7 +147,7 @@ function normCheck(c: Record<string, unknown>): Record<string, unknown> {
 }
 /** The old tree as flat answer entries (parent ids), in tree order. */
 function oldEntries(gs: Goal[], parent: string | null = null): RawPlan['goals'] {
-  return gs.flatMap((g) => [{ id: g.id, title: g.title, kind: g.kind, parent, ...(g.check ? { check: g.check as unknown as Record<string, unknown> } : {}), ...(g.later ? { later: g.later } : {}), ...(g.deadlineHours !== undefined ? { deadlineHours: g.deadlineHours } : {}), ...(g.sustainMinutes !== undefined ? { sustainMinutes: g.sustainMinutes } : {}) }, ...oldEntries(g.children ?? [], g.id)]);
+  return gs.flatMap((g) => [{ id: g.id, title: g.title, kind: g.kind, parent, ...(g.check ? { check: g.check as unknown as Record<string, unknown> } : {}), ...(g.later ? { later: g.later } : {}), ...(g.deadlineHours !== undefined ? { deadlineHours: g.deadlineHours } : {}), ...(g.sustainMinutes !== undefined ? { sustainMinutes: g.sustainMinutes } : {}), ...(g.duty ? { duty: true } : {}) }, ...oldEntries(g.children ?? [], g.id)]);
 }
 const depthOf = (gs: Goal[]): number => gs.length ? 1 + Math.max(...gs.map((g) => depthOf(g.children ?? []))) : 0;
 const str = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
@@ -194,6 +194,7 @@ export function validatePlan(raw: unknown, ctx: ValidateCtx): Validated {
     if (g.later !== undefined && g.later !== '') out.later = g.later;
     if (g.deadlineHours !== undefined) out.deadlineHours = g.deadlineHours;
     if (g.sustainMinutes !== undefined) out.sustainMinutes = g.sustainMinutes;
+    if (g.duty === true) out.duty = true;
     if (kids.length) out.children = kids;
     return out;
   });
@@ -209,6 +210,7 @@ export function validatePlan(raw: unknown, ctx: ValidateCtx): Validated {
       if (str(note)) flags.push({ goal: g.id, reason: note!.slice(0, 200) });
       else bad(`goal "${g.id}" asks for ${have} but the calculator needs ${want}: use ${want}, or say why in countNote (a staged step)`);
     }
+    if (g.duty && !(g.sustainMinutes !== undefined && g.check?.kind === 'state' && g.check.is === 'working_count')) bad(`goal "${g.id}": duty is true only with sustainMinutes on a working_count check`);
     if (g.check?.kind === 'event') bad(`goal "${g.id}": event checks are not available to the planner`);
     if (g.kind === 'task' && g.children?.length) bad(`goal "${g.id}" is a task with children: make it a milestone`);
   }

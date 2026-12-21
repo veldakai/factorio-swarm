@@ -33,7 +33,7 @@ export type LatchEntry = { done: boolean; reason: string; tick: number; attempts
 /** The latched state of one charter run, saved by the resume keeper and handed back to a run of the same charter name and version. */
 export type LatchState = { charter: string; version: number; /** Hash of the charter's goal tree (charterSig): a seed with another or no sig seeds nothing. */ sig?: string; goals: Record<string, LatchEntry>; /** The 'all goals done' line was said in this game (the file belongs to one game): a restart does not say it again. */ doneSaid?: true };
 const stable = (v: unknown): unknown => Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, stable(x)])) : v;
-const sigGoal = (g: Goal): unknown => ({ id: g.id, kind: g.kind, check: g.check, sustainMinutes: g.sustainMinutes, deadlineHours: g.deadlineHours, later: g.later, children: g.children?.map(sigGoal) });
+const sigGoal = (g: Goal): unknown => ({ id: g.id, kind: g.kind, check: g.check, sustainMinutes: g.sustainMinutes, deadlineHours: g.deadlineHours, later: g.later, ...(g.duty ? { duty: true } : {}), children: g.children?.map(sigGoal) });
 /** A short hash of the goal tree (ids, kinds, checks, sustain minutes, limits) in stable key order: an edited goal changes it, a retitled one does not. */
 export function charterSig(c: { goals: Goal[] }): string { return createHash('sha256').update(JSON.stringify(stable(c.goals.map(sigGoal)))).digest('hex').slice(0, 16); }
 /** Whether a saved latch belongs to this charter: name, version and goal sig all equal. */

@@ -26,6 +26,25 @@ test('validation: a good plan becomes a tree, in order, with parents', () => {
   if (v.ok) { assert.deepEqual(v.goals[0].children?.map((g) => g.id), ['a', 'b']); assert.equal(v.changed, true); assert.equal(v.tasks[0].goal, 'a'); }
 });
 
+test('duty passes through the planner: the schema offers it, a revised tree keeps it, dropping it is a change, a bad duty is refused', () => {
+  const duty = { sustainMinutes: 0.5, duty: true, check: { kind: 'state', is: 'working_count', entity: 'inserter', count: 1 } };
+  assert.ok((PLAN_SCHEMA as any).properties.goals.items.properties.duty);
+  const old = [goal('m', { kind: 'milestone', check: undefined, children: [goal('ins', { ...duty, check: duty.check as Goal['check'] } as Partial<Goal>)] })];
+  const same = validatePlan(raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('ins', 'm', duty)]), ctx(old));
+  assert.ok(same.ok);
+  if (same.ok) { assert.equal(same.goals[0].children![0].duty, true); assert.equal(same.changed, false); }
+  const dropped = validatePlan(raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }, rg('ins', 'm', { ...duty, duty: undefined })]), ctx(old));
+  assert.ok(dropped.ok);
+  if (dropped.ok) { assert.equal(dropped.goals[0].children![0].duty, undefined); assert.equal(dropped.changed, true); }
+  const kept = validatePlan(raw([{ id: 'm', title: 'm', kind: 'milestone', parent: null }]), ctx(old, done('ins'))); // a done goal comes from the old tree
+  assert.ok(kept.ok);
+  if (kept.ok) assert.equal(kept.goals[0].children![0].duty, true);
+  assert.match(errs(validatePlan(raw([rg('a', null, { duty: true })]), ctx([]))), /duty is true only with sustainMinutes on a working_count/);
+  const plain = validatePlan(raw([rg('a')]), ctx([]));
+  assert.ok(plain.ok);
+  if (plain.ok) assert.equal('duty' in plain.goals[0], false);
+});
+
 test('validation rejects an uncheckable goal: unknown state word, leaf without check, event kind, bad numbers', () => {
   assert.match(errs(validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'feels_good', entity: 'x', count: 1 } })]), ctx([]))), /unknown state word/);
   assert.match(errs(validatePlan(raw([rg('a', null, { check: undefined })]), ctx([]))), /neither a check nor children/);

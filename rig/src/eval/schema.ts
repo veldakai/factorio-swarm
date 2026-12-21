@@ -8,7 +8,9 @@ import { ROOT } from '../paths.ts';
 export const LEVELS = ['action', 'behaviour', 'milestone', 'run'] as const;
 export type Level = (typeof LEVELS)[number];
 export const PREFIX: Record<Level, string> = { action: 'act-', behaviour: 'beh-', milestone: 'ms-', run: 'run-' };
-/** The wall limit of a level in seconds; a case may set a lower one. */
+/** Most a milestone case may raise its own wall cap to (MilestoneCase.wallSeconds). */
+export const MAX_CASE_WALL = 7200;
+/** The wall limit of a level in seconds; a case may set a lower one (a milestone case may raise it, see MilestoneCase.wallSeconds). */
 export const WALL_LIMIT: Record<Level, number> = { action: 30, behaviour: 300, milestone: 1800, run: 10800 };
 
 /** Argument kinds: pos is [dx, dy] from the anchor or "@handle"; handle is "@name". */
@@ -67,7 +69,7 @@ export type BehaviourCase = {
 /** A milestone case: one agent runs a charter from a fresh map or a save, on each seed. expectUsd is what the cost guard
  *  counts before the run (default limits.usd); limits.usd is the hard cap handed to the agent. */
 export type MilestoneCase = {
-  id: string; level: 'milestone'; version: number; proves: string; tags: string[]; from?: string; charter: string;
+  id: string; level: 'milestone'; version: number; proves: string; tags: string[]; from?: string; charter: string; /** The wall cap of this case in seconds, over the level default (WALL_LIMIT.milestone); limits.wallSeconds may be up to it. At most MAX_CASE_WALL. */ wallSeconds?: number;
   world: { save: string; seeds: 'dev' | number[]; map?: 'default' | 'peaceful'; mapReason?: string };
   agents: { model: string; playbooks: string[]; capPerHour?: number; stepsPerTask: number }[];
   limits: { wallSeconds: number; usd: number; expectUsd?: number }; score?: Record<string, unknown>; repeats: { change: number; nightly: number; gate: number };
@@ -216,8 +218,10 @@ function validateMilestone(raw: Record<string, unknown>, errs: string[]): void {
       if (!(Number.isInteger(x.stepsPerTask) && (x.stepsPerTask as number) > 0)) errs.push('agents[0].stepsPerTask must be a whole number, 1 or more');
     }
   }
+  if (raw.wallSeconds !== undefined && !(Number.isInteger(raw.wallSeconds) && (raw.wallSeconds as number) > WALL_LIMIT.milestone && (raw.wallSeconds as number) <= MAX_CASE_WALL)) errs.push(`wallSeconds must be a whole number of seconds above ${WALL_LIMIT.milestone} and at most ${MAX_CASE_WALL}, or left out (then ${WALL_LIMIT.milestone})`);
+  const cap = Number.isInteger(raw.wallSeconds) && (raw.wallSeconds as number) > WALL_LIMIT.milestone && (raw.wallSeconds as number) <= MAX_CASE_WALL ? (raw.wallSeconds as number) : WALL_LIMIT.milestone;
   const l = raw.limits;
-  if (!isObj(l) || !(Number.isFinite(l.wallSeconds) && (l.wallSeconds as number) > 0 && (l.wallSeconds as number) <= WALL_LIMIT.milestone)) errs.push(`limits.wallSeconds must be 1 to ${WALL_LIMIT.milestone}`);
+  if (!isObj(l) || !(Number.isFinite(l.wallSeconds) && (l.wallSeconds as number) > 0 && (l.wallSeconds as number) <= cap)) errs.push(`limits.wallSeconds must be 1 to ${cap}`);
   else if (!(Number.isFinite(l.usd) && (l.usd as number) > 0 && (l.usd as number) <= 0.6)) errs.push('limits.usd must be above 0 and at most 0.60 (the level limit; --allow-over is not built)');
   else if (l.expectUsd !== undefined && !(Number.isFinite(l.expectUsd) && (l.expectUsd as number) > 0 && (l.expectUsd as number) <= (l.usd as number))) errs.push('limits.expectUsd must be above 0 and at most limits.usd');
   const r = raw.repeats;

@@ -39,7 +39,7 @@ export function luaFor(c: Check): string | null {
 }
 
 export type Node = { id: string; parent?: string; leaf: boolean; lua: string | null; /** Marked later in the charter (or under such a goal): checked, never scored. */ later: boolean; /** Game ticks the twin must have held without a break (sustainMinutes). */ sustainTicks?: number; /** A sustained working_count goal: judged over the machine statuses of the window, see windowHolds. */ window?: Window };
-export type Window = { entity: string; count: number; ticks: number };
+export type Window = { entity: string; count: number; ticks: number; /** A duty goal (agent/src/goals.ts Goal.duty): see DUTY_BROKEN. */ duty?: true };
 
 /** Every goal of the charter, parents after children in the list. A leaf has its own check. */
 export function nodesOf(charter: Charter): Node[] {
@@ -48,7 +48,7 @@ export function nodesOf(charter: Charter): Node[] {
     const l = later || g.later !== undefined;
     for (const k of g.children ?? []) visit(k, g.id, l);
     const ticks = g.sustainMinutes ? Math.round(g.sustainMinutes * 3600) : 0;
-    const window = ticks && g.check?.kind === 'state' && g.check.is === 'working_count' ? { window: { entity: g.check.entity, count: g.check.count, ticks } } : {};
+    const window = ticks && g.check?.kind === 'state' && g.check.is === 'working_count' ? { window: { entity: g.check.entity, count: g.check.count, ticks, ...(g.duty ? { duty: true as const } : {}) } } : {};
     out.push({ id: g.id, parent, leaf: !!g.check, lua: g.check ? luaFor(g.check) : null, later: l, ...(ticks && !window.window ? { sustainTicks: ticks } : {}), ...window });
   };
   for (const g of charter.goals) visit(g, undefined, false);
@@ -75,7 +75,11 @@ export async function poll(ctx: Pick<Ctx, 'lua'>, nodes: Node[]): Promise<Sample
 /** Seen in these states, a machine has stopped for a reason of its own, not between two deliveries. */
 const FAILED = new Set(['no_fuel', 'full_output', 'waiting_for_space_in_destination', 'no_power']);
 
-/** The window rule, at sample `upto`. A machine's run is its samples since its last failure: no_fuel, full_output, blocked output,
+/** A duty machine is broken in these states (the agent's BROKEN in agent/src/goals.ts, mirrored: the twin is independent code; a test feeds both the same sequences). */
+const DUTY_BROKEN = new Set(['no_power', 'no_fuel', 'not_connected']);
+
+/** The window rule, at sample `upto`. A duty goal (Window.duty) is judged by its own rule: the run is the samples since the last broken one, idle samples cost nothing, and the run holds when it spans the window and at least one sample is working.
+ * The rule of the other goals: A machine's run is its samples since its last failure: no_fuel, full_output, blocked output,
  *  no_power, or two idle samples (not working) in a row end the run and drop it. A machine holds when its run spans the window
  *  and at least two thirds of the run is working. True when `count` machines of the entity hold. */
 export function windowHolds(id: string, w: Window, samples: Sample[], upto: number): boolean {
@@ -85,12 +89,13 @@ export function windowHolds(id: string, w: Window, samples: Sample[], upto: numb
     for (const s of samples.slice(0, upto + 1)) {
       const status = s.status?.[id]?.[unit];
       if (status === undefined) continue;
+      if (w.duty) { if (DUTY_BROKEN.has(status)) run = []; else run.push({ tick: s.tick, status }); continue; }
       if (FAILED.has(status) || (status !== 'working' && run.length && run[run.length - 1].status !== 'working')) run = [];
       else run.push({ tick: s.tick, status });
     }
     if (!run.length) continue;
     const working = run.filter((s) => s.status === 'working').length;
-    if (run[run.length - 1].tick - run[0].tick >= w.ticks && working * 3 >= run.length * 2) holds++;
+    if (run[run.length - 1].tick - run[0].tick >= w.ticks && (w.duty ? working >= 1 : working * 3 >= run.length * 2)) holds++;
   }
   return holds >= w.count;
 }
