@@ -467,3 +467,5 @@
 {"at":"2026-12-21T03:01:30.293Z","item":"reach-by-water","phase":"build","agent":"factorio-builder","model":"claude-sonnet-5-5","note":"evidence from lab10 trace then fix"}
 {"at":"2026-12-21T03:14:02.612Z","item":"reach-by-water","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing c000dd4"}
 {"at":"2026-12-21T03:15:35.314Z","item":"reach-by-water","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fix: startInWater only when water, not boxes"}
+{"at":"2026-12-21T03:24:03.375Z","item":"play-on-after-done","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing dd9c699"}
+{"at":"2026-12-21T03:25:52.086Z","item":"play-on-after-done","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"review fixes: doneSaid per game, prompt, slow resume, model error backoff, docs"}

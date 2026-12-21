@@ -622,7 +622,7 @@
           "title": "After the last goal the agents keep playing: free play, owner requests, visible spans",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "free play after charter done in stay mode"
+          "note": "review fixes: doneSaid per game, prompt, slow resume, model error backoff, docs"
         }
       ]
     },
@@ -768,9 +768,9 @@
         {
           "id": "reach-by-water",
           "title": "Reaching a machine on the shore: no more enclosed-by-water failures",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "review fix: startInWater only when water, not boxes"
+          "note": "Cause: game cuts shores diagonally, planner thought a start in a water square was enclosed. Live 4 of 4 by first builder; review fix: startInWater only when water (not a real box) pins the start."
         }
       ]
     },
