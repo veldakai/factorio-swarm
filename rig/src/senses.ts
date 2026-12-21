@@ -28,6 +28,8 @@ export type SelfState = {
   health: number | null; // null while there is no character (dead, remote view)
   reach: { build: number; reach: number; resource: number } | null; // tiles
   inventory: Item[];
+  guns: Item[]; // the weapon slots at the bottom left of the HUD (first row)
+  ammo: Item[]; // the ammunition slots beside them (second row): crafted ammunition lands here while a gun is carried
   crafting: { recipe: string; count: number }[];
   research: { name: string; progress: number } | null;
 };
@@ -92,6 +94,8 @@ return J{
   health = c and c.health or N,
   reach = c and {build = c.build_distance, reach = c.reach_distance, resource = c.resource_reach_distance} or N,
   inventory = inv and inv.get_contents() or {},
+  guns = c and c.get_inventory(defines.inventory.character_guns).get_contents() or {}, -- the HUD's weapon row
+  ammo = c and c.get_inventory(defines.inventory.character_ammo).get_contents() or {}, -- the HUD's ammunition row
   crafting = q,
   research = r and {name = r.name, progress = P.force.research_progress} or N,
 }`;
@@ -101,6 +105,8 @@ export async function self(b: Bridge, player: string): Promise<SelfState> {
   const s = await query(b, SELF, { player });
   for (const k of Object.keys(s)) if (s[k] === '\0') s[k] = null;
   if (Array.isArray(s.inventory) === false) s.inventory = [];
+  if (Array.isArray(s.guns) === false) s.guns = [];
+  if (Array.isArray(s.ammo) === false) s.ammo = [];
   if (Array.isArray(s.crafting) === false) s.crafting = [];
   return s;
 }

@@ -8,7 +8,7 @@ import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
-import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, DISAGREE, type Rect } from './layout.ts';
+import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, centre, DISAGREE, type Rect } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
@@ -38,6 +38,12 @@ return helpers.table_to_json{position = P.position, zoom = P.zoom,
 
 // Main inventory by slot: [[index, name, count], ...] (what the character screen shows).
 const MAIN_SIZE = `return tostring(#game.get_player(A.player).get_main_inventory())`;
+const AMMO_SLOTS = `local c = game.get_player(A.player).character
+local inv = c and c.get_inventory(defines.inventory.character_ammo)
+local o = {}
+if inv then for i = 1, #inv do local s = inv[i] if s.valid_for_read then o[#o+1] = {i, s.name, s.count} end end end
+return #o > 0 and helpers.table_to_json(o) or '[]'`;
+
 const SLOTS = `local inv = game.get_player(A.player).get_main_inventory()
 local o = {}
 for i = 1, #inv do local s = inv[i] if s.valid_for_read then o[#o+1] = {i, s.name, s.count} end end
@@ -879,6 +885,36 @@ export class Player {
     return { ok: true, count: r.value.cursor.count };
   }
 
+  /**
+   * Takes the stack of item from the weapon's ammunition slot into the hand: the HUD's bottom-left slots (two rows of three: guns, then
+   * ammunition) are always on screen; a left click on the slot picks its stack up, as a player does. Where the slot is comes from the
+   * game's GUI tree (the slots under ToolEquipTable). Verified by the cursor.
+   */
+  async takeFromAmmoSlot(item: string): Promise<Result<{ count: number }>> {
+    const s = await this.self();
+    if (s.cursor?.name === item) return { ok: true, count: s.cursor.count };
+    const slots: [number, string, number][] = await senses.query(this.bridge, AMMO_SLOTS, { player: this.name });
+    const slot = slots.find(([, n]) => n === item);
+    if (!slot) return { ok: false, reason: 'not in inventory' };
+    if (s.cursor) { const c = await this.clearCursor(); if (!c.ok) return c; }
+    const c = await this.closeGui(); // the slots are in the HUD: a window may cover them
+    if (!c.ok) return c;
+    const t = await readTree(this.bridge, this.window.pxPerPt);
+    const hud = t?.widgets.filter((w) => w.cls === 'InventoryGuiSlot' && t.widgets[w.parent].cls === 'ToolEquipTable') ?? [];
+    const ys = [...new Set(hud.map((w) => w.rect.y))].sort((a, b) => a - b);
+    const row = ys.length === 2 ? hud.filter((w) => w.rect.y === ys[1]).sort((a, b) => a.rect.x - b.rect.x) : [];
+    const w = row[slot[0] - 1];
+    if (!w) return { ok: false, reason: `your ${slot[2]} ${item} are in your weapon's ammo slot but its place on the screen was not found: clicked nothing` };
+    const at = centre(w.rect);
+    await this.click(at);
+    const r = await this.until(() => this.self(), (x) => !!x.cursor, 800);
+    if (r.value.cursor?.name !== item) {
+      if (r.value.cursor) await this.putBack(at);
+      return { ok: false, reason: 'layout mismatch', got: r.value.cursor?.name ?? null, at };
+    }
+    return { ok: true, count: r.value.cursor.count };
+  }
+
   /** The direction the build cursor holds, as far as this Player knows (R turns it; picking a fresh stack resets it to north). */
   private hand: { item: string; dir: Dir } | null = null;
 
@@ -1197,12 +1233,19 @@ export class Player {
    * what fits of the stack in hand. With count, clicks again until at least that many moved: every
    * click moves a whole stack, so moved can exceed count (see docs/environment.md). Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null; from?: string }>> {
     const r = await this.inReach(e);
     if (!r.ok) return r;
-    const start = await this.held(item);
-    if (start === 0) return { ok: false, reason: 'not in inventory', moved: 0 };
-    if (count !== undefined && count < start) {
+    let start = await this.held(item);
+    let from: string | undefined;
+    if (start === 0) {
+      // Crafted ammunition lands in the weapon's ammo slot (HUD, bottom left), not in the bag: take that stack into the hand.
+      const a = await this.takeFromAmmoSlot(item);
+      if (!a.ok) return { ...a, moved: 0 };
+      start = await this.held(item);
+      from = "your weapon's ammo slot";
+    }
+    if (count !== undefined && count < start && !from) {
       // Ctrl+click moves a whole stack. For an exact count the target decides where the item goes, and the count is split off
       // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
       // else the first empty one); a machine with a fuel inventory takes a fuel item there (a burner machine's fuel wins over
@@ -1259,7 +1302,7 @@ export class Player {
         await this.clearCursor();
         if (count === undefined || start - last >= count || last === 0) break;
       }
-      return { ok: true, moved: start - last, requested: count ?? null };
+      return { ok: true, moved: start - last, requested: count ?? null, ...(from ? { from } : {}) };
     } finally {
       await this.clearCursor().catch(() => {});
     }

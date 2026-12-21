@@ -638,3 +638,35 @@ test('put_in_slot accepts and ignores a reason, and refuses a turret with the wa
   assert.match(r.reason, /use insert_into for ammunition/);
   assert.ok(!t.calls.some((c) => c[0] === 'putInSlot' || c[0] === 'openEntity'), 'nothing is clicked');
 });
+
+test('feed_lab: "not in inventory" says when the packs are still in the crafting queue', async () => {
+  const hands = fakeHands({}, {
+    feedLab: async () => ({ ok: false, reason: 'not in inventory', moved: 0 }),
+    crafting: async () => ({ ok: true, value: [{ recipe: 'automation-science-pack', count: 3 }], tick: 1, ageTicks: 0, remembered: false }),
+  });
+  const r = await run('feed_lab', hands.hands, { name: 'lab', x: 3, y: 3, pack: 'automation-science-pack' });
+  assert.match(r.reason, /^automation-science-pack is still being crafted: 3 in the queue/);
+});
+
+test('insert_into says what moved against what was asked, and where it came from', async () => {
+  const more = fakeHands({ insertInto: async () => ({ ok: true, moved: 20, requested: 10 }) });
+  const a = await run('insert_into', more.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 10 });
+  assert.deepEqual([a.moved, a.requested, a.note], [20, 10, 'moved 20 of 10 asked: the whole stack went in']);
+  const exact = fakeHands({ insertInto: async () => ({ ok: true, moved: 10, requested: 10 }) });
+  assert.equal((await run('insert_into', exact.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 10 })).note, undefined); // boundary: equal needs no note
+  const less = fakeHands({ insertInto: async () => ({ ok: true, moved: 4, requested: 10 }) });
+  assert.equal((await run('insert_into', less.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 10 })).note, 'moved 4 of 10 asked');
+  const slot = fakeHands({ insertInto: async () => ({ ok: true, moved: 12, requested: null, from: "your weapon's ammo slot" }) });
+  assert.equal((await run('insert_into', slot.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine' })).note, "the firearm-magazine came from your weapon's ammo slot");
+});
+
+test('look_inventory shows the weapon slots apart from the bag, and nothing else new', async () => {
+  const { hands } = fakeHands();
+  const r = await run('look_inventory', hands);
+  assert.deepEqual(Object.keys(r).sort(), ['age_ticks', 'ammo_slot', 'guns', 'items', 'ok', 'remembered', 'seen_at_tick']);
+  assert.deepEqual(r.ammo_slot, { 'firearm-magazine': 12 });
+  assert.deepEqual(r.guns, { pistol: 1 });
+  assert.equal(r.items['firearm-magazine'], undefined);
+  const none = fakeHands({}, { weapons: async () => null });
+  assert.equal((await run('look_inventory', none.hands)).ammo_slot, undefined); // nothing remembered: no field
+});

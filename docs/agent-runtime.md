@@ -136,7 +136,7 @@ Which looks a tool voids: `craft` and `start_research` none of the machines; `ga
 | Group | Tool | Gesture | Returns |
 | --- | --- | --- | --- |
 | Glance | `glance` | none (the HUD) | position, health, hand, window or map open, walking, mining. Nothing else |
-| Look | `look_inventory` | open the character screen | item totals by name |
+| Look | `look_inventory` | open the character screen | item totals by name; `guns` and `ammo_slot` (the weapon slots at the bottom left of the screen, where crafted ammunition lands) |
 | | `look_around` | look at the screen | nearest entities, counts by name, ore patches |
 | | `look_at` | hover (walks within reach first when the target is off screen or out of reach) | the hover panel of one entity or ore tile |
 | | `look_map` | open the map, zoom, pan | ore patches charted in a rectangle |
@@ -145,7 +145,7 @@ Which looks a tool voids: `craft` and `start_research` none of the machines; `ga
 | | `look_crafting`, `look_research` | HUD, game view | queue; current research |
 | Motor | `walk_to`, `mine`, `gather` (a [routine](routines.md)), `pick_item`, `place`, `craft`, `chat`, `open_map`, `close_map`, `close_gui` | as named | the primitive's result |
 | Machines | `open_entity`, `read_opened` | click the entity; read its window | contents by role, recipe, status |
-| | `insert_into`, `take_from` | Ctrl+click fast transfer (walks within reach first, on "off screen" or "out of reach"); `insert_into` also arms a gun turret (whole stack goes in) | items moved or taken; after a walk also `walked` and `now_at` (the new position); "not in inventory" says when the item is still in the crafting queue |
+| | `insert_into`, `take_from` | Ctrl+click fast transfer (walks within reach first, on "off screen" or "out of reach"); `insert_into` also arms a gun turret (whole stack goes in; with none in the bag it clicks the weapon's ammo slot to take that stack) | items moved or taken, with a `note` when more or less moved than asked or the stack came from the ammo slot; after a walk also `walked` and `now_at` (the new position); "not in inventory" says when the item is still in the crafting queue |
 | | `pick_from_slot`, `put_in_slot` | click one slot (walks within reach first; `open_entity` too); `put_in_slot` refuses a turret (use `insert_into` for ammunition) and takes a `reason` like `take_from` | item and count in hand; `now_in_it` (status, fuel, contents) read from the window left open |
 | Research | `look_technologies` | open the research screen (T), read, close | queue, progress, startable technologies with cost |
 | | `start_research` | search the name, click it, Start research | current research and queue |

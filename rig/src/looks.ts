@@ -49,6 +49,7 @@ export class Looks {
   /** The agent changed something (used items, crafted, placed): facts of this kind must be looked at again. */
   changed(kind: string, key?: string): void {
     this.memory.invalidate(kind, key);
+    if (kind === 'inventory') this.memory.invalidate('weapons', key); // read in the same look
   }
 
   private async clock(): Promise<Clock> {
@@ -91,7 +92,14 @@ export class Looks {
       const c = await this.p.closeGui();
       if (!c.ok) return c;
     }
+    this.fresh('weapons', 'me', { guns: s.guns, ammo: s.ammo }, { tick: s.tick, wall: now.wall });
     return this.fresh('inventory', 'me', s.inventory, { tick: s.tick, wall: now.wall });
+  }
+
+  /** The weapon and ammunition slots (HUD, bottom left) as read by the last inventory look; null when not remembered. */
+  async weapons(): Promise<{ guns: Item[]; ammo: Item[] } | null> {
+    const { hit } = await this.recalled<{ guns: Item[]; ammo: Item[] }>('weapons', 'me', false);
+    return hit?.ok ? hit.value : null;
   }
 
   // ---------- the screen ----------

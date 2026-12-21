@@ -57,7 +57,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     seq: async () => ({}),
     until: async (read: Fn, pred: Fn) => { const v = await read(); return { held: pred(v), value: v }; },
   };
-  const values: Record<Exclude<LookKey, 'changed' | 'memory' | typeof MOTOR_LOOKS[number]>, [string, () => unknown]> = {
+  const values: Record<Exclude<LookKey, 'changed' | 'memory' | 'weapons' | typeof MOTOR_LOOKS[number]>, [string, () => unknown]> = {
     inventory: ['inventory', () => [{ name: 'wood', count: 4 }, { name: 'stone', count: 9 }, { name: 'wood', count: 1 }]],
     around: ['around', () => ({ rect: { left_top: { x: -10, y: -6 }, right_bottom: { x: 10, y: 6 } }, entities: [
       { name: 'iron-ore', type: 'resource', position: { x: 10.04, y: 5.06 }, box: {}, direction: 0, amount: 300, minable: true, dist: 9.9 },
@@ -76,6 +76,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
   };
   const looks: any = {
     memory,
+    weapons: async () => looksOver.weapons ? looksOver.weapons() : { guns: [{ name: 'pistol', count: 1 }], ammo: [{ name: 'firearm-magazine', count: 12 }] },
     changed: (kind: string) => { calls.push(['looks.changed', kind]); memory.invalidate(kind); },
   };
   const motorOut: Record<typeof MOTOR_LOOKS[number], unknown> = {

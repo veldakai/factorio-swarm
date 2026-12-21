@@ -32,7 +32,7 @@ type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | '
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'stashInto' | 'releaseAll'
   | 'rotateEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
-export type LooksHands = Pick<Looks, 'inventory' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
+export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
   | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
@@ -207,12 +207,14 @@ export const lookInventory: Tool = {
   name: 'look_inventory',
   description:
     'Open the character screen (E) and read your inventory, then close it. Prefer it before crafting or building to know what you carry. ' +
-    'Returns item totals by name, the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes.',
+    'Returns item totals by name (the bag), guns and ammo_slot (your weapon slots at the bottom left of the screen: ammunition you craft lands there, not in the bag), the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes.',
   input_schema: schema({ refresh }, []),
   async run(h, i) {
-    return seen(await h.looks.inventory({ refresh: i.refresh as boolean | undefined }), (v: Item[]) => {
+    const r = await h.looks.inventory({ refresh: i.refresh as boolean | undefined });
+    const w = r.ok ? await h.looks.weapons() : null; // the slots read in the same look
+    return seen(r, (v: Item[]) => {
       const c = countBy(v, (e) => e.name, (e) => e.count, 40);
-      return { items: c.counts, ...(c.other ? { other_items: c.other } : {}) };
+      return { items: c.counts, ...(c.other ? { other_items: c.other } : {}), ...(w ? { guns: countBy(w.guns, (e) => e.name, (e) => e.count, 10).counts, ammo_slot: countBy(w.ammo, (e) => e.name, (e) => e.count, 10).counts } : {}) };
     });
   },
 };
@@ -856,17 +858,33 @@ async function notInBagReason(h: Hands, item: string): Promise<string> {
   return 'not in inventory';
 }
 
+/** A failed 'not in inventory' says when the item is still being crafted. */
+async function withBagReason(h: Hands, item: string, r: ToolResult): Promise<ToolResult> {
+  if (r.ok || r.reason !== 'not in inventory') return r;
+  return { ...r, reason: await notInBagReason(h, item) };
+}
+
+/** What really moved against what was asked, in words, so the model knows what is left in the bag. */
+function movedNote(r: ToolResult, item: string): ToolResult {
+  if (!r.ok || typeof r.moved !== 'number') return r;
+  const asked = typeof r.requested === 'number' ? r.requested : null;
+  const parts: string[] = [];
+  if (r.from) parts.push(`the ${item} came from ${r.from}`);
+  if (asked !== null && r.moved > asked) parts.push(`moved ${r.moved} of ${asked} asked: the whole stack went in`);
+  else if (asked !== null && r.moved < asked) parts.push(`moved ${r.moved} of ${asked} asked`);
+  return parts.length ? { ...r, note: parts.join('; ') } : r;
+}
+
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
     'Put items from your inventory into a chest or machine with Ctrl+click (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). For fuel (coal, wood) exactly count goes into the fuel slot; for anything else whole stacks move, so more than count can move. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
-    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): the whole stack goes in, so craft only what that turret needs before each insert.' + REACH_NOTE,
+    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): the whole stack goes in, so craft only what that turret needs before each insert. Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes that stack from the slot, and says so.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Exactly this many for fuel; at least this many for other items; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
   async run(h, i) {
     const r = await h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined);
-    if (r.ok || r.reason !== 'not in inventory') return r;
-    return { ...r, reason: await notInBagReason(h, i.item as string) };
+    return movedNote(await withBagReason(h, i.item as string, r), i.item as string);
   },
 }, ['inventory', 'at']);
 
@@ -946,7 +964,10 @@ export const feedLab: Tool = changing({
     'Put science packs from your inventory into a lab (Ctrl+click; walks within reach first when it is farther, up to 150 tiles; whole stacks move, so more than count can move) and read the lab: its status ' +
     '(for example "working", "no_power", "no_research_in_progress", "missing_science_packs") and the packs inside. Returns how many moved.' + REACH_NOTE,
   input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'At least this many; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
-  run: (h, i) => h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined),
+  async run(h, i) {
+    const r = await h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined) as ToolResult;
+    return movedNote(await withBagReason(h, i.pack as string, r), i.pack as string);
+  },
 }, ['inventory', 'at']); // research is left on purpose: a lab fed with packs changes progress over time and its short window covers that
 
 // ---------- waiting ----------
