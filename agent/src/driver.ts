@@ -731,6 +731,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
 
   let lastModelAt = Date.now();
+  let lastLow: string | undefined; // the last line the upkeep rung said (what runs low), for the free-play prompt
+  let lastIdleWhy: string | undefined; // the last stand-by reason put on a wait span
   /**
    * An agent that sits without a model call (nothing to help with, nothing to take) still wakes at once for a chat line from a human, and in
    * stay mode every helpEveryMs: the same wake-ups as the stand-by. Returns whether it ran a model turn (the chat is in the prompt, as in any
@@ -751,6 +753,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return true;
   };
 
+  o.team?.enableIdleWork(!!o.stay); // stay mode: an absent teammate's unit is taken over and idle time is work ahead; an evaluation run does neither
   const body = async (): Promise<CharterResult> => { try {
     await deadNow(); // the first read: the body this run starts with, so a death later shows as a new one (a run that starts dead recovers first)
     results = await check();
@@ -767,6 +770,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { await serviceParked(); } catch { /* the next turn tries again */ }
         try { turn = await o.team.assign(results, reported(results)); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; results = await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
+        if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();
         if (turn.kind === 'wait') {
           if (await wakeTurn('wait')) { results = await check(); continue; }
           const t0 = Date.now();
@@ -790,29 +794,30 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
         }
         if (turn.kind === 'help') {
-          const ht = await o.team.helpTurn(turn.unit, turn.partner, reported(results), MAX_HELP_TURNS, await o.clock.tick());
+          const ht = await o.team.helpTurn(turn.unit, turn.partner, reported(results), MAX_HELP_TURNS, await o.clock.tick(), lastLow);
           for (const n of o.team.takeNotices()) o.tracer.startSpan('team_note', { parent: span, attributes: { 'swarm.team_note': n.slice(0, 500) } }).end();
           if (ht.kind === 'idle') { // nothing is asked and nothing to do: no model call, unless a chat line or the stay timer wakes it; the stuck clock runs only now
-            try { if (o.upkeep && !killed) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
+            try { if (o.upkeep && !killed) { const u = await o.upkeep.step({ boundary: true }); if (u?.line) lastLow = u.line; } } catch { /* upkeep reports to the model only */ }
             if (await wakeTurn('help')) { results = await check(); continue; }
             teamWaitMs += TEAM_POLL_MS;
             await sayParked();
             if (teamWaitMs > MAX_TEAM_WAIT_MS && !o.stay) return end('stuck', `team: nothing to take for ${Math.round(MAX_TEAM_WAIT_MS / 60000)} minutes (helping ${turn.unit.id})`);
-            if (parked.size) o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': `nothing to help ${turn.partner} with${waitNote()}`.slice(0, 500), 'swarm.team_wait_ms_total': teamWaitMs } }).end();
+            if (ht.reason || parked.size) { const why = `${ht.reason ?? `nothing to help ${turn.partner} with`}${waitNote()}`.slice(0, 500); // the wait span says why: a trace reader sees who holds what and whether the free-play turns are spent
+            if (why !== lastIdleWhy) { lastIdleWhy = why; o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': why, 'swarm.team_wait_ms_total': teamWaitMs } }).end(); } }
             await (o.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(TEAM_POLL_MS);
             continue;
           }
-          helpTurns++; teamWaitMs = 0; lastModelAt = Date.now();
+          helpTurns++; teamWaitMs = 0; lastModelAt = Date.now(); lastIdleWhy = undefined;
           const hs = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_unit': turn.unit.id, 'swarm.team_help_job': ht.job, 'swarm.team_help_turn': helpTurns } });
           let stepH = 0;
           inflight = 0;
           o.filler?.setFocus(undefined); // helping the partner: no goal of mine to fill a wait with
           const out = await runModel(ht.text, tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
             if (!o.upkeep || killed) return;
-            try { return (await o.upkeep.step({ boundary: stepH++ === 0, ...(signal ? { signal } : {}) }))?.line; } catch { return undefined; }
+            try { const line = (await o.upkeep.step({ boundary: stepH++ === 0, ...(signal ? { signal } : {}) }))?.line; if (line) lastLow = line; return line; } catch { return undefined; }
           } });
           hs.end();
-          try { await ht.done?.(); } catch { /* the mark lapses by itself */ }
+          try { await ht.done?.({ messages: out.messages }); } catch { /* the mark lapses by itself */ }
           costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps;
           if (killed) return await killedResult;
           if (out.kind === 'stopped' && out.reason !== 'max_steps') { if (o.stay && modelTrouble(out) && await modelWait()) { results = await check(); continue; } return end('stopped', `${out.reason}: ${out.detail}`, out.reason); }

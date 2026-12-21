@@ -587,9 +587,9 @@ const helperRun = async (sleepHook: (n: number, c: HelperCtl) => void) => {
 test('helper: a chat line arriving while the helper is idle makes a model call on the next turn, with the chat handling', async () => {
   const r = await helperRun((n, c) => { if (n === 3) c.setChat(true); if (n === 4) c.ctl.abort(); });
   const help = r.prompts.filter((p) => /You have no part of your own/.test(p));
-  assert.equal(help.length, 4); // three filler tasks, then idle (3 sleeps), then the chat wake
-  assert.match(help[3]!, /said something in chat/);
-  assert.ok(help[3]!.startsWith('You are a1, one of the players on this team; your teammate is a2.'));
+  assert.equal(help.length, 5); // three filler tasks, one free-play turn, then idle (3 sleeps), then the chat wake
+  assert.match(help[4]!, /said something in chat/);
+  assert.ok(help[4]!.startsWith('You are a1, one of the players on this team; your teammate is a2.'));
   assert.equal(r.sleeps, 4); // three idle sleeps, the chat wake without a sleep, then one idle sleep that aborts the run
 });
 
@@ -616,7 +616,7 @@ test('helper: a budget-stopped wake turn sleeps each pass and makes no model cal
   assert.ok(wakes >= 3, 'the wake turn is tried again each pass');
   assert.ok(sleeps >= wakes, 'a sleep follows every stopped wake turn');
   assert.ok(sleeps <= 8, 'it ends only by the abort');
-  assert.equal(models, 4); // only the own unit and three filler tasks reach the model; the stopped wake turns never do
+  assert.equal(models, 5); // only the own unit, three filler tasks and one free-play turn reach the model; the stopped wake turns never do
 });
 
 test('helper: the idle clock resets after an action, so idle time never adds up to stuck', async () => {
@@ -664,6 +664,7 @@ test('helper: the board signature leaves out the agent\'s own entries (messages,
   const mark = await board.ensureTask('recheck run #1', 'team'); await board.claimTask(mark.id, 'mira');
   assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'idle');
   await board.message('kit', 'mira', 'hi', null); // the partner's message does wake it
+
   assert.equal((await a.helpTurn(unitRun(), 'kit', all)).kind, 'model');
   fs.rmSync(dir, { recursive: true, force: true });
 });

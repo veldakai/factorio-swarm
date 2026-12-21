@@ -12,7 +12,7 @@ export type Rect = { x1: number; y1: number; x2: number; y2: number };
 export type Pos = { x: number; y: number };
 export type TaskState = 'open' | 'claimed' | 'done' | 'failed';
 /** A shared task is worked by every agent on the board (each its own share) and is done when all of them said so. */
-export type Task = { id: string; goal: string; state: TaskState; agent?: string; reason: string; by: string; shared?: boolean; also?: string[]; doneBy?: string[]; report?: Report };
+export type Task = { id: string; goal: string; state: TaskState; agent?: string; reason: string; by: string; shared?: boolean; also?: string[]; doneBy?: string[]; report?: Report; /** When the holder took it (ms, board clock); undefined on a board from before this was kept. */ since?: number };
 /** What a finished unit built: the entities of its goals with their places, from the finisher's own placements and looks. */
 export type Built = { name: string; x: number; y: number };
 /** The finisher's word on a done task: who, when, and where the things are (a teammate may rely on it and walk there). */
@@ -45,6 +45,10 @@ export type Eviction = { agent: string; claim: string; rect: Rect; purpose: stri
 export const VERDICT_TTL_MS = 10 * 60_000;
 /** An agent with no board activity for this long is taken as gone (a teammate's word is then not waited for). */
 export const PRESENCE_MS = 5 * 60_000;
+/** A unit whose holder has had no board activity for this long may be taken over by a teammate (the supervisor may be restarting it). */
+export const ABSENT_MS = 3 * 60_000;
+/** A teammate that has held one unit this long is working on something big: an idle agent helps it or works ahead. */
+export const LONG_HOLD_MS = 5 * 60_000;
 export const MAX_OPEN_REQUESTS = 5;
 const REQUEST_CHARS = 160;
 /** What an act inside a teammate's claim may count as: additive help, gathering a natural thing by hand, or a thing the holder asked for (item). */
@@ -205,9 +209,34 @@ export class Board {
         emit({ kind: 'task_conflict', task: id, agent, owner: t.agent });
         return { ok: false, reason: `task ${id} is ${t.state}${t.agent ? ' (' + t.agent + ')' : ''}`, owner: t.agent };
       }
-      t.state = 'claimed'; t.agent = agent;
+      t.state = 'claimed'; t.agent = agent; t.since = this.now();
       emit({ kind: 'task_claimed', task: id, agent });
       return { ok: true, task: t };
+    });
+  }
+
+  /**
+   * Takes a unit from a holder that has been silent on the board for absentMs (lastSeen; never seen is not absent). One line goes to the old holder
+   * ("pax takes over electric-mining from juno: no sign of juno for 3 min", also the task's reason), its area claims are given back, and the
+   * task is the new holder's. The old holder, back, finds the unit held by an agent that is active, so it takes other work.
+   */
+  async takeOver(id: string, agent: string, label: string, absentMs = ABSENT_MS): Promise<Res<{ task: Task; from: string; line: string }>> {
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t) return { ok: false, reason: `no task ${id}` };
+      const from = t.agent;
+      if (t.state !== 'claimed' || t.shared || !from || from === agent || from.startsWith(HUMAN_PREFIX) || from === 'team') return { ok: false, reason: `task ${id} is not held by a teammate` };
+      const seen = s.seen?.[from];
+      if (seen === undefined || this.now() - seen < absentMs) return { ok: false, reason: `${from} was active on the board ${seen === undefined ? 'at an unknown time' : Math.round((this.now() - seen) / 1000) + ' s ago'}` };
+      const line = `${agent} takes over ${label} from ${from}: no sign of ${from} for ${Math.floor((this.now() - seen) / 60_000)} min`.slice(0, 300);
+      t.agent = agent; t.since = this.now(); t.reason = line.slice(0, 200);
+      for (const c of s.claims.filter((c) => c.owner === from && !c.human)) emit({ kind: 'claim_released', agent: from, claim: c.id, by: agent });
+      s.claims = s.claims.filter((c) => !(c.owner === from && !c.human));
+      s.messages.push({ id: ++s.seq, from: agent, to: from, text: line, tick: null, at: this.now() });
+      if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
+      emit({ kind: 'task_takeover', task: id, agent, from, reason: t.reason });
+      return { ok: true, task: t, from, line };
     });
   }
 
@@ -219,7 +248,7 @@ export class Board {
       if (!t) return { ok: false, reason: `no task ${id}` };
       if (t.state !== 'failed') return { ok: false, reason: `task ${id} is ${t.state}${t.agent ? ' (' + t.agent + ')' : ''}, not failed` };
       if (onlyOwn && t.agent !== agent) return { ok: false, reason: `task ${id} failed for ${t.agent}` };
-      t.state = 'claimed'; t.agent = agent; t.reason = reason.slice(0, 200); delete t.report;
+      t.state = 'claimed'; t.agent = agent; t.since = this.now(); t.reason = reason.slice(0, 200); delete t.report;
       if (t.shared) { t.also = []; t.doneBy = []; }
       emit({ kind: 'task_reopened', task: id, agent, reason: t.reason });
       emit({ kind: 'task_claimed', task: id, agent });
@@ -251,7 +280,7 @@ export class Board {
       const t = s.tasks.find((x) => x.id === id);
       if (!t) return { ok: false, reason: `no task ${id}` };
       if (t.state !== 'done') return { ok: false, reason: `task ${id} is ${t.state}, not done` };
-      t.state = 'open'; t.reason = reason.slice(0, 200); delete t.agent; delete t.report;
+      t.state = 'open'; t.reason = reason.slice(0, 200); delete t.agent; delete t.report; delete t.since;
       if (t.shared) { t.also = []; t.doneBy = []; }
       emit({ kind: 'task_reopened', task: id, agent, reason: t.reason });
       return { ok: true, task: t };
@@ -494,6 +523,11 @@ export class Board {
   /** When this agent last did anything on the board (ms, board clock); undefined on a board from before this was kept. */
   async lastSeen(agent: string): Promise<number | undefined> {
     return this.withLock((s) => s.seen?.[agent]);
+  }
+
+  /** When each agent last did anything on the board (ms, board clock). */
+  async seenAll(): Promise<Record<string, number>> {
+    return this.withLock((s) => ({ ...(s.seen ?? {}) }));
   }
 
   /** The verdicts that are fresh (at most VERDICT_TTL_MS old). */

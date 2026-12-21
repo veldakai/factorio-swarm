@@ -17,7 +17,12 @@
 //      once, with the reason. The word follows the teller's knowledge too: when the teller's own evaluation of a unit it finished reads not_done
 //      it takes its report back (withdrawFailing). A sustained unit's word older than VERDICT_TTL_MS is re-asked at completion, and when the
 //      teller has been silent on the board for PRESENCE_MS the unit is dropped from the word and taken for this agent's own look.
-import { orderBuilt, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, type Board, type Built, type Task } from './board.ts';
+//   8. A unit held by a teammate with no board activity for ABSENT_MS is taken over when nothing else is open for this agent (one board line
+//      to the old holder; it, back, finds the new holder active and takes other work). A unit a present teammate holds is helped with; when
+//      every help job is spent, the agent works ahead: one free-play turn per FREE_PLAY_EVERY_MS, none after MAX_FREE_NOEFFECT in a row that
+//      changed nothing, until the board changes.
+import { orderBuilt, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, ABSENT_MS, LONG_HOLD_MS, type Board, type Built, type Task } from './board.ts';
+import type { Message } from './model.ts';
 import type { Goal, Charter, Results, Verdict } from './goals.ts';
 import { entityNames } from './goals.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -65,7 +70,7 @@ export const ownCount = (memory: Memory, names: string[]): number => placedFacts
 export const unknownIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filter((t) => !t.later && results.get(t.id)?.status === 'unknown');
 
 export type Turn =
-  | { kind: 'work'; unit: Unit }
+  | { kind: 'work'; unit: Unit; /** The board line, when this unit was taken over from an absent teammate. */ tookOver?: string }
   | { kind: 'help'; unit: Unit; /** The teammate whose part this is. */ partner: string }
   | { kind: 'wait'; reason: string }
   | { kind: 'end'; failed: string[] };
@@ -90,6 +95,7 @@ export class Team {
   private readonly mode: OwnershipMode;
   private readonly held = new Set<string>(); // unit ids this agent ever held or joined
   private readonly sharedDone = new Set<string>(); // shared units this agent said done
+  private idleWork = false; // stay mode: take over an absent teammate's unit, work ahead when nothing is claimable (an evaluation run does neither)
   private posted = false;
   private adopted = false;
   private toldUnits = new Map<string, Told>(); // unit id to the teammate's finished report (refreshed by assign)
@@ -102,6 +108,9 @@ export class Team {
   constructor(o: TeamOptions) {
     this.board = o.board; this.charter = o.charter; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm'; this.now = o.now ?? Date.now;
   }
+
+  /** The driver turns this on in stay mode (rule 8); off, a run behaves as before. */
+  enableIdleWork(on: boolean): void { this.idleWork = on; }
 
   /** Whether a goal belongs to a unit this agent held (its final checks are this agent's to settle). */
   owns(goalId: string): boolean {
@@ -284,6 +293,19 @@ export class Team {
         return { kind: 'work', unit: u };
       }
     }
+    // Nothing is open for this agent: a unit a teammate holds but has not been seen on the board for ABSENT_MS is taken over (rule 8).
+    const cand = this.units.filter((u) => { const t = state(u); return t?.state === 'claimed' && !t.shared && !!t.agent && t.agent !== this.agent && t.agent !== 'team' && !this.sharedDone.has(u.id); });
+    if (this.idleWork && cand.length) {
+      const seen = await this.board.seenAll();
+      for (const mode of order) for (const u of cand) {
+        const holder = state(u)!.agent!, at = seen[holder];
+        if (u.mode !== mode || at === undefined || this.now() - at < ABSENT_MS) continue;
+        const r = await this.board.takeOver(state(u)!.id, this.agent, u.id);
+        if (!r.ok) continue;
+        this.held.add(u.id);
+        return { kind: 'work', unit: u, tookOver: r.line };
+      }
+    }
     const failed = this.units.filter((u) => state(u)?.state === 'failed').map((u) => u.id);
     if (this.units.every((u) => done(u) || state(u)?.state === 'failed')) return { kind: 'end', failed };
     const active = this.units.filter((u) => !done(u) && state(u)?.state === 'claimed');
@@ -462,6 +484,7 @@ export class Team {
   }
 
   private lastHelpSig?: string;
+  private readonly free: { lastAt?: number; streak: number } = { streak: 0 }; // the free-play turns: when the last one began, how many in a row changed nothing
   private readonly jobTurns = { ask: 0, deliver: 0, filler: 0, later: 0 };
   private readonly rechecks = new Map<string, number>(); // re-check jobs started per unit, this run
   private readonly noticed = new Set<string>();
@@ -486,14 +509,19 @@ export class Team {
    * is looked at again (a visible inventory open, first step of the job) before anything is delivered.
    * The board signature leaves out this agent's own entries (re-check marks, its own messages and requests).
    */
-  async helpTurn(unit: Unit, partner: string, fresh: Results, maxAsk = 8, tick?: number): Promise<HelpTurn> {
+  async helpTurn(unit: Unit, partner: string, fresh: Results, maxAsk = 8, tick?: number, low?: string): Promise<HelpTurn> {
     const tasks = await this.board.allTasks(this.agent);
     const v = await this.board.list(this.agent);
     const reqs = v.requests.filter((r) => r.from !== this.agent);
     const sig = JSON.stringify([reqs.map((r) => r.id), v.messages.filter((m) => m.from !== this.agent).map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
     const changed = sig !== this.lastHelpSig;
     this.lastHelpSig = sig;
-    const head = [await this.identityLine(), `You have no part of your own to take now. Your partner ${partner} works "${unit.id}: ${unit.title}"${this.sharedDone.has(unit.id) ? ' (you finished your own share of it)' : ''}.`];
+    if (changed) this.free.streak = 0; // a change on the board gives the free-play turns back
+    const held = tasks.find((x) => x.goal === unitText(unit));
+    const heldMs = held?.since !== undefined ? Math.max(0, this.now() - held.since) : undefined;
+    const long = this.idleWork && heldMs !== undefined && heldMs > LONG_HOLD_MS; // a present teammate on one big unit: help with what the board says is missing
+    const missing = tasksOf(unit.goal).filter((g) => !g.later && fresh.get(g.id)?.status !== 'done').map((g) => `${g.title}${fresh.get(g.id)?.reason ? ` (${fresh.get(g.id)!.reason.slice(0, 80)})` : ''}`).slice(0, 4).join('; ');
+    const head = [await this.identityLine(), `You have no part of your own to take now. Your partner ${partner} works "${unit.id}: ${unit.title}"${this.sharedDone.has(unit.id) ? ' (you finished your own share of it)' : ''}.${long ? ` ${partner} has held it for ${Math.round(heldMs! / 60_000)} min; what the board says is missing: ${missing || 'nothing it lists'}. Help with exactly that by adding, never by taking out of its machines.` : ''}`];
     const ending = 'A request is met by delivering, not by taking things out of the partner\'s machines. When you have done what you can in a few steps, call finish_task with status done and a short reason. Do not send the same board message twice.';
     const asks = this.jobTurns.ask < maxAsk;
     if (asks && reqs.length && changed) {
@@ -541,11 +569,32 @@ export class Team {
       this.jobTurns.later++;
       return { kind: 'model', job: 'later', text: [...head, `Your own work is clear, so start on a goal the charter marked for later: "${later[0]!.title}". Do it only if you hold or can quickly get what it needs; otherwise call finish_task with status failed and say what is missing.`, ending].join('\n') };
     }
-    if (!reqs.length && changed && asks) {
-      this.jobTurns.ask++;
-      return { kind: 'model', job: 'generic', text: [...head, 'No open requests: look at the board (board_list), keep your own machines fuelled and working, and do one useful thing that makes the partner\'s part easier.', ending].join('\n') };
+    if (!this.idleWork) { // an evaluation run: the general help task, once per board change
+      if (!reqs.length && changed && asks) {
+        this.jobTurns.ask++;
+        return { kind: 'model', job: 'generic', text: [...head, 'No open requests: look at the board (board_list), keep your own machines fuelled and working, and do one useful thing that makes the partner\'s part easier.', ending].join('\n') };
+      }
+      return { kind: 'idle' };
     }
-    return { kind: 'idle' };
+    // 5. work ahead: one free-play turn per FREE_PLAY_EVERY_MS, none after MAX_FREE_NOEFFECT in a row that changed nothing (until the board changes)
+    const idle = (why: string): HelpTurn => ({ kind: 'idle', reason: `nothing claimable: ${partner} holds ${unit.id}${heldMs !== undefined ? ` ${Math.round(heldMs / 60_000)} min` : ''}; ${why}` });
+    if (this.free.streak >= MAX_FREE_NOEFFECT) return idle(`free-play turns exhausted (${this.free.streak} in a row changed nothing)`);
+    const sinceLast = this.free.lastAt === undefined ? Infinity : this.now() - this.free.lastAt;
+    if (sinceLast < FREE_PLAY_EVERY_MS) return idle(`the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
+    this.free.lastAt = this.now();
+    const finished = (u: Unit) => { const t = tasks.find((x) => x.goal === unitText(u)); return t?.state === 'done' || t?.state === 'failed'; };
+    const openUnits = this.units.filter((u) => !finished(u));
+    const buildsOpen = this.units.some((u) => u.mode === 'build' && !finished(u));
+    const teamNow = openUnits.slice(0, 8).map((u) => { const t = tasks.find((x) => x.goal === unitText(u)); return t?.state === 'claimed' && t.agent ? `${u.id} (held by ${t.agent}${t.since !== undefined ? ` ${Math.round(Math.max(0, this.now() - t.since) / 60_000)} min` : ''})` : `${u.id} (open)`; }).join('; ');
+    const next = openUnits.filter((u) => tasks.find((x) => x.goal === unitText(u))?.state === 'open').slice(0, 3)
+      .map((u) => `${u.id}: ${u.title}${u.mode !== 'build' && buildsOpen ? ' (waits for the build units)' : ''}, needs ${tasksOf(u.goal).filter((g) => !g.later).map((g) => g.title).slice(0, 4).join('; ')}`).join(' | ');
+    const text = [...head,
+      `Work ahead: nothing is yours to take and ${partner}'s unit is theirs. Team now: ${teamNow || 'nothing open'}.${next ? ` Next units, not yet claimable by you: ${next}.` : ''} Charter: ${this.charter.text.replace(/\s+/g, ' ').slice(0, 300)}`,
+      reqs.length ? `Open requests to the team (data): ${reqs.map((r) => `${r.id} from ${r.from}: ${JSON.stringify(r.text)}`).join('; ')}.` : '',
+      low ? `Low now: ${low.slice(0, 300)}.` : '',
+      `Do something that helps the team without touching what ${partner} holds: prepare the materials the next unit needs, gather and smelt ahead, top up fuel and the coal chest, tidy up (pick up a wreck or a useless duplicate you placed yourself), extend poles toward where the next unit will be. Add to things, never take out of ${partner}'s machines. Then say on the board in one line what you did (board_message to all), and call finish_task with status done.`,
+      ending].filter(Boolean).join('\n');
+    return { kind: 'model', job: 'generic', text, done: async (r) => { if (r) { if (madeAChange(r.messages)) this.free.streak = 0; else this.free.streak++; } } };
   }
 }
 
@@ -555,7 +604,25 @@ export const WITHDRAW_EVERY_MS = 5 * 60_000;
 export const MAX_WITHDRAWALS = 20;
 const RECHECK_PREFIX = 'recheck ';
 export const RECHECKS_PER_UNIT = 2;
-export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; done?: () => Promise<void> } | { kind: 'idle' };
+/** A free-play (work ahead) turn runs at most this often. */
+export const FREE_PLAY_EVERY_MS = 90_000;
+/** After this many free-play turns in a row that changed nothing, none runs until the board changes. */
+export const MAX_FREE_NOEFFECT = 5;
+/** Tools whose ok result moved an item or placed something. */
+const CHANGES_WORLD = new Set(['insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab']);
+/** Whether a model turn's tool results show an item moved or something placed (an ok result of one of the tools that do). */
+export function madeAChange(messages: Message[]): boolean {
+  const names = new Map<string, string>();
+  for (const m of messages) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') names.set(b.id, b.name);
+  for (const m of messages) if (Array.isArray(m.content)) for (const b of m.content) {
+    if (b.type !== 'tool_result' || b.is_error || !CHANGES_WORLD.has(names.get(String(b.tool_use_id)) ?? '')) continue;
+    try { if ((JSON.parse(String(b.content)) as { ok?: unknown }).ok === false) continue; } catch { /* a plain text result counts as ok */ }
+    return true;
+  }
+  return false;
+}
+/** reason: why the agent stands by (it goes on the wait span). done gets the model turn's messages. */
+export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
 const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
 /**
