@@ -1,7 +1,7 @@
 // The lines the code types into game chat: exact text, and no internal ids.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_DONE_LINE, MODEL_BACK_LINE, MODEL_DOWN_LINE, WAITING_RESPAWN_LINE, charterTitle, claimLine, cutTitle, deathLine, plainWords, retiredLine, stageDoneLine, stuckAgainLine, stuckParkedLine } from '../../src/chat-words.ts';
+import { ALL_DONE_LINE, MODEL_BACK_LINE, MODEL_DOWN_LINE, WAITING_RESPAWN_LINE, charterTitle, claimLine, cutTitle, deathLine, plainWords, retiredLine, stageDoneLine, stuckAgainLine, stuckLine, stuckParkedLine } from '../../src/chat-words.ts';
 import { deathChat } from '../../src/death.ts';
 
 const ID = /\b[rtb]\d+\b/;
@@ -18,15 +18,10 @@ test('the stage line, exactly', () => {
   assert.equal(stageDoneLine('electric-start-1', 'science-line-1'), 'Stage done: Electric start. Next: Science line.');
 });
 
-test('stuck and retired lines, exactly; titles are cut to about 60 characters', () => {
-  assert.equal(stuckParkedLine('Drills with 5 coal', 'no coal'), 'I am stuck on Drills with 5 coal (no coal); nothing else to do, so I wait and try again when something changes.');
-  assert.equal(stuckAgainLine('Drills with 5 coal', 'no coal'), 'I am stuck on Drills with 5 coal (no coal), looking again in a few minutes.');
+test('retired line, exactly', () => {
   assert.equal(retiredLine('Drills with 5 coal', 3), 'I stopped retrying Drills with 5 coal on my own after 3 tries; tell me in chat what to do and I look again.');
-  const long = cutTitle('x'.repeat(200));
-  assert.ok(long.length <= 60, String(long.length));
-  assert.match(stuckAgainLine('y'.repeat(200), 'z'), /^I am stuck on y{57}\.\.\. \(z\)/);
+  assert.ok(cutTitle('x'.repeat(200)).length <= 60);
 });
-
 test('plainWords swaps goal ids for titles and drops request and task numbers', () => {
   const known = new Map([['coal-reserve', 'Keep a coal reserve'], ['inserter-working', 'Inserter working']]);
   assert.equal(plainWords('coal-reserve failed; r48 not met (t13 and u2 wait), inserter-working too', known), 'Keep a coal reserve failed; not met (and wait), Inserter working too');
@@ -50,4 +45,31 @@ test('no coded line holds an id pattern, a charter name or a leading speaker nam
     for (const c of CHARTERS) assert.ok(!l.includes(c), l);
     assert.doesNotMatch(l, /^(a1|juno|pax|mira|kit):/, l);
   }
+});
+
+test('stuck line: one clean line naming the goal by title and its count', () => {
+  assert.equal(stuckLine('Aim an electric mining drill at a chest, furnace or belt', 'I cannot confirm it: 0 of 1'), 'Stuck: "Aim an electric mining drill at a chest, furnace or belt" does not hold (0 of 1). I will look again in a few minutes; tell me if you see why.');
+  assert.equal(stuckLine('Drills with 5 coal', 'no coal'), 'Stuck: "Drills with 5 coal" does not hold (no coal). I will look again in a few minutes; tell me if you see why.');
+  assert.equal(stuckLine('A; B', ''), 'Stuck: "A" and 1 more does not hold. I will look again in a few minutes; tell me if you see why.');
+  assert.equal(stuckParkedLine('A', 'its attempts ran out'), stuckAgainLine('A', 'its attempts ran out'));
+});
+
+test('regression: the real stuck lines of the lab13 session read cleanly', () => {
+  const known = new Map([['lab', 'Steam power and a working lab'], ['power', 'Steam power'], ['drill-feeds-belt', 'Aim an electric mining drill so its output lands in a chest, a stone furnace or on a transport belt']]);
+  const why = plainWords('I cannot confirm it: 0 of 1 drill-feeds-belt; a labeled electric-mining-drill is powered', known);
+  assert.equal(why, 'I cannot confirm it: 0 of 1 Aim an electric mining drill so its output lands in a chest, a stone furnace or on a transport belt; a labeled electric mining drill is powered');
+  const line = stuckLine('Aim an electric mining drill so its output lands in a chest, a stone furnace or on a transport belt', why);
+  assert.equal(line, 'Stuck: "Aim an electric mining drill so its output lands in a chest, a stone furnace or on a transport belt" does not hold (0 of 1). I will look again in a few minutes; tell me if you see why.');
+  // no title or reason is cut in the middle of a word, and the whole line fits a chat line
+  const long = stuckLine('Aim an electric mining drill so its output lands in a chest, a stone furnace or on a transport belt and keep it working for a long time '.repeat(3), 'x '.repeat(100));
+  assert.ok(long.length <= 250, String(long.length));
+  assert.doesNotMatch(long, /\.\.\./);
+  assert.match(long, /^Stuck: "[^"]*[a-z]" does not hold/);
+  // the failed-units line named nothing: it is now a goal title with its reason
+  assert.equal(stuckLine('Steam power and a working lab', 'its attempts ran out'), 'Stuck: "Steam power and a working lab" does not hold. I will look again in a few minutes; tell me if you see why.');
+});
+
+test('plainWords replaces whole hyphenated ids only; entity names become words', () => {
+  const known = new Map([['drill-placed', 'A drill stands'], ['drill', 'Drills'], ['lab', 'Lab title']]);
+  assert.equal(plainWords('drill-placed and drill-placed-2 and lab labed laboratory iron-ore', known), 'A drill stands and drill-placed-2 and lab labed laboratory iron ore');
 });

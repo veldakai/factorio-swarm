@@ -7,13 +7,26 @@ export function charterTitle(name: string): string {
   return w ? w[0]!.toUpperCase() + w.slice(1) : name;
 }
 
+/** Text cut at a word boundary to at most n characters, never in the middle of a word and without dots. */
+export function wordCut(s: string, n: number): string {
+  const t = s.replace(/\s+/g, ' ').trim();
+  if (t.length <= n) return t;
+  const c = t.slice(0, n + 1), sp = c.lastIndexOf(' ');
+  return (sp > 0 ? c.slice(0, sp) : t.slice(0, n)).replace(/[\s,;:(-]+$/, '');
+}
+
 /** A title cut to about 60 characters. */
 export const cutTitle = (s: string, n = 60): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length <= n ? t : t.slice(0, n - 3).trimEnd() + '...'; };
 
 /** Text with each known id (goal or unit) replaced by its title and request, task or unit numbers (r48, t13) dropped. */
 export function plainWords(text: string, known: Map<string, string> = new Map()): string {
   let t = text.replace(/\s+/g, ' ');
-  for (const id of [...known.keys()].sort((a, b) => b.length - a.length)) t = t.split(id).join(cutTitle(known.get(id)!));
+  // Whole hyphenated ids only (never inside a longer word or id); a one-word id reads as a word and stays. Other hyphenated names (entities, items) become words.
+  for (const id of [...known.keys()].sort((a, b) => b.length - a.length)) {
+    if (!id.includes('-')) continue;
+    t = t.replace(new RegExp(`(?<![\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), () => known.get(id)!);
+  }
+  t = t.replace(/\b[a-z]+(?:-[a-z]+)+\b/g, (m) => known.has(m) ? m : m.replace(/-/g, ' '));
   return t.replace(/\b[rtbu]\d+\b/g, '').replace(/\s+([,;.)])/g, '$1').replace(/\(\s+/g, '(').replace(/\(\s*\)/g, '').replace(/ {2,}/g, ' ').trim();
 }
 
@@ -23,9 +36,21 @@ export const WAITING_RESPAWN_LINE = 'Still waiting to respawn.';
 export const MODEL_DOWN_LINE = 'My AI is not answering, I keep the base fuelled and try again.';
 export const MODEL_BACK_LINE = 'My AI answers again, back to work.';
 
-const why110 = (why: string): string => cutTitle(why, 110);
-export const stuckParkedLine = (titles: string, why: string): string => `I am stuck on ${cutTitle(titles)} (${why110(why)}); nothing else to do, so I wait and try again when something changes.`.slice(0, 250);
-export const stuckAgainLine = (titles: string, why: string): string => `I am stuck on ${cutTitle(titles)} (${why110(why)}), looking again in a few minutes.`.slice(0, 250);
+const MAX_LINE = 250;
+/** The one stuck line: which goal by title (the first, "and N more" for others), its count when known, and when I look again. */
+export function stuckLine(titles: string, why: string): string {
+  const all = titles.split('; ').map((s) => s.trim()).filter(Boolean);
+  const more = all.length > 1 ? ` and ${all.length - 1} more` : '';
+  const reason = why.replace(/^I cannot confirm it:\s*/, '');
+  const count = /\b(\d+ of \d+)\b/.exec(reason)?.[1];
+  const named = !count && reason && !/^(its attempts ran out|nothing to do)$/i.test(reason.trim()) ? wordCut(reason, 70) : '';
+  const detail = count ?? named;
+  const tail = `${detail ? ` (${detail})` : ''}. I will look again in a few minutes; tell me if you see why.`;
+  const fixed = `Stuck: "" does not hold`.length + more.length + tail.length;
+  return `Stuck: "${wordCut(all[0] ?? 'the current work', Math.min(100, MAX_LINE - fixed))}"${more} does not hold${tail}`;
+}
+export const stuckParkedLine = stuckLine;
+export const stuckAgainLine = stuckLine;
 export const retiredLine = (titles: string, rounds: number): string => `I stopped retrying ${cutTitle(titles)} on my own after ${rounds} tries; tell me in chat what to do and I look again.`.slice(0, 250);
 
 export const deathLine = (killedByBiters: boolean, at: { x: number; y: number }): string => `I was killed${killedByBiters ? ' by biters' : ''} at ${gpsTag(at)}; back in a moment.`;

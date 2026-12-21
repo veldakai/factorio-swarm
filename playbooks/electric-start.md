@@ -15,7 +15,7 @@ Goal: power runs, so mine, craft and research with it, not with burner drills al
 2. A craft that says "not available yet" means research first (`start_research`, then wait): do not retry it. Craft before you walk: electric mining drill = 3 circuits + 5 gears + 10 plates; circuit = 1 iron
    plate + 3 cable (1 copper plate makes 2 cable). Two drills need 6 circuits.
 3. `place` the drills on iron ore with a direction. A drill is 3x3 and drops ore on the tile just past
-   its edge on the side it faces: furnace or belt centre 2 tiles from the drill centre.
+   its edge on the side it faces: furnace, chest or belt centre 2 tiles from the drill centre.
 4. Poles: a machine needs a pole within 2.5 tiles of its edge; poles chain when within 7.5 tiles of each
    other. `look_at` a drill: working, not no_power; a "power" field says why and where to put a pole.
 5. `lay_belt` from the drop tile to a furnace (1 plate + 1 gear make 2 belts); `rotate` the last one.

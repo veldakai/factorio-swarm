@@ -11,7 +11,7 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
 | `burner-city` | 1 | superseded | burner-city | Burner base to the first research |
 | `burner-city-2` | 2 | default | burner-city | Same, with fuel reserve goals |
 | `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
-| `electric-start-1` | 4 | next: `science-line-1` (its playbooks cover both stages); **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); no rate goal (hand-crafting counts in the production window) |
+| `electric-start-1` | 5 | next: `science-line-1` (its playbooks cover both stages); **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); `drill-feeds-belt` also takes a wooden, iron or steel chest under the drill (v5); no rate goal (hand-crafting counts in the production window) |
 | `science-line-1` | 3 | **draft**, trial (one 40 minute run, see below) | burner-city, burner-power, electric-start, science-line | Stage after electric-start-1 (started on a game where it is complete): second engine, a coal feed for the boiler (`boiler-feed`: burner inserter, chest of 100+ coal, inserter working as a duty goal), 7 electric drills into furnaces, a two-machine red line with a chest, 2 labs, red-only research (gun-turret, logistic-science-pack, steel-processing, military), 2 armed gun turrets, green science and military-2. Gaps: see [science-line-1](#science-line-1) |
 
 ## Stages

@@ -639,6 +639,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const stuckRounds = new Map<string, number>(); // rounds per set of stuck goals, until one of the goals gets done
   const stuckDone = new Map<string, number>(); // goals done when the set was last tried
   const stuckSaid = new Set<string>();
+  const stuckSaidAt = new Map<string, number>();
+  const STUCK_SAY_GAP_MS = 10 * 60 * 1000;
   /** Stay mode, team: units that ended blocked or failed. They are released on the board with the reason and the agent goes on to other work; serviceParked takes them back when due. */
   type Parked = { done: number; ids: string[]; titles: string; why: string; world: string; sigs: { inbox: string; state: string } | undefined; tick: number | undefined; wall: number };
   const parked = new Map<string, Parked>();
@@ -677,7 +679,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const stuckLine = (titles: string, why: string): string => stuckParkedLine(titles, plainWords(why, idTitles()));
   const tellOnce = async (key: string, line: string): Promise<void> => {
     if (stuckSaid.has(key)) return;
+    const last = stuckSaidAt.get(key);
+    if (last !== undefined && Date.now() - last < STUCK_SAY_GAP_MS) return; // the same goal is not announced again within 10 minutes
     stuckSaid.add(key);
+    stuckSaidAt.set(key, Date.now());
     o.tracer.startSpan('stuck_said', { parent: span, attributes: { 'swarm.stuck_line': line } }).end();
     await sayLine(line);
   };
@@ -906,9 +911,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         }
         if (turn.kind === 'end' && turn.failed.length) {
           if (o.stay && !killed) { // nothing else is open or held: wait in short slices (stuckStay), and take the failed units back when due
-            const titles = turn.failed.map((id) => parked.get(id)?.titles).filter(Boolean).join('; ') || `the failed part${turn.failed.length > 1 ? 's' : ''} of the work`;
+            const titles = turn.failed.map((id) => parked.get(id)?.titles).filter(Boolean).join('; ') || nodes.filter((n) => !n.later && n.g.check && results.get(n.g.id)?.status !== 'done').slice(0, 1).map((n) => n.g.title).join('') || 'the current work';
             await sayParked();
-            await stuckStay(turn.failed, titles, turn.failed.map((id) => parked.get(id)?.why).filter(Boolean).join('; ') || 'its attempts ran out', parked.size > 0);
+            await stuckStay(turn.failed, titles, turn.failed.map((id) => parked.get(id)?.why).filter(Boolean).join('; ') || nodes.filter((n) => !n.later && n.g.check && results.get(n.g.id)?.status !== 'done').slice(0, 1).map((n) => results.get(n.g.id)?.reason ?? '').join(''), parked.size > 0);
             await retryFailedUnits(turn.failed); results = await check(); continue;
           }
           return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
