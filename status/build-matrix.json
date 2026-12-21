@@ -785,6 +785,13 @@
           "state": "doing",
           "changed": "2026-12-21",
           "note": "live checks and fixes for turret arming and walk-first"
+        },
+        {
+          "id": "coal-chest-refills",
+          "title": "A coal chest that a drill fills is not remembered as empty for ever",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "drill-fed coal chest refill estimate"
         }
       ]
     },
@@ -821,7 +828,7 @@
           "title": "The boiler is fed from a coal chest by an inserter instead of by hand every 30 s",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "review fixes for boiler upkeep, live checks"
+          "note": "charter part landed (science-line-1 v3: boiler-feed unit and playbook step); upkeep part in live checks"
         }
       ]
     },
