@@ -749,7 +749,7 @@
           "title": "Power hint names the boiler that feeds the engine; upkeep fetches coal when the bag is empty",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "boiler hint, upkeep coal fetch"
+          "note": "reviewing"
         }
       ]
     },
@@ -823,9 +823,9 @@
         {
           "id": "inserter-goal",
           "title": "Inserter goal reachable: an inserter that moves an item now and then counts as working",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "review duty option"
+          "note": "landed 511376c: goal option duty for machines that work now and then; inserter-working reads done at 50 s on the recorded lab9 looks; charter electric-start-1 v4; reviewed, accepted. Follow-up: ground-truth scorer and charter signature do not know duty yet"
         }
       ]
     },
@@ -894,9 +894,15 @@
         {
           "id": "dress-rehearsal",
           "title": "Rehearsal with a stand-in human client: chat, ownership, reload with a human online",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "dress rehearsal 2: live session with stand-in human"
+          "note": "ran 34 min with a stand-in human: reload with a human online is clean (8 s, no interruption, no kick); BLOCKER found: agents stop reacting to the owner's chat after a few exchanges (item owner-chat-deaf); a human's chest is treated as shared; a promised delivery never came"
+        },
+        {
+          "id": "duty-in-scorer",
+          "title": "Ground-truth scorer, charter signature and planner schema know the duty option",
+          "state": "todo",
+          "changed": "2026-12-21"
         }
       ]
     },
@@ -971,6 +977,13 @@
           "state": "doing",
           "changed": "2026-12-21",
           "note": "evidence, takeover, work-ahead in team.ts"
+        },
+        {
+          "id": "owner-chat-deaf",
+          "title": "Agents keep hearing and answering the owner's chat for a whole session and across reloads",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "diagnosing owner chat deafness"
         }
       ]
     },
