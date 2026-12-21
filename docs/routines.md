@@ -257,7 +257,7 @@ still counts; the next look replaces the estimate. A machine that was only place
 **The boiler comes first** (version 4; `boardBoilerTeam` for teams). A boiler burns what the plant draws, 1 W is 1 J/s, so
 4 MJ of coal feeds 100 kW for 40 s. Upkeep reckons the draw from the electric machines the agent looked at (lab 60 kW, assembling
 machine 75 kW, electric drill 90 kW, inserter 13.2 kW; at least 100 kW, at most the boiler's 1.8 MW) and replaces it with the rate
-measured between two looks that both saw the boiler working. Working, unit-tested; live check: see the test list in the report of the change.
+measured between two looks that both saw the boiler working. Working, unit-tested; live test `rig/test/live/boiler-fuel.test.ts` (a lab and an assembling machine draw 135 to 211 kW, 2 to 3 coal a minute; Factorio 2.1.25).
 
 | Rule | Value |
 |---|---|
