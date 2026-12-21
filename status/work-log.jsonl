@@ -492,3 +492,6 @@
 {"at":"2026-12-21T06:39:05.422Z","item":"tools-walk-first","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"live checks and fixes for turret arming and walk-first"}
 {"at":"2026-12-21T06:39:05.454Z","item":"coal-fed-boiler","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes for boiler upkeep, live checks"}
 {"at":"2026-12-21T06:41:21.589Z","item":"coal-chest-refills","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"drill-fed coal chest refill estimate"}
+{"at":"2026-12-21T06:52:05.129Z","item":"tools-walk-first","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review 2e36449..13ae47f"}
+{"at":"2026-12-21T06:53:17.383Z","item":"coal-chest-refills","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"review"}
+{"at":"2026-12-21T06:53:41.672Z","item":"tools-walk-first","phase":"fix","agent":"builder","model":"claude-sonnet-5-5","note":"movedNote ammo-slot empty note, unit tests"}

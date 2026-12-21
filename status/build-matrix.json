@@ -784,14 +784,14 @@
           "title": "set_recipe, feed_lab and turret ammo work from anywhere: walk first, fill the ammo slot",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "live checks and fixes for turret arming and walk-first"
+          "note": "movedNote ammo-slot empty note, unit tests"
         },
         {
           "id": "coal-chest-refills",
           "title": "A coal chest that a drill fills is not remembered as empty for ever",
           "state": "doing",
           "changed": "2026-12-21",
-          "note": "drill-fed coal chest refill estimate"
+          "note": "review"
         }
       ]
     },
