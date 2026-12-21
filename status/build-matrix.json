@@ -782,16 +782,16 @@
         {
           "id": "tools-walk-first",
           "title": "set_recipe, feed_lab and turret ammo work from anywhere: walk first, fill the ammo slot",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "movedNote ammo-slot empty note, unit tests"
+          "note": "landed 13ae47f: set_recipe and feed_lab walk first; crafted magazines are seen in and taken from the weapon ammo slot; live: two turrets armed, 5 of 5; post-landing review: one note fix in progress"
         },
         {
           "id": "coal-chest-refills",
           "title": "A coal chest that a drill fills is not remembered as empty for ever",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "review"
+          "note": "landed 3daeaad: a drill-fed chest seen empty is reckoned to refill and visited again (live: 61 coal taken after 4 min, no hand-mining); two empty visits wait 5 min; reviewed, accepted. Cause of the one failed seed in the 05:25 evaluation (7 of 8)"
         }
       ]
     },
