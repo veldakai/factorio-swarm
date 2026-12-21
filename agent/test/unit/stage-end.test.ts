@@ -29,17 +29,24 @@ const world = (coal = 5) => {
 /** Ticks: the first read sees the fuel fresh; later reads are long after, when 5 coal has burnt (the reserve drained by itself). */
 const drainingClock = () => { let n = 0; return { tick: async () => (n++ === 0 ? 100 : 2_000_000) }; };
 
+/** Fresh for the first n reads (the units get worked and reported done on the board), drained after. */
+const drainAfter = (n: number, m: Memory) => { let k = 0; return { tick: async () => {
+  if (k++ < n) return 100;
+  m.remember('at', 'd0', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 10, y: 1 }, fuel: [], status: 'no-fuel' }, { tick: 2_000_000, wall: 0 }); // a fresh look: the drill is out of coal
+  return 2_000_000;
+} }; };
+
 type Run = { r: CharterResult; spans: SpanRecord[]; prompts: string[]; said: string[] };
-async function one(c: Charter, o: { clock: { tick: () => Promise<number> }; stay?: boolean; team?: Team; memory?: Memory; maxSleeps?: number; now?: { t: number } }): Promise<Run> {
+async function one(c: Charter, o: { clock: { tick: () => Promise<number> }; stay?: boolean; team?: Team; memory?: Memory; maxSleeps?: number; now?: { t: number }; seed?: LatchState; onSleep?: (n: number) => void; onRun?: () => void }): Promise<Run> {
   const spans: SpanRecord[] = [], prompts: string[] = [], said: string[] = [];
   const ctl = new AbortController();
   let sleeps = 0;
   const r = await runCharter({
     agent: o.team?.agent ?? 'juno', charter: c, memory: o.memory ?? world(), events: [], tracer: createTracer({ sink: (s) => spans.push(s) }), clock: o.clock, signal: ctl.signal,
-    ...(o.team ? { team: o.team } : {}), limits: { maxAttempts: 2, maxFinalAttempts: 1 },
+    ...(o.team ? { team: o.team } : {}), ...(o.seed ? { seed: o.seed } : {}), limits: { maxAttempts: 2, maxFinalAttempts: 1 },
     ...(o.stay === false ? {} : { stay: { chatWaiting: async () => false, waitMs: 0, helpEveryMs: 1e12, say: async (l: string) => { said.push(l); } } }),
-    sleep: async () => { if (o.now) o.now.t += 5000; sleeps++; await new Promise((res) => setImmediate(res)); if (sleeps >= (o.maxSleeps ?? 40)) ctl.abort(); },
-    runOne: async (goal) => { prompts.push(goal); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', messages: [] } as any; },
+    sleep: async () => { if (o.now) o.now.t += 5000; sleeps++; o.onSleep?.(sleeps); await new Promise((res) => setImmediate(res)); if (sleeps >= (o.maxSleeps ?? 40)) ctl.abort(); },
+    runOne: async (goal) => { prompts.push(goal); o.onRun?.(); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', messages: [] } as any; },
   });
   return { r, spans, prompts, said };
 }
@@ -128,7 +135,7 @@ test('the 6 minute bound: a stage end still waiting is said once on the board an
     const run = await one(c, { clock: { tick: async () => 100 }, team: juno, now, maxSleeps: Math.ceil(STAGE_BOUND_MS / 5000) + 6 });
     const bound = run.spans.filter((s) => s.name === 'stage_final_pass' && s.attributes['swarm.stage_bound']);
     assert.equal(bound.length, 1, 'once');
-    assert.match(String(bound[0]!.attributes['swarm.stage_bound']), /^Stage end not closed 6 min after every goal read done\. Still open: fuel-part-a: no fresh verdict from kit\./);
+    assert.match(String(bound[0]!.attributes['swarm.stage_bound']), /^Stage end not closed 6 min after every goal read done\. Still open: Fuel a: no fresh verdict from kit\.$/);
     const msgs = (await board.list('kit')).messages.filter((m) => /Stage end not closed/.test(m.text));
     assert.equal(msgs.length, 1);
     const passes = run.spans.filter((s) => s.name === 'stage_final_pass' && !s.attributes['swarm.stage_bound']);
@@ -165,6 +172,74 @@ test('restart in the all-done-but-not-closed state (saved latch, the stalled boa
     const seed: LatchState = { charter: 'a', version: 1, sig: charterSig(c), goals: Object.fromEntries(['drill-a', 'fuel-a'].map((id) => [id, { done: true, reason: 'held', tick: 100, attempts: 0, lookTurns: 0 }])) };
     const runs = await Promise.all(['mira', 'kit'].map((name) => runSeeded(c, name, board, now, seed)));
     for (const r of runs) assert.equal(r.outcome === 'complete' && r.advance, 'b', r.detail);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** One build unit and one exclusive unit holding a drill seen and the drill fuelled (an exclusive fuel unit: boiler-fuelled and the like). */
+const exclusiveOf = (s: string): Goal[] => [{ id: 'root-' + s, title: 'Root', kind: 'milestone', children: [
+  { id: 'build-' + s, title: 'Build ' + s, kind: 'milestone', children: [{ id: 'drill-' + s, title: 'A drill ' + s, kind: 'task', check: seen }] },
+  { id: 'mix-' + s, title: 'Mix ' + s, kind: 'milestone', children: [{ id: 'seen2-' + s, title: 'Another drill ' + s, kind: 'task', check: seen }, { id: 'fuel-' + s, title: 'The drill holds coal ' + s, kind: 'task', check: fuel }] },
+] }];
+const withdrawn = (spans: SpanRecord[]) => spans.filter((s) => s.name === 'team_reopen' && s.attributes['swarm.team_withdrawn']);
+
+test('an exclusive fuel unit that drained after it was held is not withdrawn when moving on: the stage closes; the strict path still withdraws', async () => {
+  const dir = tmp();
+  try {
+    // the unit was worked and reported done on the board before (a restart of the same agent), the seeded latch says the fuel held; the drill is out of coal now
+    const heldBefore = async (board: Board, c: Charter, mem: Memory) => {
+      const all = new Map(['drill-a', 'build-a', 'seen2-a', 'fuel-a', 'mix-a', 'root-a'].map((i) => [i, { status: 'done' as const, reason: 'x' }]));
+      const t0 = new Team({ board, agent: 'juno', charter: c, memory: mem });
+      for (let i = 0; i < 6; i++) await t0.assign(all);
+      assert.deepEqual((await board.allTasks('juno')).map((t) => t.state), ['done', 'done'], 'both units reported done');
+    };
+    const seed = (c: Charter): LatchState => ({ charter: 'a', version: 1, sig: charterSig(c), goals: Object.fromEntries(['drill-a', 'seen2-a', 'fuel-a'].map((id) => [id, { done: true, reason: 'held', tick: 100, attempts: 0, lookTurns: 0 }])) });
+    const board = new Board(dir), c = mk('a', exclusiveOf('a'), { next: 'b' }), mem1 = world(), mem2 = world();
+    await heldBefore(board, c, mem1);
+    const run = await one(c, { clock: drainAfter(0, mem1), memory: mem1, seed: seed(c), team: new Team({ board, agent: 'juno', charter: c, memory: mem1 }), maxSleeps: 60 });
+    assert.equal(run.r.outcome, 'complete', run.r.detail);
+    assert.equal(run.r.advance, 'b');
+    assert.equal(withdrawn(run.spans).length, 0, 'held earlier: left to upkeep, not withdrawn');
+    assert.equal(run.spans.filter((s) => s.name === 'team_reopen').length, 0, 'and the unit never flips');
+    const board2 = new Board(tmp()), solo = mk('a', exclusiveOf('a'));
+    await heldBefore(board2, solo, mem2);
+    const strict = await one(solo, { clock: drainAfter(0, mem2), memory: mem2, seed: seed(solo), team: new Team({ board: board2, agent: 'juno', charter: solo, memory: mem2 }), maxSleeps: 12 });
+    assert.ok(withdrawn(strict.spans).length > 0, 'the last stage is strict: the drained unit that was reported done is withdrawn');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a team run without a next stage writes no stage spans', async () => {
+  const dir = tmp();
+  try {
+    const board = new Board(dir), c = mk('a', goalsOf('a'));
+    const run = await one(c, { clock: { tick: async () => 100 }, team: new Team({ board, agent: 'juno', charter: c }), maxSleeps: 8 });
+    assert.equal(run.spans.filter((s) => s.name === 'stage_final_pass').length, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the 6 minute clock counts from the next all-done: a goal that re-opens and gets worked resets it', async () => {
+  const dir = tmp();
+  try {
+    const furnace = { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 1 } as const;
+    const goals: Goal[] = [{ id: 'root-a', title: 'Root', kind: 'milestone', children: [
+      { id: 'build-a', title: 'Build a', kind: 'milestone', children: [{ id: 'furnace-a', title: 'A furnace a', kind: 'task', check: furnace }] },
+      { id: 'fuel-part-a', title: 'Fuel a', kind: 'milestone', children: [{ id: 'fuel-a', title: 'The drill holds coal a', kind: 'task', check: fuel }] },
+    ] }];
+    const board = new Board(dir), c = mk('a', goals, { next: 'b' }), now = { t: 1_000_000 };
+    const all = new Map(['furnace-a', 'build-a', 'fuel-a', 'fuel-part-a', 'root-a'].map((i) => [i, { status: 'done' as const, reason: 'x' }]));
+    const kitMem = new Memory();
+    kitMem.remember('at', 'f1', { name: 'stone-furnace', type: 'furnace', position: { x: 50, y: 50 } }, { tick: 100, wall: 0 });
+    const kit = new Team({ board, agent: 'kit', charter: c, now: () => now.t, memory: kitMem });
+    const mem = world();
+    const juno = new Team({ board, agent: 'juno', charter: c, now: () => now.t, memory: mem });
+    // kit reported the furnace (by word) and holds a share of the shared unit it never closes: juno waits
+    for (let i = 0; i < 4; i++) { await kit.assign(all); await juno.assign(all); }
+    const run = await one(c, { clock: { tick: async () => 100 }, team: juno, memory: mem, now, maxSleeps: 12,
+      // juno looks around the place the furnace was reported at and it is not there: the word is contradicted, the goal is open again
+      onSleep: (n) => { if (n === 3) mem.remember('around', 'r1', { rect: { left_top: { x: 40, y: 40 }, right_bottom: { x: 60, y: 60 } }, entities: [] }, { tick: 100, wall: 9e12 }); },
+      // juno builds one and sees it
+      onRun: () => mem.remember('at', 'f1', { name: 'stone-furnace', type: 'furnace', position: { x: 50, y: 50 } }, { tick: 100, wall: 9e12 }) });
+    const secs = run.spans.filter((s) => s.name === 'stage_final_pass' && s.attributes['swarm.stage_seconds'] !== undefined && !s.attributes['swarm.stage_bound']).map((s) => Number(s.attributes['swarm.stage_seconds']));
+    assert.ok(secs.some((x, i) => i > 0 && x < secs[i - 1]), 'the clock restarted after the work: ' + secs.join(','));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
