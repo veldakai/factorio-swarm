@@ -230,7 +230,7 @@ and 600 ticks; game speed above 1 is not used in play); a new map, an older save
 corrupt file is ignored with one log line. Facts keep their ticks, so an old look is stale as
 if the process had lived on. The first prompt says one line: resumed, game seconds away, what
 it was doing. On for session agents (`--stay`); `swarm agent run --resume` / `--no-resume`
-overrides. A session that plays a chain of charters (`next` in the charter, see [goals.md](goals.md#stages)) resumes in the stage of its saved latch; `swarm play status` shows `[stage 2 of 2: science-line-1]` after the agent's goal. Goal progress is kept too: the driver's latched goals (done once: placed things, held
+overrides. Stages follow each other: `--charter electric-start-1` plays both stages. A session that plays a chain of charters (`next` in the charter, see [goals.md](goals.md#stages)) resumes in the stage of its saved latch; `swarm play status` shows `[stage 2 of 2: science-line-1]` after the agent's goal. Goal progress is kept too: the driver's latched goals (done once: placed things, held
 windows), the tries used per goal (a restart leaves every open goal at least 2 tries and all its look turns), for the same charter name, version and goal
 hash (another version, or any edited goal without a version bump, seeds nothing and the resume line says so). The first prompt says how many goals are carried as done.
 Goals that can stop being true (fuel, working machines, output, rates) are still read fresh

@@ -9,6 +9,7 @@ import { Board } from '../../src/board.ts';
 import { runCharter, type CharterResult, type LatchState } from '../../src/driver.ts';
 import { charterChain, loadCharter, type Charter, type Goal } from '../../src/goals.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
+import { PLAYBOOKS_DIR } from '../../src/playbooks.ts';
 import { executeRun } from '../../src/run.ts';
 import { RESUME_FILE, STAGE_FILE, stageFrom } from '../../src/resume.ts';
 import { Team } from '../../src/team.ts';
@@ -44,6 +45,9 @@ test('the loader follows next: an unknown name and a cycle fail at load with a c
 test('the shipped chain: electric-start-1 has next science-line-1, the burner charters have none, and the signature is unchanged', () => {
   assert.equal(loadCharter('electric-start-1').next, 'science-line-1');
   assert.deepEqual(charterChain(loadCharter('electric-start-1')).map((c) => c.name), ['electric-start-1', 'science-line-1']);
+  assert.deepEqual(loadCharter('electric-start-1').playbooks, ['electric-start', 'burner-power', 'burner-city']);
+  assert.deepEqual(loadCharter('science-line-1').playbooks, ['science-line']);
+  for (const n of ['electric-start-1', 'science-line-1']) for (const p of loadCharter(n).playbooks ?? []) assert.ok(fs.existsSync(path.join(PLAYBOOKS_DIR, p + '.md')), n + ': playbook file ' + p);
   for (const n of ['burner-city-2', 'burner-city-3', 'science-line-1']) assert.equal(loadCharter(n).next, undefined, n);
 });
 
