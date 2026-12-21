@@ -584,7 +584,7 @@ export class Player {
             const wall = enclosedBy(pos, this.lastObstacles);
             if (wall) return { ok: false, reason: `enclosed at ${pos.x.toFixed(1)},${pos.y.toFixed(1)} by ${wall.length ? wall.join(', ') : 'obstacles further than 3 tiles away'}`, position: pos, distance: d };
           }
-          if (!path) return { ok: false, reason: `no path${describeBlock(this.lastObstacles, target, 4, ' near the target')}`, position: pos, distance: d };
+          if (!path) return { ok: false, reason: noWay(this.lastObstacles, target, this.lastMiss.nearest), position: pos, distance: d };
           await set(new Set());
           let from = pos;
           for (const w of path) {
@@ -635,8 +635,10 @@ export class Player {
     this.lastObstacles = obs;
     // The generous clearance keeps paths off walls; a gap one tile wide (between two machines or trees) is only open
     // with the character's real half width, so try that when the generous plan finds nothing.
-    return planPath(from, target, tolerance, obs, center, radius) ?? planPath(from, target, tolerance, obs, center, radius, 0.21);
+    this.lastMiss = {};
+    return planPath(from, target, tolerance, obs, center, radius, 0.3, false, this.lastMiss) ?? planPath(from, target, tolerance, obs, center, radius, 0.21, false, this.lastMiss);
   }
+  private lastMiss: { nearest?: Pos } = {};
   private lastObstacles: { boxes: number[][]; water: number[][]; names?: string[] } | null = null;
 
   // ---------- pointing ----------
@@ -1619,6 +1621,10 @@ function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, w
     water: obs.water.filter(([x, y]) => x - HALF < from.x + R && x + 1 + HALF > from.x - R && y - HALF < from.y + R && y + 1 + HALF > from.y - R) };
   const n = Math.ceil((2 * R) / S) + 1, at = (i: number, j: number) => ({ x: from.x - R + i * S, y: from.y - R + j * S });
   const si = Math.round(R / S), sj = si;
+  // The game's shore is cut diagonally across a water tile, so a character can stand up to about a tile inside the
+  // square this model blocks. A start like that may cross water squares (not real boxes) within LENIENT tiles of it.
+  const LENIENT = 1.2, startInWater = !standsFree(from, near);
+  const stepFree = (p: Pos) => standsFree(p, near) || (startInWater && Math.hypot(p.x - from.x, p.y - from.y) <= LENIENT && standsFree(p, { boxes: near.boxes, water: [] }));
   const prev = new Int32Array(n * n).fill(-2);
   prev[sj * n + si] = -1;
   const queue = [sj * n + si];
@@ -1633,12 +1639,23 @@ function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, w
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const a = i + di, b = j + dj;
       if ((!di && !dj) || a < 0 || b < 0 || a >= n || b >= n || prev[b * n + a] !== -2) continue;
-      if (Math.hypot(a - si, b - sj) * S > R || !standsFree(at(a, b), near)) continue;
+      if (Math.hypot(a - si, b - sj) * S > R || !stepFree(at(a, b))) continue;
       prev[b * n + a] = k;
       queue.push(b * n + a);
     }
   }
   return null;
+}
+
+/**
+ * Why no path exists, once: water near the target means it is across water (name the nearest spot the start does reach);
+ * anything else keeps the plain 'no path' with what blocks near the target.
+ */
+export function noWay(obs: { boxes: number[][]; water: number[][]; names?: string[] } | null, target: Pos, nearest: Pos | undefined): string {
+  const wet = !!obs && obs.water.some(([x, y]) => Math.hypot(Math.max(x - target.x, 0, target.x - x - 1), Math.max(y - target.y, 0, target.y - y - 1)) <= 6);
+  if (!wet || !nearest) return `no path${describeBlock(obs, target, 4, ' near the target')}`;
+  const d = dist(nearest, target);
+  return `cannot be reached on foot from here: water in between; nearest point I can stand is ${nearest.x.toFixed(1)}, ${nearest.y.toFixed(1)}, ${d.toFixed(0)} tiles from it`;
 }
 
 /** Names of what encloses a character at p by the real collision boxes: those within 1 tile, else the nearest within 3; null when it can step out. */
@@ -1662,7 +1679,7 @@ export function enclosedBy(p: Pos, obs: { boxes: number[][]; water: number[][]; 
  * waypoints (last one is the reached goal cell), or null when there is no way.
  */
 export function planPath(from: Pos, target: Pos, tolerance: number,
-  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number, margin = 0.3, escaped = false): Waypoint[] | null {
+  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number, margin = 0.3, escaped = false, miss?: { nearest?: Pos }): Waypoint[] | null {
   const C = 0.5, M = margin; // cell size, clearance around obstacles
   const x0 = center.x - radius, y0 = center.y - radius, n = Math.ceil((2 * radius) / C);
   const blocked = new Uint8Array(n * n);
@@ -1735,6 +1752,14 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
       }
     }
   }
+  if (found.goal < 0 && miss) { // no way: say which spot the start does reach comes closest to the target
+    let bd = Infinity;
+    for (let k = 0; k < n * n; k++) {
+      if (found.g[k] === Infinity) continue;
+      const m = mid(k % n, Math.floor(k / n)), d = dist(m, target);
+      if (d < bd) { bd = d; miss.nearest = m; }
+    }
+  }
   if (found.goal < 0) {
     if (escaped) return null;
     // Pinned or in a pocket: the way out needs a gap the margins closed. Step to the nearest spot, free by the real boxes,
@@ -1745,7 +1770,7 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
       return i >= 0 && j >= 0 && i < n && j < n && !blocked[j * n + i] && reached[j * n + i] === Infinity;
     });
     if (!esc || !esc.length) return null;
-    const rest = planPath(esc[esc.length - 1], target, tolerance, obs, center, radius, margin, true);
+    const rest = planPath(esc[esc.length - 1], target, tolerance, obs, center, radius, margin, true, miss);
     return rest ? [...esc, ...rest] : null;
   }
   const { goal, prev } = found;

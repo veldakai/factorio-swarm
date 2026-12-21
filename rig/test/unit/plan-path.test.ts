@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { planPath, describeBlock, enclosedBy, Player } from '../../src/player.ts';
+import { planPath, describeBlock, enclosedBy, noWay, Player } from '../../src/player.ts';
 
 const gap = { boxes: [[-30, -1, -0.5, 1], [0.5, -1, 30, 1]], water: [] as number[][] }; // wider than the search area
 
@@ -122,4 +122,40 @@ test('act-walk-from-pinned: the start is pinned by the padded margins, free by t
     assert.equal(planPath(from, goal, 1, obs, { x: 0, y: -14 }, 26, margin, true), null, 'margin ' + margin + ' leaves no way without the step-out');
   }
   assert.ok(planPath(from, goal, 1, obs, { x: 0, y: -14 }, 26, 0.21), 'the real gap lets it out');
+});
+
+// Reach by water: the game cuts a shore diagonally across a water tile, so a character can stand up to a tile inside a
+// water square of the model (measured on 2.1.25: standing at 5.7,60.7 inside the water tile 5,60). It is not enclosed.
+const lake: number[][] = [];
+for (let x = 6; x < 30; x++) for (let y = 50; y < 70; y++) lake.push([x, y]);
+lake.push([5, 60]);
+const shore = { boxes: [] as number[][], water: lake };
+
+test('a start inside a shore water square is not enclosed and walks round the lake', () => {
+  const at = { x: 5.7, y: 60.7 }, goal = { x: 18, y: 45 };
+  assert.equal(enclosedBy(at, shore), null);
+  const path = planPath(at, goal, 3, shore, { x: 12, y: 55 }, 30);
+  assert.ok(path, 'no path from the shore square');
+  assert.ok(path!.every((w) => !lake.some(([x, y]) => w.x > x && w.x < x + 1 && w.y > y && w.y < y + 1) || (w.x < 6.5 && w.y > 60)), 'no waypoint in the lake');
+  assert.ok(Math.hypot(path![path!.length - 1].x - goal.x, path![path!.length - 1].y - goal.y) <= 3.5);
+});
+
+test('a start in a real pocket of water squares is still enclosed', () => {
+  const pocket: number[][] = [];
+  for (let x = -4; x < 4; x++) for (let y = -4; y < 4; y++) if (!(x === 0 && y === 0)) pocket.push([x, y]);
+  assert.deepEqual(enclosedBy({ x: 0.5, y: 0.5 }, { boxes: [], water: pocket }), ['water']);
+});
+
+// An island: land the start can reach is 3 tiles wide, water all round, the target on the other side.
+const ring: number[][] = [];
+for (let x = -10; x < 30; x++) for (let y = -10; y < 10; y++) if (!(x >= 0 && x < 3 && y >= 0 && y < 3) && !(x >= 24)) ring.push([x, y]);
+const island = { boxes: [] as number[][], water: ring };
+
+test('no way across water names the nearest spot reached and how far it is from the target, once', () => {
+  const miss: { nearest?: { x: number; y: number } } = {};
+  assert.equal(planPath({ x: 1.5, y: 1.5 }, { x: 26, y: 1.5 }, 2, island, { x: 10, y: 0 }, 22, 0.3, false, miss), null);
+  assert.ok(miss.nearest && miss.nearest.x < 3.5, JSON.stringify(miss));
+  const why = noWay(island, { x: 26, y: 1.5 }, miss.nearest);
+  assert.match(why, /^cannot be reached on foot from here: water in between; nearest point I can stand is \d+\.\d, \d+\.\d, \d+ tiles from it$/);
+  assert.match(noWay({ boxes: [[0, 0, 1, 1]], water: [], names: ['iron-chest'] }, { x: 0.5, y: 0.5 }, { x: 5, y: 5 }), /^no path/, 'without water the plain reason stays');
 });
