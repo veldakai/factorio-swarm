@@ -247,6 +247,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       takeFrom: gate('take_from', 'changing', 'share'),
       pickFromSlot: gate('pick_from_slot', 'changing', 'any'),
       putInSlot: gate('put_in_slot', 'additive', 'any'),
+      stashInto: gate('stash_into', 'additive', 'any'),
       place: (f) => async (item: string, pos: Pos, ...rest: any[]) => {
         if (!pos || !isNum(pos.x) || !isNum(pos.y)) return { ok: false, refused: true, reason: 'refused: place needs a finite position' };
         const label = String(item);
@@ -366,7 +367,7 @@ export function readOnlyHands(raw: Hands): GuardedHands {
     },
   });
   const looks = raw.looks ? mk(raw.looks, { setRecipe: 'set_recipe', feedLab: 'feed_lab' }) : undefined;
-  return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', rotateEntity: 'rotate', pickUpEntity: 'pick_up_entity' }, looks)) as unknown as GuardedHands;
+  return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', stashInto: 'stash_into', rotateEntity: 'rotate', pickUpEntity: 'pick_up_entity' }, looks)) as unknown as GuardedHands;
 }
 
 // ----- named capabilities: the raw operations a routine really needs -----

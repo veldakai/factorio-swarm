@@ -212,6 +212,20 @@ test('JUDGED_BELOW insert_into, put_in_slot, feed_lab: additive help passes in a
   }
 });
 
+test('stashInto is gated like putInSlot: additive help in a teammate claim passes and is logged, a human area refuses and nothing runs', async () => {
+  const r = await rig();
+  const chest = { name: 'wooden-chest', position: { x: 10, y: 10 } };
+  assert.equal((await r.h.stashInto(chest, 'coal', 50)).ok, true);
+  assert.equal(r.ran('stashInto'), true);
+  assert.equal(r.board.events('claim_help')[0].help, 'additive');
+  assert.equal(r.board.events('claim_help')[0].owner, 'a2');
+  await r.board.protect('ana', { x1: 100, y1: 100, x2: 120, y2: 120 }, 'house');
+  r.f.calls.length = 0;
+  assert.equal((await r.h.stashInto({ ...chest, position: { x: 110, y: 110 } }, 'coal', 50)).refused, true);
+  assert.equal(r.ran('stashInto'), false);
+  r.done();
+});
+
 test('lay_belt is not judged below (it drags with the mouse): the tool guard refuses it inside a claim, nothing is dragged', async () => {
   const r = await rig();
   const out = await viaTool(r, 'lay_belt', { from_x: 5, from_y: 5, to_x: 9, to_y: 5 });
