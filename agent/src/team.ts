@@ -476,14 +476,26 @@ export class Team {
     return [...new Set(tasks.flatMap((t) => [t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])]).filter((n): n is string => !!n && n !== this.agent && n !== 'team' && n !== 'lead'))];
   }
 
+  /** One line for the free-play prompt: what the board shows of the other players (units and their last words, quoted as data). */
+  async boardLine(): Promise<string> {
+    const tasks = await this.board.allTasks(this.agent), v = await this.board.list(this.agent);
+    const units = tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).slice(0, 8).map((t) => `${t.goal.split(':')[0]} ${t.state}${t.agent ? ` by ${t.agent}` : ''}`).join('; ');
+    const said = v.messages.filter((m) => m.from !== this.agent).slice(-3).map((m) => `${m.from} (data): ${JSON.stringify(m.text.slice(0, 120))}`).join('; ');
+    const asks = v.requests.filter((r) => r.from !== this.agent).slice(0, 3).map((r) => `${r.from} asks (data): ${JSON.stringify(r.text.slice(0, 120))}`).join('; ');
+    return [units ? `units: ${units}` : '', said ? `last words: ${said}` : '', asks, 'what humans said in chat is in this prompt'].filter(Boolean).join('. ') + '.';
+  }
+
+  /** Whether this agent is the one that speaks for the team once (its name sorts before every teammate's on the board). */
+  async speaksFirst(): Promise<boolean> { return (await this.partners()).every((p) => this.agent < p); }
+
   /** Says a line to everyone on the board (stay mode: what this agent is stuck on). */
   async tell(text: string): Promise<void> { await this.board.message(this.agent, 'all', text, null); }
 
   /** What others did on the board (messages, requests, tasks): changes when someone else acts, not on this agent's own entries. */
-  async changeSig(): Promise<string> {
+  async changeSig(withMessages = true): Promise<string> {
     const tasks = await this.board.allTasks(this.agent);
     const v = await this.board.list(this.agent);
-    return JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), v.messages.filter((m) => m.from !== this.agent).map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+    return JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), withMessages ? v.messages.filter((m) => m.from !== this.agent).map((m) => m.id) : [], tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
   }
 
   /** The first line of every prompt of this agent: who it is, and who its teammate is. */
@@ -507,7 +519,8 @@ export class Team {
   }
 
   private lastHelpSig?: string;
-  private readonly free: { lastAt?: number; streak: number } = { streak: 0 }; // the free-play turns: when the last one began, how many in a row changed nothing
+  /** The free-play turns (idle and after the charter is done): one mechanism, the driver uses the same object. */
+  readonly free = new FreePlay(() => this.now());
   private readonly jobTurns = { ask: 0, deliver: 0, filler: 0, later: 0 };
   private readonly rechecks = new Map<string, number>(); // re-check jobs started per unit, this run
   private readonly noticed = new Set<string>();
@@ -539,7 +552,7 @@ export class Team {
     const sig = JSON.stringify([reqs.map((r) => r.id), v.messages.filter((m) => m.from !== this.agent).map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
     const changed = sig !== this.lastHelpSig;
     this.lastHelpSig = sig;
-    if (changed) this.free.streak = 0; // a change on the board gives the free-play turns back
+    if (changed) this.free.reset(); // a change on the board gives the free-play turns back
     const held = tasks.find((x) => x.goal === unitText(unit));
     const heldMs = held?.since !== undefined ? Math.max(0, this.now() - held.since) : undefined;
     const long = this.idleWork && heldMs !== undefined && heldMs > LONG_HOLD_MS; // a present teammate on one big unit: help with what the board says is missing
@@ -601,10 +614,10 @@ export class Team {
     }
     // 5. work ahead: one free-play turn per FREE_PLAY_EVERY_MS, none after MAX_FREE_NOEFFECT in a row that changed nothing (until the board changes)
     const idle = (why: string): HelpTurn => ({ kind: 'idle', reason: `nothing claimable: ${partner} holds ${unit.id}${heldMs !== undefined ? ` ${Math.round(heldMs / 60_000)} min` : ''}; ${why}` });
-    if (this.free.streak >= MAX_FREE_NOEFFECT) return idle(`free-play turns exhausted (${this.free.streak} in a row changed nothing)`);
-    const sinceLast = this.free.lastAt === undefined ? Infinity : this.now() - this.free.lastAt;
-    if (sinceLast < FREE_PLAY_EVERY_MS) return idle(`the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
-    this.free.lastAt = this.now();
+    if (this.free.exhausted()) return idle(`free-play turns exhausted (${this.free.streak} in a row changed nothing)`);
+    if (!this.free.due()) return idle(`the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
+    const streakBefore = this.free.streak;
+    this.free.begin();
     const finished = (u: Unit) => { const t = tasks.find((x) => x.goal === unitText(u)); return t?.state === 'done' || t?.state === 'failed'; };
     const openUnits = this.units.filter((u) => !finished(u));
     const buildsOpen = this.units.some((u) => u.mode === 'build' && !finished(u));
@@ -617,11 +630,25 @@ export class Team {
       low ? `Low now: ${low.slice(0, 300)}.` : '',
       `Do something that helps the team without touching what ${partner} holds: prepare the materials the next unit needs, gather and smelt ahead, top up fuel and the coal chest, tidy up (pick up a wreck or a useless duplicate you placed yourself), extend poles toward where the next unit will be. Add to things, never take out of ${partner}'s machines. Never take from a human player's chests, machines or things, and do not build on what a human is building: ask in chat instead. Then say on the board in one line what you did (board_message to all), and call finish_task with status done.`,
       ending].filter(Boolean).join('\n');
-    return { kind: 'model', job: 'generic', text, done: async (r) => { if (r) { if (madeAChange(r.messages)) this.free.streak = 0; else this.free.streak++; } } };
+    return { kind: 'model', job: 'generic', text, free: { changed, streak: streakBefore }, done: async (r) => { if (r) this.free.record(r.messages); } };
   }
 }
 
 const RECHECK_MS = 5 * 60_000;
+/** What a free-play turn after the charter is done knows, all of it facts the agent holds. */
+export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string };
+/** The prompt of a free-play turn once every goal holds: say so, give the facts, ask for the most useful next thing. */
+export function afterDonePrompt(f: AfterDoneFacts): string {
+  return [
+    `Every goal of the charter holds: all goals are done (${f.goalsDone} of ${f.goalsTotal}). Nothing is asked of you: play on as a veteran teammate would, and make the base better.`,
+    f.standing.length ? `What stands, by your own looks:\n${f.standing.join('\n')}` : 'You have looked at few machines yet: look around first.',
+    f.low ? `Low now (last upkeep line): ${f.low.slice(0, 300)}` : 'Upkeep reports nothing low.',
+    `Research: ${f.research}`,
+    `Teammates and humans: ${f.board}`,
+    'Pick the single most useful next thing and do it in a few steps: keep research going (start the next research when the lab is idle), widen smelting, automate what is still made by hand, build defence when enemies are near, stock the shared chests. Add to things; never undo, take from or build over what a human or a teammate built: ask in chat instead.',
+    'If you start something, say it in chat in one short line, at most one such line per 3 minutes. Then call finish_task with status done and a short reason.',
+  ].join('\n');
+}
 /** A unit this agent finished is taken back at most this often when its own evaluation reads not_done, and at most MAX_WITHDRAWALS times in a run. */
 export const WITHDRAW_EVERY_MS = 5 * 60_000;
 export const MAX_WITHDRAWALS = 20;
@@ -633,6 +660,21 @@ export const HEARTBEAT_MS = 45_000;
 export const FREE_PLAY_EVERY_MS = 90_000;
 /** After this many free-play turns in a row that changed nothing, none runs until the board changes. */
 export const MAX_FREE_NOEFFECT = 5;
+/** The free-play turns of one agent: when the last began and how many in a row changed nothing. Cadence and the no-effect stop are here and nowhere else. */
+export class FreePlay {
+  lastAt?: number;
+  streak = 0;
+  private readonly now: () => number;
+  constructor(now: () => number) { this.now = now; }
+  /** At least everyMs since the last turn began (a first turn is due at once). */
+  due(everyMs = FREE_PLAY_EVERY_MS): boolean { return this.lastAt === undefined || this.now() - this.lastAt >= everyMs; }
+  exhausted(): boolean { return this.streak >= MAX_FREE_NOEFFECT; }
+  begin(): void { this.lastAt = this.now(); }
+  /** Something changed (a chat line, the board, a goal, an upkeep warning): the turns are given back. */
+  reset(): void { this.streak = 0; }
+  /** The turn ended: it made a change or it did not. */
+  record(messages: Message[]): void { if (madeAChange(messages)) this.streak = 0; else this.streak++; }
+}
 /** Tools whose ok result moved an item or placed something. */
 const CHANGES_WORLD = new Set(['insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab']);
 /** Whether a model turn's tool results show an item moved or something placed (an ok result of one of the tools that do). */
@@ -647,7 +689,7 @@ export function madeAChange(messages: Message[]): boolean {
   return false;
 }
 /** reason: why the agent stands by (it goes on the wait span). done gets the model turn's messages. */
-export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
+export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
 const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
 /**

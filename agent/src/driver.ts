@@ -13,7 +13,7 @@ import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep, WatchSpec } from './upkeep.ts';
-import { tasksOf, unknownIn, type Team, type Unit } from './team.ts';
+import { afterDonePrompt, FREE_PLAY_EVERY_MS, FreePlay, tasksOf, unknownIn, type Team, type Unit } from './team.ts';
 import type { Focus } from './filler.ts';
 
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
@@ -539,18 +539,52 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return out;
   };
   const pause = (ms: number) => (o.sleep ?? ((m) => new Promise<void>((r) => setTimeout(r, m))))(ms);
-  /** Stay mode, everything holds: upkeep between waits; one model call every helpEveryMs or when a chat line arrived, to answer the owner and help. */
+  /** What the agent knows of the research: the technologies look, as one short line. */
+  const researchLine = (): string => {
+    const t = memory.recall<{ current: { name: string; progress?: number } | null; queue: string[]; available?: { name: string }[]; researched?: string[] }>('technologies', 'me', { tick: 0, wall: 0 })?.value;
+    if (!t) return 'not looked at yet: open the research screen (look_technologies) first.';
+    return `${t.researched?.length ?? 0} researched; now ${t.current ? `${t.current.name}${t.current.progress !== undefined ? ` at ${Math.round(t.current.progress * 100)}%` : ''}` : 'nothing (the lab is idle: start the next one)'}; queued ${t.queue.slice(0, 4).join(', ') || 'none'}; available to research: ${(t.available ?? []).slice(0, 8).map((x) => x.name).join(', ') || 'none known'}.`;
+  };
+  // The free-play turns: the team's own object when there is a team (the idle turns use it too), else one of this agent's.
+  const fp = o.team?.free ?? new FreePlay(() => Date.now());
+  let doneSaid = false;
+  /**
+   * Stay mode, every goal holds: the agent plays on. Upkeep between waits; a free-play turn at most every helpEveryMs (default FREE_PLAY_EVERY_MS),
+   * at once for a chat line; none after MAX_FREE_NOEFFECT turns in a row that changed nothing, until a chat line, a board change or an upkeep warning.
+   * Returns when a final goal stops holding (the run takes it up as before) or the run is killed.
+   */
   const standBy = async (): Promise<void> => {
-    const t0 = Date.now(), every = o.stay?.helpEveryMs ?? STAND_BY_MS;
+    const every = o.stay?.helpEveryMs ?? FREE_PLAY_EVERY_MS;
+    if (fp.lastAt === undefined) fp.begin(); // the first turn is due one cadence after the last goal turned done
+    if (!doneSaid) { // one line, from the agent whose name sorts first
+      doneSaid = true;
+      if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(`${o.agent}: all goals done: I keep improving the base; tell me if you want something else`);
+    }
+    let sig = o.team ? await o.team.changeSig(false).catch(() => '') : '';
+    let low0 = lastLow, changed = true, exhaustedSaid = false;
     for (;;) {
       if (killed) return;
-      try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
+      try { if (o.upkeep) { const u = await o.upkeep.step({ boundary: true }); if (u?.line) lastLow = u.line; } } catch { /* upkeep reports to the model only */ }
+      results = await check(true);
+      if (finalsOpen().length || (!o.team && next(charter, results))) { fp.reset(); return; } // a goal stopped holding: work comes first
       const chat = await o.stay?.chatWaiting?.().catch(() => false);
-      if (chat || Date.now() - t0 >= every) break;
+      const sig2 = o.team ? await o.team.changeSig(false).catch(() => sig) : sig;
+      if (chat || sig2 !== sig || lastLow !== low0) { fp.reset(); changed = true; exhaustedSaid = false; sig = sig2; low0 = lastLow; }
+      if (chat || (!fp.exhausted() && fp.due(every))) {
+        const streakBefore = fp.streak;
+        fp.begin();
+        const fsp = o.tracer.startSpan('free_play', { parent: span, attributes: { 'swarm.free_play_state': 'after_done', 'swarm.free_play_changed': changed, 'swarm.free_play_streak': streakBefore } });
+        changed = false;
+        const total = nodes.length, done = nodes.filter((n) => results.get(n.g.id)?.status === 'done').length;
+        const text = afterDonePrompt({ goalsDone: done, goalsTotal: total, standing: await known(), ...(lastLow ? { low: lastLow } : {}), research: researchLine(), board: o.team ? await o.team.boardLine().catch(() => 'the board could not be read.') : 'you play alone; what humans said in chat is in this prompt.' });
+        const out = await standCall((chat ? 'A player said something in chat (it is in this prompt): answer it first, and do what it asks if you can.\n' : '') + text, 'stand_by');
+        fsp.end();
+        fp.record(out.messages ?? []);
+        continue;
+      }
+      if (fp.exhausted() && !exhaustedSaid) { exhaustedSaid = true; o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': `all goals done; free-play turns exhausted (${fp.streak} in a row changed nothing)` } }).end(); }
       await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
     }
-    if (killed) return;
-    await standCall('Every goal of the charter holds. Stay in the game: answer anything the owner said in chat (it is in this prompt), keep your machines fuelled and working, and do one useful thing for the base or your partner. Then call finish_task with status done and a short reason.', 'stand_by');
   };
   /** One model turn of a stay-mode wait (the chat is in the prompt). */
   const standCall = async (text: string, spanName: string): Promise<Outcome> => {
@@ -829,6 +863,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           }
           helpTurns++; teamWaitMs = 0; lastModelAt = Date.now(); lastIdleWhy = undefined;
           const hs = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_unit': turn.unit.id, 'swarm.team_help_job': ht.job, 'swarm.team_help_turn': helpTurns } });
+          if (ht.free) o.tracer.startSpan('free_play', { parent: hs, attributes: { 'swarm.free_play_state': 'idle', 'swarm.free_play_changed': ht.free.changed, 'swarm.free_play_streak': ht.free.streak } }).end();
           let stepH = 0;
           inflight = 0;
           o.filler?.setFocus(undefined); // helping the partner: no goal of mine to fill a wait with
