@@ -254,18 +254,26 @@ export function realCheckDeps(env: Record<string, string | undefined>, available
 }
 
 // ----- the session file: what status and stop read -----
-export type SessionAgent = { name: string; pid?: number; state: 'starting' | 'running' | 'exited' | 'stopped'; exit?: string; /** Times the supervisor started this agent's process again after it exited. */ restarts?: number };
+export type SessionAgent = { name: string; pid?: number; state: 'starting' | 'running' | 'exited' | 'stopped'; exit?: string; /** Times the supervisor started this agent's process again after it exited. */ restarts?: number;
+  /** Set while a restart is pending (not saved as a promise across a reload: the new supervisor starts the agent at once): when it fires and the last "swarm:" line the exit printed. */ retry?: { at: number; reason: string } };
 
 export const RESTART_MAX_PER_HOUR = 5;
 export const RESTART_BASE_MS = 5000;
-/** Whether the supervisor starts an agent process again after it exited: not when the session is stopping, the spend cap is the reason, or at most 5 times an hour; the wait doubles each time (5 s, 10 s, 20 s ...). history: when it restarted this agent before. */
-export function restartDecision(history: number[], now: number, ctx: { stopping: boolean; capReached: boolean; stoppedByUs: boolean }): { restart: false; why: string } | { restart: true; delayMs: number; history: number[] } {
+/** After the fast restarts are used up an agent that exits is tried again this often, for as long as the session runs. */
+export const RESTART_SLOW_MS = 120_000;
+/**
+ * Whether the supervisor starts an agent process again after it exited: not when the session is stopping, the spend cap is the
+ * reason, or it was stopped on purpose. The first 5 restarts in an hour wait 5 s, 10 s, 20 s ...; after that it is tried every
+ * RESTART_SLOW_MS (slow: true), so an agent whose client needs a person to look at it comes back by itself once the client is fine
+ * and the session never loses a player for the rest of a stream. history: when it restarted this agent before (slow tries are not added).
+ */
+export function restartDecision(history: number[], now: number, ctx: { stopping: boolean; capReached: boolean; stoppedByUs: boolean }): { restart: false; why: string } | { restart: true; delayMs: number; history: number[]; slow: boolean } {
   if (ctx.stopping) return { restart: false, why: 'the session is stopping' };
   if (ctx.capReached) return { restart: false, why: 'the spend cap was reached' };
   if (ctx.stoppedByUs) return { restart: false, why: 'it was stopped on purpose' };
   const recent = history.filter((t) => now - t < 3_600_000);
-  if (recent.length >= RESTART_MAX_PER_HOUR) return { restart: false, why: `already restarted ${RESTART_MAX_PER_HOUR} times in the last hour` };
-  return { restart: true, delayMs: RESTART_BASE_MS * 2 ** recent.length, history: [...recent, now] };
+  if (recent.length >= RESTART_MAX_PER_HOUR) return { restart: true, delayMs: RESTART_SLOW_MS, history: recent, slow: true };
+  return { restart: true, delayMs: RESTART_BASE_MS * 2 ** recent.length, history: [...recent, now], slow: false };
 }
 export type Rect = { x1: number; y1: number; x2: number; y2: number };
 export type Session = {
@@ -687,6 +695,12 @@ export function statusLines(s: Session, live: Live): string[] {
   l.push(`online    ${live.online ? (live.online.length ? live.online.map((n) => `${n} (${names.has(n) ? 'agent' : 'human'})`).join(', ') : 'nobody') : 'unknown (the server did not answer)'}`);
   for (const a of s.agents) {
     const state = (a.state === 'exited' ? `exited (${a.exit ?? '?'})` : a.state === 'stopped' ? 'stopped' : !live.alive(a) ? 'not running' : s.paused ? 'paused' : a.state) + (a.restarts ? `, restarted ${a.restarts} time${a.restarts > 1 ? 's' : ''}` : '');
+    if (a.retry && a.state === 'exited') {
+      const wait = Math.max(0, Math.round((a.retry.at - (live.now ?? Date.now())) / 1000));
+      const notReady = /not ready|does not answer|still open/.test(a.retry.reason);
+      l.push(`agent     ${a.name.padEnd(8)} ${notReady ? 'client not ready' : state}, next try in ${wait} s${a.retry.reason ? ': ' + a.retry.reason : ''}`);
+      continue;
+    }
     l.push(`agent     ${a.name.padEnd(8)} ${state.padEnd(14)} goal: ${live.goals[a.name] ?? '(none seen yet)'}`);
   }
   l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}`);

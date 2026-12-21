@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, GROW_EVERY_MS, agentArgs, agentEnv, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines,
-  jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, union, watchStep,
+  jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, union, watchStep,
   type CheckDeps, type Human, type PlayOpts, type Session, type StopDeps,
 } from '../../src/play.ts';
 import { JEV_KEY_VARS as AGENT_JEV_VARS } from '../../../agent/src/jev.ts';
@@ -321,7 +321,7 @@ test('the start-up grace starts when the watch phase starts, after the server an
   assert.ok(src.indexOf('await startClient(') < watchPhase);
 });
 
-test('restart policy: after 5 s, doubling, at most 5 an hour (the sixth is refused, the hour window slides), never on stop, cap or a stop of ours', () => {
+test('restart policy: after 5 s, doubling for 5 an hour, then every 2 minutes for as long as the session runs (slow tries are not counted), never on stop, cap or a stop of ours', () => {
   const ok = { stopping: false, capReached: false, stoppedByUs: false };
   let h: number[] = [];
   const t0 = 1_000_000;
@@ -333,14 +333,38 @@ test('restart policy: after 5 s, doubling, at most 5 an hour (the sixth is refus
   }
   assert.deepEqual(delays, [5000, 10_000, 20_000, 40_000, 80_000]);
   const sixth = restartDecision(h, t0 + 5 * 60_000, ok);
-  assert.deepEqual(sixth, { restart: false, why: 'already restarted 5 times in the last hour' });
+  assert.deepEqual(sixth, { restart: true, delayMs: RESTART_SLOW_MS, history: h, slow: true });
+  assert.equal(RESTART_SLOW_MS, 120_000);
+  // the slow tries go on and on, and never grow the history
+  let hh = h;
+  for (let i = 0; i < 20; i++) { const d = restartDecision(hh, t0 + 6 * 60_000 + i * 120_000, ok); assert.deepEqual(d.restart && [d.slow, d.delayMs], [true, 120_000]); if (d.restart) hh = d.history; }
+  assert.deepEqual(hh, h);
   const edge = restartDecision(h, t0 + 3_600_000 - 1, ok); // the first restart is 3599999 ms old: still counted
-  assert.equal(edge.restart, false);
-  const later = restartDecision(h, t0 + 3_600_000, ok); // exactly an hour old: it no longer counts
-  assert.equal(later.restart, true);
+  assert.equal(edge.restart && edge.slow, true);
+  const later = restartDecision(h, t0 + 3_600_000, ok); // exactly an hour old: it no longer counts, fast again
+  assert.equal(later.restart && later.slow, false);
   assert.deepEqual(restartDecision([], t0, { ...ok, stopping: true }), { restart: false, why: 'the session is stopping' });
   assert.deepEqual(restartDecision([], t0, { ...ok, capReached: true }), { restart: false, why: 'the spend cap was reached' });
   assert.deepEqual(restartDecision([], t0, { ...ok, stoppedByUs: true }), { restart: false, why: 'it was stopped on purpose' });
+});
+
+test('status names a pending retry: client not ready, when the next try is, and the reason', () => {
+  const s = session({});
+  const now = Date.now();
+  s.agents[0].state = 'exited'; s.agents[0].exit = 'code 1';
+  s.agents[0].retry = { at: now + 90_000, reason: 'player mira: the game does not answer mouse moves at normal speed after 90 s' };
+  const text = statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true, now }).join('\n');
+  assert.match(text, /agent {5}mira {5}client not ready, next try in 90 s: player mira: the game does not answer mouse moves at normal speed after 90 s/);
+  s.agents[0].retry = { at: now + 5000, reason: 'player mira: something else broke' };
+  assert.match(statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true, now }).join('\n'), /agent {5}mira {5}exited \(code 1\), next try in 5 s: player mira: something else broke/);
+  s.agents[0].state = 'running'; // started again: no stale retry line
+  assert.doesNotMatch(statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true, now }).join('\n'), /next try/);
+});
+
+test('the supervisor keeps the failure reason of an exited agent and clears it at the next start', () => {
+  const src = fs.readFileSync(new URL('../../src/play-run.ts', import.meta.url), 'utf8');
+  assert.match(src, /a\.retry = \{ at: Date\.now\(\) \+ d\.delayMs, reason: lastError \}/);
+  assert.match(src, /delete a\.exit; delete a\.retry;/);
 });
 
 test('status shows how often an agent was restarted; every play agent is started with --stay', () => {

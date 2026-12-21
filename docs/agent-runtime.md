@@ -86,14 +86,14 @@ Whenever a task stops, the loop asks the hands to release every held key and but
 
 ## Neutral state (start and stop)
 
-The game client must be in the plain game view with nothing in hand, or the next run cannot act. `neutralState` (`rig/src/player.ts`) does what a player would: releases keys and buttons, closes the map (map key), closes a window (Escape), puts the cursor item away (Q). What is open is read by senses; closing is real input. Working, seen live on a background client.
+The game client must be in the plain game view with nothing in hand, or the next run cannot act. `neutralState` (`rig/src/player.ts`) does what a player would: releases keys and buttons, closes the map (map key), closes a window (Escape), puts the cursor item away (Q). What is open is read by senses; closing is real input. The research screen and the game menu have no window type, so the widget tree is read too, and Escape is pressed only while one of them is seen. Working, seen live on a background client.
 
 | When | What happens |
 |---|---|
-| Start | `Player.ready` finds the map, a window or a cursor item open and closes it, up to 3 tries; then it fails with `still open: the map (chart_zoomed_in) after 3 tries to close it`. This covers a client left open by a human or by an earlier process. |
+| Start | `Player.ready` finds the map, a window or a cursor item open and closes it, up to 3 tries, and settles once more after the character exists (a research screen left by a stopped tool shows only in the widget tree); then it fails with `still open: the map (chart_zoomed_in) after 3 tries to close it`. This covers a client left open by a human or by an earlier process. |
 | Stop (SIGINT, SIGTERM) | The signal sets a latch on the Player (`halt`): the abandoned tool's next input fails with `halted`, only neutral's own input passes. After the loop abandons its tool, the run calls `neutralState` for at most 6 s (the process exits after 20 s, the supervisor waits 30 s). A tool abandoned mid `look_map` never reaches its own cleanup; this does. Seen live: map open mid-pan, run ended 0.4 s after the signal, view `game`, no key held. |
 
-Not covered: the Escape menu and a focused chat box (no sense reports them), a dead character (the state cannot be read: the stop only warns `stop: still open: unreadable`).
+Not covered: a focused chat box (no sense reports it), a dead character (the state cannot be read: the stop only warns `stop: still open: unreadable`).
 
 ## How it works
 

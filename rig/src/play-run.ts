@@ -18,7 +18,7 @@ import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import {
   SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
-  restartDecision, restartTimers, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
+  restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
   type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
 } from './play.ts';
 
@@ -220,9 +220,9 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       const child = spawn(process.execPath, p.argv, { cwd: ROOT, env: p.env, stdio: ['ignore', 'pipe', 'pipe'] });
       children.set(p.name, child);
       const a = s.agents.find((x) => x.name === p.name)!;
-      a.pid = child.pid; a.state = 'running'; delete a.exit;
-      let lastSummary = '';
-      for (const stream of [child.stdout, child.stderr]) stream.on('data', (d: Buffer) => { const t = scrub(d.toString('utf8'), secrets); log.write(t); const m = t.match(/^summary .*$/gm); if (m) lastSummary = m[m.length - 1]; });
+      a.pid = child.pid; a.state = 'running'; delete a.exit; delete a.retry;
+      let lastSummary = '', lastError = '';
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', (d: Buffer) => { const t = scrub(d.toString('utf8'), secrets); log.write(t); const m = t.match(/^summary .*$/gm); if (m) lastSummary = m[m.length - 1]; const e = t.match(/^swarm: .*$/gm); if (e) lastError = e[e.length - 1].slice(7, 200); });
       child.on('exit', (code, sig) => {
         const stoppedByUs = a.state === 'stopped';
         a.state = stoppedByUs ? 'stopped' : 'exited'; a.exit = sig ?? `code ${code}`; log.end();
@@ -231,10 +231,12 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         if (!d.restart) { if (!stoppedByUs && !stopping) note(s, `${why}; not restarted: ${d.why}`); persist(); return; }
         restartedAt.set(p.name, d.history);
         s.restartHistory = Object.fromEntries(restartedAt);
-        note(s, `${why}; restarting in ${d.delayMs / 1000} s (restart ${(a.restarts ?? 0) + 1})`);
+        note(s, `${why}; ${d.slow ? `${RESTART_MAX_PER_HOUR} fast restarts used in the last hour, trying again every ${RESTART_SLOW_MS / 1000} s` : 'restarting'} in ${d.delayMs / 1000} s (restart ${(a.restarts ?? 0) + 1})`);
+        a.retry = { at: Date.now() + d.delayMs, reason: lastError };
         persist();
         restarts.schedule(p.name, d.delayMs, () => {
           if (stopping || s.capReached || ceded || gate.handing) return;
+          delete a.retry;
           a.restarts = (a.restarts ?? 0) + 1;
           launch(p, true);
           persist();

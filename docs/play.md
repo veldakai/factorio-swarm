@@ -197,8 +197,10 @@ cap or a tool timeout), the process stays: it says "mira: my model is not answer
 try again", keeps upkeep going, and asks again after 30 s, 60 s, 120 s, then every 120 s. When it answers it says
 "mira: my model answers again, back to work." After 15 minutes without a successful call the process ends and the
 supervisor restarts it. These waits are not attempts. Known gap: each failed call counts as an offer of a waiting chat line, and the chat reader drops a line after 3 failed offers (about 3 minutes of downtime). If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
-40, 80 s), at most 5 times per agent per hour, logging the exit summary line; `play status` shows
-"restarted N times". It does not restart on session stop or at the spend cap.
+40, 80 s) for the first 5 restarts in an hour, then every 2 minutes for as long as the session runs (an agent never stays
+dead for the rest of a stream), logging the exit summary line; `play status` shows
+"restarted N times", and while a start is pending its time and reason (`client not ready, next try in 90 s: player juno: ...`).
+It does not restart on session stop or at the spend cap.
 
 ## Reload (new code, same game)
 
@@ -210,7 +212,7 @@ Puts changed agent and supervisor code into a running session. The server and th
 clients are not touched, so you stay connected (and streamed) and the map and the agents'
 files are kept. Status: working. Seen live (two agents, no stream, no human, a local server): two normal reloads, two reloads where the new supervisor was killed after it had started an agent, and `swarm play stop` afterwards.
 
-**Restart after a reload.** A reload stops the agents with SIGTERM. A stopped agent puts its client back to the plain game view (map and windows closed, keys released), and a new agent that still finds something open closes it before it starts ([agent-runtime.md](agent-runtime.md#neutral-state-start-and-stop)). If it cannot, its log (the last line of `agent-NAME.log`) says what is open (`player mira not ready after 4 s: still open: the map (chart_zoomed_in) after 3 tries to close it`); each failed start counts against the restart cap like a crash.
+**Restart after a reload.** A reload stops the agents with SIGTERM. A stopped agent puts its client back to the plain game view (map and windows closed, keys released), and a new agent that still finds something open closes it before it starts ([agent-runtime.md](agent-runtime.md#neutral-state-start-and-stop)). The research screen and the game menu have no window type, so they are read from the widget tree and closed with Escape, and only while one is seen. If it cannot, its log (the last line of `agent-NAME.log`) says what is open (`player mira not ready after 4 s: still open: the map (chart_zoomed_in) after 3 tries to close it`); each failed start counts as a crash for the restart policy above.
 
 **What the agents keep.** A restarted agent (reload or crash) carries on in the same game. Each
 agent writes its memory of the world to `runtime/agents/NAME/memory.json` within a few seconds

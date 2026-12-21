@@ -8,7 +8,7 @@ import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
-import { readTree, entitySlot, characterSlot, noteDrift, lastTreeError, DISAGREE, type Rect } from './layout.ts';
+import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, DISAGREE, type Rect } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
@@ -385,6 +385,14 @@ export class Player {
   self(): Promise<SelfState> {
     return senses.self(this.bridge, this.name);
   }
+  /**
+   * The windows that cover the game right now (research screen, recipe picker, game menu), read from the widget tree like a
+   * glance at the screen. They have no gui_type, so self() does not show them. Null when the tree cannot be read.
+   */
+  async coveringWindows(): Promise<string[] | null> {
+    const t = await readTree(this.bridge, this.window.pxPerPt).catch(() => null);
+    return t ? coveringWindows(t) : null;
+  }
   /** Alt mode (recipe icons and so on) is switched on by ready() so viewers can read the factory. Set false to leave the view as it is. */
   altMode = true;
   /**
@@ -409,6 +417,9 @@ export class Player {
     const t0 = Date.now();
     const r = await senses.ready(this.bridge, this.name, timeoutMs, () => neutralState(this)); // a map or window left open is closed, as a player would
     if (!r.ok) return r;
+    // A research screen left open (a tool stopped by a reload) hides from self() but takes every mouse move: settle once more, which also reads the widget tree.
+    const n = await neutralState(this);
+    if (!n.ok) return { ok: false, reason: `player ${this.name} not ready: still open: ${n.open.join(', ')}`, waitedMs: Date.now() - t0 };
     const h = await this.hoverWarm(Math.max(5000, timeoutMs - (Date.now() - t0)));
     if (this.altMode) await this.ensureAltMode();
     return h.ok ? { ok: true, waitedMs: Date.now() - t0 } : { ok: false, reason: h.reason, waitedMs: Date.now() - t0 };
@@ -1724,14 +1735,16 @@ function nearestStandable(target: Pos, r: number, obs: { boxes: number[][]; wate
 }
 
 /** What neutralState needs from a player. */
-export type NeutralHands = Pick<Player, 'self' | 'closeMap' | 'closeGui' | 'clearCursor' | 'releaseAll'>;
+export type NeutralHands = Pick<Player, 'self' | 'closeMap' | 'closeGui' | 'clearCursor' | 'releaseAll'> & Partial<Pick<Player, 'coveringWindows' | 'tap'>>;
 export type Neutral = { ok: boolean; open: string[] };
 
 /**
  * Back to the plain game view with nothing in the hands: keys and buttons released, the map closed (the map key), a window
- * closed (Escape), the cursor cleared (Q). What is open is read through the senses; closing is real input. Done when two reads
+ * closed (Escape), the cursor cleared (Q). What is open is read through the senses; closing is real input. A window that has
+ * no gui_type (research screen, recipe picker, game menu) is read from the widget tree and closed with Escape only while it is
+ * seen, as with no window open Escape would open the game menu. Done when two reads
  * 300 ms apart find nothing open (a tool that was abandoned may still be moving), or at timeoutMs: then ok is false and
- * `open` names what is still open. Not covered: the Escape menu and a focused text box, which no sense reports.
+ * `open` names what is still open. Not covered: a focused text box, which no sense reports.
  */
 export function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {}): Promise<Neutral> {
   return releasing.run(true, () => neutralLoop(p, opts)); // its own input passes a halted Player
@@ -1746,6 +1759,11 @@ async function neutralLoop(p: NeutralHands, opts: { timeoutMs?: number }): Promi
     let s: SelfState;
     try { s = await p.self(); } catch (e) { return { ok: false, open: [`unreadable: ${(e as Error).message.slice(0, 80)}`] }; }
     open = senses.openThings(s);
+    let covering: string[] = [];
+    if (open.length === 0 && p.coveringWindows) {
+      covering = (await p.coveringWindows().catch(() => null)) ?? [];
+      open = covering.map((c) => `a covering window (${c})`);
+    }
     if (open.length === 0) {
       if (++clean >= 2) return { ok: true, open };
       await new Promise((r) => setTimeout(r, 300)); // the settle: input already queued in the bridge shows by now
@@ -1755,6 +1773,7 @@ async function neutralLoop(p: NeutralHands, opts: { timeoutMs?: number }): Promi
     try {
       if (s.render_mode !== 'game') await p.closeMap();
       else if (s.opened && s.opened !== 'none') await p.closeGui();
+      else if (covering.length && p.tap) { await p.tap('toggle-menu'); await new Promise((r) => setTimeout(r, 450)); }
       else await p.clearCursor();
     } catch { /* plumbing trouble: the next read decides */ }
   }

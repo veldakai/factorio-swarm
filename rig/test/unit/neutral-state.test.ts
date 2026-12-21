@@ -7,21 +7,23 @@ import { KEYS } from '../../src/keys.ts';
 
 type Req = Record<string, any>;
 /** A client whose map, window and cursor answer the real keys: M toggles the map, Escape closes the window, Q clears the cursor. */
-function fake(start: { map?: boolean; opened?: string; cursor?: string }, stuck: { map?: boolean; window?: boolean } = {}) {
-  const st = { map: !!start.map, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null };
+function fake(start: { map?: boolean; opened?: string; cursor?: string; research?: boolean }, stuck: { map?: boolean; window?: boolean } = {}) {
+  const st = { map: !!start.map, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null, research: !!start.research };
   const keys: string[] = [];
   const down = new Set<string>();
   const json = () => JSON.stringify({ name: 't', position: { x: 0, y: 0 }, zoom: 1, density: 2, tick: 1, health: 250, reach: { build: 10, reach: 10, resource: 2.7 },
     render_mode: st.map ? 'chart_zoomed_in' : 'game', opened: st.opened, cursor: st.cursor ? { name: st.cursor, count: 1 } : '\0', inventory: [], crafting: [] });
   const bridge = { raw: async (r: Req) => {
     if (r.op === 'lua') return { ok: true, result: json() };
+    // The research screen has no gui_type: only the widget tree shows it (class TechnologyGui at depth 1).
+    if (r.op === 'gui') return { ok: true, widgets: st.research ? [['13TechnologyGui', 0, 0, 2560, 1440, 1, 0, -1]] : [] };
     for (const s of r.op === 'seq' ? r.steps : [r]) {
       if (s.op !== 'key') continue;
       if (s.down) down.add(s.key); else down.delete(s.key);
       if (!s.down) continue;
       keys.push(s.key);
       if (s.key === KEYS['toggle-map'] && !stuck.map) st.map = !st.map;
-      if (s.key === KEYS['toggle-menu'] && !stuck.window) st.opened = 'none';
+      if (s.key === KEYS['toggle-menu'] && !stuck.window) { if (st.research) st.research = false; else st.opened = 'none'; }
       if (s.key === KEYS['clear-cursor']) st.cursor = null;
     }
     return { ok: true };
@@ -93,6 +95,48 @@ test('ready without settle keeps its old meaning: only the view counts', async (
   const m = fake({ map: true });
   const r = await ready(m.bridge, 't', 300);
   assert.match((r as any).reason, /view is chart_zoomed_in, not the game/);
+});
+
+test('the research screen (no gui_type, self() shows a clean game) is seen in the widget tree and closed with one Escape', async () => {
+  const f = fake({ research: true });
+  const n = await neutralState(f.p);
+  assert.deepEqual(n, { ok: true, open: [] });
+  assert.equal(f.st.research, false);
+  assert.deepEqual(f.keys, [KEYS['toggle-menu']]);
+});
+
+test('no research screen: neutralState presses no Escape (it would open the game menu)', async () => {
+  const f = fake({});
+  assert.equal((await neutralState(f.p)).ok, true);
+  assert.deepEqual(f.keys, []);
+});
+
+test('a research screen that will not close: false after the timeout, named', async () => {
+  const f = fake({ research: true }, { window: true });
+  const n = await neutralState(f.p, { timeoutMs: 1500 });
+  assert.equal(n.ok, false);
+  assert.deepEqual(n.open, ['a covering window (TechnologyGui)']);
+});
+
+test('without a readable widget tree the research screen is not guessed: no Escape', async () => {
+  const f = fake({ research: true });
+  const raw = f.bridge.raw;
+  f.bridge.raw = async (r: Req) => (r.op === 'gui' ? { ok: false, error: 'unknown op gui' } : raw(r));
+  assert.equal((await neutralState(f.p)).ok, true);
+  assert.deepEqual(f.keys, []);
+});
+
+test('Player.ready: a research screen left open by a stopped tool is closed before the mouse probe, and ready says so when it cannot', async () => {
+  const f = fake({ research: true });
+  const raw = f.bridge.raw;
+  f.bridge.raw = async (r: Req) => (r.op === 'lua' && JSON.stringify(r).includes('find_entities_filtered') ? { ok: true, result: '[]' } : raw(r)); // nothing in view: no hover probe
+  const r = await f.p.ready(20_000);
+  assert.equal(r.ok, true);
+  assert.equal(f.st.research, false);
+  const g = fake({ research: true }, { window: true });
+  const bad = await g.p.ready(20_000);
+  assert.equal(bad.ok, false);
+  assert.match((bad as any).reason, /^player t not ready: still open: a covering window \(TechnologyGui\)$/);
 });
 
 test('halted: an input call rejects at once, senses still read, releaseAll and neutralState still send', async () => {
