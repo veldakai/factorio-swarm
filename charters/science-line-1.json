@@ -1,0 +1,359 @@
+{
+  "name": "science-line-1",
+  "version": 1,
+  "text": "Stage after electric-start-1 (draft). It expects steam power with at least one boiler and engine, 2 or more electric mining drills, a lab, an assembling machine and an inserter; on a fresh map none of that stands, so the agents first have to build it (burner-city and electric-start playbooks) and this stage takes much longer. Goals: (1) a second steam engine so power is not the limit. (2) Smelting without hands: electric mining drills on iron ore dropping straight into stone furnaces (an electric drill drops ore on the tile just past its edge on the side it faces), or onto a belt that inserters feed to furnaces; coal for the furnaces is still hand-fed. (3) Red science by machine: an assembling machine on iron-gear-wheel, an inserter that moves its gears into a second assembling machine on automation-science-pack (gear + 1 copper plate), an inserter that moves the packs into a chest; both machines inside small-pole reach and powered; plates arrive from a chest or by hand. (4) Two labs working, research from red packs only: gun-turret, logistic-science-pack, steel-processing, military. (5) Two gun turrets with magazines (4 iron plates each) near the base: the nearest enemy base on the lab10 map is about 160 tiles away and biters have killed an agent. (6) Green science: after logistic-science-pack, an assembling machine on logistic-science-pack hand-fed with inserters and transport belts, 5 packs in a chest, then military-2 (20 red + 20 green). Team split: one player takes power, smelting and defence, the other the red and green science line; a human may hold any unit. electronics is a trigger technology (it unlocks by itself), not researchable.",
+  "profile": {
+    "speed": "relaxed",
+    "scale": "small",
+    "preferences": [
+      "keep it near the starting base",
+      "hand-feeding plates and coal is fine",
+      "turrets near the base before green science"
+    ],
+    "acceptableDebt": "hand-fed plates, coal and magazines in this stage"
+  },
+  "goals": [
+    {
+      "id": "power-capacity",
+      "title": "A second steam engine: power is not the limit",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "second-engine",
+          "title": "Place a second steam engine on the boiler (or a second boiler with its own pump line: join it to the pump first)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "steam-engine",
+            "count": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "smelting-line",
+      "title": "Electric drills feed furnaces without hands",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "iron-emd-6",
+          "title": "Place electric mining drills on iron ore: 6 in all",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "on_resource",
+            "entity": "electric-mining-drill",
+            "resource": "iron-ore",
+            "count": 6
+          }
+        },
+        {
+          "id": "emd-output-6",
+          "title": "Aim each iron drill so its output lands in a stone furnace or on a transport belt (6 in all)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "output_into",
+            "entity": "electric-mining-drill",
+            "on": "iron-ore",
+            "into": [
+              "stone-furnace",
+              "transport-belt"
+            ],
+            "count": 6
+          }
+        },
+        {
+          "id": "furnaces-7",
+          "title": "Place stone furnaces so that 7 stand in all (the 3 of the burner base and 4 for the new drills)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "stone-furnace",
+            "count": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": "red-line",
+      "title": "Two assembling machines and the inserters between them",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "assemblers-2",
+          "title": "Place assembling machines so that 2 stand (gear wheels, automation science packs)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "assembling-machine-1",
+            "count": 2
+          }
+        },
+        {
+          "id": "inserters-3",
+          "title": "Place inserters so that 3 stand: gear machine to pack machine, pack machine to a chest, plates into the gear machine",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "inserter",
+            "count": 3
+          }
+        },
+        {
+          "id": "pack-chest-placed",
+          "title": "Place a chest (wooden or iron) where the pack machine inserter drops the packs",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": [
+              "wooden-chest",
+              "iron-chest"
+            ],
+            "count": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "red-running",
+      "title": "The red line makes packs by itself",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "chain-working",
+          "title": "Both assembling machines keep working (looked at for 2 game minutes, seen working at least once, never without power)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "assembling-machine-1",
+            "count": 2
+          },
+          "sustainMinutes": 2,
+          "duty": true
+        },
+        {
+          "id": "red-packs-in-chest",
+          "title": "5 automation science packs lie in a chest: the inserter put them there",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "holds_item",
+            "entity": [
+              "wooden-chest",
+              "iron-chest"
+            ],
+            "item": "automation-science-pack",
+            "min": 5,
+            "count": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "labs",
+      "title": "Two labs working",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "lab-2-placed",
+          "title": "Place a second lab within pole reach and power it",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "lab",
+            "count": 2
+          }
+        },
+        {
+          "id": "labs-working",
+          "title": "Both labs keep working for 1 game minute (feed them red packs, keep a research running)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "lab",
+            "count": 2
+          },
+          "sustainMinutes": 1
+        }
+      ]
+    },
+    {
+      "id": "research-red",
+      "title": "Research that needs only red packs",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "gun-turret-done",
+          "title": "Gun turret is researched (10 red packs)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "gun-turret",
+            "state": "done"
+          }
+        },
+        {
+          "id": "logistic-science-done",
+          "title": "Logistic science pack is researched (75 red packs)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "logistic-science-pack",
+            "state": "done"
+          }
+        },
+        {
+          "id": "steel-processing-done",
+          "title": "Steel processing is researched (50 red packs)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "steel-processing",
+            "state": "done"
+          }
+        },
+        {
+          "id": "military-done",
+          "title": "Military is researched (10 red packs)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "military",
+            "state": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "defence",
+      "title": "Two gun turrets with ammunition near the base",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "turrets-2",
+          "title": "Place 2 gun turrets near the base (craft after gun-turret is researched: 10 gears, 10 copper, 20 iron plates each)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "gun-turret",
+            "count": 2
+          }
+        },
+        {
+          "id": "turrets-armed",
+          "title": "Both turrets are working: a turret with no magazines reads no_ammo (craft firearm-magazine, 4 iron plates each; insert 10 per turret)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "gun-turret",
+            "count": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "smelting-running",
+      "title": "The new furnaces run for 2 game minutes",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "emd-working-4",
+          "title": "4 electric mining drills keep working for 1 game minute",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "electric-mining-drill",
+            "count": 4
+          },
+          "sustainMinutes": 1
+        },
+        {
+          "id": "furnaces-working-4",
+          "title": "4 stone furnaces keep working for 2 game minutes (fuel them: coal)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "stone-furnace",
+            "count": 4
+          },
+          "sustainMinutes": 2
+        }
+      ]
+    },
+    {
+      "id": "green-science",
+      "title": "Green science made and used",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "green-packs-made",
+          "title": "An assembling machine on logistic-science-pack holds a pack it made (hand-feed it inserters and transport belts; the recipe needs the technology)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "holds_item",
+            "entity": "assembling-machine-1",
+            "item": "logistic-science-pack",
+            "min": 1,
+            "count": 1
+          }
+        },
+        {
+          "id": "green-packs-chest",
+          "title": "5 logistic science packs lie in a chest",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "holds_item",
+            "entity": [
+              "wooden-chest",
+              "iron-chest"
+            ],
+            "item": "logistic-science-pack",
+            "min": 5,
+            "count": 1
+          }
+        },
+        {
+          "id": "military-2-started",
+          "title": "Start researching military-2 (20 red + 20 green packs; needs logistic-science-pack, military, steel-processing)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "military-2",
+            "state": "started"
+          }
+        },
+        {
+          "id": "military-2-done",
+          "title": "Military 2 is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "military-2",
+            "state": "done"
+          }
+        }
+      ]
+    }
+  ]
+}

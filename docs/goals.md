@@ -12,6 +12,20 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
 | `burner-city-2` | 2 | default | burner-city | Same, with fuel reserve goals |
 | `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
 | `electric-start-1` | 2 | **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); no rate goal (hand-crafting counts in the production window) |
+| `science-line-1` | 1 | **draft**, trial | burner-city, burner-power, electric-start, science-line | Stage after electric-start-1 (started on a game where it is complete): second engine, 6 electric drills into furnaces, a two-machine red line with a chest, 2 labs, red-only research (gun-turret, logistic-science-pack, steel-processing, military), 2 armed gun turrets, green science and military-2. Gaps: see [science-line-1](#science-line-1) |
+
+## science-line-1
+
+Draft, not yet played on main. Start it on a game where electric-start-1 is complete; on a fresh map it works but the
+agents first rebuild power and the lab, so it takes much longer. No check kind exists for these, so they are not goals:
+
+| Not checked | Why (what the hover look lacks) |
+| --- | --- |
+| Recipe of an assembling machine | not in the hover; the packs in a chest stand in for the pack recipe, nothing for the gear recipe |
+| Inserter chain gear machine to pack machine | `drop_target` is read for mining drills only |
+| Ammunition count in a turret | `ammo` is read but `holds_item` ignores it; a working turret (not `no_ammo`) stands in |
+| Turret near the base, walls | no distance or area check |
+| Packs inside a lab, furnace fed by inserter | lab contents and inserter targets are not read |
 
 ## burner-city-2
 
