@@ -645,6 +645,7 @@ export function afterDonePrompt(f: AfterDoneFacts): string {
     f.low ? `Low now (last upkeep line): ${f.low.slice(0, 300)}` : 'Upkeep reports nothing low.',
     `Research: ${f.research}`,
     `Teammates and humans: ${f.board}`,
+    'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away.',
     'Pick the single most useful next thing and do it in a few steps: keep research going (start the next research when the lab is idle), widen smelting, automate what is still made by hand, build defence when enemies are near, stock the shared chests. Add to things; never undo, take from or build over what a human or a teammate built: ask in chat instead.',
     'If you start something, say it in chat in one short line, at most one such line per 3 minutes. Then call finish_task with status done and a short reason.',
   ].join('\n');
@@ -660,6 +661,8 @@ export const HEARTBEAT_MS = 45_000;
 export const FREE_PLAY_EVERY_MS = 90_000;
 /** After this many free-play turns in a row that changed nothing, none runs until the board changes. */
 export const MAX_FREE_NOEFFECT = 5;
+/** After the stop, one free-play turn this often even when nothing changed (a veteran looks round the base now and then). */
+export const FREE_PLAY_SLOW_MS = 10 * 60_000;
 /** The free-play turns of one agent: when the last began and how many in a row changed nothing. Cadence and the no-effect stop are here and nowhere else. */
 export class FreePlay {
   lastAt?: number;

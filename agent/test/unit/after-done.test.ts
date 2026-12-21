@@ -6,9 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { runCharter } from '../../src/driver.ts';
+import { runCharter, type LatchState } from '../../src/driver.ts';
+import { readResume, ResumeKeeper } from '../../src/resume.ts';
 import type { Charter } from '../../src/goals.ts';
-import { FREE_PLAY_EVERY_MS, MAX_FREE_NOEFFECT, Team, afterDonePrompt } from '../../src/team.ts';
+import { FREE_PLAY_EVERY_MS, FREE_PLAY_SLOW_MS, MAX_FREE_NOEFFECT, Team, afterDonePrompt } from '../../src/team.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'after-done-'));
@@ -24,16 +25,17 @@ const world = () => {
 const isStand = (p: string) => /Every goal of the charter holds: all goals are done/.test(p);
 
 /** One run: sleep(n) is called between polls; hook may change the world; the run ends by abort after maxSleeps. */
-async function run(o: { hook?: (n: number, w: ReturnType<typeof world>) => void; chat?: () => boolean; maxSleeps?: number; team?: (board: Board, clock: { t: number }) => Team; helpEveryMs?: number; stay?: boolean; onTurn?: (goal: string, w: ReturnType<typeof world>) => void }) {
+async function run(o: { hook?: (n: number, w: ReturnType<typeof world>) => void; chat?: () => boolean; maxSleeps?: number; team?: (board: Board, clock: { t: number }) => Team; helpEveryMs?: number; stay?: boolean; onTurn?: (goal: string, w: ReturnType<typeof world>) => void; seed?: LatchState; latches?: LatchState[]; failStand?: boolean }) {
   const dir = tmp(), w = world(), board = new Board(dir), clock = { t: 1_000_000 };
   const spans: SpanRecord[] = [], said: string[] = [], prompts: string[] = [], ctl = new AbortController();
   let sleeps = 0;
   const out = await runCharter({
     agent: 'juno', charter, memory: w.memory, events: [], tracer: createTracer({ sink: (r) => spans.push(r) }), clock: { tick: async () => w.state.tick }, signal: ctl.signal,
     ...(o.team ? { team: o.team(board, clock) } : {}),
+    ...(o.seed ? { seed: o.seed } : {}), onLatch: (s: LatchState) => { o.latches?.push(s); },
     ...(o.stay === false ? {} : { stay: { chatWaiting: async () => o.chat?.() ?? false, waitMs: 0, ...(o.helpEveryMs !== undefined ? { helpEveryMs: o.helpEveryMs } : {}), say: async (l: string) => { said.push(l); } } }),
     sleep: async () => { clock.t += 5000; sleeps++; o.hook?.(sleeps, w); if (sleeps >= (o.maxSleeps ?? 40)) ctl.abort(); },
-    runOne: async (goal) => { prompts.push(goal); o.onTurn?.(goal, w); return OK; },
+    runOne: async (goal) => { prompts.push(goal); o.onTurn?.(goal, w); return o.failStand && isStand(goal) ? ({ kind: 'stopped', reason: 'model_error', detail: 'overloaded', steps: 0, costUsd: 0, messages: [] } as any) : OK; },
   });
   fs.rmSync(dir, { recursive: true, force: true });
   return { out, spans, said, prompts, clock };
@@ -104,5 +106,43 @@ test('only the first-named agent says the done line', async () => {
 
 test('the after-done prompt carries the facts and the rules; chat text reaches it only as the model turn adds it', () => {
   const p = afterDonePrompt({ goalsDone: 51, goalsTotal: 51, standing: ['- burner drill at 1,2'], low: 'the iron chest is low', research: '3 researched; now nothing', board: 'units: part done by pax' });
-  for (const re of [/Every goal of the charter holds: all goals are done \(51 of 51\)/, /burner drill at 1,2/, /the iron chest is low/, /3 researched/, /units: part done by pax/, /start the next research when the lab is idle/, /never undo, take from or build over what a human or a teammate built/i, /at most one such line per 3 minutes/]) assert.match(p, re);
+  for (const re of [/Every goal of the charter holds: all goals are done \(51 of 51\)/, /burner drill at 1,2/, /the iron chest is low/, /3 researched/, /units: part done by pax/, /start the next research when the lab is idle/, /within about 100 tiles of the base's machines/, /Do not walk toward enemy bases/, /never undo, take from or build over what a human or a teammate built/i, /at most one such line per 3 minutes/]) assert.match(p, re);
+});
+
+test('slow resume: after the stop, one free-play turn every 10 minutes even when nothing changed', async () => {
+  const r = await run({ team: (board, clock) => new Team({ board, agent: 'juno', charter, now: () => clock.t }), maxSleeps: 350 });
+  const turns = r.prompts.filter(isStand).length;
+  assert.equal(turns, MAX_FREE_NOEFFECT + 2, 'five in the first 450 s, then one at 1050 s and one at 1650 s');
+  assert.equal(FREE_PLAY_SLOW_MS, 600_000);
+  assert.deepEqual(frees(r).slice(-2).map((s) => s.attributes['swarm.free_play_streak']), [5, 6], 'the streak rule is unchanged: still exhausted');
+});
+
+test('a failing model: a stopped turn is no turn without effect, and the retry backs off even with a chat line waiting', async () => {
+  const r = await run({ helpEveryMs: 0, chat: () => true, failStand: true, maxSleeps: 30 });
+  const calls = r.prompts.filter(isStand).length;
+  assert.ok(calls >= 2 && calls <= 3, 'calls in 150 s of waiting: ' + calls + ' (back-off 30 s, 60 s, 120 s)');
+  assert.ok(frees(r).every((s) => s.attributes['swarm.free_play_streak'] === 0), 'no failed turn was counted');
+  assert.equal(r.said.filter((l) => /my model is not answering/.test(l)).length, 1);
+});
+
+test('the done line is said once per game: not again after a restart in the same game, again in a new game', async () => {
+  const dir = tmp(), file = path.join(dir, 'memory.json');
+  const first = await run({ helpEveryMs: 0, maxSleeps: 3, latches: [] as LatchState[] });
+  assert.equal(first.said.filter((l) => /all goals done/.test(l)).length, 1);
+  const latches: LatchState[] = [];
+  await run({ helpEveryMs: 0, maxSleeps: 3, latches });
+  const last = latches[latches.length - 1]!;
+  assert.equal(last.doneSaid, true);
+  // the keeper writes it with the game's identity; a restart reads it back only in the same game
+  const memory = new Memory();
+  const keeper = new ResumeKeeper({ file, identity: 'srv|seed 7', memory, tick: async () => 100, warn: () => {}, latch: last });
+  await keeper.stop();
+  const same = readResume(file, 'srv|seed 7', 200, new Memory(), () => {});
+  const other = readResume(file, 'srv|seed 8', 200, new Memory(), () => {});
+  const again = await run({ helpEveryMs: 0, maxSleeps: 3, ...(same?.saved.latch ? { seed: same.saved.latch } : {}) });
+  assert.equal(again.said.filter((l) => /all goals done/.test(l)).length, 0, 'same game: not said again');
+  assert.equal(other, undefined);
+  const fresh = await run({ helpEveryMs: 0, maxSleeps: 3, ...(other ? { seed: (other as any).saved.latch } : {}) });
+  assert.equal(fresh.said.filter((l) => /all goals done/.test(l)).length, 1, 'new game: said again');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

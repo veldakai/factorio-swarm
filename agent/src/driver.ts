@@ -13,7 +13,7 @@ import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep, WatchSpec } from './upkeep.ts';
-import { afterDonePrompt, FREE_PLAY_EVERY_MS, FreePlay, tasksOf, unknownIn, type Team, type Unit } from './team.ts';
+import { afterDonePrompt, FREE_PLAY_EVERY_MS, FREE_PLAY_SLOW_MS, FreePlay, tasksOf, unknownIn, type Team, type Unit } from './team.ts';
 import type { Focus } from './filler.ts';
 
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
@@ -26,7 +26,7 @@ export const MAX_REOPENS = 20;
 /** What the driver keeps of one goal between evaluations: whether it latched done, why, when, and the model attempts and look turns spent on it. */
 export type LatchEntry = { done: boolean; reason: string; tick: number; attempts: number; lookTurns: number };
 /** The latched state of one charter run, saved by the resume keeper and handed back to a run of the same charter name and version. */
-export type LatchState = { charter: string; version: number; /** Hash of the charter's goal tree (charterSig): a seed with another or no sig seeds nothing. */ sig?: string; goals: Record<string, LatchEntry> };
+export type LatchState = { charter: string; version: number; /** Hash of the charter's goal tree (charterSig): a seed with another or no sig seeds nothing. */ sig?: string; goals: Record<string, LatchEntry>; /** The 'all goals done' line was said in this game (the file belongs to one game): a restart does not say it again. */ doneSaid?: true };
 const stable = (v: unknown): unknown => Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, stable(x)])) : v;
 const sigGoal = (g: Goal): unknown => ({ id: g.id, kind: g.kind, check: g.check, sustainMinutes: g.sustainMinutes, deadlineHours: g.deadlineHours, later: g.later, children: g.children?.map(sigGoal) });
 /** A short hash of the goal tree (ids, kinds, checks, sustain minutes, limits) in stable key order: an edited goal changes it, a retitled one does not. */
@@ -327,17 +327,19 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const lookTurns = new Map<string, number>(); // look turns per unknown goal id
   const lookRefunds = new Map<string, number>(); // look turns not counted because they made progress, per goal
   /** The latched state as a snapshot, for the resume file. */
+  let doneSaid = false; // the 'all goals done' line was said (this run or, by the seed, an earlier run of the same game)
   const latchState = (): LatchState => {
     const goals: Record<string, LatchEntry> = {};
     for (const n of nodes) {
       const id = n.g.id, v = latched.get(id), a = attempts.get(id) ?? 0, l = lookTurns.get(id) ?? 0;
       if (v || a || l) goals[id] = { done: !!v, reason: v?.reason ?? '', tick: latchTicks.get(id) ?? 0, attempts: a, lookTurns: l };
     }
-    return { charter: charter.name, version: charter.version, sig: charterSig(charter), goals };
+    return { charter: charter.name, version: charter.version, sig: charterSig(charter), goals, ...(doneSaid ? { doneSaid: true as const } : {}) };
   };
   const emitLatch = () => { try { o.onLatch?.(latchState()); } catch { /* the keeper must never stop the run */ } };
   // A seed from the same charter name, version and goal sig (an edited goal without a version bump seeds nothing): what latched done stays done as it was (a final goal is still read fresh by reported() and the final sequence).
   if (latchMatches(o.seed, charter)) {
+    if (o.seed.doneSaid === true) doneSaid = true;
     for (const n of nodes) {
       const e = o.seed.goals[n.g.id];
       if (!e) continue;
@@ -547,7 +549,6 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   // The free-play turns: the team's own object when there is a team (the idle turns use it too), else one of this agent's.
   const fp = o.team?.free ?? new FreePlay(() => Date.now());
-  let doneSaid = false;
   /**
    * Stay mode, every goal holds: the agent plays on. Upkeep between waits; a free-play turn at most every helpEveryMs (default FREE_PLAY_EVERY_MS),
    * at once for a chat line; none after MAX_FREE_NOEFFECT turns in a row that changed nothing, until a chat line, a board change or an upkeep warning.
@@ -556,8 +557,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const standBy = async (): Promise<void> => {
     const every = o.stay?.helpEveryMs ?? FREE_PLAY_EVERY_MS;
     if (fp.lastAt === undefined) fp.begin(); // the first turn is due one cadence after the last goal turned done
-    if (!doneSaid) { // one line, from the agent whose name sorts first
-      doneSaid = true;
+    if (!doneSaid) { // one line, from the agent whose name sorts first, once per game (it is in the saved state)
+      doneSaid = true; emitLatch();
       if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(`${o.agent}: all goals done: I keep improving the base; tell me if you want something else`);
     }
     let sig = o.team ? await o.team.changeSig(false).catch(() => '') : '';
@@ -570,7 +571,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const chat = await o.stay?.chatWaiting?.().catch(() => false);
       const sig2 = o.team ? await o.team.changeSig(false).catch(() => sig) : sig;
       if (chat || sig2 !== sig || lastLow !== low0) { fp.reset(); changed = true; exhaustedSaid = false; sig = sig2; low0 = lastLow; }
-      if (chat || (!fp.exhausted() && fp.due(every))) {
+      if (chat || (fp.exhausted() ? fp.due(FREE_PLAY_SLOW_MS) : fp.due(every))) { // after the stop: a slow look round every 10 minutes
         const streakBefore = fp.streak;
         fp.begin();
         const fsp = o.tracer.startSpan('free_play', { parent: span, attributes: { 'swarm.free_play_state': 'after_done', 'swarm.free_play_changed': changed, 'swarm.free_play_streak': streakBefore } });
@@ -579,10 +580,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         const text = afterDonePrompt({ goalsDone: done, goalsTotal: total, standing: await known(), ...(lastLow ? { low: lastLow } : {}), research: researchLine(), board: o.team ? await o.team.boardLine().catch(() => 'the board could not be read.') : 'you play alone; what humans said in chat is in this prompt.' });
         const out = await standCall((chat ? 'A player said something in chat (it is in this prompt): answer it first, and do what it asks if you can.\n' : '') + text, 'stand_by');
         fsp.end();
+        if (out.kind === 'stopped' && out.reason !== 'max_steps') { // a stopped or failed turn is no turn without effect
+          if (modelTrouble(out) && !(await modelWait(false))) await pause(MODEL_BACKOFF_MS[MODEL_BACKOFF_MS.length - 1]!); // the same back-off as the other paths; after its cap, keep waiting
+          continue;
+        }
         fp.record(out.messages ?? []);
         continue;
       }
-      if (fp.exhausted() && !exhaustedSaid) { exhaustedSaid = true; o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': `all goals done; free-play turns exhausted (${fp.streak} in a row changed nothing)` } }).end(); }
+      if (fp.exhausted() && !exhaustedSaid) { exhaustedSaid = true; o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': `all goals done; free-play turns exhausted (${fp.streak} in a row changed nothing); one slow turn every ${FREE_PLAY_SLOW_MS / 60_000} min` } }).end(); }
       await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
     }
   };
@@ -594,7 +599,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const out = await runModel((o.team ? `${await o.team.identityLine()}\n` : '') + text, tracer, { afterTool: async () => (killed ? 'stop' : undefined) });
     ss.end();
     costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps; lastModelAt = Date.now();
-    if (out.kind === 'stopped' && out.reason !== 'max_steps') await pause(o.stay?.waitMs ?? TEAM_POLL_MS); // the budget stopped the call at once: the chat stays unheard, so do not spin
+    if (out.kind === 'stopped' && out.reason !== 'max_steps' && !modelTrouble(out)) await pause(o.stay?.waitMs ?? TEAM_POLL_MS); // the budget stopped the call at once: the chat stays unheard, so do not spin
     return out;
   };
 
@@ -767,13 +772,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
    * 30 s, 60 s, 120 s, then 120 s again, and says so in chat once. The retry is the real task call (there is no probe call), so it offers a waiting
    * chat line to the Ears poll and a failure counts toward its drop after 3 offers; fixing that needs a change in ears.ts (not done here). Returns false when 15 minutes passed without a successful call: the run ends as today.
    */
-  const modelWait = async (): Promise<boolean> => {
+  const modelWait = async (chatBreaks = true): Promise<boolean> => {
     if (!down) { down = { wall: Date.now(), ms: 0, step: 0 }; await sayLine(`${o.agent}: my model is not answering, I keep the base fuelled and try again`); }
     if (Math.max(Date.now() - down.wall, down.ms) >= MODEL_DOWN_MAX_MS) return false;
     const wait = MODEL_BACKOFF_MS[Math.min(down.step++, MODEL_BACKOFF_MS.length - 1)]!;
     for (let waited = 0; waited < wait && !killed; waited += TEAM_POLL_MS) {
       try { if (o.upkeep) await o.upkeep.step({ boundary: true }); } catch { /* upkeep reports to the model only */ }
-      if (await o.stay?.chatWaiting?.().catch(() => false)) break; // a person wrote: try now
+      if (chatBreaks && await o.stay?.chatWaiting?.().catch(() => false)) break; // a person wrote: try now (the stand-by passes false: its waiting line would end every wait at once)
       await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
       down.ms += TEAM_POLL_MS;
     }

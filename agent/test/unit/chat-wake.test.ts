@@ -31,7 +31,7 @@ test('stand-by: every goal holds; a chat line makes the model turn at once, with
   fs.rmSync(dir, { recursive: true, force: true });
   assert.equal(sleeps, 3, 'it waited until the chat line came, not for the stand-by timer');
   assert.ok(spans.includes('stand_by'));
-  assert.match(prompts[0]!, /Every goal of the charter holds.*answer anything the owner said in chat/);
+  assert.match(prompts[0]!, /answer it first[\s\S]*Every goal of the charter holds/);
 });
 
 test('model-down wait: with a chat line waiting the retry comes at once instead of after the whole backoff', async () => {
