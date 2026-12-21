@@ -163,12 +163,13 @@ export type GoalRun = { run: string; agent: string; goals: GoalLine[]; allDone: 
 
 /** Each evaluate span carries every goal's verdict; the charter span carries the verdicts at the end. */
 export function goalTimeline(r: Loaded): GoalRun {
-  const marks = r.spans.filter((s) => s.name === 'evaluate' || s.name === 'charter').sort((a, b) => ms(a.endTimeUnixNano) - ms(b.endTimeUnixNano));
+  const marks = r.spans.filter((s) => s.name === 'evaluate' || s.name === 'charter' || s.name === 'stage_change').sort((a, b) => ms(a.endTimeUnixNano) - ms(b.endTimeUnixNano));
   const by = new Map<string, GoalLine>();
   const last = new Map<string, string>();
   let allDone: number | null = null, total = 0;
   for (const s of marks) {
     const at = (ms(s.endTimeUnixNano) - r.t0) / 1000;
+    if (s.name === 'stage_change') { allDone = null; continue; } // the goals of the next stage follow: 'all done' means the last stage
     for (const [k, v] of Object.entries(s.attributes)) {
       if (!k.startsWith('swarm.verdict.') || k.startsWith('swarm.verdict_age')) continue;
       const goal = k.slice('swarm.verdict.'.length), state = String(v);

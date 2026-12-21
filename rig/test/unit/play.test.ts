@@ -291,6 +291,13 @@ test('status: server, address, who is online, each agent with its goal, spend ag
   assert.match(statusLines(session({ capReached: true }), { grafana: true, goals: {}, spent: 3.1, alive: () => true }).join('\n'), /REACHED/);
 });
 
+test('status: an agent playing a chain of charters shows its stage; one charter shows none', () => {
+  const s = session();
+  const text = statusLines(s, { grafana: true, goals: { mira: 'Fuel the furnaces' }, stages: { mira: { stage: 2, of: 2, charter: 'science-line-1' } }, spent: 0, alive: () => true }).join('\n');
+  assert.match(text, /agent     mira .*goal: Fuel the furnaces  \[stage 2 of 2: science-line-1\]/);
+  assert.doesNotMatch(text.split('\n').find((l) => /^agent     kit/.test(l)) ?? '', /stage/);
+});
+
 test('a non-local bind never goes without a game password; the local bind has none', () => {
   const gen = () => 'abc123def456';
   assert.equal(resolvePassword(opts(), {}, gen), '');

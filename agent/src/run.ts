@@ -17,8 +17,8 @@ import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './t
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
-import { loadCharter, rateChecks, type Charter } from './goals.ts';
-import { describeCharter, runCharter, type LatchState, type TaskHooks } from './driver.ts';
+import { charterChain, loadCharter, rateChecks, type Charter } from './goals.ts';
+import { describeCharter, runCharter, type CharterResult, type LatchState, type TaskHooks } from './driver.ts';
 import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type PlanModel } from './planner.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { ConsoleLine } from '../../rig/src/senses.ts';
@@ -37,7 +37,7 @@ import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts
 import { ownHands, ownView, placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
 import { emitFlow } from './flow.ts';
-import { readResume, resumeLine, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
+import { readResume, resumeLine, stageFrom, writeStage, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
 
 const TASK_TIMEOUT_MS = 30 * 60_000;
 /** After SIGTERM or SIGINT the client is put back to the neutral state for at most this long (the supervisor waits 30 s, the process exits after 20 s). */
@@ -121,13 +121,20 @@ export async function executeRun(a: RunArgs, d: RunDeps): Promise<string[]> {
 async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const startedMs = Date.now();
   const dir = d.playbooksDir ?? PLAYBOOKS_DIR;
-  const loaded = [...new Set(a.playbooks ?? [])].map((n) => loadPlaybook(n, dir)); // before anything is touched
+  const booksOf = (c?: Charter) => [...new Set([...(a.playbooks ?? []), ...(c?.playbooks ?? [])])].map((n) => loadPlaybook(n, dir)); // the session's playbooks and the stage's own
   if (a.shadowJev && !jevConfigured(d.shadowEnv ?? process.env)) throw new Error(`--shadow-jev needs a Jev key: set one of ${JEV_KEY_VARS.join(', ')}`); // before anything is touched
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
-  const base = composeSystem(OPERATOR_PROMPT, loaded, listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)));
+  const available = () => listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`));
+  let loaded = booksOf(); // before anything is touched
+  let base = composeSystem(OPERATOR_PROMPT, loaded, available());
   const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
   const systemNow = () => { const w = `You are ${a.agent}, one of the players on this team.\n\n${book ? withRules(base, book) : base}`; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
-  const charter = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined; // before anything is touched
+  // A charter may name a next one (a chain, followed in --stay only): the whole chain and its playbooks load now, so a bad name fails before anything is touched.
+  const first = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined;
+  const chain: Charter[] = first && !a.planner ? charterChain(first as Charter, d.chartersDir) : first ? [first as Charter] : [];
+  for (const c of chain) booksOf(c);
+  let stage = 0; // the index in the chain of the charter being played; a restart in the same game resumes the stage it was in
+  let charter: Charter | undefined = first as Charter | undefined;
   if (a.team && !d.board) throw new Error('--team needs the board: set FSWARM_BOARD=SERVER'); // before anything is touched
   const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
@@ -145,7 +152,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const strict = !!d.board && mode === 'strict';
   const view = (m: Memory) => (strict ? ownView(m, mine) : m); // only in strict mode do upkeep and the model see just this agent's own machines
-  const team = a.team && d.board && charter ? new Team({ board: d.board, agent: a.agent, mode, charter: charter as Charter, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined;
+  const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined);
   const modelHands = strict ? ownHands(hands as unknown as { looks: { memory: Memory } } & typeof hands, mine) as typeof hands : hands; // the model's tools see only the machines this agent placed
   let discard = false;
   // Resume (--resume, on for --stay): what this agent knew in this same game comes back from runtime/agents/NAME/memory.json, with its original ticks.
@@ -158,13 +165,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const id = `${await conn.identity()}${d.board ? `|${path.basename(d.board.dir)}` : ''}`; // server|seed always, the board name as an extra part
       const file = path.join(d.agentDir, RESUME_FILE);
       const got = readResume(file, id, await conn.tick(), conn.memory, warnLine);
+      if (got?.saved.latch) { seed = got.saved.latch; if (a.stay) stage = stageFrom(got.saved.latch, chain); } // a new game has no file: stage 1
+      charter = chain[stage] ?? charter;
       if (got) resumeNote = resumeLine(got, charter);
-      if (got?.saved.latch) seed = got.saved.latch;
       keeper = new ResumeKeeper({ file, identity: id, memory: conn.memory, tick: conn.tick, warn: warnLine, ...(d.saveEveryMs ? { everyMs: d.saveEveryMs } : {}), ...(got?.saved.doing ? { doing: got.saved.doing } : {}), ...(got?.saved.latch ? { latch: got.saved.latch } : {}) });
       keeper.start();
     } catch (e) { warnLine(`resume: off (${(e as Error).message.slice(0, 80)})`); }
   } else if (a.resume) warnLine('resume: off (the connection cannot tell the game, or no agent directory)');
   // A human's client (an owner's stand-in has a directory under runtime/clients too) is never another agent: its lines must be heard.
+  if (stage > 0) { loaded = booksOf(charter); base = composeSystem(OPERATOR_PROMPT, loaded, available()); } // resumed in a later stage: its playbooks
   const ownerNames = [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])];
   const teamNames = teamOf(d.agentNames ?? [], ownerNames);
   const ears = book && conn.heard
@@ -213,7 +222,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
       const upkeep = makeUpkeep({ memory: view(conn.memory), tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick) } : {}) });
-      const r = await runCharter({ agent: a.agent, charter, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { seed, onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
+      const stageLines: string[] = []; // one line per finished stage
+      let r: CharterResult, cur = charter, stageSeed = seed, stageStarted = Date.now();
+      for (;;) {
+      const team = makeTeam(cur);
+      writeStage(d.agentDir, { stage: stage + 1, of: chain.length, charter: cur.name });
+      r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
         lookProduction: async (frames) => { for (const f of frames) await hands.looks.production(f, { refresh: true }); },
         where: async () => (await hands.self()).position,
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
@@ -222,9 +236,18 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent() } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });
+      // Stay mode, the charter is complete and names a next one: the same process plays the next stage with its own playbooks (a stay run never ends otherwise).
+      const to = r.advance ? chain[stage + 1] : undefined;
+      if (!to || d.signal?.aborted) break;
+      const secs = Math.round((Date.now() - stageStarted) / 1000);
+      tracer.startSpan('stage_change', { attributes: { 'swarm.stage_from': cur.name, 'swarm.stage_to': to.name, 'swarm.stage_seconds': secs, 'swarm.stage': stage + 2, 'swarm.stages': chain.length } }).end();
+      stageLines.push(`stage ${stage + 1} of ${chain.length}: ${cur.name} complete after ${secs} s`);
+      stage++; cur = to; charter = to; stageSeed = undefined; stageStarted = Date.now();
+      loaded = booksOf(to); base = composeSystem(OPERATOR_PROMPT, loaded, available());
+      }
       emitFlow(tracer, file); // idle share and longest stall of this run, by the definition of swarm flow
       if (r.stopReason === 'model_error') firstCallFailed(r.detail.slice(r.detail.indexOf(': ') + 2), r.steps);
-      return [...describeCharter(r, charter, file), ...touchLine(hands), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...await telemetryLine(tele)];
+      return [...describeCharter(r, cur, file), ...touchLine(hands), summaryLine(r.outcome, r.goals.filter((g) => g.status === 'done').length, r.goals.length, r.steps, r.costUsd, startedMs), ...stageLines, ...await telemetryLine(tele)];
     }
     const out = await one(a.goal!, tracer);
     if (out.kind === 'stopped' && out.reason === 'model_error') firstCallFailed(out.detail, out.steps);

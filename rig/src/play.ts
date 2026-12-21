@@ -681,7 +681,17 @@ export function currentGoal(agent: string, sinceMs: number, root: string = RUNTI
 }
 
 // ----- status text -----
-export type Live = { online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; spent: number; alive: (a: SessionAgent) => boolean; now?: number };
+/** The stage an agent plays (agent/src/resume.ts writeStage), from its stage file when it was written in this session; undefined for a one-charter run. */
+export function currentStage(agent: string, sinceMs: number, root: string = RUNTIME): { stage: number; of: number; charter: string } | undefined {
+  const f = path.join(root, 'agents', agent, 'stage.json');
+  try {
+    if (fs.statSync(f).mtimeMs < sinceMs) return undefined;
+    const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+    return Number.isInteger(j?.stage) && Number.isInteger(j?.of) && j.of > 1 && typeof j.charter === 'string' ? { stage: j.stage, of: j.of, charter: j.charter } : undefined;
+  } catch { return undefined; }
+}
+
+export type Live = { online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; /** Stage of each agent playing a chain of charters. */ stages?: Record<string, { stage: number; of: number; charter: string } | undefined>; spent: number; alive: (a: SessionAgent) => boolean; now?: number };
 const age = (ms: number) => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
 export function statusLines(s: Session, live: Live): string[] {
@@ -702,7 +712,7 @@ export function statusLines(s: Session, live: Live): string[] {
       l.push(`agent     ${a.name.padEnd(8)} ${notReady ? 'client not ready' : state}, next try in ${wait} s${a.retry.reason ? ': ' + a.retry.reason : ''}`);
       continue;
     }
-    l.push(`agent     ${a.name.padEnd(8)} ${state.padEnd(14)} goal: ${live.goals[a.name] ?? '(none seen yet)'}`);
+    l.push(`agent     ${a.name.padEnd(8)} ${state.padEnd(14)} goal: ${live.goals[a.name] ?? '(none seen yet)'}${live.stages?.[a.name] ? `  [stage ${live.stages[a.name]!.stage} of ${live.stages[a.name]!.of}: ${live.stages[a.name]!.charter}]` : ''}`);
   }
   l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}`);
   const prot = Object.entries(s.protections).map(([n, p]) => `${n} ${p.rect.x1},${p.rect.y1} to ${p.rect.x2},${p.rect.y2}`).join('; ');

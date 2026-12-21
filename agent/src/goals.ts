@@ -51,7 +51,9 @@ export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; chec
   sustainMinutes?: number;
   /** With sustainMinutes on a working_count check: a machine that works in bursts (an inserter is working about 1 s in 10). It holds when its run since the last broken look spans the window and at least one look in it read working; idle looks cost nothing. */
   duty?: boolean };
-export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[] };
+export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[];
+  /** The charter that follows this one in a play session (--stay): moved to when this one is complete. A chain, never a cycle. */ next?: string;
+  /** Playbooks of this stage, loaded in addition to the session's. */ playbooks?: string[] };
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
 /** look names the look tool that would settle an unknown. */
@@ -71,7 +73,7 @@ const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output
 // ---------- loading ----------
 
 /** Reads charters/NAME.json. Throws a one-line error for a missing file, bad JSON or an invalid tree. */
-export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
+export function loadCharter(name: string, dir: string = CHARTERS_DIR, chain: string[] = []): Charter {
   if (!NAME.test(name)) throw new Error(`charter "${name}": name must be lowercase letters, digits and dashes`);
   const file = path.join(dir, `${name}.json`);
   let text: string;
@@ -86,6 +88,12 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
   if (j.profile !== undefined && (typeof j.profile !== 'object' || j.profile === null || Array.isArray(j.profile))) throw bad('profile must be an object');
   if (j.owners !== undefined && (!Array.isArray(j.owners) || j.owners.some((o: unknown) => typeof o !== 'string' || !o))) throw bad('owners must be a list of player names');
   if (!Array.isArray(j.goals) || !j.goals.length) throw bad('goals must be a non-empty list');
+  if (j.playbooks !== undefined && (!Array.isArray(j.playbooks) || j.playbooks.some((p: unknown) => typeof p !== 'string' || !NAME.test(p)))) throw bad('playbooks must be a list of playbook names');
+  if (j.next !== undefined) {
+    if (typeof j.next !== 'string' || !NAME.test(j.next)) throw bad('next must be a charter name');
+    if (j.next === name || chain.includes(j.next)) throw bad(`next "${j.next}" makes a cycle (${[...chain, name, j.next].join(' -> ')})`);
+    try { loadCharter(j.next, dir, [...chain, name]); } catch (e) { throw bad(`next "${j.next}" cannot be loaded: ${(e as Error).message}`); }
+  }
   const ids = new Set<string>();
   const node = (g: any, where: string): void => {
     if (!g || typeof g !== 'object') throw bad(`${where} is not an object`);
@@ -105,7 +113,14 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
     for (const c of kids ?? []) node(c, `child of "${g.id}"`);
   };
   for (const g of j.goals) node(g, 'a top-level goal');
-  return { name, version: j.version, text: j.text, profile: j.profile ?? {}, goals: j.goals, ...(j.owners ? { owners: j.owners } : {}) };
+  return { name, version: j.version, text: j.text, profile: j.profile ?? {}, goals: j.goals, ...(j.owners ? { owners: j.owners } : {}), ...(j.next ? { next: j.next } : {}), ...(j.playbooks ? { playbooks: [...new Set<string>(j.playbooks)] } : {}) };
+}
+
+/** The charters of a chain, first to last: the named one, then its next, and so on. Every one passed loadCharter, so the chain has no unknown name and no cycle. */
+export function charterChain(first: Charter, dir: string = CHARTERS_DIR): Charter[] {
+  const out = [first];
+  for (let c = first; c.next; ) { c = loadCharter(c.next, dir); out.push(c); }
+  return out;
 }
 
 function checkOk(c: any, id: string, bad: (why: string) => Error): void {

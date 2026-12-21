@@ -46,6 +46,20 @@ export function readResume(file: string, identity: string, nowTick: number, memo
   }
 }
 
+/** The stage a saved latch was in: the index of its charter in the chain (0 for a latch of no charter of the chain). A new game has no file, so it starts at 0. */
+export function stageFrom(latch: LatchState | undefined, chain: { name: string }[]): number {
+  const i = latch ? chain.findIndex((c) => c.name === latch.charter) : -1;
+  return i < 0 ? 0 : i;
+}
+
+/** The stage file next to the resume file: which stage of the chain the agent plays now, for swarm play status. Best effort. */
+export const STAGE_FILE = 'stage.json';
+export type StageNote = { stage: number; of: number; charter: string };
+export function writeStage(agentDir: string | undefined, s: StageNote): void {
+  if (!agentDir) return;
+  try { fs.mkdirSync(agentDir, { recursive: true }); fs.writeFileSync(path.join(agentDir, STAGE_FILE), JSON.stringify(s)); } catch { /* status only */ }
+}
+
 /** The ears state file next to the resume file: the ticks of chat lines a model call already handled, so a restart does not answer them again. */
 export const EARS_FILE = 'ears.json';
 export function readEarsState(file: string): number[] {

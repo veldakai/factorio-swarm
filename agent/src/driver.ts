@@ -143,6 +143,8 @@ export type CharterResult = {
   upkeepRounds: number;
   /** Watch rounds (looks at the machines of a sustained working goal) the upkeep rung ran. */
   watchRounds: number;
+  /** Stay mode only: the charter is complete and names a next one: the run ends here and the caller continues in that charter (a new stage). */
+  advance?: string;
 };
 
 /** How a goal's check reads in plain words. */
@@ -591,6 +593,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       await pause(o.stay?.waitMs ?? TEAM_POLL_MS);
     }
   };
+  /** Stay mode, the charter is complete and has a next: one line from the first-named agent (once per stage, kept in the saved state), then the run ends and the caller moves on. */
+  const advance = async (): Promise<CharterResult> => {
+    if (!doneSaid) {
+      doneSaid = true; emitLatch();
+      if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(`stage ${charter.name} complete: next: ${charter.next}: ${o.agent}`);
+    }
+    return { ...end('complete', `${completeText(nodes)}; next stage ${charter.next}`), advance: charter.next! };
+  };
   /** One model turn of a stay-mode wait (the chat is in the prompt). */
   const standCall = async (text: string, spanName: string): Promise<Outcome> => {
     const ss = o.tracer.startSpan(spanName, { parent: span });
@@ -914,6 +924,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           const c = await o.team.completion(finalsOpen().map((g) => g.id));
           if (!c.open.length && !c.waiting.length) {
             if (!o.stay) return end('complete', completeText(nodes));
+            if (charter.next) return await advance();
             await standBy();
             if (killed) return await killedResult;
             results = await check();
@@ -930,6 +941,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         }
         if (!finalsOpen().length) {
           if (!o.stay) return end('complete', completeText(nodes));
+          if (charter.next) return await advance();
           await standBy();
           if (killed) return await killedResult;
           results = await check();

@@ -11,8 +11,24 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
 | `burner-city` | 1 | superseded | burner-city | Burner base to the first research |
 | `burner-city-2` | 2 | default | burner-city | Same, with fuel reserve goals |
 | `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
-| `electric-start-1` | 2 | **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); no rate goal (hand-crafting counts in the production window) |
+| `electric-start-1` | 2 | next: `science-line-1`; **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); no rate goal (hand-crafting counts in the production window) |
 | `science-line-1` | 2 | **draft**, trial (one 40 minute run, see below) | burner-city, burner-power, electric-start, science-line | Stage after electric-start-1 (started on a game where it is complete): second engine, 7 electric drills into furnaces, a two-machine red line with a chest, 2 labs, red-only research (gun-turret, logistic-science-pack, steel-processing, military), 2 armed gun turrets, green science and military-2. Gaps: see [science-line-1](#science-line-1) |
+
+## Stages
+
+A charter may name the one that follows it, so a play session goes from stage to stage without a restart.
+Status: unit-tested with fakes (`agent/test/unit/charter-chain.test.ts`); not yet played live.
+
+| Part | Rule |
+| --- | --- |
+| Chain | `next` is a charter name. An unknown name, a bad name or a cycle fails when the charter loads, with the chain in the message. Now: `electric-start-1` has next `science-line-1`; the burner charters have none |
+| `--stay` | When the final check holds and there is a next, the agent says one line (`stage electric-start-1 complete: next: science-line-1: NAME`, first-named agent only, once per stage), loads the next charter and its `playbooks`, and assigns as at a session start. Free play after the last goal comes only after the last stage |
+| No `--stay` | The next is ignored: an evaluation episode ends at the first charter's completion |
+| Goals | The next stage has its own goals. The finished stage's goals are not checked again; upkeep goes on |
+| Board | The units of the next stage are posted once (a unit is posted only if no task of that text exists), so two agents moving on together leave one set. Units of the finished stage stay on the board as done |
+| Two agents | Each agent moves on only when its own final check of its stage holds and the board's completion rules hold (a teammate's finished unit counts by word as before). An agent whose own look says the stage does not hold stays in it, and a teammate who needs its verdict waits |
+| Restart, reload | The saved state names the charter of the latch: a restart in the same game resumes that stage with its latches. A new game has no saved file and starts at the first charter. Adding `next` does not change a charter's goal hash, so no version bump and saved latches stay valid |
+| Trace | A `stage_change` span (`swarm.stage_from`, `swarm.stage_to`, `swarm.stage_seconds`) and a `charter` span per stage. `swarm trace goals` lists the goals of all stages of a run and reports "all done" for the last stage |
 
 ## science-line-1
 
@@ -71,6 +87,8 @@ until power exists.
 | text | What this map is for |
 | profile | Free-form: speed or scale, preferences, acceptable debt |
 | goals | Tree of nodes: id, title, kind (milestone or task), check, deadlineHours, children |
+| next | Optional. The charter that follows this one in a play session (`--stay`); see [Stages](#stages) |
+| playbooks | Optional. Playbooks of this stage, loaded in addition to the session's |
 
 A node has a check, children, or both. A parent without a check is done when all its
 children are done. A node with a deadline that is not done after that many game hours is late.
