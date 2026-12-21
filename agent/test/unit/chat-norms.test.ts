@@ -77,7 +77,7 @@ test('(b) an order to everyone reaches every agent at once; (c) a question to ev
   assert.match(note1, /is a question for you and the team/);
   assert.ok(!/already answered/.test(note1));
   assert.match(note1, /saying nothing is fine/); // (d) in the header
-  assert.match(note1, /say nothing if no answer is needed/); // and in the note
+  assert.match(note1, /if no answer is needed, say nothing/); // and in the note of a broadcast question (a question put to this agent by name gets its answer)
   const second = mk('bo', lines, spec);
   assert.equal(await second.ears.poll(), undefined); // held: the stagger
   assert.match(String(second.spans.find((s) => s.name === 'chat_heard')!.a['swarm.chat_did']), /offered to the model after 4 s/);
