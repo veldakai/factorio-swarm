@@ -49,10 +49,11 @@ export const FED_PROOF_TICKS = 2 * 3600;
 /** The feed chest of a boiler is served when it is reckoned under this many coal; a trip brings up to FEED_CHEST_FILL. */
 export const FEED_CHEST_LOW = 100;
 export const FEED_CHEST_FILL = 400;
-/** The advice to build a feed is given once per 10 minutes; more than FILLS_MAX hand fills in FILLS_WINDOW_TICKS (10 minutes) also earn it. */
+/** The board hears the advice to build a feed once per 10 minutes. */
 export const ADVICE_TICKS = 10 * 3600;
-export const FILLS_WINDOW_TICKS = 10 * 3600;
-export const FILLS_MAX = 4;
+/** The model hears it in the line of a boiler trip once per 3 minutes, while a full slot lasts under ADVICE_SLOT_SECONDS and no feed pair is remembered. */
+export const ADVICE_MODEL_TICKS = 3 * 3600;
+export const ADVICE_SLOT_SECONDS = 300;
 const DRY_LINE_TICKS = 3 * 3600; // the no-water line for a boiler is said once per 3 minutes
 /** Boiler attempts (fuelled or short of coal) without a successful fill. */
 export const MAX_BOILER_TRIES = 40;
@@ -406,9 +407,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const where = at(b.m.position), per = r1(rate * 60);
       // A full slot that lasts under the trigger: hand-fuelling cannot keep up, so trips are 5 minutes apart. A feed chest beside it has its own service: no gap, no advice.
       const cannot = !feed && lastsSeconds(goal, rate) < BOILER_SOON_SECONDS;
-      const fillsNow = fillTicks.filter((t) => tick - t < FILLS_WINDOW_TICKS).length + 1; // this trip counted
-      const advice = `the boiler burns ${per} coal a minute: put a chest of coal beside it with a burner inserter feeding the boiler, or bring a coal belt`;
-      const advise = !feed && (cannot || fillsNow > FILLS_MAX) && (adviceAt === undefined || tick - adviceAt >= ADVICE_TICKS) ? advice : '';
+      const advice = `The boiler burns about ${per} coal a minute: I am walking to it every trip. Build a feed now: a chest beside the boiler with a burner inserter between them (place_inserter), then fill the chest: I keep the chest topped up`;
+      const advise = !feed && lastsSeconds(goal, rate) < ADVICE_SLOT_SECONDS && (adviceAt === undefined || tick - adviceAt >= ADVICE_MODEL_TICKS) ? advice : '';
       if (advise) { adviceAt = tick; await o.boilerTeam?.advise?.(b.m, advise).catch(() => {}); }
       if (cannot) boilerNextAt = tick + FEED_GAP_TICKS;
       const { carried, took } = await takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need);
