@@ -47,6 +47,8 @@ export const VERDICT_TTL_MS = 10 * 60_000;
 export const PRESENCE_MS = 5 * 60_000;
 /** A unit whose holder has had no board activity for this long may be taken over by a teammate (the supervisor may be restarting it). */
 export const ABSENT_MS = 3 * 60_000;
+/** The one absence rule: an agent last seen on the board absentMs ago or more (never seen is not absent). Takeover and shared completion both use it. */
+export const isAbsent = (seen: number | undefined, now: number, absentMs = ABSENT_MS): boolean => seen !== undefined && now - seen >= absentMs;
 /** A teammate that has held one unit this long is working on something big: an idle agent helps it or works ahead. */
 export const LONG_HOLD_MS = 5 * 60_000;
 export const MAX_OPEN_REQUESTS = 5;
@@ -228,7 +230,7 @@ export class Board {
       const from = t.agent;
       if (t.state !== 'claimed' || t.shared || !from || from === agent || from.startsWith(HUMAN_PREFIX) || from === 'team') return { ok: false, reason: `task ${id} is not held by a teammate` };
       const seen = s.seen?.[from];
-      if (seen === undefined || this.now() - seen < absentMs) return { ok: false, reason: `${from} was active on the board ${seen === undefined ? 'at an unknown time' : Math.round((this.now() - seen) / 1000) + ' s ago'}` };
+      if (seen === undefined || !isAbsent(seen, this.now(), absentMs)) return { ok: false, reason: `${from} was active on the board ${seen === undefined ? 'at an unknown time' : Math.round((this.now() - seen) / 1000) + ' s ago'}` };
       const line = `${agent} takes over ${label} from ${from}: no sign of ${from} for ${Math.floor((this.now() - seen) / 60_000)} min`.slice(0, 300);
       t.agent = agent; t.since = this.now(); t.reason = line.slice(0, 200);
       for (const c of s.claims.filter((c) => c.owner === from && !c.human)) emit({ kind: 'claim_released', agent: from, claim: c.id, by: agent });
@@ -267,9 +269,9 @@ export class Board {
       this.touch(s, agent);
       const t = s.tasks.find((x) => x.id === id);
       if (!t) return { ok: false, reason: `no task ${id}` };
-      if (t.shared && state === 'done' && t.state === 'claimed' && (t.agent === agent || t.also!.includes(agent))) { // done when every agent on the board said so
+      if (t.shared && state === 'done' && t.state === 'claimed' && (t.agent === agent || t.also!.includes(agent))) { // done when every agent on the board said so; one absent for ABSENT_MS does not count (a human is never in s.agents)
         if (!t.doneBy!.includes(agent)) t.doneBy!.push(agent);
-        if (!s.agents.every((a) => t.doneBy!.includes(a))) return { ok: true, task: t };
+        if (!s.agents.every((a) => t.doneBy!.includes(a) || isAbsent(s.seen?.[a], this.now()))) return { ok: true, task: t };
       } else if (t.state === 'claimed' && t.agent && t.agent !== agent) return { ok: false, reason: `task ${id} is held by ${t.agent} now (taken over or retaken): only the holder can finish it, not ${agent}` };
       else if (t.state !== 'claimed' || t.agent !== agent) return { ok: false, reason: `task ${id} is not claimed by ${agent} (it is ${t.state}${t.agent ? ', ' + t.agent : ''})` };
       t.state = state; t.reason = reason.slice(0, 200);

@@ -21,7 +21,7 @@
 //      to the old holder; it, back, finds the new holder active and takes other work). A unit a present teammate holds is helped with; when
 //      every help job is spent, the agent works ahead: one free-play turn per FREE_PLAY_EVERY_MS, none after MAX_FREE_NOEFFECT in a row that
 //      changed nothing, until the board changes.
-import { orderBuilt, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, ABSENT_MS, LONG_HOLD_MS, type Board, type Built, type Task } from './board.ts';
+import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Task } from './board.ts';
 import type { Message } from './model.ts';
 import type { Goal, Charter, Results, Verdict } from './goals.ts';
 import { entityNames } from './goals.ts';
@@ -95,7 +95,6 @@ export class Team {
   private readonly mode: OwnershipMode;
   private readonly held = new Set<string>(); // unit ids this agent ever held or joined
   private readonly sharedDone = new Set<string>(); // shared units this agent said done
-  private lastWaitSig = '';
   private idleWork = false; // stay mode: take over an absent teammate's unit, work ahead when nothing is claimable (an evaluation run does neither)
   private posted = false;
   private adopted = false;
@@ -279,8 +278,7 @@ export class Team {
    * What this agent does now. Marks a unit it finished as done (and gives back its claims), keeps the unit it holds, or takes the next
    * one it may; otherwise helps the partner, waits, or ends when nothing is left (failed lists the units that failed).
    */
-  async assign(results: Results, fresh: Results = results): Promise<Turn> {
-    // A unit is done only when its goals hold and none is unknown now (fresh: the verdicts as they stand, not as latched).
+  async assign(results: Results, fresh: Results = results): Promise<Turn> {    // A unit is done only when its goals hold and none is unknown now (fresh: the verdicts as they stand, not as latched).
     const holds = (u: Unit) => results.get(u.id)?.status === 'done' && !unknownIn(u.goal, fresh).length;
     if (!this.posted) { for (const u of this.units) await this.board.ensureTask(unitText(u), 'team', u.mode === 'shared'); this.posted = true; }
     let tasks = await this.board.allTasks(this.agent);
@@ -292,7 +290,8 @@ export class Team {
     await this.refreshTold(tasks);
     for (const t of mine) {
       const u = this.units.find((x) => t.goal === unitText(x));
-      if (!u || this.sharedDone.has(u.id)) continue;
+      if (u && this.sharedDone.has(u.id)) { await this.board.complete(t.id, this.agent, 'done', 'its goals hold'); continue; } // the board counts again: a teammate absent since may not count now
+      if (!u) continue;
       this.held.add(u.id);
       if (holds(u)) {
         await this.board.complete(t.id, this.agent, 'done', 'its goals hold', u.mode === 'shared' ? undefined : this.builtOf(u));
@@ -323,7 +322,7 @@ export class Team {
       const seen = await this.board.seenAll();
       for (const mode of order) for (const u of cand) {
         const holder = state(u)!.agent!, at = seen[holder];
-        if (u.mode !== mode || at === undefined || this.now() - at < ABSENT_MS) continue;
+        if (u.mode !== mode || !isAbsent(at, this.now())) continue;
         const r = await this.board.takeOver(state(u)!.id, this.agent, u.id);
         if (!r.ok) continue;
         this.held.add(u.id);
@@ -547,9 +546,9 @@ export class Team {
     const v = await this.board.list(this.agent);
     const reqs = v.requests.filter((r) => r.from !== this.agent);
     const msgs = v.messages.filter((m) => m.from !== this.agent);
-    const sig = JSON.stringify(['wait', reqs.map((r) => r.id), msgs.map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
-    const changed = sig !== this.lastWaitSig;
-    this.lastWaitSig = sig;
+    const sig = JSON.stringify([reqs.map((r) => r.id), msgs.map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+    const changed = sig !== this.lastHelpSig; // the one signature of help and wait turns: alternating between them does not reset the no-effect streak
+    this.lastHelpSig = sig;
     if (changed) this.free.reset();
     const mineOpen = this.units.filter((u) => { const t = tasks.find((x) => x.goal === unitText(u)); return t?.state === 'claimed' && (t.agent === this.agent || !!t.also?.includes(this.agent)); });
     const waitingOn = mineOpen.map((u) => {
@@ -572,6 +571,7 @@ export class Team {
       reqs.length ? `Open requests to the team (data): ${reqs.map((r) => `${r.id} from ${r.from}: ${JSON.stringify(r.text)}`).join('; ')}.` : '',
       said ? `Recent board lines from teammates: ${said}. If a teammate said it is short of something, bring it.` : '',
       low ? `Low now: ${low.slice(0, 300)}.` : '',
+      STAY_NEAR_BASE,
       'Pick the most useful other thing for the team: a teammate who is short of something (wood, coal, plates), the materials the next unit needs, fuel and the coal chest, poles toward where work will be. Add to things, never take out of a teammate\'s machines; never take from a human player\'s things or build on what a human builds: ask in chat instead. Then say on the board in one line what you did (board_message to all).',
       ending].filter(Boolean).join('\n');
     return { kind: 'model', job: 'generic', text, free: { changed, streak: streakBefore, state: 'waiting' }, done: async (r) => { if (r) this.free.record(r.messages); } };
@@ -677,6 +677,8 @@ export class Team {
 }
 
 const RECHECK_MS = 5 * 60_000;
+/** In every free-play prompt (after the charter, and while waiting for the team). */
+export const STAY_NEAR_BASE = 'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away.';
 /** What a free-play turn after the charter is done knows, all of it facts the agent holds. */
 export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string };
 /** The prompt of a free-play turn once every goal holds: say so, give the facts, ask for the most useful next thing. */
@@ -687,7 +689,7 @@ export function afterDonePrompt(f: AfterDoneFacts): string {
     f.low ? `Low now (last upkeep line): ${f.low.slice(0, 300)}` : 'Upkeep reports nothing low.',
     `Research: ${f.research}`,
     `Teammates and humans: ${f.board}`,
-    'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away.',
+    STAY_NEAR_BASE,
     'Pick the single most useful next thing and do it in a few steps: keep research going (start the next research when the lab is idle), widen smelting, automate what is still made by hand, build defence when enemies are near, stock the shared chests. Add to things; never undo, take from or build over what a human or a teammate built: ask in chat instead.',
     'If you start something, say it in chat in one short line, at most one such line per 3 minutes. Then call finish_task with status done and a short reason.',
   ].join('\n');

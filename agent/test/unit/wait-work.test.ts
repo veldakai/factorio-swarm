@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board } from '../../src/board.ts';
+import type { Results } from '../../src/goals.ts';
+import { ABSENT_MS, Board } from '../../src/board.ts';
 import { runCharter, WAIT_RECHECK_MS, WAIT_WORK_AFTER_MS } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
-import { FREE_PLAY_EVERY_MS, FREE_PLAY_SLOW_MS, MAX_FREE_NOEFFECT, Team } from '../../src/team.ts';
+import { afterDonePrompt, FREE_PLAY_EVERY_MS, FREE_PLAY_SLOW_MS, MAX_FREE_NOEFFECT, STAY_NEAR_BASE, Team } from '../../src/team.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 
 const fuel = { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } as const;
@@ -32,8 +33,9 @@ async function run(o: { stay?: boolean; maxSleeps?: number; hook?: (n: number, w
     sleep: async () => { clock.t += 5000; sleeps++; await o.hook?.(sleeps, { memory, tick: () => ticks }, board); if (sleeps >= (o.maxSleeps ?? 60)) ctl.abort(); },
     runOne: async (goal: string) => { prompts.push(goal); o.turn?.(goal, clock.t); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', messages: [] } as any; },
   } as any);
+  const events = board.events();
   fs.rmSync(dir, { recursive: true, force: true });
-  return { out, spans, prompts, clock, ticks: () => ticks, setDrill, board };
+  return { out, spans, prompts, clock, ticks: () => ticks, setDrill, board, events };
 }
 const frees = (r: { spans: SpanRecord[] }) => r.spans.filter((s) => s.name === 'free_play');
 const waits = (r: { spans: SpanRecord[] }) => r.spans.filter((s) => s.name === 'team_wait' && /waiting for/.test(String(s.attributes['swarm.team_wait_reason'])));
@@ -50,6 +52,8 @@ test('a unit that only waits: no turn before 30 s, then free-play turns in state
   assert.deepEqual(frees(r).slice(0, 5).map((s) => s.attributes['swarm.free_play_streak']), [0, 1, 2, 3, 4]);
   assert.match(turns[0]!, /coal|A drill with coal|waits for the rest of the team/);
   assert.match(turns[0]!, /come back to look at it within a few minutes/);
+  assert.ok(turns[0]!.includes(STAY_NEAR_BASE) && /within about 100 tiles/.test(turns[0]!), 'the same stay-near-the-base sentence as after the charter');
+  assert.ok(afterDonePrompt({ goalsDone: 1, goalsTotal: 1, standing: [], research: 'none', board: 'none' }).includes(STAY_NEAR_BASE));
 });
 
 test('the wait span is written only while standing: no more waits than polls without a turn', async () => {
@@ -83,4 +87,90 @@ test('no stay (evaluation): the same wait as before, no turn, no free_play span,
   assert.equal(r.spans.filter((s) => s.name === 'team_help').length, 0);
   assert.equal(r.out.outcome, 'stuck');
   assert.equal(waits(r).length, 121, 'one wait span per 5 s up to the 10 minute cap');
+});
+
+const dry = (m: Memory) => m.remember('at', 'd0', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 10, y: 1 }, fuel: [], status: 'working' }, { tick: 200, wall: 0 });
+test('the 2 minute check evaluates: a goal that turned not done after the first turn is in the next turn (the shared unit is not reopened: it is not done on the board yet)', async () => {
+  const r = await run({ maxSleeps: 60, hook: async (n, w) => { if (n === 5) dry(w.memory); } });
+  const turns = r.prompts.filter(isWaiting);
+  assert.match(turns[0]!, /its goals hold on my side/, 'at 30 s no check has run since the drill ran dry at 25 s');
+  assert.ok(turns.slice(1).every((p) => /still open: A drill with coal \(0 of 1/.test(p)), 'every turn after the 120 s check names the open goal');
+  assert.ok(!r.events.some((e: any) => e.kind === 'task_reopened'), 'a claimed shared unit has nothing to reopen');
+});
+
+// Teams on one board with a clock: juno said done on a shared unit, mira is on the board.
+async function pair() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wait-abs-'));
+  const clock = { t: 5_000_000 }, board = new Board(dir, { now: () => clock.t });
+  const memory = new Memory();
+  memory.remember('at', 'd0', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 10, y: 1 }, fuel: [{ name: 'coal', count: 5 }], status: 'working' }, { tick: 100, wall: 0 });
+  const juno = new Team({ board, agent: 'juno', charter, now: () => clock.t }), mira = new Team({ board, agent: 'mira', charter, now: () => clock.t });
+  const hold: Results = new Map([['part', { status: 'done', reason: 'x' }], ['fuelled', { status: 'done', reason: 'x' }], ['root', { status: 'done', reason: 'x' }]]);
+  assert.equal((await juno.assign(new Map())).kind, 'work');
+  await board.heartbeat('mira');
+  return { dir, clock, board, juno, mira, hold, memory };
+}
+const unitTask = async (b: Board) => (await b.allTasks('juno')).find((t) => t.goal.startsWith('part:'))!;
+
+test('a teammate absent for 3 minutes does not hold a shared unit: it completes, and the one who said done stops waiting', async () => {
+  const p = await pair();
+  assert.equal((await p.juno.assign(p.hold)).kind, 'wait', 'mira is present and has not said done');
+  p.clock.t += ABSENT_MS - 1; // 2:59 of silence
+  assert.equal((await p.juno.assign(p.hold)).kind, 'wait', 'one ms short of the rule');
+  assert.equal((await unitTask(p.board)).state, 'claimed');
+  p.clock.t += 1; // exactly ABSENT_MS
+  assert.equal((await p.juno.assign(p.hold)).kind, 'end');
+  assert.equal((await unitTask(p.board)).state, 'done');
+  fs.rmSync(p.dir, { recursive: true, force: true });
+});
+
+test('a teammate that shows a sign of life within 3 minutes still holds the unit', async () => {
+  const p = await pair();
+  p.clock.t += ABSENT_MS - 1;
+  await p.board.heartbeat('mira');
+  p.clock.t += ABSENT_MS - 1;
+  assert.equal((await p.juno.assign(p.hold)).kind, 'wait');
+  assert.equal((await unitTask(p.board)).state, 'claimed');
+  fs.rmSync(p.dir, { recursive: true, force: true });
+});
+
+test('a returning teammate: goals hold, nothing happens; goals do not hold, the unit reopens', async () => {
+  const p = await pair();
+  p.clock.t += ABSENT_MS;
+  assert.equal((await p.juno.assign(p.hold)).kind, 'end');
+  await p.board.heartbeat('mira'); // mira is back
+  assert.deepEqual(await p.mira.reopen([]), [], 'her own check holds: no open goal');
+  assert.equal((await unitTask(p.board)).state, 'done');
+  assert.deepEqual(await p.mira.reopen(['fuelled']), ['part'], 'her own check says the drill has no fuel');
+  const t = await unitTask(p.board);
+  assert.equal(t.state, 'open');
+  assert.deepEqual(t.doneBy, []);
+  fs.rmSync(p.dir, { recursive: true, force: true });
+});
+
+test('a human never counts: a human claim on the board does not hold a shared unit and is never asked to say done', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wait-human-'));
+  const clock = { t: 5_000_000 }, board = new Board(dir, { now: () => clock.t });
+  const juno = new Team({ board, agent: 'juno', charter, now: () => clock.t });
+  assert.equal((await juno.assign(new Map())).kind, 'work');
+  assert.ok((await board.protect('olga', { x1: 0, y1: 0, x2: 4, y2: 4 }, 'my house')).ok);
+    const hold: Results = new Map([['part', { status: 'done', reason: 'x' }], ['fuelled', { status: 'done', reason: 'x' }], ['root', { status: 'done', reason: 'x' }]]);
+  assert.equal((await juno.assign(hold)).kind, 'end');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('help turns and wait turns share one board signature: alternating them without effect still stops after 5', async () => {
+  const p = await pair();
+  await p.juno.assign(p.hold);
+  p.juno.enableIdleWork(true);
+  const wait = () => p.juno.waitTurn('waiting', p.hold, 8);
+  const help = () => p.juno.helpTurn((p.juno as any).units[0], 'mira', p.hold, 8);
+  let models = 0;
+  for (let i = 0; i < 12; i++) {
+    p.clock.t += FREE_PLAY_EVERY_MS;
+    const turn = await (i % 2 ? help() : wait());
+    if (turn.kind === 'model') { models++; await turn.done?.({ messages: [] }); }
+  }
+  assert.equal(models, MAX_FREE_NOEFFECT, 'five turns in all, however they alternate');
+  fs.rmSync(p.dir, { recursive: true, force: true });
 });

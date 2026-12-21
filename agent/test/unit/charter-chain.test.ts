@@ -61,7 +61,7 @@ const isStand = (p: string) => /Every goal of the charter holds: all goals are d
 type Agent = { name: string; memory: Memory; spans: SpanRecord[]; said: string[]; prompts: string[]; results: CharterResult[]; latches: LatchState[] };
 
 /** One agent plays the chain A then B on the shared board (the loop of run.ts, with a fake model turn): returns after maxSleeps in the last stage. */
-async function play(board: Board, name: string, chain: Charter[], o: { clock: { t: number }; empty?: boolean; start?: number; seed?: LatchState; maxSleeps?: number; noStay?: boolean }): Promise<Agent> {
+async function play(board: Board, name: string, chain: Charter[], o: { clock: { t: number }; empty?: boolean; start?: number; seed?: LatchState; maxSleeps?: number; noStay?: boolean; helpEveryMs?: number }): Promise<Agent> {
   const a: Agent = { name, memory: o.empty ? new Memory() : world(), spans: [], said: [], prompts: [], results: [], latches: [] };
   const tracer = createTracer({ sink: (r) => a.spans.push(r) });
   let seed = o.seed;
@@ -72,7 +72,7 @@ async function play(board: Board, name: string, chain: Charter[], o: { clock: { 
     const r = await runCharter({
       agent: name, charter: c, memory: a.memory, events: [], tracer, clock: { tick: async () => 100 + stage }, signal: ctl.signal, team: new Team({ board, agent: name, charter: c, now: () => o.clock.t }),
       ...(seed ? { seed } : {}), onLatch: (s) => { a.latches.push(s); },
-      ...(o.noStay ? {} : { stay: { chatWaiting: async () => false, waitMs: 0, helpEveryMs: 0, say: async (l: string) => { a.said.push(l); } } }),
+      ...(o.noStay ? {} : { stay: { chatWaiting: async () => false, waitMs: 0, helpEveryMs: o.helpEveryMs ?? 0, say: async (l: string) => { a.said.push(l); } } }),
       sleep: async () => { o.clock.t += 5000; sleeps++; await new Promise((res) => setImmediate(res)); if (sleeps >= (o.maxSleeps ?? 60)) ctl.abort(); },
       runOne: async (goal) => { a.prompts.push(goal); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', messages: [] } as any; },
     });
@@ -115,8 +115,8 @@ test('two agents finish stage A at nearly the same time: both move to B, one cha
 test('an agent whose own look says stage A does not hold does not move on, and the teammate waits for its verdict instead of skipping the stage', async () => {
   const dir = tmp(), board = new Board(dir), clock = { t: 1_000_000 };
   try {
-    const broken = play(board, 'pax', [A, B], { clock, maxSleeps: 30, empty: true });
-    const juno = play(board, 'juno', [A, B], { clock, maxSleeps: 30 });
+    const broken = play(board, 'pax', [A, B], { clock, maxSleeps: 30, empty: true, helpEveryMs: 600_000 }); // juno may retry the unit pax failed and then wait for pax: a wait that wakes at once (0) would spin with the fake model
+    const juno = play(board, 'juno', [A, B], { clock, maxSleeps: 30, helpEveryMs: 600_000 });
     const [pax, j] = [await broken, await juno];
     // pax has looked at no fuelled drill: its own check of fuel-a is not done (unknown), so it stays in stage A, and juno needs pax's verdict of the shared unit
     for (const x of [pax, j]) {
