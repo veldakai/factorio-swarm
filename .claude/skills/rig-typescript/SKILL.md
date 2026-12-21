@@ -64,6 +64,9 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - When a brief names recorded evidence (a trace, a results file, a log), open it before coding the cause and quote file and line in the report. A cause taken from the code alone is a guess: say so. Tool results are in runtime/traces/RUN/NAME.jsonl (spans named "tool NAME", with ok and reason); NAME.model.jsonl holds prompts and tool descriptions and is the wrong file to grep for failures.
 - A sense read is bounded by what the player sees at that moment (the screen box from the view sense, an open window, the map area just looked at) and paired with that gesture. No radius reads beyond the screen. Filter to the box before any limit, count or 'not found' decision.
 - A new option or flag is wired through its real caller (run.ts, the tool entry, the driver) in the same change, with a test at the caller. If the caller is outside your files, say so at the top of the report, not under Escalations.
+- Text an agent types into game chat is read by humans on a stream: plain words, no internal ids (charter names, unit or request ids, run or task terms), and no leading own name. A coded chat line gets a test of its exact text.
+- State saved per agent (runtime/agents/NAME) belongs to one game: key it by the game identity that resume uses, and test a start on another game and a first poll or read against a long history.
+- A rule that treats a teammate as absent, stuck or done names its liveness signal and the longest silence a healthy agent can have, with a test at that boundary.
 
 ## Report format
 What changed (files), evidence it works (commands run and their results), what you could not verify, anything you noticed outside your brief. No claims without evidence.
