@@ -503,22 +503,53 @@ test('a chest reckoned at 300 and a boiler dry in 60 s: the boiler is hand-fed w
   assert.equal(await c.up.step(), undefined);
 });
 
-test('the coal falls across two looks 30 s apart while the chest is reckoned above 100: the belief is dropped for 10 minutes, once, and hand-feeding resumes by the normal rule', async () => {
+test('the coal falls to 3 or under across two looks 30 s apart while the chest is reckoned above 100: the belief is dropped for 10 minutes, once, and hand-feeding resumes by the normal rule', async () => {
   const a = chestFed({ chestCoal: 300, boilerCoal: 8, carried: 100 });
   assert.equal(await a.up.step(), undefined, 'first look: nothing yet');
   a.st.tick.v = 20 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 6 }] }), a.st.tick.v);
   assert.equal(await a.up.step(), undefined, '20 s apart: too soon to tell');
-  a.st.tick.v = 40 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 4 }] }), a.st.tick.v);
+  a.st.tick.v = 40 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 2 }] }), a.st.tick.v);
   const said = (await a.up.step())!;
   assert.equal(said.ran, false);
   assert.match(said.line, /the chest beside the boiler at -41\.5, -2 does not feed it: check the inserter/);
-  a.st.tick.v = 41 * 60; // 4 coal less 1 s: 160 s left, over the 90 s line, under the 180 s trigger: due by the normal rule
-  const next = (await a.up.step())!;
+  const next = (await a.up.step())!; // 2 coal: 80 s left
   assert.match(next.line, /^the boiler at/);
   assert.equal(a.st.rounds.length, 1);
-  a.st.tick.v = 20 * 3600; // 10 minutes on: the chest is believed again (and its line may be said again)
+  a.st.tick.v = 20 * 3600; // 10 minutes on: the chest is believed again
   see(a.memory, hover({ fuel: [{ name: 'coal', count: 40 }] }), a.st.tick.v);
   assert.equal(await a.up.step(), undefined);
+});
+
+test('a boiler above 5 coal that falls is no sign of a dead feed (an inserter holds it at 5): no belief dropped', async () => {
+  const a = chestFed({ chestCoal: 300, boilerCoal: 49 });
+  await a.up.step();
+  a.st.tick.v = 40 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 35 }] }), a.st.tick.v);
+  assert.equal(await a.up.step(), undefined);
+});
+
+test('two hand fills within 10 minutes beside a chest believed to feed: the belief is dropped (a boiler dry in 90 s is always hand-fed meanwhile)', async () => {
+  const a = chestFed({ chestCoal: 300, boilerCoal: 1, carried: 200 });
+  assert.match((await a.up.step())!.line, /^the boiler at/);
+  a.st.tick.v = 150 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 1 }] }), a.st.tick.v);
+  assert.match((await a.up.step())!.line, /^the boiler at/, 'the second fill');
+  a.st.tick.v = 151 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 30 }] }), a.st.tick.v);
+  assert.match((await a.up.step())!.line, /does not feed it: check the inserter/);
+});
+
+test('a feed seen working keeps the boiler from hand-feeding: the chest falling across two looks vouches for 2 minutes', async () => {
+  const a = chestFed({ chestCoal: 300, boilerCoal: 60, carried: 100 });
+  plant146(a.memory); // 14.6 coal a minute: 3 coal last 12 s
+  assert.equal(await a.up.step(), undefined, 'a full boiler');
+  a.st.tick.v = 40 * 60; see(a.memory, chestFact(CHEST, 290), a.st.tick.v); see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
+  assert.equal(await a.up.step(), undefined, 'the chest fell by 10 in 40 s: the feed works, 3 coal are not hand-fed');
+  assert.equal(a.st.rounds.length, 0);
+  a.st.tick.v = 40 * 60 + 2 * 3600 + 1; see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
+  assert.ok((await a.up.step())?.ran, 'the proof is 2 minutes old: the normal rule');
+  const b = chestFed({ chestCoal: 300, boilerCoal: 60, carried: 100 });
+  plant146(b.memory);
+  await b.up.step();
+  b.st.tick.v = 40 * 60; see(b.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), b.st.tick.v); // the chest did not fall: no proof
+  assert.ok((await b.up.step())?.ran, 'unproven: dry in 12 s, hand-fed');
 });
 
 test('a boiler that holds steady while the chest is above 100 keeps the belief', async () => {
@@ -539,4 +570,18 @@ test('an inserter that feeds an assembler 2 tiles away, with a chest behind it, 
   see(b.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status: 'working', drop_target: { name: 'assembling-machine-2', position: { x: -41.5, y: 3 } } } as Hovered, 0);
   see(b.memory, chestFact(CHEST, 300), 0);
   assert.ok((await b.up.step())?.ran);
+});
+
+test('an inserter seen waiting for room in its destination vouches for the feed for 2 minutes; the hand fill and the chest trip each look at it', async () => {
+  const a = chestFed({ chestCoal: 300, boilerCoal: 60, carried: 100 });
+  plant146(a.memory);
+  see(a.memory, { name: 'burner-inserter', type: 'inserter', position: INS, status: 'waiting_for_space_in_destination' } as Hovered, 30 * 60);
+  a.st.tick.v = 40 * 60; see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
+  assert.equal(await a.up.step(), undefined, 'vouched for: 3 coal are not hand-fed');
+  a.st.tick.v = 30 * 60 + 2 * 3600 + 1; see(a.memory, hover({ fuel: [{ name: 'coal', count: 3 }] }), a.st.tick.v);
+  assert.ok((await a.up.step())?.ran, 'the look is over 2 minutes old');
+  assert.ok(a.st.looks.some((p) => p.x === INS.x && p.y === INS.y), 'the hand fill looked at the inserter');
+  const b = chestFed({ chestCoal: 50, boilerCoal: 40 });
+  await b.up.step();
+  assert.ok(b.st.looks.some((p) => p.x === INS.x && p.y === INS.y), 'the chest trip looked at the inserter');
 });

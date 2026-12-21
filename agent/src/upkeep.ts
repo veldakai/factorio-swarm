@@ -41,6 +41,11 @@ export const TRIP_LEAD_SECONDS = 150;
 export const FEED_DOUBT_TICKS = 10 * 3600;
 /** Two looks this far apart (seconds) show whether the boiler's coal falls. */
 export const FALL_LOOKS_SECONDS = 30;
+/** An inserter keeps the fuel slot of a boiler at 5 coal (measured live, Factorio 2.1.25); a boiler above that falls whatever the inserter does. */
+export const FED_HOLD = 6;
+/** A feed seen working (its chest falling, or its inserter waiting for room in the boiler) is believed to hold the boiler for this long after that look. */
+export const FED_PROOF_TICKS = 2 * 3600;
+// An inserter does not feed a boiler that holds more than 5, so a boiler just hand-filled falls until the inserter takes over: only an observed feed (the proof) may stop the nearly-dry hand-feed.
 /** The feed chest of a boiler is served when it is reckoned under this many coal; a trip brings up to FEED_CHEST_FILL. */
 export const FEED_CHEST_LOW = 100;
 export const FEED_CHEST_FILL = 400;
@@ -255,6 +260,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const feedSaid = new Set<string>(); // feed problems said once
   const feedDoubt = new Map<string, number>(); // boiler -> tick until which its feed chest is not believed
   const fallRef = new Map<string, BoilerFact>(); // boiler -> the look its coal is compared with while a feed chest is believed
+  const fedProof = new Map<string, number>(); // boiler -> the tick of the look that showed the feed works (the chest falling, the inserter waiting for space in its destination)
+  const chestRef = new Map<string, { tick: number; coal: number }>(); // feed chest -> the look its coal is compared with
+  const fedFills = new Map<string, number[]>(); // boiler -> ticks of hand fills made while a feed chest was believed
   type Known = { name: string; position: Pos; fact?: Hovered; tick?: number };
   /** Everything the agent remembers by name and place: its own looks ('at') and what it placed ('placed'). */
   const knownEntities = (now: { tick: number; wall: number }): Known[] => {
@@ -349,13 +357,25 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       if (until !== undefined && until > tick) continue; // the chest is not believed for now
       const f = feedOf(b, known, now, rate);
       if (!f) continue;
-      // The boiler's coal falls across two looks at least 30 s apart while the chest is reckoned above 100: the inserter does not feed it.
-      const ref = fallRef.get(k);
-      if (f.coal <= FEED_CHEST_LOW || !ref || b.items > ref.items) fallRef.set(k, b);
+      // Proof that the chest feeds the boiler: its coal fell by 3 or more across two looks at least 30 s apart (a look after this agent's own fill counts as the first).
+      const cl = f.chest.fact && f.chest.tick !== undefined ? { tick: f.chest.tick, coal: (f.chest.fact.contents ?? []).filter((x) => x.name === 'coal').reduce((t, x) => t + x.count, 0) } : undefined;
+      const cr = chestRef.get(keyOf(f.chest));
+      if (cl && (!cr || cl.tick > cr.tick) && (!cr || (cl.tick - cr.tick) / 60 >= FALL_LOOKS_SECONDS)) {
+        if (cr && cl.coal <= cr.coal - 3 && cl.tick - cr.tick <= 10 * 3600) fedProof.set(k, cl.tick);
+        chestRef.set(keyOf(f.chest), cl);
+      }
+      if (f.inserter.fact?.status === 'waiting_for_space_in_destination' && f.inserter.tick !== undefined && f.coal > 0) fedProof.set(k, Math.max(fedProof.get(k) ?? 0, f.inserter.tick)); // it has coal to move and the boiler is full enough
+      // The feed is doubted when (1) the boiler's coal falls across two looks at least 30 s apart to 3 or under, from 8 or under (an inserter holds it at 5), while the
+      // chest is reckoned above 100; or (2) the boiler needed two hand fills within 10 minutes beside the chest. A boiler holding more than 5 falls whatever the inserter does.
+      const ref = fallRef.get(k), fills = (fedFills.get(k) ?? []).filter((t) => tick - t < FEED_DOUBT_TICKS);
+      let doubt = fills.length >= 2;
+      if (f.coal <= FEED_CHEST_LOW || !ref) fallRef.set(k, b);
       else if (b.lookTick > ref.lookTick && (b.lookTick - ref.lookTick) / 60 >= FALL_LOOKS_SECONDS) {
-        if (b.items <= ref.items - 2) { feedDoubt.set(k, tick + FEED_DOUBT_TICKS); fallRef.delete(k); if (!feedSaid.has('nofeed@' + k)) { feedSaid.add('nofeed@' + k); doubted = `the chest beside the boiler at ${at(b.m.position)} does not feed it: check the inserter; until then the boiler is fuelled by hand`; } continue; }
+        if (ref.items <= 8 && b.items <= 3 && b.items <= ref.items - 2) doubt = true;
         fallRef.set(k, b);
       }
+      if (b.items < 3 && b.ageSeconds < FALL_LOOKS_SECONDS) fedProof.delete(k); // seen nearly empty just now: the feed does not hold it
+      if (doubt) { feedDoubt.set(k, tick + FEED_DOUBT_TICKS); fallRef.delete(k); fedProof.delete(k); fedFills.delete(k); if (!feedSaid.has('nofeed@' + k)) { feedSaid.add('nofeed@' + k); doubted = `the chest beside the boiler at ${at(b.m.position)} does not feed it: check the inserter; until then the boiler is fuelled by hand`; } continue; }
       feeds.set(b, f);
     }
     if (doubted) return { ran: false, ok: true, line: doubted, detail: { boiler: true, feed: true } };
@@ -365,7 +385,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
     // SAFETY: a boiler that runs dry within BOILER_DRY_SECONDS is hand-fed whatever the chest state or any belief about a feed. The chest-fed belief is an inference
     // (an inserter and a chest stand beside the boiler) and must never switch this rule off: a dead boiler is a dead plant. Keep this check first in the filter.
-    const hand = watered.filter((b) => { const f = feeds.get(b); return (!f || f.broken || f.coal <= 0 || secsOf(b) < BOILER_DRY_SECONDS) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
+    // The one fact allowed to vouch for a feed is an observed one: its chest seen falling (FED_PROOF_TICKS), and the boiler not seen nearly empty since.
+    const proven = (b: BoilerFact) => { const at0 = fedProof.get(keyOf(b.m)); return at0 !== undefined && tick - at0 < FED_PROOF_TICKS; };
+    const hand = watered.filter((b) => { const f = feeds.get(b); return (!f || f.broken || f.coal <= 0 || (secsOf(b) < BOILER_DRY_SECONDS && !proven(b))) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
     const serve = hand.length ? [] : watered.filter((b) => { const f = feeds.get(b); return !!f && !f.broken && f.coal < FEED_CHEST_LOW; });
     if (!hand.length && !serve.length) return undefined;
     if (await o.hands.guiOpen()) return undefined;
@@ -397,6 +419,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         return { ran: false, ok: false, line: `${said}; bring coal: you carry none and no remembered chest holds any (${took.join('; ') || 'no chest known'}); about ${need} coal fill it for ${Math.round(BOILER_LASTS_MIN)} min at ${per} coal a minute.${advise ? ` ${advise}.` : ''}`, detail: { boiler: true, need } };
       }
       fillTicks.push(tick);
+      if (feed) fedFills.set(keyOf(b.m), [...(fedFills.get(keyOf(b.m)) ?? []).filter((t) => tick - t < FEED_DOUBT_TICKS), tick]);
       if (fillTicks.length > 20) fillTicks.shift();
       let r: RefuelResult;
       try {
@@ -408,6 +431,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         return { ran: true, ok: false, line: `${said}; fuelling it failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}. Fuel it yourself (refuel_round).` };
       }
       samples.delete(keyOf(b.m)); // the count changed by our hand: the next two looks measure
+      if (feed) await o.hands.look?.({ name: feed.inserter.name, position: feed.inserter.position }).catch(() => {}); // the hover: is the inserter at the boiler waiting for room?
       const row = r.machines.find((m) => m.name === BOILER);
       const holds = row?.now ?? 0, lasts = Math.round(lastsSeconds(holds, rate) / 6) / 10;
       if (!r.ok || !row || holds === 0 || lastsSeconds(holds, rate) < BOILER_SOON_SECONDS) {
@@ -453,6 +477,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const moved = 'moved' in put ? put.moved ?? 0 : 0;
       if (moved > 0) { chestNote.set(keyOf(f.chest), { tick, coal: f.coal + moved }); }
       await o.hands.look?.({ name: f.chest.name, position: f.chest.position }).catch(() => {}); // the hover: the fact is fresh
+      await o.hands.look?.({ name: f.inserter.name, position: f.inserter.position }).catch(() => {});
       if (moved <= 0) return fail(put.ok ? 'no stack went in' : put.reason);
       boilerTries = 0;
       reported = true;
