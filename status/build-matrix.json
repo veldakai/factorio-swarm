@@ -553,8 +553,8 @@
           "id": "multi-agent-map",
           "title": "Two or three agents and a human on one map",
           "state": "doing",
-          "changed": "2026-12-20",
-          "note": "lab2 on fixed code: 0 false done lines (was 18), 2 claim refusals (was 12), 0 failed chat calls (was 11); open: both agents idle as helpers when the charter is done, repeated offers, 'kit here' in mira's messages under investigation"
+          "changed": "2026-12-21",
+          "note": "lab13 (far-coal map, mira and kit): stage 1 closed and stage 2 started after the stage-end and drill-goal fixes; 0 desync"
         },
         {
           "id": "roles-live",
@@ -900,8 +900,9 @@
         {
           "id": "drill-goal-and-stuck-line",
           "title": "Drill output goal accepts a chest; the stuck line in chat reads cleanly",
-          "state": "doing",
-          "changed": "2026-12-21"
+          "state": "done",
+          "changed": "2026-12-21",
+          "note": "electric-start-1 v5 accepts chests; stuck line names goal and count, 10 min bound"
         }
       ]
     },
