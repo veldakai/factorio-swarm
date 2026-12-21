@@ -778,6 +778,13 @@
           "state": "done",
           "changed": "2026-12-21",
           "note": "Cause: game cuts shores diagonally, planner thought a start in a water square was enclosed. Live 4 of 4 by first builder; review fix: startInWater only when water (not a real box) pins the start."
+        },
+        {
+          "id": "tools-walk-first",
+          "title": "set_recipe, feed_lab and turret ammo work from anywhere: walk first, fill the ammo slot",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "live checks and fixes for turret arming and walk-first"
         }
       ]
     },
@@ -808,6 +815,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "landed; reviewed, one fix round; effect to be measured by the 8-seed rerun"
+        },
+        {
+          "id": "coal-fed-boiler",
+          "title": "The boiler is fed from a coal chest by an inserter instead of by hand every 30 s",
+          "state": "doing",
+          "changed": "2026-12-21",
+          "note": "review fixes for boiler upkeep, live checks"
         }
       ]
     },
@@ -943,9 +957,9 @@
         {
           "id": "duty-in-scorer",
           "title": "Ground-truth scorer, charter signature and planner schema know the duty option",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-21",
-          "note": "reviewing duty in scorer"
+          "note": "landed 22ee997: scorer judges duty goals by the agent's rule (mirror test on 4000 sequences), charter signature and planner carry duty, per-case wall limit (3600 s on ms-electric-start-1); burner charters' signatures proven unchanged; reviewed, accepted. A game on electric-start-1 or science-line-1 saved before this re-checks its goals once after a reload"
         }
       ]
     },

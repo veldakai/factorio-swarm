@@ -484,3 +484,10 @@
 {"at":"2026-12-21T04:43:47.528Z","item":"chat-plain-words","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"plain words in coded chat lines"}
 {"at":"2026-12-21T05:00:18.379Z","item":"duty-in-scorer","phase":"build","agent":"builder","model":"claude-sonnet-5-5","note":"duty ground truth, sigGoal, planner, wallSeconds"}
 {"at":"2026-12-21T05:03:33.400Z","item":"duty-in-scorer","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing duty in scorer"}
+{"at":"2026-12-21T05:28:40.204Z","item":"coal-fed-boiler","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"boiler-feed unit in charter"}
+{"at":"2026-12-21T05:28:40.343Z","item":"tools-walk-first","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"walk-first for set_recipe/feed_lab, turret ammo messages"}
+{"at":"2026-12-21T05:32:33.249Z","item":"coal-fed-boiler","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"boiler upkeep: no empty trips, feed chest"}
+{"at":"2026-12-21T05:39:06.284Z","item":"tools-walk-first","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing 2743ec0"}
+{"at":"2026-12-21T05:39:06.389Z","item":"coal-fed-boiler","phase":"review","agent":"reviewer","model":"claude-sonnet-5-5","note":"reviewing boiler upkeep"}
+{"at":"2026-12-21T06:39:05.422Z","item":"tools-walk-first","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-5","note":"live checks and fixes for turret arming and walk-first"}
+{"at":"2026-12-21T06:39:05.454Z","item":"coal-fed-boiler","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-5","note":"review fixes for boiler upkeep, live checks"}
