@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Memory, MemorySnapshot } from '../../rig/src/memory.ts';
 import { latchMatches, type LatchState } from './driver.ts';
 import type { Goal } from './goals.ts';
+import { moveAside } from './rulebook.ts';
 
 export const RESUME_FILE = 'memory.json';
 export const RESUME_VERSION = 1;
@@ -62,16 +63,19 @@ export function writeStage(agentDir: string | undefined, s: StageNote): void {
 
 /** The ears state file next to the resume file: the ticks of chat lines a model call already handled, so a restart does not answer them again. */
 export const EARS_FILE = 'ears.json';
-export function readEarsState(file: string): number[] {
+export function readEarsState(file: string, game?: string): number[] {
   try {
-    const v = JSON.parse(fs.readFileSync(file, 'utf8'))?.handled;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // The ticks belong to one game: with a game given, a file of another game (or none) is moved aside once and nothing is known as handled.
+    if (game !== undefined && raw?.game !== game) { moveAside(file, typeof raw?.game === 'string' ? raw.game : 'unknown-game'); return []; }
+    const v = raw?.handled;
     return Array.isArray(v) ? v.filter((t: unknown) => typeof t === 'number' && Number.isFinite(t)) : [];
   } catch { return []; } // no file, or an unreadable one: nothing is known as handled
 }
-export function writeEarsState(file: string, handled: number[]): void {
+export function writeEarsState(file: string, handled: number[], game?: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ handled }));
+  fs.writeFileSync(tmp, JSON.stringify({ handled, ...(game !== undefined ? { game } : {}) }));
   fs.renameSync(tmp, file);
 }
 

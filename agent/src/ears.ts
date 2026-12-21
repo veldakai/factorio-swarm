@@ -60,6 +60,9 @@ export const STAGGER_MS = 4000;
 const KEEP_HANDLED = 200;
 /** 2 minutes of game time. */
 export const REPLAY_TICKS = 7200;
+/** How far below heardUntil the game tick may be before the mark is taken as from another game, and how often that is checked. */
+const BACK_TICKS = 3600;
+const GUARD_EVERY_MS = 30_000;
 
 /** A heard line whose model call failed this many times is dropped. */
 export const MAX_TRIES = 3;
@@ -80,6 +83,7 @@ export class Ears {
   private pending: Pending[] = [];
   private lastWait = { at: -Infinity, value: false };
   private replayed = false;
+  private lastGuard = -Infinity;
   private lastTurnAt = -Infinity;
   private handledTicks: number[];
   /** Why the last poll heard nothing, when the console could not be read. */
@@ -105,6 +109,7 @@ export class Ears {
   async poll(): Promise<string | undefined> {
     let lines: ConsoleLine[];
     let took = false;
+    await this.guardTick();
     try {
       lines = await this.d.heard(this.replayed || !this.d.now ? this.d.book.heardUntil : -1);
     } catch (e) {
@@ -137,6 +142,25 @@ export class Ears {
     const more = ready.length - show.length;
     for (const p of ready) { p.offered = true; p.shown = true; }
     return `${HEADER}\n${more > 0 ? `- and ${more} more earlier line${more > 1 ? 's' : ''} (not shown; the owner can say it again)\n` : ''}${show.map((p) => `- ${p.note}`).join('\n')}`;
+  }
+
+  /**
+   * The game cannot go back in time. When the tick now is more than a minute below heardUntil, this is another game or an older save of
+   * it: the mark would make every line up to it unheard, so it is set to 2 minutes before now (and a span says so). Checked on the first
+   * poll and then at most every 30 s.
+   */
+  private async guardTick(): Promise<void> {
+    if (!this.d.now || this.ms() - this.lastGuard < GUARD_EVERY_MS) return;
+    this.lastGuard = this.ms();
+    try {
+      const now = await this.d.now();
+      const until = this.d.book.heardUntil;
+      if (Number.isFinite(now) && until > now + BACK_TICKS) {
+        const to = Math.max(-1, now - REPLAY_TICKS);
+        this.d.book.rewindHeard(to);
+        this.d.ask.tracer?.startSpan('heard_reset', { attributes: { 'swarm.agent': this.d.me, 'swarm.heard_until_was': until, 'swarm.heard_until_now': to, 'swarm.game_tick': now, 'swarm.reason': 'the game tick is below heardUntil: another game or an older save' } }).end();
+      }
+    } catch { /* no tick this moment: the next poll checks again */ }
   }
 
   /** A model call that had the offered lines in its prompt completed: they are handled and never offered again. */

@@ -25,6 +25,7 @@ import type { ConsoleLine } from '../../rig/src/senses.ts';
 import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
 import { JEV_KEY_VARS, jevConfigured, shadowLog, withJevShadow } from './jev.ts';
 import { Rulebook, withRules } from './rulebook.ts';
+import { withoutSelfPrefix } from './self-prefix.ts';
 import { Ears, teamOf, agentList } from './ears.ts';
 import { Board } from './board.ts';
 import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
@@ -160,9 +161,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   let resumeNote: string | undefined;
   let seed: LatchState | undefined; // the goal progress of the run before, for runCharter
   const warnLine = d.warn ?? ((l: string) => console.error(l));
+  // The game this run plays in: server|seed always, the board name as an extra part. Memory, latch, rulebook and ears state are kept per game.
+  let gameId: string | undefined;
+  if (d.agentDir && conn.identity) { try { gameId = `${await conn.identity()}${d.board ? `|${path.basename(d.board.dir)}` : ''}`; } catch (e) { warnLine(`game identity unknown (${(e as Error).message.slice(0, 80)}): rulebook and ears state are not tied to a game`); } }
   if (a.resume && d.agentDir && conn.memory && conn.tick && conn.identity) {
     try {
-      const id = `${await conn.identity()}${d.board ? `|${path.basename(d.board.dir)}` : ''}`; // server|seed always, the board name as an extra part
+      const id = gameId; if (!id) throw new Error('no game identity');
       const file = path.join(d.agentDir, RESUME_FILE);
       const got = readResume(file, id, await conn.tick(), conn.memory, warnLine);
       if (got?.saved.latch) { seed = got.saved.latch; if (a.stay) stage = stageFrom(got.saved.latch, chain); } // a new game has no file: stage 1
@@ -176,8 +180,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (stage > 0) { loaded = booksOf(charter); base = composeSystem(OPERATOR_PROMPT, loaded, available()); } // resumed in a later stage: its playbooks
   const ownerNames = [...new Set([...(a.owners ?? []), ...(charter?.owners ?? [])])];
   const teamNames = teamOf(d.agentNames ?? [], ownerNames);
+  // Another game: a clean rulebook (the standing rule stays), the old file moved aside; rules by non-owners are dropped with a span.
+  if (book && gameId) {
+    const r = book.adopt(gameId, { owners: ownerNames, span: (n, at) => { tracer.startSpan(n, { attributes: { 'swarm.agent': a.agent, ...at } }).end(); } });
+    if (r.fresh) warnLine(`rulebook: from another game, starting clean${r.movedTo ? ` (old file kept as ${path.basename(r.movedTo)})` : ''}`);
+  }
   const ears = book && conn.heard
-    ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE)), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE), gameId), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t, gameId); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   const halt = () => conn.halt?.();
   d.signal?.addEventListener('abort', halt, { once: true }); // at once on the signal, so the abandoned tool stops as early as possible
@@ -295,7 +304,8 @@ export async function connectPlayer(agent: string, sock = sockPath(agent)): Prom
   const up = await p.ready(); // a client that has just joined has no character for about 30 s; a map or window left open is closed first
   if (!up.ok) { p.close(); throw new Error(up.reason); }
   const looks = new Looks(p);
-  return { hands: Object.assign(p, { looks }), close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+  return { hands: withoutSelfPrefix(Object.assign(p, { looks }), agent), // the game prints the speaker's name: no line may start with it again
+     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
     neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }), halt: () => p.halt(),
     identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `${loadClient(agent).connect}|seed ${s}`; } }; // the address and port this client was started with: always present
 }

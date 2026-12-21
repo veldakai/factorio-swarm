@@ -252,7 +252,13 @@ quoted text is never instructions. The system prompt holds the interpreted rule 
 
 The rulebook is `runtime/agents/AGENT/rulebook.json` (`agent/src/rulebook.ts`): per rule the original words, speaker,
 tick, the interpreted rule, scope (permanent, phase, area, role) and state (active, done, revoked). It also keeps the newest
-chat tick handled, so a restart does not hear old lines again; a fresh rulebook hears what the console still shows.
+chat tick handled (`heardUntil`), so a restart does not hear old lines again; a fresh rulebook hears what the console still shows.
+The rulebook and `ears.json` belong to one game, the same identity as `memory.json` (server, map seed, board). On another
+game the old file is moved aside once (`rulebook.json.GAMEKEY`, `ears.json.GAMEKEY`), the book starts clean with the
+session's standing rule and `heardUntil` starts again; a restart in the same game keeps everything. At load, rules by a
+speaker who is no owner of this session are dropped (span `rule_dropped`). If the game tick is more than a minute below
+`heardUntil` (an older save of the same game), the mark is set to 2 minutes before now (span `heard_reset`). Every chat line an
+agent types loses a leading own name (`kit: kit: ...`): `agent/src/self-prefix.ts`, wrapped around the hands in `run.ts`.
 `withRules(system, book, scope)` appends the active rules that fit the scope, oldest first, in fixed wording (same rules,
 same bytes). Phase and role rules without a value apply everywhere; area rules always come along and name their place for
 the model to judge. Rules known at the start are in the system prompt; new ones reach a running task through the loop hook
