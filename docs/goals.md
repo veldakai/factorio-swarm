@@ -11,7 +11,7 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
 | `burner-city` | 1 | superseded | burner-city | Burner base to the first research |
 | `burner-city-2` | 2 | default | burner-city | Same, with fuel reserve goals |
 | `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
-| `electric-start-1` | 2 | **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter; no rate goal (hand-crafting counts in the production window) |
+| `electric-start-1` | 2 | **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); no rate goal (hand-crafting counts in the production window) |
 
 ## burner-city-2
 
@@ -90,7 +90,10 @@ is a sample. A machine holds when its looks span `sustainMinutes`, the newest is
 of them show it working, and it was never seen failed. Failed means `no_fuel`, `full_output`, blocked
 output, or two idle looks in a row (idle: not working, for example `no_ingredients` between two ore
 arrivals); a failure drops the machine's looks and the window starts again. The goal is done when
-`count` machines hold. Example, one furnace, 2 minutes: working at 0:00, `no_ingredients` at 1:00, working
+`count` machines hold. A goal with `"duty": true` (only with `sustainMinutes` on `working_count`) is for a machine that works in
+bursts, such as an inserter (about 1 s in 10). It holds when its looks since the last broken one
+(`no_power`, `no_fuel`, `not_connected`) span `sustainMinutes`, the newest is fresh and at least one look
+read working; idle looks cost nothing. It latches like any sustained goal. Example, one furnace, 2 minutes: working at 0:00, `no_ingredients` at 1:00, working
 at 2:00 is 2 of 3 working over 2 minutes, so it holds; `no_ingredients` at 1:00 and again at 1:30 does not.
 
 Freshness windows (game ticks, `rig/src/memory.ts`): inventory 1800, around 600, hovered entity 7200,

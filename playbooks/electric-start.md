@@ -1,6 +1,6 @@
 ---
 name: electric-start
-version: 3
+version: 4
 description: Load after steam power and automation: electric mining drills, a first assembling machine, an inserter and science packs made by a machine.
 applies: electric-start, builder
 ---
@@ -22,7 +22,7 @@ Goal: power runs, so mine, craft and research with it, not with burner drills al
 6. Assembling machine (needs automation): 9 plates, 5 gears, 3 circuits. Place near a pole,
    `set_recipe` iron-gear-wheel, `insert_into` plates, `look_at`: working. Later automation-science-pack.
 7. Inserter (1 circuit, 1 gear, 1 plate): `place_inserter` beside the machine, dropping into a chest;
-   a pole within 2.5 tiles. Read "power" (first), "pickup_from" and "drop_into" in the result.
+   a pole within 2.5 tiles. Read "power" (first), "pickup_from" and "drop_into" in the result. It works about 1 s in 10: `look_at` it now and then (one look working, none no_power, over 30 s).
 8. Packs: set the assembling machine to automation-science-pack with plates (and gears) in it; the goal is the machine working for a minute (`look_at` it now and then), so keep it fed.
 9. `take_from` the packs; `feed_lab` for the next research.
 

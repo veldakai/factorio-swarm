@@ -48,7 +48,9 @@ export function rateRequires(c: RateCheck, opts: CalcOptions = {}): Plan {
 /** later: the reason this goal is not reachable with today's hands. It is checked and shown but never handed out, and a run is complete without it. */
 export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; check?: Check; deadlineHours?: number; children?: Goal[]; later?: string;
   /** The check must hold at every evaluation for this many game minutes, ended by one fresh look that still shows it holding. */
-  sustainMinutes?: number };
+  sustainMinutes?: number;
+  /** With sustainMinutes on a working_count check: a machine that works in bursts (an inserter is working about 1 s in 10). It holds when its run since the last broken look spans the window and at least one look in it read working; idle looks cost nothing. */
+  duty?: boolean };
 export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[] };
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
@@ -94,6 +96,7 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR): Charter {
     if (g.kind !== 'milestone' && g.kind !== 'task') throw bad(`goal "${g.id}": kind must be milestone or task, not ${JSON.stringify(g.kind)}`);
     if (g.deadlineHours !== undefined && !(typeof g.deadlineHours === 'number' && g.deadlineHours > 0)) throw bad(`goal "${g.id}": deadlineHours must be a number above 0`);
     if (g.sustainMinutes !== undefined && !(typeof g.sustainMinutes === 'number' && g.sustainMinutes > 0)) throw bad(`goal "${g.id}": sustainMinutes must be a number above 0`);
+    if (g.duty !== undefined && !(g.duty === true && g.sustainMinutes !== undefined && g.check?.kind === 'state' && g.check.is === 'working_count')) throw bad(`goal "${g.id}": duty is true only with sustainMinutes on a working_count check`);
     if (g.later !== undefined && (typeof g.later !== 'string' || !g.later)) throw bad(`goal "${g.id}": later must be the reason, as text`);
     if (g.check !== undefined) checkOk(g.check, g.id, bad);
     const kids = g.children;
@@ -195,6 +198,8 @@ const FAILED = new Set(['no_fuel', 'full_output', 'waiting_for_space_in_destinat
 /** Share of looks that must show working: two thirds. */
 const WORKING_SHARE = 2 / 3;
 const KEEP_LOOKS = 60;
+/** A duty machine (see Goal.duty) is broken in these states; every other state, idle ones included, is between two bursts. */
+const BROKEN = new Set(['no_power', 'no_fuel', 'not_connected']);
 
 /**
  * A sustained working check judges the window, not each sample. Every look at a machine of the entity (a fact in Memory, counted once by
@@ -222,6 +227,7 @@ function windowed(g: Goal, c: { entity: string; count: number }, input: EvalInpu
     let run: LookSample[] = [];
     for (const s of list) {
       const idle = s.status !== 'working';
+      if (g.duty) { if (BROKEN.has(s.status)) run = []; else run.push(s); continue; }
       if (FAILED.has(s.status) || (idle && run.length && run[run.length - 1].status !== 'working')) run = [];
       else run.push(s);
     }
@@ -229,7 +235,7 @@ function windowed(g: Goal, c: { entity: string; count: number }, input: EvalInpu
     if (f.stale) { stale++; continue; }
     const span = run[run.length - 1].tick - run[0].tick;
     const working = run.filter((s) => s.status === 'working').length;
-    if (working < run.length * WORKING_SHARE) { waiting++; continue; }
+    if (g.duty ? working < 1 : working < run.length * WORKING_SHARE) { waiting++; continue; }
     mostSpan = Math.max(mostSpan, span);
     if (span >= need) holds++; else waiting++;
   }
