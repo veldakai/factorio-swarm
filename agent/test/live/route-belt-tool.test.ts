@@ -22,6 +22,7 @@ const hands = guardHands(Object.assign(p, { looks: new Looks(p) }), { board: new
 let chat = false;
 const tool = guardTools(defaultTools({ interrupted: async () => chat }), new Board(dir), 'a1').get('route_belt')!;
 
+await truth('return 1').catch(() => {}); // the first command on a fresh server only warns
 const home = await arena(truth);
 const o = { x: Math.floor(home.x), y: Math.floor(home.y) };
 await truth(`local s = P.surface

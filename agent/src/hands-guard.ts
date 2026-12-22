@@ -26,6 +26,7 @@ import type { PowerHands } from '../../rig/src/routines/power.ts';
 import type { PlanHands } from '../../rig/src/routines/build-plan.ts';
 import type { RouteHands } from '../../rig/src/routines/belt-route.ts';
 import type { SmelterHands } from '../../rig/src/routines/smelter.ts';
+import type { FeedHands } from '../../rig/src/routines/coal-feed.ts';
 
 declare const guarded: unique symbol;
 export type Pos = { x: number; y: number };
@@ -379,3 +380,5 @@ export function planHands(h: Hands): PlanHands { return bindAll(fullOf(h)) as Pl
 export function routeHands(h: Hands): RouteHands { return bindAll(fullOf(h)) as unknown as RouteHands; }
 /** build_smelter: as route_belt, plus the look at what stands around and the hover of the check. */
 export function smelterHands(h: Hands): SmelterHands { return bindAll(fullOf(h)) as unknown as SmelterHands; }
+/** build_coal_feed: as route_belt, plus the hover looks and the first coal by hand. */
+export function feedHands(h: Hands): FeedHands { return bindAll(fullOf(h)) as unknown as FeedHands; }

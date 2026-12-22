@@ -19,6 +19,7 @@ import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
+import { buildCoalFeed, COAL_FEED, FEED_MAX_SECONDS, MAX_BOILERS, MAX_DRILLS, MIN_DRILLS } from '../../rig/src/routines/coal-feed.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
@@ -27,7 +28,7 @@ import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waite
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
 import { powerLine, withPower } from './power-feedback.ts';
-import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, sizeOf, smelterHands } from './hands-guard.ts';
+import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -840,6 +841,42 @@ export const buildSmelterTool = (interrupted?: () => Promise<boolean>): Tool => 
   },
 }, ['inventory', 'around', 'at']);
 
+/** "x, y" as a position, null when it is neither that nor "nearest". */
+function placeOf(s: string): { x: number; y: number } | undefined | null {
+  if (s.trim() === 'nearest') return undefined;
+  const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(s);
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
+
+/** The build_coal_feed tool: a boiler that needs no hand again. */
+export const buildCoalFeedTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'build_coal_feed',
+  description:
+    'Feed a boiler with coal for good, so nobody carries coal to it again: burner drills on a coal patch that refuel themselves from the belt, a belt that finds its way to the boiler (as route_belt, undergrounds allowed), ' +
+    `and a burner inserter at the boiler and at up to ${MAX_BOILERS - 1} more boilers in the same row. It gives the machines their first coal and then looks whether coal arrives; if not, "broken" names the first broken link. ` +
+    'It needs no electricity. Call it with dry_run true first: "needs" is the bill (drills, burner inserters, belts, undergrounds, a little coal) and "missing" what your bag lacks. Without all parts it builds nothing. ' +
+    'Call it again for the same boiler to finish or repair the feed. Fails with "not started: the bag is short of", "no boiler at", "no coal patch on the map", "no way for a belt" or "built, but no coal reached the boiler".',
+  input_schema: schema({
+    x: { type: 'number', description: 'World x of the boiler.' }, y: { type: 'number', description: 'World y of the boiler.' },
+    patch: { type: 'string', description: 'A point on the coal patch as "x, y", or "nearest" for the nearest one you know.' },
+    drills: bounded({ type: 'integer', description: `Burner drills (${MIN_DRILLS} or more; about 3 for one boiler at full load, 5 for two). 0: enough for the boilers, or as many as you carry.` }, 0, MAX_DRILLS),
+    dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
+  }),
+  routine: { name: COAL_FEED.name, version: COAL_FEED.version },
+  // The rest of the line is not known before the look: the boiler is judged here, every piece again by the guarded hands.
+  effect: { cells: (i) => [{ x1: Number(i.x) - 2.5, y1: Number(i.y) - 2.5, x2: Number(i.x) + 2.5, y2: Number(i.y) + 2.5 }] },
+  deadlineSeconds: () => FEED_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
+    const patch = placeOf(String(i.patch));
+    if (patch === null) return { ok: false, reason: 'patch must be "nearest" or "x, y"' };
+    if (i.drills === 1) return { ok: false, reason: `drills must be 0 or ${MIN_DRILLS} to ${MAX_DRILLS}` };
+    const r = await buildCoalFeed(feedHands(h), { boiler: { x: i.x as number, y: i.y as number }, ...(patch ? { patch } : {}), ...(i.drills ? { drills: i.drills as number } : {}), dryRun: i.dry_run === true, ...ctx });
+    const { failed, already, coalAt, beltTiles, cleared, boilers, ...rest } = r;
+    return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), ...(boilers ? { boilers: boilers.map(pos1) } : {}), ...(coalAt ? { drills_at: pos1(coalAt), belt_tiles: beltTiles } : {}), already_there: already, ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed) } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
+
 export const setupPower: Tool = changing({
   name: 'setup_power',
   description:
@@ -1539,7 +1576,7 @@ export const lookShore: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,

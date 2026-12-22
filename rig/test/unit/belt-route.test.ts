@@ -192,6 +192,21 @@ test('layRoute: no path is tried once more on a wider look; a taken end is not',
   assert.equal(t.st.maps, 1);
 });
 
+test('layRoute: a run that was begun is remembered through a restart, and gone on with when some of it stands', async () => {
+  const { h } = hands({ bag: { 'transport-belt': 10 } });
+  await layRoute(h, { from: P(0, 0), to: P(9, 0), underground: false }); // the fake builds nothing: the run stays unfinished
+  const saved = JSON.parse(JSON.stringify(h.looks.memory.snapshot())), memory = new Memory();
+  memory.restore(saved);
+  const looked: string[] = [];
+  const again = hands({ bag: { 'transport-belt': 10 }, rows: (a) => { looked.push('land'); return Array.from({ length: a.h }, () => '1'.repeat(a.w)); } }); // the land is full of its own belts now
+  (again.h.looks as { memory: Memory }).memory = memory;
+  const raw = again.h.bridge.raw.bind(again.h.bridge);
+  (again.h.bridge as any).raw = async (r: any) => (r.code.includes('belt_to_ground_type == c.underground') ? { ok: true, result: JSON.stringify(Array.from({ length: 10 }, (_, i) => i < 4)) } : raw(r));
+  const r = await layRoute(again.h, { from: P(0, 0), to: P(9, 0), underground: false, dryRun: true });
+  assert.ok(r.ok && r.tiles === 10, JSON.stringify(r));
+  assert.deepEqual(looked, [], 'no new way is looked for');
+});
+
 test('layRoute: a sense that throws ends as a reason with the keys released', async () => {
   const { h, st } = hands({ over: { closeGui: async () => { throw new Error('senses: character is nil'); } } });
   const r = await layRoute(h, { from: P(0, 0), to: P(9, 0), underground: false });

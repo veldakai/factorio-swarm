@@ -11,6 +11,7 @@ const ctx = await connect();
 const { p, truth } = ctx;
 const hands = Object.assign(p, { looks: new Looks(p) });
 after(async () => { await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {}); p.close(); ctx.rcon.close(); });
+await truth('return 1').catch(() => {}); // the first command on a fresh server only warns
 const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
 
 /** Bare charted grass 90 x 60 east of the start with a lake (x 20 to 27, 21 tiles high) and a foreign belt at x = 40 that runs the whole height. */

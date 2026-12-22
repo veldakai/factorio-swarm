@@ -233,8 +233,6 @@ end
 return helpers.table_to_json(rows)`;
 
 export type RouteHands = PlanHands & { looks: Pick<Looks, 'map' | 'setRecipe' | 'memory'> };
-/** Largest side of one look (tiles). */
-const MAX_SIDE = 320;
 const inside = (a: Box, b: Box) => a.left_top.x >= b.left_top.x && a.left_top.y >= b.left_top.y && a.right_bottom.x <= b.right_bottom.x && a.right_bottom.y <= b.right_bottom.y;
 
 /** Shows a box as a player would (on the screen, else the map opened and panned there) and returns the part that was shown. */
@@ -383,7 +381,6 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
       let why = '';
       for (const grow of MARGINS) {
         const box = boxAround([A, B], grow);
-        if (box.right_bottom.x - box.left_top.x > MAX_SIDE + 2 * grow || box.right_bottom.y - box.left_top.y > MAX_SIDE + 2 * grow) break;
         const g = await lookGround(h, box);
         if (!g.ok) return fail(g.reason);
         const r = routeBelt(A, B, g.ground, { underground: max ? max - 1 : 0, endDirection: o.endDirection });

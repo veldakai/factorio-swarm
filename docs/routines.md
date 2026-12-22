@@ -13,6 +13,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_plan` | 2 | working; live tests pass (see below) |
 | `route_belt` | 2 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
+| `coal_feed` | 1 | working; unit and live tests pass, 30 game minutes untouched (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
 ## gather
@@ -255,6 +256,55 @@ Measured (Factorio 2.1.25, background client, a loaded machine), 8 furnaces, the
 One run with 24 electric furnaces, ore from a mining drill and plates led to a point: 342 parts in 232 s, close to the limit of 240 s;
 a slower one stops with `next` and the same call goes on. Its single drill fed only 2 of the 24 furnaces.
 
+## coal_feed
+
+Status: working, unit and live tested (`rig/test/live/coal-feed.test.ts`, `agent/test/live/coal-feed-tool.test.ts`).
+`buildCoalFeed(hands, {boiler, patch, drills})` (`rig/src/routines/coal-feed.ts`, tool `build_coal_feed`) feeds a boiler, and up to
+three more in the same row, from a coal patch for good.
+
+```
+> > > > > >  main belt, to the boilers      B B B  boiler (steam side up)
+^ i ^ i ^ i  side belts and inserters       B B B
+D D D D D D  burner drills, two by two        i    burner inserter
+D D D D D D                                 > > >  the belt runs past the back
+```
+
+Every drill drops on its own side belt. The inserter next to it takes coal from the main belt just after that coal has joined,
+and puts it back into the drill. So a drill feeds itself first and depends on no other drill. Two drills that face each other also
+keep each other fuelled, but nothing leaves such a pair for a belt. Everything burns coal, so a blackout cannot stop the feed.
+
+| Step | What happens |
+|---|---|
+| Look | The boiler and its row, the nearest known coal (or `patch`), the land between them on the map |
+| Plan | Drills as deep inside the coal as is worth the way (amounts are not on the map), the line as in `route_belt` |
+| Check | The bill against the bag: `needs`, `missing`. Short: nothing is built. `dry_run` always ends here |
+| Build | Drills, 3 coal in each, the belt, the boiler inserters. A burner inserter starts by itself on the first coal in its reach |
+| Watch | Waits until coal lies before every boiler and each boiler holds fuel (seen once, not watched further) |
+| Not there in time | Walks the line back and names the first broken link in `broken` |
+
+| Number | Value |
+|---|---|
+| A boiler at full load | burns 27 coal a minute |
+| A burner drill | digs 15 coal a minute and burns 2.25 |
+| Drills by default | 3 for one boiler, 5 for two, 7 for three; fewer when the bag holds fewer, at least 2 |
+
+The plan is remembered by the boiler's position (also in the resume file): the same call again finishes the feed, puts back what
+is gone, and gives coal to drills found without fuel by the call before.
+
+Measured (Factorio 2.1.25, background client; coal 62 tiles from the boilers behind a lake and a standing belt, 5 drills, two
+boilers with an engine each under a steady 1.5 MW):
+
+| What | Result |
+|---|---|
+| Bill | 98 belts, 2 undergrounds, 5 drills, 7 burner inserters, 15 coal |
+| Built | 135 to 142 s, coal in both boilers included |
+| 30 game minutes untouched (game speed 5 and 8) | both boilers held coal and both engines worked at every minute; 1220 coal dug |
+| The same call again | 20 s |
+| All coal taken away | the first call names the drills without fuel (146 s), the second starts them again (115 s) |
+
+Not handled: electric drills, joining a coal belt that stands already, steel furnaces or other users on the line, a patch that is
+running out.
+
 ## Facing
 
 `place` with a direction turns the cursor with R first and reads the built entity back. Two entities ignore it: an offshore pump takes its
@@ -433,7 +483,7 @@ stopped it sends no input again. The code is `rig/src/cancel.ts`; the loop start
 
 | Reason | Raised by |
 |---|---|
-| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`, `build_plan`, `route_belt`) |
+| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`, `build_plan`, `route_belt`, `build_coal_feed`) |
 | `timeout` | the deadline of the tool, or the end of the task's time |
 | `shutdown` | SIGINT or SIGTERM of the process |
 | `alarm`, `takeover` | nothing yet: they are for the intent queue ([agent-loop.md](agent-loop.md#intents)) |
@@ -479,10 +529,11 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `build_plan` | every half second; acted on at the next input, and before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
 | `route_belt` | as `build_plan` | the same; the same call continues it |
 | `build_smelter` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
+| `coal_feed` | as `build_plan`, and between two machines it fuels and two looks at the belt's end | the same; the same call continues it |
 | `setup_power`, `lay_belt`, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
 
 The question is `Ears.waiting()` (`agent/src/ears.ts`). For all but the filler it is the tool's `watch`, which stops the call with
-reason `chat` ([Stopping a call](#stopping-a-call)). The three builders end the same way for every other reason
+reason `chat` ([Stopping a call](#stopping-a-call)). The builders end the same way for every other reason
 (`timeout`, `died`, ...): ok, `interrupted` names it and `next` says to call again; only `chat` asks for an answer. It is only a pre-filter: any chat
 line by someone who is neither this agent nor another agent counts; the model step that follows decides what it means.
 A line that begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor says
@@ -508,6 +559,7 @@ task's own time limit).
 | `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
 | `route_belt` | 240 s + 30 s |
 | `build_smelter` | 240 s + 30 s |
+| `build_coal_feed` | 360 s + 30 s |
 | `wait_until` | its `max_seconds` (at most 150) + 60 s |
 
 At the deadline the call is stopped with reason `timeout`. A routine that heeds it returns what it did and the task goes on;
