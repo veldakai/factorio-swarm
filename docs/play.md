@@ -4,8 +4,8 @@ One command starts a local server on the game's default map, a few AI agents (ea
 its own hidden game client) and keeps watch while you play with them.
 
 Status: the start, the agents' play, status, stop and reload work (smoke run: two agents, five
-minutes, no human). **Not verified:** a human actually joining (the pause, the resume and
-the protection of your area are unit tested and the pause was tried by hand).
+minutes, no human). **Not verified:** a human actually joining (the pause and the
+resume are unit tested and the pause was tried by hand).
 
 ## Before you start (once)
 
@@ -47,8 +47,7 @@ About a minute later the agents are at work.
 | `--planner` | off | The planner (starter intent) sets the goals instead of the burner-city-2 charter |
 | `--agent-cap`, `--session-cap` | 1.00 per hour, 3.00 | USD limits per agent and for the session |
 | `--no-jev`, `--no-team` | on | Jev shadow mode, the shared team board |
-| `--ownership MODE` | `norm` | `open`, `norm` or `strict`, see below |
-| `--protect-humans` | off | Protect a square around each human who joins |
+| `--ownership MODE` | `norm` | `open` or `norm`, see below |
 | `--stream` | off | Clients in the watch profile (capturable) and the stream control server for OBS and the Stream Deck; `--stream-profile stream` for full quality. See [streaming.md](streaming.md) |
 | `--name play` | play | Names the session and its server; the same name reuses its map |
 
@@ -121,18 +120,18 @@ the last one left, and not in the first 30 s) and the agents are put to sleep wi
 When you join, both run again. With `--no-auto-pause` it never pauses. Autosave stays on
 (every 10 minutes).
 
-By default you get no protected area: agents follow the norm of players (below). With
-`--protect-humans`, when you join the board protects a square fixed at the point where you
-stood (radius 16 tiles, 32 by 32; falling back to radius 8, then 4). It does not follow you:
-every 20 s it widens to the box around what you built (by the game's own record of who placed
-it). An agent's claim in the way is taken back, and the agent is told once, in its next prompt.
-Inside it, and inside any area made with `swarm board protect`, agents change nothing, in every mode.
+Agents treat you as a teammate. They may fuel, empty, fix, extend and help take down what you
+built, as you may with theirs. They know where you are and what you built only by looking, or
+from chat: the supervisor asks the server for the names of the players online (for the pause),
+never for positions.
 
 | `--ownership` | Agents on your things and each other's |
 | --- | --- |
-| `open` | No checks; every touch is recorded |
-| `norm` (default) | Usually leave others' builds alone; fuel, ingredients, deliveries and building beside are fine; mining, picking up, taking out, rotating, changing a recipe or building over needs a stated reason, said in chat first, at most 10 per agent per run |
-| `strict` | The old hard rule: only what they placed; yours is refused. Exists if you want it |
+| `norm` (default) | They are told to play like a good teammate ([team.md](team.md)): help, fix obvious mistakes, leave enough in shared chests, ask before removing something large you are working on. A change to your build is said in chat |
+| `open` | No such text, nothing said in chat |
+
+Every touch of another's build is recorded on the board in both modes. A session started with a
+mode that no longer exists goes on in `norm` after a reload.
 
 Post an agreed build for the agents with `node agent/src/board.ts play plan YOUR_NAME "text" [X1 Y1 X2 Y2]`:
 it shows in every agent prompt, and placing complementary pieces along your work there is expected.
@@ -331,9 +330,8 @@ million input tokens: next to nothing.
 - The default map has biters and the agents do not fight. They can die.
 - They can idle or fail a task and retry; a run is not smooth yet.
 - The team of agents is new: two agents may still work on the same patch.
-- With `--protect-humans`, your protected area is fixed at the join point and widens around your builds with a delay
-  of up to 20 s; an agent's claim there is taken back. With `--planner` the agents get the
-  board and the ownership mode but not `--team`: team mode cuts a fixed charter into units
+- Nothing but the prompt keeps an agent from taking down something you still want. Tell it in chat.
+- With `--planner` the agents get the board and the ownership mode but not `--team`: team mode cuts a fixed charter into units
   and the planner rewrites the goals during the run, so there is no unit list to complete.
 - A long pause (hours) with the agents stopped was not tried; after a pause they can fail a
   call that was in flight and carry on.

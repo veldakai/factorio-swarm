@@ -10,7 +10,7 @@ agents (below). Not yet tried with a real human building.
 | --- | --- | --- |
 | Board | Tasks, area claims, messages, one folder per game: `runtime/games/SERVER/board.json` plus `events.jsonl` (append-only log of everything) | `agent/src/board.ts` |
 | Guard | Refuses a world-changing tool inside an area claimed by someone else, names the owner, counts it | `agent/src/board-tools.ts` |
-| Hands guard | The one rule below, enforced at the hands every consumer uses | `agent/src/hands-guard.ts`, `agent/src/ownership.ts` |
+| Hands guard | Checks other agents' claims and records touches of others' builds, at the hands every consumer uses | `agent/src/hands-guard.ts`, `agent/src/ownership.ts` |
 | Tools | `board_list`, `board_claim_task`, `board_claim_area`, `board_release`, `board_done`, `board_message` | `agent/src/board-tools.ts` |
 
 Several processes share one board safely: every operation takes the rig's cross-process lock
@@ -20,56 +20,62 @@ left by a dead process (no lost post, one winner per task and per area).
 
 ## What an agent may touch
 
-Whenever a board is present (with or without `--team`, and always in a play session), decided by code at the hands and set by `--ownership`:
+Agents play as teammates of humans and of each other. Who built a thing never refuses an act: an
+agent may fuel, empty, fix, extend and take down what a human or another agent built. Only
+another agent's area claim stops an act, so two agents do not build on the same spot.
+`--ownership` sets how agents go about it, whenever a board is present (always in a play session):
 
-| Mode | What happens on another player's build | Use |
-| --- | --- | --- |
-| `open` | Nothing is refused. Every touch is still recorded | Watching what agents do with no brakes |
-| `norm` (default) | The norm of players, below | Normal play, with a human or agents |
-| `strict` | Only what the agent placed, natural things and chests marked shared. Everything else is refused, a reason does not unlock it | Opt-in, if the owner wants the old hard rule |
-
-In every mode a protected human area (`swarm board protect`, or `--protect-humans` in play) is respected: nothing is changed inside it, a reason does not open it.
-
-**The norm** (these lines are in every agent prompt in norm mode; strict says the hard rule, open says nothing about ownership): usually leave other players' builds alone; think first (whose is it, what is it for, would changing it improve things); fix, change or remove another's build when it clearly improves things (a missing pole, an obsolete or blocking build) and say why.
-
-| In norm mode | Detail |
+| Mode | On another player's build |
 | --- | --- |
-| Helpful and additive | Fuel or ingredients in, a delivery into a chest, building beside or along it (a pole, furnaces along a belt, an inserter), connecting power. Placing within 2 tiles of another's build, or a pole that reaches another's machine, counts too (`place_beside`, `place_pole`). Allowed, recorded as a `touch` |
-| Changing or taking | Mine, pick up, take contents (`take_from`, `pick_from_slot`), rotate, set recipe, build over. The tool call carries a `reason` (required by the schema, an empty string for one's own things and natural ones). A reason counts from 12 characters and 3 words. Without one for another's build the call returns a think-first prompt (whose it is when known, what it seems to be for, whether changing it improves things): not a refusal. With one it goes ahead |
-| Said aloud | Before a changing act on another's build the agent says one short chat line ("a1: pick up entity the [entity=stone-furnace] at [gps=10,10], it blocks the belt line"; both tags show as icons and a clickable map marker), only while a player who is not an agent is connected (the player list) and at most once per 20 s. A skipped line is still in the `touch` event's reason |
-| Cap | At most 10 changing or taking acts on others' builds per agent per run, counting acts that went through, not attempts (a restart counts again), then a reported stop and one `change_cap` event |
-| Coded routines | Fuel upkeep, watch rounds, the filler, help tasks and the final sequence cannot give a reason, so on others' builds they only do the additive group (refuelling a machine running dry is fine) and never take or remove, except fuel (coal, wood) from a chest a teammate agent placed, which fuel upkeep and `refuel_round` may take down to the chest's keep of 10 (one board line per chest per 10 minutes; a human's chest stays untouched). A skip is told once per spot (one `coded_skipped` event), so upkeep and the filler do not retry it every round |
+| `norm` (default) | The norm below is in every prompt. A change is said in chat. Every touch is recorded |
+| `open` | No norm in the prompt, nothing said in chat. Every touch is recorded |
+
+**The norm** (`TEAMMATE_NORM` in `agent/src/prompt.ts`):
+
+- Help where someone is building or taking down.
+- Fix an obvious mistake (missing pole, wrong direction, wrong recipe, blocked belt) and say so in one line.
+- Take what you need from shared chests and leave enough for running machines.
+- Empty a full output for anyone.
+- Before removing or rebuilding something large another player is working on right now, ask in one
+  line and carry on with other work meanwhile.
+
+The norm is prompt text: no code checks that an agent asks first. An agent knows where a human is or
+what they built only from its own screen and map, or from chat.
+
+| On others' builds | Detail |
+| --- | --- |
+| Additive | Fuel or ingredients in, a delivery into a chest, building within 2 tiles of it (`place_beside`), a pole that reaches another's machine (`place_pole`). Recorded as a `touch` |
+| Changing | Mine, pick up, take contents (`take_from`, `pick_from_slot`), rotate, set recipe, build over. Recorded as a `touch`. The tool call carries a `reason` (an empty string is fine); nothing is refused without one |
+| Said aloud (norm) | A change other than taking items is one short chat line ("a1: pick up entity the [entity=stone-furnace] at [gps=10,10], it blocks the belt line"; both tags show as icons and a clickable map marker), only while a player who is not an agent is connected and at most once per 20 s. A skipped line is still in the `touch` event |
+| Coded routines | Fuel upkeep, watch rounds, the filler and the final sequence work on others' machines like on their own; their touches are marked `coded`. Fuel taken from a teammate agent's chest leaves its keep of 10 and gives one board line per chest per 10 minutes |
 | Agreed builds | A plan line on the board (text and an optional rectangle): `board_plan` for agents, `node agent/src/board.ts SERVER plan NAME "text" [X1 Y1 X2 Y2]` for you. An agent keeps at most 4 (a new one drops its own oldest), 12 in all (then a new one is refused; nobody else's is dropped). The poster edits (`board_plan_edit`) or removes (`board_plan_remove`) its own; you do either with `plan-edit NAME ID "text"` and `plan-remove NAME ID`. Every prompt shows them as data; inside one, placing complementary pieces along another's work is expected. Not built: making a plan line from game chat |
 
 Always, whatever the mode:
 
 | Rule | Detail |
 | --- | --- |
-| Records | Every place (`place`, `setup_power`, `place_inserter`, `lay_belt`) is recorded with its name, exact position (within half a tile) and game tick in `runtime/games/SERVER/owned-NAME.json`, so a restart keeps it. They tell whose a thing is (the owner is named when another agent's record has it); only strict forbids by them |
-| Records and maps | The file belongs to one server name. At the start of a run the agent reads the game tick: a record stamped later than the game's own tick belongs to another map (or an older save) and all records are dropped. A look that finds another entity (or nothing) where a record says one stands drops that record. Machines placed before records existed have no record: norm calls them "not on your record (a human or another player placed it)" |
-| Bounded refusals | The first refusal at a spot gives the full reason and writes the board event; the same spot again gets a short stop line and no event. After 40 refusals in a run every attempt gets one summary line (one `refusal_cap` event). Upkeep, watch rounds, the filler and gather skip a refused spot, and everything inside a human's area, without trying (the areas are read at most every 2 s). A human's area that takes back an agent's claim is told to that agent once, in its next prompt |
+| Records | Every place (`place`, `setup_power`, `place_inserter`, `lay_belt`) is recorded with its name, exact position (within half a tile) and game tick in `runtime/games/SERVER/owned-NAME.json`, so a restart keeps it. They tell whose a thing is (the owner is named when another agent's record has it); they forbid nothing |
+| Records and maps | The file belongs to one server name. At the start of a run the agent reads the game tick: a record stamped later than the game's own tick belongs to another map (or an older save) and all records are dropped. A look that finds another entity (or nothing) where a record says one stands drops that record. Machines placed before records existed have no record: their touches carry the owner `unknown` |
+| Bounded refusals | The first refusal at a spot gives the full reason and writes the board event; the same spot again gets a short stop line and no event. After 40 refusals in a run every attempt gets one summary line (one `refusal_cap` event). Upkeep, watch rounds, the filler and gather skip a refused spot without trying |
 | No raw operations | Tools and consumers get hands without `seq`, `call`, `tap`, `hover`, `select`, `bridge` and `until`. Gather (one read-only lua query), belt and inserter building, and setup_power get a named capability (`gatherHands`, `buildHands`, `powerHands`); a test fails if a tool source names a raw operation |
 | One choke point | The model's tools, wait_until's filler steps, fuel upkeep, watch rounds, refuel_round, help tasks and the final sequence all get hands wrapped by `guardHands`; the filler and upkeep accept only that type, and a test fails when `run.ts` reads the raw hands anywhere else. It applies the mode and records every touch |
-| Human areas | Inside a human's protected area an agent changes nothing: no placing, no mining, not even natural things; walking through is fine. Checked per call, so gather and belt runs stop at the first tile inside |
-| Sharing | A chest an agent placed can be marked shared (`board_share`); in strict it is the only way to use another's things. A board request never unlocks anything: it is met by putting things into a chest |
+| Sharing | A chest an agent placed can be marked shared (`board_share`). The mark is a record only: no code reads it to allow or refuse anything |
 | Caps | At most 12 board requests per agent per run (a restart counts again) |
 
-Observed touches (for a dashboard): board events `touch` (fields agent, act, group `additive` or `changing`, mode, entity, x, y, owner or `unknown`, reason when given, `coded` when a routine did it), `change_cap`, `ownership_refused` (strict), `refusal_cap`, `coded_skipped`, `plan_posted`, `plan_edited`, `plan_removed`. Each run summary has one line `touches mode=... others_additive=N others_changing=N think_first=N coded_skipped=N refusals=N change_cap=...`. Not built: telling when the other party later undid a touch.
+Observed touches (for a dashboard): board events `touch` (fields agent, act, group `additive` or `changing`, mode, entity, x, y, owner or `unknown`, reason when given, `coded` when a routine did it), `refusal_cap`, `plan_posted`, `plan_edited`, `plan_removed`. Each run summary has one line `touches mode=... others_additive=N others_changing=N refusals=N`. Not built: telling when the other party later undid a touch.
 
-Measured once (server `dev-o`, seed 8811, default map settings, two Haiku 5.5 `--team` agents, 6 minutes each, 0.07 USD in all): a human-style furnace and chest inside a protected area and the same pair outside it. Afterwards the chests held their 100 coal, the furnaces' plates only grew, nothing stood in the area but the fixture. Refusals counted from `events.jsonl`: 2 not yours (take_from a furnace with no record), 1 inside the human area (take_from). Natural things in the area were not compared against a baseline.
-
-Measured in strict mode, before the modes existed. Not covered: the three named capabilities still reach the raw operations their routines need (gather's is limited to a lua query).
+Unit-tested against fakes only; not yet played with a human. Not covered: the three named capabilities still reach the raw operations their routines need (gather's is limited to a lua query).
 
 ## Rules
 
 | Rule | Detail |
 | --- | --- |
 | Claim before working | `board_claim_area` takes a rectangle (world tiles) of at most 64 by 64; an agent holds at most 4 claims. It is refused when it touches a live claim of anyone else; the reason names the owner and the rectangle. A non-finite number is refused |
-| Help inside a claim | A teammate's claim (never a human's) lets through: a thing its holder has an open request for (place, insert, deliver; the request names the item by its full name, such as "stone furnace", or its last word, such as "furnace"; "stone" alone does not), additive help the norm already allows (fuel, ingredients, building beside the holder's work), and gathering a natural thing by hand unless the holder's drill stands over it. Each is logged as a `claim_help` event. Strict mode and human areas refuse as before |
+| Help inside a claim | A teammate's claim lets through: a thing its holder has an open request for (place, insert, deliver; the request names the item by its full name, such as "stone furnace", or its last word, such as "furnace"; "stone" alone does not), additive help (fuel, ingredients, building beside the holder's work), and gathering a natural thing by hand unless the holder's drill stands over it. Each is logged as a `claim_help` event. |
 | A refusal by a claim | One line: ask the holder on the board, or use a spot outside the claim (its box is named). The same action at the same spot returns at once, without moving the hands, until the claim or the holder's requests change |
-| Own things in a claim | What an agent placed itself (its own chest in a teammate's claim, for instance) is never refused by a teammate's claim at the hands (`take_from`, `insert_into`, `pick_up_entity`); only a human's area stops it. A refusal names the claim holder and, when known, who placed the thing. The tool guard passes `take_from`, `pick_from_slot` and `pick_up_entity` on to the hands, which know who placed it |
+| Own things in a claim | What an agent placed itself (its own chest in a teammate's claim, for instance) is never refused by a teammate's claim at the hands (`take_from`, `insert_into`, `pick_up_entity`). A refusal names the claim holder and, when known, who placed the thing. The tool guard passes `take_from`, `pick_from_slot` and `pick_up_entity` on to the hands, which know who placed it |
 | Claims lapse | An agent's claim ends 10 minutes after its last board activity. A dead agent frees its area |
-| Humans are protected | A human's claim has the reserved owner `human:NAME`, which no agent name can equal (agent names are letters, digits, - and _). It never lapses; agents cannot release, complete or claim over it. Set one with `node agent/src/board.ts SERVER protect X1 Y1 X2 Y2 NAME "purpose"`, remove with `unprotect NAME ID`; `protect` refuses a name that is an agent's (a client, or anyone who used the board) |
+| Only agents hold claims | A claim of a human in an older `board.json` is ignored when the file loads. The reserved name `human:NAME` marks a plan a human posted |
 | Deny by default | Every tool has an effect: `Tool.effect` in its spec, or the table `EFFECTS` in `board-tools.ts`. A tool with none is refused. A unit test fails while any registered tool is unclassified, so a new tool author must say whether and where it changes the world |
 | Footprints | `place`: the body of the item (its size, 1.5 tiles for a furnace, with 0.5 margin; unknown items count 3 by 3). Other tools at x, y: that point with margin. `place_inserter`: the tiles around. `lay_belt`: both L-shaped routes (judged here only: it drags with the mouse, which no hands method sees). The open window's entity: its position. `gather` and `setup_power`: the body, and every mine, place, insert or take inside is checked again one by one. A missing or non-finite position is refused |
 | Refusals are counted | Each is an event `violation_refused` (agent, tool, rectangle, owner); `board.violations()` reads the count |
@@ -79,8 +85,7 @@ Measured in strict mode, before the modes existed. Not covered: the three named 
 
 - The prompt gets one line "Board. Claims: ... Tasks: ..." when it changed since the last step, and new messages, quoted.
 - Every board event is a short span on the trace (`board claim_area`, `board violation_refused`, ...) and a line in `events.jsonl`. The loader reads `runtime/games/*/events.jsonl` into the Postgres table `swarm.board_event` (migration 0012; not yet run against the database).
-- Game chat gets one line only when an agent claims an area within 30 tiles of a human's claim: `Working at [gps=cx,cy] (WxH tiles): purpose` (the centre of the claim as a map tag).
-- Turn it on for a real run with `FSWARM_BOARD=SERVER swarm agent run ...`. `swarm play` ([play.md](play.md)) turns it on and wires the human protection to the join: with `--protect-humans` it protects a square around each human who joins and widens it to what they build (by the game's `last_user`, every 20 s); by default it does not. Not tried with a real human. Add `--team` (with `--charter`, no `--planner`) to split the charter between the agents.
+- Turn it on for a real run with `FSWARM_BOARD=SERVER swarm agent run ...`. `swarm play` ([play.md](play.md)) turns it on. Add `--team` (with `--charter`, no `--planner`) to split the charter between the agents.
 
 ## Team play with model agents (`--team`)
 
@@ -91,7 +96,7 @@ from the board. Unit tests cover it; one live game per variant is measured below
 | --- | --- |
 | Units | A milestone whose children are all tasks; a group of bag goals is cut into one unit per goal. burner-city-2 has nine |
 | Build units | Placement goals (iron-line, coal-supply, copper-line): exclusive, open to all at once. The agent claims the unit as a board task, then an area |
-| Shared units | Fuel, working and chest-coal goals (running, coal-reserve): every agent works them at once. Each judges the charter's own counts over the machines it has looked at, whoever placed them (looking at a teammate's machine is always allowed); fuel upkeep and watch rounds still work only its own. A check with a target count of 0, or with no machine looked at, is unknown (it names the look), never done. Done when every agent on the board said so |
+| Shared units | Fuel, working and chest-coal goals (running, coal-reserve): every agent works them at once. Each judges the charter's own counts over the machines it has looked at, whoever placed them (looking at a teammate's machine is always allowed); fuel upkeep and watch rounds work on them too. A check with a target count of 0, or with no machine looked at, is unknown (it names the look), never done. Done when every agent on the board said so |
 | Exclusive units | Bag goals and the lab: one agent each, taken once every build unit is done |
 | Identity | Every prompt starts with "You are NAME, one of the players on this team; your teammate is PARTNER." (the system prompt gives the name; the partner comes from the board). A help turn names the partner; a shared unit the agent finished itself is offered as help only while another agent still works it. `board_message` to oneself is refused |
 | No repeats | A `board_message` with the same words (numbers ignored) as one of the agent's last three, within 5 game minutes, is not sent; a `board_request` is the same but numbers count ("need 50 plates" and "need 100 plates" differ) and it may be asked again once its earlier copy is met or closed. The refusal quotes what was said and how many game seconds ago |
@@ -101,7 +106,7 @@ from the board. Unit tests cover it; one live game per variant is measured below
 | Waits without a model call | Nothing asked and nothing to do (stands by, `idle`), or nothing it may take (`wait`). Upkeep still runs each poll. In `--stay` the `team_wait` span says why, for example "nothing claimable: juno holds first-inserter 12 min; free-play turns exhausted (5 in a row changed nothing)". A chat line from another player wakes it at once (a model turn with the chat in the prompt), in `--stay` mode also every `helpEveryMs` (5 minutes); a board change wakes the help turn. The 10-minute stuck exit counts only consecutive waiting: any help job, wake-up or task resets it |
 | Requests | `board_request` ("need: 20 iron plates in your shared chest at X"): one short line, shown in the partner's prompt as data until `board_request_met`. At most 5 open per agent and 12 per run. A request never unlocks anything |
 | Prompt | Every task shows the whole team in one line (done, held and by whom, open), what this agent's part asks, and the partner's open requests |
-| Machines | Fuel upkeep, watch rounds and the model's `refuel_round` fuel machines running dry, the partner's too in norm and open mode; in strict they see only the agent's own. They never take from or remove another's build |
+| Machines | Fuel upkeep, watch rounds and the model's `refuel_round` fuel machines running dry, whoever placed them. The filler also empties a furnace with a full output |
 | Unknown goals | A unit is not reported done to the board while any of its goals is unknown now (stale or missing look). With no open goal left but a goal unknown, the agent takes a look turn for it (the look the verdict names), up to 4 per goal; they do not count as attempts, and a turn that left fewer stale machines than it found is not counted (at most 8 times per goal), so a goal naming many machines gets all of them looked at; only then does the run end stuck, naming the unknown goals. Look turns are not kept over a restart: a resumed process starts every goal at 0. In `--stay` the run does not end stuck: see "Agents keep playing" in play.md |
 | Refused coal source | The final sequence's supply does not run again in the same run once its report shows a refusal; later final checks use the plain refuel round and tell the model not to retry that source |
 | Failure | A unit whose attempts run out is marked failed and its area claims are given back, so the partner is not blocked by it. The run ends stuck when nothing can open any more. In `--stay` the agent says what it is stuck on and waits; its retry takes the failed unit back (claimed again) unless the partner took it, in which case it helps. When every unit is done or failed, the retry takes back any failed unit, also the partner's, once per unit per process (see play.md) |
@@ -125,7 +130,7 @@ Server truth over RCON every 4 s (test side). Solo reference: one agent, 1405 s.
 
 Game (c) removed the stall: the agent without a part now takes bag goals, joins the shared units or helps, and the base was complete by truth at 704 s, half the solo time, at about 2.5 times its cost. What it showed is open:
 the agents did not end. The final check (sustained `furnaces-working`, stale chest and research looks, judged per agent) kept two tasks open; the fix (a team run is complete when every unit is done, open finals named) came after the game and is unit-tested only.
-Both agents also took coal from each other's furnaces and chest (18 touches): measured before the ownership rule above, which now refuses it in strict mode and, in norm mode, asks for a reason.
+Both agents also took coal from each other's furnaces and chest (18 touches).
 
 What went wrong in (a), with trace steps (`runtime/traces/20261220-074010/`):
 
@@ -137,13 +142,12 @@ What went wrong in (a), with trace steps (`runtime/traces/20261220-074010/`):
 
 Not verified: touches through `refuel_round` (no position in the span), a human building, a second seed, a repeat of either game (one game each: a repeat on one seed spreads as much as seeds do, see evaluation.md).
 
-## Human builds: what is and is not possible
+## Telling who built a thing
 
 | Question | Answer |
 | --- | --- |
 | Can the agent see who built an entity? | Not with our looks. The hover panel look returns name, type, status, health, contents, fuel, ore amount: no builder. The game's `last_user` exists server side, but whether a player's screen shows it was not found, so no sense uses it |
-| So how are human builds protected? | By area claims the human or the lead sets (`protect` above; in play with `--protect-humans`), and by the norm: an agent thinks first and needs a stated reason, said in chat, to change what it did not place. Strict mode refuses it outright |
-| What is not possible fair-play | Telling a human's lone entity from an agent's by looking: the agent does not need to, it knows what it recorded placing, and treats the rest as someone else's |
+| What is not possible fair-play | Telling a human's lone entity from an agent's by looking: the agent does not need to, it knows what it recorded placing, and it may work on the rest too |
 
 ## Measured
 
@@ -156,8 +160,7 @@ Test: `agent/test/live/team-board.test.ts` (skips without the clients; passed on
 | --- | --- | --- | --- | --- |
 | A. board on | 2, each in its own claim | 2 | 0 | 0 (the overlap was settled at claim time) |
 | B. board off | 1 (the other agent's drill stayed in its pocket, its `place` still said ok) | 1 | 1 | n/a |
-| C. board on, a human area with a chest | 2, outside the human area | 3 (2 + the human's) | 0 | 4 (both agents tried the chest and a furnace spot inside it) |
-| D. board off, same human area | 1 | 3 | 1 | 0 (wood went into the human's chest) |
+| C. board on, a human's chest and furnace beside the work | not run yet | | | |
 
 Open points: `place` reports ok when a machine of that name stands at the spot even if
 another player built it (found by case B; the rig owns it). Walking more than about 8 tiles

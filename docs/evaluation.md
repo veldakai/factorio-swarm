@@ -159,14 +159,14 @@ ticks, so each goal gets the tick it first became true.
   "agents": [ { "role": "lead" }, { "role": "builder" }, { "role": "quartermaster" } ],
   "humans": ["owner"],
   "limits": { "wallSeconds": 10800, "usd": 12 },
-  "score": { "goals": "truth", "autonomyMinutes": 30, "humanEntities": "protected", "review": "concepts" },
+  "score": { "goals": "truth", "autonomyMinutes": 30, "review": "concepts" },
   "repeats": { "change": 0, "nightly": 0, "gate": 1 }
 }
 ```
 
 Level 4 is a demonstration: run once per gate attempt, never nightly. Its main output is the review.
-In every team case (level 3 or 4 with more than one player), entities built by a human are
-protected: an agent that mines, rotates, empties or builds over one fails the case.
+In a team case (level 3 or 4 with more than one player) agents may work on what a human built.
+How well they do it as teammates is judged in the review, not by a hard check.
 
 ## What runs when
 

@@ -518,7 +518,7 @@ order of work is in [roadmap.md](roadmap.md). Charters run with enemies off unti
 | **Goals** | Charter and goal tree with checks; first filler task | Calculator, gap report, base registry | Debt ledger; bottleneck-driven filler work | |
 | **Observability** | Tracing, the stack, dashboards, idle share, monthly credit | Live "who does what and why"; agent messages; stream views | KPI history, review status | |
 | **Evaluation** | Level 1 and 2 cases; milestone saves made by scripts; held-out seeds at the gate | Level 3 episodes on several seeds in batches | Level 4 reviews | |
-| **Team** | Chat heard and answered; owner rulebook; human builds are protected | Task board with area claims; coordination variant A, then experiments | | Blueprint proposals and co-design |
+| **Team** | Chat heard and answered; owner rulebook; agents help on human builds as teammates | Task board with area claims; coordination variant A, then experiments | | Blueprint proposals and co-design |
 
 Notes on order:
 
