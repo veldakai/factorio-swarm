@@ -289,8 +289,8 @@
           "id": "hands-reliability",
           "title": "Hand defects found by the seed study",
           "state": "doing",
-          "changed": "2026-12-20",
-          "note": "normalise wall clock in guard-real-player test"
+          "changed": "2026-12-22",
+          "note": "clicks land on the intended tile or are not made"
         },
         {
           "id": "build-hands",
@@ -937,7 +937,7 @@
           "title": "Laying and removing belts leaves standing belts working",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "finding which belt step turns a standing tile"
+          "note": "review of belt guard, unit tests only"
         }
       ]
     },
