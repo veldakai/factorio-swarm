@@ -31,7 +31,7 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
   description:
     `Destroy a small biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms; counting all linked to the one aimed at; bigger ones it refuses) by turret creep and come back: puts gun turrets in range of one worm or spawner at a time, loads them, shoots what charges, moves the turrets forward and picks them up after. ` +
     'Carry at least 4 gun-turret, 80 firearm-magazine and a gun with ammunition (submachine gun is best); take 6 turrets and 120 magazines when you can. x, y: the nest, from look_threats. Say in chat that you go. ' +
-    'First call it with dry_run true: it says what you lack and how big the nest is. Breaks off when too hurt or out of parts; a chat line stops it (turrets then stay out there).',
+    'First call it with dry_run true: it says what you lack and how big the nest is. Breaks off when too hurt or out of parts; a chat line stops it: you then step back out of reach and it says where turrets were left, fetch those later.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds', 'dry_run'],
     properties: {
@@ -43,12 +43,10 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
   routine: { name: CLEAR_NEST.name, version: CLEAR_NEST.version },
   effect: 'global', // turrets go down far from the base and come back
   deadlineSeconds: (i) => (i.dry_run ? 60 : Math.min(Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), MAX_CLEAR_SECONDS) + 45),
+  // Chat is not watched here: a stopped call may send no input, and the body has to walk out first (the routine asks).
   watch: (h) => {
     const died = hasDied(h);
-    return async (): Promise<StopReason | undefined> => {
-      if (interrupted && (await interrupted().catch(() => false))) return 'chat';
-      return (await died?.()) ? 'died' : undefined;
-    };
+    return async (): Promise<StopReason | undefined> => ((await died?.()) ? 'died' : undefined);
   },
   async run(h, i, ctx) {
     const target = { x: Number(i.x), y: Number(i.y) };
@@ -71,7 +69,7 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
         };
       } catch (e) { return { ok: false, reason: (e as Error).message }; }
     }
-    const r = await clearNest(hands, { target, charted: nests, maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(ctx ? { signal: ctx.signal } : {}) });
+    const r = await clearNest(hands, { target, charted: nests, maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(interrupted ? { chat: interrupted } : {}), ...(ctx ? { signal: ctx.signal } : {}) });
     try { for (const k of ['around', 'at', 'inventory', 'map', 'threats']) h.looks.changed(k); h.looks.memory.invalidate('threats', 'me'); } catch { /* only notes */ }
     return r as unknown as ToolResult;
   },

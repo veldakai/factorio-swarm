@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 5
+version: 6
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -45,8 +45,10 @@ every 10 minutes, and after adding boilers or drills. Tell the human what it fou
 `dry_run` first: it names what you lack. The limits count the whole linked base: the nests within 40
 tiles of the place you name and all linked to them by gaps of up to 40. Aiming at the edge of a big base
 does not make it small. Carry 6 gun turrets, 120 firearm magazines and a submachine
-gun (at least 4 turrets and 80 magazines). Say in chat that you go.
+gun (at least 4 turrets and 80 magazines). A pistol passes the check, but a submachine gun is much better.
+Go only when a teammate covers the base. Say in chat that you go.
 
-Expect about 2 minutes and the loss of 2 or 3 turrets and 60 magazines. It refuses a bigger nest: leave that
+Expect about 2 minutes; 4 or 5 of 6 turrets come back. A chat line stops the run: you step back out of
+reach first. After a stopped run, stay out of worm range, then fetch the turrets it names. It refuses a bigger nest: leave that
 one alone and strengthen the turrets on its side of the base. Do not go in by hand instead.
 Worms outrange turrets (small worm 25 tiles, gun turret 18), so do not build inside worm range by hand.

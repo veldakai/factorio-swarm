@@ -213,3 +213,42 @@ test('biters that arrive at home after the body are shot before the key comes up
   assert.ok(atHome > 6, `looked ${atHome} times at home`);
   assert.equal(w.log.filter((l) => l.startsWith('Space')).at(-1), 'Space up');
 });
+
+/** A chat line arrives as soon as `when` holds. */
+const chatWhen = async (when: (w: ReturnType<typeof world>) => boolean) => {
+  const w = world([worm(100, 0, 'small-worm-turret'), spawner(110)]);
+  let at: number | undefined;
+  const r = await w.run({ chat: async () => { if (!when(w)) return false; at ??= w.me.x; return true; } });
+  return { w, r, at: at! };
+};
+
+test('a chat line in the fight: it steps back behind its turrets and out of worm reach, shooting, and says what stands where', async () => {
+  const { w, r } = await chatWhen((w) => w.placed.length >= 4 && w.me.x > 60);
+  assert.equal(r.interrupted, 'chat');
+  const rear = Math.min(...w.placed.map((t) => t.x));
+  assert.ok(w.me.x < rear && 100 - w.me.x > wormRange(worm(0, 0, 'small-worm-turret')), `at ${w.me.x}, rear turret ${rear}`);
+  assert.ok(w.me.x > 0, 'not all the way home while turrets stand');
+  assert.equal(w.walks.at(-1)!.shooting, true);
+  assert.equal(w.log.filter((l) => l.startsWith('Space')).at(-1), 'Space up');
+  assert.ok(r.reason.includes(`${w.placed.length} of your turrets still stand at ${Math.round(w.placed[0].x)}, `), r.reason);
+  assert.equal(r.left_standing.length, w.placed.length);
+});
+
+test('a chat line before any turret stands: it walks home shooting', async () => {
+  const { w, r, at } = await chatWhen((w) => w.me.x > 30);
+  assert.ok(at > 30);
+  assert.deepEqual([w.me.x, w.walks.at(-1)!.shooting, w.placed.length], [0, true, 0]);
+  assert.match(r.reason, /a chat line is waiting; you walked back.*none of your turrets/);
+});
+
+test('a stop with the inventory open: the window is closed before the wheel zooms back', async () => {
+  const w = world([spawner(100)]);
+  const stop = new AbortController();
+  let open = false;
+  w.h.insertInto = async () => { open = true; stop.abort(new Cancelled('timeout')); return { ok: false }; };
+  w.h.closeGui = async () => { open = false; return { ok: true }; };
+  w.h.wheel = async (n) => { w.log.push(`wheel ${n}${open ? ' into the window' : ''}`); };
+  await w.run({ signal: stop.signal, screen: zooming(w, 1.7) });
+  assert.equal(stop.signal.aborted, true, 'it came to loading');
+  assert.equal(w.log.at(-1), 'wheel 15');
+});

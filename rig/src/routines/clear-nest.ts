@@ -47,6 +47,8 @@ const HOME_CLEAR = 24, HOME_CALM_MS = 1500;
 export const ACID_CLEAR = 3;
 /** Magazines that stay in the own gun. */
 const GUN_RESERVE = 10;
+/** A stop by chat ends this many tiles behind the rearmost turret, on the home side. */
+const BEHIND = 4, CHAT_EVERY_MS = 500;
 /** Seconds kept back for picking the turrets up again. */
 const PACK_SECONDS = 35;
 const WAIT_MS = 300, REFILL_MS = 5000, QUIET_MS = 2000;
@@ -100,6 +102,8 @@ export type NestHands = FightHands & {
 };
 export type ClearOptions = {
   target: Pos; maxSeconds: number; signal?: AbortSignal;
+  /** True when a chat line is waiting: the body is brought out of reach first, then the call ends. */
+  chat?: () => Promise<boolean>;
   /** Worms and spawners round the target as the map shows them. */
   charted: Nest[];
   /** For tests: one line per step. */
@@ -112,8 +116,10 @@ export type ClearResult = {
   turrets_back: number; turrets_lost: number; magazines_left: number;
   /** Own turrets still standing out there. */
   left_standing: Pos[];
+  interrupted?: 'chat';
 };
 
+class ChatStop extends Error {}
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const count = (inv: { name: string; count: number }[], name: string) => inv.reduce((n, i) => n + (i.name === name ? i.count : 0), 0);
 const bigWorm = (n: Nest) => !!n.name && /^(medium|big|behemoth)-worm/.test(n.name);
@@ -171,8 +177,17 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     held = down;
   };
   const stopped = () => { if (o.signal?.aborted) throw new Error(`stopped: ${(o.signal.reason as Error | undefined)?.message ?? 'interrupted'}`); };
+  let asked = -Infinity, chatted = false; // once stopped by chat the line is not asked for again
+  const heard = async () => {
+    if (chatted || !o.chat || now() - asked < CHAT_EVERY_MS) return;
+    asked = now();
+    if (!(await o.chat().catch(() => false))) return;
+    chatted = true;
+    throw new ChatStop('stopped: a chat line is waiting');
+  };
   const look = async () => {
     stopped();
+    await heard();
     const c = last = await read();
     if (c.health === null) throw new Error('you died');
     s = await screen();
@@ -293,6 +308,27 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       await sleep(WAIT_MS);
     }
   };
+  /** After a stop by chat: out of reach behind the own turrets, or home when none stands, shooting what follows. */
+  const retreat = async (start: Pos) => {
+    await h.closeMap(); // a window left open would keep the body from walking
+    await h.closeGui();
+    const me = (await look()).position;
+    let to = start;
+    if (mine.length) {
+      const near = (p: Pos) => Math.min(...known.map((n) => dist(n, p)));
+      const rear = mine.reduce((a, b) => (near(b) > near(a) ? b : a));
+      let d = BEHIND;
+      while (d < dist(rear, start) && worms().some((n) => dist(n, towards(rear, start, d)) < wormSafe(n) + 1)) d += 2;
+      if (d < dist(rear, start)) to = towards(rear, start, d);
+    }
+    if (dist(me, to) > 2) {
+      await hold(true);
+      const r = await h.walkTo(to, 1, HOME_MS);
+      if (!r.ok) throw new Error(`could not walk back: ${(r as { reason?: string }).reason ?? 'no way'}`);
+    }
+    await fend(mine.length ? 12 : HOME_CLEAR, HOME_CALM_MS, 0);
+    reason += mine.length ? '; you stepped back behind your turrets' : '; you walked back to where you started';
+  };
   /** The nest to take next: the outermost, worms before spawners. */
   const outermost = (from: Pos) => [...nests].sort((a, b) => (dist(a, from) - (a.worm ? 12 : 0)) - (dist(b, from) - (b.worm ? 12 : 0)))[0];
   /** To the staging point in legs, looking after each: a worm's size shows only on screen, and a big one ends the job here. */
@@ -336,13 +372,13 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     note('staged');
   };
 
-  let zoomed = 0, home: Pos = o.target;
+  let zoomed = 0, home: Pos = o.target, began: Pos | undefined;
   const end = now() + Math.min(o.maxSeconds, MAX_CLEAR_SECONDS) * 1000;
   try {
     await h.closeMap();
     await h.closeGui();
     let c = await look();
-    const start = home = c.position;
+    const start = home = began = c.position;
     let refill = now() + REFILL_MS, quiet: number | undefined, extra = 0, targetKey = '', resting = false;
     const big = tooBig(nests);
     const lack = lacking(c, await bag(TURRET));
@@ -437,23 +473,31 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     }
   } catch (e) {
     reason = (e as Error).message;
+    if (e instanceof ChatStop && began) {
+      try { await retreat(began); } catch (again) { reason += `; ${(again as Error).message}`; }
+    }
   } finally {
     // cleanup: these still go through after a chat or death stop, which blocks all other input
     await cleanup(async () => {
       if (held) {
         try { await h.key(SHOOT_KEY, false); } catch { await h.releaseAll().catch(() => {}); }
       }
+      // an open window would take the wheel and scroll instead of zooming
+      await h.closeMap().catch(() => {});
+      await h.closeGui().catch(() => {});
       await h.clearCursor().catch(() => {});
       if (zoomed) await h.wheel(zoomed).catch(() => {});
     }, 10_000);
   }
   try { last = await read(); } catch { /* keep the last read */ }
-  if (mine.length) reason += `; ${mine.length} of your turrets still stand at ${mine.map((t) => `${Math.round(t.x)}, ${Math.round(t.y)}`).join(' and ')}`;
+  if (mine.length) reason += `; ${mine.length} of your turrets still stand at ${mine.map((t) => `${Math.round(t.x)}, ${Math.round(t.y)}`).join(' and ')}: fetch them when it is safe`;
+  else if (chatted) reason += '; none of your turrets were left out';
   return {
     ok: cleared, cleared, reason,
     spawners_left: nests.filter((n) => !n.worm).length, worms_left: nests.filter((n) => n.worm).length,
     health: last?.health == null ? null : Math.round(last.health),
     turrets_back: back, turrets_lost: lost, magazines_left: last ? last.magazines + last.spare : 0,
     left_standing: mine,
+    ...(chatted ? { interrupted: 'chat' as const } : {}),
   };
 }

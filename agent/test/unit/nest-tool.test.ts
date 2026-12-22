@@ -21,6 +21,15 @@ function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: numb
 }
 const dry = (h: ReturnType<typeof hands>, x: number) => nestTool().run(h, { x, y: 0, max_seconds: 240, dry_run: true }) as Promise<any>;
 
+test('a waiting chat line is not a stop for the watch: the routine hears it and ends by itself', async () => {
+  const h = hands([{ x: 30, y: 0, worm: false }], []);
+  Object.assign(h, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), looks: { ...(h as any).looks, changed() {}, memory: { invalidate() {} } } });
+  const tool = nestTool(async () => true);
+  assert.equal(await tool.watch!(h)(), undefined);
+  const r = await tool.run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any;
+  assert.deepEqual([r.ok, r.interrupted], [false, 'chat'], JSON.stringify(r));
+});
+
 test('dry run: 2 spawners and 1 small worm on screen and on the map are counted once', async () => {
   const names = [['biter-spawner', false, 30], ['spitter-spawner', false, 36], ['small-worm-turret', true, 33]] as const;
   const r = await dry(hands(names.map(([, worm, x]) => ({ x, y: 0, worm })), names.map(([name, worm, x]) => ({ x, y: 0, worm, name }))), 33);
