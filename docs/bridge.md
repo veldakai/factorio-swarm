@@ -88,6 +88,9 @@ drifts from the server and is dropped ("desync"). Agents never get raw `lua`; th
 the curated queries in `rig/src/senses`, which also limit answers to what the player's
 force has actually charted or can see.
 
+In client Lua never call `can_insert` with an item that has durability, ammo or health: it
+desyncs the client (measured with `repair-pack`, 2.1.25; ore does not). Read the slots.
+
 ## How it works
 
 - **Input.** The game links SDL3 statically and exports its symbols. The bridge calls

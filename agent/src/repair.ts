@@ -54,9 +54,13 @@ export type DutyOptions = {
   trouble?: () => boolean;
 };
 
+/** No pack in the bag and not the parts to spare for n. */
+const lacks = (inventory: { name: string; count: number }[], n: number) => !inventory.some((i) => i.name === PACK && i.count > 0) && !!shortReserve(inventory, n);
+
 export function repairDuty(o: DutyOptions): (signal?: AbortSignal) => Promise<UpkeepReport | undefined> {
   // Both live in this process: a restart tries everything once again.
   let last = -Infinity, fails = 0; // runs in a row that mended nothing
+  let starved: number | undefined; // the last failure was for want of parts for this many packs
   const lost = new Map<string, { n: number; until: number }>();
   const trouble = o.trouble ?? recentTrouble;
   const gap = () => REPAIR_GAP_TICKS * 2 ** Math.min(fails, MAX_DOUBLINGS);
@@ -66,7 +70,11 @@ export function repairDuty(o: DutyOptions): (signal?: AbortSignal) => Promise<Up
     if (signal?.aborted || trouble()) return undefined;
     try {
       const tick = await o.tick();
-      if (tick - last < gap()) return undefined;
+      if (tick - last < gap()) {
+        // A backoff for want of material ends when the material is there; the shortest gap still holds.
+        if (starved === undefined || tick - last < REPAIR_GAP_TICKS || lacks((await o.hands.self()).inventory, starved)) return undefined;
+        fails = 0; starved = undefined;
+      }
       const me = await o.hands.self();
       if (me.opened !== 'none' || me.cursor) return undefined; // the model is using a window or its hand
       const seen = await o.hands.damaged();
@@ -81,6 +89,7 @@ export function repairDuty(o: DutyOptions): (signal?: AbortSignal) => Promise<Up
         const why = !(await o.hands.room()) ? FULL_BAG.replace(', then call again', '') : shortReserve(me.inventory, packsNeeded(near));
         if (why) {
           last = tick; fails++;
+          starved = lacks(me.inventory, packsNeeded(near)) ? packsNeeded(near) : undefined;
           return report(`Repair: the ${at.name} at ${at.position.x}, ${at.position.y} is damaged and you carry no repair pack; ${why}.`, false, false);
         }
       }
@@ -102,6 +111,8 @@ export function repairDuty(o: DutyOptions): (signal?: AbortSignal) => Promise<Up
           const n = (lost.get(repairKey(turret))?.n ?? 0) + 1;
           lost.set(repairKey(turret), { n, until: tick + SKIP_TICKS * 2 ** Math.min(n - 1, MAX_DOUBLINGS) });
         } else lost.delete(repairKey(turret));
+        const need = packsNeeded(r.still_damaged as unknown as Damaged[]);
+        starved = r.missing && lacks((await o.hands.self()).inventory, need) ? need : undefined;
       }
       const line = `Repair (done for you): ${r.repaired.length} repaired${r.still_damaged.length ? `, ${r.still_damaged.length} still damaged` : ''}${r.reason ? ` (${r.reason}${r.missing ? `: ${r.missing}` : ''})` : ''}.`;
       return report(line, r.repaired.length > 0, r.ok);
@@ -118,6 +129,6 @@ export const withRepair = (upkeep: Upkeep, repair: (signal?: AbortSignal) => Pro
     const first = await upkeep.step(s);
     if ((first && !('reminder' in first)) || s?.boundary === false || s?.watch) return first;
     const mended = await repair(s?.signal);
-    return first && mended ? { ...mended, line: `${first.line} ${mended.line}` } : mended ?? first;
+    return first && mended ? { ...mended, ran: first.ran || mended.ran, line: `${first.line} ${mended.line}` } : mended ?? first;
   },
 });

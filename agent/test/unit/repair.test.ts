@@ -66,6 +66,44 @@ test('a reminder does not hold the duty back and is kept', async () => {
   assert.equal((await step({ line: 'fuelled.', ran: true, ok: true }))!.line, 'fuelled.');
 });
 
+test('a merged report ran if either did', async () => {
+  for (const [a, b] of [[true, false], [false, true], [false, false]] as const) {
+    const up = withRepair({ step: async () => ({ line: 'a.', ran: a, ok: true, reminder: true }) } as never, async () => ({ line: 'b.', ran: b, ok: true, reminder: true }) as never);
+    assert.equal((await up.step({ boundary: true }))!.ran, a || b, `${a} ${b}`);
+  }
+});
+
+test('no craft when the area needs more packs than the check before the walk saw', async () => {
+  const inventory = parts(4); // twice the parts of one pack
+  const f = hands([], { inventory });
+  let looks = 0;
+  f.h.damaged = async () => (looks++ ? [turret(5, 100), turret(7, 100)] : [turret(5, 100)]);
+  const d = duty(f.h);
+  assert.match((await d())!.line, /no parts to spare.*needs 8 /);
+  assert.deepEqual(f.seen, []);
+  inventory.splice(0, 2, ...parts(8)); // the parts arrive: no doubled wait
+  tick += REPAIR_GAP_TICKS;
+  assert.ok(await d());
+  assert.deepEqual(f.seen, ['craft', 'craft']); // all of them, then one
+});
+
+test('a backoff for want of material ends when the material is there, after the shortest gap', async () => {
+  for (const arrival of [parts(4), [{ name: 'repair-pack', count: 1 }]]) {
+    const inventory: { name: string; count: number }[] = [];
+    const d = duty(hands([turret(5, 100)], { inventory }).h);
+    await d();
+    tick += 2 * REPAIR_GAP_TICKS;
+    await d(); // failed twice: 12 minutes now
+    tick += REPAIR_GAP_TICKS;
+    assert.equal(await d(), undefined, 'still nothing in the bag');
+    inventory.push(...arrival);
+    tick -= 1;
+    assert.equal(await d(), undefined, 'one tick before the shortest gap');
+    tick += 1;
+    assert.ok(await d());
+  }
+});
+
 test('not while in trouble, not when a teammate has every turret', async () => {
   assert.equal(await duty(hands([turret(5, 100)]).h, { trouble: () => true })(), undefined);
   const f = hands([turret(5, 100)]);
