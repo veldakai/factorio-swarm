@@ -135,6 +135,42 @@ Measured: 6.8 s from the call to a powered lab (pump on a shore 8 tiles from the
 Measured (2.1.25, background client, seed 777 peaceful map, cold and warm): `look_shore` with no arguments from 73 to 113 tiles off the nearest water: 1.3 to 1.9 s in 2 map steps (5 to 6 s in 3 steps when the shore was 115 tiles away); the spots had a way on foot (walked to). A pond walled in 14 tiles from the lab was listed "not reachable" and not chosen; `setup_power` from 56 to 76 tiles away built at the real shore with a working engine in 23.1 s and 27.5 s.
 Not verified: two engines in a live game, a layout with pipes in a live game, setup_power on a west- or north-facing shore (`look_shore` and `place` were run live on all four facings; the unit tests cover the geometry).
 
+## build_plan
+
+Status: working, unit and live tested (`rig/test/live/build-plan.test.ts`, `agent/test/live/build-plan-tool.test.ts`).
+`buildPlan(hands, {entities, anchor})` (`rig/src/routines/build-plan.ts`, tool `build_plan`) builds up to 60 entities in one
+call. Code calls the same function; its result lists every entry by index.
+
+| Step | What happens |
+|---|---|
+| Look | A site on the screen is read there; one off the screen is looked at on the map first |
+| Check | Names, free ground, overlaps inside the plan, recipes, items in the bag. Nothing is touched yet |
+| Decide | Something cannot be built: the call ends with each reason, unless `partial` is true. `dry_run` always ends here |
+| Clear | Trees and rocks on the spots, at most 10; more are reported |
+| Build | Stands where the nearest entry and most others are in reach, builds item by item with the stack kept in the hand, then sets recipes |
+| Verify | Reads what stands at each entry: name, direction, underground end, recipe |
+
+| What stands at an entry | Result |
+|---|---|
+| The right thing | Skipped, so the same call again finishes a plan |
+| The right thing facing the wrong way | Turned with R |
+| The right machine without its recipe | The recipe is set; a different recipe is reported, not changed |
+| Anything else | Reported as in the way, never replaced. `move_by` names a shift of the whole plan (up to 6 tiles) that fits |
+
+`x` and `y` are centres, moved to where the game snaps them. `direction` means what it means for `place`; it is ignored for
+machines without a front (assembling machines, furnaces). An underground belt needs `underground`: input or output. The call stops
+after 5 failures in a row and when its time is up (30 s plus 2 s an entry and 4 s a recipe, at most 210 s). An area claimed by
+another agent refuses the whole call.
+
+Not handled: blueprints and ghosts, fuel, and a machine that needs its recipe before it can be turned.
+
+Measured (Factorio 2.1.25, background client, two runs):
+
+| Plan | Time |
+|---|---|
+| 20 mixed entities (drill, belts, underground pair, furnaces, inserters, poles, assembler with recipe), 2 trees | 16.2 s and 18.7 s: 0.81 and 0.93 s an entity |
+| 24 belts, 35 tiles away | 18.1 s and 18.8 s, map look and walk included |
+
 ## Facing
 
 `place` with a direction turns the cursor with R first and reads the built entity back. Two entities ignore it: an offshore pump takes its
@@ -315,6 +351,7 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `gather` | before every mining slice of at most 10 s | ok, `interrupted: "chat"`, `gathered`, `missing` |
 | `refuel_round` | before every machine | ok, `interrupted: "chat"`, rows so far, the rest "not visited" |
 | `wait_until`, filler | at the top of every filler round (steps are 10 s at most, idle sleeps 5 s) | the wait ends, result says "stopped because a chat line is waiting" |
+| `build_plan` | before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
 | `setup_power`, belts, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
 
 The signal is `Ears.waiting()` (`agent/src/ears.ts`), passed down as an `interrupted` callback. It is only a pre-filter: any chat
@@ -344,6 +381,7 @@ task's own time limit).
 | `gather` | its `max_seconds` (at most 180, default 180) + 30 s |
 | `refuel_round` | 240 s + 30 s |
 | `setup_power` | 170 s + 30 s |
+| `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
 | `wait_until` | its `max_seconds` (at most 150) + 60 s |
 
 Not safe to abandon: nothing can cancel a running routine, so a deadline that still fires stops the task (keys released).

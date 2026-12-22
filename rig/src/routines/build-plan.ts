@@ -328,22 +328,26 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
       const why = new Map<number, string>();
       const tried: Item[] = [];
       let halt: string | null = null;
+      let broke: unknown, bare = false; // a sense that threw; a machine whose recipe was not reached
       const turned = group.filter((i) => sites.get(i.index)!.there);
-      for (const i of [...turned, ...workOrder(group.filter((x) => !turned.includes(x)))]) {
-        halt = await stop();
-        if (halt) break;
-        tried.push(i);
-        const r = await one(h, i, sites.get(i.index)!.there);
-        if (r.ok) { row = 0; continue; }
-        why.set(i.index, r.reason);
-        if (gone(r)) { halt = r.reason; break; }
-        if (++row >= MAX_FAILS_IN_A_ROW) { halt = `${row} entries in a row failed, the last: ${r.reason}`; break; }
-      }
-      const c = await h.clearCursor(); // the windows of the recipes need an empty hand
-      if (c.ok && (!halt || halt === 'chat')) for (const i of tried) if (i.recipe && !why.has(i.index)) {
-        const r = await h.looks.setRecipe({ name: i.name, position: i.position }, i.recipe);
-        if (!r.ok) why.set(i.index, `stands, but its recipe was not set: ${r.reason}`);
-      }
+      try {
+        for (const i of [...turned, ...workOrder(group.filter((x) => !turned.includes(x)))]) {
+          halt = await stop();
+          if (halt) break;
+          tried.push(i);
+          const r = await one(h, i, sites.get(i.index)!.there);
+          if (r.ok) { row = 0; continue; }
+          why.set(i.index, r.reason);
+          if (gone(r)) { halt = r.reason; break; }
+          if (++row >= MAX_FAILS_IN_A_ROW) { halt = `${row} entries in a row failed, the last: ${r.reason}`; break; }
+        }
+        const c = await h.clearCursor(); // the windows of the recipes need an empty hand
+        for (const i of tried) if (i.recipe && !why.has(i.index)) {
+          if (!c.ok || (halt ??= await stop())) { bare = true; break; }
+          const r = await h.looks.setRecipe({ name: i.name, position: i.position }, i.recipe);
+          if (!r.ok) why.set(i.index, `stands, but its recipe was not set: ${r.reason}`);
+        }
+      } catch (e) { broke = e ?? new Error('unknown error'); }
       // What counts is what stands there now.
       const after = await readSite(h, tried);
       tried.forEach((i, k) => {
@@ -353,7 +357,8 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
           : s.person ? `${s.person === 'you' ? 'your own character' : s.person} stands on the spot` : why.get(i.index) ?? 'it is not there after building');
       });
       work = work.filter((i) => !tried.includes(i));
-      if (halt && work.length) return halt;
+      if (broke) throw broke;
+      if (halt && (work.length || bare)) return halt;
     }
     return null;
   };

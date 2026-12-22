@@ -1,0 +1,261 @@
+// Unit: build_plan on a small fake world. The fake answers the three read-only queries (prototypes, green or red, what stands) and
+// builds what place is asked for, so what counts is what stands afterwards.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bestStand, buildPlan, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, spotOf, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
+import { boxAt, DIR_NUM, type Dir, type Proto } from '../../src/build.ts';
+import { clickable, clickBox } from '../../src/player.ts';
+
+const P = (x: number, y: number) => ({ x, y });
+type Ent = { name: string; type: string; x: number; y: number; dir: number; end?: 'input' | 'output'; recipe?: string };
+const TYPES: Record<string, [type: string, half: number, turns: boolean]> = {
+  'stone-furnace': ['furnace', 0.7, true], 'transport-belt': ['transport-belt', 0.4, true], inserter: ['inserter', 0.15, true], 'small-electric-pole': ['electric-pole', 0.15, false],
+  'underground-belt': ['underground-belt', 0.4, true], 'assembling-machine-1': ['assembling-machine', 1.2, true], 'wooden-chest': ['container', 0.35, false], 'tree-01': ['tree', 0.2, false], 'big-rock': ['simple-entity', 0.8, false],
+};
+const reach = { build: 10, reach: 10, resource: 2.7 };
+
+function world(o: { bag?: Record<string, number>; ents?: Ent[]; over?: (h: any, st: any) => Record<string, unknown> } = {}) {
+  const st = { pos: P(0, 0), ents: [...(o.ents ?? [])], bag: { ...(o.bag ?? {}) } as Record<string, number>, log: [] as [string, ...unknown[]][], releases: 0, lua: [] as string[] };
+  const box = (e: { name: string; x: number; y: number }) => { const h = TYPES[e.name][1]; return { left_top: P(e.x - h, e.y - h), right_bottom: P(e.x + h, e.y + h) }; };
+  const cut = (a: any, b: any) => a.left_top.x < b.right_bottom.x && b.left_top.x < a.right_bottom.x && a.left_top.y < b.right_bottom.y && b.left_top.y < a.right_bottom.y;
+  const same = (e: Ent, name: string, p: any) => e.name === name && Math.abs(e.x - p.x) < 0.1 && Math.abs(e.y - p.y) < 0.1;
+  const find = (name: string, p: any) => st.ents.find((e) => same(e, name, p));
+  const answer = (code: string): unknown => {
+    const A = JSON.parse(code.match(/\[==\[(.*)\]==\]/s)![1]);
+    if (code.includes('fluidbox_prototypes')) return Object.fromEntries(A.names.filter((n: string) => TYPES[n] || n === 'fish').map((n: string) => {
+      const [, h, turns] = TYPES[n] ?? ['', 0.4, false];
+      return [n, { name: n, item: n === 'fish' ? false : n, supports_direction: turns, box: { left_top: P(-h, -h), right_bottom: P(h, h) }, fluidboxes: {}, ...(n === 'underground-belt' ? { max_underground: 5 } : {}) }];
+    }));
+    if (code.includes('can_place_entity')) return A.list.map((c: any) => { const hit = st.ents.find((e) => cut(box(e), box({ name: c.name, ...c.position }))); return hit ? [false, hit.name] : c.position.x > 500 ? [false, false, true] : [true, false]; });
+    if (code.includes('belt_to_ground_type')) return A.list.map((c: any) => {
+      const t = find(c.name, c.position);
+      const hits = st.ents.filter((e) => e !== t && cut(box(e), c.box)).map((e) => ({ name: e.name, type: e.type, position: P(e.x, e.y), natural: e.type === 'tree' || e.type === 'simple-entity' }));
+      return { type: TYPES[c.name][0], water: false, hits: hits.length ? hits : {}, ...(t ? { there: { name: t.name, direction: t.dir, end: t.end, recipe: t.recipe } } : {}),
+        ...(c.recipe ? { recipe: { known: c.recipe !== 'nope', enabled: true, can: true } } : {}) };
+    });
+    if (code.includes('collision_mask.layers') || code.includes('cm.layers.player')) return {}; // obstacles: open ground
+    throw new Error('unexpected lua ' + code.slice(0, 80));
+  };
+  const hands: any = {
+    name: 'a1', window: { w: 1280, h: 720, pxPerPt: 2 }, bridge: { raw: async (r: any) => { st.lua.push(r.code); return { ok: true, result: JSON.stringify(answer(r.code)) }; } },
+    self: async () => ({ position: st.pos, reach, render_mode: 'game', scale: 1.25, opened: 'none', cursor: null, inventory: Object.entries(st.bag).map(([name, count]) => ({ name, count })) }),
+    view: async () => ({ position: st.pos, zoom: 1.5, render_mode: 'game', density: 2 }), ptsPerTile: () => 48, guiRects: async () => [],
+    closeGui: async () => ({ ok: true }), closeMap: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), releaseAll: async () => { st.releases++; },
+    walkTo: async (p: any) => { st.log.push(['walk', p]); st.pos = P(p.x, p.y); return { ok: true, position: p }; },
+    mine: async (t: any) => { st.log.push(['mine', t.name]); st.ents = st.ents.filter((e) => !same(e, t.name, t.position)); return { ok: true, gained: {} }; },
+    place: async (item: string, p: any, opts: any = {}) => {
+      st.log.push(['place', item, p, opts]);
+      if (st.ents.some((e) => cut(box(e), box({ name: item, ...p })))) return { ok: false, reason: 'not placed (blocked or out of reach)' };
+      if (!st.bag[item]) return { ok: false, reason: 'not in inventory' };
+      st.bag[item]--;
+      st.ents.push({ name: item, type: TYPES[item][0], x: p.x, y: p.y, dir: DIR_NUM[(opts.direction ?? 'north') as Dir], ...(item === 'underground-belt' ? { end: 'input' as const } : {}) });
+      return { ok: true, entity: {} };
+    },
+    rotateEntity: async (e: any, d: Dir) => {
+      st.log.push(['rotate', e.name, d]);
+      const t = find(e.name, e.position)!;
+      if (t.end && Math.abs(t.dir - DIR_NUM[d]) === 8) t.end = t.end === 'input' ? 'output' : 'input';
+      t.dir = DIR_NUM[d];
+      return { ok: true, entity: t };
+    },
+    looks: {
+      map: async (a: any) => { st.log.push(['map']); return { ok: true, value: { rect: { left_top: P(a.left_top.x - 1, a.left_top.y - 1), right_bottom: P(a.right_bottom.x + 1, a.right_bottom.y + 1) } } }; },
+      setRecipe: async (e: any, r: string) => { st.log.push(['recipe', r]); find(e.name, e.position)!.recipe = r; return { ok: true, recipe: r }; },
+    },
+  };
+  Object.assign(hands, o.over?.(hands, st) ?? {});
+  const did = (v: string) => st.log.filter((l) => l[0] === v);
+  return { h: hands as PlanHands, st, did, acts: () => st.log.filter((l) => l[0] !== 'map').length };
+}
+const belts = (n: number, y = 0.5): PlanEntry[] => Array.from({ length: n }, (_, k) => ({ name: 'transport-belt', x: k + 0.5, y, direction: 'east' as const }));
+const ent = (name: string, x: number, y: number, dir: Dir = 'north', more: Partial<Ent> = {}): Ent => ({ name, type: TYPES[name][0], x, y, dir: DIR_NUM[dir], ...more });
+
+test('order at one spot: the item with most entries first, one direction after the other, along the row, underground inputs before outputs last', () => {
+  const e = (name: string, x: number, direction?: Dir, underground?: string) => ({ name, position: P(x, 0), direction, underground });
+  const got = workOrder([e('underground-belt', 1, 'east', 'output'), e('pole', 9), e('belt', 3, 'north'), e('underground-belt', 0, 'east', 'input'), e('belt', 2, 'east'), e('belt', 1, 'north')]);
+  assert.deepEqual(got.map((i) => i.name + i.position.x), ['belt2', 'belt1', 'belt3', 'pole9', 'underground-belt0', 'underground-belt1']);
+});
+
+test('where to stand: the nearest entry is always clickable, few stops for a long row, never on a spot that is taken', () => {
+  const box = clickBox({ w: 1280, h: 720 }, 48, []);
+  const row = Array.from({ length: 30 }, (_, k) => P(k + 0.5, 0.5));
+  const free = (p: { x: number; y: number }) => Math.abs(p.y - 0.5) > 0.85;
+  let left = row, from = P(-3, 3), stops = 0;
+  while (left.length) {
+    const s = bestStand(from, left, box, 10, free)!;
+    assert.ok(s && free(s) && clickable(P(left[0].x - s.x, left[0].y - s.y), box, 10));
+    left = left.filter((t) => !clickable(P(t.x - s.x, t.y - s.y), box, 10));
+    from = s; stops++;
+  }
+  assert.ok(stops <= 3, stops + ' stops');
+  assert.equal(bestStand(P(0, 0), [P(1, 0)], box, 10, () => false), null);
+});
+
+test('overlaps: the later entry is named with the earlier one; touching bodies do not overlap', () => {
+  const proto = { box: { left_top: P(-0.7, -0.7), right_bottom: P(0.7, 0.7) } } as Proto;
+  const at = (x: number, y: number) => boxAt(proto, P(x, y), 'north');
+  assert.deepEqual([...planOverlaps([at(0, 0), at(2, 0), at(3, 0), at(0, 0)])], [[2, 1], [3, 0]]);
+});
+
+test('a pole and an inserter (bodies far under a tile) go to the tile centre, a furnace to the corner', () => {
+  const proto = (half: number) => ({ box: { left_top: P(-half, -half), right_bottom: P(half, half) } }) as Proto;
+  assert.deepEqual([spotOf(proto(0.1484375), 'north', P(3, 4)), spotOf(proto(0.4), 'north', P(3.5, 4.5)), spotOf(proto(0.7), 'north', P(3.2, 4))], [P(3.5, 4.5), P(3.5, 4.5), P(3, 4)]);
+});
+
+test('a mixed plan is built, verified by what stands; the same call again acts on nothing', async () => {
+  const w = world({ bag: { 'transport-belt': 5, 'stone-furnace': 1, inserter: 1, 'assembling-machine-1': 1, 'underground-belt': 2 } });
+  const plan: PlanEntry[] = [...belts(5), { name: 'stone-furnace', x: 2, y: 3 }, { name: 'inserter', x: 2.5, y: 1.5, direction: 'south' }, { name: 'assembling-machine-1', x: 7.5, y: 4.5, direction: 'east', recipe: 'iron-gear-wheel' },
+    { name: 'underground-belt', x: 5.5, y: 0.5, direction: 'east', underground: 'input' }, { name: 'underground-belt', x: 9.5, y: 0.5, direction: 'east', underground: 'output' }];
+  const r = await buildPlan(w.h, { entities: plan, anchor: P(1, 1) });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([r.placed.length, r.left, r.failed.length], [10, 0, 0]);
+  const out = w.st.ents.find((e) => e.name === 'underground-belt' && e.x === 10.5)!;
+  assert.deepEqual([out.dir, out.end], [4, 'output']);
+  assert.equal(w.st.ents.find((e) => e.name === 'assembling-machine-1')!.recipe, 'iron-gear-wheel');
+  const before = w.st.log.length;
+  const again = await buildPlan(w.h, { entities: plan, anchor: P(1, 1) });
+  assert.deepEqual([again.ok, again.placed.length, again.already.length, again.started, w.st.log.length], [true, 0, 10, false, before]);
+});
+
+test('a partial plan is finished: what stands is skipped, a wrong direction is turned, only the rest is counted against the bag', async () => {
+  const w = world({ bag: { 'transport-belt': 2 }, ents: [ent('transport-belt', 0.5, 0.5, 'east'), ent('transport-belt', 1.5, 0.5, 'north')] });
+  const r = await buildPlan(w.h, { entities: belts(4) });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([r.placed.map((s) => s.index), r.rotated.map((s) => s.index), r.already.map((s) => s.index)], [[2, 3], [1], [0]]);
+  assert.deepEqual([w.did('rotate').length, w.did('place').length], [1, 2]);
+  assert.ok(w.st.ents.every((e) => e.dir === 4));
+});
+
+test('without a direction, what stands is right whichever way it faces', async () => {
+  const w = world({ ents: [ent('inserter', 0.5, 0.5, 'west')] });
+  const r = await buildPlan(w.h, { entities: [{ name: 'inserter', x: 0.5, y: 0.5 }] });
+  assert.deepEqual([r.ok, r.already.length, w.acts()], [true, 1, 0]);
+});
+
+test('missing items are counted by item and nothing is started; partial builds as far as the bag goes', async () => {
+  const plan = [...belts(4), { name: 'stone-furnace', x: 2, y: 3 }];
+  const w = world({ bag: { 'transport-belt': 3 } });
+  const r = await buildPlan(w.h, { entities: plan });
+  assert.deepEqual([r.ok, r.missing, r.started, w.acts()], [false, { 'transport-belt': 1, 'stone-furnace': 1 }, false, 0]);
+  assert.match((r as any).reason, /^not started: the bag is short of 1 transport-belt, 1 stone-furnace$/);
+  const some = await buildPlan(w.h, { entities: plan, partial: true });
+  assert.deepEqual([some.ok, some.placed.length, some.failed.map((f) => [f.index, f.reason])], [false, 3, [[3, 'no transport-belt left in the bag'], [4, 'no stone-furnace left in the bag']]]);
+});
+
+test('impossible entries are each named with the reason and nothing is touched; a building in the way is never replaced; a free shift is found', async () => {
+  const w = world({ bag: { 'transport-belt': 9, 'stone-furnace': 2, 'assembling-machine-1': 1, 'underground-belt': 1 }, ents: [ent('wooden-chest', 1.5, 0.5)] });
+  const bad: PlanEntry[] = [...belts(2), { name: 'warp-core', x: 0.5, y: 3 }, { name: 'fish', x: 3.5, y: 3.5 }, { name: 'stone-furnace', x: 5, y: 3 }, { name: 'stone-furnace', x: 6, y: 3 },
+    { name: 'transport-belt', x: 0.5, y: 5.5, direction: 'up' as Dir }, { name: 'underground-belt', x: 2.5, y: 5.5, direction: 'east' }, { name: 'assembling-machine-1', x: 5.5, y: 6.5, recipe: 'nope' }];
+  const r = await buildPlan(w.h, { entities: bad });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.failed.map((f) => [f.index, f.reason]), [[1, 'wooden-chest at 1.5, 0.5 in the way'], [2, 'no entity of that name exists'], [3, 'cannot be built by hand'], [5, 'overlaps the stone-furnace at 5, 3 of this plan'],
+    [6, 'unknown direction "up"'], [7, 'say underground: input or output'], [8, 'unknown recipe nope']]);
+  assert.deepEqual([w.acts(), r.started, r.shift], [0, false, undefined]);
+  const row = await buildPlan(w.h, { entities: belts(3) });
+  assert.equal(Math.hypot(row.shift!.x, row.shift!.y), 1, JSON.stringify(row.shift));
+  assert.equal(w.st.ents.length, 1);
+});
+
+test('a dry run reports and touches nothing, also when all of it fits', async () => {
+  const w = world({ bag: { 'transport-belt': 3 }, ents: [ent('tree-01', 1.5, 0.5)] });
+  const r = await buildPlan(w.h, { entities: belts(3), dryRun: true });
+  assert.deepEqual([r.ok, r.left, r.clear, r.started, w.acts()], [true, 3, { 'tree-01': 1 }, false, 0]);
+});
+
+test('trees and rocks: exactly the limit is cleared and said, one more is reported', async () => {
+  const trees = (n: number) => Array.from({ length: n }, (_, k) => ent(k % 2 ? 'big-rock' : 'tree-01', k * 2 + 0.5, 0.5));
+  const plan = (n: number): PlanEntry[] => Array.from({ length: n }, (_, k) => ({ name: 'transport-belt', x: k * 2 + 0.5, y: 0.5, direction: 'east' as const }));
+  const w = world({ bag: { 'transport-belt': 20 }, ents: trees(MAX_CLEAR) });
+  const r = await buildPlan(w.h, { entities: plan(MAX_CLEAR) });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([r.clear, w.did('mine').length], [{ 'tree-01': 5, 'big-rock': 5 }, 10]);
+  const many = world({ bag: { 'transport-belt': 20 }, ents: trees(MAX_CLEAR + 1) });
+  const no = await buildPlan(many.h, { entities: plan(MAX_CLEAR + 1) });
+  assert.deepEqual([no.ok, no.failed.length, many.acts()], [false, 11, 0]);
+  assert.match(no.failed[0].reason, /11 trees and rocks on the site are more than 10/);
+});
+
+test('the list is limited to exactly the maximum', async () => {
+  const w = world({ bag: { 'transport-belt': 99 } });
+  assert.equal((await buildPlan(w.h, { entities: belts(MAX_ENTRIES), dryRun: true })).ok, true);
+  assert.match((await buildPlan(w.h, { entities: belts(MAX_ENTRIES + 1), dryRun: true }) as any).reason, /at most 60/);
+  assert.match((await buildPlan(w.h, { entities: [] }) as any).reason, /empty/);
+  assert.equal(planSeconds(belts(60)), 150);
+});
+
+test('uncharted ground is said, a site off the screen is looked at on the map first', async () => {
+  const w = world({ bag: { 'transport-belt': 1 } });
+  const r = await buildPlan(w.h, { entities: [{ name: 'transport-belt', x: 600.5, y: 0.5 }] });
+  assert.match(r.failed[0].reason, /not charted yet/);
+  assert.equal(w.did('map').length, 1);
+});
+
+test('a waiting chat line stops between two entities; the call after it builds only the rest', async () => {
+  const w = world({ bag: { 'transport-belt': 5 } });
+  let n = 0;
+  const r = await buildPlan(w.h, { entities: belts(5), interrupted: async () => { n++; return w.did('place').length >= 2; } });
+  assert.ok(r.ok && r.interrupted === 'chat', JSON.stringify(r));
+  assert.deepEqual([r.placed.length, r.left, w.did('place').length], [2, 3, 2]);
+  assert.match(r.next!, /the same list for the 3 not built/);
+  assert.ok(w.st.releases >= 1);
+  const rest = await buildPlan(w.h, { entities: belts(5) });
+  assert.deepEqual([rest.ok, rest.placed.length, rest.already.length], [true, 3, 2]);
+});
+
+test('out of time: what stands is a success with how to go on, nothing built is a failure', async () => {
+  const w = world({ bag: { 'transport-belt': 5 } });
+  const r = await buildPlan(w.h, { entities: belts(5), maxSeconds: 10, now: () => w.did('place').length * 6000 });
+  assert.deepEqual([r.ok, r.placed.length, r.left], [true, 2, 3]);
+  const none = await buildPlan(world({ bag: { 'transport-belt': 5 } }).h, { entities: belts(5), maxSeconds: 10, now: (() => { let t = 0; return () => (t += 11000); })() });
+  assert.deepEqual([none.ok, (none as any).reason], [false, 'timeout: nothing was built']);
+});
+
+test('a sense that throws in the middle (a dead character does this) ends as a result with what stands; input is released', async () => {
+  const w = world({ bag: { 'transport-belt': 5 }, over: (h, st) => { const place = h.place; return { place: async (...a: any[]) => { if (st.log.filter((l: any) => l[0] === 'place').length >= 2) throw new Error('senses: lua: character is nil'); return place(...a); } }; } });
+  const r = await buildPlan(w.h, { entities: belts(5) });
+  assert.deepEqual([r.ok, (r as any).reason, w.st.releases, r.placed.length, r.left], [false, 'no character', 1, 2, 2]);
+  assert.equal((await buildPlan(w.h, { entities: belts(5) })).already.length, 2, 'the next call sees what was built');
+});
+
+test('a chat line between building and the recipes: the machine is named as standing without one, the next call sets it', async () => {
+  const w = world({ bag: { 'assembling-machine-1': 1 } });
+  const plan: PlanEntry[] = [{ name: 'assembling-machine-1', x: 2.5, y: 4.5, recipe: 'iron-gear-wheel' }];
+  const r = await buildPlan(w.h, { entities: plan, interrupted: async () => w.did('place').length > 0 });
+  assert.deepEqual([r.ok, (r as any).interrupted, r.failed[0]?.reason], [true, 'chat', 'stands, but its recipe is not set']);
+  assert.equal((await buildPlan(w.h, { entities: plan })).ok, true);
+  assert.deepEqual([w.did('place').length, w.did('recipe').length], [1, 1]);
+});
+
+test('a death reported by place stops the call at once', async () => {
+  const w = world({ bag: { 'transport-belt': 5 }, over: (_h, st) => ({ place: async () => { st.log.push(['place']); return { ok: false, reason: 'you are dead: respawning in 9 s' }; } }) });
+  const r = await buildPlan(w.h, { entities: belts(5) });
+  assert.deepEqual([r.ok, w.did('place').length, r.left], [false, 1, 4]);
+  assert.match((r as any).reason, /you are dead/);
+});
+
+test('failures one after another are capped; the entries not tried are counted as left', async () => {
+  const w = world({ bag: { 'transport-belt': 9 }, over: (_h, st) => ({ place: async () => { st.log.push(['place']); return { ok: false, reason: 'refused: claimed by a2' }; } }) });
+  const r = await buildPlan(w.h, { entities: belts(9) });
+  assert.deepEqual([w.did('place').length, r.failed.length, r.left], [MAX_FAILS_IN_A_ROW, MAX_FAILS_IN_A_ROW, 9 - MAX_FAILS_IN_A_ROW]);
+  assert.match(r.failed[0].reason, /claimed by a2/);
+});
+
+test('an assembler that makes something else is not changed, one without a recipe gets it', async () => {
+  const plan: PlanEntry[] = [{ name: 'assembling-machine-1', x: 2.5, y: 2.5, recipe: 'iron-gear-wheel' }];
+  const other = world({ ents: [ent('assembling-machine-1', 2.5, 2.5, 'north', { recipe: 'copper-cable' })] });
+  const r = await buildPlan(other.h, { entities: plan });
+  assert.match(r.failed[0].reason, /makes copper-cable, not iron-gear-wheel/);
+  assert.equal(other.acts(), 0);
+  const bare = world({ ents: [ent('assembling-machine-1', 2.5, 2.5)] });
+  assert.equal((await buildPlan(bare.h, { entities: plan })).ok, true);
+  assert.deepEqual([bare.did('recipe').length, bare.did('place').length], [1, 0]);
+});
+
+test('the site query keeps to what the map shows and writes nothing', async () => {
+  const w = world({ bag: { 'transport-belt': 1 } });
+  await buildPlan(w.h, { entities: belts(1), dryRun: true });
+  const lua = w.st.lua.find((c) => c.includes('belt_to_ground_type'))!;
+  assert.match(lua, /if shown\(e\) and not skip/);
+  assert.match(lua, /if charted\(t\.position\.x, t\.position\.y\) then o\.water/);
+  assert.ok(!/create_entity|destroy|teleport|insert\(|set_recipe|storage/.test(lua));
+});
