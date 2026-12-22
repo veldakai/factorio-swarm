@@ -817,7 +817,7 @@
         {
           "id": "loop-cancel",
           "title": "Loop step 5: tools and routines can be cancelled",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "review findings: stop waits until standing, keep late success, build_plan and route_belt stop via signal"
         },
@@ -852,7 +852,14 @@
           "title": "Routine: self-feeding smelting column",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing 9012a43..e83a952 build_smelter"
+          "note": "fed marks, belt-end checks, belt contents, directions in looks"
+        },
+        {
+          "id": "cold-client-lag",
+          "title": "First actions on a fresh client are late or miss: wait until it has caught up",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "measuring the first actions on a fresh client"
         }
       ]
     },
@@ -1213,14 +1220,14 @@
         {
           "id": "no-human-protection",
           "title": "Remove human protection; agents cooperate like human teammates",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "re-review of fix round"
         },
         {
           "id": "loop-standstill",
           "title": "Loop step 1: no stand-still, blocked goals do not hold a stage",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "part A: bag out of the change signature, reasons and duties reach every agent"
         },
