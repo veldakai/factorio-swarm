@@ -571,3 +571,4 @@
 {"at":"2026-12-22T15:46:36.512Z","item":"look-threats","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing look-threats: code, unit tests, types, live traces (read only)"}
 {"at":"2026-12-22T15:46:36.679Z","item":"assembler-row","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing assembler-row: code, unit tests, types, live traces (read only)"}
 {"at":"2026-12-22T15:46:56.747Z","item":"assembler-row","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: foreign belt in relink, stop/deadline/cap in unclaimed"}
+{"at":"2026-12-22T16:01:14.908Z","item":"exact-insert","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fast insert_into: fewer clicks for many items"}
