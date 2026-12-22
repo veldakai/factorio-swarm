@@ -1,6 +1,7 @@
 // Combat senses, read only: the alerts this player sees (the icons at the bottom of the screen), the enemies on screen right now
 // and the own state (health, gun, ammunition, armour).
 import type { Bridge } from './bridge.ts';
+import { CROWD_TILES, noteSeen } from './refuge.ts';
 import { query, type Pos } from './senses.ts';
 
 export const MAX_ALERTS = 30;
@@ -9,7 +10,10 @@ export const MAX_HALF = { x: 64, y: 40 };
 
 export type AlertType = 'entity_under_attack' | 'entity_destroyed' | 'turret_fire';
 export type Alert = { type: AlertType; name: string; x: number; y: number; tick: number };
-export type Enemy = { name: string; kind: string; count: number; nearest: Pos; distance: number };
+export type Enemy = { name: string; kind: string; count: number; nearest: Pos; distance: number; /** how many of them are within CROWD_TILES */ near?: number };
+/** An own turret on screen. loaded: it has ammunition (the screen shows an icon on an empty one). */
+export type Turret = Pos & { loaded?: boolean };
+export type Friend = Pos & { name: string };
 export type Combat = {
   tick: number; position: Pos;
   health: number | null; maxHealth: number; // health null: no character (dead)
@@ -20,13 +24,15 @@ export type Combat = {
   /** Magazines in the main inventory (not in the gun). */
   spare: number;
   armour: string | null;
-  enemies: Enemy[]; turrets: Pos[];
+  enemies: Enemy[]; turrets: Turret[];
+  /** Other players of the own force on screen. */
+  friends?: Friend[];
   alerts: Alert[]; // newest first
 };
 
 const COMBAT = `local P = game.get_player(A.player)
 local surf, c = P.surface, P.character
-local out = {tick = game.tick, position = P.position, enemies = {}, turrets = {}, alerts = {}}
+local out = {tick = game.tick, position = P.position, enemies = {}, turrets = {}, alerts = {}, friends = {}}
 local types = {entity_under_attack = defines.alert_type.entity_under_attack, entity_destroyed = defines.alert_type.entity_destroyed, turret_fire = defines.alert_type.turret_fire}
 local mine = P.get_alerts{}[surf.index] or {}
 local all = {}
@@ -52,14 +58,26 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', typ
   if seen(p) then
     local d = math.sqrt((p.x - o.x) ^ 2 + (p.y - o.y) ^ 2)
     local g = by[e.name]
-    if not g then g = {name = e.name, kind = e.type, count = 0, distance = d, nearest = p}; by[e.name] = g; out.enemies[#out.enemies+1] = g end
+    if not g then g = {name = e.name, kind = e.type, count = 0, near = 0, distance = d, nearest = p}; by[e.name] = g; out.enemies[#out.enemies+1] = g end
     g.count = g.count + 1
+    if d <= A.close then g.near = g.near + 1 end
     if d < g.distance then g.distance, g.nearest = d, p end
   end
 end
 table.sort(out.enemies, function(x, y) return x.distance < y.distance end)
-for _, e in ipairs(surf.find_entities_filtered{area = area, force = P.force, type = {'ammo-turret', 'electric-turret', 'fluid-turret'}}) do
-  if #out.turrets < 8 and seen(e.position) then out.turrets[#out.turrets+1] = e.position end
+local guns = surf.find_entities_filtered{area = area, force = P.force, type = {'ammo-turret', 'electric-turret', 'fluid-turret'}}
+local function far(e) return (e.position.x - o.x) ^ 2 + (e.position.y - o.y) ^ 2 end
+table.sort(guns, function(x, y) return far(x) < far(y) end) -- the nearest are the ones kept
+for _, e in ipairs(guns) do
+  if #out.turrets < 24 and seen(e.position) then
+    local loaded = e.type == 'ammo-turret' and not e.get_inventory(defines.inventory.turret_ammo).is_empty()
+    out.turrets[#out.turrets+1] = {x = e.position.x, y = e.position.y, loaded = loaded}
+  end
+end
+for _, q in pairs(game.connected_players) do
+  if q.index ~= P.index and q.force == P.force and q.surface == surf and q.character and seen(q.position) then
+    out.friends[#out.friends+1] = {name = q.name, x = q.position.x, y = q.position.y}
+  end
 end
 out.magazines, out.spare, out.selectedSlot = 0, 0, 1
 if c then
@@ -84,11 +102,13 @@ return helpers.table_to_json(out)`;
 
 /** What is on this player's screen that matters in a fight. Reads only. */
 export async function readCombat(b: Bridge, player: string): Promise<Combat> {
-  const r = await query(b, COMBAT, { player, maxAlerts: MAX_ALERTS, half: MAX_HALF });
+  const r = await query(b, COMBAT, { player, maxAlerts: MAX_ALERTS, half: MAX_HALF, close: CROWD_TILES });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
-  return {
+  const out: Combat = {
     ...r, health: typeof r.health === 'number' ? r.health : null, maxHealth: r.maxHealth ?? 250,
     gun: r.gun ?? null, ammo: r.ammo ?? null, loadedSlot: r.loadedSlot ?? null, armour: r.armour ?? null,
-    enemies: list<Enemy>(r.enemies), turrets: list<Pos>(r.turrets), alerts: list<Alert>(r.alerts),
+    enemies: list<Enemy>(r.enemies), turrets: list<Turret>(r.turrets), friends: list<Friend>(r.friends), alerts: list<Alert>(r.alerts),
   };
+  noteSeen(b, out);
+  return out;
 }

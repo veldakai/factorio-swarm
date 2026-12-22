@@ -1,0 +1,103 @@
+// Against a crowd the fight does not stand: how many are too many for this gun, when a hurt body steps back, and where it goes
+// (loaded gun turrets this player has seen, else a teammate, else away). Turrets and teammates are remembered from the screen reads of
+// combat.ts, one memory per bridge, so it is lost on a restart.
+import type { Combat, Enemy } from './combat.ts';
+import type { Pos } from './senses.ts';
+
+/** Enemies that move and are this near count: for the crowd and for when to step back. */
+export const CROWD_TILES = 20;
+/** A longer walk than this to a turret is not made. */
+export const REFUGE_TILES = 60;
+/** Turrets this close to the nearest one are one group. */
+const GROUP_TILES = 8;
+/** Stand this far behind the group, seen from the enemy: still well inside the turrets' 18 tiles. */
+const BEHIND = 8;
+const TURRET_TICKS = 30 * 60 * 60, FRIEND_TICKS = 60 * 60;
+/** A negative age is a memory of another game. */
+const fresh = (age: number, most: number) => age >= 0 && age <= most;
+
+/** From data/base prototypes, 2.1.25. A small biter: 15 health, runs 12 tiles/s (a player 9), bites 7 every 35 ticks. A plain
+ *  magazine does 5 a shot, so 3 shots a small biter; the submachine gun fires 10 a second to 18 tiles, the pistol 4 to 15. */
+const GUNS: Record<string, { perSecond: number; range: number }> = { pistol: { perSecond: 4, range: 15 }, 'submachine-gun': { perSecond: 10, range: 18 } };
+const BITER_SPEED = 12, BITER_DPS = 12, SHOTS_PER_BITER = 3, HEALTH_BUDGET = 250 * 0.75;
+/** How many small biters one of these is worth (by the shots it takes, capped). */
+const WORTH: Record<string, number> = { 'small-spitter': 0.7, 'medium-spitter': 4, 'medium-biter': 10, 'big-spitter': 10, 'big-biter': 10, 'behemoth-spitter': 10, 'behemoth-biter': 10 };
+
+/** Small biters one player can stand against: those shot while they run in from the gun's range, plus those whose bites,
+ *  while the rest is shot, cost no more than three quarters of the health. Submachine gun 15, pistol (and anything else) 8. */
+export function crowdLimit(gun: string | null): number {
+  const g = GUNS[gun ?? ''] ?? GUNS.pistol!;
+  const kills = g.perSecond / SHOTS_PER_BITER;
+  return Math.floor(kills * (g.range - 0.5) / BITER_SPEED + Math.sqrt(2 * kills * HEALTH_BUDGET / BITER_DPS));
+}
+
+export const moves = (e: Enemy): boolean => e.kind !== 'turret' && e.kind !== 'unit-spawner';
+/** How many of this kind are within CROWD_TILES. */
+const close = (e: Enemy) => e.near ?? (e.distance <= CROWD_TILES ? e.count : 0);
+export const closeCount = (c: Pick<Combat, 'enemies'>): number => c.enemies.filter(moves).reduce((n, e) => n + close(e), 0);
+export const strength = (c: Pick<Combat, 'enemies'>): number => c.enemies.filter(moves).reduce((n, e) => n + close(e) * (WORTH[e.name] ?? 1), 0);
+
+/** Health share under which a fight gives up: a quarter against up to 3, 5 points more for each further enemy, at most three quarters. */
+export const giveUpBelow = (near: number): number => Math.min(0.75, 0.25 + 0.05 * Math.max(0, near - 3));
+/** And under which it steps back while shooting. */
+export const retreatBelow = (near: number): number => giveUpBelow(near) + 0.15;
+
+/** The key a turret or place is remembered by. */
+export const spot = (p: Pos): string => `${p.x},${p.y}`;
+type Seen = Pos & { tick: number };
+export type Memo = { turrets: Map<string, Seen>; friends: Map<string, Seen> };
+const memos = new WeakMap<object, Memo>();
+
+/** Adds what this screen shows to what is known; a turret seen empty is forgotten. */
+export function noteSeen(owner: object, c: Pick<Combat, 'tick' | 'turrets' | 'friends'>): Memo {
+  let m = memos.get(owner);
+  if (!m) memos.set(owner, (m = { turrets: new Map(), friends: new Map() }));
+  for (const t of c.turrets) {
+    const key = spot(t);
+    if (t.loaded === false) m.turrets.delete(key);
+    else if (t.loaded) m.turrets.set(key, { x: t.x, y: t.y, tick: c.tick });
+  }
+  for (const f of c.friends ?? []) m.friends.set(f.name, { x: f.x, y: f.y, tick: c.tick });
+  return m;
+}
+
+/** The same memory less the given spots. */
+export const without = (m: Memo, bad: Set<string>): Memo => ({
+  turrets: new Map([...m.turrets].filter(([, t]) => !bad.has(spot(t)))),
+  friends: new Map([...m.friends].filter(([, f]) => !bad.has(spot(f)))),
+});
+
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const along = (from: Pos, to: Pos, step: number): Pos => {
+  const d = dist(from, to) || 1;
+  return { x: Math.round((from.x + (to.x - from.x) / d * step) * 10) / 10, y: Math.round((from.y + (to.y - from.y) / d * step) * 10) / 10 };
+};
+
+export type Refuge = { kind: 'turrets' | 'teammate' | 'away'; to: Pos; turrets: Pos[] };
+
+/** Where to go from a crowd whose nearest member is at `enemy`. A turret or teammate that lies towards the enemy is left out. */
+export function pickRefuge(c: Pick<Combat, 'tick' | 'position'>, enemy: Pos, known: Memo | undefined): Refuge {
+  const at = c.position, behind = (t: Pos) => (dist(at, t) <= 8 && dist(at, t) < dist(at, enemy)) || // beside it, and not beyond the enemy
+    ((t.x - at.x) * (enemy.x - at.x) + (t.y - at.y) * (enemy.y - at.y)) / (dist(at, t) * (dist(at, enemy) || 1)) < 0.3;
+  const turrets = [...(known?.turrets.values() ?? [])].filter((t) => fresh(c.tick - t.tick, TURRET_TICKS) && dist(at, t) <= REFUGE_TILES && behind(t))
+    .sort((a, b) => dist(at, a) - dist(at, b));
+  if (turrets.length) {
+    const group = turrets.filter((t) => dist(t, turrets[0]!) <= GROUP_TILES);
+    const mid = { x: group.reduce((n, t) => n + t.x, 0) / group.length, y: group.reduce((n, t) => n + t.y, 0) / group.length };
+    return { kind: 'turrets', to: along(mid, { x: 2 * mid.x - enemy.x, y: 2 * mid.y - enemy.y }, BEHIND), turrets: group.map((t) => ({ x: t.x, y: t.y })) };
+  }
+  const friend = [...(known?.friends.values() ?? [])].filter((f) => fresh(c.tick - f.tick, FRIEND_TICKS) && dist(at, f) > 6 && dist(at, f) <= REFUGE_TILES && behind(f))
+    .sort((a, b) => dist(at, a) - dist(at, b))[0];
+  if (friend) return { kind: 'teammate', to: { x: friend.x, y: friend.y }, turrets: [] };
+  return { kind: 'away', to: along(at, { x: 2 * at.x - enemy.x, y: 2 * at.y - enemy.y }, 15), turrets: [] };
+}
+
+export type FellBack = { enemies: number; limit: number; gun: string | null; toward: Refuge['kind']; at: Pos; turrets: number; reached: boolean };
+
+/** What the model reads after falling back. */
+export function fallBackText(f: FellBack): string {
+  const to = `${Math.round(f.at.x)}, ${Math.round(f.at.y)}`;
+  const head = `${f.enemies} enemies came at you, more than your ${f.gun ?? 'gun'} can handle (about ${f.limit} small biters)`;
+  if (f.toward === 'turrets') return `${head}: you ${f.reached ? 'fell back behind' : 'were falling back to'} ${f.turrets} loaded gun turret${f.turrets === 1 ? '' : 's'} at ${to}. Put more gun turrets with ammunition there and call the team in chat.`;
+  return `${head}, and no loaded gun turret is known within ${REFUGE_TILES} tiles: you ${f.toward === 'teammate' ? `ran towards a teammate at ${to}` : 'ran away from them'}. Biters run faster than you: you need gun turrets with ammunition between you and them, and the team. Call the team in chat.`;
+}

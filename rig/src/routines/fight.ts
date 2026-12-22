@@ -3,15 +3,18 @@
 import type { Bridge } from '../bridge.ts';
 import { readCombat, type Combat, type Enemy } from '../combat.ts';
 import type { Pos } from '../senses.ts';
+import { closeCount, crowdLimit, giveUpBelow, moves, noteSeen, pickRefuge, retreatBelow, spot, strength, without, type FellBack, type Refuge } from '../refuge.ts';
 import { aimNear, type AimHands } from './aim.ts';
 
-export const FIGHT = { name: 'fight', version: 1 };
+export const FIGHT = { name: 'fight', version: 2 };
 export const MAX_FIGHT_SECONDS = 150;
 export const ARRIVE_TILES = 15;
 export const CLOSE_TILES = 13; // a pistol reaches 15
-export const RETREAT_BELOW = 0.4;
-export const GIVE_UP_BELOW = 0.25;
 export const QUIET_MS = 3000;
+/** On the way out of a crowd the gun is silent (shooting slows the walk) until they are this near. */
+export const BITING_TILES = 3;
+/** Running with nowhere to go, it shoots once they are this near. */
+const CHASED_TILES = 8;
 /** Worms and nests nearer than this keep the fight going; further ones are left alone. */
 export const NEST_TILES = 18;
 const HOP_MS = 1500;
@@ -43,6 +46,8 @@ export type FightResult = {
   enemies_left: number; health: number | null; max_health: number; magazines_left: number;
   /** From the alerts since a minute before the start. */
   destroyed: { name: string; x: number; y: number }[];
+  /** Too many came for one gun: where the body went. */
+  fell_back?: FellBack;
 };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -79,8 +84,13 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     await h.key(SHOOT_KEY, down);
     held = down;
   };
+  let fell: FellBack | undefined, refuge: Refuge | undefined;
+  const bad = new Set<string>(); // turrets and places given up in this fight
+  const memo = {}; // for a read that is not readCombat (which remembers by the bridge itself)
+  const known = () => noteSeen(h.bridge ?? memo, last!);
   const look = async () => {
     last = await read();
+    known();
     for (const e of last.enemies) seen[e.name] = Math.max(seen[e.name] ?? 0, e.count);
     return last;
   };
@@ -101,10 +111,55 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (o.signal?.aborted) { reason = `stopped: ${(o.signal.reason as Error | undefined)?.message ?? 'interrupted'}`; break; }
         c = await look();
         if (c.health === null) { reason = 'you died'; break; }
-        if (c.loadedSlot === null) { reason = `out of ammunition: ${MAGAZINE_HINT}`; break; }
+        if (c.loadedSlot === null && !fell) { reason = `out of ammunition: ${MAGAZINE_HINT}`; break; }
         if (now() >= end) { reason = 'the time is over'; break; }
-        const foes = foesOf(c), near = foes[0], hurt = c.health / c.maxHealth;
-        if (hurt < GIVE_UP_BELOW) {
+        const foes = foesOf(c), near = foes[0], hurt = c.health / c.maxHealth, crowd = closeCount(c);
+        const mover = c.enemies.find(moves);
+        if (!fell && mover && strength(c) > crowdLimit(c.gun)) {
+          refuge = pickRefuge(c, mover.nearest, known());
+          fell = { enemies: c.enemies.filter(moves).reduce((n, e) => n + e.count, 0), limit: crowdLimit(c.gun), gun: c.gun, toward: refuge.kind, at: refuge.to, turrets: refuge.turrets.length, reached: false };
+          quiet = undefined; stuck = 0; from = undefined;
+        }
+        if (fell) {
+          let r: Refuge = refuge!;
+          const m = known();
+          const at = (p: Refuge) => dist(c.position, p.to) <= (p.kind === 'teammate' ? 5 : 1.5);
+          stuck = r.kind !== 'away' && !at(r) && from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
+          // What it was going to (or stands behind) is no good: emptied, destroyed, gone, or the way to it is blocked.
+          const gone = stuck >= 3 || (r.kind === 'turrets'
+            ? !r.turrets.some((t) => m.turrets.has(spot(t))) || (at(r) && !c.turrets.some((x) => x.loaded && r.turrets.some((t) => spot(t) === spot(x))))
+            : r.kind === 'teammate' && at(r) && !c.friends?.some((f) => dist(f, c.position) <= 10));
+          if (gone) for (const t of r.kind === 'turrets' ? r.turrets : [r.to]) bad.add(spot(t));
+          if (gone || (r.kind === 'away' && mover)) { // while running, a turret that comes into sight is taken
+            const next = pickRefuge(c, mover?.nearest ?? o.target, without(m, bad));
+            if (gone || next.kind !== 'away') {
+              r = refuge = next;
+              Object.assign(fell, { toward: r.kind, at: r.to, turrets: r.turrets.length, reached: false });
+              stuck = 0; from = undefined;
+            }
+          }
+          fell.reached ||= r.kind !== 'away' && at(r);
+          if (!mover) {
+            await hold(false);
+            quiet ??= now();
+            if (now() - quiet >= QUIET_MS) { ok = fell.reached; reason = 'fell back from a crowd; no enemy on screen any more'; break; }
+          } else quiet = undefined;
+          if (fell.reached) {
+            // Stand behind the turrets (or beside the teammate) and shoot from there, however hurt: there is nowhere better.
+            if (mover) await hold(true);
+            await sleep(250);
+          } else if (r.kind === 'away') {
+            if (!mover) { await sleep(250); continue; }
+            await hold(mover.distance <= CHASED_TILES);
+            await h.walkTo(pickRefuge(c, mover.nearest, undefined).to, 1, HOP_MS);
+          } else {
+            from = c.position;
+            await hold(!!mover && mover.distance <= BITING_TILES);
+            await h.walkTo(r.to, 1, HOP_MS);
+          }
+          continue;
+        }
+        if (hurt < giveUpBelow(crowd)) {
           const follows = c.enemies.find((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner' && e.distance <= FOLLOW_TILES);
           if (follows) { await hold(true); await h.walkTo(retreatPoint(c.position, follows.nearest, c.turrets, 10), 1, HOP_MS); continue; }
           reason = 'too hurt: gave up and stepped back; health comes back by itself, or come again with turrets or help';
@@ -113,7 +168,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (near) {
           quiet = undefined; stuck = 0; from = undefined;
           await hold(true);
-          if (hurt < RETREAT_BELOW) await h.walkTo(retreatPoint(c.position, near.nearest, c.turrets), 1, HOP_MS);
+          if (hurt < retreatBelow(crowd)) await h.walkTo(retreatPoint(c.position, near.nearest, c.turrets), 1, HOP_MS);
           else if (near.distance > CLOSE_TILES) await h.walkTo(near.nearest, CLOSE_TILES - 1, HOP_MS);
           else await sleep(250);
           continue;
@@ -148,6 +203,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     enemies_left: c ? threatening(c.enemies).reduce((n, e) => n + e.count, 0) : 0,
     health: c?.health == null ? null : Math.round(c.health), max_health: c?.maxHealth ?? 250,
     magazines_left: c ? c.magazines + c.spare : 0,
+    ...(fell ? { fell_back: fell } : {}),
     destroyed: (c?.alerts ?? []).filter((a) => a.type === 'entity_destroyed' && a.tick >= startTick - 3600)
       .map((a) => ({ name: a.name, x: round(a.x), y: round(a.y) })),
   };

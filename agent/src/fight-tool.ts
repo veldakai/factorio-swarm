@@ -3,6 +3,7 @@
 import type { Alert, Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { fight, FIGHT, MAX_FIGHT_SECONDS, threatening, type FightHands } from '../../rig/src/routines/fight.ts';
+import { fallBackText } from '../../rig/src/refuge.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { ATTACK_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
@@ -145,7 +146,8 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'fight',
   description:
     'Defend a place against biters: walks towards x, y and shoots the nearest enemy (holding the shoot key, as a player does) while enemies are on screen, ' +
-    'closing in when they are out of range and stepping back when hurt (towards your turrets); gives up under a quarter of your health. Use it at once when an ATTACK line or a player reports one. ' +
+    'closing in when they are out of range and stepping back when hurt (towards your turrets); gives up under a quarter of your health, earlier against many. ' +
+    'When more come than your gun can handle (about 15 small biters with a submachine gun, 8 with a pistol) it falls back behind loaded gun turrets you have seen, or runs, and says so in fell_back and advice. Use it at once when an ATTACK line or a player reports one. ' +
     `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more). Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}), or out of ammunition; a chat line stops it too. ` +
     'Returns ok, enemies_seen, enemies_left, health, magazines_left and what was destroyed.',
   input_schema: {
@@ -173,8 +175,8 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     });
     try { // what was remembered around the fight may be untrue now; a fight that ended well is no news any more
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);
-      if (r.ok) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
+      if (r.ok && !r.fell_back) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
     } catch { /* only notes */ }
-    return r as unknown as ToolResult;
+    return { ...r, ...(r.fell_back ? { advice: fallBackText(r.fell_back) } : {}) } as unknown as ToolResult;
   },
 });

@@ -418,10 +418,30 @@ body first (`rig/src/routines/aim.ts`): the enemy nearest to the body is the one
 | When | It does |
 | --- | --- |
 | Enemy further than 13 tiles | walks closer (worms and nests are not walked up to) |
+| More come than the gun can handle | falls back (below), also in self-defence |
 | Health under 40 % | steps back, towards own turrets if some are on screen, still shooting |
 | Health under 25 % | steps back further and gives up |
+| Several enemies within 20 tiles | both health limits rise 5 points for each one beyond 3, up to 75 % to give up |
 | No enemy on screen for 3 s | ends, ok true |
 | Time over, out of ammunition, chat, death | ends, ok false with the reason |
+
+**Crowds.** Within 20 tiles, more than about 15 small biters for a submachine gun, or 8 for a
+pistol, are too many for one player (`rig/src/refuge.ts`; bigger enemies count for more).
+The limit is those shot while they run in from the gun's range plus those whose bites cost
+under three quarters of the health. Small biters run 12 tiles/s, a player 9, so there is no
+outrunning them.
+
+| Known | It does |
+| --- | --- |
+| Loaded gun turrets seen in the last 30 minutes, within 60 tiles, not towards the enemy | walks behind the nearest group, gun silent until they are within 3 tiles, shoots from there |
+| Only a teammate seen in the last minute | runs to the teammate |
+| Neither | runs straight away, shooting once they are within 8 tiles |
+
+The agent is told how many came, where it went, how many turrets stand there and what to do.
+A turret found empty or gone on arrival or later, or a way that is blocked, is dropped and
+it picks again; while running, a turret coming into sight is taken.
+Turrets and teammates are remembered from the screen only, and forgotten on a restart.
+Proven against a simulated crowd in unit tests, not yet in the game.
 
 It needs a gun with magazines in the ammunition slot. It does not pick up armour, throw
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on

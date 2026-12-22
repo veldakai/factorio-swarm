@@ -1,0 +1,169 @@
+// Unit: a lone player against a small simulated crowd (small biters with position and health that run at him), and the numbers
+// the fight decides by.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Combat } from '../../src/combat.ts';
+import { closeCount, crowdLimit, fallBackText, giveUpBelow, noteSeen, pickRefuge, retreatBelow, strength } from '../../src/refuge.ts';
+import { fight, type FightHands } from '../../src/routines/fight.ts';
+import type { Pos } from '../../src/senses.ts';
+
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const TICK = 0.05, PLAYER_SPEED = 9, BITER_SPEED = 12, SLOWED = 0.5; // how much the game slows a shooting player is not measured
+type Biter = Pos & { health: number };
+
+/** The crowd comes from the east, `away` tiles off. Turrets stand where given; the player starts at 0, 0 with a submachine gun. */
+function world(n: number, turrets: Pos[], away = 14, o: { gone?: Pos[]; empty?: () => Pos[] } = {}) {
+  let t = 0, shooting = false, health = 250, shot = 0;
+  const at: Pos = { x: 0, y: 0 };
+  const biters: Biter[] = Array.from({ length: n }, (_, i) => ({ x: away + (i % 8) * 1.5, y: ((i * 7) % 13) - 6, health: 15 }));
+  // gone: remembered but no longer standing. empty: standing, out of ammunition from the moment it says so.
+  const standing = () => turrets.filter((p) => !o.gone?.includes(p)), dry = () => o.empty?.() ?? [];
+  const guns = standing().map((p) => ({ ...p, shot: 0 }));
+  const hit = (from: Pos, range: number) => {
+    const b = biters.filter((x) => x.health > 0 && dist(x, from) <= range).sort((a, c) => dist(a, from) - dist(c, from))[0];
+    if (b) b.health -= 5;
+  };
+  const step = (to?: Pos) => {
+    if (health <= 0) { t += TICK; return; }
+    if (to) {
+      const d = dist(at, to), s = Math.min(d, PLAYER_SPEED * (shooting ? SLOWED : 1) * TICK);
+      if (d > 0) { at.x += (to.x - at.x) / d * s; at.y += (to.y - at.y) / d * s; }
+    }
+    let biting = 0;
+    for (const b of biters) {
+      if (b.health <= 0) continue;
+      const d = dist(b, at);
+      if (d > 0.81) { /* a hair over, or rounding keeps them just out of reach */ const s = Math.min(d - 0.8, BITER_SPEED * TICK); b.x += (at.x - b.x) / d * s; b.y += (at.y - b.y) / d * s; }
+      if (dist(b, at) <= 0.81 && biting++ < 8) health -= 12 * TICK; // no more fit around a body
+    }
+    if (shooting) for (shot += 10 * TICK; shot >= 1; shot--) hit(at, 18);
+    for (const g of guns.filter((x) => !dry().some((e) => e.x === x.x && e.y === x.y))) for (g.shot += 10 * TICK; g.shot >= 1; g.shot--) hit(g, 18);
+    t += TICK;
+  };
+  const read = async (): Promise<Combat> => {
+    const alive = biters.filter((b) => b.health > 0).sort((a, c) => dist(a, at) - dist(c, at));
+    return {
+      tick: Math.round(t * 60), position: { ...at }, health: health > 0 ? health : null, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine',
+      magazines: 100, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: standing().map((p) => ({ ...p, loaded: !dry().includes(p) })),
+      enemies: alive[0] ? [{ name: 'small-biter', kind: 'unit', count: alive.length, near: alive.filter((b) => dist(b, at) <= 20).length, nearest: { x: alive[0].x, y: alive[0].y }, distance: dist(alive[0], at) }] : [],
+    };
+  };
+  const hands: FightHands = {
+    bridge: {} as never, name: 'x',
+    key: async (_c, down) => { shooting = down; }, tap: async () => {},
+    walkTo: async (to, tolerance = 0.5, ms = 1500) => {
+      for (let left = ms / 1000; left > 0 && dist(at, to) > tolerance; left -= TICK) step(to);
+      return { ok: dist(at, to) <= tolerance };
+    },
+    closeMap: async () => {}, closeGui: async () => {}, releaseAll: async () => { shooting = false; },
+    view: async () => ({ position: at, zoom: 1, density: 1, render_mode: 'game' }),
+    toScreen: (w: Pos) => w, moveMouse: async () => {},
+  } as FightHands;
+  const sleep = async (ms: number) => { for (let left = ms / 1000; left > 1e-9; left -= TICK) step(); };
+  const remember = () => noteSeen(hands.bridge, { tick: 0, turrets: turrets.map((p) => ({ ...p, loaded: true })), friends: [] });
+  return { at, hands, read, remember, run: () => fight(hands, { target: { x: away, y: 0 }, maxSeconds: 60, read, sleep, now: () => t * 1000 }) };
+}
+const BEHIND = [{ x: -18, y: -2 }, { x: -18, y: 0 }, { x: -18, y: 2 }];
+
+for (const n of [30, 60]) {
+  test(`${n} small biters and 3 loaded turrets 18 tiles back: the lone player gets behind them alive`, async () => {
+    const w = world(n, BEHIND);
+    const r = await w.run();
+    assert.ok(r.health !== null && r.health > 0, `died: ${r.reason}, ${r.enemies_left} left`);
+    assert.equal(r.fell_back?.toward, 'turrets');
+    assert.equal(r.fell_back?.turrets, 3);
+    assert.equal(r.fell_back?.reached, true);
+    assert.equal(r.enemies_left, 0);
+    assert.ok(w.at.x < -18, `stands behind them: ${w.at.x}`);
+  });
+}
+
+test('a few biters are shot where they are, without falling back', async () => {
+  const r = await world(10, BEHIND).run();
+  assert.equal(r.fell_back, undefined);
+  assert.equal(r.ok, true);
+});
+
+test('the limits by gun, and exactly at the limit the player stands', () => {
+  assert.equal(crowdLimit('submachine-gun'), 15);
+  assert.equal(crowdLimit('pistol'), 8);
+  assert.equal(crowdLimit(null), 8);
+  const e = (count: number, name = 'small-biter') => ({ enemies: [{ name, kind: 'unit', count, nearest: { x: 5, y: 0 }, distance: 5 }] });
+  assert.equal(strength(e(15)) > crowdLimit('submachine-gun'), false);
+  assert.equal(strength(e(16)) > crowdLimit('submachine-gun'), true);
+  assert.equal(strength(e(2, 'medium-biter')), 20);
+  assert.equal(closeCount({ enemies: [{ ...e(40).enemies[0]!, near: 4 }] }), 4);
+});
+
+test('the health to step back at grows with the enemies close by', () => {
+  assert.equal(giveUpBelow(3), 0.25);
+  assert.equal(giveUpBelow(5), 0.35);
+  assert.equal(giveUpBelow(60), 0.75);
+  assert.equal(retreatBelow(1), 0.4);
+});
+
+test('where to go: seen loaded turrets (not empty ones, not past the enemy), else a teammate, else away', () => {
+  const owner = {}, c = { tick: 100, position: { x: 0, y: 0 } }, enemy = { x: 10, y: 0 };
+  let m = noteSeen(owner, { tick: 100, turrets: [{ x: 20, y: 0, loaded: true }, { x: -30, y: 0, loaded: true }], friends: [{ name: 'ada', x: 0, y: 20 }] });
+  assert.deepEqual(pickRefuge(c, enemy, m), { kind: 'turrets', to: { x: -38, y: 0 }, turrets: [{ x: -30, y: 0 }] });
+  m = noteSeen(owner, { tick: 100, turrets: [{ x: -30, y: 0, loaded: false }] });
+  assert.equal(pickRefuge(c, enemy, m).kind, 'teammate');
+  assert.deepEqual(pickRefuge(c, enemy, undefined), { kind: 'away', to: { x: -15, y: 0 }, turrets: [] });
+  const text = fallBackText({ enemies: 60, limit: 15, gun: 'submachine-gun', toward: 'away', at: { x: -15, y: 0 }, turrets: 0, reached: false });
+  assert.equal(text, '60 enemies came at you, more than your submachine-gun can handle (about 15 small biters), and no loaded gun turret is known within 60 tiles: you ran away from them. Biters run faster than you: you need gun turrets with ammunition between you and them, and the team. Call the team in chat.');
+});
+
+test('no turret and no teammate: it runs, and the key is released', async () => {
+  const w = world(60, []);
+  const r = await w.run();
+  assert.equal(r.fell_back?.toward, 'away');
+  assert.ok(w.at.x < -5);
+});
+
+for (let n = 1; n <= 5; n++) {
+  test(`${n} small biters are fought where the player stands`, async () => {
+    const w = world(n, BEHIND);
+    const r = await w.run();
+    assert.equal(r.fell_back, undefined);
+    assert.equal(r.ok, true);
+    assert.equal(r.enemies_left, 0);
+    assert.ok(dist(w.at, { x: 0, y: 0 }) < 5, `stays about where it stood (closing to 13 tiles): ${w.at.x}, ${w.at.y}`);
+  });
+}
+
+test('a remembered turret group that is gone is dropped on arrival for the next one', async () => {
+  const near = [{ x: -16, y: 0 }], far = [{ x: -40, y: -1 }, { x: -40, y: 1 }, { x: -40, y: 3 }];
+  const w = world(40, [...near, ...far], 14, { gone: near });
+  w.remember();
+  const r = await w.run();
+  assert.equal(r.fell_back?.at.x! < -40, true, JSON.stringify(r.fell_back));
+  assert.equal(r.fell_back?.turrets, 3);
+});
+
+test('turrets that run dry while it stands behind them are left', async () => {
+  let dry = false;
+  const near = [{ x: -16, y: -1 }, { x: -16, y: 1 }], far = [{ x: -40, y: -1 }, { x: -40, y: 1 }, { x: -40, y: 3 }];
+  const w = world(60, [...near, ...far], 14, { empty: () => ((dry ||= w.at.x < -23) ? near : []) });
+  w.remember();
+  const r = await w.run();
+  assert.equal(r.fell_back?.turrets, 3, JSON.stringify(r.fell_back));
+  assert.ok(r.fell_back!.at.x < -40);
+});
+
+test('a way that is blocked is given up once: the fight ends in its time, running', async () => {
+  const w = world(30, BEHIND);
+  let walks = 0;
+  w.hands.walkTo = async () => { walks++; await new Promise((r) => setImmediate(r)); return { ok: false }; };
+  let t = 0;
+  const r = await fight(w.hands, { target: { x: 14, y: 0 }, maxSeconds: 30, read: w.read, sleep: async () => {}, now: () => (t += 100) });
+  assert.equal(r.fell_back?.toward, 'away');
+  assert.equal(r.reason, 'the time is over');
+  assert.ok(walks < 400);
+});
+
+test('a turret beyond the enemy is no refuge, and a memory of another game is not trusted', () => {
+  const m = noteSeen({}, { tick: 500, turrets: [{ x: 7, y: 0, loaded: true }] });
+  assert.equal(pickRefuge({ tick: 500, position: { x: 0, y: 0 } }, { x: 3, y: 0 }, m).kind, 'away');
+  assert.equal(pickRefuge({ tick: 500, position: { x: 0, y: 0 } }, { x: -3, y: 0 }, m).kind, 'turrets');
+  assert.equal(pickRefuge({ tick: 100, position: { x: 0, y: 0 } }, { x: -3, y: 0 }, m).kind, 'away');
+});

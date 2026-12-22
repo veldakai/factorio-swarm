@@ -3,6 +3,7 @@
 import type { Combat, Enemy } from '../../rig/src/combat.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { rest, stoppable, type StopHands } from '../../rig/src/cancel.ts';
+import { fallBackText } from '../../rig/src/refuge.ts';
 import { retreatPoint, unarmed, type FightResult } from '../../rig/src/routines/fight.ts';
 
 /** An enemy that moves and is this near is an attack, bitten or not. */
@@ -93,9 +94,11 @@ export function selfDefence(o: DefenceOptions): Defence {
       const r = f.value;
       if (!r || /time is over/.test(r.reason)) notBefore = now() + PAUSE_MS; // still not over after all that time: the model gets a turn. Otherwise the next bite is answered at once
       const seen = Object.entries(r?.enemies_seen ?? {}).map(([n, k]) => `${k} ${n}`).join(', ') || `${count} ${foe.name}`;
-      said.push(`You were attacked at ${at(c.position)} by ${seen} and shot back (done for you): ${r?.reason ?? 'the fight did not end by itself'}; ${r?.enemies_left ?? 'some'} left, health ${r?.health ?? 'unknown'} of ${c.maxHealth}` +
-        `${r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each)` : ''}. What you were doing was stopped: look what is done. Repair what was hit here, and put gun turrets on this side.`);
-      o.onFight?.({ ok: r?.ok ?? false, reason: r?.reason ?? 'not settled', enemy: foe.name, left: r?.enemies_left ?? -1, health: r?.health ?? -1, magazines: r?.magazines_left ?? -1 });
+      const ammo = r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each)` : '';
+      if (r?.fell_back) said.push(`You were attacked at ${at(c.position)} (done for you): ${fallBackText(r.fell_back)} ${r.ok ? '' : `It ended: ${r.reason}. `}Health ${r.health ?? 'unknown'} of ${c.maxHealth}, ${r.enemies_left} enemies on screen${ammo}. What you were doing was stopped.`);
+      else said.push(`You were attacked at ${at(c.position)} by ${seen} and shot back (done for you): ${r?.reason ?? 'the fight did not end by itself'}; ${r?.enemies_left ?? 'some'} left, health ${r?.health ?? 'unknown'} of ${c.maxHealth}` +
+        `${ammo}. What you were doing was stopped: look what is done. Repair what was hit here, and put gun turrets on this side.`);
+      o.onFight?.({ ok: r?.ok ?? false, reason: r?.reason ?? 'not settled', enemy: foe.name, left: r?.enemies_left ?? -1, fell_back: r?.fell_back?.toward ?? 'no', health: r?.health ?? -1, magazines: r?.magazines_left ?? -1 });
     } finally {
       busy = false; readAt = -Infinity;
       last = undefined; hurt = false; // the next look starts afresh: health lost in the fight is no new bite
