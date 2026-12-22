@@ -84,7 +84,7 @@ export const READS: SenseRead[] = [
   read('belt-line.ts', 'beltLine', (s) => beltLine(s.b, s.player, spot(s)), noBelt),
   read('by-hand.ts', 'readByHand', (s) => readByHand(s.b, s.player, s.box)),
   read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),
-  read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [])),
+  read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
   read('research.ts', 'readView', (s) => readView(hands(s))),

@@ -7,12 +7,14 @@ import { query, type Pos } from './senses.ts';
 /** How many destroyed alerts are read, newest first, and how many places are looked at per read. */
 export const MAX_LOST = 200;
 export const MAX_PLACES = 200;
+/** A building this near a place (tiles) is one a turret or wall there can stand for. */
+export const ANCHOR_TILES = 40;
 
 /** A thing as the screen (or its alert and ghost) shows it. direction: the game's 0, 4, 8, 12. */
 export type Shown = Pos & { name: string; direction?: number; recipe?: string; underground?: 'input' | 'output' };
 export type Lost = Shown & { kind: string; tick: number };
 /** A place asked about that is on screen: whether that thing stands there, and the belts beside it. */
-export type Place = Pos & { name: string; stands: boolean; /** Another building stands there now. */ taken?: boolean; ends: Shown[] };
+export type Place = Pos & { name: string; stands: boolean; /** Another building stands there now. */ taken?: boolean; /** An own building on screen within ANCHOR_TILES, not defence and not a pole. */ anchor?: Shown; ends: Shown[] };
 export type LossRead = { tick: number; position: Pos; lost: Lost[]; /** Under attack or enemies on screen. */ hot: Pos[]; places: Place[] };
 
 const LOSSES = `local P = game.get_player(A.player)
@@ -57,6 +59,11 @@ for _, e in ipairs(surf.find_entities_filtered{area = {{o.x - hw, o.y - hh}, {o.
   if #out.hot < 80 and seen(p.x, p.y) then out.hot[#out.hot+1] = {x = p.x, y = p.y} end
 end
 local loose = {['entity-ghost'] = true, ['tile-ghost'] = true, character = true, car = true, ['spider-vehicle'] = true, ['combat-robot'] = true, ['construction-robot'] = true, ['logistic-robot'] = true, ['item-entity'] = true}
+local anchors = {}
+for _, e in ipairs(surf.find_entities_filtered{area = {{o.x - hw, o.y - hh}, {o.x + hw, o.y + hh}}, force = P.force, type = {'mining-drill', 'furnace', 'assembling-machine', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'container', 'logistic-container', 'radar', 'solar-panel', 'accumulator', 'rocket-silo', 'transport-belt', 'underground-belt', 'splitter', 'inserter'}}) do
+  local p = e.position
+  if seen(p.x, p.y) then anchors[#anchors+1] = {name = e.name, x = p.x, y = p.y} end
+end
 for _, w in ipairs(A.places) do
   if seen(w.x, w.y) then
     local r = {name = w.name, x = w.x, y = w.y, stands = surf.count_entities_filtered{position = {w.x, w.y}, name = w.name, force = P.force} > 0, ends = {}}
@@ -70,6 +77,9 @@ for _, w in ipairs(A.places) do
         r.ends[#r.ends+1] = facts(e, {name = e.name, x = e.position.x, y = e.position.y})
       end
     end
+    for _, a in ipairs(anchors) do
+      if (a.x - w.x) ^ 2 + (a.y - w.y) ^ 2 <= A.near * A.near then r.anchor = a break end
+    end
     out.places[#out.places+1] = r
   end
 end
@@ -77,7 +87,7 @@ return helpers.table_to_json(out)`;
 
 /** places: what to look at if it is on screen. */
 export async function readLosses(b: Bridge, player: string, places: (Pos & { name: string })[]): Promise<LossRead> {
-  const r = await query(b, LOSSES, { player, places: places.slice(0, MAX_PLACES).map(({ name, x, y }) => ({ name, x, y })), maxLost: MAX_LOST, half: MAX_HALF });
+  const r = await query(b, LOSSES, { player, places: places.slice(0, MAX_PLACES).map(({ name, x, y }) => ({ name, x, y })), maxLost: MAX_LOST, half: MAX_HALF, near: ANCHOR_TILES });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
   return { tick: r.tick, position: r.position, lost: list<Lost>(r.lost), hot: list<Pos>(r.hot), places: list<Place>(r.places).map((p) => ({ ...p, ends: list<Shown>(p.ends) })) };
 }

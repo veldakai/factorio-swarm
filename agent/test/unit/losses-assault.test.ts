@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { LossRead, Lost } from '../../../rig/src/losses.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board } from '../../src/board.ts';
+import { ALERT_MS, Board } from '../../src/board.ts';
 import { boardTools, withBoard } from '../../src/board-tools.ts';
 import { lossTracker, LONE_TILES, QUIET_MS } from '../../src/losses.ts';
 import { ToolRegistry, validateInput } from '../../src/tools.ts';
@@ -15,13 +15,13 @@ import { noBoardHands, powerHands } from '../../src/hands-guard.ts';
 const turret = (x: number, y: number): Lost => ({ name: 'gun-turret', kind: 'ammo-turret', x, y, tick: 100 });
 
 /** onScreen: the places asked about are on the judging agent's screen, with nothing standing there. */
-function setup(lost: Lost[], seen: { name: string; x: number; y: number }[] = [], onScreen = true) {
+function setup(lost: Lost[], seen: { name: string; x: number; y: number }[] = [], onScreen = true, anchor?: { name: string; x: number; y: number }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assault-')), clock = { t: 1_000_000 };
   const board = new Board(dir, { now: () => clock.t });
   const memory = new Memory();
   for (const p of seen) memory.remember('placed', `${p.name}@${p.x},${p.y}`, { name: p.name, position: { x: p.x, y: p.y } }, { tick: 1, wall: 0 });
   const read = async (asked: { name: string; x: number; y: number }[]): Promise<LossRead> =>
-    ({ tick: 200, position: { x: 0, y: 0 }, lost, hot: [], places: onScreen ? asked.map(({ name, x, y }) => ({ name, x, y, stands: false, ends: [] })) : [] });
+    ({ tick: 200, position: { x: 0, y: 0 }, lost, hot: [], places: onScreen ? asked.map(({ name, x, y }) => ({ name, x, y, stands: false, ends: [], ...(anchor ? { anchor } : {}) })) : [] });
   const tracker = lossTracker({ board, agent: 'kit', memory, read, now: () => clock.t });
   const listed = async () => ((await boardTools(board, 'kit').find((t) => t.name === 'board_list')!.run({} as never, { drop: [] })) as unknown as { to_rebuild: string[] }).to_rebuild;
   /** The second read asks about what the first one noted. */
@@ -115,6 +115,37 @@ test('an assault spot is forgotten once its loss was judged: a base turret there
   s.clock.t += 5000;
   await s.tracker.scan();
   assert.deepEqual(await s.listed(), ['1 gun-turret round 10, 0']);
+  s.end();
+});
+
+test('a building the read shows on screen anchors a turret, unremembered drills or not', async () => {
+  const s = setup([turret(110, 100)], [furnace], true, { name: 'electric-mining-drill', x: 112, y: 100 });
+  await s.scan();
+  assert.match((await s.listed()).join(), /gun-turret/);
+  assert.equal(s.tracker.told(), undefined);
+  s.end();
+});
+
+test('clear_nest forgets the spot of a turret it picks up, and the others once their alerts are over', async () => {
+  const s = setup([], [furnace]);
+  const ok = async () => ({ ok: true });
+  const hands = { place: async (_item: string, at: { x: number; y: number }) => ({ ok: true, entity: { position: at } }), pickUpEntity: ok };
+  const reg = new ToolRegistry();
+  reg.add({ name: 'clear_nest', description: '', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, effect: 'global',
+    async run(h) {
+      const p = powerHands(h) as unknown as typeof hands & { pickUpEntity(e: unknown): Promise<unknown> };
+      await p.place('gun-turret', { x: 10, y: 0 });
+      await p.place('gun-turret', { x: 20, y: 0 });
+      await (p.pickUpEntity as (e: unknown) => Promise<unknown>)({ name: 'gun-turret', position: { x: 10, y: 0 } });
+      throw new Error('broke off');
+    } });
+  const spots = () => s.board.losses('kit', (b) => b.assault.map((t) => t.x));
+  await assert.rejects(async () => withBoard(reg, s.board, 'kit').tools.get('clear_nest')!.run(noBoardHands(hands as never), {}), /broke off/);
+  assert.deepEqual(await spots(), [20]);
+  s.clock.t += ALERT_MS;
+  assert.deepEqual(await spots(), [20]);
+  s.clock.t += 1;
+  assert.deepEqual(await spots(), []);
   s.end();
 });
 

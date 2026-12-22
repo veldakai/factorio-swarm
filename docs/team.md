@@ -171,7 +171,7 @@ Working in unit tests only; the sense has not run against a game.
 | Step | What happens |
 | --- | --- |
 | Notice | Each agent's "destroyed" alerts go into one list on the board: name, place, time, and the direction and recipe from a ghost or an earlier look of any agent. Losses over 150 tiles from the base are left out. |
-| Not rebuilt | A turret `clear_nest` put down (once; one the base builds there later counts). A turret or wall with no drill, pumpjack, furnace, machine, chest, belt or inserter (standing or lost) within 40 tiles; poles do not count. It is judged only while its place is on the judging agent's screen, never once such a building was known there, and is named once before a model step. |
+| Not rebuilt | A turret `clear_nest` put down and did not pick up (once; the spot is forgotten on pick-up, or 30 s after the call ends, so one the base builds there later counts). A turret or wall with no drill, pumpjack, furnace, machine, chest, belt or inserter (standing or lost) within 40 tiles; poles do not count. Own buildings on screen near the place count, remembered or not. It is judged only while its place is on the judging agent's screen, never once such a building was known there, and is named once before a model step. |
 | Take off | `board_list` shows the list; its `drop` (x, y, radius 1 to 30, reason; at most 30 in one call) takes entries off. |
 | Leave the list | The thing, or another building on its tile, is seen on an agent's screen (its own, a teammate's or a human's work), or the team took it down. |
 | Wait | A group (losses within 8 tiles of each other) is left until 45 s after its last loss, attack alert or biter seen within 24 tiles. |

@@ -123,10 +123,14 @@ const orderFor = (agent: string) => (p: Plan) => { const m = p.by.startsWith(HUM
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: { x: number; y: number }[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[] };
+type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[] };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
-export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; assault: { x: number; y: number }[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean };
+/** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. */
+export type AssaultSpot = { x: number; y: number; until?: number };
+/** A "destroyed" alert stays in the player's list this long. */
+export const ALERT_MS = 30_000;
+export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; assault: AssaultSpot[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
@@ -810,7 +814,7 @@ export class Board {
     return this.withLock((s) => {
       this.touch(s, agent);
       const now = this.now();
-      const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], assault: s.assault ?? [], anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now) };
+      const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], assault: (s.assault ?? []).filter((t) => now <= (t.until ?? Infinity)), anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now) };
       const out = f(book);
       s.losses = book.list; s.hot = book.hot; s.assault = book.assault;
       return out;
@@ -822,6 +826,22 @@ export class Board {
     await this.withLock((s) => {
       this.touch(s, agent);
       s.assault = [...(s.assault ?? []), { x: p.x, y: p.y }].slice(-MAX_ASSAULT);
+    });
+  }
+
+  /** The turret there was picked up again: a later loss at that place is one. */
+  async assaultPickedUp(agent: string, p: { x: number; y: number }): Promise<void> {
+    await this.withLock((s) => {
+      this.touch(s, agent);
+      s.assault = (s.assault ?? []).filter((t) => Math.hypot(t.x - p.x, t.y - p.y) >= 0.5);
+    });
+  }
+
+  /** The assault ended: its spots count for the alerts still showing, then no more. */
+  async assaultOver(agent: string, spots: { x: number; y: number }[]): Promise<void> {
+    await this.withLock((s) => {
+      this.touch(s, agent);
+      for (const t of s.assault ?? []) if (spots.some((p) => Math.hypot(t.x - p.x, t.y - p.y) < 0.5)) t.until = this.now() + ALERT_MS;
     });
   }
 

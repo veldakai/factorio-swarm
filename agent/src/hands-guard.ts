@@ -395,12 +395,17 @@ export function gatherHands(h: Hands): GatherHands {
 /** belt runs and inserters: hover, tap, seq, until and the bridge of the build gestures. */
 export function buildHands(h: Hands): BeltHands & InserterHands { return bindAll(fullOf(h)) as BeltHands & InserterHands; }
 /** The same hands, routines' full set included, that tell of every item they put down. */
-export function watchPlace(h: Hands, placed: (item: string, at: { x: number; y: number }) => Promise<void>): Hands {
+export function watchPlace(h: Hands, placed: (item: string, at: { x: number; y: number }) => Promise<void>, pickedUp?: (e: { name: string; position: { x: number; y: number } }) => Promise<void>): Hands {
   const watched = (t: any): any => new Proxy(t, {
     get(target, k) {
       const v = Reflect.get(target, k, target);
       if (k === CAP && v) return watched(v);
       if (typeof v !== 'function') return v;
+      if (k === 'pickUpEntity' && pickedUp) return async (...a: any[]) => {
+        const r = await v.apply(target, a);
+        if (r?.ok) await pickedUp(a[0]);
+        return r;
+      };
       if (k !== 'place') return v.bind(target);
       return async (...a: any[]) => {
         const r = await v.apply(target, a);

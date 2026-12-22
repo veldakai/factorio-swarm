@@ -1,7 +1,7 @@
 // What biters destroy is built again. Every agent's alerts go into one list on the team board (name, place, the way it faced
 // where somebody had looked); a thing that stands again leaves it; when the enemies are gone one agent gets the nearest group
 // of losses as a job: a short prompt line with the build_plan call, the belt directions worked out from the ends that stand.
-import type { LossRead, Lost, Shown } from '../../rig/src/losses.ts';
+import { ANCHOR_TILES, type LossRead, type Lost, type Shown } from '../../rig/src/losses.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
@@ -22,7 +22,7 @@ export const MAX_KEPT = 300;
 /** The most entities one job names (one build_plan call). */
 export const MAX_JOB = 30;
 /** A turret or wall that falls farther than this from every building that is not defence protects nothing: it is not rebuilt. */
-export const LONE_TILES = 40;
+export const LONE_TILES = ANCHOR_TILES;
 const DEFENCE = new Set(['ammo-turret', 'electric-turret', 'wall', 'gate']);
 /** What a defence piece can stand for: a belt, inserter or pumpjack may feed or supply it, standing or lost. Poles are not here. */
 const ANCHOR = /mining-drill|furnace|assembling-machine|boiler|steam-engine|offshore-pump|^pump$|^lab$|chest|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo|belt|splitter|inserter|pumpjack/;
@@ -105,8 +105,9 @@ function judgeDefence(book: LossBook, memory: Memory, read: LossRead): void {
       book.assault = book.assault.filter((t) => !same(t, l));
       continue;
     }
-    if (anchors.some((p) => dist(p, l) <= LONE_TILES)) { l.anchored = true; delete l.lone; }
-    else if (!l.anchored && anchors.length && read.places.some((p) => p.name === l.name && same(p, l))) l.lone = true; // knowing no building at all says nothing
+    const onScreen = read.places.find((p) => p.name === l.name && same(p, l));
+    if (onScreen?.anchor || anchors.some((p) => dist(p, l) <= LONE_TILES)) { l.anchored = true; delete l.lone; }
+    else if (!l.anchored && anchors.length && onScreen) l.lone = true; // knowing no building at all says nothing
   }
 }
 

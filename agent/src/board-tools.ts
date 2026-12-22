@@ -349,9 +349,16 @@ function tellsMachines(reg: ToolRegistry, board: Board, agent: string): ToolRegi
     const tool = reg.get(spec.name)!;
     if (tool.name === 'clear_nest') {
       // the turrets it puts down are written on the board as they go: one may fall before the call ends
-      out.add({ ...tool, run: (h, i, ...rest) => (tool.run as (...a: unknown[]) => Promise<ToolResult>)(watchPlace(h, async (item, at) => {
-        if (item === 'gun-turret') await board.assaultTurret(agent, at).catch(() => undefined);
-      }), i, ...rest) });
+      out.add({ ...tool, async run(h, i, ...rest) {
+        const spots: { x: number; y: number }[] = [];
+        const watched = watchPlace(h, async (item, at) => {
+          if (item !== 'gun-turret') return;
+          spots.push(at);
+          await board.assaultTurret(agent, at).catch(() => undefined);
+        }, async (e) => { if (e.name === 'gun-turret') await board.assaultPickedUp(agent, e.position).catch(() => undefined); });
+        try { return await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(watched, i, ...rest); }
+        finally { await board.assaultOver(agent, spots).catch(() => undefined); }
+      } });
       continue;
     }
     if (!['craft', 'place', 'setup_power'].includes(tool.name)) { out.add(tool); continue; }
