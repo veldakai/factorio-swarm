@@ -328,7 +328,8 @@ joined at `second_pack`, two rows of labs, one belt that carries both ingredient
    MMM MMM
    MMM MMM
     ii ii     output inserters
-     i   i     only with labs: inserters and a lab for each machine;
+ <<<<<<<<<    output belt, runs back to the start
+    i   i     only with labs: inserters and a lab for each machine;
    LLLpLLL    more labs behind these, fed by inserters from lab to lab
 ```
 
@@ -542,7 +543,6 @@ turrets, physical damage 1 and 2 and shooting speed 1, evolution 0.15, submachin
 | 12 turrets, 400 magazines | cleared 3 of 3, 229 to 305 s, 2 or 3 turrets lost, 131 to 147 magazines used, health never under 214 |
 | 10 turrets, 300 magazines | cleared 3 of 5, 229 to 239 s, 3 or 4 lost, health never under 214; the other 2 gave up with 5 lost, 2 to 3 spawners left, unhurt |
 
-<<<<<<< HEAD
 2 spawners and 4 small worms (three in a row on the side of approach), 20 biters (3 medium), evolution 0.21, gun turrets,
 physical damage 1 and 2, shooting speed 1 and 2, 12 turrets, 500 magazines, submachine gun, no armour:
 
