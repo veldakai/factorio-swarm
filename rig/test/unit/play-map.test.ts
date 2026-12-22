@@ -145,7 +145,7 @@ test('swarm play map options: seeds, name, errors', () => {
 });
 
 test('status shows the stored map lines; a session without a map shows none', () => {
-  const base = { name: 'play', supervisor: process.pid, startedAt: new Date().toISOString(), owners: ['Alexa'], server: { name: 'play', port: 1, seed: 5, bind: { mode: 'local', address: '127.0.0.1' }, autoPause: true, startedByUs: true, created: true }, clients: [], agents: [], agentCap: 1, sessionCap: 3, model: 'm', charter: 'c', jev: false, team: false, paused: false, humans: [], protections: {}, capReached: false, notes: [] } as Session;
+  const base = { name: 'play', supervisor: process.pid, startedAt: new Date().toISOString(), owners: ['Alexa'], server: { name: 'play', port: 1, seed: 5, bind: { mode: 'local', address: '127.0.0.1' }, autoPause: true, startedByUs: true, created: true }, clients: [], agents: [], agentCap: 1, sessionCap: 3, model: 'm', charter: 'c', jev: false, team: false, paused: false, humans: [], capReached: false, notes: [] } as Session;
   const live = { grafana: false, goals: {}, spent: 0, alive: () => true };
   assert.equal(statusLines(base, live).some((l) => l.startsWith('map ')), false);
   const l = statusLines({ ...base, map: { line: 'water 62 tiles E', verdict: 'map looks fine for the burner and power stages', kept: 'first map' } }, live);

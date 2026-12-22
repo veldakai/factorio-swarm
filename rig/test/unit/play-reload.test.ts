@@ -18,9 +18,9 @@ const base = (more: Partial<Session> = {}): Session => ({
   server: { name: 'rl', port: 34200, seed: 7, bind: { mode: 'local', address: '127.0.0.1' }, autoPause: false, startedByUs: true, created: true },
   clients: [{ name: 'rl1', startedByUs: true }, { name: 'rl2', startedByUs: true }],
   agents: [{ name: 'rl1', pid: 111, state: 'running', restarts: 2 }, { name: 'rl2', pid: 222, state: 'running' }],
-  agentCap: 0.5, sessionCap: 2.5, model: 'm', charter: 'c', jev: false, team: true, ownership: 'strict', protectHumans: false,
-  paused: false, humans: [], protections: {}, capReached: false, notes: ['10:00:01 old note'],
-  opts: parsePlayStart(['--owner', 'Alexa', '--name', 'rl', '--agents', 'rl1,rl2', '--planner', '--no-auto-pause', '--agent-cap', '0.5', '--session-cap', '2.5', '--ownership', 'strict']),
+  agentCap: 0.5, sessionCap: 2.5, model: 'm', charter: 'c', jev: false, team: true, ownership: 'open',
+  paused: false, humans: [], capReached: false, notes: ['10:00:01 old note'],
+  opts: parsePlayStart(['--owner', 'Alexa', '--name', 'rl', '--agents', 'rl1,rl2', '--planner', '--no-auto-pause', '--agent-cap', '0.5', '--session-cap', '2.5', '--ownership', 'open']),
   ready: true, restartHistory: { rl1: [1000, 2000] }, ...more,
 });
 
@@ -58,7 +58,7 @@ test('adopt keeps owners, caps, options, ownership, restart counters and hour hi
   const n = adopt(s, 4242, 5000);
   assert.equal(n.supervisor, 4242);
   assert.deepEqual(n.owners, ['Alexa']);
-  assert.equal(n.agentCap, 0.5); assert.equal(n.sessionCap, 2.5); assert.equal(n.ownership, 'strict'); assert.equal(n.startedAt, s.startedAt);
+  assert.equal(n.agentCap, 0.5); assert.equal(n.sessionCap, 2.5); assert.equal(n.ownership, 'open'); assert.equal(n.startedAt, s.startedAt);
   assert.equal(n.opts!.planner, true); assert.equal(n.opts!.autoPause, false);
   assert.deepEqual(n.server, s.server); assert.deepEqual(n.clients, s.clients); // same server and clients, same ownership: they are not restarted
   assert.equal(n.agents[0].restarts, 2, 'no restart counted by the reload');
@@ -69,6 +69,14 @@ test('adopt keeps owners, caps, options, ownership, restart counters and hour hi
   assert.equal(n.ready, false, 'not ready until the agents run again');
   assert.equal(adopt(n, 5, 6000).reloads, 2);
   assert.equal(s.supervisor, 999_999_1, 'the input is not changed');
+});
+
+test('adopt: a session started with the removed mode strict and human areas goes on in norm', () => {
+  const s = base();
+  const old = { ...s, ownership: 'strict', protections: { Alexa: { id: 'c1', rect: { x1: 0, y1: 0, x2: 9, y2: 9 } } }, opts: { ...s.opts!, ownership: 'strict', protectHumans: true } } as unknown as Session;
+  const n = adopt(old, 4242, 5000);
+  assert.equal(n.ownership, 'norm');
+  assert.equal(n.opts!.ownership, 'norm');
 });
 
 test('stopping the agents for a reload marks them stopped before the signal, so the exit is not a crash and is not restarted', async () => {

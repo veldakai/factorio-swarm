@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, GROW_EVERY_MS, agentArgs, agentEnv, around, buildAgents, currentGoal, describeAgent, formatChecks, inside, joinLines,
-  jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, union, watchStep,
-  type CheckDeps, type Human, type PlayOpts, type Session, type StopDeps,
+  HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, agentArgs, agentEnv, buildAgents, currentGoal, describeAgent, formatChecks, joinLines,
+  jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, watchStep,
+  type CheckDeps, type PlayOpts, type Session, type StopDeps,
 } from '../../src/play.ts';
 import { JEV_KEY_VARS as AGENT_JEV_VARS } from '../../../agent/src/jev.ts';
 import { PRICES } from '../../../agent/src/budget.ts';
@@ -157,7 +157,7 @@ test('the address to type: local only by default, the LAN addresses with --bind 
 
 test('the watcher: no pause during the start-up grace; pause only after 10 s with nobody (exactly 10 s pauses); resume when a human joins', () => {
   const t0 = 1_000_000;
-  const none: Human[] = [];
+  const none: string[] = [];
   assert.deepEqual(watchStep(newWatch(t0), none, t0 + STARTUP_GRACE_MS - 1, true).wants, [], 'inside the start-up grace nobody is paused');
   const late = t0 + STARTUP_GRACE_MS + 5000;
   let st = { ...newWatch(t0), emptySince: late };
@@ -166,42 +166,26 @@ test('the watcher: no pause during the start-up grace; pause only after 10 s wit
   assert.deepEqual(r.wants, [{ kind: 'pause' }]);
   assert.equal(r.st.paused, true);
   assert.deepEqual(watchStep(r.st, none, late + 60_000, true).wants, [], 'already paused: no second pause');
-  const me: Human = { name: 'Alexa', x: 3, y: 4 };
-  const back = watchStep(r.st, [me], late + 70_000, true);
-  assert.deepEqual(back.wants.map((w) => w.kind), ['resume', 'protect']);
+  const back = watchStep(r.st, ['Alexa'], late + 70_000, true);
+  assert.deepEqual(back.wants.map((w) => w.kind), ['resume']);
   assert.equal(back.st.paused, false);
   assert.deepEqual(watchStep(newWatch(0, 0), none, 10_000_000, false).wants, [], 'auto-pause off never pauses');
 });
 
-test('the watcher: without --protect-humans nobody is protected; --ownership passes to the agents only when it is not the default', () => {
-  const me: Human = { name: 'Alexa', x: 3, y: 4 };
-  assert.deepEqual(watchStep(newWatch(0), [me], 1000, true, false).wants, []);
-  assert.equal(opts().protectHumans, false);
-  assert.equal(opts(['--protect-humans']).protectHumans, true);
+test('a human online asks for nothing but the pause rules; --protect-humans and the mode strict are gone; --ownership passes to the agents only when it is not the default', () => {
+  assert.deepEqual(watchStep(newWatch(0), ['Alexa'], 1000, true).wants, []);
+  assert.throws(() => opts(['--protect-humans']));
   assert.equal(opts().ownership, 'norm');
-  assert.throws(() => opts(['--ownership', 'hard']), /open, norm or strict/);
+  for (const bad of ['strict', 'hard']) assert.throws(() => opts(['--ownership', bad]), /open or norm/);
   assert.ok(!agentArgs(opts(), 'mira', false).includes('--ownership'));
-  const a = agentArgs(opts(['--ownership', 'strict']), 'mira', false);
-  assert.deepEqual(a.slice(a.indexOf('--ownership'), a.indexOf('--ownership') + 2), ['--ownership', 'strict']);
+  const a = agentArgs(opts(['--ownership', 'open']), 'mira', false);
+  assert.deepEqual(a.slice(a.indexOf('--ownership'), a.indexOf('--ownership') + 2), ['--ownership', 'open']);
 });
 
-test('the watcher: a joining human is protected once, then the area grows every 20 s (exactly 20 s)', () => {
-  const me: Human = { name: 'Alexa', x: 3, y: 4 };
-  let st = newWatch(0);
-  let r = watchStep(st, [me], 1000, true);
-  assert.deepEqual(r.wants, [{ kind: 'protect', human: me }]);
-  st = { ...r.st, haveClaim: { Alexa: true }, protectedAt: { Alexa: 1000 } };
-  assert.deepEqual(watchStep(st, [me], 1000 + GROW_EVERY_MS - 1, true).wants, []);
-  r = watchStep(st, [me], 1000 + GROW_EVERY_MS, true);
-  assert.deepEqual(r.wants, [{ kind: 'grow', human: me }]);
-  assert.deepEqual(watchStep(r.st, [me], 1000 + GROW_EVERY_MS + 1, true).wants, [], 'asked again only after another 20 s');
-});
-
-test('rectangles: around, inside, union', () => {
-  assert.deepEqual(around(10.5, -3.2, 16), { x1: -6, y1: -20, x2: 27, y2: 13 });
-  assert.ok(inside({ x1: 0, y1: 0, x2: 5, y2: 5 }, { x1: 0, y1: 0, x2: 5, y2: 5 }));
-  assert.ok(!inside({ x1: 0, y1: 0, x2: 6, y2: 5 }, { x1: 0, y1: 0, x2: 5, y2: 5 }));
-  assert.deepEqual(union({ x1: 0, y1: 0, x2: 5, y2: 5 }, { x1: -2, y1: 3, x2: 4, y2: 9 }), { x1: -2, y1: 0, x2: 5, y2: 9 });
+test('the supervisor asks the server for names only: no position of a player is read over RCON', () => {
+  const src = fs.readFileSync(new URL('../../src/play-run.ts', import.meta.url), 'utf8');
+  assert.match(src, /PLAYERS_LUA = .*p\.name/);
+  assert.doesNotMatch(src, /\.position|last_user|find_entities/);
 });
 
 function session(over: Partial<Session> = {}): Session {
@@ -209,7 +193,7 @@ function session(over: Partial<Session> = {}): Session {
     name: 'play', supervisor: 1, startedAt: new Date(Date.now() - 12 * 60_000).toISOString(), owners: ['Alexa'],
     server: { name: 'play', port: 34300, seed: 77, bind: parseBind('local'), autoPause: true, startedByUs: true, created: true },
     clients: [{ name: 'mira', startedByUs: true }, { name: 'kit', startedByUs: false }], agents: [{ name: 'mira', pid: 111, state: 'running' }, { name: 'kit', pid: 222, state: 'running' }],
-    agentCap: 1, sessionCap: 3, model: PLAY_MODEL, charter: 'burner-city-2', jev: false, team: true, paused: false, humans: [], protections: {}, capReached: false, notes: [], ...over,
+    agentCap: 1, sessionCap: 3, model: PLAY_MODEL, charter: 'burner-city-2', jev: false, team: true, paused: false, humans: [], capReached: false, notes: [], ...over,
   };
 }
 
@@ -276,7 +260,7 @@ test('the current goal is read from the newest task request in the model log', (
 });
 
 test('status: server, address, who is online, each agent with its goal, spend against the caps, the Grafana page', () => {
-  const s = session({ paused: true, humans: ['Alexa'], protections: { Alexa: { id: 'c1', rect: { x1: 0, y1: 0, x2: 32, y2: 32 } } }, notes: ['10:00:00 protecting Alexa'] });
+  const s = session({ paused: true, humans: ['Alexa'] });
   const text = statusLines(s, { online: ['Alexa', 'mira'], grafana: false, goals: { mira: 'Fuel the furnaces' }, spent: 0.42, alive: (a) => a.name === 'mira' }).join('\n');
   assert.match(text, /server    play  seed 77  default map settings  port 34300\/udp  bound to 127\.0\.0\.1/);
   assert.match(text, /127\.0\.0\.1:34300/);
@@ -286,7 +270,7 @@ test('status: server, address, who is online, each agent with its goal, spend ag
   assert.match(text, /agent     kit .*not running .*goal: \(none seen yet\)/);
   assert.match(text, /spend     \$0\.42 of \$3\.00 session cap; agent cap \$1\.00 per hour each/);
   assert.match(text, /http:\/\/127\.0\.0\.1:3030\/d\/swarm-live  \(Grafana not running/);
-  assert.match(text, /Alexa 0,0 to 32,32/);
+  assert.match(text, /mode      charter burner-city-2, team board on, Jev shadow off, ownership norm$/m);
   assert.match(statusLines(s, { grafana: true, goals: {}, spent: 0, alive: () => true }).join('\n'), /online    unknown/);
   assert.match(statusLines(session({ capReached: true }), { grafana: true, goals: {}, spent: 3.1, alive: () => true }).join('\n'), /REACHED/);
 });
@@ -315,9 +299,9 @@ test('a non-local bind never goes without a game password; the local bind has no
 });
 
 test('the player list must be a JSON array of players: anything else is an error, never an empty list', () => {
-  assert.deepEqual(parsePlayers('[{"name":"Alexa","x":1,"y":2}]'), [{ name: 'Alexa', x: 1, y: 2 }]);
+  assert.deepEqual(parsePlayers('["Alexa","mira"]'), ['Alexa', 'mira']);
   assert.deepEqual(parsePlayers('[]'), []);
-  for (const bad of ['', '{}', 'null', 'ok', '{"name":"a"}', '[{"name":"a"}]', '[1]']) assert.throws(() => parsePlayers(bad), /player list/, JSON.stringify(bad));
+  for (const bad of ['', '{}', 'null', 'ok', '{"name":"a"}', '[{"name":"a","x":1,"y":2}]', '[1]']) assert.throws(() => parsePlayers(bad), /player list/, JSON.stringify(bad));
 });
 
 test('the start-up grace starts when the watch phase starts, after the server and clients', () => {

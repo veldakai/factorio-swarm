@@ -1,7 +1,6 @@
 // swarm play start | status | stop. The supervisor of a play session: starts (or reuses) a named server on the game's default map,
 // the agents' clients and one agent process per client, then keeps watch while it runs: pauses the game and the agents when no human
-// is online, protects each human's surroundings and builds on the team board, stops the agents at the session's spend cap. It stops
-// only what it started, by name, on Ctrl-C, SIGTERM or swarm play stop. RCON is used here as an operator tool only: the agents never get it.
+// is online, stops the agents at the session's spend cap. It stops only what it started, by name, on Ctrl-C, SIGTERM or swarm play stop. RCON is used here as an operator tool only: the agents never get it.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
@@ -14,22 +13,19 @@ import { discardServer, mapLine, mapVerdict, notCheckedLine, pickMap, pickMapRef
 import { createServer, freePorts, loadServer, serverRunning, setAutoPause, setGamePassword, startServer, stopServer } from './server.ts';
 import { cleanAtStart, clientRunning, loadClient, startClient, stopClient } from './client.ts';
 import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/slots.ts';
-import { Board } from '../../agent/src/board.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
+import { STANDING_RULE } from '../../agent/src/prompt.ts';
 import {
-  SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, around, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, inside, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
-  restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, union, watchStep, writeSession, GRAFANA,
-  type Human, type PlayOpts, type Rect, type Session, type StopDeps, type Want,
+  SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
+  restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, watchStep, writeSession, GRAFANA,
+  type PlayOpts, type Session, type StopDeps, type Want,
 } from './play.ts';
 
 const TICK_MS = 5000;
 const AGENT_STAGGER_MS = 3000;
 const GRACE_MS = 30_000;
-const STANDING_RULE = 'Usually leave other players\' builds alone. Think first: whose is it, what is it for, would changing it improve things? Fix, change or remove another\'s build when it clearly improves things (a missing pole, an obsolete or blocking build) and say why. Never change anything inside an area the board marks as a human\'s.';
-
-const PLAYERS_LUA = "local o={} for _,p in pairs(game.connected_players) do o[#o+1]={name=p.name,x=p.position.x,y=p.position.y} end rcon.print(helpers.table_to_json(o))";
-/** The box around everything this human built within 150 tiles of them (last_user is the game's own record of who placed it). Name: letters, digits, - and _ only. */
-const boxLua = (name: string): string => `local P=game.get_player('${name}') if not P then rcon.print('{}') return end local n,x1,y1,x2,y2=0 for _,e in pairs(P.surface.find_entities_filtered{position=P.position,radius=150,force=P.force}) do local u=e.last_user if u and u.name==P.name then n=n+1 local p=e.position if not x1 or p.x<x1 then x1=p.x end if not y1 or p.y<y1 then y1=p.y end if not x2 or p.x>x2 then x2=p.x end if not y2 or p.y>y2 then y2=p.y end end end rcon.print(helpers.table_to_json({n=n,x1=x1,y1=y1,x2=x2,y2=y2}))`;
+/** The names of the connected players, for the pause. Names only: where a human is stays between them and what the agents see. */
+const PLAYERS_LUA = 'local o={} for _,p in pairs(game.connected_players) do o[#o+1]=p.name end rcon.print(helpers.table_to_json(o))';
 
 const realStopDeps = (graceMs = 30_000): StopDeps => ({
   alive: (pid, name) => isRunning(pid, `agent run ${name}`), signal: (pid, sig) => process.kill(pid, sig), sleep, graceMs,
@@ -55,7 +51,7 @@ const withRcon = async <T>(name: string, fn: (r: Rcon) => Promise<T>): Promise<T
   try { return await fn(rcon); } finally { rcon.close(); }
 };
 /** Who is connected. The first replies of a fresh server are not always JSON, so it asks up to three times. */
-const players = async (name: string): Promise<Human[]> => withRcon(name, async (r) => {
+const players = async (name: string): Promise<string[]> => withRcon(name, async (r) => {
   for (let i = 0; ; i++) {
     try {
       return parsePlayers(await withTimeout(r.lua(PLAYERS_LUA), 8000, 'rcon players'));
@@ -66,12 +62,12 @@ const players = async (name: string): Promise<Human[]> => withRcon(name, async (
   }
 });
 
-/** Agent state files: the standing rule about the human's things, and a new map's chat ticks start again. */
+/** Agent state files: the standing rule on playing as a teammate, and a new map's chat ticks start again. */
 function seedAgents(o: PlayOpts, newMap: boolean): void {
   for (const n of o.agents) {
     const book = new Rulebook(path.join(RUNTIME, 'agents', n, 'rulebook.json'));
     if (newMap) book.resetHeard();
-    for (const old of book.all()) if (old.speaker === 'play-session' && old.state === 'active' && old.rule !== STANDING_RULE) book.setState(old.id, 'revoked'); // the older, stricter wording
+    for (const old of book.all()) if (old.speaker === 'play-session' && old.state === 'active' && old.rule !== STANDING_RULE) book.setState(old.id, 'revoked'); // an older wording
     if (!book.all().some((r) => r.speaker === 'play-session' && r.state === 'active')) book.add({ words: 'play session standing rule', speaker: 'play-session', tick: 0, kind: 'pattern', rule: STANDING_RULE, scope: { kind: 'permanent', value: '' } });
   }
 }
@@ -113,7 +109,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     name: o.name, supervisor: process.pid, startedAt: new Date().toISOString(), owners: o.owners,
     server: { name: o.name, port: 0, bind: o.bind, autoPause: o.autoPause, startedByUs: false, created: false },
     clients: [], agents: o.agents.map((name) => ({ name, state: 'starting' as const })), agentCap: o.agentCap, sessionCap: o.sessionCap, model: o.model, charter: o.charter,
-    jev: plan.some((p) => p.shadowJev), team: o.team, ownership: o.ownership, protectHumans: o.protectHumans, paused: false, humans: [], protections: {}, capReached: false, notes: [], opts: o, restartHistory: {},
+    jev: plan.some((p) => p.shadowJev), team: o.team, ownership: o.ownership, paused: false, humans: [], capReached: false, notes: [], opts: o, restartHistory: {},
   };
   let ceded = false; // after the new supervisor took over the file, the old one writes nothing
   const persist = (): void => { if (!ceded) writeSession(s); };
@@ -269,9 +265,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
 
     // 4. watch (the start-up grace counts from here, not from the start of the server and clients)
     watch = newWatch(Date.now(), GRACE_MS);
-    watch.paused = s.paused; // a reload keeps a paused game paused, and the areas it already protects
-    for (const n of Object.keys(s.protections)) { watch.haveClaim[n] = true; watch.protectedAt[n] = Date.now(); }
-    const board = o.team ? new Board(path.join(RUNTIME, 'games', o.name), { knownAgents: () => o.agents }) : undefined;
+    watch.paused = s.paused; // a reload keeps a paused game paused
     const since = Date.parse(s.startedAt);
     let busy = false;
     let resolveWatch: () => void = () => {};
@@ -384,11 +378,11 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         note(s, `session cap $${o.sessionCap.toFixed(2)} reached: agents stopped`);
         for (const a of s.agents) if (a.pid && isRunning(a.pid, `agent run ${a.name}`)) { try { process.kill(a.pid, 'SIGCONT'); process.kill(a.pid, 'SIGTERM'); } catch { /* gone */ } }
       }
-      let here: Human[];
+      let here: string[];
       try { here = await players(o.name); } catch (e) { note(s, `server did not answer: ${(e as Error).message.slice(0, 80)}`); return; }
-      const humans = here.filter((p) => !o.agents.includes(p.name));
-      s.humans = humans.map((h) => h.name);
-      const step = watchStep(watch, humans, Date.now(), o.autoPause, o.protectHumans);
+      const humans = here.filter((n) => !o.agents.includes(n));
+      s.humans = humans;
+      const step = watchStep(watch, humans, Date.now(), o.autoPause);
       watch = step.st;
       for (const w of step.wants) await apply(w);
       s.paused = watch.paused;
@@ -399,27 +393,9 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         try { await withRcon(o.name, (r) => withTimeout(r.lua('game.tick_paused = true rcon.print("ok")'), 8000, 'rcon pause')); } catch (e) { watch.paused = false; note(s, `pause failed: ${(e as Error).message.slice(0, 80)}`); return; }
         for (const a of s.agents) if (a.pid && isRunning(a.pid, `agent run ${a.name}`)) { try { process.kill(a.pid, 'SIGSTOP'); } catch { /* gone */ } }
         note(s, 'no human online: game paused, agents stopped');
-      } else if (w.kind === 'resume') {
+      } else {
         for (const a of s.agents) if (a.pid && isRunning(a.pid, `agent run ${a.name}`)) { try { process.kill(a.pid, 'SIGCONT'); } catch { /* gone */ } }
         try { await withRcon(o.name, (r) => withTimeout(r.lua('game.tick_paused = false rcon.print("ok")'), 8000, 'rcon resume')); note(s, 'a human is online: game and agents resumed'); } catch (e) { watch.paused = true; note(s, `resume failed: ${(e as Error).message.slice(0, 80)}`); }
-      } else if (w.kind === 'protect') {
-        if (!board) { watch.haveClaim[w.human.name] = true; note(s, 'no team board: the human is not protected (start without --no-team)'); return; }
-        for (const r of [16, 8, 4]) {
-          const res = await board.protect(w.human.name, around(w.human.x, w.human.y, r), 'human: where they stand', { evictAgents: true });
-          if (res.ok) { s.protections[w.human.name] = { id: res.claim.id, rect: res.claim.rect }; watch.haveClaim[w.human.name] = true; watch.protectedAt[w.human.name] = Date.now(); note(s, `protecting ${w.human.name}: ${r * 2} by ${r * 2} tiles around them`); return; }
-        }
-        note(s, `cannot protect ${w.human.name} yet: trying again`);
-      } else {
-        const have = s.protections[w.human.name];
-        if (!board || !have) return;
-        const box = JSON.parse(await withRcon(o.name, (r) => withTimeout(r.lua(boxLua(w.human.name)), 8000, 'rcon box'))) as { n?: number; x1?: number; y1?: number; x2?: number; y2?: number };
-        if (!box.n || box.x1 === undefined || box.y1 === undefined || box.x2 === undefined || box.y2 === undefined) return;
-        const built: Rect = { x1: Math.floor(box.x1) - 3, y1: Math.floor(box.y1) - 3, x2: Math.ceil(box.x2) + 3, y2: Math.ceil(box.y2) + 3 };
-        if (inside(built, have.rect)) return;
-        const res = await board.protect(w.human.name, union(have.rect, built), 'human: what they built', { evictAgents: true });
-        if (!res.ok) { note(s, `cannot widen ${w.human.name}'s area: ${res.reason.slice(0, 80)}`); return; }
-        await board.unprotect(w.human.name, have.id);
-        s.protections[w.human.name] = { id: res.claim.id, rect: res.claim.rect };
       }
     }
   } catch (e) {
@@ -498,7 +474,7 @@ async function statusCommand(name: string): Promise<void> {
   const s = readSession(name);
   if (!s) { console.log(`no play session named ${name}. Start one: ./swarm play start --owner YOUR_NAME`); return; }
   let online: string[] | undefined;
-  try { if (serverRunning(loadServer(s.server.name))) online = (await players(s.server.name)).map((p) => p.name); } catch { /* unknown */ }
+  try { if (serverRunning(loadServer(s.server.name))) online = await players(s.server.name); } catch { /* unknown */ }
   const since = Date.parse(s.startedAt);
   const grafana = await fetch(GRAFANA + '/api/health', { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
   const lines = statusLines(s, { online, grafana, spent: sessionSpend(s.agents.map((a) => a.name), since), goals: Object.fromEntries(s.agents.map((a) => [a.name, currentGoal(a.name, since)])), stages: Object.fromEntries(s.agents.map((a) => [a.name, currentStage(a.name, since)])), alive: (a) => !!a.pid && isRunning(a.pid, `agent run ${a.name}`) });

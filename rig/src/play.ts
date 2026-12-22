@@ -23,7 +23,7 @@ export const GRAFANA = 'http://127.0.0.1:3030';
 export const LIVE_PAGE = GRAFANA + '/d/swarm-live';
 /** The same list as agent/src/jev.ts (a test keeps them equal); rig/ must not import the SDK that file reaches. */
 export const JEV_KEY_VARS = ['JEV_API_KEY_FACTORIO', 'TYPESAFE_API_KEY', 'JEV_API_KEY'];
-/** Letters, digits, - and _ : the board refuses to protect any other human name. */
+/** The in-game name of an owner: letters, digits, - and _. */
 export const HUMAN_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
 export type Bind = { mode: 'local' | 'lan' | 'address'; address: string };
@@ -31,14 +31,14 @@ export type PlayOpts = {
   name: string; owners: string[]; agents: string[]; seed?: number; bind: Bind; autoPause: boolean;
   charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number;
   /** Stream the session: clients in a capturable profile and the stream control server (docs/streaming.md). */ stream: boolean; /** Client profile with --stream: watch (cheap, default) or stream (full quality). */ streamProfile: 'watch' | 'stream';
-  jev: boolean; team: boolean; /** Whose builds an agent may touch (--ownership); default norm. */ ownership: 'open' | 'norm' | 'strict'; /** Protect a human's surroundings on join (--protect-humans); default off. */ protectHumans: boolean; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
+  jev: boolean; team: boolean; /** How agents treat others' builds (--ownership, docs/team.md); default norm. */ ownership: 'open' | 'norm'; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
   /** --pick-map: how many random seeds to try when the map is hard (operator only; never reaches an agent). */ pickMap?: number;
   /** Name of the environment variable that holds the game password for a non-local bind (else one is generated). */ passwordEnv?: string;
 };
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N | --pick-map [N]] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm|strict] [--protect-humans] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play]  (new agent and supervisor code, same server, clients and map)\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play]  (new agent and supervisor code, same server, clients and map)\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -87,7 +87,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
     if (!fs.existsSync(file)) throw new Error(`--playbook ${n}: no such playbook, the file ${file} does not exist`);
     if (!named.includes(n)) named.push(n);
   }
-  const a = parseArgs(others, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'protect-humans', 'dry-run', 'stream']);
+  const a = parseArgs(others, ['no-auto-pause', 'planner', 'no-jev', 'no-team', 'dry-run', 'stream']);
   if (a.pos.length) throw new Error(USAGE);
   const passwordEnv = flag(a, 'password-env');
   if (passwordEnv !== undefined && !/^[A-Z_][A-Z0-9_]*$/i.test(passwordEnv)) throw new Error('--password-env names an environment variable, such as PLAY_PASSWORD');
@@ -106,7 +106,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   const charter = flag(a, 'charter') ?? (planner ? PLANNER_CHARTER : DEFAULT_CHARTER);
   if (!validName(charter)) throw new Error('--charter must be a charter name such as burner-city-2');
   const ownership = flag(a, 'ownership') ?? 'norm';
-  if (ownership !== 'open' && ownership !== 'norm' && ownership !== 'strict') throw new Error('--ownership must be open, norm or strict');
+  if (ownership !== 'open' && ownership !== 'norm') throw new Error('--ownership must be open or norm');
   const streamProfile = flag(a, 'stream-profile') ?? 'watch';
   if (streamProfile !== 'watch' && streamProfile !== 'stream') throw new Error('--stream-profile must be watch or stream');
   if (a.flags['stream'] !== true && flag(a, 'stream-profile') !== undefined) throw new Error('--stream-profile needs --stream');
@@ -115,7 +115,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   return {
     name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
     charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP),
-    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, protectHumans: a.flags['protect-humans'] === true, playbooks: named.length ? named : PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}), ...(pickMap !== undefined ? { pickMap } : {}),
+    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, playbooks: named.length ? named : PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}), ...(pickMap !== undefined ? { pickMap } : {}),
   };
 }
 
@@ -276,13 +276,12 @@ export function restartDecision(history: number[], now: number, ctx: { stopping:
   if (recent.length >= RESTART_MAX_PER_HOUR) return { restart: true, delayMs: RESTART_SLOW_MS, history: recent, slow: true };
   return { restart: true, delayMs: RESTART_BASE_MS * 2 ** recent.length, history: [...recent, now], slow: false };
 }
-export type Rect = { x1: number; y1: number; x2: number; y2: number };
 export type Session = {
   name: string; supervisor: number; startedAt: string; owners: string[];
   server: { name: string; port: number; seed?: number; bind: Bind; autoPause: boolean; startedByUs: boolean; created: boolean };
   clients: { name: string; startedByUs: boolean }[]; agents: SessionAgent[];
-  agentCap: number; sessionCap: number; model: string; charter: string; jev: boolean; team: boolean; ownership?: string; protectHumans?: boolean;
-  paused: boolean; humans: string[]; protections: Record<string, { id: string; rect: Rect }>; capReached: boolean; notes: string[]; ended?: string; closed?: string[];
+  agentCap: number; sessionCap: number; model: string; charter: string; jev: boolean; team: boolean; ownership?: string;
+  paused: boolean; humans: string[]; capReached: boolean; notes: string[]; ended?: string; closed?: string[];
   /** The options of the start, so a reload can run the same session again (no secret in it: the password comes from the server settings). */ opts?: PlayOpts;
   /** True once the supervisor watches and the agents run: only then can a reload hand it over. */ ready?: boolean;
   /** When the supervisor started each agent again after an exit (the hourly cap counts these); kept across a reload. */ restartHistory?: Record<string, number[]>;
@@ -331,6 +330,10 @@ export function addReloadStep(s: Session, text: string, now = Date.now()): void 
 /** The state a new supervisor continues from: same session, new pid, restart counters and hour history kept, a 'reloaded' note. Agents show as stopped until it starts them. */
 export function adopt(s: Session, pid: number, now = Date.now()): Session {
   const next: Session = { ...s, supervisor: pid, ready: false, reloads: (s.reloads ?? 0) + 1, agents: s.agents.map((a) => ({ ...a, state: 'stopped' as const })) };
+  if (s.opts) { // a session started before the mode strict was removed goes on in norm
+    const ownership = s.opts.ownership === 'open' ? 'open' : 'norm';
+    next.ownership = ownership; next.opts = { ...s.opts, ownership };
+  }
   next.reload = { ...(s.reload ?? { startedAt: now, steps: [], state: 'working' as const }), adoptedBy: pid, from: s.supervisor, state: 'working' };
   addReloadStep(next, `new supervisor (pid ${pid}) adopted server ${s.server.name} and client${s.clients.length === 1 ? '' : 's'} ${s.clients.map((c) => c.name).join(', ')}`, now);
   note(next, `reloaded (reload ${next.reloads}, supervisor pid ${pid})`);
@@ -606,46 +609,34 @@ export async function teardown(s: Session, d: StopDeps): Promise<string[]> {
   return lines;
 }
 
-// ----- the watcher's decisions: pause with no human, protect humans (pure) -----
+// ----- the watcher's decisions: pause with no human (pure) -----
 export const EMPTY_BEFORE_PAUSE_MS = 10_000;
-export const GROW_EVERY_MS = 20_000;
 export const STARTUP_GRACE_MS = 60_000;
-export type Human = { name: string; x: number; y: number };
-export type WatchState = { paused: boolean; emptySince: number | null; graceUntil: number; protectedAt: Record<string, number>; haveClaim: Record<string, boolean> };
-export type Want = { kind: 'pause' } | { kind: 'resume' } | { kind: 'protect'; human: Human } | { kind: 'grow'; human: Human };
+export type WatchState = { paused: boolean; emptySince: number | null; graceUntil: number };
+export type Want = { kind: 'pause' } | { kind: 'resume' };
 
-export const newWatch = (now: number, graceMs = STARTUP_GRACE_MS): WatchState => ({ paused: false, emptySince: null, graceUntil: now + graceMs, protectedAt: {}, haveClaim: {} });
+export const newWatch = (now: number, graceMs = STARTUP_GRACE_MS): WatchState => ({ paused: false, emptySince: null, graceUntil: now + graceMs });
 
-/** What to do now, given who is online. Returns the changed state; the caller applies the wants and records haveClaim when a claim was made. */
-/** protectHumans: whether a human's surroundings get a protected area (default off in play; an existing area is respected either way). */
-export function watchStep(st: WatchState, humans: Human[], now: number, autoPause: boolean, protectHumans = true): { st: WatchState; wants: Want[] } {
-  const next: WatchState = { ...st, protectedAt: { ...st.protectedAt }, haveClaim: { ...st.haveClaim } };
+/** What to do now, given the names of the humans online. Returns the changed state; the caller applies the wants. */
+export function watchStep(st: WatchState, humans: string[], now: number, autoPause: boolean): { st: WatchState; wants: Want[] } {
+  const next: WatchState = { ...st };
   const wants: Want[] = [];
   if (humans.length) next.emptySince = null; else next.emptySince ??= now;
   if (autoPause) {
     if (!next.paused && humans.length === 0 && now >= next.graceUntil && now - (next.emptySince ?? now) >= EMPTY_BEFORE_PAUSE_MS) { next.paused = true; wants.push({ kind: 'pause' }); }
     else if (next.paused && humans.length > 0) { next.paused = false; wants.push({ kind: 'resume' }); }
   }
-  for (const h of protectHumans ? humans : []) {
-    if (!next.haveClaim[h.name]) wants.push({ kind: 'protect', human: h });
-    else if (now - (next.protectedAt[h.name] ?? 0) >= GROW_EVERY_MS) { next.protectedAt[h.name] = now; wants.push({ kind: 'grow', human: h }); }
-  }
   return { st: next, wants };
 }
 
-/** The server's player list: a JSON array of {name, x, y}. Anything else is an error, never an empty list (an empty list would pause the game on a connected player). */
-export function parsePlayers(text: string): Human[] {
+/** The server's player list: a JSON array of names. Anything else is an error, never an empty list (an empty list would pause the game on a connected player). */
+export function parsePlayers(text: string): string[] {
   let j: unknown;
   try { j = JSON.parse(text); } catch { throw new Error('the player list was not JSON'); }
   if (!Array.isArray(j)) throw new Error('the player list was not an array');
-  for (const p of j) if (typeof p?.name !== 'string' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error('the player list has a malformed entry');
-  return j as Human[];
+  if (!j.every((n) => typeof n === 'string')) throw new Error('the player list has a malformed entry');
+  return j as string[];
 }
-
-/** The rectangle of radius r tiles around a position. */
-export const around = (x: number, y: number, r: number): Rect => ({ x1: Math.floor(x - r), y1: Math.floor(y - r), x2: Math.ceil(x + r), y2: Math.ceil(y + r) });
-export const inside = (inner: Rect, outer: Rect): boolean => inner.x1 >= outer.x1 && inner.y1 >= outer.y1 && inner.x2 <= outer.x2 && inner.y2 <= outer.y2;
-export const union = (a: Rect, b: Rect): Rect => ({ x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2) });
 
 // ----- spend and goal, read from the agents' own files -----
 /** Dollars this session's agents spent since it started: their spend files (operator and reflexes) and planner files. */
@@ -715,8 +706,7 @@ export function statusLines(s: Session, live: Live): string[] {
     l.push(`agent     ${a.name.padEnd(8)} ${state.padEnd(14)} goal: ${live.goals[a.name] ?? '(none seen yet)'}${live.stages?.[a.name] ? `  [stage ${live.stages[a.name]!.stage} of ${live.stages[a.name]!.of}: ${live.stages[a.name]!.charter}]` : ''}`);
   }
   l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}`);
-  const prot = Object.entries(s.protections).map(([n, p]) => `${n} ${p.rect.x1},${p.rect.y1} to ${p.rect.x2},${p.rect.y2}`).join('; ');
-  l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, human areas: ${s.protectHumans === false ? 'off (--protect-humans turns them on)' : prot || 'wait for a human to join'}, ownership ${s.ownership ?? 'norm'}`);
+  l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, ownership ${s.ownership ?? 'norm'}`);
   l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);
   if (s.reloads) {
     const at = s.reload?.doneAt ?? s.reload?.startedAt;
