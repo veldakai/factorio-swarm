@@ -1,12 +1,13 @@
 {
   "name": "starter-base-60",
-  "version": 7,
+  "version": 8,
   "playbooks": [
     "road-to-the-edge",
+    "smelting-array",
     "electric-start",
     "defence"
   ],
-  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_assemblers builds a row of machines on one recipe with its belts and inserters (gears, red science with labs), build_plan places a whole row in one call; ask each with dry_run first where it has one. Smelting is one central array, never an electric drill straight into a furnace (the owner's rule: such a furnace wants coal by hand for ever). Two rows of electric drills face one ore belt between them; that belt and a coal belt from the coal patch (route_belt in stretches; 3 iron plates make 2 tiles) run to the array beside the iron patch, copper joins the same way. The owner will show a standard smelting array in the game: until then lay the ore belts and the coal belt and make the parts (24 furnaces, inserters, some 300 belts; let a machine make belts), leave the ground for the array free, and when the owner shows it, look at every part and build it that way. Iron is the limit of the whole base: while fewer than 225 plates a minute are made, both players build iron. The one who does not hold the iron goal takes the other half of it: say on the board which part you take (the coal belt from the coal patch, more drills on the ore belt, furnaces and inserters), do it, and go back to your own goal when the plates flow. A science machine, a lab or a gear machine added while plates are short makes nothing. The furnaces that stand now stay fuelled until the array makes more than they do; add no more of them. One boiler feeds two steam engines: a third engine needs a second boiler. Supply before machines: a science machine without gears coming by belt or inserter makes nothing, so build the gear machine first and add science machines only while the ones that stand are never short. Biters are on: after the plates, defence comes before science (playbook defence, look_threats). Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
+  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_assemblers builds a row of machines on one recipe with its belts and inserters (gears, red science with labs), build_plan places a whole row in one call; ask each with dry_run first where it has one. Smelting is one central array, never an electric drill straight into a furnace (the owner's rule: such a furnace wants coal by hand for ever). The standard is the owner's module of 40 furnaces (playbook smelting-array). Where the owner drew it as ghosts, build it there exactly as drawn (build_ghosts, dry_run first; an agreed build on the board names the place); else on open ground between the coal and a big iron patch, with room to the south for copies. Lead a coal belt to its coal end, put two rows of electric drills on a big iron patch (look_map) on one belt that runs to its ore end. A small column at the first iron patch is the start capital: finish it, take its plates for the parts of the module. Let assembling machines make inserters and belts. Iron is the limit of the whole base: while fewer than 225 plates a minute are made, both players build iron. Say on the board which part you take (the ghosts, the coal belt, the drills and the ore belt), do it, and go back to your own goal when the plates flow. A science machine, a lab or a gear machine added while plates are short makes nothing. The furnaces that stand now stay fuelled until the module makes more than they do; add no more of them. One boiler feeds two steam engines: a third engine needs a second boiler. Supply before machines: a science machine without gears coming by belt or inserter makes nothing, so build the gear machine first and add science machines only while the ones that stand are never short. Biters are on: after the plates, defence comes before science (playbook defence, look_threats). Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
   "profile": {
     "speed": "steady",
     "scale": "medium",
@@ -61,18 +62,29 @@
     },
     {
       "id": "iron-30",
-      "title": "Iron plates by machine, enough for 30 science a minute",
+      "title": "Iron plates by machine from the owner's smelting module",
       "kind": "milestone",
       "children": [
         {
           "id": "iron-rate-225",
-          "title": "225 iron plates a minute are made in a central smelting array: ore from electric drills and coal both come by belt, no drill drops straight into a furnace",
+          "title": "225 iron plates a minute are made: ore from electric drills and coal both come by belt to the smelting array, no drill drops straight into a furnace",
           "kind": "task",
           "check": {
             "kind": "rate",
             "item": "iron-plate",
             "perMinute": 225,
             "windowMinutes": 1
+          }
+        },
+        {
+          "id": "array-stands",
+          "title": "The owner's smelting module stands, every ghost of it built where the owner drew it: 40 furnaces with inserters, feed belts, coal belt and splitter",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "stone-furnace",
+            "count": 50
           }
         }
       ]
@@ -155,7 +167,7 @@
         },
         {
           "id": "red-rate-30",
-          "title": "30 red science packs a minute are made (this waits for iron: while fewer than 225 iron plates a minute are made, first build the part of the iron array nobody has taken, such as the coal belt)",
+          "title": "30 red science packs a minute are made (this waits for iron: while fewer than 225 iron plates a minute are made, first build the part of the iron array nobody has taken, such as the owner's ghosts)",
           "kind": "task",
           "check": {
             "kind": "rate",
