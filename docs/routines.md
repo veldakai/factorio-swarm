@@ -10,6 +10,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | Routine | Version | Status |
 |---|---|---|
 | `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 and the amount-based time limit not run live yet |
+| `build_plan` | 1 | working; live tests pass (see below) |
 | `power` | 5 | continues a plant the agent knows of or sees (see below); live run recorded below |
 
 ## gather
@@ -164,12 +165,12 @@ another agent refuses the whole call.
 
 Not handled: blueprints and ghosts, fuel, and a machine that needs its recipe before it can be turned.
 
-Measured (Factorio 2.1.25, background client, two runs):
+Measured (Factorio 2.1.25, background client, three runs, the last on a client that had just joined):
 
 | Plan | Time |
 |---|---|
-| 20 mixed entities (drill, belts, underground pair, furnaces, inserters, poles, assembler with recipe), 2 trees | 16.2 s and 18.7 s: 0.81 and 0.93 s an entity |
-| 24 belts, 35 tiles away | 18.1 s and 18.8 s, map look and walk included |
+| 20 mixed entities (drill, belts, underground pair, furnaces, inserters, poles, assembler with recipe), 2 trees | 16.2, 18.7 and 21.9 s: 0.81, 0.93 and 1.09 s an entity |
+| 24 belts, 35 tiles away | 18.1, 18.8 and 18.7 s, map look and walk included |
 
 ## Facing
 
