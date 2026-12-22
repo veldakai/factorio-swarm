@@ -617,3 +617,6 @@
 {"at":"2026-12-22T19:47:32.288Z","item":"wait-with-work","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"waits that only pass time are cut short when there is open work"}
 {"at":"2026-12-22T19:50:43.627Z","item":"automation-taught","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing labs-5-work goal and mall stock, 351941a..33562fd"}
 {"at":"2026-12-22T19:52:53.321Z","item":"play-recovery","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 33562fd..dd16bc8: client restart, status, empty server"}
+{"at":"2026-12-22T19:55:30.300Z","item":"crowd-fallback","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c6659bc fall back from a crowd"}
+{"at":"2026-12-22T19:56:18.642Z","item":"belt-neighbours","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"finding which belt step turns a standing tile"}
+{"at":"2026-12-22T19:56:18.693Z","item":"automation-taught","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"playbooks: feeding science without chests; driver goal names packs"}

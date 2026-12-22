@@ -924,6 +924,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "re-review b4d20b2..a320604 look_by_hand"
+        },
+        {
+          "id": "belt-neighbours",
+          "title": "Laying and removing belts leaves standing belts working",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "finding which belt step turns a standing tile"
         }
       ]
     },
@@ -974,7 +981,7 @@
           "title": "Playbooks and charter make automation the measure of done",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing labs-5-work goal and mall stock, 351941a..33562fd"
+          "note": "playbooks: feeding science without chests; driver goal names packs"
         }
       ]
     },
@@ -1342,7 +1349,7 @@
           "title": "An agent alone against a crowd falls back to turrets",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "finishing and reviewing the unfinished fallback work"
+          "note": "reviewing c6659bc fall back from a crowd"
         },
         {
           "id": "wait-with-work",
