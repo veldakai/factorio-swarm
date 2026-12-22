@@ -1313,7 +1313,7 @@ export class Player {
    * output (furnace, assembler) or the whole contents (chest). Verified by the inventory growing.
    * Returns what was gained.
    */
-  async takeFrom(e: { name: string; position: Pos }, item?: string): Promise<Result<{ taken: Record<string, number> }>> {
+  async takeFrom(e: { name: string; position: Pos }, item?: string, opts: { /** With item: click only a slot of the output, never the input or fuel. */ outputOnly?: boolean } = {}): Promise<Result<{ taken: Record<string, number> }>> {
     const r = await this.inReach(e);
     if (!r.ok) return r;
     const c = await this.clearCursor();
@@ -1342,7 +1342,7 @@ export class Player {
     try {
       const spots: Pos[] = [];
       for (const [role, s] of Object.entries(o.opened.inventories)) {
-        if (role === 'trash') continue;
+        if (role === 'trash' || (opts.outputOnly && role !== 'output')) continue;
         for (const it of s.items) {
           if (it.name !== item) continue;
           const at = await this.guiSlot(o.opened, role, it.slot);

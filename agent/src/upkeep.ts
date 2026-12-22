@@ -411,7 +411,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const advise = !feed && lastsSeconds(goal, rate) < ADVICE_SLOT_SECONDS && (adviceAt === undefined || tick - adviceAt >= ADVICE_MODEL_TICKS) ? advice : '';
       if (advise) { adviceAt = tick; await o.boilerTeam?.advise?.(b.m, advise).catch(() => {}); }
       if (cannot) boilerNextAt = tick + FEED_GAP_TICKS;
-      const { carried, took } = await takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need);
+      const { carried, took } = await takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need, dry < BOILER_DRY_SECONDS ? need : 0);
       const said = dry <= 0 ? `the boiler at ${where} is dry: power is down` : `the boiler at ${where} runs dry in about ${mins(dry)}: power will drop`;
       if (carried <= 0) {
         boilerNextAt = tick + (cannot ? FEED_GAP_TICKS : QUICK_GAP_TICKS);
@@ -512,9 +512,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const coalPatch = (now: { tick: number; wall: number }, from: Pos): Pos | undefined => coalPatches(o.memory, now, from)[0];
 
   /** Takes coal from the remembered coal chests (one implementation with the refuel round: rig/src/routines/refuel.ts). Returns what happened, for the line. */
-  const takeCoal = async (now: { tick: number; wall: number }, need: number, left: () => number, signal?: AbortSignal, skip: Pos[] = [], urgent = 0): Promise<{ carried: number; took: string[]; refused: Pos[] }> => {
+  const takeCoal = async (now: { tick: number; wall: number }, need: number, left: () => number, signal?: AbortSignal, skip: Pos[] = [], urgent = 0, boiler = 0): Promise<{ carried: number; took: string[]; refused: Pos[] }> => {
     // urgent: the coal the dry or low machines need in the bag; while the bag is under it a chest at the goal is emptied for them
-    const { carried, took, refused } = await takeCoalFromChests(o.hands, o.memory, { now, need, left, ...(signal ? { signal } : {}), skip, urgent });
+    const { carried, took, refused } = await takeCoalFromChests(o.hands, o.memory, { now, need, left, ...(signal ? { signal } : {}), skip, urgent, boiler });
     return { carried, took, refused };
   };
   /** What a round took out of furnaces, for the line. */
@@ -645,7 +645,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const est = estimateFuel(o.memory, now, o.burn).map((e) => (e.name === BOILER ? { ...e, seconds: Math.max(0, lastsSeconds(e.items, rate) - e.ageSeconds), unknown: false } : e));
     const need = Math.ceil(machines.reduce((s, m) => { const e = est.find((x) => x.name === m.name && dist(x.position, m.position) < 0.5); return s + (e ? Math.max(0, target - e.items) : target); }, 0));
     const urgent = Math.ceil(machines.reduce((s, m) => { const e = est.find((x) => x.name === m.name && dist(x.position, m.position) < 0.5); return s + (!e || e.seconds < floor || e.unknown ? Math.max(0, target - (e?.items ?? 0)) : 0); }, 0));
-    const { carried, took, refused } = await takeCoal(now, need, left, s.signal, s.skip, urgent);
+    const dark = est.find((e) => e.name === BOILER && e.seconds < BOILER_DRY_SECONDS);
+    const { carried, took, refused } = await takeCoal(now, need, left, s.signal, s.skip, urgent, dark ? Math.max(0, target - dark.items) : 0);
     const feed = feeders(now);
     let r: RefuelResult;
     try {

@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../src/memory.ts';
-import { refuelRound, takeCoalFromChests, rememberedBurners, shortWay, coalChests, refillChests, refillNote, COAL_CHEST_KEEP, DRILL_COAL_RATE, EMPTY_WAIT_SECONDS, type CoalHands, type FetchOptions, type RefuelHands } from '../../src/routines/refuel.ts';
+import { Player } from '../../src/player.ts';
+import { refuelRound, takeCoalFromChests, rememberedBurners, shortWay, coalChests, refillChests, refillNote, COAL_CHEST_KEEP, COAL_FEED_KEEP, feedsMachine, DRILL_COAL_RATE, EMPTY_WAIT_SECONDS, type CoalHands, type FetchOptions, type RefuelHands } from '../../src/routines/refuel.ts';
 import type { Pos } from '../../src/senses.ts';
 import { loadGameData } from '../../src/gamedata.ts';
 
@@ -651,4 +652,78 @@ test('refillNote: the words say it is an estimate', () => {
   const w = world([], { coal: 0 });
   drillChest(w, T0);
   assert.equal(refillNote(refillChests(w.memory, secs(300))[0]), 'the chest at 15, 40 that your coal drill fills probably holds about 37 coal by now (empty 300 s ago)');
+});
+
+test('collect takes the output slot only: the iron plates a steel furnace holds as input stay, its steel comes out', async () => {
+  const w = world([{ ...furnace(10, 0, 5), name: 'steel-furnace' }]);
+  const slots: Record<string, { slot: number; name: string; count: number }[]> = { fuel: [{ slot: 1, name: 'coal', count: 5 }], input: [{ slot: 1, name: 'iron-plate', count: 100 }], output: [{ slot: 1, name: 'steel-plate', count: 60 }] };
+  const bag: Record<string, number> = {};
+  let pointed = '';
+  // the real takeFrom over a fake window: a Ctrl+click on a slot moves that slot's stack to the bag
+  const player = Object.assign(Object.create(Player.prototype), {
+    inReach: async () => ({ ok: true, entity: {} }), clearCursor: async () => ({ ok: true }), closeGui: async () => ({ ok: true }),
+    self: async () => ({ inventory: Object.entries(bag).map(([name, count]) => ({ name, count })) }),
+    openEntity: async () => ({ ok: true, opened: { name: 'steel-furnace', inventories: Object.fromEntries(Object.entries(slots).map(([k, items]) => [k, { size: 1, items }])) } }),
+    guiSlot: async (_o: unknown, role: string) => { pointed = role; return { ok: true, at: { x: 0, y: 0 } }; },
+    ctrlClick: async () => { for (const s of slots[pointed]) bag[s.name] = (bag[s.name] ?? 0) + s.count; slots[pointed] = []; },
+    until: async (f: () => Promise<unknown>, held: (v: any) => boolean) => { const value = await f(); return { held: held(value), value }; },
+  }) as Player;
+  w.hands.takeFrom = player.takeFrom.bind(player);
+  const look = w.hands.looks.at;
+  w.hands.looks.at = (async (...a: Parameters<typeof look>) => { const r = await look(...a); if (r.ok) r.value.contents = [...slots.input, ...slots.output].map(({ name, count }) => ({ name, count })); return r; }) as typeof look;
+  const r = await refuelRound(w.hands, { collect: { items: ['iron-plate', 'steel-plate'], above: 50 }, lookOnly: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.machines[0].took, { 'steel-plate': 60 });
+  assert.equal(slots.input[0].count, 100);
+  assert.deepEqual(bag, { 'steel-plate': 60 });
+});
+
+// ---- a chest that feeds a machine through an inserter ----
+/** A coal chest at 15,0 with an inserter at 16,0 and a furnace beyond it. */
+function feeding(coal: number, machines: M[] = []) {
+  const w = world(machines, { coal: 0 });
+  chestAt(w, 15, coal);
+  w.memory.remember('placed', 'burner-inserter@16,0', { name: 'burner-inserter', position: { x: 16, y: 0 } }, { tick: 1, wall: 0 });
+  w.memory.remember('at', 'stone-furnace@17.5,0.5', { name: 'stone-furnace', type: 'furnace', position: { x: 17.5, y: 0.5 } }, { tick: 1, wall: 0 });
+  return w;
+}
+const fetch = (w: ReturnType<typeof world>, chest: { held: number }, more: { urgent?: number; boiler?: number } = {}) =>
+  takeCoalFromChests(fetchHands(w, chest), w.memory, { now: { tick: 50, wall: 0 }, need: 100, left: () => 60000, ...more });
+
+test('a chest that feeds a machine keeps 20; a plain chest keeps 10', async () => {
+  const chest = { held: 60 };
+  await fetch(feeding(60), chest);
+  assert.equal(chest.held, COAL_FEED_KEEP);
+  const plain = { held: 60 }, w = world([], { coal: 0 });
+  chestAt(w, 15, 60);
+  await fetch(w, plain);
+  assert.equal(plain.held, COAL_CHEST_KEEP);
+});
+
+test('a feeding chest holding exactly 20 is left alone, also for a dry drill', async () => {
+  const chest = { held: COAL_FEED_KEEP };
+  const r = await fetch(feeding(COAL_FEED_KEEP), chest, { urgent: 40 });
+  assert.equal(chest.held, 20);
+  assert.match(r.took.join(), /feeds a machine through an inserter: 20 stay in it/);
+});
+
+test('the own boiler going dark is the one reason to take a feeding chest under 20, and it is said', async () => {
+  const chest = { held: 30 };
+  const r = await fetch(feeding(30), chest, { urgent: 40, boiler: 25 });
+  assert.equal(chest.held, 5);
+  assert.match(r.took.join(), /your boiler would go dark/);
+  // through the round: a dry boiler is what makes it urgent
+  const w = feeding(30, [{ name: 'boiler', type: 'boiler', position: { x: 3, y: 0 }, fuel: 0, status: 'no_fuel' }]);
+  const c = { held: 30 };
+  const rr = await refuelRound(w.hands, { reserve: 0, machines: [w.machines[0]], fetch: { hands: fetchHands(w, c) } });
+  assert.equal(c.held, 10); // the boiler's target is 20 coal: that much leaves, and no more
+  assert.match(rr.fetch!.join(), /your boiler would go dark/);
+});
+
+test('feedsMachine: only a straight inserter line from the chest to a machine counts', () => {
+  const w = feeding(60);
+  assert.equal(feedsMachine(w.memory, { tick: 50, wall: 0 }, { x: 15, y: 0 }), true);
+  assert.equal(feedsMachine(w.memory, { tick: 50, wall: 0 }, { x: 15, y: 1 }), false);
+  w.memory.forget('at', 'stone-furnace@17.5,0.5');
+  assert.equal(feedsMachine(w.memory, { tick: 50, wall: 0 }, { x: 15, y: 0 }), false);
 });

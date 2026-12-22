@@ -21,6 +21,8 @@ export const INSERTER_WATTS = 13_200;
 export const BOILER = 'boiler';
 /** Coal a chest keeps when the round takes from it (the charter goal "The coal chest holds at least 10 coal"). */
 export const COAL_CHEST_KEEP = 10;
+/** Coal a chest keeps when it feeds a machine through an inserter: it is that machine's supply, whoever built it. */
+export const COAL_FEED_KEEP = 20;
 /** Coal a burner mining drill mines a second on coal: the game data speed (0.25, coal mines in 1 s: data/gamedata.json) halved for caution. */
 export const DRILL_COAL_RATE = 0.125;
 /** Seconds one coal runs a burner mining drill (4 MJ at 150 kW). */
@@ -312,6 +314,22 @@ export function coalChests(memory: Looks['memory'] | Memory, now: Now, from: Pos
   return found.sort((a, b) => dist(a.position, from) - dist(b.position, from));
 }
 
+/**
+ * Whether a remembered inserter stands between this chest and a machine, in a straight line. A look does not give an inserter's facing,
+ * so a chest that only receives from a machine counts too (it then keeps more than it needs to).
+ */
+export function feedsMachine(memory: Looks['memory'] | Memory, now: Now, chest: Pos): boolean {
+  const known = ['at', 'placed'].flatMap((kind) => memory.keys(kind).map((k) => memory.recall<Machine>(kind, k, now)?.value)).filter((v): v is Machine => !!v?.position && !!v.name);
+  return known.some((i) => {
+    if (!/inserter/.test(i.name)) return false;
+    const dx = i.position.x - chest.x, dy = i.position.y - chest.y;
+    const reach = /long-handed/.test(i.name) ? 2 : 1;
+    if (Math.abs(Math.hypot(dx, dy) - reach) > 0.1 || Math.min(Math.abs(dx), Math.abs(dy)) > 0.1) return false;
+    const other = { x: i.position.x + dx, y: i.position.y + dy };
+    return known.some((m) => /furnace|boiler|assembling|lab$|drill/.test(m.name) && Math.abs(m.position.x - other.x) <= 1.6 && Math.abs(m.position.y - other.y) <= 1.6);
+  });
+}
+
 /** Known coal patch centres (map and around looks), nearest first. */
 export function coalPatches(memory: Looks['memory'] | Memory, now: Now, from: Pos): Pos[] {
   const list: Pos[] = [];
@@ -331,7 +349,7 @@ export function coalPatches(memory: Looks['memory'] | Memory, now: Now, from: Po
  * less than `urgent` (what the dry or low machines need), a chest at or under the keep is taken too and only the coal above `urgent` goes back. The hands are guarded: a chest of another agent is refused and the reason (it names the owner) is reported.
  * One implementation for the refuel round and for fuel upkeep.
  */
-export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] | Memory, o: { now: Now; need: number; left: () => number; signal?: AbortSignal; skip?: Pos[]; keep?: number; urgent?: number; interrupted?: () => Promise<boolean> }):
+export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] | Memory, o: { now: Now; need: number; left: () => number; signal?: AbortSignal; skip?: Pos[]; keep?: number; urgent?: number; /** Coal the bag needs so the agent's own boiler does not go dark: only then a feeding chest goes under COAL_FEED_KEEP. */ boiler?: number; interrupted?: () => Promise<boolean> }):
   Promise<{ carried: number; took: string[]; refused: Pos[]; chests: number; interrupted?: true; stranded?: { chest: Pos; coal: number }[] }> {
   const took: string[] = [], refused: Pos[] = [], stranded: { chest: Pos; coal: number }[] = [];
   const keep = o.keep ?? COAL_CHEST_KEEP;
@@ -343,8 +361,11 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
   for (const c of list) {
     const where = `the ${c.name} at ${r0(c.position)}`;
     if (o.skip?.some((p) => dist(p, c.position) < 0.5)) { took.push(`skipped ${where}: refused earlier in this run`); continue; }
-    const urgent = (o.urgent ?? 0) > carried ? o.urgent! : 0; // dry machines to run: the chest goal waits
-    if (c.known !== undefined && c.known <= keep && !urgent) { took.push(`${where} holds ${c.known} coal, the chest goal keeps ${keep}`); continue; }
+    const feeds = feedsMachine(memory, o.now, c.position);
+    const dark = feeds && (o.boiler ?? 0) > carried ? o.boiler! : 0; // the boiler comes before the feeding chest's floor
+    const floor = feeds ? Math.max(keep, COAL_FEED_KEEP) : keep;
+    const urgent = feeds ? dark : (o.urgent ?? 0) > carried ? o.urgent! : 0; // dry machines to run: the chest goal waits
+    if (c.known !== undefined && c.known <= floor && !urgent) { took.push(feeds ? `${where} holds ${c.known} coal and feeds a machine through an inserter: ${floor} stay in it` : `${where} holds ${c.known} coal, the chest goal keeps ${keep}`); continue; }
     if (o.left() < 5000 || o.signal?.aborted) { took.push('out of time before the chest'); break; }
     if (o.interrupted && (await o.interrupted().catch(() => false)) === true) return { carried, took, refused, chests: list.length, interrupted: true };
     const here = await h.position();
@@ -358,7 +379,7 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
       const got = t.taken.coal ?? 0;
       const roundedNeed = Math.ceil(o.need / COAL_STACK) * COAL_STACK; // the bag keeps whole stacks: a part stack would need single clicks
       const stackBack = h.putStacks ? Math.min(got, Math.floor(Math.max(0, carried + got - roundedNeed) / COAL_STACK) * COAL_STACK) : 0; // more than the round needs: the chest is where the team looks for coal
-      const keepBack = h.putBack ? Math.min(keep, urgent ? Math.max(0, carried + got - urgent) : got) : 0; // the chest must not end under its keep amount
+      const keepBack = h.putBack ? Math.min(floor, urgent ? Math.max(0, carried + got - urgent) : got) : 0; // the chest must not end under its keep amount
       const back = Math.max(stackBack, keepBack);
       let put: { ok: boolean; reason?: string } | undefined;
       let returned = 0;
@@ -382,13 +403,13 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
       }
       h.changed('inventory'); staleMachine(memory, c);
       await h.look?.({ name: c.name, position: c.position }).catch(() => {}); // after the put-back: what is left, so the goals read the real count
-      took.push(`took ${got - returned} coal from ${where}${put?.ok ? `${returned > 0 ? ` (it held ${got}, ${returned} went back)` : ''}, left ${returned} in it` : put ? ` (could not put ${back - returned} back${returned ? ` after ${returned}` : ''}: ${put.reason}; ${back - returned} coal that belongs in the chest at ${r0(c.position)} is still in the bag)` : ''}`);
+      took.push(`took ${got - returned} coal from ${where}${put?.ok ? `${returned > 0 ? ` (it held ${got}, ${returned} went back)` : ''}, left ${returned} in it` : put ? ` (could not put ${back - returned} back${returned ? ` after ${returned}` : ''}: ${put.reason}; ${back - returned} coal that belongs in the chest at ${r0(c.position)} is still in the bag)` : ''}${dark && returned < floor ? ` (it feeds a machine through an inserter and now holds under ${floor}: your boiler would go dark without this coal)` : ''}`);
     } else {
       await h.look?.({ name: c.name, position: c.position }).catch(() => {});
       if (t.refused) refused.push(c.position);
-      const notTried = /^off limits/.test(t.reason); // the guard refused before any take: the chest is a teammate's or was refused earlier
+      const notTried = /^off limits/.test(t.reason); // refused before any take: the spot was refused earlier in this run
       took.push(notTried
-        ? `did not try to take coal from ${where}${c.known !== undefined ? ` (it held ${c.known})` : ''}: it is off limits to you (not yours, or refused before), so nothing was taken`
+        ? `did not try to take coal from ${where}${c.known !== undefined ? ` (it held ${c.known})` : ''}: it is off limits to you (another agent's claim, or refused before), so nothing was taken`
         : `could not take coal from ${where} (${t.reason})`);
     }
     carried = (await h.carried('coal')) ?? carried;
@@ -441,7 +462,9 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
       const dry = todo.map((m) => ({ n: heldBefore(mem, m), t: tgt(m) })).filter((d) => d.n < d.t * LOW_SHARE); // dry or low as last seen
       const urgent = dry.length ? reserve + dry.reduce((s, d) => s + d.t - d.n, 0) : 0; // coal in the bag that keeps them running
       const leftMs = () => maxMs - (now() - t0);
-      const t = await takeCoalFromChests(f.hands, mem, { now: nowC, need: carried + missing, left: leftMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.interrupted ? { interrupted: o.interrupted } : {}), keep: f.keep, urgent });
+      const darkBoilers = todo.filter(isBoiler).map((m) => ({ n: heldBefore(mem, m), t: tgt(m) })).filter((d) => d.n < d.t * LOW_SHARE);
+      const boiler = darkBoilers.length ? reserve + darkBoilers.reduce((s, d) => s + d.t - d.n, 0) : 0;
+      const t = await takeCoalFromChests(f.hands, mem, { boiler, now: nowC, need: carried + missing, left: leftMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.interrupted ? { interrupted: o.interrupted } : {}), keep: f.keep, urgent });
       if (t.chests === 0) fetchLog.push('no remembered chest holds coal');
       fetchLog.push(...t.took);
       if (t.interrupted) chatted = true;
@@ -500,7 +523,8 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
         for (const it of o.collect.items) {
           const n = (look.value.contents ?? []).filter((c) => c.name === it).reduce((s, c) => s + c.count, 0);
           if (n <= o.collect.above) continue;
-          const t = await h.takeFrom({ name: m.name, position: look.value.position }, it);
+          // the output slot only: the same item may be this furnace's input (iron plates in a furnace making steel)
+          const t = await h.takeFrom({ name: m.name, position: look.value.position }, it, { outputOnly: true });
           h.looks.changed('inventory');
           if (t.ok) { const got = t.taken[it] ?? 0; if (got > 0) { took = { ...took, [it]: got }; } }
         }
