@@ -307,7 +307,7 @@ boilers with an engine each under a steady 1.5 MW):
 | Built | 135 to 142 s, coal in both boilers included |
 | 30 game minutes untouched (game speed 5 and 8) | both boilers held coal and both engines worked at every minute; 1220 coal dug |
 | The same call again | 20 s |
-| All coal and stored energy taken away | the first call names the drills without fuel (143 s). The second gives the drills coal but does **not** restart the feed: the inserters stay without fuel beside a belt with coal |
+| All coal and stored energy taken away | the first call names the drills without fuel (143 s). The second gives 3 coal to each drill and 1 to each of the 7 burner inserters, and coal arrives again (125 s) |
 
 Not handled: electric drills, joining a coal belt that stands already, steel furnaces or other users on the line, a patch that is
 running out.
