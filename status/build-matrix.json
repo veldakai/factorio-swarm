@@ -988,7 +988,7 @@
           "title": "Playbooks and charter make automation the measure of done",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "re-review mall/road/science playbooks and driver 1d1ce40..94ec8fd"
+          "note": "playbook tool sequences, ammo wording, road-to-the-edge machine counts"
         }
       ]
     },
@@ -1356,14 +1356,14 @@
           "title": "An agent alone against a crowd falls back to turrets",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "re-review of fallback fixes 6c319f8"
+          "note": "keys released after a stopped walk back; doubled stopped prefix"
         },
         {
           "id": "wait-with-work",
           "title": "An agent does not wait while there is open work",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "re-review of d7ba057: research wait fixes"
+          "note": "wait backoff per job, missing science pack from a real source, no jobs for absent agents"
         },
         {
           "id": "turret-feeding",
