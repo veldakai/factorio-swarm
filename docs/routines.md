@@ -16,7 +16,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 1 | not reliable yet: see [clear_nest](#clear_nest) |
+| `clear_nest` | 1 | working for a nest of at most 2 spawners and 3 small worms (live tested from a cold start); refuses bigger ones, see [clear_nest](#clear_nest) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -429,14 +429,21 @@ screen, health, gun; reads only).
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
 `x`, `y`, `max_seconds` (60 to 240), `dry_run`. It refuses without a loaded gun, 4 gun turrets and
-80 firearm magazines, and on more than 5 spawners or a medium or bigger worm. A first group of
+80 firearm magazines, and on more than 2 spawners, more than 3 worms or a medium or bigger worm. A first group of
 turrets goes down outside worm range, then one turret at a time inside range of the outermost worm
 or spawner. A chat line or death stops it; turrets then stay out.
 
-Live (2.1.25, submachine gun, 6 turrets, 120 magazines, health 250): 2 spawners and 3 small worms,
-and 4 and 4, were cleared on a warm client in 38 to 76 s with 5 to 7 turrets picked up. On a freshly
-started client it mostly failed at the second creep turret (broke off at health 48, or died). The
-cause is not yet measured. Refusals and stopping pass.
+| Rule | Why |
+| --- | --- |
+| The mouse rests beside the body while shooting | The shoot key fires at the enemy nearest to the mouse. When that is a worm or spawner out of gun range, the gun stays silent, even under biters |
+| It builds and loads only from 25.6 tiles or more from every worm | A small worm reaches 25; a turret is put down from at most 8.5 tiles |
+| It does not stand in acid | A puddle takes about 20 health a second and outlasts the worm |
+
+Live, each run on a freshly started server and client, no research bonuses, submachine gun, 6 turrets,
+120 magazines, health 250: 2 spawners and 3 small worms cleared in 4 of 4 runs, 92 to 115 s, 4 turrets
+back, health never under 243. A later run through the agent tool on the warm client cleared it too, with
+3 turrets back. A nest of 4 spawners and 4 worms was not cleared in any of 3 runs (too hurt, out of
+magazines, out of time; the character lived), so it is refused. Sizes in between are not tested.
 
 ## Facing
 

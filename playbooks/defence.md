@@ -41,10 +41,10 @@ every 10 minutes, and after adding boilers or drills. Tell the human what it fou
 - Keep them loaded: look at them now and then and after every attack, top up to 10, carry spares.
 
 ## Clearing a small nest (`clear_nest`)
-`clear_nest` destroys a nest of at most 5 spawners and small worms by turret creep. Call it with
+`clear_nest` destroys a nest of at most 2 spawners and 3 small worms by turret creep. Call it with
 `dry_run` first: it names what you lack. Carry 6 gun turrets, 120 firearm magazines and a submachine
 gun (at least 4 turrets and 80 magazines). Say in chat that you go.
 
-Not reliable yet: in tests it cleared such nests on a client that had been running a while, and often
-failed (broke off hurt, or died) on a freshly started one. Go only when losing the trip is acceptable.
+Expect about 2 minutes and the loss of 2 or 3 turrets and 60 magazines. It refuses a bigger nest: leave that
+one alone and strengthen the turrets on its side of the base. Do not go in by hand instead.
 Worms outrange turrets (small worm 25 tiles, gun turret 18), so do not build inside worm range by hand.

@@ -13,7 +13,8 @@ export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
 /** Loaded against a worm: enough to kill one small worm (health 200, 50 a magazine); what is in a turret the worms destroy is gone. */
 export const PER_WORM = 6;
 export const MIN_AMMO = MIN_TURRETS * PER_TURRET + SPARE_AMMO;
-export const MAX_SPAWNERS = 5;
+/** The biggest nest it cleared and came back from in every live run; bigger ones ate the turrets and the time. */
+export const MAX_SPAWNERS = 2, MAX_WORMS = 3;
 /** Nests this near the given point belong to the one to clear. */
 export const NEST_RADIUS = 40;
 export const RETREAT_BELOW = 0.4, GIVE_UP_BELOW = 0.25;
@@ -115,8 +116,8 @@ const towards = (from: Pos, to: Pos, d: number, turn = 0): Pos => {
 
 /** Why this nest should be left alone; undefined when it is small enough. */
 export function tooBig(nests: Nest[]): string | undefined {
-  const spawners = nests.filter((n) => !n.worm).length, big = nests.find(bigWorm);
-  if (spawners > MAX_SPAWNERS) return `too big: ${spawners} spawners charted, at most ${MAX_SPAWNERS} is a small nest`;
+  const spawners = nests.filter((n) => !n.worm).length, worms = nests.length - spawners, big = nests.find(bigWorm);
+  if (spawners > MAX_SPAWNERS || worms > MAX_WORMS) return `too big: ${spawners} spawners and ${worms} worms there, this method takes at most ${MAX_SPAWNERS} and ${MAX_WORMS}`;
   if (big) return `too big: it has a ${big.name}, which outranges this method`;
   return undefined;
 }
@@ -177,6 +178,9 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   const loadSome = async (t: Pos, n: number) => {
     const have = await ammo();
     if (have <= GUN_RESERVE) return; // the own gun keeps some
+    // insertInto would walk to a turret out of reach by itself, through worm range if need be.
+    const behind = towards(t, home, STAND_BACK);
+    if (dist((await look()).position, t) > HAND_REACH - 0.05 && (unsafe(behind) || !(await standAt(behind, t)))) { note('load: no safe way'); return; }
     // insertInto takes from the gun's own slot when the bag holds none, as most crafted magazines sit there.
     const r = await h.insertInto({ name: TURRET, position: t }, AMMO, Math.min(n, have - GUN_RESERVE));
     note(`load ${JSON.stringify(r)}`);
@@ -206,7 +210,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (mine.some((t) => dist(t, spot) < 2.5) || nests.some((n) => dist(n, spot) < 11)) continue;
       await hold(false);
       // Behind the spot, on the far side from the target: the body stays outside worm range while it builds and loads.
-      const stand = towards(target, spot, dist(target, spot) + STAND_BACK);
+      const gap = dist(target, spot), stand = towards(target, spot, gap + Math.min(Math.max(WORM_SAFE + 0.6 - gap, STAND_BACK), HAND_REACH - 0.3));
       if (nests.some((n) => n.worm && dist(n, stand) < WORM_SAFE + 0.3)) continue;
       if (s!.acid.some((a) => dist(a, stand) < ACID_CLEAR)) continue;
       await hold(true); // on the way the own gun keeps the biters off

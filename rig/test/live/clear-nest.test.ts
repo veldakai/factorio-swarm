@@ -29,15 +29,13 @@ async function run(spawners: number, worms: number, opts: { turrets?: number; am
 const only = process.env.NEST_CASES?.split(',');
 const when = (name: string) => ({ timeout: 300_000, skip: only && !only.includes(name) });
 
-for (const [name, spawners, worms] of [['small', 2, 3], ['larger', 4, 4]] as const) {
-  test(`clear_nest: ${spawners} spawners and ${worms} small worms`, when(name), async () => {
-    const { r, nestsLeft, health } = await run(spawners, worms);
-    assert.equal(r.cleared, true, r.reason);
-    assert.equal(nestsLeft, 0);
-    assert.ok(health > 0);
-    assert.ok(r.turrets_back >= 4, `turrets back ${r.turrets_back}`);
-  });
-}
+test('clear_nest: 2 spawners and 3 small worms', when('small'), async () => {
+  const { r, nestsLeft, health } = await run(2, 3);
+  assert.equal(r.cleared, true, r.reason);
+  assert.equal(nestsLeft, 0);
+  assert.ok(health > 0);
+  assert.ok(r.turrets_back >= 4, `turrets back ${r.turrets_back}`);
+});
 test('clear_nest: too few parts, nothing is done', when('few'), async () => {
   const { r, nestsLeft } = await run(2, 3, { turrets: 2, ammo: 20 });
   assert.equal(r.cleared, false);
@@ -45,13 +43,16 @@ test('clear_nest: too few parts, nothing is done', when('few'), async () => {
   assert.equal(nestsLeft, 5);
 });
 test('clear_nest: a nest that is too big is left alone', when('big'), async () => {
-  const { r } = await run(7, 2);
-  assert.match(r.reason, /too big/);
+  for (const [spawners, worms] of [[3, 3], [2, 4]] as const) {
+    const { r, nestsLeft, health } = await run(spawners, worms);
+    assert.match(r.reason, /too big/);
+    assert.deepEqual([nestsLeft, health], [spawners + worms, 250]);
+  }
 });
 test('clear_nest: a stop in the middle leaves no key held', when('stop'), async () => {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(new Error('chat')), 15_000);
-  const { r } = await run(4, 4, { signal: stop.signal });
+  const { r } = await run(2, 3, { signal: stop.signal });
   clearTimeout(timer);
   assert.equal(r.cleared, false);
   assert.match(r.reason, /stopped/);

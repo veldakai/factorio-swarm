@@ -3,7 +3,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import { readCombat } from '../../rig/src/combat.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
-import { clearNest, lacking, readScreen, tooBig, CLEAR_NEST, MAX_CLEAR_SECONDS, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { clearNest, lacking, readScreen, tooBig, CLEAR_NEST, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { powerHands } from './hands-guard.ts';
 import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
 
@@ -25,7 +25,7 @@ async function charted(h: Hands, x: number, y: number): Promise<Nest[]> {
 export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'clear_nest',
   description:
-    'Destroy a small biter nest (at most 5 spawners, small worms only) by turret creep and come back: puts gun turrets in range of one worm or spawner at a time, loads them, shoots what charges, moves the turrets forward and picks them up after. ' +
+    `Destroy a small biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms; bigger ones it refuses) by turret creep and come back: puts gun turrets in range of one worm or spawner at a time, loads them, shoots what charges, moves the turrets forward and picks them up after. ` +
     'Carry at least 4 gun-turret, 80 firearm-magazine and a gun with ammunition (submachine gun is best); take 6 turrets and 120 magazines when you can. x, y: the nest, from look_threats. Say in chat that you go. ' +
     'First call it with dry_run true: it says what you lack and how big the nest is. Breaks off when too hurt or out of parts; a chat line stops it (turrets then stay out there).',
   input_schema: {
