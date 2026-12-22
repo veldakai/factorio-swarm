@@ -299,6 +299,22 @@ test('building tools: direction reaches the primitive, rotate and pick up pass t
   assert.deepEqual(specs.place_inserter.properties.item.enum, ['inserter', 'burner-inserter']);
 });
 
+test('look_at a belt says its line; what feeds the boilers is picked up only at the second call', async () => {
+  const line = (feeds: string) => ({ belts: 12, loaded_by: [{ name: 'electric-mining-drill on coal', count: 1 }], feeds: [{ name: feeds, count: 3 }], ends: {} });
+  const go = (feeds: string) => {
+    const f = fakeHands({ pickUpEntity: async () => ({ ok: true }) }, { at: async () => ({ ok: true, value: { name: 'transport-belt', type: 'transport-belt', position: { x: 1.5, y: 1.5 } } }) });
+    (f.hands.looks as any).p = { name: 'a1', bridge: { raw: async () => ({ ok: true, result: JSON.stringify(line(feeds)) }) } };
+    return f.hands;
+  };
+  const belt = { name: 'transport-belt', x: 1.5, y: 1.5 };
+  assert.match((await run('look_at', go('boiler'), belt)).belt_line, /12 belts, loaded by 1 electric-mining-drill on coal; it feeds 3 boiler/);
+  const first = await run('pick_up_entity', go('boiler'), belt);
+  assert.equal(first.ok, false);
+  assert.match(first.reason, /BOILERS/);
+  assert.equal((await run('pick_up_entity', go('boiler'), belt)).ok, true);
+  assert.equal((await run('pick_up_entity', go('stone-furnace'), { ...belt, x: 5.5 })).ok, true);
+});
+
 test('routine tools fail as results, not throws, when the game does not answer; the rotate and pick up failures pass through', async () => {
   const { hands } = fakeHands({ rotateEntity: async () => ({ ok: false, reason: 'transport-belt cannot be rotated' }), pickUpEntity: async () => ({ ok: false, reason: 'not found' }) });
   for (const [name, input] of [['place_inserter', { x: 1, y: 1, carries: 'east', item: 'inserter' }], ['lay_belt', { from_x: 1, from_y: 1, to_x: 4, to_y: 1 }], ['setup_power', { name: 'lab', x: 1, y: 1 }]] as const) {

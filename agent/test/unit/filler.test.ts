@@ -131,6 +131,8 @@ test('walking goes only toward known work that is far from where the body stands
   const r2 = rig({ memory: far, focus: { checks: [{ kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 2 }], upkeep: quiet } });
   const o2 = await r2.waiter.wait({ kind: 'seconds' }, 30);
   assert.deepEqual([...new Set(o2.steps.map((s) => s.kind))], ['walk']);
+  const r3 = rig({ memory: far, focus: { checks: [{ kind: 'state', is: 'working_count', entity: 'burner-mining-drill', count: 2 }], upkeep: quiet } });
+  assert.equal((await r3.waiter.wait({ kind: 'seconds' }, 6)).steps.length, 0, 'a short wait is spent where the body stands');
 });
 
 test('a filler that had nothing to do is a probe: its time is not visible work', async () => {

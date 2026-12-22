@@ -172,7 +172,7 @@ Which looks a tool voids: `craft` and `start_research` none of the machines; `ga
 | Glance | `glance` | none (the HUD) | position, health, hand, window or map open, walking, mining. Nothing else |
 | Look | `look_inventory` | open the character screen | item totals by name; `guns` and `ammo_slot` (the weapon slots at the bottom left of the screen, where crafted ammunition lands) |
 | | `look_around` | look at the screen | nearest entities, counts by name, ore patches |
-| | `look_at` | hover (walks within reach first when the target is off screen or out of reach) | the hover panel of one entity or ore tile |
+| | `look_at` | hover (walks within reach first when the target is off screen or out of reach) | the hover panel of one entity or ore tile; for a belt, or a drill that drops on one, also `belt_line`: what loads the whole line, what it feeds, where it ends. `pick_up_entity` asks once before it takes a drill or belt that feeds boilers |
 | | `look_map` | open the map, zoom, pan | ore patches charted in a rectangle |
 | | `look_threats` | open the map round the agent | nests (direction, distance, pollution on or near them), pollution reach, where to put turrets; remembered 5 minutes; a reminder line with the fuel upkeep when the look is 10 minutes old (not verified in a game) |
 | | `look_shore` | open the map, zoom out in up to 3 steps | up to 3 pump spots: pump position, facing, tile to stand on, walking distance; spots with no way on foot marked unreachable |

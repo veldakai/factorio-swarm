@@ -43,6 +43,8 @@ export const MAX_WALKS = 60;
 /** A machine is worth a walk only when it is farther than this (tiles); the machine a wait is about, farther than WALK_NEAR. */
 const WALK_FAR = 15;
 const WALK_NEAR = 8;
+/** A walk to work the wait is not about needs this much of the wait left: a short wait is spent where the body stands. */
+const WALK_LEFT_MS = 15_000;
 const GATHER_PER_STEP = 5;
 const CRAFT_PER_STEP = 5;
 
@@ -315,6 +317,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
       const m = (c.cond as { at: Machine }).at;
       if (dist(m.position, c.me) > WALK_NEAR && !((pausedUntil.get(`walk:${keyOf(m)}`) ?? 0) > c.tick)) return m;
     }
+    if (c.leftMs() < WALK_LEFT_MS) return undefined;
     const wanted = new Set<string>([...c.focus.checks.flatMap((k) => (k.kind === 'state' && 'entity' in k ? entityNames(k) : []))]);
     const list: Machine[] = [...(c.focus.watch?.machines ?? [])];
     for (const h of facts(c.clock)) if (wanted.has(h.name)) list.push({ name: h.name, position: h.position });
