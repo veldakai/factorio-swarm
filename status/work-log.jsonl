@@ -630,3 +630,6 @@
 {"at":"2026-12-22T20:06:29.396Z","item":"stream-control","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix flaky stream-deck unit tests under load"}
 {"at":"2026-12-22T20:09:01.728Z","item":"belt-neighbours","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of belt guard, unit tests only"}
 {"at":"2026-12-22T20:09:02.403Z","item":"hands-reliability","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"clicks land on the intended tile or are not made"}
+{"at":"2026-12-22T20:12:22.038Z","item":"turret-feeding","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix review findings: give-up count, feed turns, orders first, released claims"}
+{"at":"2026-12-22T20:12:25.031Z","item":"rebuild-losses","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"Team notes destroyed entities and one agent rebuilds them"}
+{"at":"2026-12-22T20:13:35.216Z","item":"belt-neighbours","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"belt guard: only undo own accidents (review of a460e9e..d673ab5)"}

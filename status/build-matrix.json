@@ -937,7 +937,7 @@
           "title": "Laying and removing belts leaves standing belts working",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review of belt guard, unit tests only"
+          "note": "belt guard: only undo own accidents (review of a460e9e..d673ab5)"
         }
       ]
     },
@@ -1370,7 +1370,14 @@
           "title": "Keeping turrets loaded is a job somebody always holds",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing 94ec8fd..a460e9e"
+          "note": "fix review findings: give-up count, feed turns, orders first, released claims"
+        },
+        {
+          "id": "rebuild-losses",
+          "title": "What biters destroy is noticed and built again",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "Team notes destroyed entities and one agent rebuilds them"
         }
       ]
     },
