@@ -886,9 +886,9 @@
         {
           "id": "fight",
           "title": "fight: attack alerts are noticed, and an agent defends the base with gun and turrets",
-          "state": "blocked",
+          "state": "doing",
           "changed": "2026-12-22",
-          "note": "committed on branch, not landed: base holds 5 unlanded commits of others, one breaks named-question.test.ts; belt-route timing tests fail under load"
+          "note": "reviewing self-defence and fight"
         }
       ]
     },
