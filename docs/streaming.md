@@ -43,9 +43,10 @@ appears or goes without a command. `./swarm stream serve` runs only the control 
 | Focus | One feed full screen; the others as a small strip along the bottom (`strip off` hides it) |
 | Grid | All feeds as equal tiles |
 | Board | The Grafana live dashboard full screen with the focused game as an inset |
+| Code | The VS Code window that has this repository open, full screen (bars at the sides when its shape differs), the agents as a small strip along the bottom (`strip off` hides it). See [VS Code on stream](#vs-code-on-stream-what-is-shown-and-what-is-not) |
 | Starting soon, Be right back | Plain cards |
 
-Layer order in every scene, bottom to top: the board page, feeds from the largest rectangle to the smallest (so the full-canvas focused feed is under the strip tiles), the overlay, audio. The plan sets the order in the same batch as the transforms, only when it differs.
+Layer order in every scene, bottom to top: the board page (Code: its card, then the VS Code window), feeds from the largest rectangle to the smallest (so the full-canvas focused feed is under the strip tiles), the overlay, audio. The plan sets the order in the same batch as the transforms, only when it differs.
 
 Every tile has a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
 (a restarted client, a game not running) shows a card with its name, and rebinds by itself when the window returns. All sizes are computed
@@ -62,9 +63,10 @@ All return in well under a second (3 to 70 ms measured) and are safe while live.
 | `swarm stream status` | OBS, canvas, scene on air, each feed's state (live, down, black) and its line |
 | `swarm stream check` | The same, plus which agent clients are in a capturable profile, the profile (and whether it is incomplete) and the microphone: present, muted or not, level seen within 2 s. No level: check the macOS microphone permission for OBS and the device's own mute |
 | `swarm stream overview \| grid \| board \| starting \| brb` | Put that scene on air |
+| `swarm stream code` | Put the Code scene on air (about 0.5 s: the window's title is read twice first) and say whether the window or its card is shown. `status` and `check` have a `code` line: `ready`, `live`, `black`, `missing` or `HIDDEN`, why, and whether several windows match |
 | `swarm stream focus NAME\|owner\|next\|prev` | Focus scene with that game full screen |
 | `swarm stream add NAME \| remove NAME` | Show or hide an agent (at most four) |
-| `swarm stream rebind NAME` | Replace one game feed's capture with a fresh input (when its picture stays black) |
+| `swarm stream rebind NAME` | Replace one game feed's capture with a fresh input (when its picture stays black); `rebind code` for the VS Code window |
 | `swarm stream strip on\|off`, `labels on\|off` | The Focus strip, the name labels |
 | `swarm stream apply` | Make OBS match the layout now (also switches to the collection when nothing is live) |
 | `swarm stream obs` | Start OBS in the background in our profile and collection (see setup) |
@@ -87,7 +89,9 @@ A mistake is reported in `status` and the last good layout stays. The commands a
 | `board.url` | The Board scene's page |
 | `focus`, `strip`, `labels` | Focus feed, strip on or off, labels on or off |
 | `labelScale`, `labelOpacity` | Label size (default 0.75, 0.4 to 1.5) and opacity of the whole label (default 0.8, 0.3 to 1); followed live within seconds; a bad value is clamped or replaced by the default and `check` says so |
-| `scenes` | Which of the six scenes exist |
+| `code.folder` | The folder name the VS Code title must show (default `factorio-swarm`) |
+| `code.hide` | Words that hide the VS Code window while its title contains one (any case), added to the built-in list, for example `["diary", "invoice"]` |
+| `scenes` | Which of the seven scenes exist. A file from before the Code scene (no `code` key) gets it without a change |
 
 The live dashboard in a tile: `"pages":[{"name":"dash","label":"Live","url":"http://127.0.0.1:3030/d/swarm-stream-team/x?orgId=1&kiosk&_dash.hideTimePicker=true&_dash.hideVariables=true&_dash.hideLinks=true","w":640,"h":360}]`
 (readable at 640 x 360 in a Grid tile: checked on a screenshot of the scene). The existing wide pages are made for 1920 x 300 and 640 x 1080 ([observability.md](observability.md#stream)).
@@ -126,16 +130,45 @@ nothing a viewer sees. `swarm obs up` starts it (`swarm obs status` lists it, `o
 Status: working on recorded runs (headless Chrome shots at 640 x 360, 307 x 173 and 1920 x 1080). Not verified: the OBS browser source itself, the footer lines
 for help given (the agent emits them since this change, no run since), and the `starting` card.
 
+## VS Code on stream: what is shown and what is not
+
+The Code scene shows one real desktop window, so the tool decides by the window's **title** whether viewers may see it. Anything it does not recognise is hidden.
+
+| Rule | Detail |
+| --- | --- |
+| Which window | A window of the application Code whose title has `code.folder` as its folder: `factorio-swarm`, or `FILE — factorio-swarm`. A file of that name in another folder, `factorio-swarm-old` and `factorio-swarm (Workspace)` do not count. Other VS Code windows are never captured. Several match: the first is used and kept, and `status` says so |
+| Hidden by file name | While the title contains `.env`, `credential`, `.pem`, `.key`, `.p12`, `id_rsa`, `id_ed25519`, `secret`, `token` (any case) or a word from `code.hide`. It hides too much rather than too little: `tokenizer.ts` is hidden as well |
+| Hidden when unknown | An empty title, another folder in the same window, a changed VS Code title format (`window.title`), or OBS not answering the window list within 1 s |
+| What viewers see then | A card, *Code, back in a moment*. The scene stays on air. The window returns by itself about 1.4 s after its title is fine again |
+| Off air | The capture is enabled only while Code is on air. A scene chosen by hand in OBS shows the card first |
+| The control server stops | It hides the window before it leaves. If it is killed or loses OBS, the label page covers the whole scene after about 2 s |
+| Sound | The capture is muted at creation and again at every showing: nothing from VS Code is heard |
+
+**How long a wrong title stays on air.** Titles are read every 250 ms while Code is on air. Measured with OBS 32.1.2 and a test window that changed its title 30 times:
+the picture was gone after 0.16 s (median), 0.27 s (longest). If OBS does not answer the window list, the tool asks OBS to hide the window after about 1.3 s. A stream delay in OBS does not help:
+what was sent is sent.
+
+**What this cannot catch.** Look at your editor before you press the key.
+
+- A secret printed in the VS Code terminal, a notification, a search result, a hover, a chat panel, or text inside a file with a harmless name.
+- A file in the other half of a split editor: the title names only the active one. The same for the preview of a diff or a peek window.
+- Files of another folder in a multi-root workspace. Such a window is hidden by default, since its title ends in `(Workspace)`; if you put that name into `code.folder`, all its folders can be seen.
+- File names in the explorer and the open tabs.
+- The short moment above: a secret file opened while Code is on air can be seen for up to 0.3 s. Switch to another scene first.
+
+**A covered window or another Space.** Not measured yet with a changing editor; look at the picture in OBS before you rely on it.
+
 ## Stream Deck keys (Stream Deck XL, 8 x 4)
 
 | Row | Keys left to right |
 | --- | --- |
-| 1 | Overview, Grid, Board, Starting soon, Be right back, (empty), Strip, Labels |
+| 1 | Overview, Grid, Board, Starting soon, Be right back, Code, Strip, Labels |
 | 2 | Focus owner, Focus slot 1, 2, 3, 4, (empty), Previous, Next |
 | 3 and 4 | Free: put your Elgato OBS start and stop keys here |
 
 A key shows its state, pushed from the control server: green when its scene is on air or its game is focused, the agent's name on a slot key, a dimmed key for
-an empty slot, a red mark when that feed is black, "OBS off" when OBS is not connected. A key press that cannot run shows the alert icon.
+an empty slot, a red mark when that feed is black, "OBS off" when OBS is not connected. Code has a red mark and the words
+"no window" or "hidden" when a press would show the card instead of VS Code. A key press that cannot run shows the alert icon.
 
 ## Audio
 
@@ -146,7 +179,8 @@ Agent game clients start with `--disable-audio` and are silent.
 | Source | Carries | Heard in |
 | --- | --- | --- |
 | `swarm-mic` (microphone, copied from your collection with device, volume, balance, monitoring, sync and filters) | Your voice | Every scene |
-| `feed:owner@WINDOW` (window capture of your Steam game) | The sound of that window's application only, from the same capture that gives the picture | Overview, Focus, Grid, Board, also where your tile is hidden (kept enabled just outside the canvas, because a source is heard only while enabled in the scene on air). Not in Starting soon and Be right back |
+| `feed:Code@WINDOW` (VS Code) | Muted | Never |
+| `feed:owner@WINDOW` (window capture of your Steam game) | The sound of that window's application only, from the same capture that gives the picture | Overview, Focus, Grid, Board, Code, also where your tile is hidden (kept enabled just outside the canvas, because a source is heard only while enabled in the scene on air). Not in Starting soon and Be right back |
 | `feed:NAME@WINDOW` (agent windows) | Nothing (clients have no audio) | Where the agent is shown |
 | Page sources (labels, board, dashboard, cards) | Nothing | |
 
