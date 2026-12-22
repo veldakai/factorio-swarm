@@ -35,7 +35,7 @@ async function run(o: { hook?: (n: number, w: ReturnType<typeof world>) => void;
     ...(o.seed ? { seed: o.seed } : {}), onLatch: (s: LatchState) => { o.latches?.push(s); },
     ...(o.stay === false ? {} : { stay: { chatWaiting: async () => o.chat?.() ?? false, waitMs: 0, ...(o.helpEveryMs !== undefined ? { helpEveryMs: o.helpEveryMs } : {}), say: async (l: string) => { said.push(l); } } }),
     sleep: async () => { clock.t += 5000; sleeps++; o.hook?.(sleeps, w); if (sleeps >= (o.maxSleeps ?? 40)) ctl.abort(); },
-    runOne: async (goal) => { prompts.push(goal); o.onTurn?.(goal, w); return o.failStand && isStand(goal) ? ({ kind: 'stopped', reason: 'model_error', detail: 'overloaded', steps: 0, costUsd: 0, messages: [] } as any) : OK; },
+    runOne: async (goal) => { prompts.push(goal); o.onTurn?.(goal, w); return o.failStand && isStand(goal) ? ({ kind: 'stopped', reason: 'model_down', detail: 'overloaded', steps: 0, costUsd: 0, messages: [] } as any) : OK; },
   });
   fs.rmSync(dir, { recursive: true, force: true });
   return { out, spans, said, prompts, clock };

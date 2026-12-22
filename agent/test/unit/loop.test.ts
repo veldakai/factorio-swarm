@@ -140,17 +140,17 @@ test('timeout: a model call that outlives the task is abandoned and aborted', as
   const model = new ScriptedModel([hang as any]);
   const out = await setup(model, { timeoutMs: 40 }).run();
   assert.equal(out.kind, 'stopped');
-  if (out.kind === 'stopped') assert.equal(out.reason, 'timeout');
+  if (out.kind === 'stopped') { assert.equal(out.reason, 'task_limit'); assert.match(out.detail, /time limit of .* during a model call/); }
   assert.equal(aborted, true);
 });
 
 test('timeout: a tool that hangs stops the task and the unanswered turn is not kept', async () => {
   const model = new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }]]), say('never')]);
-  const t = setup(model, { toolTimeoutMs: 30 }, fakeHands({ walkTo: () => new Promise(() => {}) }));
+  const t = setup(model, { toolTimeoutMs: 30, hookGraceMs: 30 }, fakeHands({ walkTo: () => new Promise(() => {}) }));
   const out = await t.run();
   assert.equal(out.kind, 'stopped');
   if (out.kind === 'stopped') {
-    assert.equal(out.reason, 'timeout');
+    assert.equal(out.reason, 'tool_timeout');
     assert.match(out.detail, /walk_to/);
     assert.equal(out.messages.length, 1); // resumable: no assistant turn without its results
   }
@@ -166,12 +166,12 @@ test('refusal stops the task and carries the category', async () => {
 
 test('model errors stop the task; max_tokens never runs a half-written tool call', async () => {
   const e = await setup(new ScriptedModel([new ModelError('rate_limit', 'slow down')])).run();
-  assert.equal(e.kind === 'stopped' && e.reason, 'model_error');
+  assert.equal(e.kind === 'stopped' && e.reason, 'model_down');
   if (e.kind === 'stopped') assert.match(e.detail, /rate_limit/);
 
   const t = setup(new ScriptedModel([calls([['chat', { text: 'cut', places: [] }]], { stopReason: 'max_tokens' })]));
   const m = await t.run();
-  assert.equal(m.kind === 'stopped' && m.reason, 'model_error');
+  assert.equal(m.kind === 'stopped' && m.reason, 'model_down');
   if (m.kind === 'stopped') assert.match(m.detail, /max_tokens/);
   assert.deepEqual(t.calls.map((c) => c[0]), ['releaseAll']); // the tool never ran; only the exit release did
 });
@@ -253,7 +253,7 @@ test('hands are released on a tool timeout and on every other early exit, not on
   };
   // tool timeout
   let r = withRelease({ walkTo: () => new Promise(() => {}) });
-  await setup(new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }]])]), { toolTimeoutMs: 20 }, r.h).run();
+  await setup(new ScriptedModel([calls([['walk_to', { x: 1, y: 1 }]])]), { toolTimeoutMs: 20, hookGraceMs: 30 }, r.h).run();
   assert.equal(r.count(), 1);
   // max steps, budget, refusal, model error, model timeout
   r = withRelease();

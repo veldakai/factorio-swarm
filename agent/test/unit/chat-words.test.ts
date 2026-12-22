@@ -1,7 +1,7 @@
 // The lines the code types into game chat: exact text, and no internal ids.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_DONE_LINE, MODEL_BACK_LINE, MODEL_DOWN_LINE, WAITING_RESPAWN_LINE, charterTitle, claimLine, cutTitle, deathLine, plainWords, retiredLine, stageDoneLine, stuckAgainLine, stuckLine, stuckParkedLine } from '../../src/chat-words.ts';
+import { ALL_DONE_LINE, MODEL_BACK_LINE, MODEL_DOWN_LINE, WAITING_RESPAWN_LINE, charterTitle, claimLine, deathLine, plainWords, stageDoneLine, stageOpenLine, stuckLine } from '../../src/chat-words.ts';
 import { deathChat } from '../../src/death.ts';
 
 const ID = /\b[rtb]\d+\b/;
@@ -18,9 +18,9 @@ test('the stage line, exactly', () => {
   assert.equal(stageDoneLine('electric-start-1', 'science-line-1'), 'Stage done: Electric start. Next: Science line.');
 });
 
-test('retired line, exactly', () => {
-  assert.equal(retiredLine('Drills with 5 coal', 3), 'I stopped retrying Drills with 5 coal on my own after 3 tries; tell me in chat what to do and I look again.');
-  assert.ok(cutTitle('x'.repeat(200)).length <= 60);
+test('the stage line with goals left open, exactly', () => {
+  assert.equal(stageOpenLine('electric-start-1', 'science-line-1', ['Drills with 5 coal']), 'Moving on to Science line. Still open from Electric start: Drills with 5 coal; I keep an eye on it.');
+  assert.equal(stageOpenLine('electric-start-1', 'science-line-1', ['Drills with 5 coal', 'B', 'C']), 'Moving on to Science line. Still open from Electric start: Drills with 5 coal and 2 more; I keep an eye on it.');
 });
 test('plainWords swaps goal ids for titles and drops request and task numbers', () => {
   const known = new Map([['coal-reserve', 'Keep a coal reserve'], ['inserter-working', 'Inserter working']]);
@@ -39,7 +39,7 @@ test('death, claim and the fixed lines, exactly', () => {
 
 test('no coded line holds an id pattern, a charter name or a leading speaker name', () => {
   const lines = [ALL_DONE_LINE, WAITING_RESPAWN_LINE, MODEL_DOWN_LINE, MODEL_BACK_LINE, deathLine(false, { x: 1, y: 2 }), claimLine({ x: 1, y: 2 }, 3, 4, 'a drill'),
-    stuckParkedLine('Drills', 'no coal'), stuckAgainLine('Drills', 'no coal'), retiredLine('Drills', 3), ...CHARTERS.slice(1).map((n, i) => stageDoneLine(CHARTERS[i]!, n))];
+    stuckLine('Drills', 'no coal'), stageOpenLine('electric-start-1', 'burner-city-2', ['Drills']), ...CHARTERS.slice(1).map((n, i) => stageDoneLine(CHARTERS[i]!, n))];
   for (const l of lines) {
     assert.doesNotMatch(l, ID, l);
     for (const c of CHARTERS) assert.ok(!l.includes(c), l);
@@ -51,7 +51,6 @@ test('stuck line: one clean line naming the goal by title and its count', () => 
   assert.equal(stuckLine('Aim an electric mining drill at a chest, furnace or belt', 'I cannot confirm it: 0 of 1'), 'Stuck: "Aim an electric mining drill at a chest, furnace or belt" does not hold (0 of 1). I will look again in a few minutes; tell me if you see why.');
   assert.equal(stuckLine('Drills with 5 coal', 'no coal'), 'Stuck: "Drills with 5 coal" does not hold (no coal). I will look again in a few minutes; tell me if you see why.');
   assert.equal(stuckLine('A; B', ''), 'Stuck: "A" and 1 more does not hold. I will look again in a few minutes; tell me if you see why.');
-  assert.equal(stuckParkedLine('A', 'its attempts ran out'), stuckAgainLine('A', 'its attempts ran out'));
 });
 
 test('regression: the real stuck lines of the lab13 session read cleanly', () => {

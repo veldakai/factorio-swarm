@@ -171,7 +171,7 @@ test('driver: a death after a tool ends the task, waits for the respawn with no 
   assert.equal(d[0].attributes['swarm.death_x'], 21);
   assert.match(d[0].attributes['swarm.death_cause'], /small-biter/);
   assert.equal(d[0].attributes['swarm.death_recovered'], true);
-  const park = r.spans.filter((s) => s.name === 'team_park');
+  const park = r.spans.filter((s) => s.name === 'team_park' && /I died/.test(s.attributes['swarm.park_reason']));
   assert.equal(park.length, 1);
   assert.match(park[0].attributes['swarm.park_reason'], /I died at 21, -59/);
   assert.match(r.prompts[1]!, /You died at 21, -59/); // the next prompt tells why the bag is empty and where the corpse is

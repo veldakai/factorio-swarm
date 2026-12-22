@@ -2,11 +2,15 @@
 // Every model call is preceded by a budget check and every wait has a timeout. The result is a structured
 // outcome, never a silent stop.
 import { costUsd, type Budget } from './budget.ts';
-import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelResponse, type ToolUseBlock } from './model.ts';
+import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelErrorKind, type ModelResponse, type ToolUseBlock } from './model.ts';
 import { FINISH_TOOL, validateInput, type Hands, type ToolRegistry, type ToolResult } from './tools.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
 
-export type StopCause = 'budget' | 'max_steps' | 'timeout' | 'refusal' | 'model_error' | 'interrupted';
+/**
+ * task_limit: the task used up its time; tool_timeout: one tool (or the upkeep before a step) did not finish; model_down: the model gave no usable
+ * answer, which may pass; model_error: an error no wait cures (credentials, billing, a bad request).
+ */
+export type StopCause = 'budget' | 'max_steps' | 'task_limit' | 'tool_timeout' | 'refusal' | 'model_down' | 'model_error' | 'interrupted';
 
 /** What the operator declared with finish_task. */
 export type FinishClaim = { status: 'done' | 'blocked'; reason: string };
@@ -26,11 +30,12 @@ export type RunTaskOptions = {
   budget: Budget;
   tracer: Tracer;
   maxSteps: number;
-  /** Wall clock for the whole task. */
+  /** Time for the whole task, counted while the process runs: a play session that is paused stops the clock (activeClock). */
   timeoutMs: number;
-  /** Test seams: how long a beforeStep hook may run before its abort signal fires, and how long it then has to wind down. */
+  /** Test seams: how long a beforeStep hook may run before its abort signal fires, how long it (or a tool past its limit) then has to wind down, and the period of the clock's own timer. */
   hookTimeoutMs?: number;
   hookGraceMs?: number;
+  clockTickMs?: number;
   /** One tool call. A tool still running at this limit stops the task: the abandoned routine may still be driving the one body, so the task cannot go on. Default 120 s; a tool that declares a longer duration (Tool.deadlineSeconds) gets that instead. */
   toolTimeoutMs?: number;
   /** Decision rung recorded on model spans. Default "operator". */
@@ -55,17 +60,34 @@ export type RunTaskOptions = {
 const MAX_RESULT_CHARS = 12_000;
 const RELEASE_TIMEOUT_MS = 3000;
 const HOOK_TIMEOUT_MS = 90_000;
-/** After the abort signal a beforeStep hook gets this long to settle; the model's step never starts while it is unsettled. */
+/** After the abort signal a beforeStep hook gets this long to settle, and so does a tool past its limit; the model's step never starts while a hook is unsettled. */
 const HOOK_GRACE_MS = 30_000;
+/** Model errors that stay until somebody fixes them; every other one may pass (model_down). */
+const NO_WAIT_CURES = new Set<ModelErrorKind>(['auth', 'billing', 'bad_request', 'client', 'script']);
 const TEXT_CHARS = 1500; // the model's words kept on a chat span
 const CALL_CHARS = 300; // one tool call kept on a chat span
 
+const CLOCK_TICK_MS = 1000;
+/** A gap this many times the timer's period means the process was stopped (SIGSTOP while the game is paused, a sleeping machine), not merely busy. */
+const PAUSE_TICKS = 10;
+export type ActiveClock = { now(): number; stop(): void };
+/** Milliseconds this process has been running: a timer reads the wall clock every tickMs, and a gap far larger than that is a pause and is left out. */
+export function activeClock(tickMs = CLOCK_TICK_MS, wall: () => number = Date.now): ActiveClock {
+  let last = wall(), paused = 0;
+  const now = () => { const t = wall(), gap = t - last; if (gap > PAUSE_TICKS * tickMs) paused += gap - tickMs; last = t; return t - paused; };
+  const timer = setInterval(now, tickMs);
+  timer.unref();
+  return { now, stop: () => clearInterval(timer) };
+}
+
 type Timed<T> = { timedOut: false; value: T } | { timedOut: true };
 
-async function within<T>(work: Promise<T>, ms: number, onTimeout?: () => void): Promise<Timed<T>> {
+async function within<T>(clock: ActiveClock, work: Promise<T>, ms: number, onTimeout?: () => void): Promise<Timed<T>> {
+  const until = clock.now() + ms;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<{ timedOut: true }>((r) => {
-    timer = setTimeout(() => { onTimeout?.(); r({ timedOut: true }); }, Math.max(0, ms));
+    const arm = () => { timer = setTimeout(() => { if (clock.now() < until) return arm(); onTimeout?.(); r({ timedOut: true }); }, Math.max(0, until - clock.now())); }; // a timer that ran through a pause is early
+    arm();
   });
   work.catch(() => {}); // an abandoned call must not become an unhandled rejection
   try {
@@ -80,25 +102,25 @@ async function within<T>(work: Promise<T>, ms: number, onTimeout?: () => void): 
  * release all keys and buttons, because an abandoned primitive may still hold one.
  */
 export async function runTask(o: RunTaskOptions): Promise<Outcome> {
-  let out: Outcome;
+  const clock = activeClock(o.clockTickMs);
+  let out: Outcome | undefined;
   try {
-    out = await runLoop(o);
-  } catch (e) {
-    await release(o);
-    throw e;
+    return out = await runLoop(o, clock);
+  } finally {
+    if (out?.kind !== 'done') await release(o, clock);
+    clock.stop();
   }
-  if (out.kind === 'stopped') await release(o);
-  return out;
 }
 
-async function release(o: RunTaskOptions): Promise<void> {
+async function release(o: RunTaskOptions, clock: ActiveClock): Promise<void> {
   if (!o.hands.releaseAll) return;
-  try { await within(o.hands.releaseAll(), RELEASE_TIMEOUT_MS); } catch { /* nothing more to do */ }
+  try { await within(clock, o.hands.releaseAll(), RELEASE_TIMEOUT_MS); } catch { /* nothing more to do */ }
 }
 
-async function runLoop(o: RunTaskOptions): Promise<Outcome> {
-  const started = Date.now();
-  const deadline = started + o.timeoutMs;
+async function runLoop(o: RunTaskOptions, clock: ActiveClock): Promise<Outcome> {
+  const deadline = clock.now() + o.timeoutMs;
+  const left = () => deadline - clock.now();
+  const overTime = (during = '') => stop('task_limit', `the task reached its time limit of ${Math.round(o.timeoutMs / 1000)} s${during}`);
   const toolTimeout = o.toolTimeoutMs ?? 120_000;
   const rung = o.rung ?? 'operator';
   const messages: Message[] = o.resume ? [...o.resume] : [{ role: 'user', content: o.goal }];
@@ -126,7 +148,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
     finish({ kind: 'stopped', reason, detail, steps, costUsd: cost, messages, resumeAtMs });
 
   for (;;) {
-    if (Date.now() >= deadline) return stop('timeout', `task exceeded ${Math.round(o.timeoutMs / 1000)} s`);
+    if (left() <= 0) return overTime();
     if (steps >= o.maxSteps) return stop('max_steps', `reached ${o.maxSteps} steps`);
     const b = o.budget.check();
     if (!b.ok) return stop('budget', b.reason, b.resumeAtMs);
@@ -135,10 +157,10 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
       try {
         const hookCtl = new AbortController();
         const work = o.beforeStep(hookCtl.signal);
-        let t = await within(work, o.hookTimeoutMs ?? HOOK_TIMEOUT_MS, () => hookCtl.abort());
+        let t = await within(clock, work, o.hookTimeoutMs ?? HOOK_TIMEOUT_MS, () => hookCtl.abort());
         if (t.timedOut) { // the hook may still be acting on the hands: wait for it to wind down before any model step or tool
-          t = await within(work, o.hookGraceMs ?? HOOK_GRACE_MS);
-          if (t.timedOut) return stop('timeout', 'a beforeStep hook did not settle after its abort signal');
+          t = await within(clock, work, o.hookGraceMs ?? HOOK_GRACE_MS);
+          if (t.timedOut) return stop('tool_timeout', 'a beforeStep hook did not settle after its abort signal');
         }
         if (t.value) messages.push({ role: 'user', content: t.value });
       } catch { /* a failing hook must not stop the task */ }
@@ -166,16 +188,16 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
         recorded = messages.length;
       } catch { /* the sidecar never breaks the run */ }
     };
-    const modelDone = async (ok: boolean, tools?: string[]) => { if (o.afterModel) { try { await within(Promise.resolve(o.afterModel(ok, tools)), 10_000); } catch { /* the hook never breaks the run */ } } };
+    const modelDone = async (ok: boolean, tools?: string[]) => { if (o.afterModel) { try { await within(clock, Promise.resolve(o.afterModel(ok, tools)), 10_000); } catch { /* the hook never breaks the run */ } } };
     let res;
     try {
-      const t = await within(o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), deadline - Date.now(), () => ctl.abort());
+      const t = await within(clock, o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), left(), () => ctl.abort());
       if (t.timedOut) {
         span.setStatus('ERROR', 'task timeout');
         span.end();
         await modelDone(false);
         ended(null);
-        return stop('timeout', `task exceeded ${Math.round(o.timeoutMs / 1000)} s during a model call`);
+        return overTime(' during a model call');
       }
       res = t.value;
       note({ response: res });
@@ -187,7 +209,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
       span.end();
       await modelDone(false);
       ended(null);
-      return stop('model_error', `${err.kind}: ${err.message}`);
+      return stop(NO_WAIT_CURES.has(err.kind) ? 'model_error' : 'model_down', `${err.kind}: ${err.message}`);
     }
     const said = textOf(res.content);
     const chosen = toolUses(res.content).map((c) => `${c.name}(${JSON.stringify(c.input)})`.slice(0, CALL_CHARS));
@@ -222,23 +244,24 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
     const calls = toolUses(res.content);
     // A reply cut at max_tokens may hold a half-written tool call: never run it.
     if (res.stopReason !== 'tool_use' || calls.length === 0) {
-      return ended(stop('model_error', `unexpected stop reason ${res.stopReason}${calls.length ? ' with tool calls' : ''}`))!;
+      return ended(stop('model_down', `unexpected stop reason ${res.stopReason}${calls.length ? ' with tool calls' : ''}`))!;
     }
 
     // ----- an owed chat answer comes first: a person is waiting, the work step's tools (possibly minutes) run after it
     let told: string | undefined;
-    if (o.followUp && !calls.some((c) => c.name === 'chat')) told = await followStep(o, step, deadline, (usd) => { cost += usd; });
+    if (o.followUp && !calls.some((c) => c.name === 'chat')) told = await followStep(o, clock, step, left, (usd) => { cost += usd; });
     // ----- tool calls, one after another
     const results: Block[] = [];
     let claim: FinishClaim | undefined;
     let checked = false;
     for (const call of calls) {
-      const r = await runTool(o, call, step, Math.min(toolLimitMs(o, call, toolTimeout), deadline - Date.now()));
-      if (r === 'timeout') return ended(stop('timeout', `tool ${call.name} did not finish in time`))!;
+      const limit = toolLimitMs(o, call, toolTimeout), rest = left();
+      const r = await runTool(o, clock, call, step, Math.min(limit, rest));
+      if (r === 'timeout') return ended(rest < limit ? overTime(` during the tool ${call.name}`) : stop('tool_timeout', `the tool ${call.name} did not finish within ${Math.round(limit / 1000)} s`))!;
       results.push(r);
       if (o.afterTool && call.name !== FINISH_TOOL) {
         try {
-          const t = await within(o.afterTool(call.name), HOOK_TIMEOUT_MS);
+          const t = await within(clock, o.afterTool(call.name), HOOK_TIMEOUT_MS);
           if (!t.timedOut && t.value === 'stop') checked = true;
         } catch { /* a failing hook must not stop the task */ }
         if (checked) {
@@ -252,7 +275,7 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
         break;
       }
     }
-    if (!told && o.followUp?.chatFailed && calls.some((c, i) => c.name === 'chat' && results[i]?.is_error)) { o.followUp.chatFailed(); told = await followStep(o, step, deadline, (usd) => { cost += usd; }); }
+    if (!told && o.followUp?.chatFailed && calls.some((c, i) => c.name === 'chat' && results[i]?.is_error)) { o.followUp.chatFailed(); told = await followStep(o, clock, step, left, (usd) => { cost += usd; }); }
     if (told) results.push({ type: 'text', text: `(You answered in chat while the tools above ran: "${told}")` });
     messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results });
     if (checked) return ended(finish({ kind: 'done', text: 'the goal check turned done', problem: false, steps, costUsd: cost, messages }))!;
@@ -264,14 +287,14 @@ async function runLoop(o: RunTaskOptions): Promise<Outcome> {
 const FOLLOW_MS = 30_000;
 /** One extra model call that may only chat, run on its own short conversation so the work step's history stays valid (a tool_use is followed by its tool_result).
  *  A failed chat call is tried once more after the clear helper; with no chat at all the hook types its coded line. Returns what was said. */
-async function followStep(o: RunTaskOptions, step: Span, deadline: number, spend: (usd: number) => void): Promise<string | undefined> {
+async function followStep(o: RunTaskOptions, clock: ActiveClock, step: Span, left: () => number, spend: (usd: number) => void): Promise<string | undefined> {
   const f = o.followUp;
   const text = f?.owed();
   if (!f || !text) return undefined;
   let said: string | undefined;
   try {
     const ctl = new AbortController();
-    const t = await within(o.model.call({ system: o.system, tools: o.tools.specs().filter((s) => s.name === 'chat'), messages: [{ role: 'user', content: text }] }, ctl.signal), Math.min(FOLLOW_MS, deadline - Date.now()), () => ctl.abort());
+    const t = await within(clock, o.model.call({ system: o.system, tools: o.tools.specs().filter((s) => s.name === 'chat'), messages: [{ role: 'user', content: text }] }, ctl.signal), Math.min(FOLLOW_MS, left()), () => ctl.abort());
     if (!t.timedOut) {
       const usd = costUsd(t.value.model || o.model.id, t.value.usage);
       spend(usd);
@@ -279,12 +302,12 @@ async function followStep(o: RunTaskOptions, step: Span, deadline: number, spend
       const call = toolUses(t.value.content).find((c) => c.name === 'chat');
       for (let attempt = 0; call && attempt < 2 && said === undefined; attempt++) {
         if (attempt) await f.clear?.().catch(() => {});
-        const r = await runTool(o, call, step, Math.min(toolLimitMs(o, call, 30_000), Math.max(1, deadline - Date.now())));
+        const r = await runTool(o, clock, call, step, Math.min(toolLimitMs(o, call, 30_000), Math.max(1, left())));
         if (r !== 'timeout' && !r.is_error) said = String(call.input.text ?? '').slice(0, 200);
       }
     }
   } catch { /* no answer from the model: the coded line */ }
-  try { await within(f.settle(said !== undefined), 15_000); } catch { /* the hook never breaks the run */ }
+  try { await within(clock, f.settle(said !== undefined), 15_000); } catch { /* the hook never breaks the run */ }
   return said;
 }
 
@@ -295,7 +318,7 @@ export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUse
   return Math.max(defaultMs, Number.isFinite(declared) ? declared : 0);
 }
 
-async function runTool(o: RunTaskOptions, call: ToolUseBlock, parent: Span, limitMs: number): Promise<Block | 'timeout'> {
+async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock, parent: Span, limitMs: number): Promise<Block | 'timeout'> {
   const span = o.tracer.startSpan(`tool ${call.name}`, {
     parent,
     attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': call.name, 'gen_ai.tool.call.id': call.id, 'swarm.tool.arguments': JSON.stringify(call.input) },
@@ -309,8 +332,10 @@ async function runTool(o: RunTaskOptions, call: ToolUseBlock, parent: Span, limi
     if (bad) result = { ok: false, reason: `bad arguments: ${bad}` };
     else {
       try {
-        const t = await within(tool.run(o.hands, call.input), limitMs);
+        const work = tool.run(o.hands, call.input);
+        const t = await within(clock, work, limitMs);
         if (t.timedOut) {
+          await within(clock, work.catch(() => {}), o.hookGraceMs ?? HOOK_GRACE_MS); // the routine may still drive the body: it gets time to end before the keys are released and the next attempt begins
           span.setAttributes({ 'swarm.tool.ok': false, 'swarm.tool.reason': 'timeout' });
           span.setStatus('ERROR', 'timeout');
           span.end();

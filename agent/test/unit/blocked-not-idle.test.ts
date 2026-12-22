@@ -1,5 +1,5 @@
 // Unit: a blocked or failed unit never makes the agent sit. It is released on the board with the reason, the agent does other work at once,
-// and takes the unit back when its condition may have changed (research, bag, board) or after 2 game minutes, a bounded number of times.
+// and takes the unit back when its condition may have changed (research, bag, board) or after 2, 5, then every 10 game minutes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { MAX_STUCK_ROUNDS, MAX_TEAM_WAIT_MS, PARK_RETRY_TICKS, STUCK_RETRY_TICKS, runCharter } from '../../src/driver.ts';
+import { MAX_TEAM_WAIT_MS, RETRY_TICKS, runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { Team } from '../../src/team.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -69,13 +69,13 @@ test('blocked with nothing open and a low fuel: upkeep runs in every wait slice,
   await runCharter({ ...r.base, upkeep: { step: async () => { upkeepSteps++; return { ran: true, ok: true, line: 'refuelled' }; } } as any,
     runOne: async () => { goalCalls++; if (goalCalls === 1) return BLOCKED(REASON); upkeepAtRetry = upkeepSteps; r.ac.abort(new Error('over')); return OK; } });
   assert.equal(goalCalls, 2);
-  assert.ok(upkeepAtRetry >= STUCK_RETRY_TICKS / 300, `upkeep ran in each slice (${upkeepAtRetry})`);
+  assert.ok(upkeepAtRetry >= RETRY_TICKS[0]! / 300, `upkeep ran in each slice (${upkeepAtRetry})`);
   assert.ok(r.state.sleeps.length > 0 && r.state.sleeps.every((ms) => ms <= 30_000), 'every slice is at most 30 s');
   const w = r.spans.find((s) => s.name === 'stuck_wait');
   assert.ok(w, 'the wait is a span');
   assert.match(w.attributes['swarm.wait_reason'], /waiting, nothing else to do: .*research automation/);
   assert.match(w.attributes['swarm.wait_reason'], /research automation at 40%/);
-  assert.equal(w.attributes['swarm.wait_ended_by'], 'timer');
+  assert.equal(r.spans.find((s) => s.name === 'team_retry').attributes['swarm.retry_reason'], '2 minutes passed');
   r.done();
 });
 
@@ -87,25 +87,23 @@ test('blocked with nothing at all: waits in slices and retries as soon as the re
   await runCharter({ ...base, runOne: async () => { at.push(r.state.tick); if (++calls === 1) return BLOCKED(REASON); r.ac.abort(new Error('over')); return OK; } });
   researchedAt = 100 + 4 * 300;
   assert.equal(calls, 2);
-  assert.ok(at[1]! > researchedAt && at[1]! - at[0]! < STUCK_RETRY_TICKS, `retried ${at[1]! - at[0]!} ticks after the block`);
-  assert.ok(at[1]! - researchedAt <= PARK_RETRY_TICKS, 'within 30 s of the change');
-  assert.equal(r.spans.find((s) => s.name === 'stuck_wait').attributes['swarm.wait_ended_by'], 'world');
+  assert.ok(at[1]! > researchedAt && at[1]! - at[0]! < RETRY_TICKS[0]!, `retried ${at[1]! - at[0]!} ticks after the block`);
+  assert.ok(at[1]! - researchedAt <= RETRY_TICKS[0]! / 4, 'within 30 s of the change');
+  assert.match(r.spans.find((s) => s.name === 'team_retry').attributes['swarm.retry_reason'], /changed/);
   r.done();
 });
 
-test('the same block again with nothing changed: no tight loop, 2 minutes between tries, at most MAX_STUCK_ROUNDS retries, the stuck line is said once', async () => {
+test('the same block again with nothing changed: no tight loop, one try after 2, 5, then every 10 minutes for the whole hour, the stuck line is said once', async () => {
   const r = rig(oneWood());
   const at: number[] = [];
-  const base = { ...r.base, sleep: async (ms: number) => { await r.base.sleep(ms); if (r.state.tick > 100 + 60 * 3600) r.ac.abort(new Error('an hour of game time')); } }; // retired, the wait goes on until something changes
+  const base = { ...r.base, sleep: async (ms: number) => { await r.base.sleep(ms); if (r.state.tick > 100 + 60 * 3600) r.ac.abort(new Error('an hour of game time')); } };
   await runCharter({ ...base, runOne: async () => { at.push(r.state.tick); return BLOCKED(REASON); } });
-  assert.ok(at.length >= 2 && at.length <= 1 + MAX_STUCK_ROUNDS, `${at.length} tries`);
-  for (let i = 1; i < at.length; i++) assert.ok(at[i]! - at[i - 1]! >= STUCK_RETRY_TICKS, 'a try before the 2 minutes were over');
+  assert.deepEqual(at.map((t) => (t - at[0]!) / 3600), [0, 2, 7, 17, 27, 37, 47, 57]);
   assert.equal(r.said.filter((l) => /^Stuck: /.test(l)).length, 1);
-  assert.equal(r.said.filter((l) => /stopped retrying/.test(l)).length, 1);
   r.done();
 });
 
-test('the partner holds the only other unit: the blocked unit comes back by timer at most MAX_STUCK_ROUNDS times, one attempt each, help turns stay coded', async () => {
+test('the partner holds the only other unit: the blocked unit comes back by the clock, one attempt each, help turns stay coded', async () => {
   const dir = tmp(), board = new Board(dir), c = twoBuild();
   const a2 = new Team({ board, agent: 'a2', charter: c });
   const first = await a2.assign(new Map());
@@ -116,20 +114,17 @@ test('the partner holds the only other unit: the blocked unit comes back by time
   await runCharter({ ...r.base, sleep: sl, runOne: async (p: string) => {
     if (!goalOf(p)) { helps.push(p); return OK; }
     goalAt.push(r.state.tick);
-    if (r.state.tick > 100 + 9 * 3600) r.ac.abort(new Error('9 game minutes'));
     return BLOCKED(REASON);
   } });
   assert.equal(goalOf('Your goal now: x'), 'x');
-  assert.ok(goalAt.length >= 2 && goalAt.length <= 1 + MAX_STUCK_ROUNDS, `${goalAt.length} goal calls`);
-  for (let i = 1; i < goalAt.length; i++) assert.ok(goalAt[i]! - goalAt[i - 1]! >= STUCK_RETRY_TICKS);
+  assert.deepEqual(goalAt.map((t) => Math.floor((t - goalAt[0]!) / 3600)), [0, 2, 7]);
   assert.ok(helps.length <= 12, `help turns are capped by their job counts (${helps.length})`);
   assert.equal(r.said.filter((l) => /^Stuck: /.test(l)).length, 1);
-  assert.equal(r.said.filter((l) => /stopped retrying/.test(l)).length, 1);
   assert.ok(r.spans.some((s) => s.name === 'team_wait' && /blocked: b \(/.test(s.attributes['swarm.team_wait_reason'])), 'the idle wait names the blocked unit');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('a board post while another unit is held brings the blocked unit back after 30 s, not before; the partner posting every slice cannot spin it', async () => {
+test('the partner posting every slice while another unit is held does not bring the blocked unit back sooner', async () => {
   const dir = tmp(), board = new Board(dir), c = twoBuild();
   await new Team({ board, agent: 'a2', charter: c }).assign(new Map());
   const r = rig(c, { board });
@@ -138,12 +133,10 @@ test('a board post while another unit is held brings the blocked unit back after
   await runCharter({ ...base, runOne: async (p: string) => {
     if (!goalOf(p)) return OK;
     goalAt.push(r.state.tick);
-    if (r.state.tick > 100 + 30 * 3600) r.ac.abort(new Error('30 game minutes'));
+    if (goalAt.length === 5) r.ac.abort(new Error('over'));
     return BLOCKED(REASON);
   } });
-  assert.ok(goalAt[1]! - goalAt[0]! >= PARK_RETRY_TICKS && goalAt[1]! - goalAt[0]! < STUCK_RETRY_TICKS, `first retry after ${goalAt[1]! - goalAt[0]!} ticks`);
-  for (let i = 1; i < goalAt.length; i++) assert.ok(goalAt[i]! - goalAt[i - 1]! >= PARK_RETRY_TICKS);
-  assert.ok(goalAt.length <= 1 + 3 * 5, `${goalAt.length} tries in 30 game minutes`); // the first set, then MAX_PARK_ROUNDS after each of at most 4 resets (once per RESET_ROUNDS_TICKS)
+  assert.deepEqual(goalAt.map((t) => Math.floor((t - goalAt[0]!) / 3600)), [0, 2, 7, 17, 27]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

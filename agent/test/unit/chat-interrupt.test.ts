@@ -185,7 +185,7 @@ test('declared durations: gather, refuel_round, setup_power and wait_until are n
 
 for (const [declared, want] of [[true, 'done'], [false, 'stopped']] as const) {
   test(`loop (fake clock): a gather call with a 150 s cap that runs 150 s ends ${want} when its deadline is ${declared ? 'declared' : 'the default 120 s'}`, async (c) => {
-    c.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    c.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
     const g: Tool = { ...defaultTools().get('gather')!, run: async () => { await new Promise((r) => setTimeout(r, 150_000)); return { ok: true as const, gathered: 60 }; } };
     if (!declared) delete g.deadlineSeconds;
     const run = runTask({

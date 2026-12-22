@@ -420,7 +420,7 @@ test('loop: a hook that never settles after its abort ends the task without a mo
     beforeStep: () => new Promise(() => {}),
   });
   assert.equal(out.kind, 'stopped');
-  if (out.kind === 'stopped') { assert.equal(out.reason, 'timeout'); assert.match(out.detail, /did not settle/); }
+  if (out.kind === 'stopped') { assert.equal(out.reason, 'tool_timeout'); assert.match(out.detail, /did not settle/); }
   assert.equal(model.requests.length, 0);
 });
 

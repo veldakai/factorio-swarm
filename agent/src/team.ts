@@ -18,8 +18,8 @@
 //      teller has been silent on the board for PRESENCE_MS the unit is dropped from the word and taken for this agent's own look.
 //   8. A unit held by a teammate with no board activity for ABSENT_MS is taken over when nothing else is open for this agent (one board line
 //      to the old holder; it, back, finds the new holder active and takes other work). A unit a present teammate holds is helped with; when
-//      every help job is spent, the agent works ahead: one free-play turn per FREE_PLAY_EVERY_MS, none after MAX_FREE_NOEFFECT in a row that
-//      changed nothing, until the board changes.
+//      every help job is spent, the agent works ahead: one free-play turn per FREE_PLAY_EVERY_MS, or per FREE_PLAY_SLOW_MS after
+//      MAX_FREE_NOEFFECT in a row that changed nothing, until the board changes.
 import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Task } from './board.ts';
 import type { Message } from './model.ts';
 import type { Goal, Charter, Results, Verdict } from './goals.ts';
@@ -68,6 +68,9 @@ export const ownCount = (memory: Memory, names: string[]): number => placedFacts
 
 /** The leaf goals of a unit that are unknown in these verdicts (the unit is not done while there is one). */
 export const unknownIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filter((t) => !t.later && results.get(t.id)?.status === 'unknown');
+
+/** The leaf goals of a unit whose last look says they do not hold (an old look is unknown, not broken). */
+export const brokenIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filter((t) => !t.later && ['not_done', 'late'].includes(results.get(t.id)?.status ?? ''));
 
 export type Turn =
   | { kind: 'work'; unit: Unit; /** The board line, when this unit was taken over from an absent teammate. */ tookOver?: string }
@@ -277,9 +280,11 @@ export class Team {
   /**
    * What this agent does now. Marks a unit it finished as done (and gives back its claims), keeps the unit it holds, or takes the next
    * one it may; otherwise helps the partner, waits, or ends when nothing is left (failed lists the units that failed).
+   * A unit is done when its goals were done and still hold in the verdicts as they stand (fresh). An evaluation run goes on over a goal that
+   * broke since (its final check reports it); in stay mode the unit is kept and repaired.
    */
-  async assign(results: Results, fresh: Results = results): Promise<Turn> {    // A unit is done only when its goals hold and none is unknown now (fresh: the verdicts as they stand, not as latched).
-    const holds = (u: Unit) => results.get(u.id)?.status === 'done' && !unknownIn(u.goal, fresh).length;
+  async assign(results: Results, fresh: Results = results): Promise<Turn> {
+    const holds = (u: Unit) => results.get(u.id)?.status === 'done' && !unknownIn(u.goal, fresh).length && !(this.idleWork && brokenIn(u.goal, fresh).length);
     if (!this.posted) { for (const u of this.units) await this.board.ensureTask(unitText(u), 'team', u.mode === 'shared'); this.posted = true; }
     let tasks = await this.board.allTasks(this.agent);
     if (!this.adopted) { // a restarted run: units this agent finished or held before are its own again (its final checks are its to settle)
@@ -386,7 +391,7 @@ export class Team {
     }
     for (const u of shared) {
       const t = tasks.find((x) => x.goal === unitText(u));
-      if (!t) continue;
+      if (!t || t.state === 'failed') continue; // a failed unit is blocked: the driver decides whether it holds the stage, nobody's verdict is awaited
       for (const owner of new Set([t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])].filter((n): n is string => !!n && n !== this.agent))) {
         const v = verdicts.find((x) => x.agent === owner && x.unit === u.id);
         if (!v) waiting.push(`${u.id}: no fresh verdict from ${owner}`);
@@ -412,11 +417,9 @@ export class Team {
     return out;
   }
 
-  /** Failed units of a partner this agent took over already (once per unit per process). */
-  private tookOver = new Set<string>();
   /**
    * Stay mode: failed units go back to claimed by this agent (a retry), unless somebody took them meanwhile. onlyOwn: only units this agent failed.
-   * Returns the ids it took back; a unit the partner holds is left (the caller helps).
+   * Returns the ids it took back; a unit the partner holds is left (the caller helps). The caller spaces the retries (driver.ts RETRY_TICKS).
    */
   async retryFailed(unitIds: string[], onlyOwn: boolean, why = 'tried again'): Promise<string[]> {
     const tasks = await this.board.allTasks(this.agent);
@@ -424,8 +427,7 @@ export class Team {
     for (const u of this.units) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (!t || t.state !== 'failed' || !unitIds.includes(u.id)) continue;
-      if (!onlyOwn && this.tookOver.has(u.id) && t.agent !== this.agent) continue; // a partner's failed unit is taken over once per process: two agents cannot reopen it for each other without end
-      if ((await this.board.retryFailed(t.id, this.agent, why, onlyOwn)).ok) { out.push(u.id); this.held.add(u.id); this.sharedDone.delete(u.id); if (t.agent !== this.agent) this.tookOver.add(u.id); }
+      if ((await this.board.retryFailed(t.id, this.agent, why, onlyOwn)).ok) { out.push(u.id); this.held.add(u.id); this.sharedDone.delete(u.id); }
     }
     return out;
   }
@@ -433,20 +435,10 @@ export class Team {
   /** The unit of a goal or unit id. */
   unitOf(id: string): Unit | undefined { return this.units.find((u) => u.id === id || containsId(u.goal, id)); }
 
-  /**
-   * What would make a stuck agent look again early, apart from chat: inbox = board requests of others and messages to this agent or all;
-   * state = the board state of the units of these goals and, for a unit that is not a build unit, of every build unit (it waits for them).
-   */
-  async wakeSigs(ids: string[]): Promise<{ inbox: string; state: string }> {
-    const v = await this.board.list(this.agent);
+  /** The units that are done on the board, without the units of these goals: another part getting done may end a block. A teammate that merely retries the blocked unit is no change, or the two would set each other off. */
+  async doneElsewhere(ids: string[]): Promise<string[]> {
     const tasks = await this.board.allTasks(this.agent);
-    const mine = ids.map((i) => this.unitOf(i)).filter((u): u is Unit => !!u);
-    const watched = this.units.filter((u) => mine.includes(u) || (u.mode === 'build' && mine.some((m) => m.mode !== 'build')));
-    const texts = new Set(watched.map(unitText));
-    return {
-      inbox: JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), v.messages.filter((m) => m.from !== this.agent).map((m) => m.id)]),
-      state: JSON.stringify(tasks.filter((t) => texts.has(t.goal)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])),
-    };
+    return this.units.filter((u) => !ids.some((id) => containsId(u.goal, id)) && tasks.some((t) => t.goal === unitText(u) && t.state === 'done')).map((u) => u.id);
   }
 
   /** The unit failed for this agent: marked failed (the partner does not repeat it) and its claims are given back. */
@@ -567,7 +559,7 @@ export class Team {
       return { kind: 'model', job: 'requests', text: [...head, `A teammate asks for something: serve it first. Carry what it needs to where it works, or into a chest you mark shared with board_share. Open requests to the team: ${reqs.map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`).join('; ')}. When one is met, close it with board_request_met, and tell the teammate with board_message.`, ending].join('\n') };
     }
     const idle = (why: string): HelpTurn => ({ kind: 'idle', reason: why });
-    if (this.free.exhausted() ? !this.free.due(FREE_PLAY_SLOW_MS) : !this.free.due()) return idle(this.free.exhausted() ? `free-play turns exhausted (${this.free.streak} in a row changed nothing)` : `the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
+    if (!this.free.ready()) return idle(this.free.exhausted() ? `free-play turns exhausted (${this.free.streak} in a row changed nothing)` : `the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
     const streakBefore = this.free.streak;
     this.free.begin();
     const said = msgs.slice(-5).map((m) => `${m.from} (data): ${JSON.stringify(m.text.slice(0, 200))}`).join('; ');
@@ -659,10 +651,9 @@ export class Team {
       }
       return { kind: 'idle' };
     }
-    // 5. work ahead: one free-play turn per FREE_PLAY_EVERY_MS, none after MAX_FREE_NOEFFECT in a row that changed nothing (until the board changes)
+    // 5. work ahead: one free-play turn per FREE_PLAY_EVERY_MS, and the slow cadence after MAX_FREE_NOEFFECT in a row that changed nothing (until the board changes)
     const idle = (why: string): HelpTurn => ({ kind: 'idle', reason: `nothing claimable: ${partner} holds ${unit.id}${heldMs !== undefined ? ` ${Math.round(heldMs / 60_000)} min` : ''}; ${why}` });
-    if (this.free.exhausted()) return idle(`free-play turns exhausted (${this.free.streak} in a row changed nothing)`);
-    if (!this.free.due()) return idle(`the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
+    if (!this.free.ready()) return idle(this.free.exhausted() ? `free-play turns exhausted (${this.free.streak} in a row changed nothing)` : `the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
     const streakBefore = this.free.streak;
     this.free.begin();
     const finished = (u: Unit) => { const t = tasks.find((x) => x.goal === unitText(u)); return t?.state === 'done' || t?.state === 'failed'; };
@@ -685,11 +676,12 @@ const RECHECK_MS = 5 * 60_000;
 /** In every free-play prompt (after the charter, and while waiting for the team). */
 export const STAY_NEAR_BASE = 'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away.';
 /** What a free-play turn after the charter is done knows, all of it facts the agent holds. */
-export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string };
-/** The prompt of a free-play turn once every goal holds: say so, give the facts, ask for the most useful next thing. */
+export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string; /** Goals that are blocked now, one line each: the turn is free because nothing else is open. */ blocked?: string[] };
+/** The prompt of a free-play turn once every goal holds or the rest is blocked: say so, give the facts, ask for the most useful next thing. */
 export function afterDonePrompt(f: AfterDoneFacts): string {
   return [
-    `Every goal of the charter holds: all goals are done (${f.goalsDone} of ${f.goalsTotal}). Nothing is asked of you: play on as a veteran teammate would, and make the base better.`,
+    f.blocked?.length ? `Nothing else of the charter can be worked right now (${f.goalsDone} of ${f.goalsTotal} goals done). Blocked, and tried again within minutes:\n${f.blocked.join('\n')}\nPlay on as a veteran teammate would: clear what blocks one of these if you see how, any sensible way is fine, or make the base better.`
+      : `Every goal of the charter holds: all goals are done (${f.goalsDone} of ${f.goalsTotal}). Nothing is asked of you: play on as a veteran teammate would, and make the base better.`,
     f.standing.length ? `What stands, by your own looks:\n${f.standing.join('\n')}` : 'You have looked at few machines yet: look around first.',
     f.low ? `Low now (last upkeep line): ${f.low.slice(0, 300)}` : 'Upkeep reports nothing low.',
     `Research: ${f.research}`,
@@ -708,9 +700,9 @@ export const RECHECKS_PER_UNIT = 2;
 export const HEARTBEAT_MS = 45_000;
 /** A free-play (work ahead) turn runs at most this often. */
 export const FREE_PLAY_EVERY_MS = 90_000;
-/** After this many free-play turns in a row that changed nothing, none runs until the board changes. */
+/** After this many free-play turns in a row that changed nothing, they come at the slow cadence until something changes. */
 export const MAX_FREE_NOEFFECT = 5;
-/** After the stop, one free-play turn this often even when nothing changed (a veteran looks round the base now and then). */
+/** Then one free-play turn this often even when nothing changed (a veteran looks round the base now and then). */
 export const FREE_PLAY_SLOW_MS = 10 * 60_000;
 /** The free-play turns of one agent: when the last began and how many in a row changed nothing. Cadence and the no-effect stop are here and nowhere else. */
 export class FreePlay {
@@ -720,6 +712,8 @@ export class FreePlay {
   constructor(now: () => number) { this.now = now; }
   /** At least everyMs since the last turn began (a first turn is due at once). */
   due(everyMs = FREE_PLAY_EVERY_MS): boolean { return this.lastAt === undefined || this.now() - this.lastAt >= everyMs; }
+  /** The next turn may begin: everyMs after the last, or FREE_PLAY_SLOW_MS once the turns are exhausted. */
+  ready(everyMs = FREE_PLAY_EVERY_MS): boolean { return this.due(this.exhausted() ? FREE_PLAY_SLOW_MS : everyMs); }
   exhausted(): boolean { return this.streak >= MAX_FREE_NOEFFECT; }
   begin(): void { this.lastAt = this.now(); }
   /** Something changed (a chat line, the board, a goal, an upkeep warning): the turns are given back. */

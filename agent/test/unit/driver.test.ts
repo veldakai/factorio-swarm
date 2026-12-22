@@ -106,7 +106,7 @@ test('a stopped task stops the run with its reason', async () => {
   const steps = await rig([{ say: '' }], { model: new ScriptedModel([calls([['glance', {}]]), calls([['glance', {}]]), calls([['glance', {}]])]), maxSteps: 1 }).run();
   assert.deepEqual([steps.outcome, steps.stopReason, steps.tasks, steps.capped], ['stuck', undefined, 3, 3]);
   const err = await rig([{ say: '' }], { model: new ScriptedModel([new ModelError('api', 'boom')]) }).run();
-  assert.deepEqual([err.outcome, err.stopReason], ['stopped', 'model_error']);
+  assert.deepEqual([err.outcome, err.stopReason], ['stopped', 'model_down']);
   assert.match(err.detail, /boom/);
   assert.equal(err.goals.find((g) => g.id === 'wood')!.status, 'unknown');
 });

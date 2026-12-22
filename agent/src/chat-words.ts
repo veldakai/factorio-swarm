@@ -15,8 +15,6 @@ export function wordCut(s: string, n: number): string {
   return (sp > 0 ? c.slice(0, sp) : t.slice(0, n)).replace(/[\s,;:(-]+$/, '');
 }
 
-/** A title cut to about 60 characters. */
-export const cutTitle = (s: string, n = 60): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length <= n ? t : t.slice(0, n - 3).trimEnd() + '...'; };
 
 /** Text with each known id (goal or unit) replaced by its title and request, task or unit numbers (r48, t13) dropped. */
 export function plainWords(text: string, known: Map<string, string> = new Map()): string {
@@ -31,6 +29,8 @@ export function plainWords(text: string, known: Map<string, string> = new Map())
 }
 
 export const stageDoneLine = (name: string, next: string): string => `Stage done: ${charterTitle(name)}. Next: ${charterTitle(next)}.`;
+/** The stage moves on with blocked goals left open: which one by title (and how many more). */
+export const stageOpenLine = (name: string, next: string, titles: string[]): string => `Moving on to ${charterTitle(next)}. Still open from ${charterTitle(name)}: ${wordCut(titles[0] ?? 'some work', 100)}${titles.length > 1 ? ` and ${titles.length - 1} more` : ''}; I keep an eye on it.`;
 export const ALL_DONE_LINE = 'All planned work is done: I keep improving the base; tell me if you want something else.';
 export const WAITING_RESPAWN_LINE = 'Still waiting to respawn.';
 export const MODEL_DOWN_LINE = 'My AI is not answering, I keep the base fuelled and try again.';
@@ -49,9 +49,6 @@ export function stuckLine(titles: string, why: string): string {
   const fixed = `Stuck: "" does not hold`.length + more.length + tail.length;
   return `Stuck: "${wordCut(all[0] ?? 'the current work', Math.min(100, MAX_LINE - fixed))}"${more} does not hold${tail}`;
 }
-export const stuckParkedLine = stuckLine;
-export const stuckAgainLine = stuckLine;
-export const retiredLine = (titles: string, rounds: number): string => `I stopped retrying ${cutTitle(titles)} on my own after ${rounds} tries; tell me in chat what to do and I look again.`.slice(0, 250);
 
 export const deathLine = (killedByBiters: boolean, at: { x: number; y: number }): string => `I was killed${killedByBiters ? ' by biters' : ''} at ${gpsTag(at)}; back in a moment.`;
 export const claimLine = (center: { x: number; y: number }, w: number, h: number, purpose: string): string => `Working at ${gpsTag(center)} (${w}x${h} tiles): ${purpose}`;

@@ -166,7 +166,7 @@ test('help turns and wait turns share one board signature: alternating them with
   const wait = () => p.juno.waitTurn('waiting', p.hold, 8);
   const help = () => p.juno.helpTurn((p.juno as any).units[0], 'mira', p.hold, 8);
   let models = 0;
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 11; i++) { // the slow turn is due FREE_PLAY_SLOW_MS after the fifth
     p.clock.t += FREE_PLAY_EVERY_MS;
     const turn = await (i % 2 ? help() : wait());
     if (turn.kind === 'model') { models++; await turn.done?.({ messages: [] }); }

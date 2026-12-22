@@ -14,7 +14,7 @@ import { runTask } from '../../src/loop.ts';
 import { ScriptedModel, calls, say, type Message } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
-import { FREE_PLAY_EVERY_MS, MAX_FREE_NOEFFECT, Team, madeAChange } from '../../src/team.ts';
+import { FREE_PLAY_EVERY_MS, FREE_PLAY_SLOW_MS, MAX_FREE_NOEFFECT, Team, madeAChange } from '../../src/team.ts';
 import { fakeHands } from './helpers.ts';
 
 const inv = (n: string, c: number) => ({ kind: 'state', is: 'inventory_at_least', item: n, count: c }) as const;
@@ -131,8 +131,14 @@ test('nothing claimable: one free-play turn per 90 s, none after 5 in a row that
   const spent = await turn();
   assert.equal(spent.kind, 'idle');
   assert.match(spent.kind === 'idle' ? spent.reason ?? '' : '', /nothing claimable: juno holds wood-part \d+ min; free-play turns exhausted/);
-  clock.t += 10 * FREE_PLAY_EVERY_MS;
-  assert.equal((await turn()).kind, 'idle'); // time alone does not give them back
+  clock.t += FREE_PLAY_SLOW_MS - FREE_PLAY_EVERY_MS - 1;
+  assert.equal((await turn()).kind, 'idle');
+  clock.t += 1; // exhausted turns come once per FREE_PLAY_SLOW_MS, never not at all
+  const slow = await turn();
+  assert.equal(slow.kind, 'model');
+  if (slow.kind === 'model') await slow.done?.({ messages: [] });
+  clock.t += FREE_PLAY_EVERY_MS;
+  assert.equal((await turn()).kind, 'idle', 'still exhausted');
   await board.message('juno', 'pax', 'I need the furnace fuelled', null); // the board changed
   assert.equal((await turn()).kind, 'model');
   fs.rmSync(dir, { recursive: true, force: true });

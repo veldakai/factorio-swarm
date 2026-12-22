@@ -43,7 +43,7 @@ test('model-down wait: with a chat line waiting the retry comes at once instead 
       agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 1 }, signal: ctl.signal,
       stay: { chatWaiting: async () => chat, helpEveryMs: 1e12, waitMs: 0, say: async () => {} },
       sleep: async () => { slept += 5000; },
-      runOne: async () => { if (++calls === 3) ctl.abort(new Error('over')); return { kind: 'stopped', reason: 'model_error', detail: 'overloaded: x', steps: 0, costUsd: 0, messages: [] } as any; },
+      runOne: async () => { if (++calls === 3) ctl.abort(new Error('over')); return { kind: 'stopped', reason: 'model_down', detail: 'overloaded: x', steps: 0, costUsd: 0, messages: [] } as any; },
     });
     waits.push(slept);
     fs.rmSync(dir, { recursive: true, force: true });
