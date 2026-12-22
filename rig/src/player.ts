@@ -11,6 +11,7 @@ import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
 import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
+import { readCombat } from './combat.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from './build.ts';
 
@@ -119,6 +120,10 @@ const sum = (items: { name: string; count: number }[]) => {
   return m;
 };
 const DROP_MAX = 50; // presses of the drop-item key per insert, so the most one call moves that way
+const TURRET_FIRST = 10; // magazines each turret gets before any gets more (what a gun turret is given in play)
+const BURST_GAP_MS = 35;
+const TURRET_CLEAR_TILES = 40; // more than the first go in only with no enemy on screen this close
+const BURST = 10; // presses of the drop-item key sent in a row into a turret before the count is read again
 const BAG_FULL = 'your bag is full: put something away first (insert_into a chest), then call again';
 const STACK_CLICKS = 5; // stack clicks sent in one go, about half a second: a stopped call ends between two
 const GUN_KEEP = 2; // magazines left in the own gun when something is armed from it (at least 1)
@@ -1388,16 +1393,95 @@ export class Player {
    * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
    * Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[] } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     let before: number | undefined;
     try {
       before = await this.have(item);
+      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count);
+      if (opts.also?.length) return { ok: false, reason: 'also is for gun turrets, with a count: call once for each other machine', moved: 0 };
       return await this.insertItems(e, item, count);
     } catch (err) {
       if (!(err instanceof Cancelled)) throw err;
       await this.stoppedTransfer();
       const moved = before === undefined ? 0 : Math.max(0, before - (await this.have(item)));
       return { ok: false, reason: `${err.message}; moved ${moved}${count === undefined ? '' : ` of ${count}`} ${item} before that`, interrupted: err.why, moved };
+    }
+  }
+
+  /**
+   * Arms turrets with count of item each: first every one gets TURRET_FIRST, then, with no enemy on screen within TURRET_CLEAR_TILES,
+   * the rest. One stack stays in the hand from turret to turret; items go in by bursts of the drop-item key, so no window opens on a
+   * turret and never more than count goes in. Turrets after the first are walked to when out of reach. From the own gun, GUN_KEEP stay.
+   */
+  private async loadTurrets(name: string, spots: Pos[], item: string, count: number): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
+    const each = Math.min(count, DROP_MAX);
+    const got = spots.map(() => 0);
+    const notes = new Set<string>();
+    const failed = new Set<number>();
+    let from: string | undefined, keep = 0, first = '';
+    const total = () => got.reduce((s, n) => s + n, 0);
+    try {
+      rounds: for (const target of each > TURRET_FIRST ? [TURRET_FIRST, each] : [each]) {
+        if (target > TURRET_FIRST) {
+          const near = await this.enemyNear();
+          if (near) { notes.add(`${near}: only the first ${TURRET_FIRST} went into each; call again when it is clear for the rest`); break; }
+        }
+        for (const [i, position] of spots.entries()) {
+          if (failed.has(i) || got[i] >= target) continue;
+          const e = { name, position };
+          let r = await this.inReach(e);
+          // The first turret with nothing done yet hands its reason back, so the caller walks as for any machine.
+          if (!r.ok && (i > 0 || total() > 0) && /out of reach|off screen/.test(r.reason)) {
+            const w = await this.walkTo(position, 6);
+            r = w.ok ? await this.inReach(e) : w;
+          }
+          if (!r.ok) { first ||= r.reason; failed.add(i); if (spots.length === 1 || (i === 0 && total() === 0)) break rounds; continue; }
+          let held = await this.held(item);
+          if (held === 0 && total() > 0) { notes.add(`no more ${item} to give`); break rounds; } // the own gun is not opened half way
+          if (held === 0) {
+            const a = await this.takeFromAmmoSlot(item);
+            if (!a.ok) { first ||= a.reason; break rounds; }
+            held = await this.held(item);
+            from = "your weapon's ammo slot";
+            keep = held > GUN_KEEP ? GUN_KEEP : 1;
+          }
+          const n = Math.min(target - got[i], held - keep);
+          if (n < 1) {
+            first ||= from ? `only ${held} ${item} in your own gun: the last one stays there` : 'not in inventory';
+            notes.add(`no more ${item} to give`);
+            break rounds;
+          }
+          const d = await this.dropItems(r.entity, item, n, BURST);
+          got[i] += d.moved;
+          if (d.moved < n) {
+            first ||= d.why;
+            failed.add(i);
+            notes.add(d.moved ? `the ${name} takes no more: the rest stays in your bag` : `a ${name} took nothing: ${d.why}`);
+          }
+        }
+      }
+    } finally {
+      await this.clearCursor().catch(() => {});
+    }
+    const moved = total();
+    if (!moved) return { ok: false, reason: first || 'nothing moved', moved: 0 };
+    if (count > DROP_MAX) notes.add(`one call puts at most ${DROP_MAX} into a ${name}: call again for the rest`);
+    if (spots.length > 1 && got.some((n) => n < each)) notes.add(`${got.filter((n) => n >= each).length} of ${spots.length} got all ${each}`);
+    const kept = from ? await this.held(item) : 0;
+    return {
+      ok: true, moved, requested: count * spots.length, ...(kept && keep ? { kept: `${kept} ${item} stay in your own gun` } : {}),
+      ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(spots.length > 1 ? { turrets: spots.map((p, i) => ({ x: p.x, y: p.y, moved: got[i] })) } : {}),
+    };
+  }
+
+  /** Why more than the first magazines should wait, or '' when the screen shows no enemy within TURRET_CLEAR_TILES. */
+  private async enemyNear(): Promise<string> {
+    try {
+      const c = await readCombat(this.bridge, this.name);
+      return c.enemies.some((x) => x.distance <= TURRET_CLEAR_TILES) ? `an enemy is within ${TURRET_CLEAR_TILES} tiles` : '';
+    } catch (err) {
+      if (err instanceof Cancelled) throw err;
+      return `could not look for enemies (${(err as Error).message.slice(0, 60)})`;
     }
   }
 
@@ -1512,7 +1596,7 @@ export class Player {
    * so nothing lands on the ground. Each press is verified by the item total; two presses in a row that change nothing stop it (full,
    * or it does not take the item). The rest stays in the hand: the caller clears it.
    */
-  private async dropItems(e: Entity, item: string, n: number): Promise<{ moved: number; why: string }> {
+  private async dropItems(e: Entity, item: string, n: number, burst = 1): Promise<{ moved: number; why: string }> {
     const start = await this.held(item);
     let last = start;
     let why = 'nothing moved (full, or it does not take this item)';
@@ -1529,8 +1613,14 @@ export class Player {
         const sel = await this.select(e);
         if (!sel.ok) { why = `could not put the cursor on the ${e.name}: ${sel.reason}`; break; }
       }
-      await this.tap('drop-cursor');
-      const t = await this.until(() => this.held(item), (k) => k < last, 800);
+      // One press first; once one has moved an item, up to burst of them in a row (each at most one item, so never more than n).
+      const size = dud === 0 && last < start ? Math.min(burst, n - (start - last), last) : 1;
+      for (let i = 0; i < size; i++) {
+        if (i) await new Promise((r) => setTimeout(r, BURST_GAP_MS)); // presses with no frame between them are lost (measured; 20 ms is enough)
+        await this.tap('drop-cursor', 25);
+      }
+      const t = await this.until(() => this.held(item), (k) => k <= last - size, size > 1 ? 400 : 800);
+      t.held = t.value < last;
       dud = t.held ? 0 : dud + 1;
       last = t.value;
     }

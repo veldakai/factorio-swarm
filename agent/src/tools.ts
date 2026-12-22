@@ -1336,15 +1336,26 @@ function movedNote(r: ToolResult, item: string): ToolResult {
   return parts.length ? { ...r, note: parts.join('; ') } : r;
 }
 
+/** The further turrets of an insert_into call; a badly written one is undefined. */
+const alsoSpots = (i: Record<string, unknown>): ({ x: number; y: number } | undefined)[] => (Array.isArray(i.also) ? i.also : []).map((s) => {
+  const m = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(String(s));
+  const x = Number(m?.[1]), y = Number(m?.[2]);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
+});
+
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
     'Put items from your inventory into a chest or machine with the fast clicks, whole stacks at a time (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). Into a fuel slot, a furnace or an assembling machine a count of 20 or more may go in up to 20 percent short, which is much faster: moved and requested say how many. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
-    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes from that slot, and says so; 2 magazines stay in your gun (1 when it holds 2 or fewer).' + REACH_NOTE,
-  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Never more than this many (a lab or turret takes at most 50 per call); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
+    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. Several turrets: name the first by x and y and the others in also, one call: every turret gets 10 first, then the rest up to count only when no enemy is within 40 tiles. ' +
+    'Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes from that slot, and says so; 2 magazines stay in your gun (1 when it holds 2 or fewer).' + REACH_NOTE,
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Never more than this many (a lab or turret takes at most 50 per call); omit for one stack.' }, 1, 10000), also: { type: 'array', items: { type: 'string' }, description: 'Further gun turrets to load in the same call, each written x,y, with a count. An empty list for every other use.' } }, ['name', 'x', 'y', 'item', 'also']),
   async run(h, i) {
-    const r = await h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined);
+    const also = alsoSpots(i);
+    if (also.some((s) => !s)) return { ok: false, reason: 'also: write each turret as x,y, for example "12,-3"' };
+    const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
+    const r = await (also.length ? h.insertInto(e, i.item as string, i.count as number | undefined, { also: also.map((s) => s!) }) : h.insertInto(e, i.item as string, i.count as number | undefined));
     return movedNote(await withBagReason(h, i.item as string, r), i.item as string);
   },
 }, ['inventory', 'at']);
@@ -1689,7 +1700,7 @@ export function keepingOtherLooks(tool: Tool): Tool {
         return await tool.run(h, i, ctx);
       } finally {
         const container = isContainer(i.name as string, keep.find((k) => k.value.name === i.name && !!k.value.position && Math.hypot(k.value.position.x - (i.x as number), k.value.position.y - (i.y as number)) < 1.5)?.value.type);
-        putBack(h, keep, (v) => !!v.position && ((v.name === i.name && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) < 1.5)
+        putBack(h, keep, (v) => !!v.position && (alsoSpots(i).some((s) => !!s && Math.hypot(v.position!.x - s.x, v.position!.y - s.y) < 1.5) || (v.name === i.name && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) < 1.5)
           || (container && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) <= CONTAINER_NEIGHBOURS)));
       }
     },

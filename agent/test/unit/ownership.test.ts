@@ -184,7 +184,7 @@ test('R2: a help task (a model run) feeds and empties a partner\'s machine throu
   const r = rig();
   r.partner.record('stone-furnace', { x: 10, y: 10 });
   const w = withBoard(defaultTools(), r.board, 'a1', undefined, r.own);
-  const model = new ScriptedModel([calls([['insert_into', { name: 'stone-furnace', x: 10, y: 10, item: 'coal', count: 5 }], ['take_from', { name: 'stone-furnace', x: 10, y: 10, item: 'iron-plate', count: 0, reason: 'its output is full' }]]), say('helped')]);
+  const model = new ScriptedModel([calls([['insert_into', { name: 'stone-furnace', x: 10, y: 10, item: 'coal', count: 5, also: [] }], ['take_from', { name: 'stone-furnace', x: 10, y: 10, item: 'iron-plate', count: 0, reason: 'its output is full' }]]), say('helped')]);
   const out = await runTask({ agent: 'a1', goal: 'help', system: 'S', model, tools: w.tools, hands: r.hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: createTracer({ sink: () => {} }), maxSteps: 4, timeoutMs: 5000 });
   assert.equal(out.kind, 'done');
   assert.ok(r.ran('insertInto') && r.ran('takeFrom'));
