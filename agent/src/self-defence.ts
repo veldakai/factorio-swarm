@@ -1,0 +1,105 @@
+// Self-defence: plain code, no model call. Whatever the agent is doing (a tool, a fuel round, waiting for the model), biters that come close or
+// bite end it and the body shoots back at once. The model is told afterwards in one line, before its next step.
+import type { Combat, Enemy } from '../../rig/src/combat.ts';
+import type { Pos } from '../../rig/src/senses.ts';
+import { rest, stoppable, type StopHands } from '../../rig/src/cancel.ts';
+import { retreatPoint, unarmed, type FightResult } from '../../rig/src/routines/fight.ts';
+
+/** An enemy that moves and is this near is an attack, bitten or not. */
+export const NEAR_TILES = 12;
+export const ASK_EVERY_MS = 600;
+export const FIGHT_SECONDS = 45;
+/** After a fight that did not end well the body is left to the work (or the model) for this long. */
+const PAUSE_MS = 5000;
+/** Without a loaded gun nothing can be done here: the model hears it at most this often. */
+const UNARMED_MS = 30_000;
+/** A worm is not fought with a pistol: this far away from it. */
+const WORM_STEP = 20;
+export const LOW_MAGAZINES = 5;
+
+export type Defence = {
+  /** Asked by a running call: true ends it, because the body must defend itself now. */
+  alarm(): Promise<boolean>;
+  /** Fights when there is an alarm; nothing else. */
+  defend(): Promise<void>;
+  /** Keeps watch while nothing else uses the hands (the model is thinking). The returned function ends it, after a fight in progress. */
+  whileIdle(): () => Promise<void>;
+  /** What happened since the last call, for the model. */
+  lines(): string | undefined;
+};
+export type DefenceOptions = {
+  read: () => Promise<Combat>;
+  fight: (target: Pos, seconds: number, signal: AbortSignal) => Promise<FightResult>;
+  stepAway: (to: Pos) => Promise<unknown>;
+  hands: StopHands;
+  now?: () => number;
+  /** For the trace. */
+  onFight?: (attributes: Record<string, string | number | boolean>) => void;
+};
+
+const moves = (e: Enemy) => e.kind !== 'turret' && e.kind !== 'unit-spawner';
+const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
+/** What attacks this body: the nearest enemy that moves within NEAR_TILES, or, when health is falling, whatever enemy is nearest. */
+export function attacker(c: Combat, hurt: boolean): Enemy | undefined {
+  if (c.health === null) return undefined;
+  const mover = c.enemies.find(moves);
+  if (mover && (hurt || mover.distance <= NEAR_TILES)) return mover;
+  return hurt ? c.enemies[0] : undefined;
+}
+
+export function selfDefence(o: DefenceOptions): Defence {
+  const now = o.now ?? Date.now;
+  let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false;
+  const said: string[] = [];
+  const look = async () => {
+    if (now() - readAt < ASK_EVERY_MS) return;
+    readAt = now();
+    const c = await o.read().catch(() => undefined);
+    hurt = c?.health != null && last?.health != null && c.health < last.health - 1;
+    last = c ?? last;
+  };
+  const alarm = async (): Promise<boolean> => {
+    if (busy || now() < notBefore) return false;
+    await look();
+    return !!last && !!attacker(last, hurt);
+  };
+  const defend = async (): Promise<void> => {
+    if (!(await alarm())) return;
+    const c = last!, foe = attacker(c, hurt)!, count = c.enemies.filter(moves).reduce((n, e) => n + e.count, 0);
+    busy = true;
+    try {
+      const why = unarmed(c);
+      if (why) {
+        notBefore = now() + UNARMED_MS;
+        said.push(`ATTACKED at ${at(c.position)} by ${count || foe.count} ${foe.name}, health ${Math.round(c.health ?? 0)} of ${c.maxHealth}, and you cannot shoot: ${why}. Craft magazines now, or get behind turrets or a teammate, and say so in chat.`);
+        o.onFight?.({ ok: false, reason: why, enemy: foe.name });
+        return;
+      }
+      if (!moves(foe)) {
+        await stoppable(() => o.stepAway(retreatPoint(c.position, foe.nearest, [], WORM_STEP)), { hands: o.hands, limitMs: 10_000 });
+        said.push(`A ${foe.name} at ${at(foe.nearest)} hit you: you stepped away from it (done for you). Keep more than 30 tiles from it.`);
+        o.onFight?.({ ok: true, reason: 'stepped away', enemy: foe.name });
+        return;
+      }
+      const f = await stoppable((signal) => o.fight(foe.nearest, FIGHT_SECONDS, signal), { hands: o.hands, limitMs: (FIGHT_SECONDS + 15) * 1000 });
+      const r = f.value;
+      if (!r?.ok) notBefore = now() + PAUSE_MS;
+      const seen = Object.entries(r?.enemies_seen ?? {}).map(([n, k]) => `${k} ${n}`).join(', ') || `${count} ${foe.name}`;
+      said.push(`You were attacked at ${at(c.position)} by ${seen} and shot back (done for you): ${r?.reason ?? 'the fight did not end by itself'}; ${r?.enemies_left ?? 'some'} left, health ${r?.health ?? 'unknown'} of ${c.maxHealth}` +
+        `${r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each)` : ''}. What you were doing was stopped: look what is done. Repair what was hit here, and put gun turrets on this side.`);
+      o.onFight?.({ ok: r?.ok ?? false, reason: r?.reason ?? 'not settled', enemy: foe.name, left: r?.enemies_left ?? -1, health: r?.health ?? -1, magazines: r?.magazines_left ?? -1 });
+    } finally {
+      busy = false; readAt = -Infinity;
+      last = undefined; hurt = false; // the next look starts afresh: health lost in the fight is no new bite
+    }
+  };
+  return {
+    alarm, defend,
+    whileIdle() {
+      const over = new AbortController();
+      const run = (async () => { while (!over.signal.aborted) { await defend().catch(() => {}); await rest(ASK_EVERY_MS, over.signal); } })();
+      return async () => { over.abort(); await run; };
+    },
+    lines: () => said.splice(0).join('\n') || undefined,
+  };
+}

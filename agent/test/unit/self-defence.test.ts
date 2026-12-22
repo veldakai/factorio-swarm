@@ -1,0 +1,84 @@
+// Unit: an agent that is attacked shoots back at once, whatever it is doing, and is told afterwards.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { attacker, selfDefence, type DefenceOptions } from '../../src/self-defence.ts';
+import { callTool } from '../../src/loop.ts';
+import type { Combat, Enemy } from '../../../rig/src/combat.ts';
+import type { FightResult } from '../../../rig/src/routines/fight.ts';
+import { rest } from '../../../rig/src/cancel.ts';
+import type { Hands, Tool } from '../../src/tools.ts';
+
+const biter = (distance: number, count = 3): Enemy => ({ name: 'small-biter', kind: 'unit', count, nearest: { x: distance, y: 0 }, distance });
+const worm = (distance: number): Enemy => ({ name: 'small-worm-turret', kind: 'turret', count: 1, nearest: { x: distance, y: 0 }, distance });
+const combat = (o: Partial<Combat> = {}): Combat => ({ tick: 0, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: 'firearm-magazine', magazines: 10, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: [], ...o });
+const won: FightResult = { ok: true, reason: 'no enemy on screen any more', enemies_seen: { 'small-biter': 3 }, enemies_left: 0, health: 200, max_health: 250, magazines_left: 2, destroyed: [] };
+
+function body(over: Partial<DefenceOptions> = {}) {
+  const st = { c: combat(), fights: 0, steps: [] as { x: number; y: number }[], t: 0 };
+  const d = selfDefence({
+    read: async () => st.c, hands: {}, now: () => st.t,
+    fight: async () => { st.fights++; st.c = combat({ health: 200 }); return won; },
+    stepAway: async (to) => { st.steps.push(to); }, ...over,
+  });
+  return { st, d, later: (ms = 1000) => { st.t += ms; } };
+}
+
+test('what counts as an attack: a moving enemy within 12 tiles, or any enemy while health falls', () => {
+  assert.equal(attacker(combat({ enemies: [biter(12)] }), false)?.name, 'small-biter');
+  assert.equal(attacker(combat({ enemies: [biter(12.1)] }), false), undefined);
+  assert.equal(attacker(combat({ enemies: [biter(20)] }), true)?.name, 'small-biter');
+  assert.equal(attacker(combat({ enemies: [worm(10)] }), false), undefined, 'a worm that does not hit is left alone');
+  assert.equal(attacker(combat({ enemies: [] }), true), undefined, 'hurt by something else: nothing to shoot');
+  assert.equal(attacker(combat({ health: null, enemies: [biter(1)] }), true), undefined, 'dead');
+});
+
+test('biters come during a long tool: it is stopped, the body fights without a model call, and one line tells it', async () => {
+  const { st, d, later } = body();
+  let ended = '';
+  const gather = { name: 'gather', description: '', input_schema: { type: 'object' }, run: async (_h: Hands, _i: unknown, ctx?: { signal: AbortSignal }) => { later(); st.c = combat({ enemies: [biter(5)] }); await rest(20_000, ctx!.signal); ended = 'stopped'; return { ok: false, reason: 'stopped' }; } } as unknown as Tool;
+  const r = await callTool(gather, {} as Hands, {}, { limitMs: 30_000, defence: d });
+  assert.equal(r.why, 'alarm');
+  assert.equal(ended, 'stopped');
+  await d.defend();
+  assert.equal(st.fights, 1);
+  const line = d.lines()!;
+  assert.match(line, /^You were attacked at 0, 0 by 3 small-biter and shot back \(done for you\): no enemy on screen any more; 0 left, health 200 of 250; only 2 magazines left/);
+  assert.equal(d.lines(), undefined, 'said once');
+});
+
+test('the fight tool and a chat line are not stopped by the alarm', async () => {
+  const { st, d } = body();
+  st.c = combat({ enemies: [biter(3)] });
+  for (const name of ['fight', 'chat']) {
+    const t = { name, description: '', input_schema: { type: 'object' }, run: async () => { await rest(700); return { ok: true }; } } as unknown as Tool;
+    assert.equal((await callTool(t, {} as Hands, {}, { limitMs: 5000, defence: d })).why, undefined);
+  }
+});
+
+test('health falls while the model thinks: the body fights, and the end of the wait waits for the fight', async () => {
+  const { st, d } = body({ now: Date.now });
+  st.c = combat({ health: 240, enemies: [biter(4)] });
+  const calm = d.whileIdle();
+  await rest(100);
+  await calm();
+  assert.equal(st.fights, 1);
+});
+
+test('no ammunition: said once in 30 s, no fight, and the work is not stopped again and again', async () => {
+  const { st, d, later } = body();
+  st.c = combat({ magazines: 0, ammo: null, loadedSlot: null, enemies: [biter(4)] });
+  await d.defend();
+  assert.equal(st.fights, 0);
+  assert.match(d.lines()!, /^ATTACKED at 0, 0 by 3 small-biter, health 250 of 250, and you cannot shoot: your pistol has no ammunition/);
+  later(29_000); assert.equal(await d.alarm(), false);
+  later(1100); assert.equal(await d.alarm(), true);
+});
+
+test('a worm that hits is stepped away from, not fought', async () => {
+  const { st, d, later } = body();
+  st.c = combat({ enemies: [worm(15)] }); assert.equal(await d.alarm(), false);
+  later(); st.c = combat({ health: 200, enemies: [worm(15)] });
+  await d.defend();
+  assert.equal(st.fights, 0);
+  assert.deepEqual(st.steps, [{ x: -20, y: 0 }]);
+});

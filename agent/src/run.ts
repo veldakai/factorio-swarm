@@ -34,7 +34,12 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { boardBoilerTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
-import { chatNotice, guardHands, noBoardHands, offLimits, type GuardedHands } from './hands-guard.ts';
+import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
+import { selfDefence } from './self-defence.ts';
+import type { Bridge } from '../../rig/src/bridge.ts';
+import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
+import { readCombat } from '../../rig/src/combat.ts';
+import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
@@ -150,6 +155,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
+  const body = conn.hands as { bridge?: Bridge; name?: string };
+  const defence = body.bridge && body.name && conn.memory ? selfDefence({
+    read: () => readCombat(body.bridge!, body.name!), hands: conn.hands as StopHands,
+    fight: (target, maxSeconds, signal) => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal }),
+    stepAway: (to) => hands.walkTo(to, 2, 8000),
+    onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
+  }) : undefined;
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
@@ -209,7 +221,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let title: string | undefined;
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
-      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS,
+      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(defence ? { defence } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
@@ -250,7 +262,16 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
       const made = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick) } : {}) });
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
-      const upkeep: typeof made = { ...made, step: async (s) => { await notice.flush(); return made.step(s); } };
+      // A fuel round and a stand-by wait are watched for biters like a tool is.
+      const upkeep: typeof made = { ...made, step: async (s) => {
+        await notice.flush();
+        if (!defence) return made.step(s);
+        await defence.defend();
+        const c = await stoppable((signal) => made.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await defence.alarm()) ? 'alarm' : undefined) });
+        if (c.why === 'alarm') { await defence.defend(); return c.value ?? { ran: true, ok: false, line: 'Fuel upkeep was stopped by an attack.' }; }
+        if (c.error !== undefined) throw c.error;
+        return c.value;
+      } };
       const stageLines: string[] = []; // one line per finished stage
       let r: CharterResult, cur = charter, stageSeed = seed, stageStarted = Date.now();
       for (;;) {

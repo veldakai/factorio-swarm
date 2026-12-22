@@ -6,6 +6,7 @@ import { textOf, toolUses, toModelError, type Block, type Message, type Model, t
 import { FINISH_TOOL, validateInput, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, stoppable, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
+import type { Defence } from './self-defence.ts';
 
 /**
  * task_limit: the task used up its time; tool_timeout: one tool (or the upkeep before a step) did not finish; model_down: the model gave no usable
@@ -53,6 +54,8 @@ export type RunTaskOptions = {
   afterModel?: (ok: boolean, tools?: string[]) => Promise<void> | void;
   /** A line is owed a chat answer (agent/src/ears.ts). owed(): the one-line instruction, or nothing. clear(): close what may block typing. settle(said): the answer was typed (or not). chatFailed(): a chat call of the work step failed. */
   followUp?: { owed: () => string | undefined; clear?: () => Promise<void>; settle: (said: boolean) => Promise<void>; chatFailed?: () => void };
+  /** Self-defence (agent/src/self-defence.ts): watches during every tool and model call, and shoots back without asking the model. */
+  defence?: Defence;
   /** Only these tools are offered to the model (a follow-up step that may only chat). Default: all. */
   only?: string[];
 };
@@ -166,6 +169,8 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
       if (!h.settled) return stop('tool_timeout', 'a beforeStep hook did not settle after its abort signal');
       if (h.value) messages.push({ role: 'user', content: h.value });
     }
+    const attacked = o.defence?.lines();
+    if (attacked) messages.push({ role: 'user', content: attacked });
 
     steps++;
     const step = o.tracer.startSpan(`step ${steps}`, { parent: task, attributes: { 'swarm.step': steps } });
@@ -192,7 +197,9 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
     const modelDone = async (ok: boolean, tools?: string[]) => { if (o.afterModel) await hooked(o, clock, async () => o.afterModel!(ok, tools), 10_000); }; // it never breaks the run
     let res;
     try {
-      const t = await within(clock, o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), left(), () => ctl.abort());
+      const calm = o.defence?.whileIdle(); // the hands are free while the model thinks
+      let t;
+      try { t = await within(clock, o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), left(), () => ctl.abort()); } finally { await calm?.(); }
       if (t.timedOut) {
         span.setStatus('ERROR', 'task timeout');
         span.end();
@@ -324,6 +331,9 @@ export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUse
   return Math.max(defaultMs, Number.isFinite(declared) ? declared : 0);
 }
 
+/** An attack does not end these: the fight itself, one short line, and a claim that moves nothing. */
+const NOT_INTERRUPTED = new Set(['fight', 'chat', FINISH_TOOL]);
+
 export type ToolCall = {
   result: ToolResult;
   /** Set when the call was stopped before it ended by itself. */
@@ -336,8 +346,10 @@ export type ToolCall = {
  * the tool's own watch (a chat line, a death). A stopped call's result says why (interrupted) and what was done; when this returns the
  * hands are free: no key held, no window open, nothing on the cursor, and the call can send nothing any more. Throws what the tool throws.
  */
-export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock }): Promise<ToolCall> {
-  const c = await stoppable((signal) => tool.run(hands, input, { signal }), { ...o, hands: hands as StopHands, ...(tool.watch ? { watch: tool.watch(hands) } : {}) });
+export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence }): Promise<ToolCall> {
+  const { defence, ...rest } = o, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) ? defence : undefined;
+  const watch = own || guard ? async (): Promise<StopReason | undefined> => (await own?.()) ?? ((await guard?.alarm()) ? 'alarm' : undefined) : undefined;
+  const c = await stoppable((signal) => tool.run(hands, input, { signal }), { ...rest, hands: hands as StopHands, ...(watch ? { watch } : {}) });
   if (!c.why) {
     if ('error' in c) throw c.error;
     return { result: c.value!, heeded: true };
@@ -365,7 +377,8 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
     if (bad) result = { ok: false, reason: `bad arguments: ${bad}` };
     else {
       try {
-        const c = await callTool(tool, o.hands, call.input, { limitMs, clock });
+        const c = await callTool(tool, o.hands, call.input, { limitMs, clock, ...(o.defence ? { defence: o.defence } : {}) });
+        if (c.why === 'alarm') await o.defence?.defend();
         if (c.why) span.setAttributes({ 'swarm.tool.interrupted': c.why });
         if (c.why === 'shutdown' || (c.why === 'timeout' && !c.heeded)) {
           span.setAttributes({ 'swarm.tool.ok': false, 'swarm.tool.reason': c.why });
