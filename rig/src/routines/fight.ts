@@ -4,7 +4,9 @@ import type { Bridge } from '../bridge.ts';
 import { Cancelled, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import type { Pos } from '../senses.ts';
-import { closeCount, crowdLimit, giveUpBelow, moves, noteSeen, pickRefuge, retreatBelow, spot, strength, without, type FellBack, type Refuge } from '../refuge.ts';
+import { acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
+import { readScreen, type Screen } from './clear-nest.ts';
+import { closeCount, crowdLimit, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, strength, without, type FellBack, type Refuge } from '../refuge.ts';
 import { aimNear, type AimHands } from './aim.ts';
 
 export const FIGHT = { name: 'fight', version: 2 };
@@ -19,6 +21,15 @@ const CHASED_TILES = 8;
 /** Worms and nests nearer than this keep the fight going; further ones are left alone. */
 export const NEST_TILES = 18;
 const HOP_MS = 1500;
+/** Below this share of health, and falling, the body goes behind own turrets; it stays until HEALED or quiet. */
+export const HURT_BELOW = 0.45, HEALED = 0.8;
+/** No fall back for low health this soon after any fall back, over all fights of a player: it does not walk to and fro. */
+export const FALL_BACK_EVERY_MS = 15_000;
+/** Health lost this recently counts as falling. */
+const FALLING_MS = 3000;
+/** Legs at most to get out of a worm's reach or off acid, per fight. */
+const WAY_OUT_LEGS = 12;
+const fellAt = new WeakMap<object, number>();
 /** While falling back the screen is read at least this often, also in the middle of a long walk around something. */
 const CHECK_MS = 500;
 /** A badly hurt body keeps shooting while it backs off from anything that moves and is this near. */
@@ -41,6 +52,8 @@ export type FightOptions = {
   /** Only enemies within this many tiles of where the fight began count: self-defence does not chase. */
   leash?: number;
   read?: () => Promise<Combat>; now?: () => number; sleep?: (ms: number) => Promise<void>;
+  /** Worms and acid on screen; the default is the turret creep's read. */
+  screen?: () => Promise<Screen>;
 };
 export type FightResult = {
   ok: boolean; reason: string;
@@ -51,6 +64,12 @@ export type FightResult = {
   destroyed: { name: string; x: number; y: number }[];
   /** Too many came for one gun: where the body went. */
   fell_back?: FellBack;
+  /** The body was in this worm's reach, or the place to go to is. */
+  worm?: Worm;
+  /** It stood on acid and left it. */
+  acid?: boolean;
+  /** Why worms and acid on screen could not be read. */
+  unread?: string;
 };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -92,6 +111,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   const memo = {}; // for a read that is not readCombat (which remembers by the bridge itself)
   let inSight: ((p: Pos) => boolean) | undefined; // whether a place was on the screen at the last read
   const known = () => noteSeen(h.bridge ?? memo, last!, inSight);
+  const owner: object = h.bridge ?? memo;
+  const screen = o.screen ?? (() => readScreen(h.bridge, h.name));
+  let worms: Worm[] = [], acid: Pos[] = [], fallingUntil = -Infinity, before: number | null = null;
+  let wormHit: Worm | undefined, acidHit = false, unread: string | undefined;
   const look = async () => {
     last = await read();
     inSight = undefined;
@@ -106,7 +129,19 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         known();
       }
     }
+    if (before !== null && last.health !== null && last.health < before - 0.5) fallingUntil = now() + FALLING_MS;
+    before = last.health;
     for (const e of last.enemies) seen[e.name] = Math.max(seen[e.name] ?? 0, e.count);
+    const sighted = last.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name }));
+    worms = noteWorms(owner, sighted);
+    // Acid does not show in the combat read: looked for while health falls, a worm is in sight or acid was there.
+    if (sighted.length || acid.length || now() < fallingUntil) {
+      try {
+        const s = await screen();
+        worms = noteWorms(owner, s.nests.filter((n) => n.worm), s.box);
+        acid = s.acid;
+      } catch (e) { unread = (e as Error).message; acid = []; }
+    }
     return last;
   };
   /** One leg of the way back. A walk around something takes many seconds, so the screen is read and the gun handled meanwhile;
@@ -135,12 +170,13 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       if (r.error && !(r.error instanceof Cancelled)) throw r.error;
     }
   };
+  let escape: Pos | undefined, escapeFrom: Pos | undefined, legs = 0, still = 0;
   try {
     await h.closeMap(); // with the map open neither the health nor the enemies can be read
     let c = await look();
     startTick = c.tick;
     const start = c.position;
-    const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash));
+    const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => !isWorm(e)).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash));
     const why = unarmed(c);
     if (why) reason = why;
     else {
@@ -156,9 +192,26 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (now() >= end) { reason = 'the time is over'; break; }
         const foes = foesOf(c), near = foes[0], hurt = c.health / c.maxHealth, crowd = closeCount(c);
         const mover = c.enemies.find(moves);
-        if (!fell && mover && strength(c) > crowdLimit(c.gun)) {
-          refuge = pickRefuge(c, mover.nearest, known());
-          fell = { enemies: c.enemies.filter(moves).reduce((n, e) => n + e.count, 0), limit: crowdLimit(c.gun), gun: c.gun, toward: refuge.kind, at: refuge.to, turrets: refuge.turrets.length, reached: false };
+        // First out of a worm's reach and off acid.
+        const worm = reaching(c.position, worms), puddle = acidAt(c.position, acid);
+        if (worm) wormHit = worm;
+        if (puddle) acidHit = true;
+        if (!escape && (worm || puddle) && legs < WAY_OUT_LEGS) { escape = wayOut(c, worm ?? puddle!, worm, cover(known(), c.position, worms)); escapeFrom = undefined; still = 0; }
+        if (escape) {
+          still = escapeFrom && dist(escapeFrom, c.position) < 0.5 ? still + 1 : 0;
+          if ((!worm && !puddle && dist(c.position, escape) <= 1.5) || still >= 3 || legs++ >= WAY_OUT_LEGS) escape = undefined;
+          else {
+            quiet = undefined; escapeFrom = c.position;
+            await hold(!!mover && mover.distance <= BITING_TILES);
+            await walk(escape, BITING_TILES, end);
+            continue;
+          }
+        }
+        const low = hurt < HURT_BELOW && now() < fallingUntil;
+        if (!fell && mover && (strength(c) > crowdLimit(c.gun) || (low && now() - (fellAt.get(owner) ?? -Infinity) >= FALL_BACK_EVERY_MS))) {
+          fellAt.set(owner, now());
+          refuge = pickRefuge(c, mover.nearest, low ? cover(known(), c.position, worms) : known());
+          fell = { ...(strength(c) > crowdLimit(c.gun) ? {} : { why: 'hurt' as const }), enemies: c.enemies.filter(moves).reduce((n, e) => n + e.count, 0), limit: crowdLimit(c.gun), gun: c.gun, toward: refuge.kind, at: refuge.to, turrets: refuge.turrets.length, reached: false };
           quiet = undefined; stuck = 0; from = undefined;
         }
         if (fell) {
@@ -172,7 +225,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             : r.kind === 'teammate' && at(r) && !c.friends?.some((f) => dist(f, c.position) <= 10));
           if (gone) for (const t of r.kind === 'turrets' ? r.turrets : [r.to]) bad.add(spot(t));
           if (gone || (r.kind === 'away' && mover)) { // while running, a turret that comes into sight is taken
-            const next = pickRefuge(c, mover?.nearest ?? o.target, without(m, bad));
+            const next = pickRefuge(c, mover?.nearest ?? o.target, without(fell.why ? cover(m, c.position, worms) : m, bad));
             if (gone || next.kind !== 'away') {
               r = refuge = next;
               Object.assign(fell, { toward: r.kind, at: r.to, turrets: r.turrets.length, reached: false });
@@ -185,6 +238,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             quiet ??= now();
             if (now() - quiet >= QUIET_MS) { ok = fell.reached; reason = 'fell back from a crowd; no enemy on screen any more'; break; }
           } else quiet = undefined;
+          if (fell.why && fell.reached && hurt >= HEALED) { ok = true; reason = 'fell back when hurt; health is back'; break; }
           if (fell.reached) {
             // Stand behind the turrets (or beside the teammate) and shoot from there, however hurt: there is nowhere better.
             if (mover) await hold(true);
@@ -209,13 +263,18 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (near) {
           quiet = undefined; stuck = 0; from = undefined;
           await hold(true);
+          const short = Math.max(0, 1 - (CLOSE_TILES - 1) / near.distance); // where the step towards it would end
+          const into = reaching({ x: c.position.x + (near.nearest.x - c.position.x) * short, y: c.position.y + (near.nearest.y - c.position.y) * short }, worms);
+          if (into) wormHit = into;
           if (hurt < retreatBelow(crowd)) await h.walkTo(retreatPoint(c.position, near.nearest, c.turrets), 1, HOP_MS);
-          else if (near.distance > CLOSE_TILES) await h.walkTo(near.nearest, CLOSE_TILES - 1, HOP_MS);
+          else if (near.distance > CLOSE_TILES && !into) await h.walkTo(near.nearest, CLOSE_TILES - 1, HOP_MS);
           else await sleep(250);
           continue;
         }
         await hold(false);
-        if (dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
+        const there = reaching(o.target, worms);
+        if (there && !legs && dist(c.position, o.target) > ARRIVE_TILES) { wormHit = there; reason = 'not walking there: a worm reaches that place'; break; }
+        if (!there && dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
           stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
           from = c.position;
           await h.walkTo(o.target, ARRIVE_TILES - 1, HOP_MS);
@@ -245,6 +304,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     health: c?.health == null ? null : Math.round(c.health), max_health: c?.maxHealth ?? 250,
     magazines_left: c ? c.magazines + c.spare : 0,
     ...(fell ? { fell_back: fell } : {}),
+    ...(wormHit ? { worm: wormHit } : {}), ...(acidHit ? { acid: true } : {}), ...(unread ? { unread } : {}),
     destroyed: (c?.alerts ?? []).filter((a) => a.type === 'entity_destroyed' && a.tick >= startTick - 3600)
       .map((a) => ({ name: a.name, x: round(a.x), y: round(a.y) })),
   };

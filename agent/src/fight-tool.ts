@@ -4,6 +4,7 @@ import type { Alert, Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { fight, FIGHT, MAX_FIGHT_SECONDS, threatening, type FightHands } from '../../rig/src/routines/fight.ts';
 import { fallBackText } from '../../rig/src/refuge.ts';
+import { wormText } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { ATTACK_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
@@ -183,6 +184,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);
       if (r.ok && !r.fell_back) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
     } catch { /* only notes */ }
-    return { ...r, ...(r.fell_back ? { advice: fallBackText(r.fell_back) } : {}) } as unknown as ToolResult;
+    const advice = [r.fell_back ? fallBackText(r.fell_back) : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
+    return { ...r, ...(advice ? { advice } : {}) } as unknown as ToolResult;
   },
 });

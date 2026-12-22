@@ -1,7 +1,7 @@
 // Combat senses, read only: the alerts this player sees (the icons at the bottom of the screen), the enemies on screen right now
 // and the own state (health, gun, ammunition, armour).
 import type { Bridge } from './bridge.ts';
-import { CROWD_TILES, noteSeen } from './refuge.ts';
+import { CROWD_TILES, isWorm, noteSeen, noteWorms } from './refuge.ts';
 import { query, type Pos } from './senses.ts';
 
 export const MAX_ALERTS = 30;
@@ -110,5 +110,6 @@ export async function readCombat(b: Bridge, player: string): Promise<Combat> {
     enemies: list<Enemy>(r.enemies), turrets: list<Turret>(r.turrets), friends: list<Friend>(r.friends), alerts: list<Alert>(r.alerts),
   };
   noteSeen(b, out);
+  noteWorms(b, out.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name })));
   return out;
 }

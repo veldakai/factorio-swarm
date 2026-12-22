@@ -54,7 +54,7 @@ test('a sense that throws mid-fight: ok false, the key is released', async () =>
 });
 
 test('steps back under 40 percent and gives up under 25, not at it', async () => {
-  const hurt = setup([state({ enemies: [biter(8)] }), state({ health: 62.5, enemies: [biter(8)] }), state({ health: 62, enemies: [biter(8)] }), state({ health: 40, enemies: [biter(15)] }), state({ health: 40, enemies: [biter(15.1)] })]);
+  const hurt = setup([state({ health: 62.5, enemies: [biter(8)] }), state({ health: 62.5, enemies: [biter(8)] }), state({ health: 62, enemies: [biter(8)] }), state({ health: 62, enemies: [biter(15)] }), state({ health: 62, enemies: [biter(15.1)] })]); // hurt before, not falling
   const r = await fight(hurt.hands, { ...hurt.opts });
   assert.match(r.reason, /gave up/);
   assert.deepEqual(hurt.log, ['C down', 'walk -6,0', 'walk -10,0', 'walk -10,0', 'C up'], 'it keeps shooting while biters follow');

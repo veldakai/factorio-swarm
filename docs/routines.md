@@ -432,7 +432,10 @@ body first (`rig/src/routines/aim.ts`): the enemy nearest to the body is the one
 
 | When | It does |
 | --- | --- |
-| Enemy further than 13 tiles | walks closer (worms and nests are not walked up to) |
+| Enemy further than 13 tiles | walks closer, never into a worm's reach; worms are not walked up to or counted as targets |
+| In a worm's reach, or on acid | leaves it first: behind own turrets within 40 tiles if known, else straight away from it; also in self-defence |
+| Health under 45 % and falling | falls back (as from a crowd, turrets within 40 tiles); stays until 80 % or quiet; not within 15 s of another fall back |
+| The place to go to is in a worm's reach | does not walk there, ok false |
 | More come than the gun can handle | falls back (below), also in self-defence |
 | Health under 40 % | steps back, towards own turrets if some are on screen, still shooting |
 | Health under 25 % | steps back further and gives up |
@@ -458,6 +461,10 @@ that is blocked, makes it pick again. While running, a turret coming into sight 
 During a long walk the screen is still read twice a second.
 Turrets and teammates are remembered from the screen only, and forgotten on a restart.
 Proven against a simulated crowd in unit tests, not yet in the game.
+
+Worms are those on screen or seen by this player before (forgotten on a restart); acid is read from
+the screen while health falls or a worm is in sight. The result names the worm and its reach, and
+`walk_to` to a place in a known reach warns in its answer. `clear_nest` has its own rules.
 
 It needs a gun with magazines in the ammunition slot. It does not pick up armour, throw
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on

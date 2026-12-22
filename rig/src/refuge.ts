@@ -69,6 +69,19 @@ export function noteSeen(owner: object, c: Pick<Combat, 'tick' | 'turrets' | 'fr
   return m;
 }
 
+type Box = { x1: number; y1: number; x2: number; y2: number };
+const wormMemos = new WeakMap<object, Map<string, Pos & { name?: string }>>();
+
+/** Adds worms seen; with the box of a read that lists every worm in it, those in the box and not listed are forgotten. */
+export function noteWorms(owner: object, worms: (Pos & { name?: string })[], box?: Box): (Pos & { name?: string })[] {
+  let m = wormMemos.get(owner);
+  if (!m) wormMemos.set(owner, (m = new Map()));
+  if (box) for (const [key, w] of m) if (w.x > box.x1 + 2 && w.x < box.x2 - 2 && w.y > box.y1 + 2 && w.y < box.y2 - 2) m.delete(key);
+  for (const w of worms) m.set(spot(w), { x: w.x, y: w.y, ...(w.name ? { name: w.name } : {}) });
+  return [...m.values()];
+}
+export const isWorm = (e: { name: string; kind: string }): boolean => e.kind === 'turret' && /worm/.test(e.name);
+
 /** The same memory less the given spots. */
 export const without = (m: Memo, bad: Set<string>): Memo => ({
   turrets: new Map([...m.turrets].filter(([, t]) => !bad.has(spot(t)))),
@@ -102,12 +115,12 @@ export function pickRefuge(c: Pick<Combat, 'tick' | 'position'>, enemy: Pos, kno
   return { kind: 'away', to: along(at, { x: 2 * at.x - enemy.x, y: 2 * at.y - enemy.y }, 15), turrets: [] };
 }
 
-export type FellBack = { enemies: number; limit: number; gun: string | null; toward: Refuge['kind']; at: Pos; turrets: number; reached: boolean };
+export type FellBack = { /** hurt: health was low and falling, whatever the number */ why?: 'hurt'; enemies: number; limit: number; gun: string | null; toward: Refuge['kind']; at: Pos; turrets: number; reached: boolean };
 
 /** What the model reads after falling back. */
 export function fallBackText(f: FellBack): string {
   const to = `${Math.round(f.at.x)}, ${Math.round(f.at.y)}`;
-  const head = `${f.enemies} enemies came at you, more than your ${f.gun ?? 'gun'} can handle (about ${f.limit} small biters)`;
+  const head = f.why ? `your health was low and falling with ${f.enemies} enemies near` : `${f.enemies} enemies came at you, more than your ${f.gun ?? 'gun'} can handle (about ${f.limit} small biters)`;
   if (f.toward === 'turrets') return `${head}: you ${f.reached ? 'fell back behind' : 'were falling back to'} ${f.turrets} loaded gun turret${f.turrets === 1 ? '' : 's'} at ${to}. Put more gun turrets with ammunition there and call the team in chat.`;
   return `${head}, and no loaded gun turret is known within ${REFUGE_TILES} tiles: you ${f.toward === 'teammate' ? `ran towards a teammate at ${to}` : 'ran away from them'}. Biters run faster than you: you need gun turrets with ammunition between you and them, and the team. Call the team in chat.`;
 }

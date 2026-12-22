@@ -51,6 +51,7 @@ import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type Guard
 import { attacker, LEASH_TILES, recentTrouble, selfDefence } from './self-defence.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
+import { readScreen } from '../../rig/src/routines/clear-nest.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus, type Job } from './filler.ts';
@@ -209,6 +210,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       finally { clearInterval(beat); }
     },
     stepAway: (to) => coded(() => hands.walkTo(to, 2, 8000)),
+    screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name),
     rearm: (signal) => coded(async () => armed?.urgent(signal)),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;

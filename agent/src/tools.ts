@@ -46,6 +46,8 @@ import { beltLine, lineText, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { nearTarget } from './near.ts';
+import { reaching, wormText } from '../../rig/src/danger.ts';
+import { noteWorms } from '../../rig/src/refuge.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -494,7 +496,14 @@ export const walkTo: Tool = {
     'Walk to a world position by holding the movement keys, going around obstacles it can see. Takes a few seconds to a minute. ' +
     'Returns your final position. It fails with a reason such as "stuck", "no path" or "timeout"; then look around and pick another route or target.',
   input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20) }, ['x', 'y']),
-  run: (h, i) => h.walkTo({ x: i.x as number, y: i.y as number }, i.tolerance as number | undefined),
+  run: async (h, i) => {
+    const target = { x: i.x as number, y: i.y as number };
+    const r = await h.walkTo(target, i.tolerance as number | undefined);
+    // Worms this player has seen (memory only, no new look).
+    const bridge = (h.looks as { p?: { bridge?: object } } | undefined)?.p?.bridge;
+    const worm = bridge && reaching(target, noteWorms(bridge, []));
+    return worm ? { ...r, warning: wormText(worm) } : r;
+  },
 };
 
 export const mine: Tool = changing({

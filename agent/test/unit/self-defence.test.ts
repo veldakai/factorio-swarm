@@ -83,6 +83,26 @@ test('a worm that hits is stepped away from, not fought', async () => {
   assert.deepEqual(st.steps, [{ x: -20, y: 0 }]);
 });
 
+test('hurt with nothing to shoot, on acid: it steps off and says so', async () => {
+  const acid = async () => ({ box: { x1: -20, y1: -10, x2: 20, y2: 10 }, nests: [], turrets: [], acid: [{ x: 1, y: 0 }] });
+  const { st, d, later } = body({ screen: acid });
+  await d.defend();
+  later();
+  st.c = combat({ health: 220 });
+  await d.defend();
+  assert.equal(st.fights, 0);
+  assert.equal(st.steps.length, 1);
+  assert.ok(st.steps[0]!.x < -3);
+  assert.match(d.lines()!, /stepped out of it.*Acid lies there/);
+});
+
+test('the line of a fight by a worm says where it reaches', async () => {
+  const { st, d } = body({ fight: async () => ({ ...won, worm: { x: 24, y: 0, name: 'small-worm-turret' } }) });
+  st.c = combat({ enemies: [biter(5)] });
+  await d.defend();
+  assert.match(d.lines()!, /small-worm at 24, 0 reaches 25 tiles round it: do not walk or stand there/);
+});
+
 test('few magazines in peace: said once in 10 minutes, nothing is stopped', async () => {
   const { st, d, later } = body();
   st.c = combat({ magazines: 2 });

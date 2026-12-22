@@ -3,7 +3,9 @@
 import type { Combat, Enemy } from '../../rig/src/combat.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { rest, stoppable, type StopHands } from '../../rig/src/cancel.ts';
-import { fallBackText } from '../../rig/src/refuge.ts';
+import { acidAt, cover, reaching, wayOut, wormText, type Worm } from '../../rig/src/danger.ts';
+import { fallBackText, noteSeen, noteWorms } from '../../rig/src/refuge.ts';
+import type { Screen } from '../../rig/src/routines/clear-nest.ts';
 import { retreatPoint, unarmed, type FightResult } from '../../rig/src/routines/fight.ts';
 
 /** An enemy that moves and is this near is an attack, bitten or not. */
@@ -44,6 +46,8 @@ export type DefenceOptions = {
   stepAway: (to: Pos) => Promise<unknown>;
   hands: StopHands;
   now?: () => number;
+  /** Worms and acid on screen, looked at when health falls with nothing to shoot at. */
+  screen?: () => Promise<Screen>;
   /** Fetches ammunition first when the fight can wait (stocks.ts decides: low, near, not at close range). The line says what was done. */
   rearm?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For the trace. */
@@ -64,12 +68,23 @@ export function selfDefence(o: DefenceOptions): Defence {
   const now = o.now ?? Date.now;
   let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false, lowSaid = -Infinity;
   const said: string[] = [];
+  /** Where to step when acid or a worm hurts and nothing is there to shoot. */
+  let out: { to: Pos; worm?: Worm } | undefined;
+  const memo = {};
   const look = async () => {
     if (now() - readAt < ASK_EVERY_MS) return;
     readAt = now();
     const c = await o.read().catch(() => undefined);
     hurt = c?.health != null && last?.health != null && c.health < last.health - 1;
     last = c ?? last;
+    out = undefined;
+    if (o.screen && c && hurt && !attacker(c, hurt)) {
+      const s = await o.screen().catch(() => undefined);
+      if (s) {
+        const worms = noteWorms(memo, s.nests.filter((n) => n.worm), s.box), worm = reaching(c.position, worms), from = worm ?? acidAt(c.position, s.acid);
+        if (from) out = { to: wayOut(c, from, worm, cover(noteSeen(memo, c), c.position, worms)), ...(worm ? { worm } : {}) };
+      }
+    }
     if (c && c.health !== null && (hurt || c.enemies.some((e) => moves(e) && e.distance <= LEASH_TILES))) trouble();
     if (c && c.health !== null && !attacker(c, hurt) && c.magazines + c.spare < LOW_MAGAZINES && now() - lowSaid >= LOW_SAID_MS) {
       lowSaid = now();
@@ -79,10 +94,20 @@ export function selfDefence(o: DefenceOptions): Defence {
   const alarm = async (): Promise<boolean> => {
     if (busy || now() < notBefore) return false;
     await look();
-    return !!last && !!attacker(last, hurt);
+    return !!last && (!!attacker(last, hurt) || !!out);
   };
   const defend = async (): Promise<void> => {
     if (!(await alarm())) return;
+    if (out && !attacker(last!, hurt)) {
+      const { to, worm } = out;
+      busy = true;
+      try {
+        await stoppable(() => o.stepAway(to), { hands: o.hands, limitMs: 10_000 });
+        said.push(`You were being hurt where you stood and stepped out of it (done for you). ${worm ? wormText(worm) : 'Acid lies there.'}`);
+        o.onFight?.({ ok: true, reason: 'left a worm or acid', enemy: worm?.name ?? 'acid' });
+      } finally { busy = false; readAt = -Infinity; last = undefined; hurt = false; out = undefined; }
+      return;
+    }
     if (o.rearm && !hurt) {
       busy = true;
       try {
@@ -103,7 +128,7 @@ export function selfDefence(o: DefenceOptions): Defence {
       }
       if (!moves(foe)) {
         await stoppable(() => o.stepAway(retreatPoint(c.position, foe.nearest, [], WORM_STEP)), { hands: o.hands, limitMs: 10_000 });
-        said.push(`A ${foe.name} at ${at(foe.nearest)} hit you: you stepped away from it (done for you). Keep more than 30 tiles from it.`);
+        said.push(`A ${foe.name} at ${at(foe.nearest)} hit you: you stepped away from it (done for you). ${/worm/.test(foe.name) ? wormText({ ...foe.nearest, name: foe.name }) : 'Keep more than 30 tiles from it.'}`);
         o.onFight?.({ ok: true, reason: 'stepped away', enemy: foe.name });
         return;
       }
@@ -112,6 +137,8 @@ export function selfDefence(o: DefenceOptions): Defence {
       if (!r || /time is over/.test(r.reason)) notBefore = now() + PAUSE_MS; // still not over after all that time: the model gets a turn. Otherwise the next bite is answered at once
       const seen = Object.entries(r?.enemies_seen ?? {}).map(([n, k]) => `${k} ${n}`).join(', ') || `${count} ${foe.name}`;
       const ammo = r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each)` : '';
+      const danger = [r?.worm ? `You left or kept out of a worm's reach. ${wormText(r.worm)}` : '', r?.acid ? 'You stood on acid and left it.' : ''].filter(Boolean).join(' ');
+      if (danger) said.push(danger);
       if (r?.fell_back) said.push(`You were attacked at ${at(c.position)} (done for you): ${fallBackText(r.fell_back)} ${r.ok ? '' : `It ended: ${r.reason}. `}Health ${r.health ?? 'unknown'} of ${c.maxHealth}, ${r.enemies_left} enemies on screen${ammo}. What you were doing was stopped.`);
       else said.push(`You were attacked at ${at(c.position)} by ${seen} and shot back (done for you): ${r?.reason ?? 'the fight did not end by itself'}; ${r?.enemies_left ?? 'some'} left, health ${r?.health ?? 'unknown'} of ${c.maxHealth}` +
         `${ammo}. What you were doing was stopped: look what is done. Repair what was hit here, and put gun turrets on this side.`);
