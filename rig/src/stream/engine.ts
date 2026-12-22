@@ -19,7 +19,7 @@ export type State = {
   serving: true;
   obs: { connected: boolean; version?: string; profile?: string; collection?: string; canvas?: Canvas; onAir?: string; live?: string; warn?: string };
   layout: { focus: string; strip: boolean; labels: boolean; owner: boolean; follow: string | null };
-  /** The VS Code window of the Code scene. ready: found and allowed, not on air. hidden: its title forbids showing it. Never carries a title. */
+  /** The VS Code window of the Code scene. ready: found and allowed, not on air and not captured. hidden: its title forbids showing it. Never carries a title. */
   code: { state: 'live' | 'ready' | 'black' | 'hidden' | 'missing'; why: string; matches: number };
   scenes: string[]; feeds: FeedInfo[]; slots: (string | null)[]; error?: string;
   overlay: { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; /** OBS still shows the VS Code window although it may not be seen: the overlay page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number } }[] };
@@ -105,6 +105,7 @@ export class StreamEngine implements Engine {
       await this.disableCode(c);
       await Promise.race([this.chain, new Promise((r) => setTimeout(r, 800))]); // a reconcile that was on its way could have shown it again
       if (this.codeUp) await this.disableCode(c);
+      await Promise.all(this.codeInputs.map((inputName) => c.request('RemoveInput', { inputName }, 1000).catch(() => undefined)));
     }
     c?.close();
     this.obs = null;
@@ -213,7 +214,10 @@ export class StreamEngine implements Engine {
   private codeGood = 0;
   /** The items of the VS Code window in the Code scene, and whether OBS shows one of them (or was told to). */
   private codeItems: number[] = [];
+  private codeInputs: string[] = [];
   private codeUp = false;
+  /** The input with the name in gens was asked for. */
+  private codeUsed = false;
   private goingToCode = false;
   private stopped = false;
   private reading: Promise<void> | undefined;
@@ -236,10 +240,16 @@ export class StreamEngine implements Engine {
     const was = this.code.window;
     this.code = judgeCode(items, this.layout.code, was);
     this.codeGood = !this.code.ok ? 0 : this.code.window === was ? this.codeGood + 1 : 1;
-    // another window: the next input gets a new generation, so no input is ever made again under the name of a removed one
-    if (this.code.window !== was) this.gens.set(CODE, { win: this.code.window, gen: (this.gens.get(CODE)?.gen ?? 0) + (was ? 1 : 0) });
+    this.settled(this.code.window); // its waiting time starts when it is first seen, not when it is first shown
+    if (this.code.window !== was) this.freshCode();
     if (this.codeUp && !this.codeShown()) await this.hideCode();
   }
+
+  /** The next VS Code input gets a name never used before, also not by an earlier server (the count starts at the time in seconds). */
+  private freshCode(): void { this.gens.set(CODE, { win: this.code.window, gen: Math.max((this.gens.get(CODE)?.gen ?? 0) + 1, Math.floor(this.started / 1000)) }); }
+  /** The capture exists only while it may be seen, and each showing gets a new one. Measured: a capture that waits disabled, old or new, keeps an earlier picture and
+   *  draws it for one frame when it is enabled, which can be the secret file the window was hidden for. */
+  private retireCode(): void { if (this.codeUsed) { this.codeUsed = false; this.freshCode(); } }
 
   /** Hides the VS Code window with one request, not waiting for the loop; then a reconcile, in case one that was on its way showed it again. */
   private async hideCode(): Promise<void> {
@@ -247,6 +257,7 @@ export class StreamEngine implements Engine {
     this.push(); // the overlay page covers the canvas if OBS does not answer
     if (!c) return;
     await this.disableCode(c);
+    this.retireCode();
     this.force = true;
     void this.reconcileNow().catch(() => undefined); // the loop tries again
     this.push();
@@ -287,13 +298,13 @@ export class StreamEngine implements Engine {
       if (f.kind === 'agent') { const w = this.clientWins.find((x) => x.agent === f.name)?.window ?? 0; out[f.name] = this.settled(ok.has(w) ? w : 0); }
       else if (f.kind === 'owner') out[f.name] = this.ownerRunning ? this.settled(ownerWindow(this.winItems, ours)) : 0;
     }
-    out[CODE] = this.settled(this.code.window);
+    out[CODE] = this.codeShown() ? this.settled(this.code.window) : 0;
     return out;
   }
 
   private audioNames: string[] = [];
   private want(): Desired {
-    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, rev: this.rev, titleCrop: 28 / 748, audio: this.audioNames, codeShown: this.codeShown(), gens: Object.fromEntries([...this.gens].filter(([n, g]) => g.win === this.windows()[n]).map(([n, g]) => [n, g.gen])) });
+    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, rev: this.rev, titleCrop: 28 / 748, audio: this.audioNames, gens: Object.fromEntries([...this.gens].filter(([n, g]) => g.win === this.windows()[n]).map(([n, g]) => [n, g.gen])) });
   }
 
   /** Reconciles OBS to the layout now. Rebuilds until the picture sizes of newly bound windows are known (the title bar crop). */
@@ -311,7 +322,10 @@ export class StreamEngine implements Engine {
       this.audioNames = [MIC].filter((n) => have.inputs[n]);
       const items = (have.scenes[CODE] ?? []).filter((i) => i.source.startsWith(`feed:${CODE}@`));
       this.codeItems = items.map((i) => i.id);
-      this.codeUp = items.some((i) => i.enabled) || (items.length > 0 && this.codeShown()); // what is sent next, in this same step
+      this.codeInputs = items.map((i) => i.source);
+      const show = this.codeShown();
+      if (show) this.codeUsed = true; else this.retireCode();
+      this.codeUp = items.some((i) => i.enabled) || (items.length > 0 && show); // what is sent next, in this same step
       return this.want();
     }, this.onAir);
     this.lastKey = JSON.stringify(this.want());
@@ -538,7 +552,7 @@ export class StreamEngine implements Engine {
     for (const a of audioSources(withSettings)) lines.push(`audio    ${a.name.padEnd(18)} ${a.kind.padEnd(24)} ${a.global ? 'GLOBAL: remove it (swarm stream setup does)' : a.scope}`);
     for (const [k, v] of Object.entries(special)) if (v) lines.push(`audio    ${v.padEnd(18)} special input ${k} GLOBAL: set Desktop Audio to disabled in the Factorio Swarm profile (swarm stream setup does)`);
     lines.push(`audio    ${MIC} ${inputs.includes(MIC) ? 'present' : 'missing (swarm stream audio)'}; owner game sound: with the window capture of ${this.inputOf('owner')} (window ${this.windows().owner || 'none'})`);
-    if (this.code.window) lines.push(`audio    VS Code window ${await c.request('GetInputMute', { inputName: this.inputOf(CODE) }).then((r) => (r.inputMuted ? 'muted' : 'NOT MUTED: swarm stream rebind code'), () => 'not captured yet')}`);
+    if (this.codeUp) lines.push(`audio    VS Code window ${await c.request('GetInputMute', { inputName: this.inputOf(CODE) }).then((r) => (r.inputMuted ? 'muted' : 'NOT MUTED: swarm stream rebind code'), () => 'not known')}`);
     const crashes = crashReportsSince(this.started);
     lines.push(crashes.length ? `crash    OBS crashed since this server started: ${crashes.join(', ')}` : 'crash    no OBS crash report since this server started');
     const incomplete = this.deps.profileComplete?.() === false;

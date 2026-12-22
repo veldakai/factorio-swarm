@@ -4,7 +4,7 @@ You, plus up to four AI agents, each in its own game window, shown by OBS. You s
 or the `swarm stream` commands, while the stream runs. Nothing here starts or stops a stream, a recording, the virtual camera or the
 replay buffer: those stay yours (the Elgato OBS plugin keys). The tool has no code that calls them.
 
-Status: layout, scenes, commands, labels, placeholders, mic copy, profile copy, resolution switch and Stream Deck plugin are built and
+Status: layout, scenes (Code included), commands, labels, placeholders, mic copy, profile copy, resolution switch and Stream Deck plugin are built and
 tested (unit tests with a fake OBS; live against OBS 32.1.2). Agent windows are captured live on and off the active macOS Space, and
 your own Steam game is captured (see Capture). Nothing captures the whole desktop, picture or sound (see Audio). Not verified: importing the Stream
 Deck profile, a full session with a live stream, and that your game's sound reaches the meter (your game was muted when tried).
@@ -140,7 +140,7 @@ The Code scene shows one real desktop window, so the tool decides by the window'
 | Hidden by file name | While the title contains `.env`, `credential`, `.pem`, `.key`, `.p12`, `id_rsa`, `id_ed25519`, `secret`, `token` (any case) or a word from `code.hide`. It hides too much rather than too little: `tokenizer.ts` is hidden as well |
 | Hidden when unknown | An empty title, another folder in the same window, a changed VS Code title format (`window.title`), or OBS not answering the window list within 1 s |
 | What viewers see then | A card, *Code, back in a moment*. The scene stays on air. The window returns by itself about 1.4 s after its title is fine again |
-| Off air | The capture is enabled only while Code is on air. A scene chosen by hand in OBS shows the card first |
+| Off air | VS Code is captured only while Code is on air and its title is fine; each time a new capture is made (an old one would show its last picture for one frame). A scene chosen by hand in OBS shows the card first |
 | The control server stops | It hides the window before it leaves. If it is killed or loses OBS, the label page covers the whole scene after about 2 s |
 | Sound | The capture is muted at creation and again at every showing: nothing from VS Code is heard |
 
@@ -156,7 +156,14 @@ what was sent is sent.
 - File names in the explorer and the open tabs.
 - The short moment above: a secret file opened while Code is on air can be seen for up to 0.3 s. Switch to another scene first.
 
-**A covered window or another Space.** Not measured yet with a changing editor; look at the picture in OBS before you rely on it.
+**A covered window or another Space.** VS Code draws with Electron, which may stop drawing a window nobody can see.
+
+| VS Code window | What the capture shows |
+| --- | --- |
+| Partly covered | The real window, sharp (checked with 80 to 90 % of it covered) |
+| Fully covered by other windows, same Space | Live. Measured with a small test window of the Electron version VS Code 1.151 uses (43.8.13), fully covered: 15 different pictures in 15 shots |
+| On another Space, or behind a full-screen app | Not tested. Expect the picture to freeze while the title goes on changing, so an old picture could stay on air under a harmless title: keep VS Code on the Space you work in |
+| Minimised | Not tested |
 
 ## Stream Deck keys (Stream Deck XL, 8 x 4)
 

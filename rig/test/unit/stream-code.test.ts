@@ -68,14 +68,15 @@ test('scene: the window full screen over its card, agents as a strip that follow
     assert.deepEqual(tiles.Code, { x: 0, y: 0, ...c });
     assert.deepEqual([tiles.owner, tiles.dash, !!tiles.mira, !!tiles.kit], [null, null, strip, strip]);
     const env = { layout, feeds, canvas: c, windows: { owner: 11, mira: 12, kit: 13, Code: 70 }, control: 'http://127.0.0.1:4470', titleCrop: 28 / 748, audio: ['swarm-mic'] };
-    const items = (codeShown: boolean) => desiredState({ ...env, codeShown }).scenes.find((s) => s.name === 'Code')!.items;
-    const on = items(true);
+    const items = (Code: number) => desiredState({ ...env, windows: { ...env.windows, Code } }).scenes.find((s) => s.name === 'Code')!.items;
+    const on = items(70);
     assert.deepEqual(on.map((i) => i.source).slice(0, 2), ['swarm-card-code', 'feed:Code@70']);
     assert.deepEqual([on[1].rect, on[1].crop], [{ x: 0, y: 0, ...c }, undefined]);
-    assert.equal(items(false)[1].rect, null, 'not allowed: disabled');
+    assert.ok(!items(0).some((i) => i.source.startsWith('feed:Code')), 'not allowed: not captured');
+    assert.ok(!desiredState({ ...env, windows: { owner: 11 } }).inputs.some((i) => i.name.startsWith('feed:Code')));
     assert.ok(on.some((i) => i.source === 'swarm-mic'));
     assert.ok(on.find((i) => i.source === 'feed:owner@11')!.rect!.x >= c.w, 'the owner\'s game is heard, parked outside the canvas');
-    const d = desiredState({ ...env, codeShown: true });
+    const d = desiredState(env);
     assert.ok(d.scenes.filter((s) => s.name !== 'Code').every((s) => !s.items.some((i) => /Code|card-code/.test(i.source))), 'in no other scene');
     assert.deepEqual(d.inputs.find((i) => i.name === 'feed:Code@70')!.settings, { type: 1, window: 70, show_cursor: true, show_hidden_windows: true });
     const p = planFor({ scenes: {}, inputs: {} }, d);
@@ -116,25 +117,32 @@ async function rig(first: { name: string; value: number }[] | null, layout: obje
   });
   engine.start();
   const shown = () => (m.scenes.get('Code') ?? []).filter((x) => x.source.startsWith('feed:Code@') && x.enabled).map((x) => x.source);
+  const captured = (win: number) => [...m.inputs.keys()].some((n) => n.startsWith('feed:Code@' + win + '.'));
   const run = (cmd: string, arg?: string) => engine.run({ cmd, ...(arg ? { arg } : {}) });
   await until('scenes built', () => (m.scenes.get('Code')?.length ?? 0) > 0);
-  return { engine, m, obs, w, shown, run, state: () => engine.state().code.state, stop: async () => { await engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { engine, m, obs, w, shown, captured, run, state: () => engine.state().code.state, stop: async () => { await engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
-test('engine: the window is captured but disabled until Code goes on air, shown on air muted, disabled again when another scene is chosen', async () => {
+test('engine: the window is not captured until Code goes on air, shown on air muted, and its capture removed when another scene is chosen', async () => {
   const r = await rig([vs(GOOD)]);
   try {
-    await until('captured', () => r.m.inputs.has('feed:Code@70'));
-    assert.deepEqual([r.shown(), r.state()], [[], 'ready']);
+    await until('found', () => r.state() === 'ready');
+    await wait(150);
+    assert.equal(r.captured(70), false);
     const res = await r.run('code');
     assert.match(res.message, /^on air: Code {2}\(live window found\)$/);
-    assert.deepEqual([r.w.program, r.shown(), r.state()], ['Code', ['feed:Code@70'], 'live']);
-    assert.equal(r.m.inputs.get('feed:Code@70')!.muted, true);
+    assert.deepEqual([r.w.program, r.shown().length, r.state()], ['Code', 1, 'live']);
+    assert.match(r.shown()[0], /^feed:Code@70\.\d+$/);
+    assert.equal(r.m.inputs.get(r.shown()[0])!.muted, true);
     assert.deepEqual(r.engine.state().overlay.tiles.map((t) => [t.feed, t.label]), [['Code', 'VS Code'], ['mira', 'computer-mira']]);
     assert.match((await r.run('status')).message, /code\s+live\s+window found/);
     assert.match((await r.run('check')).message, /VS Code window muted/);
+    const first = r.shown()[0];
     assert.ok((await r.run('grid')).ok);
     assert.deepEqual([r.w.program, r.shown()], ['Grid', []]);
+    await until('no capture is left', () => !r.captured(70));
+    assert.ok((await r.run('code')).ok);
+    assert.ok(r.shown().length === 1 && r.shown()[0] !== first, 'a capture that was on air is not shown again');
   } finally { await r.stop(); }
 });
 
@@ -144,6 +152,7 @@ test('engine: a title of another folder or of a secret file hides the window at 
     await r.run('code');
     for (const [bad, state] of [['.env — factorio-swarm', 'hidden'], ['notes.md — home-network', 'missing'], ['', 'missing']]) {
       assert.equal(r.shown().length, 1);
+      const before = r.shown()[0];
       const t = Date.now();
       r.w.list = [vs(bad)];
       await until('hidden: ' + bad, () => r.shown().length === 0);
@@ -154,6 +163,9 @@ test('engine: a title of another folder or of a secret file hides the window at 
       assert.doesNotMatch(JSON.stringify(r.engine.state()) + (await r.run('status')).message, /notes\.md|home-network/, 'titles are not told');
       r.w.list = [vs(GOOD)];
       await until('back', () => r.shown().length === 1);
+      assert.notEqual(r.shown()[0], before, 'OBS would show the last picture of the old input for a frame: a fresh one is used');
+      assert.equal(r.m.inputs.get(r.shown()[0])!.muted, true);
+      await until('the old input is gone', () => !r.m.inputs.has(before));
     }
     const made = r.obs.requests.filter((x) => x.type === 'CreateInput' && /^feed:Code/.test(x.data.inputName)).map((x) => x.data.inputName);
     assert.equal(new Set(made).size, made.length, 'no input is made again under a used name: ' + made);
@@ -180,7 +192,7 @@ test('engine: no window: the scene goes on air with its card and says why; the w
     assert.deepEqual([r.shown(), r.state()], [[], 'missing']);
     assert.ok(![...r.m.inputs.keys()].some((n) => n.startsWith('feed:Code')), 'a window of another folder is never captured');
     r.w.list = [vs('notes.md — home-network', 80), vs(GOOD, 71), vs('a.ts — factorio-swarm', 70)];
-    await until('shown', () => r.shown()[0] === 'feed:Code@71');
+    await until('shown', () => /^feed:Code@71\./.test(r.shown()[0] ?? ''));
     assert.match((await r.run('status')).message, /code\s+live\s+window found; 2 VS Code windows show the folder, the first found is used/);
   } finally { await r.stop(); }
 });
@@ -188,7 +200,7 @@ test('engine: no window: the scene goes on air with its card and says why; the w
 test('engine: Code chosen by hand in OBS shows the card first, then the window after two fresh reads; the owner\'s own word hides', async () => {
   const r = await rig([vs('diary.md — factorio-swarm')], { code: { folder: 'factorio-swarm', hide: ['Diary'] } });
   try {
-    await until('captured', () => r.m.inputs.has('feed:Code@70'));
+    await until('found', () => r.state() === 'hidden');
     r.w.program = 'Code';
     r.obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName: 'Code' } });
     await until('on air', () => r.engine.state().obs.onAir === 'Code');
@@ -204,7 +216,7 @@ test('engine: stopping the control server hides the window first, since nobody r
   await r.run('code');
   assert.equal(r.shown().length, 1);
   await r.engine.stop();
-  assert.deepEqual([r.shown(), r.w.program], [[], 'Code']);
+  assert.deepEqual([r.shown(), r.captured(70), r.w.program], [[], false, 'Code']);
   await r.stop();
 });
 

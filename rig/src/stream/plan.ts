@@ -33,9 +33,8 @@ export type Observed = { scenes: Record<string, ObsItem[]>; inputs: Record<strin
 export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefresh: boolean };
 
 export type Env = {
-  layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window */ windows: Record<string, number>;
+  layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window. Code: the VS Code window, given only while it may be seen */ windows: Record<string, number>;
   /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay address */ rev?: string; /** title bar share of a window capture */ titleCrop: number; /** how many times a feed's capture of its current window was replaced */ gens?: Record<string, number>;
-  /** The VS Code window (windows.Code) may be seen now: its title was checked and the Code scene is on air. Anything else keeps it disabled. */ codeShown?: boolean;
 };
 
 export function desiredState(e: Env): Desired {
@@ -64,7 +63,7 @@ export function desiredState(e: Env): Desired {
     if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...audio] };
     if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }, ...audio] };
     const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip }).filter((t) => t.feed !== CODE);
-    const bottom: DesiredItem[] = name === 'Board' ? [{ source: BOARD, rect: full }] : name === CODE ? [{ source: CARD_CODE, rect: full }, ...(codeSrc ? [{ source: codeSrc, rect: e.codeShown ? full : null, mute: true }] : [])] : [];
+    const bottom: DesiredItem[] = name === 'Board' ? [{ source: BOARD, rect: full }] : name === CODE ? [{ source: CARD_CODE, rect: full }, ...(codeSrc ? [{ source: codeSrc, rect: full, mute: true }] : [])] : [];
     // Layer order, bottom to top: the board page, then the feeds from the largest rectangle to the smallest (the focused or main feed under
     // the strip tiles; hidden feeds lowest), then the overlay, then audio. OBS draws item index 0 at the bottom. A stable sort keeps feed order among equals.
     const area = (r: Rect | null) => (r ? r.w * r.h : 0);
