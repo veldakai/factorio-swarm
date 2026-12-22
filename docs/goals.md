@@ -12,7 +12,7 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
 | `burner-city-2` | 2 | default | burner-city | Same, with fuel reserve goals |
 | `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
 | `electric-start-1` | 5 | next: `starter-base-60`; **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); `drill-feeds-belt` also takes a wooden, iron or steel chest under the drill (v5); no rate goal (hand-crafting counts in the production window) |
-| `starter-base-60` | 14 | **draft**, first played 2026-12-22 | road-to-the-edge, smelting-array, electric-start, defence, mall | After electric-start-1: iron and copper plates, first turrets, the mall, turrets fed by belt, then 60 red and 60 green science a minute, by way of 30. A working build is checked with `runs_itself`, not by counting machines; rate goals, no layout prescribed |
+| `starter-base-60` | 15 | **draft**, first played 2026-12-22 | road-to-the-edge, smelting-array, electric-start, defence, mall | After electric-start-1: iron and copper plates, first turrets, the mall, turrets fed by belt, then 60 red and 60 green science a minute, by way of 30. A working build is checked with `runs_itself`, not by counting machines; rate goals, no layout prescribed |
 | `science-line-1` | 3 | **draft**, trial (one 40 minute run, see below) | burner-city, burner-power, electric-start, science-line | Stage after electric-start-1 (started on a game where it is complete): second engine, a coal feed for the boiler (`boiler-feed`: burner inserter, chest of 100+ coal, inserter working as a duty goal), 7 electric drills into furnaces, a two-machine red line with a chest, 2 labs, red-only research (gun-turret, logistic-science-pack, steel-processing, military), 2 armed gun turrets, green science and military-2. Gaps: see [science-line-1](#science-line-1) |
 
 ## Stages
@@ -109,7 +109,7 @@ children are done. A node with a deadline that is not done after that many game 
 | state `has_fuel` | entity, count, min (items, default 1) | Hover looks: items in the fuel slot | final |
 | state `holds_item` | entity (a name or a list: any counts), item, min, count | Hover looks: contents or fuel of a chest or machine | final |
 | state `working_count` | entity, count | Hover looks: status working | final |
-| state `runs_itself` | entity, count, item (optional: what the machine makes) | `look_by_hand`, at most 2 minutes old and nothing changed since: every input arrives by itself, followed back to drills (a supply that cannot be told does not count) | final |
+| state `runs_itself` | entity, count, item (optional: what the machine makes), packs (optional, labs: only these science packs are judged; without it all packs of the current research) | `look_by_hand`, at most 2 minutes old and nothing changed since: every input arrives by itself, followed back to drills (a supply that cannot be told does not count) | final |
 | state `research` | tech, state `started` or `done` | `look_technologies` (queue and finished list), `look_research` (HUD) | started and done: latched |
 | event | name, where (optional field match) | A list of recorded events | latched |
 | rate | item, perMinute, windowMinutes | `look_production` for the frame that covers the window (see Rate goals) | final |

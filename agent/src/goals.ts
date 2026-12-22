@@ -34,7 +34,7 @@ export type StateCheck =
   /** At least count looked-at entities with status working. */
   | { kind: 'state'; is: 'working_count'; entity: string; count: number }
   /** At least count machines of the entity (that make item, when given) whose inputs all arrive by themselves, as look_by_hand saw them. */
-  | { kind: 'state'; is: 'runs_itself'; entity: string; count: number; item?: string }
+  | { kind: 'state'; is: 'runs_itself'; entity: string; count: number; item?: string; /** Labs: judged on these science packs only, whatever else the research needs. */ packs?: string[] }
   /** A technology is started (current, queued or finished) or finished. */
   | { kind: 'state'; is: 'research'; tech: string; state: 'started' | 'done' };
 export type GameEvent = { tick: number; name: string; data?: Record<string, unknown> };
@@ -141,7 +141,8 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
     else if (c.is === 'has_fuel') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.min !== undefined) pos(c.min, 'min'); }
     else if (c.is === 'holds_item') { names(c.entity); str(c.item, 'item'); pos(c.min, 'min'); pos(c.count, 'count'); }
     else if (c.is === 'working_count') { str(c.entity, 'entity'); pos(c.count, 'count'); }
-    else if (c.is === 'runs_itself') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.item !== undefined) str(c.item, 'item'); }
+    else if (c.is === 'runs_itself') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.item !== undefined) str(c.item, 'item');
+      if (c.packs !== undefined && (c.entity !== 'lab' || !Array.isArray(c.packs) || !c.packs.length || c.packs.some((n: unknown) => typeof n !== 'string' || !n))) throw bad(`goal "${id}": packs is a list of science packs, for labs only`); }
     else if (c.is === 'research') {
       str(c.tech, 'tech');
       if (c.state !== 'started' && c.state !== 'done') throw bad(`goal "${id}": research state must be started or done`);
@@ -388,7 +389,9 @@ function runCheck(c: Check, { memory, events, tick, final }: EvalInput): Verdict
 export const BY_HAND_TICKS = 7200;
 
 /** Machines of the entity whose inputs all arrive by themselves, from the facts look_by_hand remembered. */
-function runsItself(memory: Memory, now: Clock, c: { entity: string; count: number; item?: string }): Verdict {
+function runsItself(memory: Memory, now: Clock, c: { entity: string; count: number; item?: string; packs?: string[] }): Verdict {
+  // A goal that names packs ignores what a lab lacks of other packs. "science packs" is the line when no research names any.
+  const counts = (line: string) => !c.packs || [...c.packs, 'science packs'].some((p) => line.startsWith(`${p}:`));
   let total = 0, fresh = 0, ok = 0;
   let missing: string | undefined;
   for (const key of memory.keys('byhand')) {
@@ -397,7 +400,8 @@ function runsItself(memory: Memory, now: Clock, c: { entity: string; count: numb
     total++;
     if (f.invalid || f.ageTicks > BY_HAND_TICKS) continue;
     fresh++;
-    if (f.value.missing.length) missing ??= `one still has ${f.value.missing[0]}`; else ok++;
+    const lacks = f.value.missing.find(counts);
+    if (lacks) missing ??= `one still has ${lacks}`; else ok++;
   }
   const what = c.item ? `${c.entity} making ${c.item}` : c.entity;
   const text = `${ok} of ${c.count} ${what} run by themselves`;

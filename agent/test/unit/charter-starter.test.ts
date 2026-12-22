@@ -47,6 +47,20 @@ test('every goal that means a working build: unfed machines fail it, fed ones pa
   }
 });
 
+test('labs-5-work is about red packs: green not yet made does not fail it, red by hand does; labs-10 wants every pack', () => {
+  const judge = (id: string, fed: boolean) => {
+    const g = tasks.find((t) => t.id === id)!;
+    const read = build(g.check as unknown as Runs, fed);
+    read.packs = ['automation-science-pack', 'logistic-science-pack'];
+    const m = new Memory();
+    rememberByHand(m, { left_top: { x: -1e4, y: -1e4 }, right_bottom: { x: 1e4, y: 1e4 } }, assess(read), { tick: 10, wall: 0 });
+    return evaluate(charter, { memory: m, events: [], tick: 20 }).get(id)!.status;
+  };
+  assert.equal(judge('labs-5-work', true), 'done');
+  assert.equal(judge('labs-5-work', false), 'not_done');
+  assert.equal(judge('labs-10', true), 'not_done');
+});
+
 test('machines only seen do not pass them', () => {
   const m = new Memory();
   for (let i = 0; i < 40; i++) m.remember('at', `am${i}`, { name: 'assembling-machine-1', type: 'assembling-machine', position: { x: i * 3, y: 0 }, status: 'working' }, { tick: 10, wall: 0 });
