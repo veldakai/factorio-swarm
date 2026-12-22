@@ -1377,7 +1377,7 @@
           "title": "What biters destroy is noticed and built again",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review of 8511565..08e2ef8"
+          "note": "fixing review findings: read during long calls, directions, claims, tile changes, failures, job turns"
         }
       ]
     },

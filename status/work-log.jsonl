@@ -650,3 +650,4 @@
 {"at":"2026-12-22T20:31:36.880Z","item":"play-recovery","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 7a3baf7..8511565"}
 {"at":"2026-12-22T20:34:45.472Z","item":"rebuild-losses","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 8511565..08e2ef8"}
 {"at":"2026-12-22T20:35:27.694Z","item":"play-recovery","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"recovery under CPU load, refusal pause, failed ps"}
+{"at":"2026-12-22T20:38:47.574Z","item":"rebuild-losses","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing review findings: read during long calls, directions, claims, tile changes, failures, job turns"}
