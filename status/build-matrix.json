@@ -975,8 +975,9 @@
         {
           "id": "loop-beliefs",
           "title": "Loop step 2: one belief record",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "part B: one belief record per goal in beliefs.ts, baseline recording first"
         },
         {
           "id": "loop-turn-wait",
