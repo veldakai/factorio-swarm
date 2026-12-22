@@ -123,6 +123,7 @@ const CHESTS = ['container', 'logistic-container'];
 /** These pass items on: what arrives in them is what an inserter can take out. */
 const PASS = [...CHESTS, 'lab', 'ammo-turret'];
 const LISTED = ['assembling-machine', 'furnace', 'lab', 'boiler', 'mining-drill', 'inserter', 'ammo-turret'];
+const a = (name: string) => `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
 const HAND_ONLY = 'no inserter puts it in, only hands bring it';
 const NOTHING = 'nothing that arrives by itself carries it';
 
@@ -202,7 +203,7 @@ export function assess(r: HandRead): MachineState[] {
     for (let n = 0; n < queue.length; n++) { // each part is queued once as a source and once as a feeder
       const { p, feeder } = queue[n];
       if (feeder && p.type === 'inserter') {
-        if (p !== m && !works.has(p.id)) ends.push({ why: `a ${p.name} that does not get fuel by itself`, at: p });
+        if (p !== m && !works.has(p.id)) ends.push({ why: `${a(p.name)} that does not get fuel by itself`, at: p });
         if (p.pick === BEYOND) ends.push({ why: 'an inserter takes from outside the area looked at (look with a larger radius)', at: p, unknown: true });
         const s = p.pick === undefined || p.pick === BEYOND ? undefined : byId.get(p.pick);
         if (!s) { if (p.pick !== BEYOND) ends.push({ why: 'an inserter that takes from an empty tile', at: p }); continue; }
@@ -216,17 +217,17 @@ export function assess(r: HandRead): MachineState[] {
         if (out) ends.push({ why: 'a belt runs in from outside the area looked at (look with a larger radius)', at: out, unknown: true });
         const from = line.flatMap((b) => into.get(b.id) ?? []);
         if (!from.length && !out) {
-          ends.push({ why: BELTS.includes(p.type) ? 'a belt that nothing feeds' : `a ${CHESTS.includes(p.type) ? 'chest' : p.name} that only hands fill`, at: line[line.length - 1] });
+          ends.push({ why: BELTS.includes(p.type) ? 'a belt that nothing feeds' : `${a(CHESTS.includes(p.type) ? 'chest' : p.name)} that only hands fill`, at: line[line.length - 1] });
         }
         queue.push(...from.map((f) => ({ p: f, feeder: true })));
       } else if (p.type === 'mining-drill') {
         if (!p.makes) ends.push({ why: 'a drill that mines nothing', at: p });
-        else if (could(p) && !works.has(p.id)) ends.push({ why: `a ${p.name} that does not get fuel by itself`, at: p });
+        else if (could(p) && !works.has(p.id)) ends.push({ why: `${a(p.name)} that does not get fuel by itself`, at: p });
       } else if (!p.makes) {
-        if (p.type === 'furnace') ends.push({ why: `what a ${p.name} makes cannot be told before it has smelted`, at: p, unknown: true });
-        else ends.push({ why: `a ${p.name} that makes no item`, at: p });
+        if (p.type === 'furnace') ends.push({ why: `what ${a(p.name)} makes cannot be told before it has smelted`, at: p, unknown: true });
+        else ends.push({ why: `${a(p.name)} that makes no item`, at: p });
       } else if (could(p) && !works.has(p.id)) {
-        ends.push({ why: `a ${p.name} that does not get ${lacks(p)[0].label} by itself`, at: p });
+        ends.push({ why: `${a(p.name)} that does not get ${lacks(p)[0].label} by itself`, at: p });
       }
     }
     return ends.find((e) => e.unknown) ?? ends[0] ?? { why: NOTHING };
