@@ -277,14 +277,14 @@
           "title": "Turrets of an assault are not rebuilt as base losses",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fix review findings: board_list drop validation, lone rule anchors, drop cap, old assault spots"
+          "note": "review 17439b9 before loading main"
         },
         {
           "id": "research-never-idle",
           "title": "Labs never stand still for want of research",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing a350165..00d7779 before load into running game"
+          "note": "review of a350165..00d7779: shared wait, claim kept by endFuel, tile names, action techs, queue look"
         },
         {
           "id": "science-bottleneck",

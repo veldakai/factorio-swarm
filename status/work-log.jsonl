@@ -747,3 +747,6 @@
 {"at":"2026-12-22T23:30:12.539Z","item":"research-never-idle","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed; awaiting review"}
 {"at":"2026-12-22T23:30:28.200Z","item":"research-never-idle","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing a350165..00d7779 before load into running game"}
 {"at":"2026-12-22T23:31:03.296Z","item":"route-pipe","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"route_pipe routine and tool, fluid connections in looks, live on rp1"}
+{"at":"2026-12-22T23:35:14.828Z","item":"assault-losses","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings fixed and landed (17439b9); ready for review"}
+{"at":"2026-12-22T23:35:28.482Z","item":"assault-losses","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 17439b9 before loading main"}
+{"at":"2026-12-22T23:36:02.256Z","item":"research-never-idle","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review of a350165..00d7779: shared wait, claim kept by endFuel, tile names, action techs, queue look"}
