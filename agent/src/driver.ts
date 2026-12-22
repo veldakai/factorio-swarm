@@ -7,7 +7,7 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { Beliefs, type LatchState } from './beliefs.ts';
 import { contradicted, knownLines, knownNames, knownSignature, knownThings, staleOf, toldLines } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
-import { frameFor, type Frame } from '../../rig/src/production.ts';
+import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { entityNames, evaluate, rateFrames, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
 import type { AttackWatch } from './fight-tool.ts';
@@ -630,16 +630,31 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const r = await inQueue(g);
     return r && !r.starved ? r.tech : undefined;
   };
-  /** For a goal whose research is starved: the job is the packs. Names those no looked-at lab holds, else all it needs. */
+  let packsLookedAt = -Infinity;
+  /**
+   * What the production window showed of the last minute, from a minute inside the standstill and at most STARVED_TICKS old; else the window
+   * is opened, at most once in STARVED_TICKS. Undefined: not known.
+   */
+  const madeSince = async (since: number): Promise<ProductionView | undefined> => {
+    const seen = async () => { const tick = await gameTick(), m = memory.recall<ProductionView>('production_1m', 'me', { tick, wall: 0 }); return m && tick - m.tick <= STARVED_TICKS && m.tick - 3600 >= since ? m.value : undefined; };
+    const known = await seen(), tick = await gameTick();
+    if (known || !o.lookProduction || tick - packsLookedAt < STARVED_TICKS) return known;
+    packsLookedAt = tick;
+    try { await o.lookProduction(['1m']); } catch { return undefined; }
+    return seen();
+  };
+  /** For a goal whose research is starved: the job is the packs. Names those of its packs that are not being made, when that is known. */
   const starvedLine = async (g: Goal): Promise<string | undefined> => {
     const r = await inQueue(g);
     if (!r?.starved || !r.current || !progressed) return undefined;
-    const tick = await gameTick(), now = { tick, wall: 0 };
+    const stood = progressed, now = { tick: await gameTick(), wall: 0 };
     const needs = Object.keys(memory.recall<Screen>('technologies', 'me', now)?.value.available?.find((t) => t.name === r.current)?.packs ?? {});
-    const labs = memory.keys('at').flatMap((k) => { const v = memory.recall<{ name: string; contents?: { name: string; count: number }[] }>('at', k, now)?.value; return v?.name === 'lab' ? [v] : []; });
-    const missing = needs.filter((p) => !labs.some((l) => l.contents?.some((i) => i.name === p && i.count > 0)));
-    const packs = (missing.length ? missing : needs).map((p) => p.replace(/-/g, ' ')).join(' and ') || 'science packs';
-    return `Research ${r.current} stands at ${Math.round(progressed.progress * 100)}%: the labs lack ${packs}. Supply that: make or carry it to a lab (feed_lab), and look that the labs work and have power.`;
+    const made = await madeSince(stood.since);
+    const missing = made ? needs.filter((p) => !made.rows.some((x) => x.item === p && x.produced > 0)) : [];
+    const what = missing.length
+      ? `no ${missing.map((p) => p.replace(/-/g, ' ')).join(' and no ')} is being made (production window). Supply that: make it, or carry it to a lab (feed_lab)`
+      : 'which science pack the labs lack is not known. Look into a lab (open_entity), supply what is missing (feed_lab)';
+    return `Research ${r.current} stands at ${Math.round(stood.progress * 100)}%: ${what}, and look that the labs work and have power.`;
   };
   const forResearch = (tech: string | undefined) => `${RESEARCH_WAIT}${tech}`;
   let inHand: { goal: Goal; unit?: Unit } | undefined; // the goal of the model turn that is running
@@ -651,7 +666,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (const g of own.values()) jobs.push({ key: `goal:${g.id}`, job: g.title, step: await starvedLine(g) ?? `look at what is still missing for it and build, connect or fill that; it counts ${howChecked(g)}` });
     const leave = 'call finish_task (status done, say that you wait for research): you get this job next';
     // What is open to all is dealt out by name order, so the agents are not all sent to the same thing.
-    const names = o.team ? [o.agent, ...await o.team.partners()].sort() : [o.agent];
+    const names = o.team ? await o.team.present() : [o.agent];
     const mine = (i: number, among = names): boolean => among[i % among.length] === o.agent;
     if (!own.size && o.team) {
       // Team has no public view of the open units yet: the board is read through it, nothing is written.

@@ -812,8 +812,9 @@ work, and names the job and its first step. Unit tested only, on a simulated clo
 | Open work (`--stay` only), in this order | the goal in hand, else an unclaimed unit (alone: the next goal); open duties; a teammate's request |
 | Short wait that passes without the question | at most 15 s, once a minute |
 | Same job refuses again | after 10 minutes; 60 refusals per process at most |
-| While a job that already refused is still open | a passive wait lasts 10 s at most |
-| With several agents | each open unit, duty or request is named to one of them, dealt by name order; a goal in hand is its holder's |
+| While a job that already refused is still open | passive waits are cut to 10, 20, 40, then 60 s; 10 s again after a tool that does more than look, or for a new job |
+| Model calls in an hour for a job nobody takes (simulated) | 63 per agent |
+| With several agents | each open unit, duty or request is named to one of them, dealt by name order among those not silent on the board for 3 minutes; a goal in hand is its holder's |
 | Research that progresses | no job: neither the goal nor its duty |
 | `items` and `status` waits | never refused |
 

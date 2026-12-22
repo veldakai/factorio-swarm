@@ -632,6 +632,12 @@ export class Team {
     return [...new Set(tasks.flatMap((t) => [t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])]).filter((n): n is string => !!n && n !== this.agent && n !== 'team' && n !== 'lead'))];
   }
 
+  /** Who open work can be dealt to, by name: this agent and the teammates not silent on the board. */
+  async present(): Promise<string[]> {
+    const all = await this.partners(), seen = await Promise.all(all.map((p) => this.board.lastSeen(p)));
+    return [this.agent, ...all.filter((_, i) => !isAbsent(seen[i], this.now()))].sort();
+  }
+
   /** One line for the free-play prompt: what the board shows of the other players (units and their last words, quoted as data). */
   async boardLine(): Promise<string> {
     const tasks = await this.board.allTasks(this.agent), v = await this.board.list(this.agent);

@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
-import { makeWaiter, MAX_WAIT_SECONDS, REFUSED_WAIT_SECONDS, REOFFER_MS, type FillerHands, type Job } from '../../src/filler.ts';
+import { makeWaiter, MAX_REFUSALS_OF_WAITS, MAX_WAIT_SECONDS, REFUSED_WAIT_SECONDS, REOFFER_MS, type FillerHands, type Job, type Waiter } from '../../src/filler.ts';
 import { runCharter, STARVED_TICKS } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
-import { Board } from '../../src/board.ts';
+import { ABSENT_MS, Board } from '../../src/board.ts';
 import { Team } from '../../src/team.ts';
-import { waitUntilTool } from '../../src/tools.ts';
+import { defaultTools, waitUntilTool } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 
 /** A body with nothing to do, on a fake clock. */
@@ -31,7 +31,7 @@ test('a research or seconds wait ends at once and names the job; the same wait a
     assert.equal(first.ended, 'open_work');
     assert.equal(first.waited, 0);
     assert.match(first.lines[0], /open work you can do\. Job: The first turrets\. First step: call finish_task/);
-    assert.equal((await r.waiter.wait(cond, 150)).waited, REFUSED_WAIT_SECONDS);
+    assert.equal((await r.waiter.wait(cond, 150)).waited, REFUSED_WAIT_SECONDS[0]);
     r.st.t += REOFFER_MS;
     assert.equal((await r.waiter.wait(cond, 150)).ended, 'open_work');
   }
@@ -69,12 +69,46 @@ test('a simulated hour of the same research wait: far fewer model calls, also wi
   console.log(`calls in an hour: before ${before}, no job ${none}, a job that cannot be done ${stuck}`);
   assert.ok(before > 150);
   assert.equal(none, 24);
-  assert.equal(stuck, 361); // one refusal, then 10 s waits while the job is open: the model gets back to it
+  assert.ok(stuck <= 80, String(stuck));
+});
+
+test('waits for an ignored job grow 10, 20, 40, 60 s; acting or a new job starts them again', async () => {
+  const jobs = [turrets], r = idle(() => jobs);
+  const next = async () => (await r.waiter.wait({ kind: 'seconds' }, 150)).waited;
+  const row = async (n: number) => { const out: number[] = []; for (let i = 0; i < n; i++) out.push(await next()); return out; };
+  assert.deepEqual(await row(6), [0, 10, 20, 40, 60, 60]);
+  r.waiter.acted!();
+  assert.deepEqual(await row(2), [10, 20]);
+  jobs.push({ key: 'duty:coal', job: 'Coal', step: 'carry it' });
+  assert.deepEqual(await row(3), [0, 10, 20]);
+});
+
+test('past the refusal cap an hour still costs at most 80 calls', async () => {
+  let n = 0, fresh = true;
+  const r = idle(() => (fresh ? [{ ...turrets, key: `k${n++}` }] : [turrets]));
+  for (let i = 0; i < MAX_REFUSALS_OF_WAITS; i++) assert.equal((await r.waiter.wait({ kind: 'seconds' }, 150)).ended, 'open_work');
+  fresh = false;
+  const end = r.st.t + 3_600_000;
+  let calls = 0;
+  for (; r.st.t < end; calls++) await r.waiter.wait({ kind: 'seconds' }, 150);
+  assert.ok(calls <= 80, String(calls));
+});
+
+test('only tools that do more than look start the short waits again', async () => {
+  let acted = 0;
+  const tools = defaultTools({ waiter: { acted: () => { acted++; } } as unknown as Waiter });
+  for (const name of ['glance', 'look_research', 'finish_task']) await tools.get(name)!.run({} as never, {}).catch(() => {});
+  assert.equal(acted, 0);
+  await tools.get('craft')!.run({} as never, {}).catch(() => {});
+  assert.equal(acted, 1);
 });
 
 test('three agents waiting an hour for research: one open job is dealt to one of them', async () => {
   const calls = [await hour(() => [turrets]), await hour(() => []), await hour(() => [])];
-  console.log(`three agents, one open job nobody takes: ${calls.join(' + ')}; nothing open: 24 each`);
+  const all = [await hour(() => [turrets]), await hour(() => [turrets]), await hour(() => [turrets])];
+  console.log(`three agents, one open job nobody takes: ${calls.join(' + ')}; all three offered it: ${all.join(' + ')}`);
+  assert.ok(calls.reduce((a, b) => a + b) <= 128, calls.join());
+  assert.ok(all.reduce((a, b) => a + b) <= 240, all.join());
 });
 
 const charter: Charter = { name: 'two', version: 1, text: 'Research, then fuel.', profile: {}, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [
@@ -114,7 +148,7 @@ const research: Charter['goals'][number] = { id: 'oil', title: 'Oil', kind: 'mil
 const only: Charter = { name: 'one', version: 1, text: 'Research.', profile: {}, next: 'later', goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [research] }] };
 
 /** A stay run on a clock the waits advance; the research screen is looked at again at every wait, with the progress the test gives. */
-async function long(o: { agent?: string; charter?: Charter; board?: Board; polls: number; step: (poll: number) => { tick: number; progress: number }; memory?: Memory; onTurn?: (jobs: Job[]) => void }) {
+async function long(o: { made?: string[]; looked?: number[]; agent?: string; charter?: Charter; board?: Board; polls: number; step: (poll: number) => { tick: number; progress: number }; memory?: Memory; onTurn?: (jobs: Job[]) => void }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wait-long-'));
   const memory = o.memory ?? new Memory(), board = o.board ?? new Board(dir), ctl = new AbortController(), charter = o.charter ?? only, agent = o.agent ?? 'juno';
   let tick = 0, polls = 0, jobs: (() => Promise<Job[]>) | undefined;
@@ -124,11 +158,11 @@ async function long(o: { agent?: string; charter?: Charter; board?: Board; polls
       available: [{ name: 'fluid-handling', packs: { 'automation-science-pack': 1, 'logistic-science-pack': 1 } }] }, { tick, wall: 0 });
   };
   look(o.step(0));
-  memory.remember('at', 'lab', { name: 'lab', position: { x: 0, y: 0 }, contents: [{ name: 'automation-science-pack', count: 3 }] }, { tick: 0, wall: 0 });
   const prompts: string[] = [], said: string[] = [], spans: SpanRecord[] = [];
   const r = await runCharter({
     agent, charter, memory, events: [], tracer: createTracer({ sink: (s) => spans.push(s) }), clock: { tick: async () => tick }, signal: ctl.signal,
     team: new Team({ board, agent, charter }),
+    ...(o.made ? { lookProduction: async () => { o.looked?.push(tick); memory.remember('production_1m', 'me', { frame: '1m', rows: o.made!.map((item) => ({ item, produced: 6, consumed: 0 })) }, { tick, wall: 0 }); } } : {}),
     stay: { chatWaiting: async () => false, waitMs: 0, helpEveryMs: 1e12, say: async (l: string) => { said.push(l); } }, filler: { setFocus: () => {}, setJobs: (f: typeof jobs) => { jobs = f; } },
     sleep: async () => { if (++polls >= o.polls) ctl.abort(); else look(o.step(polls)); await new Promise((r) => setImmediate(r)); },
     runOne: async (goal: string) => { prompts.push(goal); o.onTurn?.(await jobs!()); if (prompts.length > 3) ctl.abort(); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', messages: [] } as any; },
@@ -145,10 +179,29 @@ test('a goal set aside for running research does not let the stage advance', asy
 });
 
 test('research whose progress stands for STARVED_TICKS is worked: the packs are the job, and the line names the missing one', async () => {
-  const starve = (to: number) => long({ polls: 4, step: (n) => ({ tick: n ? to : 0, progress: 0.91 }) });
+  const starve = (to: number, made = ['automation-science-pack'], looked: number[] = []) => long({ polls: 4, made, looked, step: (n) => ({ tick: n ? to : 0, progress: 0.91 }) });
   assert.equal((await starve(STARVED_TICKS - 1)).prompts.filter((p) => /stands at/.test(p)).length, 0);
   const r = await starve(STARVED_TICKS);
-  assert.match(r.prompts[0] ?? '', /Research fluid-handling stands at 91%: the labs lack logistic science pack\. Supply that/);
+  assert.match(r.prompts[0] ?? '', /Research fluid-handling stands at 91%: no logistic science pack is being made \(production window\)\. Supply that/);
+  const looked: number[] = [];
+  const both = await starve(STARVED_TICKS, ['automation-science-pack', 'logistic-science-pack'], looked);
+  assert.deepEqual(looked, [STARVED_TICKS], 'one look, though the turn and its jobs both ask');
+  assert.match(both.prompts[0] ?? '', /stands at 91%: which science pack the labs lack is not known/);
+  const blind = await long({ polls: 4, step: (n) => ({ tick: n ? STARVED_TICKS : 0, progress: 0.91 }) });
+  assert.match(blind.prompts[0] ?? '', /which science pack the labs lack is not known/);
+});
+
+test('a teammate silent on the board for ABSENT_MS is dealt no job', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wait-absent-'));
+  let now = 1_000_000;
+  const board = new Board(dir, { now: () => now });
+  await board.claimTask((await board.ensureTask('a: A', 'team')).id, 'ada');
+  const team = new Team({ board, agent: 'juno', charter, now: () => now });
+  now += ABSENT_MS - 1;
+  assert.deepEqual(await team.present(), ['ada', 'juno']);
+  now += 1;
+  assert.deepEqual(await team.present(), ['juno']);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('a teammate that meets a unit failed for research says nothing', async () => {

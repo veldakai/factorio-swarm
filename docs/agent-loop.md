@@ -110,7 +110,10 @@ Goals are evidence of progress, not gates.
   stage.
 - Research counts as running only while it progresses. When two looks 2 game minutes apart show
   the same progress, the goal is worked instead: the job is to supply the labs, and the line
-  names the packs no looked-at lab holds. Kept for this process only. Unit tested only.
+  names the packs of that research of which the production window shows none made in the last
+  minute. The window is opened for it at most once in 2 game minutes; without a look, or with
+  every pack being made, the line says the missing pack is not known. Kept for this process
+  only. Unit tested only.
 - It is tried again when something relevant changed, or after 2, 5, then every 10 game
   minutes. It is never given up for good.
 - The unblock turn shows the exact failing check, the entities involved and the last

@@ -121,8 +121,12 @@ const SHORT_EVERY_MS = 60_000;
 /** A job refuses one wait, then not again for this long: a model that cannot do it repeats the wait and gets it. Run-wide cap on refusals. */
 export const REOFFER_MS = 10 * 60_000;
 export const MAX_REFUSALS_OF_WAITS = 60;
-/** While a job is open that already refused its wait, a wait that only passes time lasts this long at most. */
-export const REFUSED_WAIT_SECONDS = 10;
+/**
+ * While a job is open that already refused its wait, a wait that only passes time is cut to these lengths: the next one for every such wait
+ * in a row, so an agent that ignores the job does not call the model every few seconds. Back to the first when the agent acted (acted()) or a
+ * new job appears.
+ */
+export const REFUSED_WAIT_SECONDS = [10, 20, 40, 60];
 
 export type FillerKind = 'fuel' | 'watch' | 'collect' | 'gather' | 'craft' | 'walk';
 export type Step = { kind: FillerKind; ok: boolean; line: string; seconds: number };
@@ -167,7 +171,7 @@ export type WaiterOptions = {
   caps?: Partial<{ seconds: number; steps: number; gathered: number; crafts: number; walks: number }>;
 };
 /** signal: aborted (rig/src/cancel.ts), the wait and the step in progress end within a moment, with interrupted: the reason. */
-export type Waiter = { /** It is told the open work, so a long wait on research needs no cut by the caller. */ watchesJobs?: boolean; wait(c: Condition, maxSeconds: number, signal?: AbortSignal): Promise<WaitOutcome>; stats(): { steps: number; seconds: number; gathered: number; crafts: number; walks: number } };
+export type Waiter = { /** It is told the open work, so a long wait on research needs no cut by the caller. */ watchesJobs?: boolean; /** The agent did something other than looking and waiting. */ acted?(): void; wait(c: Condition, maxSeconds: number, signal?: AbortSignal): Promise<WaitOutcome>; stats(): { steps: number; seconds: number; gathered: number; crafts: number; walks: number } };
 
 const COLLECT = { items: FURNACE_OUTPUTS, above: HALF_STACK };
 const FURNACES = ['stone-furnace', 'steel-furnace'];
@@ -183,13 +187,14 @@ export function makeWaiter(o: WaiterOptions): Waiter {
   const pausedUntil = new Map<string, number>(); // kind or "kind:key" -> game tick
   const refusedAt = new Map<string, number>(); // job key -> when it last refused a wait
   let refusals = 0, shortAt = -Infinity;
-  /** offer: the job that refuses this wait; open: there is open work, offered before or not. */
-  const jobFor = async (): Promise<{ offer?: Job; open: boolean }> => {
+  const cuts = new Map<string, number>(); // job key -> waits cut short for it in a row
+  /** offer: the job that refuses this wait; open: the keys of the open work, offered before or not. */
+  const jobFor = async (): Promise<{ offer?: Job; open: string[] }> => {
     try {
       const jobs = await o.jobs?.() ?? [];
       const offer = refusals >= MAX_REFUSALS_OF_WAITS ? undefined : jobs.find((j) => now() - (refusedAt.get(j.key) ?? -Infinity) >= REOFFER_MS);
-      return { ...(offer ? { offer } : {}), open: jobs.length > 0 };
-    } catch { return { open: false }; }
+      return { ...(offer ? { offer } : {}), open: jobs.map((j) => j.key) };
+    } catch { return { open: [] }; }
   };
   let recipes: ((i: string) => boolean) | undefined;
   const canCraft = o.canCraft ?? ((item: string) => {
@@ -374,6 +379,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const steps: Step[] = [], notes: string[] = [];
     let interrupted: StopReason | undefined;
     let job: Job | undefined;
+    let shortened = false;
     // Only a wait that does nothing but pass time is questioned: items and status waits belong to a job.
     let passive = cond.kind === 'seconds' || cond.kind === 'research';
     if (passive && maxSeconds <= SHORT_WAIT_SECONDS && t0 - shortAt >= SHORT_EVERY_MS) { shortAt = t0; passive = false; }
@@ -403,7 +409,13 @@ export function makeWaiter(o: WaiterOptions): Waiter {
         if (passive && !stopping) {
           const { offer, open } = await jobFor();
           if (offer) { job = offer; refusals++; refusedAt.set(offer.key, now()); break; }
-          if (open && limit > REFUSED_WAIT_SECONDS) { limit = REFUSED_WAIT_SECONDS; deadline = t0 + limit * 1000; }
+          if (open.length && !shortened) {
+            shortened = true;
+            // The newest job sets the length.
+            const most = REFUSED_WAIT_SECONDS[Math.min(REFUSED_WAIT_SECONDS.length - 1, ...open.map((k) => cuts.get(k) ?? 0))]!;
+            for (const k of open) cuts.set(k, (cuts.get(k) ?? 0) + 1);
+            if (limit > most) { limit = most; deadline = t0 + limit * 1000; }
+          }
         }
         const leftMs = () => deadline - now();
         if (stopping || leftMs() <= 0) { if (stopping) idleWhy ??= 'the run is stopping'; break; }
@@ -463,7 +475,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const l2 = `Meanwhile: ${did.length ? did.join('; ') : 'no work'}${idle >= 1 ? `; idle ${idle} s${idleWhy ? ` (${idleWhy})` : ''}` : idleWhy && !did.length ? ` (${idleWhy})` : ''}${notes.length ? `. Note: ${[...new Set(notes)].join(' ')}` : ''}.`;
     return { ended, held: cond.kind === 'seconds' ? null : !!held, ...(blocked && machine ? { blocked: { machine, ...blocked } } : {}), ...(interrupted ? { interrupted } : {}), ...(job ? { job } : {}), waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
   };
-  return { wait, watchesJobs: !!o.jobs, stats: () => ({ steps: used.steps, seconds: Math.round(used.ms / 100) / 10, gathered: used.gathered, crafts: used.crafts, walks: used.walks }) };
+  return { wait, watchesJobs: !!o.jobs, acted: () => cuts.clear(), stats: () => ({ steps: used.steps, seconds: Math.round(used.ms / 100) / 10, gathered: used.gathered, crafts: used.crafts, walks: used.walks }) };
 }
 
 /** The filler's hands over a real Player with its looks: the same primitives and looks the tools use. Only guarded hands (agent/src/hands-guard.ts) are accepted, so every step is checked one by one. */
