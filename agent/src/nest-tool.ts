@@ -11,15 +11,19 @@ import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
 /** As far round the target as the map is read: a base reaches past the point aimed at. */
 const MAP_RADIUS = NEST_RADIUS + 2 * LINK_TILES;
 
-/** Open the map on the nest, read every worm and spawner it shows there, close it. */
-async function charted(h: Hands, x: number, y: number): Promise<Nest[]> {
+type Charted = { nests: Nest[]; standing: (t: { x: number; y: number }) => boolean };
+
+/** Open the map on the nest, read every worm, spawner and own turret it shows there, close it. */
+async function charted(h: Hands, x: number, y: number): Promise<Charted> {
   const looks = h.looks as unknown as Looks; // the sense needs the bridge; it only reads
   const r = MAP_RADIUS;
   try {
     const shown = await looks.map({ left_top: { x: x - r, y: y - r }, right_bottom: { x: x + r, y: y + r } }, { refresh: true, keepOpen: true });
     if (!shown.ok) throw new Error(`could not look at the map there: ${shown.reason}`);
     const t = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
-    return t.nests;
+    const { left_top: a, right_bottom: b } = shown.value.rect;
+    // A turret left out there that the map does not show has been fetched; off the map nothing is known.
+    return { nests: t.nests, standing: (p) => p.x < a.x || p.x > b.x || p.y < a.y || p.y > b.y || t.turrets.some((u) => Math.hypot(u.x - p.x, u.y - p.y) < 1.5) };
   } finally {
     await h.closeMap().catch(() => {});
   }
@@ -27,9 +31,9 @@ async function charted(h: Hands, x: number, y: number): Promise<Nest[]> {
 
 /** Nests a call began on and did not clear, per player: the next call there goes on with less. Lost with the process. */
 export const begun = new WeakMap<object, { at: { x: number; y: number }; left: { x: number; y: number }[] }>();
-const goingOn = (key: object, base: Nest[]) => {
+const goingOn = (key: object, base: Nest[], standing: Charted['standing']) => {
   const b = begun.get(key);
-  return b && base.some((n) => Math.hypot(n.x - b.at.x, n.y - b.at.y) <= NEST_RADIUS) ? { left: b.left } : undefined;
+  return b && base.some((n) => Math.hypot(n.x - b.at.x, n.y - b.at.y) <= NEST_RADIUS) ? { left: b.left.filter(standing) } : undefined;
 };
 
 /** The tool; interrupted tells when a chat line is waiting. */
@@ -58,8 +62,8 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
   async run(h, i, ctx) {
     const target = { x: Number(i.x), y: Number(i.y) };
     const hands = powerHands(h) as unknown as NestHands;
-    let nests: Nest[];
-    try { nests = await charted(h, target.x, target.y); } catch (e) { return { ok: false, reason: (e as Error).message }; }
+    let nests: Nest[], standing: Charted['standing'];
+    try { ({ nests, standing } = await charted(h, target.x, target.y)); } catch (e) { return { ok: false, reason: (e as Error).message }; }
     let base = linkedBase(nests, target);
     if (!base.length) return { ok: false, reason: `no worm or spawner is charted within ${NEST_RADIUS} tiles of there` };
     if (i.dry_run) {
@@ -67,8 +71,9 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
         const c = await readCombat(hands.bridge, hands.name);
         const near = (await readScreen(hands.bridge, hands.name)).nests; // worm sizes show only when on screen
         base = linkedBase(mergeNests(nests, near), target);
-        const again = goingOn((h.looks as unknown as Looks).p, base);
-        const lack = lacking(c, (await h.self()).inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), again?.left.length ?? 0), base, !!again);
+        const again = goingOn((h.looks as unknown as Looks).p, base, standing);
+        const carried = (await h.self()).inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), 0);
+        const lack = lacking(c, carried + (again?.left.length ?? 0), base, !!again, carried);
         const big = tooBig(base);
         const spawners = base.filter((n) => !n.worm).length, worms = base.length - spawners;
         return {
@@ -77,7 +82,7 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
         };
       } catch (e) { return { ok: false, reason: (e as Error).message }; }
     }
-    const key = (h.looks as unknown as Looks).p, again = goingOn(key, base);
+    const key = (h.looks as unknown as Looks).p, again = goingOn(key, base, standing);
     const r = await clearNest(hands, { target, charted: nests, ...(again ? { again } : {}), maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(interrupted ? { chat: interrupted } : {}), ...(ctx ? { signal: ctx.signal } : {}) });
     if (r.cleared) begun.delete(key);
     else if (r.turrets_back + r.turrets_lost + r.left_standing.length) begun.set(key, { at: target, left: r.left_standing });

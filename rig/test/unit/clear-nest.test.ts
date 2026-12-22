@@ -348,3 +348,24 @@ test('ground that takes turrets from another side: it goes on there', async () =
   await w.run({ read: async () => combat({ position: { ...w.me }, magazines: 300 }), note: (l) => notes.push(l), now: () => (t += 500), maxSeconds: 90 });
   assert.ok(notes.some((l) => l.startsWith('group stands')), notes.slice(0, 20).join('\n'));
 });
+
+test('going on: turrets fetched since are not counted again, neither as brought nor as lost', async () => {
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  const left = Array.from({ length: 6 }, (_, i) => ({ x: 20, y: i * 3 })); // in view at once, none standing
+  w.h.place = async () => ({ ok: false, reason: 'cannot build there' });
+  const r = await w.run({ again: { left } });
+  assert.doesNotMatch(r.reason, /are lost/);
+  assert.deepEqual([r.turrets_lost, r.left_standing], [0, []]);
+});
+
+test('turrets left out do not stand a first group: a large nest needs some in the bag, or it does not set out', async () => {
+  const three = nest(3);
+  assert.deepEqual(lacking(combat({ magazines: 120 }), 6, three, true, 4), []);
+  assert.match(lacking(combat({ magazines: 120 }), 6, three, true, 3).join(), /1 more gun-turret in the bag/);
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  w.h.self = async () => ({ inventory: [] });
+  const notes: string[] = [];
+  const r = await w.run({ again: { left: Array.from({ length: 6 }, (_, i) => ({ x: 200, y: i * 3 })) }, note: (l) => notes.push(l) });
+  assert.match(r.reason, /not started.*in the bag/);
+  assert.deepEqual([w.walks, notes], [[], []]);
+});

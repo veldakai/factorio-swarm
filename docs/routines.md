@@ -484,7 +484,8 @@ outside worm range, then one turret at a time inside range of the outermost worm
 A call that runs out of time picks up what it can, walks home and says so; calling it again goes on with what is left.
 The tool remembers a nest it began and did not clear (lost when the agent restarts). There a large nest then asks
 for spawners + worms + 2 turrets (at least 6) and 40 magazines a spawner + 20 a worm (at least 80), and turrets
-left standing count and are fetched. Unit tested only.
+left standing count and are fetched; one fetched since, so no longer on the map or in view, is not counted. The first
+group comes from the bag: a large nest is not started with fewer than 4 turrets carried. Unit tested only.
 
 If the ground takes no turret for the first group, it tries 60 degrees to either side, then comes back and says so
 (unit tested only). A NOW order on the team board and an attack on the base do not end a call. Afterwards, cleared or

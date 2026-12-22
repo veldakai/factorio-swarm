@@ -6,11 +6,11 @@ import { noBoardHands } from '../../src/hands-guard.ts';
 import { begun, nestTool } from '../../src/nest-tool.ts';
 
 /** The real Player over a bridge that answers the three senses: the map (no names), the screen (entity names) and combat. */
-function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: number; y: number; worm: boolean; name: string }[]) {
+function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: number; y: number; worm: boolean; name: string }[], turrets: { x: number; y: number }[] = []) {
   const bridge = { raw: async (r: any) => {
     const code = JSON.stringify(r);
-    const out = code.includes('polluted') ? { nests: map, own: [], polluted: [], turrets: [] }
-      : code.includes('acid') ? { box: { x1: -60, y1: -40, x2: 60, y2: 40 }, nests: screen, turrets: [], acid: [] }
+    const out = code.includes('polluted') ? { nests: map, own: [], polluted: [], turrets }
+      : code.includes('acid') ? { box: { x1: -60, y1: -40, x2: 60, y2: 40 }, nests: screen, turrets, acid: [] }
       : { tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 120, loadedSlot: 1, selectedSlot: 1, spare: 0 };
     return { ok: true, result: JSON.stringify(out) };
   }, close() {} };
@@ -58,4 +58,16 @@ test('the tool text says what ends the routine, what does not, and what 5 spawne
   assert.match(d, /person writes in chat/);
   assert.match(d, /NOW order on the team board and an attack on the base do not end it/);
   assert.match(d, /12 turrets, 400 magazines and a submachine gun/);
+});
+
+test('a call that breaks off remembers what stands out there; a turret fetched since is not counted', async () => {
+  const nests = [30, 36, 42].map((x) => ({ x, y: 0, worm: false }));
+  const h = hands(nests, nests.map((n) => ({ ...n, name: 'biter-spawner' })), [{ x: 10, y: 0 }]);
+  Object.assign(h, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), self: async () => ({ inventory: [] }), looks: { ...(h as any).looks, changed() {}, memory: { invalidate() {} } } });
+  const key = (h.looks as any).p;
+  begun.set(key, { at: { x: 30, y: 0 }, left: [{ x: 10, y: 0 }, { x: 12, y: 5 }] });
+  assert.match((await dry(h, 30)).lacking.join(), /5 more gun-turret \(you carry 1,/);
+  const r = await nestTool().run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any;
+  assert.deepEqual(r.left_standing, [{ x: 10, y: 0 }], r.reason);
+  assert.deepEqual(begun.get(key), { at: { x: 30, y: 0 }, left: [{ x: 10, y: 0 }] });
 });

@@ -181,11 +181,15 @@ export function needs(nests: Nest[], again = false): { turrets: number; magazine
   return { turrets: Math.max(8, n.spawners + n.worms + 4), magazines: Math.max(LARGE_AMMO_MIN, AMMO_PER_SPAWNER * n.spawners + AMMO_PER_WORM * n.worms) };
 }
 
-/** What the bag and the gun lack for the job; empty when everything is there. */
-export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = false): string[] {
+/** A large nest's first group is what is carried less 3, so this many in the bag stand one at all. */
+export const GROUP_CARRY = 4;
+
+/** What the bag and the gun lack for the job; empty when everything is there. `turrets` counts those left out there, `carried` does not. */
+export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = false, carried = turrets): string[] {
   const out: string[] = [], why = unarmed(c), want = needs(nests, again);
   if (why) out.push(why);
   if (turrets < want.turrets) out.push(`${want.turrets - turrets} more gun-turret (you carry ${turrets}, need ${want.turrets})`);
+  else if (isLarge(nests) && carried < GROUP_CARRY) out.push(`${GROUP_CARRY - carried} more gun-turret in the bag (you carry ${carried}, the first group takes ${GROUP_CARRY}: fetch those left out)`);
   const ammo = c.magazines + c.spare;
   if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine (you carry ${ammo}, need ${want.magazines}${isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
   return out;
@@ -199,6 +203,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   let known: Nest[] = o.charted; // every worm and spawner seen or charted: all worms are kept clear of
   let nests = linkedBase(known, o.target); // the base to clear
   let mine: Pos[] = [...(o.again?.left ?? [])]; // own turrets put down for this nest and still standing
+  const unseen = new Set(mine); // left by an earlier call and not yet seen standing: somebody may have fetched them
   let back = 0, lost = 0, held = false, cleared = false, reason = '', last: Combat | undefined, s: Screen | undefined;
   const hold = async (down: boolean) => {
     if (down === held) return;
@@ -227,7 +232,11 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     known = mergeNests(known.filter((n) => !inside(n)), s.nests);
     nests = linkedBase(known, o.target, nests);
     const gone = mine.filter((t) => inside(t) && !s!.turrets.some((u) => dist(u, t) < 1.5));
-    lost += gone.length;
+    for (const t of mine) if (inside(t) && !gone.includes(t)) unseen.delete(t);
+    // Gone before it was ever seen: fetched since, so it was never brought to this call.
+    const fetched = gone.filter((t) => unseen.has(t)).length;
+    brought -= fetched;
+    lost += gone.length - fetched;
     mine = mine.filter((t) => !gone.includes(t));
     return c;
   };
@@ -450,8 +459,9 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     const start = home = began = c.position;
     let refill = now() + REFILL_MS, quiet: number | undefined, extra = 0, targetKey = '', resting = false;
     const big = tooBig(nests);
-    brought = await bag(TURRET) + mine.length;
-    const lack = lacking(c, brought, nests, !!o.again);
+    const carried = await bag(TURRET);
+    brought = carried + mine.length;
+    const lack = lacking(c, brought, nests, !!o.again, carried);
     large = isLarge(nests);
     if (big) reason = big;
     else if (lack.length) reason = `not started, you lack: ${lack.join('; ')}`;
