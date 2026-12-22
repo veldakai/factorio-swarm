@@ -368,7 +368,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   a chest GUI open, Ctrl+left on a slot moves every stack of that item; on an empty slot it
   moves everything, so never click an empty slot.
 - **`insertInto(turret, item, count, {also})`**: arms that turret and those at `also`, 10 each
-  first, the rest only with no enemy on the minimap within 40 tiles; `turrets` says what each got.
+  first, the rest only with no enemy on the minimap within 40 tiles (`exact`, for routines such as
+  clear_nest: no such wait); `turrets` says what each got. Turrets over 30 tiles from the first are
+  refused, none is walked to with an enemy within 40 tiles, and a missing or destroyed one is named.
 - **`insertInto(entity, item, count?)`**: the result has `requested` and `moved`. With a count
   below what is held, never more than `count` goes in:
 

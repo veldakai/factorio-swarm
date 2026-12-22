@@ -132,7 +132,7 @@ export type NestHands = FightHands & {
   self(): Promise<{ inventory: { name: string; count: number }[] }>;
   tap(key: string, holdMs?: number): Promise<void>;
   place(item: string, pos: Pos, opts?: { walk?: boolean }): Promise<{ ok: boolean; reason?: string; entity?: Entity }>;
-  insertInto(e: { name: string; position: Pos }, item: string, count?: number): Promise<{ ok: boolean; reason?: string }>;
+  insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts?: { exact?: boolean }): Promise<{ ok: boolean; reason?: string }>;
   pickUpEntity(e: { name: string; position: Pos }): Promise<{ ok: boolean; reason?: string }>;
   clearCursor(): Promise<unknown>;
   /** Mouse wheel: negative zooms out, as a player does to watch a fight. */
@@ -278,7 +278,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     const behind = towards(t, home, STAND_BACK);
     if (dist((await look()).position, t) > HAND_REACH - 0.05 && (unsafe(behind) || !(await standAt(behind, t)))) { note('load: no safe way'); return; }
     // insertInto takes from the gun's own slot when the bag holds none, as most crafted magazines sit there.
-    const r = await h.insertInto({ name: TURRET, position: t }, AMMO, Math.min(n, have - GUN_RESERVE));
+    const r = await h.insertInto({ name: TURRET, position: t }, AMMO, Math.min(n, have - GUN_RESERVE), { exact: true });
     note(`load ${JSON.stringify(r)}`);
   };
   /** With biters about a few magazines first, so that it shoots soon, and the rest after a look round. */

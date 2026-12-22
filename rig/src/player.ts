@@ -3,7 +3,7 @@
 // situations (stuck, out of reach, nothing there) come back as {ok: false, reason}; only broken
 // plumbing (bridge gone, Lua error) throws.
 import { Bridge, READ_ONLY, type Step } from './bridge.ts';
-import { Cancelled, cleanup, givenUp, inCleanup, inputStop } from './cancel.ts';
+import { Cancelled, cleanup, givenUp, inCleanup, inputStop, type StopReason } from './cancel.ts';
 import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
@@ -129,6 +129,7 @@ const sum = (items: { name: string; count: number }[]) => {
 const DROP_MAX = 50; // presses of the drop-item key per insert, so the most one call moves that way
 const TURRET_FIRST = 10; // magazines each turret gets before any gets more (what a gun turret is given in play)
 const BURST_GAP_MS = 35;
+const TURRET_SPREAD = 30; // turrets farther than this from the first one of a call are not walked to
 const TURRET_CLEAR_TILES = 40; // more than the first go in only with no enemy on screen this close
 const BURST = 10; // presses of the drop-item key sent in a row into a turret before the count is read again
 const BAG_FULL = 'your bag is full: put something away first (insert_into a chest), then call again';
@@ -1400,11 +1401,11 @@ export class Player {
    * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
    * Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[] } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     let before: number | undefined;
     try {
       before = await this.have(item);
-      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count);
+      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact);
       if (opts.also?.length) return { ok: false, reason: 'also is for gun turrets, with a count: call once for each other machine', moved: 0 };
       return await this.insertItems(e, item, count);
     } catch (err) {
@@ -1417,32 +1418,54 @@ export class Player {
 
   /**
    * Arms turrets with count of item each: first every one gets TURRET_FIRST, then, with no enemy on the minimap within TURRET_CLEAR_TILES,
-   * the rest. One stack stays in the hand from turret to turret; items go in by bursts of the drop-item key, so no window opens on a
-   * turret and never more than count goes in. Turrets after the first are walked to when out of reach. From the own gun, GUN_KEEP stay.
+   * the rest (exact: no such wait). One stack stays in the hand from turret to turret; items go in by bursts of the drop-item key, so no window opens on a
+   * turret and never more than count goes in. Turrets after the first are walked to when out of reach, up to TURRET_SPREAD from the first and with no enemy
+   * within TURRET_CLEAR_TILES. A missing or destroyed turret is named and the others still get theirs. From the own gun, GUN_KEEP stay.
    */
-  private async loadTurrets(name: string, spots: Pos[], item: string, count: number): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
+  private async loadTurrets(name: string, spots: Pos[], item: string, count: number, exact: boolean): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
     const each = Math.min(count, DROP_MAX);
     const got = spots.map(() => 0);
     const notes = new Set<string>();
     const failed = new Set<number>();
     let from: string | undefined, keep = 0, first = '';
     const total = () => got.reduce((s, n) => s + n, 0);
+    const perTurret = () => spots.map((p, i) => ({ x: p.x, y: p.y, moved: got[i] }));
+    const at = (p: Pos) => `the ${name} at ${p.x}, ${p.y}`;
+    const before = await this.have(item);
+    let current = 0;
     try {
       rounds: for (const target of each > TURRET_FIRST ? [TURRET_FIRST, each] : [each]) {
-        if (target > TURRET_FIRST) {
+        if (target > TURRET_FIRST && !exact) {
           const near = await this.enemyNear();
           if (near) { notes.add(`${near}: only the first ${TURRET_FIRST} went into each; call again when it is clear for the rest`); break; }
         }
         for (const [i, position] of spots.entries()) {
           if (failed.has(i) || got[i] >= target) continue;
+          current = i;
+          if (dist(spots[0], position) > TURRET_SPREAD) {
+            failed.add(i);
+            notes.add(`${at(position)} is ${Math.round(dist(spots[0], position))} tiles from the first: not walked to, load it in a call of its own`);
+            continue;
+          }
           const e = { name, position };
           let r = await this.inReach(e);
           // The first turret with nothing done yet hands its reason back, so the caller walks as for any machine.
           if (!r.ok && (i > 0 || total() > 0) && /out of reach|off screen/.test(r.reason)) {
+            const near = await this.enemyNear();
+            if (near) { first ||= near; failed.add(i); notes.add(`${near}: not walked to ${at(position)}`); continue; }
             const w = await this.walkTo(position, 6);
             r = w.ok ? await this.inReach(e) : w;
           }
-          if (!r.ok) { first ||= r.reason; failed.add(i); if (spots.length === 1 || (i === 0 && total() === 0)) break rounds; continue; }
+          if (!r.ok) {
+            const stop = (r as { interrupted?: StopReason }).interrupted;
+            if (stop) throw new Cancelled(stop);
+            first ||= r.reason;
+            failed.add(i);
+            // The first turret out of reach hands the reason back, so the caller walks; any other fault leaves the others to be loaded.
+            if (spots.length === 1 || (i === 0 && total() === 0 && /out of reach|off screen/.test(r.reason))) break rounds;
+            notes.add(`${at(position)}: ${r.reason}`);
+            continue;
+          }
           let held = await this.held(item);
           if (held === 0 && total() > 0) { notes.add(`no more ${item} to give`); break rounds; } // the own gun is not opened half way
           if (held === 0) {
@@ -1460,13 +1483,23 @@ export class Player {
           }
           const d = await this.dropItems(r.entity, item, n, BURST);
           got[i] += d.moved;
-          if (d.moved < n) {
+          if (d.gone) {
+            first ||= d.why;
+            failed.add(i);
+            notes.add(d.why);
+          } else if (d.moved < n) {
             first ||= d.why;
             failed.add(i);
             notes.add(d.moved ? `the ${name} takes no more: the rest stays in your bag` : `a ${name} took nothing: ${d.why}`);
           }
         }
       }
+    } catch (err) {
+      if (!(err instanceof Cancelled)) throw err;
+      await this.stoppedTransfer();
+      const moved = Math.max(total(), before - (await this.have(item)));
+      got[current] += moved - total(); // what the stopped burst had put in
+      return { ok: false, reason: `${err.message}; moved ${moved} of ${count * spots.length} ${item} before that`, interrupted: err.why, moved, turrets: perTurret() };
     } finally {
       await this.clearCursor().catch(() => {});
     }
@@ -1477,7 +1510,7 @@ export class Player {
     const kept = from ? await this.held(item) : 0;
     return {
       ok: true, moved, requested: count * spots.length, ...(kept && keep ? { kept: `${kept} ${item} stay in your own gun` } : {}),
-      ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(spots.length > 1 ? { turrets: spots.map((p, i) => ({ x: p.x, y: p.y, moved: got[i] })) } : {}),
+      ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(spots.length > 1 ? { turrets: perTurret() } : {}),
     };
   }
 
@@ -1603,7 +1636,8 @@ export class Player {
    * so nothing lands on the ground. Each press is verified by the item total; two presses in a row that change nothing stop it (full,
    * or it does not take the item). The rest stays in the hand: the caller clears it.
    */
-  private async dropItems(e: Entity, item: string, n: number, burst = 1): Promise<{ moved: number; why: string }> {
+  private async dropItems(e: Entity, item: string, n: number, burst = 1): Promise<{ moved: number; why: string; gone?: boolean }> {
+    let unsure = 0; // presses no later look confirmed: the entity was not under the cursor any more, so they may lie on the ground
     const start = await this.held(item);
     let last = start;
     let why = 'nothing moved (full, or it does not take this item)';
@@ -1622,16 +1656,49 @@ export class Player {
       }
       // One press first; once one has moved an item, up to burst of them in a row (each at most one item, so never more than n).
       const size = dud === 0 && last < start ? Math.min(burst, n - (start - last), last) : 1;
-      for (let i = 0; i < size; i++) {
-        if (i) await new Promise((r) => setTimeout(r, BURST_GAP_MS)); // presses with no frame between them are lost (measured; 20 ms is enough)
+      let pressed = 0;
+      while (pressed < size) {
+        if (pressed) { // presses with no frame between them are lost (measured; 20 ms is enough); the gap is used to look
+          const [, there] = await Promise.all([new Promise((r) => setTimeout(r, BURST_GAP_MS)), this.stillSelected(e)]);
+          if (!there) break;
+        }
         await this.tap('drop-cursor', 25);
+        pressed++;
       }
-      const t = await this.until(() => this.held(item), (k) => k <= last - size, size > 1 ? 400 : 800);
+      const lost = burst > 1 && !(await this.stillSelected(e));
+      const t = await this.until(() => this.held(item), (k) => k <= last - pressed, pressed > 1 ? 400 : 800);
       t.held = t.value < last;
       dud = t.held ? 0 : dud + 1;
       last = t.value;
+      if (lost && await this.isGone(e)) { unsure = t.held ? 1 : 0; break; }
+    }
+    const moved = start - last - unsure;
+    if (burst > 1 && moved < n && await this.isGone(e)) {
+      why = `the ${e.name} at ${e.position.x}, ${e.position.y} is gone (destroyed): ${moved} ${item} had gone in and went with it${unsure ? ', 1 more may lie on the ground there' : ''}`;
+      return { moved, why, gone: true };
     }
     return { moved: start - last, why };
+  }
+
+  private async stillSelected(e: Entity): Promise<boolean> {
+    try {
+      const a = await this.self();
+      return a.selected?.name === e.name && dist(a.selected.position, e.position) < 0.01;
+    } catch (err) {
+      if (err instanceof Cancelled) throw err;
+      return false; // cannot see it: send nothing more blind
+    }
+  }
+
+  /** True only when the game's query answers and e is not there. */
+  private async isGone(e: Entity): Promise<boolean> {
+    try {
+      const found = await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 });
+      return Array.isArray(found) && !found.length;
+    } catch (err) {
+      if (err instanceof Cancelled) throw err;
+      return false;
+    }
   }
 
   /**
