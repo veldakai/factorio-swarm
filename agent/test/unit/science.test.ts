@@ -93,12 +93,43 @@ test('waiting labs alone give no claim that nothing makes a pack; the look comes
   assert.match(none.line, /nothing makes automation-science-pack \(none in 10 min\)/);
 });
 
-test('a stocked pack that no lab gets is named with its stock and how to feed it', () => {
-  const s = science({ ingredients, rows: [{ item: 'logistic-science-pack', produced: 16, consumed: 0 }], machines: [...many(22, 'lab', 'missing_science_packs'),
-    ...many(12, 'assembling-machine', 'full_output', 'logistic-science-pack'), chest({ 'automation-science-pack': 5900 })] })!;
-  assert.equal(s.step, 'labs');
-  assert.match(s.line, /more inserters, or by hand first\): 5900 automation-science-pack, none used/);
-  assert.ok(s.line.length <= LINE_MAX);
+const RG = ['automation-science-pack', 'logistic-science-pack'];
+const lab = (holds: string[]) => many(1, 'lab', 'missing_science_packs').map((h) => ({ ...h, contents: holds.map((name) => ({ name, count: 1 })) }));
+
+test('no use alone names no pack: the line says to look into a lab', () => {
+  // green is missing and red lies in stock; a stock of blue that nobody needs
+  for (const research of [RG, undefined]) {
+    const s = science({ ingredients, research, rows: [{ item: 'logistic-science-pack', produced: 16, consumed: 0 }],
+      machines: [...many(22, 'lab', 'missing_science_packs'), chest({ 'automation-science-pack': 5900, 'chemical-science-pack': 900 })] })!;
+    assert.equal(s.step, 'labs');
+    assert.match(s.line, /look into a lab first to see which pack is missing/);
+    assert.doesNotMatch(s.line, /feed labs from chests|science-pack, none used|labs lack/);
+    assert.ok(s.line.length <= LINE_MAX);
+  }
+});
+
+test('a pack is named when an opened lab showed it missing, or the only one used up', () => {
+  const stock = chest({ 'automation-science-pack': 5900, 'chemical-science-pack': 900 });
+  const opened = science({ ingredients, research: RG, rows: rows(made), machines: [...many(9, 'lab', 'missing_science_packs'), ...lab(['automation-science-pack'])] })!;
+  assert.match(opened.line, /labs lack logistic-science-pack/);
+  const gone = science({ ingredients, research: RG, rows: [{ item: 'logistic-science-pack', produced: 0, consumed: 0 }, { item: 'iron-plate', produced: 9, consumed: 0 }],
+    machines: [...many(10, 'lab', 'missing_science_packs'), stock] })!;
+  assert.match(gone.line, /labs lack logistic-science-pack/);
+  assert.doesNotMatch(gone.line, /look into a lab|chemical/);
+  const fed = science({ ingredients, research: RG, rows: rows(made, 0), machines: [...lab(['logistic-science-pack']), stock] })!;
+  assert.match(fed.line, /more inserters, or by hand first\): 5900 automation-science-pack, none used/);
+  assert.ok(fed.line.length <= LINE_MAX);
+});
+
+test('the duty takes the packs of the running research from the research screen look', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'science-'));
+  const memory = new Memory(), at = { tick: 100, wall: 0 };
+  lab(['automation-science-pack']).forEach((m) => memory.remember('at', 'l', m, at));
+  memory.remember('technologies', 'me', { current: { name: 't' }, available: [{ name: 't', packs: { 'automation-science-pack': 1, 'logistic-science-pack': 1 } }] }, at);
+  const duty = scienceDuty({ agent: 'a1', board: new Board(path.join(dir, 'board.json')), memory, tick: async () => 100, ingredients });
+  try {
+    assert.match((await duty.job())!.text, /labs lack logistic-science-pack/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('agents with different views share one job in ten minutes', async () => {

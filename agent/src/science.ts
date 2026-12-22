@@ -4,12 +4,13 @@
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Hovered } from '../../rig/src/senses.ts';
 import type { ProductionRow, ProductionView } from '../../rig/src/production.ts';
+import type { ResearchView } from '../../rig/src/research.ts';
 import type { Board } from './board.ts';
 
 /** Ingredient names of each item's recipe. */
 export type Ingredients = (item: string) => string[];
 export type Step = { working: number; waiting: number; full: number; total: number };
-export type ScienceFacts = { machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients };
+export type ScienceFacts = { machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients; /** The packs of the research that runs, when the research screen showed them. */ research?: string[] };
 export type Science = { line: string; /** Set when something holds science back: 'power', 'labs' or an item. */ step?: string; /** A look that is still missing: the job begins with it. */ look?: string };
 
 /** A hover look older than this says nothing about a machine now. */
@@ -24,6 +25,7 @@ export const LINE_MAX = 160;
 const TEAM_JOB = 'team';
 const DARK = new Set(['no_power', 'low_power']);
 const LOOK = 'look at production (P)';
+const LAB_LOOK = 'look into a lab first to see which pack is missing';
 
 const PACK = /science-pack$/;
 const WAITS = new Set(['item_ingredient_shortage', 'fluid_ingredient_shortage', 'no_ingredients', 'missing_science_packs', 'no_fuel', 'no_power', 'no_minable_resources']);
@@ -85,13 +87,23 @@ export function science(f: ScienceFacts): Science | undefined {
   const s = at === 'labs' ? labs : step(at);
   const none = inputs.filter(missing);
   const there = inputs.filter((i) => stocked(i));
-  // Packs that lie in chests while the production window shows none used: the labs do not get them.
-  const unfed = at === 'labs' && f.rows ? packs.filter((i) => (stock.get(i) ?? 0) >= STOCKED && !f.rows!.find((r) => r.item === i)?.consumed) : [];
-  const why = [
-    unfed.length ? `feed labs from chests (more inserters, or by hand first): ${unfed.map((i) => `${stock.get(i)} ${i}`).join(', ')}, none used` : '',
-    none.length ? `nothing makes ${none.join(' or ')} (none in 10 min): build that` : '',
-  ].filter(Boolean).join('; ') || (at !== 'labs' ? `${s.waiting} of ${s.total} of its machines wait for input: bring it to them${f.rows ? ' (belt, inserter)' : ''}`
-    : there.length ? `packs wait in stock: build labs or feed the ${s.waiting} idle` : `feed the ${s.waiting} idle labs`);
+  // Which pack the labs lack is certain only two ways: an opened lab holds the others (a hover shows no contents), or one pack
+  // of the research is used up while the rest lie unused. No use in the production window alone does not show it.
+  const unused = (i: string) => (stock.get(i) ?? 0) >= STOCKED && !f.rows?.find((r) => r.item === i)?.consumed;
+  const need = f.research ?? [];
+  let lack = need.filter((p) => f.machines.some((h) => h.type === 'lab' && h.status === 'missing_science_packs' && !!h.contents?.length && !h.contents.some((c) => c.name === p)));
+  if (!lack.length && f.rows && need.length > 1) {
+    const gone = need.filter((p) => { const r = f.rows!.find((x) => x.item === p); return !stock.get(p) && !stocked(p) && (r?.produced ?? 0) <= (r?.consumed ?? 0); });
+    if (gone.length === 1 && need.every((p) => p === gone[0] || unused(p))) lack = gone;
+  }
+  const unfed = at === 'labs' && f.rows ? lack.filter(unused) : [];
+  const unknown = at === 'labs' && !lack.length ? LAB_LOOK : '';
+  const named = unfed.length ? `feed labs from chests (more inserters, or by hand first): ${unfed.map((i) => `${stock.get(i)} ${i}`).join(', ')}, none used`
+    : at === 'labs' && lack.length ? `labs lack ${lack.join(' and ')}: bring it to them` : '';
+  const nothing = need.length && at === 'labs' ? none.filter((i) => need.includes(i)) : none;
+  const found = [named, nothing.length ? `nothing makes ${nothing.join(' or ')} (none in 10 min): build that` : ''].filter(Boolean);
+  const why = (found.length ? [unknown, ...found] : [at !== 'labs' ? `${s.waiting} of ${s.total} of its machines wait for input: bring it to them${f.rows ? ' (belt, inserter)' : ''}`
+    : there.length ? `packs wait in stock: build labs or feed the ${s.waiting} idle` : `feed the ${s.waiting} idle labs`, unknown]).filter(Boolean).join('; ');
   const enough = [...new Set([...there, ...f.ingredients(at).filter(stocked)])].filter((i) => !unfed.includes(i));
   const head = `science: ${at} ${at === 'labs' ? 'hold' : 'holds'} it back; ${f.rows ? '' : `production not looked at, ${LOOK} first; `}${why}`;
   return { step: at, ...(f.rows ? {} : { look: LOOK }), line: fit(head, [...(enough.length && at !== 'labs' ? [`enough ${enough.join(', ')}`] : []), ...facts.filter((x) => x !== 'production not looked at')]) };
@@ -112,7 +124,12 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
   const now = async () => {
     const tick = await o.tick();
     const p = o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 });
-    return { machines: machineFacts(o.memory, tick), rows: p && !p.stale ? p.value.rows : undefined, ingredients: o.ingredients };
+    // The name must be fresh (screen or HUD); the packs of a technology never change, so an old screen look still gives them.
+    const screen = o.memory.recall<ResearchView>('technologies', 'me', { tick, wall: 0 });
+    const hud = o.memory.recall<{ name: string } | null>('research', 'me', { tick, wall: 0 });
+    const running = (hud && !hud.stale ? hud.value?.name : undefined) ?? (screen && !screen.stale ? screen.value.current?.name : undefined);
+    const packs = screen?.value.available?.find((t) => t.name === running)?.packs;
+    return { machines: machineFacts(o.memory, tick), rows: p && !p.stale ? p.value.rows : undefined, ingredients: o.ingredients, ...(packs ? { research: Object.keys(packs) } : {}) };
   };
   return {
     line: async () => science(await now())?.line,

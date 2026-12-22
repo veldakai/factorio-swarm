@@ -152,8 +152,10 @@ machines that wait for input. It ends at the last waiting step whose inputs are 
 nothing makes.
 Labs or science machines with low or no power come first: the job is then to restore power.
 "Nothing makes it" is said only after the production window showed none in 10 minutes; without
-that look the job begins with it. Packs in chests that labs do not use are named. A line is at
-most 160 characters.
+that look the job begins with it. A pack the labs lack is named only when that is certain: an
+opened lab held the other packs of the running research (seen on the research screen), or
+it is the one pack of that research used up while the others lie unused in chests. Else the line
+and the job say to look into a lab first. A line is at most 160 characters.
 
 | Part | Behaviour |
 |---|---|
