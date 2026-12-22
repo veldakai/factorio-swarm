@@ -363,7 +363,7 @@ export type Hovered = {
   electric?: { connected: boolean; charge?: number };
 };
 
-const HOVERED = PRE + `
+export const HOVERED = PRE + `
 local e = P.selected
 if not e then return '{}' end
 local t = e.type
@@ -389,6 +389,24 @@ elseif t == 'assembling-machine' or t == 'furnace' then
       local k = it.name .. '|' .. (it.quality or 'normal')
       if not m[k] then m[k] = {name = it.name, count = 0, quality = it.quality}; order[#order+1] = k end
       m[k].count = m[k].count + it.count
+    end
+  end
+  if #order > 0 then contents = {}; for _, k in ipairs(order) do contents[#contents+1] = m[k] end end
+elseif t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' then
+  -- what lies on it and on the belts just before and after it, as a player sees it go by
+  local m, order, seen, list = {}, {}, {}, {e}
+  for k = 1, 7 do
+    local b = list[k]
+    if not b then break end
+    if not seen[b.unit_number] then
+      seen[b.unit_number] = true
+      for l = 1, b.get_max_transport_line_index() do
+        for _, it in ipairs(b.get_transport_line(l).get_contents()) do
+          if not m[it.name] then m[it.name] = {name = it.name, count = 0}; order[#order+1] = it.name end
+          m[it.name].count = m[it.name].count + it.count
+        end
+      end
+      for _, side in pairs(b.belt_neighbours) do for _, n in ipairs(side) do list[#list+1] = n end end
     end
   end
   if #order > 0 then contents = {}; for _, k in ipairs(order) do contents[#contents+1] = m[k] end end

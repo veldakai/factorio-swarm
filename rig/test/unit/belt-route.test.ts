@@ -1,7 +1,7 @@
 // Unit: the pure belt router (paths, turns, undergrounds, speed), the split into parts, and layRoute's way through failures on fake hands.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BELTS, cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Ground, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
+import { BELTS, ORE, cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Ground, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
 import { dirBetween, opposite, vec, type Dir } from '../../src/build.ts';
 import { Memory } from '../../src/memory.ts';
@@ -351,4 +351,14 @@ test('layRoute: a stop before anything is built (the first input is refused) is 
   const r = await layRoute(h, { ...RUN, signal: ctl.signal });
   assert.ok(r.ok && r.interrupted === 'timeout', JSON.stringify(r));
   assert.equal(st.placed.length, 0);
+});
+
+test('a belt goes round an ore patch when it can, and across it when an end lies in it', () => {
+  const g = groundOf(0, 0, 60, 60);
+  for (let y = 20; y < 40; y++) for (let x = 10; x < 30; x++) mark(g, P(x, y), ORE);
+  const on = (r: any) => r.entities.filter((e: any) => cellAt(g, { x: Math.floor(e.x), y: Math.floor(e.y) }) & ORE).length;
+  const round = routeBelt(P(25, 2), P(25, 55), g);
+  assert.ok(round.ok && on(round) === 0, 'it passes the patch at its side');
+  const inside = routeBelt(P(20, 30), P(25, 55), g);
+  assert.ok(inside.ok && on(inside) > 0);
 });

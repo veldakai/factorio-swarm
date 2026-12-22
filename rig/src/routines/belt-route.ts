@@ -19,6 +19,7 @@ export const BELT = 'transport-belt', UNDER = 'underground-belt';
 export const TAKEN = 1; // no belt on the surface
 export const UNDER_NS = 2, UNDER_EW = 4; // an underground belt runs or ends here on that axis: another one on the same axis would join it
 export const NATURAL = 8; // a tree or rock: can be cleared, so it costs a little
+export const ORE = 32; // ore lies here and nothing else: drills go there, so a belt passes by when it can
 export const BELTS = 16; // a belt, underground or splitter stands here (with TAKEN): a belt that faces it would feed it
 /** Not on the map: nothing is known, neither above nor below. */
 export const UNKNOWN = TAKEN | UNDER_NS | UNDER_EW;
@@ -61,7 +62,7 @@ export type Route = {
 export type NoRoute = { ok: false; reason: string; at?: Pos };
 
 // Costs in tiles of belt. A turn is worth a detour of 2, a dive one of 8 (two undergrounds cost as much iron as about ten belts), a tree one of 4.
-const TURN = 2, DIVE = 8, CLEAR = 4;
+const TURN = 2, DIVE = 8, CLEAR = 4, ON_ORE = 8;
 
 // A search knows only the standing belts, so a path may use one of its own tiles twice, or put an underground between the two ends of
 // another pair on the same axis. Such a path is searched for again without the offending step, this many times.
@@ -155,7 +156,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
       const nx = x + DX[q], ny = y + DY[q];
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       const n = ny * w + nx;
-      if (!(cells[n] & TAKEN)) push(n, q, 0, c + 1 + (q !== d ? TURN : 0) + (cells[n] & NATURAL ? CLEAR : 0), s, nx, ny);
+      if (!(cells[n] & TAKEN)) push(n, q, 0, c + 1 + (q !== d ? TURN : 0) + (cells[n] & NATURAL ? CLEAR : 0) + (cells[n] & ORE ? ON_ORE : 0), s, nx, ny);
     }
     // A dive goes on the way the items arrive: an entrance fed from the side takes only one lane. The first tile qualifies when it is known what feeds it.
     if (max < 1 || dived || (cell === first && !o.arrive) || (cells[cell] & axis[d])) continue;
@@ -164,7 +165,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) break;
       const n = ny * w + nx;
       if (cells[n] & axis[d]) break;
-      if (k >= 2 && !(cells[n] & TAKEN) && !banned.dives.has(`${cell}>${n}`)) push(n, d, 1, c + k + DIVE + (cells[n] & NATURAL ? CLEAR : 0), s, nx, ny);
+      if (k >= 2 && !(cells[n] & TAKEN) && !banned.dives.has(`${cell}>${n}`)) push(n, d, 1, c + k + DIVE + (cells[n] & NATURAL ? CLEAR : 0) + (cells[n] & ORE ? ON_ORE : 0), s, nx, ny);
     }
   }
   if (last < 0 && fed) return feeds(fed);
@@ -234,9 +235,9 @@ class Heap {
 
 // ---------- the look ----------
 
-// One base-32 digit a tile (the bits above), a string a row. Tiles in front of a standing belt's end, and tiles an inserter or drill takes from
+// One base-36 digit a tile (the bits above; ore only where it stands alone or with the first two), a string a row. Tiles in front of a standing belt's end, and tiles an inserter or drill takes from
 // or drops on, count as taken: a new belt there would mix with it. Cliffs are asked by the build check, tile by tile.
-const GROUND = `local P = game.get_player(A.player)
+export const GROUND = `local P = game.get_player(A.player)
 ${CHARTED}local s = P.surface
 local X, Y, W, H = A.x, A.y, A.w, A.h
 local c = {}
@@ -283,6 +284,12 @@ for _, e in ipairs(s.find_entities_filtered{area = area}) do
     end
   end
 end
+if A.ore then
+  for _, e in ipairs(s.find_entities_filtered{area = area, type = 'resource'}) do
+    local x, y = math.floor(e.position.x), math.floor(e.position.y)
+    if x >= X and y >= Y and x < X + W and y < Y + H then local i = (y - Y) * W + (x - X) + 1 if c[i] < 4 then c[i] = bit32.bor(c[i], 32) end end
+  end
+end
 local rows = {}
 for y = 0, H - 1 do
   local r = {}
@@ -313,9 +320,9 @@ export async function lookGround(h: RouteHands, area: Box, /** The tile a new be
   if (!s.ok) return s;
   const { left_top: a, right_bottom: b } = s.box, w = b.x - a.x, hh = b.y - a.y;
   if (w < 1 || hh < 1) return { ok: false, reason: 'the map did not show the land' };
-  const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: BELT, under: UNDER, ...(start ? { start: tileOf(start) } : {}) });
+  const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: BELT, under: UNDER, ...(start ? { start: tileOf(start), ore: true } : {}) });
   const g = groundOf(a.x, a.y, w, hh);
-  rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 32); });
+  rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 36); });
   return { ok: true, ground: g };
 }
 

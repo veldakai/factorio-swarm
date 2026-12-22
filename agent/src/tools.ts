@@ -277,7 +277,7 @@ function facing(type: string, n: number | undefined): { direction?: string; carr
 }
 
 function hoveredOut(v: Hovered): Record<string, unknown> {
-  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), health: v.health, amount: v.amount };
+  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
   for (const k of ['contents', 'fuel', 'ammo'] as const) {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
@@ -324,7 +324,7 @@ const REACH_NOTE = ' The character may have moved: when it walked, the result ha
 export const lookAt: Tool = {
   name: 'look_at',
   description:
-    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount. ' +
+    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, what lies on a belt there, what a drill drops on. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
     'If the thing is off screen it walks within reach of it first (up to 150 tiles) and says how far it walked; no need to walk_to before.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
     'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do.',
@@ -592,7 +592,8 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
     const d = e?.name ? dropTile(e.name, e.position ?? pos, typeof r.direction === 'string' ? r.direction : direction) : undefined;
     const ore = NOT_ON_ORE.test(item) ? await h.nearby(1.2, { center: pos, resources: true, limit: 20 }).then((l) => (l as unknown as Near[]).find((x) => x.type === 'resource' && !/oil|geyser/.test(x.name))?.name, () => undefined) : undefined;
     if (ore) return { ...r, on_ore: `it stands on ${ore}, where a drill could mine: ore patches stay free for drills and what serves them. Pick it up and place it beside the patch, unless there is no other place` };
-    return d ? { ...r, drops_at: d, note: `it drops its output on the tile at ${d.x}, ${d.y}: a chest or furnace goes there` } : r;
+    const onBelt = d && await h.nearby(1.2, { center: d, resources: false, limit: 20 }).then((l) => (l as unknown as Near[]).some((x) => /belt|splitter/.test(x.type) && Math.abs(x.position.x - d.x) < 0.6 && Math.abs(x.position.y - d.y) < 0.6), () => false);
+    return d ? { ...r, drops_at: d, note: onBelt ? `it drops onto the belt at ${d.x}, ${d.y}: that belt must carry what this drill mines and nothing else. When it is the belt of another ore, pick the drill up and place it so that it drops on the right belt` : `it drops its output on the tile at ${d.x}, ${d.y}: a chest or furnace goes there` } : r;
   }
   if (!/^not placed/.test(r.reason)) return r;
   let list: Near[] = [];
@@ -802,7 +803,7 @@ const failedOut = (list: { name: string; position: { x: number; y: number }; rea
 export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'route_belt',
   description:
-    `Lay a belt from one tile to another that finds its own way over charted land (up to ${MAX_RUN} tiles): few turns, round water, cliffs, buildings and trees, and with undergrounds true under a belt, pipe or other gap of up to 4 tiles. ` +
+    `Lay a belt from one tile to another that finds its own way over charted land (up to ${MAX_RUN} tiles): few turns, round water, cliffs, buildings, trees and ore patches (drills go there), and with undergrounds true under a belt, pipe or other gap of up to 4 tiles. ` +
     'Looks at the land on the map, chooses the path, checks your bag for all of it, then builds and reads every tile back. Use lay_belt for a short straight run on open ground. ' +
     'Both end tiles must be free, and it feeds no standing belt: with join true the last belt may face one and feed it from the side or from behind (the result says which, in joined). With dry_run true it only says the length, what it needs and what is missing. ' +
     'Call it again with the same ends to finish or repair a run. Returns tiles, turns, needs, placed, end (the last tile and the way it faces). Fails with "the last tile X,Y is taken", "no way for a belt" or "the bag is short of".',
