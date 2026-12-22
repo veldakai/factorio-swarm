@@ -145,6 +145,8 @@ export class ToolRegistry {
     }
     return this;
   }
+  /** Takes a tool out: one that is on main but not yet given to playing agents. */
+  without(name: string): this { this.tools.delete(name); return this; }
   get(name: string): Tool | undefined {
     return this.tools.get(name);
   }
