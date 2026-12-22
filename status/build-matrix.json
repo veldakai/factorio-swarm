@@ -290,7 +290,7 @@
           "title": "Hand defects found by the seed study",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing click aiming f862088..c9538e6"
+          "note": "retry and refuse unsafe clicks: LOST_CLICK, GUI band, belt after drift"
         },
         {
           "id": "build-hands",
