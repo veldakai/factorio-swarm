@@ -36,6 +36,17 @@ How agents are connected to the game, what they may and may not do, and how to r
 | Screenshots of its own window | Any use of RCON or server files by an agent |
 | A shared task board between agents (like voice chat between players) | Teleporting, spawning items, instant building |
 
+What a query may tell about a place:
+
+| Land | What the agent learns |
+| --- | --- |
+| Not charted | Nothing. Placing says "not charted yet: walk there or open the map first" |
+| Charted, under fog | Water, trees, rocks, cliffs and its own side's buildings, as the map shows them |
+| Seen right now | Also the things of other forces |
+
+The map seed is kept only as a hash, to tell one game from another on resume. No prompt or
+trace carries it.
+
 Two habits keep this honest:
 
 - **Act by input, verify by senses.** A motor primitive does something through the UI,

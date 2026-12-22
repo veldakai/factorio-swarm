@@ -11,7 +11,7 @@ import * as machines from './machines.ts';
 import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, centre, DISAGREE, type Rect } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain } from './craft-why.ts';
-import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, type Dir } from './build.ts';
+import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
 const LIFE_EVERY_MS = 1000;
@@ -964,7 +964,7 @@ export class Player {
     if (!used.held && standing.length) return { ok: false, reason: `occupied by an existing ${entity}`, entity: standing[0] };
     if (!r.held) {
       const why = await canPlace(this.bridge, this.name, [{ name: entity, position: pos, direction: want ?? 'north' }]).catch(() => []);
-      const blocked = why[0] && !why[0].ok ? `${why[0].blockedBy ? ': ' + why[0].blockedBy + ' in the way' : ''}` : '';
+      const blocked = why[0]?.uncharted ? `: ${NOT_CHARTED}` : why[0]?.blockedBy ? `: ${why[0].blockedBy} in the way` : '';
       return { ok: false, reason: `not placed (blocked or out of reach)${blocked}` };
     }
     let placed = r.value[0];

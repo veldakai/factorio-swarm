@@ -257,8 +257,6 @@ export class Looks {
     const key = `${patch.resource}@${posKey({ x: Math.round(patch.centroid.x), y: Math.round(patch.centroid.y) })}`;
     const { now, hit } = await this.recalled<Richness>('richness', key, opts.refresh);
     if (hit) return hit;
-    const tile = await senses.resourceTile(this.p.bridge, this.p.name, patch.resource, patch.centroid);
-    if (!tile) return { ok: false, reason: 'no such ore charted near there' };
     const o = await this.p.openMap();
     if (!o.ok) return o;
     try {
@@ -268,6 +266,10 @@ export class Looks {
         const z = await this.p.zoom(1);
         if (!z.ok) return { ok: false, reason: 'cannot zoom the map in far enough' };
       }
+      const there = await this.panTo(patch.centroid); // look at the patch, then pick the tile to hover
+      if (!there.ok) return there;
+      const tile = await senses.resourceTile(this.p.bridge, this.p.name, patch.resource, patch.centroid);
+      if (!tile) return { ok: false, reason: 'no such ore charted near there' };
       const pan = await this.panTo(tile);
       if (!pan.ok) return pan;
       const r = await this.p.until(async () => {

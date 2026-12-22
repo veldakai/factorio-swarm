@@ -1,4 +1,5 @@
 // `swarm agent run`: connects to the agent's running client and runs one task with the real model.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Player, neutralState } from '../../rig/src/player.ts';
@@ -87,7 +88,7 @@ export type Connection = { hands: FullHands; close(): void;
   heard?: (sinceTick: number) => Promise<ConsoleLine[]>;
   /** The names of the players connected (the player list). Without it no chat notice is posted: nobody is known to read it. */
   online?: () => Promise<string[]>;
-  /** What names this game apart from another with the same server name: the map seed. Without it nothing is resumed. */
+  /** What names this game apart from another with the same server name: a hash of the map seed. Without it nothing is resumed. */
   identity?: () => Promise<string> };
 export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry;
   /** Where the owner rulebook and the low-confidence log are kept; with the reflex provider and a connection that can hear, the agent listens to chat. */
@@ -124,6 +125,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const dir = d.playbooksDir ?? PLAYBOOKS_DIR;
   const booksOf = (c?: Charter) => [...new Set([...(a.playbooks ?? []), ...(c?.playbooks ?? [])])].map((n) => loadPlaybook(n, dir)); // the session's playbooks and the stage's own
   if (a.shadowJev && !jevConfigured(d.shadowEnv ?? process.env)) throw new Error(`--shadow-jev needs a Jev key: set one of ${JEV_KEY_VARS.join(', ')}`); // before anything is touched
+  if (d.agentDir) hideStoredSeeds(d.agentDir); // before the rulebook reads its file
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
   const available = () => listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`));
   let loaded = booksOf(); // before anything is touched
@@ -163,7 +165,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const warnLine = d.warn ?? ((l: string) => console.error(l));
   // The game this run plays in: server|seed always, the board name as an extra part. Memory, latch, rulebook and ears state are kept per game.
   let gameId: string | undefined;
-  if (d.agentDir && conn.identity) { try { gameId = `${await conn.identity()}${d.board ? `|${path.basename(d.board.dir)}` : ''}`; } catch (e) { warnLine(`game identity unknown (${(e as Error).message.slice(0, 80)}): rulebook and ears state are not tied to a game`); } }
+  if (d.agentDir && conn.identity) { try { gameId = `${hideSeed(await conn.identity())}${d.board ? `|${path.basename(d.board.dir)}` : ''}`; } catch (e) { warnLine(`game identity unknown (${(e as Error).message.slice(0, 80)}): rulebook and ears state are not tied to a game`); } }
   if (a.resume && d.agentDir && conn.memory && conn.tick && conn.identity) {
     try {
       const id = gameId; if (!id) throw new Error('no game identity');
@@ -318,6 +320,23 @@ export async function traceUrl(traceId: string, grafana = 'http://127.0.0.1:3030
   return `${grafana}/explore?left=${encodeURIComponent(JSON.stringify(left))}`;
 }
 
+/** A game identity without the map seed: "|seed N" becomes "|map HASH" (a seed tells what a player cannot know: the whole map). */
+export function hideSeed(identity: string): string {
+  return identity.replace(/\|seed (-?\d+)/, (_, seed: string) => `|map ${createHash('sha256').update(`factorio-swarm map ${seed}`).digest('hex').slice(0, 16)}`);
+}
+
+/** State files written before the seed was hashed carry it in plain: rewritten once, so they still belong to their game. */
+export function hideStoredSeeds(agentDir: string): void {
+  for (const name of [RESUME_FILE, 'rulebook.json', EARS_FILE]) {
+    try {
+      const file = path.join(agentDir, name);
+      const text = fs.readFileSync(file, 'utf8');
+      const next = text.replace(/("(?:identity|game)"\s*:\s*)("(?:[^"\\]|\\.)*")/g, (_, key: string, value: string) => key + hideSeed(value));
+      if (next !== text) fs.writeFileSync(file, next);
+    } catch { /* no such file, or unreadable: its reader says so */ }
+  }
+}
+
 /** The connection of a run: this agent's own client, ready to act (a map, window or item left open by a human or an earlier process is closed first). */
 export async function connectPlayer(agent: string, sock = sockPath(agent)): Promise<Connection> {
   const p = await Player.connect(sock, agent);
@@ -328,7 +347,7 @@ export async function connectPlayer(agent: string, sock = sockPath(agent)): Prom
   return { hands: withoutSelfPrefix(Object.assign(p, { looks }), agent), // the game prints the speaker's name: no line may start with it again
      close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
     neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }), halt: () => p.halt(),
-    identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return `${loadClient(agent).connect}|seed ${s}`; } }; // the address and port this client was started with: always present
+    identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return hideSeed(`${loadClient(agent).connect}|seed ${s}`); } }; // the address and port this client was started with: always present
 }
 
 /** After the signal an unhandled rejection (the abandoned tool failing with 'halted') is ignored; before it, the default stands (the error is rethrown). Returns the remover. */

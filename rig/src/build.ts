@@ -4,7 +4,7 @@ import type { Player, Result } from './player.ts';
 // offsets), what the build cursor would show (green or red), and where an inserter picks up and drops.
 // Pure functions first, then the senses (every Lua chunk only reads).
 import type { Bridge } from './bridge.ts';
-import { query } from './senses.ts';
+import { query, CHARTED } from './senses.ts';
 import type { Pos, Box } from './senses.ts';
 
 export type Dir = 'north' | 'east' | 'south' | 'west';
@@ -154,8 +154,18 @@ export async function protos(b: Bridge, names: string[]): Promise<Record<string,
 }
 
 const CAN_PLACE = `local P = game.get_player(A.player)
-local out = {}
+${CHARTED}local out = {}
+local function known(c) -- the whole footprint is on the map
+  local p = prototypes.entity[c.name]
+  local cb = p and p.collision_box
+  local r = cb and math.max(cb.right_bottom.x, cb.right_bottom.y, -cb.left_top.x, -cb.left_top.y) or 0
+  local x, y = c.position.x, c.position.y
+  return charted(x - r, y - r) and charted(x + r, y - r) and charted(x - r, y + r) and charted(x + r, y + r)
+end
 for i, c in ipairs(A.list) do
+  if not known(c) then
+    out[i] = {false, false, true}
+  else
   local ok = P.surface.can_place_entity{name = c.name, position = c.position, direction = c.direction, force = P.force,
     build_check_type = defines.build_check_type.manual}
   local why
@@ -166,21 +176,26 @@ for i, c in ipairs(A.list) do
       local hit = {}
       local r = math.max(cb.right_bottom.x - cb.left_top.x, cb.right_bottom.y - cb.left_top.y) / 2
       for _, e in ipairs(P.surface.find_entities_filtered{position = c.position, radius = r + 0.5}) do
-        if e.type ~= 'character' and e.type ~= 'resource' and e.type ~= 'item-entity' and e.type ~= 'corpse' then hit[#hit+1] = e.name end
+        if e.type ~= 'character' and e.type ~= 'resource' and e.type ~= 'item-entity' and e.type ~= 'corpse' and shown(e) then hit[#hit+1] = e.name end
         if #hit >= 3 then break end
       end
       if #hit > 0 then why = table.concat(hit, ', ') end
     end
   end
   out[i] = {ok, why or false}
+  end
 end
 return helpers.table_to_json(out)`;
 
-/** What the build cursor would show at each place: green (ok) or red, and the names of what is in the way when red. */
-export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Dir }[]): Promise<{ ok: boolean; blockedBy?: string }[]> {
+/** What a caller says for a place that is not on the player's map. */
+export const NOT_CHARTED = 'not charted yet: walk there or open the map first';
+
+/** What the build cursor would show at each place: green (ok) or red, and the names of what the player would see in the way when red.
+ *  A place on uncharted land is not asked about at all: uncharted. */
+export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Dir }[]): Promise<{ ok: boolean; blockedBy?: string; uncharted?: boolean }[]> {
   if (!list.length) return [];
-  const r: [boolean, string | false][] = await query(b, CAN_PLACE, { player, list: list.map((c) => ({ name: c.name, position: c.position, direction: DIR_NUM[c.direction] })) });
-  return r.map(([ok, why]) => (ok ? { ok } : { ok, blockedBy: why || undefined }));
+  const r: [boolean, string | false, true?][] = await query(b, CAN_PLACE, { player, list: list.map((c) => ({ name: c.name, position: c.position, direction: DIR_NUM[c.direction] })) });
+  return r.map(([ok, why, uncharted]) => (ok ? { ok } : uncharted ? { ok, uncharted } : { ok, blockedBy: why || undefined }));
 }
 
 /** Where an inserter picks up and drops: the tiles its arm points at (what the game draws when it is hovered). */
@@ -198,8 +213,7 @@ export async function inserterEnds(b: Bridge, player: string, e: { name: string;
 
 // Charted water and the pump spots beside it: what a player sees as green pump ghosts along a shore.
 const SHORE = `local P = game.get_player(A.player)
-local s, f = P.surface, P.force
-local function charted(x, y) return f.is_chunk_charted(s, {math.floor(x / 32), math.floor(y / 32)}) end
+${CHARTED}local s = P.surface
 local water, key = {}, {}
 for _, t in ipairs(s.find_tiles_filtered{area = {A.box.left_top, A.box.right_bottom}, collision_mask = 'player'}) do
   local p = t.position
@@ -331,14 +345,15 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     const deadline = t0 + (opts.maxSeconds ?? 90) * 1000;
     // the route whose tiles are all green (a belt already standing there counts as green)
     let route: BeltTile[] | null = null;
-    let firstBlocked: { tile: Pos; by?: string } | null = null;
+    let firstBlocked: { tile: Pos; by?: string; uncharted?: boolean } | null = null;
     for (const xFirst of [true, false]) {
       const r = lRoute(A, B, xFirst, opts.endDirection);
       const g = await canPlace(h.bridge, h.name, r.map((t) => ({ name: 'transport-belt', position: centre(t.tile), direction: t.direction })));
       const bad = g.findIndex((x) => !x.ok && x.blockedBy !== 'transport-belt');
       if (bad < 0) { route = r; break; }
-      firstBlocked ??= { tile: r[bad].tile, by: g[bad].blockedBy };
+      firstBlocked ??= { tile: r[bad].tile, by: g[bad].blockedBy, uncharted: g[bad].uncharted };
     }
+    if (!route && firstBlocked!.uncharted) return fail(`${firstBlocked!.tile.x},${firstBlocked!.tile.y} is ${NOT_CHARTED}`, { blockedAt: firstBlocked!.tile });
     if (!route) return fail(`both routes are blocked at ${firstBlocked!.tile.x},${firstBlocked!.tile.y}${firstBlocked!.by ? ' by ' + firstBlocked!.by : ''}`, { blockedAt: firstBlocked!.tile });
     const have = me.inventory.filter((i) => i.name === 'transport-belt').reduce((s, i) => s + i.count, 0) + (me.cursor?.name === 'transport-belt' ? me.cursor.count : 0);
     if (have < route.length) return fail(`missing transport-belt: have ${have}, need ${route.length}`);

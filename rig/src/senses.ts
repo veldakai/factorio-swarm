@@ -63,6 +63,18 @@ export async function query(b: Bridge, code: string, args: unknown = {}): Promis
   return JSON.parse(r.result);
 }
 
+/** Lua helpers for what this player may learn about a place (P is the player). charted: on the map at all. shown(e): the map shows
+ *  the thing itself: own and neutral (trees, rocks, cliffs) on charted land, anything of another force only where it is seen right
+ *  now (under fog the player does not know it is there). */
+export const CHARTED = `local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
+local function charted(x, y) return P.force.is_chunk_charted(P.surface, chunk(x, y)) end
+local function shown(e)
+  local p = e.position
+  if not charted(p.x, p.y) then return false end
+  return e.force == P.force or e.force.name == 'neutral' or P.force.is_chunk_visible(P.surface, chunk(p.x, p.y))
+end
+`;
+
 // Shared Lua prelude: P = this player, J = json encoder, inverse-lookup helper.
 const PRE = `local P = game.get_player(A.player)
 local J = helpers.table_to_json
@@ -189,13 +201,12 @@ export async function ready(b: Bridge, player: string, timeoutMs = 90_000, settl
   }
 }
 
-const NEARBY = PRE + `
-local p, r, f, surf = A.center or P.position, A.radius, P.force, P.surface
+const NEARBY = PRE + CHARTED + `
+local p, r, surf = A.center or P.position, A.radius, P.surface
 local es = surf.find_entities_filtered{area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, type = A.types, name = A.names}
 local out = {}
 for _, e in ipairs(es) do
-  local ep = e.position
-  if f.is_chunk_charted(surf, {math.floor(ep.x / 32), math.floor(ep.y / 32)})
+  if shown(e)
      and (A.resources or e.type ~= 'resource') then
     local b = e.bounding_box
     local dx = math.max(b.left_top.x - p.x, 0, p.x - b.right_bottom.x)
@@ -216,7 +227,8 @@ for i = 1, math.min(#out, A.limit) do
 end
 return #res > 0 and J(res) or '[]'`;
 
-/** Entities whose bounding box comes within `radius` tiles of the player (or `center`), nearest first, from charted chunks of this player's surface. */
+/** Entities whose bounding box comes within `radius` tiles of the player (or `center`), nearest first, from charted chunks of this player's
+ *  surface; those of other forces only where the chunk is visible now. */
 export function nearby(
   b: Bridge,
   player: string,
@@ -448,14 +460,13 @@ export async function chat(b: Bridge, sinceTick = -1, limit = 100): Promise<Cons
   return lines.reverse();
 }
 
-const OBSTACLES = PRE + `
-local f, surf, c, r = P.force, P.surface, A.center, A.radius
+const OBSTACLES = PRE + CHARTED + `
+local surf, c, r = P.surface, A.center, A.radius
 local area = {{c.x - r, c.y - r}, {c.x + r, c.y + r}}
-local function charted(x, y) return f.is_chunk_charted(surf, {math.floor(x / 32), math.floor(y / 32)}) end
 local boxes, water, names = {}, {}, {}
 for _, e in ipairs(surf.find_entities_filtered{area = area}) do
   local cm = e.prototype.collision_mask
-  if e.type ~= 'character' and cm and cm.layers.player and charted(e.position.x, e.position.y) then
+  if e.type ~= 'character' and cm and cm.layers.player and shown(e) then
     local b = e.bounding_box
     boxes[#boxes+1] = {b.left_top.x, b.left_top.y, b.right_bottom.x, b.right_bottom.y}
     names[#boxes] = e.name
