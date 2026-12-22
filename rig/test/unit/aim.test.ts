@@ -14,7 +14,7 @@ function fake(states: State[]) {
     if (r.op === 'mouse_move') moves.push({ x: r.x, y: r.y });
     if (r.op !== 'lua' || !String(r.code).includes('walking_state')) return { ok: true, result: JSON.stringify({ alive: true }) };
     const s = states[Math.min(i++, states.length - 1)];
-    return { ok: true, result: JSON.stringify({ position: { x: s.x, y: 0 }, zoom: 1, density: 2, tick: tick += 10, moving: s.moving, selected: s.selected }) };
+    return { ok: true, result: JSON.stringify({ position: { x: s.x, y: 0 }, zoom: 1, density: 2, tick: tick += 10, scale: 1.25, moving: s.moving, selected: s.selected }) };
   }, close() {} };
   const p = new Player(bridge as any, 't');
   return { p, moves };
@@ -41,6 +41,34 @@ test('aim: another tile\'s belt under the mouse that stays there: nothing is cli
   const { p } = fake([{ x: 0, selected: belt(3.5) }]);
   const r = await p.aim(AT, p.toScreen(AT, view(0)), { tile: AT, belt: true });
   assert.ok(!r.ok && /nothing clicked/.test(r.reason), JSON.stringify(r));
+});
+
+test('aim: a drift left after the correction is clicked, but never over another tile\'s belt with a belt in the hand', async () => {
+  const run = async (selected: State['selected'], isBelt: boolean) => {
+    const { p, moves } = fake([{ x: 1 }, { x: 2, selected }]); // the body goes on moving after the correction
+    return { p, moves, r: await p.aim(AT, p.toScreen(AT, view(0)), { tile: AT, belt: isBelt }) };
+  };
+  const bad = await run(belt(3.5), true);
+  assert.ok(!bad.r.ok && /not on the target: nothing clicked/.test(bad.r.reason), JSON.stringify(bad.r));
+  assert.equal(bad.moves.length, 1);
+  for (const [selected, isBelt] of [[undefined, true], [belt(2.5), true], [belt(3.5), false]] as const) {
+    const good = await run(selected, isBelt);
+    assert.deepEqual(good.r, { ok: true, screen: good.p.toScreen(AT, view(2)) });
+  }
+});
+
+test('aim: a point under the hotbar or the side panel is not clicked, at once or after the correction', async () => {
+  for (const screen of [{ x: 640, y: 690 }, { x: 1200, y: 360 }]) {
+    const { p, moves } = fake([{ x: 0 }]);
+    const at = p.toWorld(screen, view(0));
+    const r = await p.aim(at, screen, { tile: at, belt: false });
+    assert.ok(!r.ok && /under the hotbar or the side panel\): nothing clicked/.test(r.reason), JSON.stringify(r));
+    assert.equal(moves.length, 0);
+  }
+  const moved = fake([{ x: -1 }]); // the body stepped back: the target is now under the side panel
+  const at = moved.p.toWorld({ x: 1100, y: 360 }, view(0));
+  const r = await moved.p.aim(at, { x: 1100, y: 360 }, { tile: at, belt: false });
+  assert.ok(!r.ok && /side panel/.test(r.reason), JSON.stringify(r));
 });
 
 test('aim: the belt on the tile itself is allowed, and a hand without a belt does not care about neighbours', async () => {

@@ -416,8 +416,8 @@ export type RowSummary = {
 export type RowResult = ({ ok: true; interrupted?: StopReason; next?: string } & RowSummary) | ({ ok: false; reason: string } & RowSummary);
 export const ASSEMBLERS_SECONDS = 330;
 const AGAIN = 'call build_assemblers again with the same arguments: it goes on where it stopped';
-/** What build_plan says of an entry when a click, a turn or a step had no effect (all four measured on a loaded machine); a second pass mends each. */
-const LOST_CLICK = /^(not placed \(blocked or out of reach\)|out of reach|your own character stands on the spot|stands, but faces (north|east|south|west))$/;
+/** What build_plan says of an entry when a click, a turn or a step had no effect (the first four measured on a loaded machine, the others are refusals of Player.aim); a second pass mends each. */
+const LOST_CLICK = /^(not placed \(blocked or out of reach\)|out of reach|your own character stands on the spot|stands, but faces (north|east|south|west)|(the cursor is not on the target|still walking|off screen|off screen \(under the hotbar or the side panel\)): nothing clicked)$/;
 /** Steps tried once more in one call at most. */
 export const MAX_REPEATS = 2;
 const count = (o: Record<string, number>) => Object.values(o).reduce((a, n) => a + n, 0);

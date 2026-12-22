@@ -323,7 +323,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   before a click (place, open, fast transfer, the start of mining) or a rotate press the screen
   point is worked out again from where the character is now, and the game's selection is
   checked: an entity must be the selected one; with a belt in the hand, another tile's belt
-  under the mouse stops the click. One correction, then nothing is clicked. `place` never
+  under the mouse stops the click, also when drift is left after the correction. A point under
+  the hotbar or the side panel is not clicked. One correction, then nothing is clicked;
+  `build_assemblers` tries a refused placement again (at most twice a call). `place` never
   clicks a belt onto a standing belt facing another way unless a direction is given. Measured
   on 2.1.25 (100 placements each): riding a yellow belt 100 wrong before, 0 after; just after
   a walk 15 wrong before, 0 after; riding an express belt 0 of 50 after. Not covered: `rotate`

@@ -39,7 +39,7 @@ type Meant = { entity: { name: string; position: Pos } } | { tile: Pos; belt: bo
 // What has to be read right before a click: where the screen is centred now and what the game has under the cursor.
 const AIM = `local P = game.get_player(A.player)
 local s = P.selected
-return helpers.table_to_json{position = P.position, zoom = P.zoom, density = P.display_density_scale, tick = game.tick,
+return helpers.table_to_json{position = P.position, zoom = P.zoom, density = P.display_density_scale, tick = game.tick, scale = P.display_scale,
   moving = P.walking_state.walking, selected = s and {name = s.name, type = s.type, position = s.position} or nil}`;
 
 const VIEW = `local P = game.get_player(A.player)
@@ -757,7 +757,7 @@ export class Player {
    * selected when a belt is in the hand. When that does not hold the mouse is moved once more; then nothing is clicked.
    */
   async aim(at: Pos, screen: Pos, meant: Meant): Promise<Result<{ screen: Pos }>> {
-    type Aim = View & { tick: number; moving?: boolean; selected?: SelfState['selected'] };
+    type Aim = View & { tick: number; scale: number; moving?: boolean; selected?: SelfState['selected'] };
     const read = (): Promise<Aim> => senses.query(this.bridge, AIM, { player: this.name });
     for (let attempt = 0; ; attempt++) {
       let now = await read();
@@ -768,12 +768,15 @@ export class Player {
       }
       const fresh = this.toScreen(at, now);
       if (!this.onScreen(fresh)) return { ok: false, reason: 'off screen: nothing clicked' };
+      // The GUI takes a click there; a caller walks so that the target is clear of it (standForClick).
+      if (inGuiBand(fresh, await this.guiRects(now.scale))) return { ok: false, reason: 'off screen (under the hotbar or the side panel): nothing clicked' };
       const over = dist(this.toWorld(screen, now), at) <= AIM_OFF;
       const s = now.selected ?? null;
       const good = 'entity' in meant
         ? s?.name === meant.entity.name && dist(s.position, meant.entity.position) < 0.01
-        // A tile: after one correction a drift that is left (a fast belt) is covered by the fresh point.
-        : over ? !(meant.belt && s && BELT_TYPES.includes(s.type) && dist(s.position, meant.tile) > 0.75) : attempt > 0;
+        // A tile: after one correction a drift that is left (a fast belt) is covered by the fresh point, but never
+        // with a belt in the hand while another tile's belt is under the mouse.
+        : (over || attempt > 0) && !(meant.belt && s && BELT_TYPES.includes(s.type) && dist(s.position, meant.tile) > 0.75);
       if (good) return { ok: true, screen: fresh };
       if (attempt > 0) return { ok: false, reason: 'the cursor is not on the target: nothing clicked', selected: s };
       screen = fresh;
