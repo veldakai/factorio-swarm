@@ -663,9 +663,14 @@ export const rotate: Tool = changing({
   name: 'rotate',
   description:
     'Turn a building so that it faces a direction (hovers it and presses R until it does). Stand within about 10 tiles of it first (walk_to). ' +
-    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)".',
+    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. An inserter picks up from the side you give and drops on the opposite one: to make it carry north, give south. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)".',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y, direction }),
-  run: (h, i) => h.rotateEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.direction as (typeof DIRS)[number]),
+  run: async (h, i) => {
+    const d = i.direction as (typeof DIRS)[number];
+    const r = await h.rotateEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, d);
+    // agents turned a whole row the wrong way twice: say in words what the direction means for an inserter
+    return r.ok && /inserter$/.test(i.name as string) ? { ...r, carries: opposite(d), note: `it picks up from the ${d} side and drops on the ${opposite(d)} side; wrong way round? rotate it to ${opposite(d)}` } : r;
+  },
 }, ['around', 'at']); // nothing enters or leaves the inventory by turning
 
 /** The belt line at a place (drawn on the map, a player follows it with the eye); undefined without one or without a bridge. */

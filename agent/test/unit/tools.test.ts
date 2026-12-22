@@ -287,6 +287,9 @@ test('building tools: direction reaches the primitive, rotate and pick up pass t
   assert.deepEqual(places[1].slice(1), ['transport-belt', { x: 5, y: 6 }]); // no direction: nothing extra is passed
   assert.deepEqual(await run('rotate', hands, { name: 'transport-belt', x: 1, y: 2, direction: 'south' }), { ok: true, entity: { name: 'transport-belt', position: { x: 1, y: 2 }, direction: 'south' } });
   assert.deepEqual(calls.find((c) => c[0] === 'rotateEntity')!.slice(1), [{ name: 'transport-belt', position: { x: 1, y: 2 } }, 'south']);
+  const ins: any = await run('rotate', hands, { name: 'burner-inserter', x: 1, y: 2, direction: 'north' }); // the side it picks up from
+  assert.equal(ins.carries, 'south');
+  assert.match(ins.note, /picks up from the north side and drops on the south side/);
   assert.deepEqual((await run('pick_up_entity', hands, { name: 'transport-belt', x: 1, y: 2 })), { ok: true, gained: { 'transport-belt': 1 } });
   const specs = Object.fromEntries(defaultTools().specs().map((s) => [s.name, s.input_schema as any]));
   for (const [tool, prop] of [['place', 'direction'], ['rotate', 'direction'], ['place_inserter', 'carries']] as const)
