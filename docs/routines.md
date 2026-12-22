@@ -212,7 +212,7 @@ plates to or from it.
 ```
 electric                        burner
 >>>>>>>>>>>>>   feed belt       >>>>>>>>>>   one lane ore, one lane coal
- i  i i  i      inserters        i i i i     the middle two bring coal to the inserters below them
+ i  i i  i      inserters        i i ii      the middle two bring coal to the inserters below them
  FFpFFFFpFF     furnaces,        FFiCiFF     two furnaces share a chest (C)
  FF FFFF FF     poles (p)        FF   FF
  i  i i  i      inserters
