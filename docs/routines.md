@@ -328,8 +328,7 @@ joined at `second_pack`, two rows of labs, one belt that carries both ingredient
    MMM MMM
    MMM MMM
     ii ii     output inserters
- <<<<<<<<<    output belt, runs back to the start
-    i   i     only with labs: inserters and a lab for each machine;
+     i   i     only with labs: inserters and a lab for each machine;
    LLLpLLL    more labs behind these, fed by inserters from lab to lab
 ```
 
@@ -493,7 +492,7 @@ Biters met on the way (counted on the zoomed-out screen):
 | Seen | What it does |
 | --- | --- |
 | 10 or more with the nearest within 40 tiles, or any within 20, and no own loaded turret within 14 | stands a group of up to 8 (3 for fewer than 10) where it is, takes the charge behind it, then goes on by groups of 4, 10 tiles apart, picking the rear ones up |
-| more than 45 | first draws them back to a loaded turret group on the way (its own, one remembered from the screen or one the map shows), else one it sets; waits 10 tiles behind it; repeats until fewer than 30 are seen, at most 4 times |
+| more than 45 | first draws them back to a loaded turret group on the way (its own, one remembered from the screen or one the map shows), else one it sets; makes it up to 14 turrets from the bag, waits just behind its middle; too hurt, it only waits there; repeats until fewer than 30 are seen, at most 4 times |
 
 `dry_run` adds `biters_seen` (on screen from here, zoomed out), `way` (direct or thinned first; with a
 crowd `bring` is at least 14 turrets and 500 magazines) and `armour` when none is worn or the steel for heavy
@@ -543,6 +542,7 @@ turrets, physical damage 1 and 2 and shooting speed 1, evolution 0.15, submachin
 | 12 turrets, 400 magazines | cleared 3 of 3, 229 to 305 s, 2 or 3 turrets lost, 131 to 147 magazines used, health never under 214 |
 | 10 turrets, 300 magazines | cleared 3 of 5, 229 to 239 s, 3 or 4 lost, health never under 214; the other 2 gave up with 5 lost, 2 to 3 spawners left, unhurt |
 
+<<<<<<< HEAD
 2 spawners and 4 small worms (three in a row on the side of approach), 20 biters (3 medium), evolution 0.21, gun turrets,
 physical damage 1 and 2, shooting speed 1 and 2, 12 turrets, 500 magazines, submachine gun, no armour:
 
@@ -551,6 +551,14 @@ physical damage 1 and 2, shooting speed 1 and 2, 12 turrets, 500 magazines, subm
 | cleared 3 of 3 | 159 to 190 s | 2 or 3 | 140 (the other two runs 239 and 250) | 75 to 83 |
 
 Other mixes of 4 or 5 worms, 6 spawners, 6 worms and more than 8 together are not measured; the last three are refused.
+
+Crowd, measured on 2.1.25: the same nest with 90 biters (6 medium) spread 40 tiles towards home, 80 tiles away,
+8 loaded turrets behind the body, 14 turrets and 500 magazines carried, same research, no armour.
+
+| Case | Result |
+| --- | --- |
+| 90 biters | cleared 4 of 4, 293 to 333 s, 1 to 6 turrets lost, 112 to 179 magazines used, health never under 170 |
+| 45 biters, 55 tiles, no base group | cleared 2 of 2, 230 and 253 s, 4 and 2 turrets lost, health never under 238 |
 
 ## Arming from the team's stocks
 

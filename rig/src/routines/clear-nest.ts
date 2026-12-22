@@ -85,8 +85,10 @@ const CROWD_GROUP = 8, HOP_GROUP = 4, HOP = 10, FIRST_LOAD = 5, HOPS = 8, CROWD_
 const COVERED = 14, REFUGE_MIN = 3;
 /** The body draws them from this close. */
 const DRAW_AT = 30;
-/** Behind the group by this much while the drawn biters run in: they have to pass the turrets first. */
-const LURE_POST = 10;
+/** Just behind the middle of the group while the drawn biters run in: all its turrets then shoot what reaches the body. */
+const LURE_POST = 3;
+/** The draw goes forward by these steps and stops as soon as the nearest has come this much closer while the body stood. */
+const DRAW_STEP = 3, LURE_TURRETS = 14, LURE_LOAD = 10, DRAW_WAIT_MS = 300, COMING = 1.5;
 
 export const biters = (c: Pick<Combat, 'enemies'>): number => c.enemies.filter((e) => e.kind === 'unit').reduce((n, e) => n + e.count, 0);
 const nearestBiter = (c: Pick<Combat, 'enemies'>) => c.enemies.filter((e) => e.kind === 'unit').sort((a, b) => a.distance - b.distance)[0];
@@ -487,7 +489,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     }
     return undefined;
   };
-  /** Draws biters and runs home to a turret group that kills them. False when there is no group and none can be set. */
+  /** Draws biters and runs home to a turret group that kills them. False when there is no group and none can be set.
+   *  The group is first made up to LURE_TURRETS from the bag: 8 turrets did not hold 60 biters arriving at once. */
   const lure = async (start: Pos, ahead: Pos): Promise<boolean> => {
     let c = await look();
     let cover = groupOnTheWay(c.position, start, ahead);
@@ -497,16 +500,34 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       cover = await group(c.position, nearestBiter(c)?.nearest ?? ahead, k, GROUP_LOAD);
       if (cover.length < REFUGE_MIN) return false;
     }
-    lures++;
     const post = behindGroup(middle(cover), ahead, LURE_POST);
+    if (c.health! / c.maxHealth < RETREAT_LARGE) { // too hurt to draw: wait behind the group
+      await hold(true);
+      await h.walkTo(post, 1.5, HOME_MS);
+      await calm(CROWD_NEAR);
+      await sleep(REFILL_MS);
+      return true;
+    }
+    const more = Math.min(LURE_TURRETS - cover.length, await bag(TURRET));
+    if (more > 0) {
+      await hold(true);
+      await h.walkTo(post, 1.5, HOME_MS);
+      cover = [...cover, ...await group(post, ahead, more, LURE_LOAD)];
+    }
+    lures++;
     await hold(true);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       c = await look();
       const b = nearestBiter(c);
       if (!b || b.distance <= DRAW_AT || c.health! / c.maxHealth < RETREAT_LARGE) break;
-      const next = towards(c.position, b.nearest, Math.min(6, b.distance - DRAW_AT + 2));
+      const next = towards(c.position, b.nearest, Math.min(DRAW_STEP, b.distance - DRAW_AT + 2));
       if (unsafe(next)) break;
-      await h.walkTo(next, 1, 4000);
+      await h.walkTo(next, 0.5, 4000);
+      // Standing a moment: biters that close in by themselves have seen us, and that is enough of them.
+      const before = nearestBiter(await look());
+      await sleep(DRAW_WAIT_MS);
+      const after = nearestBiter(await look());
+      if (before && after && before.distance - after.distance >= COMING) break;
     }
     note(`lure ${lures}: ${biters(last!)} seen, back to ${cover.length} turrets`);
     const home = await h.walkTo(post, 1.5, HOME_MS);

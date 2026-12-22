@@ -396,10 +396,10 @@ function crowded(first: number, baseGroup = true) {
 test('more biters than measured: drawn back to the turrets behind before anything is built ahead', async () => {
   const w = crowded(90);
   await w.run();
-  const lured = w.notes.findIndex((l) => l.startsWith('lure 1: 90 seen, back to 3 turrets'));
+  const lured = w.notes.findIndex((l) => l.startsWith('lure 1: 90 seen, back to 14 turrets'));
   assert.ok(lured >= 0, w.notes.slice(0, 5).join('\n'));
-  assert.ok(!w.notes.slice(0, lured).some((l) => /^group|^stage/.test(l)));
-  assert.ok(w.walks.some((p) => p.x < -6), 'it ran behind the group');
+  assert.ok(!w.notes.slice(0, lured).some((l) => /^stage|^crowd/.test(l)));
+  assert.ok(w.placed.slice(0, 11).every((p) => p.x < 0), 'the group at home is made up to 14 before drawing');
 });
 
 test('exactly the measured number is not drawn off; with no cover it is met behind a group put down there', async () => {
