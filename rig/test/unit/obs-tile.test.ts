@@ -184,6 +184,20 @@ test('the page draws with textContent only, so game text cannot inject markup', 
   assert.match(PAGE, /textContent/);
 });
 
+test('a store that does not answer gives a 503 and the server lives on', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('loki is away'); });
+  const server = serve(0);
+  await new Promise((r) => server.once('listening', r));
+  const { port } = server.address() as { port: number };
+  const status = (p: string) => new Promise<number>((resolve, reject) => http.get({ host: '127.0.0.1', port, path: p, timeout: 3000 }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode!)); }).on('error', reject));
+  try {
+    assert.equal(await status('/state.json?at=2026-01-01T00:00:00Z'), 503);
+    assert.equal(await status('/'), 200);
+  } finally {
+    server.close(); server.closeAllConnections();
+  }
+});
+
 test('the server serves the page on 127.0.0.1, 404 elsewhere, and stops cleanly', async () => {
   const server = serve(0);
   await new Promise((r) => server.once('listening', r));

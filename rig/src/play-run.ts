@@ -372,9 +372,14 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     await stopping;
     return;
 
+    let tileAt = 0; // the Team panel on stream has a small server of its own: brought back when it is gone, looked at twice a minute
     async function tick(): Promise<void> {
       if (stopAsked()) { await shutdown('swarm play stop'); return; } // asked for while a reload handed the session over
       if (!serverRunning(loadServer(o.name))) { await shutdown('the server stopped'); return; }
+      if (o.stream && Date.now() - tileAt > 30_000) {
+        tileAt = Date.now();
+        try { const l = (await import('./obs.ts')).startTile(); if (l.startsWith('tile started')) note(s, `stream: ${l}`); } catch { /* the panel is not worth the session */ }
+      }
       const spent = sessionSpend(o.agents, since);
       if (spent >= o.sessionCap && !s.capReached) {
         s.capReached = true;

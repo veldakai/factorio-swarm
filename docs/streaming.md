@@ -124,7 +124,8 @@ words, costs, tokens and step counts are never on the tile; text is set with `te
 
 `obs/tile-server.ts` serves it on `127.0.0.1:3031` (`/` the page, `/state.json` the data, `/state.json?at=ISO_TIME` the tile as it was then, also for the page: `/?at=...`).
 It keeps no state: each request replays the last 30 minutes of the agents' log lines from Loki and the gauge from Prometheus, so a restart changes
-nothing a viewer sees. `swarm obs up` starts it (`swarm obs status` lists it, `obs down` stops it). To show it, put it in the layout file as a page:
+nothing a viewer sees. `swarm obs up` starts it (`swarm obs status` lists it, `obs down` stops it), and a session started with `--stream`
+starts it again within half a minute when it is gone. To show it, put it in the layout file as a page:
 `"pages":[{"name":"team","label":"Team","url":"http://127.0.0.1:3031/","w":640,"h":360}]`.
 
 Status: working on recorded runs (headless Chrome shots at 640 x 360, 307 x 173 and 1920 x 1080). Not verified: the OBS browser source itself, the footer lines

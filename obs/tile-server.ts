@@ -63,7 +63,8 @@ export function serve(port = TILE_PORT): http.Server {
     try {
       if (u.pathname === '/state.json') {
         const at = u.searchParams.get('at');
-        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(await stateJson(at ? Date.parse(at) : undefined));
+        const body = await stateJson(at ? Date.parse(at) : undefined); // before the headers: when a store does not answer, the 503 below must still be possible
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
       } else if (u.pathname === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(PAGE);
       else res.writeHead(404).end('not found');
     } catch (e) {

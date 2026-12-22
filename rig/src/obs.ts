@@ -290,7 +290,7 @@ const tilePid = (): number | undefined => {
     return undefined;
   }
 };
-function startTile(): string {
+export function startTile(): string {
   const running = tilePid();
   if (running) return `tile already running (pid ${running}, log ${TILE_LOG})`;
   const pid = spawnDetached(process.execPath, [path.join(ROOT, TILE_NEEDLE)], { cwd: ROOT, outFile: TILE_LOG });
