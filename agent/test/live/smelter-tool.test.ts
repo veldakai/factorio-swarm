@@ -1,6 +1,7 @@
 // Live: the build_smelter tool through the tool guard and the guarded hands over the real Player: a column whose coal belt is empty is
 // built and the coal link is named; with coal on the belt the same call builds nothing and sees it run. The furnaces it built are not
 // remembered as burners to fuel by hand.
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

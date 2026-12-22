@@ -1,5 +1,6 @@
 // Live: hand-crafting an inserter (a circuit, a gear and a plate) works from raw plates, and a failure says why.
 // The fixture sets the research state of 'electronics' (which unlocks the inserter) and gives plates by RCON; it restores the state at the end.
+import '../../src/live-guard.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

@@ -1,4 +1,5 @@
 // Live: clear_nest destroys a nest of spawners and small worms by turret creep, comes home, picks the turrets up.
+import '../../src/live-guard.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from './fixture.ts';

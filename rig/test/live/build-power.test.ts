@@ -1,6 +1,7 @@
 // Live: steam power by input only: pump on a found shore, boiler and engine joined by their connections, poles to a lab.
 // Seed-free: the lake is made by the fixture (water tiles set over RCON on land found near the arena), so any map works.
 // Ground truth over RCON. When no clear land is found near the arena the whole file skips with a message.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

@@ -1,5 +1,6 @@
 // Live: the gather routine on a real client. Fixtures and ground truth through RCON; the routine itself uses input and senses only.
 // Needs a server and one client: FSWARM_SOCK, FSWARM_PLAYER, FSWARM_RCON, FSWARM_RCON_PASS, FSWARM_SERVER_LOG.
+import '../../src/live-guard.ts';
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

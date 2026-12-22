@@ -1,6 +1,8 @@
 // Shared setup for live tests: connects the Player to a running client's bridge and the
 // operator's RCON (ground truth and fixtures only; player code never uses RCON).
 // Env: FSWARM_SOCK, FSWARM_PLAYER, FSWARM_RCON (host:port), FSWARM_RCON_PASS, FSWARM_SERVER_LOG.
+// No live test runs at all without FSWARM_LIVE=1 (rig/src/live-guard.ts).
+import '../../src/live-guard.ts';
 import { fileURLToPath } from 'node:url';
 import { Player } from '../../src/player.ts';
 import { Rcon } from '../../src/rcon.ts';

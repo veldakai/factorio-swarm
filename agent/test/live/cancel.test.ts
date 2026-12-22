@@ -1,7 +1,8 @@
 // Live: a tool call stopped in the middle (agent/src/loop.ts callTool): a long walk, a gather, a setup_power, a chat line, and a routine that
 // ignores its signal. Truth over RCON: the character stands still soon after the stop and nothing changes in the 5 s after the call returned.
 // Seed-free: ore is looked for on the map, the lake is made by the fixture and taken away again. Run against your own server and client:
-//   FSWARM_SOCK=runtime/clients/NAME/bridge.sock FSWARM_PLAYER=NAME FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... node --test agent/test/live/cancel.test.ts
+//   FSWARM_SOCK=runtime/clients/NAME/bridge.sock FSWARM_PLAYER=NAME FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... FSWARM_LIVE=1 node --test agent/test/live/cancel.test.ts
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from '../../../rig/test/live/fixture.ts';

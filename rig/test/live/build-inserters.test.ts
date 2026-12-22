@@ -1,4 +1,5 @@
 // Live: inserters placed so they carry the right way, and a whole chain by hand: drill -> belt -> inserter -> furnace, plates arriving.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

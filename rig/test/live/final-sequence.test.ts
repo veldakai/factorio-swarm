@@ -1,6 +1,7 @@
 // Live: the charter driver's final sequence on a real base. The base is built by operator command (drills and furnaces with a
 // little coal); the agent looks at each machine, the goals latch, the looks age, and the coded sequence (refuel round, evaluate)
 // brings every machine to 20 coal and completes the run without a model call. Compared with RCON ground truth.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

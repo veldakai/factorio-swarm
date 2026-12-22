@@ -1,6 +1,7 @@
 // Live: the boiler on a lake shore is reached and fuelled on foot from four starts: across the lake (the far side), along the
 // shore, inside a shore water square (the game lets a character stand up to a tile into the model's square), and near by.
 // The lake is found by fixture (the longest line of water with free land at its start), nothing is seed specific.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from './fixture.ts';

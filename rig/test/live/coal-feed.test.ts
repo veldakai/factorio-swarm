@@ -1,6 +1,7 @@
 // Live: build_coal_feed from a bag of parts to two boilers in a row that nobody touches again. The coal lies 52 tiles from the boilers, behind a
 // lake and a standing belt. First what is missing, then the build, then 30 game minutes untouched (game.speed raised by the operator)
 // while the engines carry 1.5 MW: the boilers never run out and the engines run (RCON). Then a hole in the belt: the answer names it.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

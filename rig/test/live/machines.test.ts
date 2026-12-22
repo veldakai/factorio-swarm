@@ -1,5 +1,6 @@
 // Live: opening machine and container GUIs, reading them, fast transfer in and out. Every
 // transfer is compared with RCON ground truth on both the player side and the entity side.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,5 +1,6 @@
 // SIGINT during a running suite closes the slot: the runner exits 130 and leaves no slot lock, server or client of its own.
-// Needs slot ev1 (swarm eval run starts and stops it). Run: node --test rig/test/live/eval-signal.test.ts
+// Needs slot ev1 (swarm eval run starts and stops it). Run: FSWARM_LIVE=1 node --test rig/test/live/eval-signal.test.ts
+import '../../src/live-guard.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

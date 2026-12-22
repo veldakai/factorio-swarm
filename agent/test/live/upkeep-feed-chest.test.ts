@@ -3,6 +3,7 @@
 //  (a) hand-feeding at the high draw; (b) a burner inserter and a chest beside the boiler: the chest is topped up, the boiler is not hand-fed;
 //  (c) a false pair (the inserter is gone, the chest is full): the belief is dropped and the boiler is hand-fed in time.
 // Env: FSWARM_SOCK, FSWARM_PLAYER, FSWARM_RCON, FSWARM_RCON_PASS as for every live test; FSWARM_SPEED (default 1) sets the game speed; FSWARM_MINUTES (default 8).
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from '../../../rig/test/live/fixture.ts';

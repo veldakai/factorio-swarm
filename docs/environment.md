@@ -90,7 +90,7 @@ keyboard focus; the bridge cannot stop that. Measured on macOS 27.2, game 2.1.25
 | `open -g` (now) | yes | 0 (Terminal stayed in front through start, join, stop) |
 
 Window ops, profile switch and stop took no focus in either case.
-Regression test: `node --test rig/test/live/focus.test.ts` (needs a server, see the file).
+Regression test: `FSWARM_LIVE=1 node --test rig/test/live/focus.test.ts` (needs a server, see the file).
 
 Because a parked window ignores the mouse, you move it with a command, not by dragging:
 
@@ -502,8 +502,10 @@ is drawn apart from the other six.
 - **Not done yet.** Starting a technology that is not startable yet (queueing its prerequisites),
   reordering the queue, recipes of furnaces and chemical plants.
 
-Tests: `npm test` (pure logic) and `node --test rig/test/live/` (needs a running server
-and clients; uses operator RCON only to set up fixtures and to compare with ground truth).
+Tests: `npm test` (pure logic) and `FSWARM_LIVE=1 node --test --test-concurrency=1
+rig/test/live/` (needs a running server and clients; uses operator RCON only to set up
+fixtures and to compare with ground truth). Without `FSWARM_LIVE=1` every live test file
+is skipped, so a `node --test` with no file named starts nothing.
 
 ## Known limits
 

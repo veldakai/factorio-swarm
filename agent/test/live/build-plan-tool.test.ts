@@ -1,5 +1,6 @@
 // Live: the build_plan tool through the tool guard and the guarded hands over the real Player: it builds, the pieces are recorded as this
 // agent's own and remembered, a human's furnace is left alone, and a chat line stops it between two entities.
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

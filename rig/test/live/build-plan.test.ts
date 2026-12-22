@@ -1,5 +1,6 @@
 // Live: build_plan builds 20 mixed entities in one call, compared with the server's truth; the same call again builds nothing; a
 // damaged plan is finished; what cannot be built is reported before anything is touched.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

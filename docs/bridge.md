@@ -174,7 +174,7 @@ After an update, for the `gui` op:
 | --- | --- |
 | Symbols resolve | `swarm client call NAME '{"op":"gui"}'` answers `ok` |
 | `TextButton` still a `Button` at offset 0 | `disassemble -n 'agui::TextButton::TextButton(agui::ButtonStyle const*)'`: `Button::Button` called on the same `x0` |
-| Class names and nesting | `npm test` (`layout.test.ts` against saved trees), then `node --test rig/test/live/layout.test.ts` on a client with the new game |
+| Class names and nesting | `npm test` (`layout.test.ts` against saved trees), then `FSWARM_LIVE=1 node --test rig/test/live/layout.test.ts` on a client with the new game |
 | No silent fallback | `swarm_agent_gui_layout_fallbacks` stays at 0 in Grafana; a rise means the hands use the measured tables (`fallback` in the primitive's result says why) |
 
 The hands fail closed: an error from the op, missing symbols or a window `layout.ts` no longer

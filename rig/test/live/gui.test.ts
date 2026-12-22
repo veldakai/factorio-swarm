@@ -1,4 +1,5 @@
 // Live: character screen (E) clicks by computed slot layout, building, hand-crafting.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

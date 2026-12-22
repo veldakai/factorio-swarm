@@ -1,5 +1,6 @@
 // Live: the shore look, facing at placement and one setup_power call from far away, on a lake the fixture makes (seed-free).
 // Ground truth over RCON. When no clear land is found near the arena the whole file skips with a message.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

@@ -1,5 +1,6 @@
 // Live: the upkeep round with an empty bag, two burner drills at 0 fuel and a coal chest 15 tiles away fetches the coal itself
 // (takeCoalFromChests), fuels both drills and puts the surplus back: RCON ground truth shows the drills fuelled, the bag at most one stack, the chest holding the rest.
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from '../../../rig/test/live/fixture.ts';

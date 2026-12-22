@@ -1,4 +1,5 @@
 // Live: the clear_nest tool as an agent calls it: dry run, then a small nest, through the agent's hands.
+import '../../../rig/src/live-guard.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from '../../../rig/test/live/fixture.ts';

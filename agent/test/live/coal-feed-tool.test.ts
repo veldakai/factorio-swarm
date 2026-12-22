@@ -1,5 +1,6 @@
 // Live: the build_coal_feed tool through the tool guard and the guarded hands over the real Player: the bill, a chat line that stops it
 // before the first piece, then a small feed (2 drills, coal 25 tiles away) that brings coal into the boiler; the pieces are this agent's own.
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

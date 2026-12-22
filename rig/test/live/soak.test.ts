@@ -1,5 +1,6 @@
-// Live soak (2 min, opt-in with FSWARM_SOAK=1): self + nearby at ~20 Hz while walking back and
+// Live soak (2 min, opt-in with FSWARM_SOAK=1 and FSWARM_LIVE=1): self + nearby at ~20 Hz while walking back and
 // forth must not desync the client (still connected, server tick advancing, no errors).
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

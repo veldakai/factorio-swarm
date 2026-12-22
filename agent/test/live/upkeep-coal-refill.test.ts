@@ -1,7 +1,8 @@
 // Live: a burner drill on coal drops into a chest; the agent empties the chest and looks at it; two furnaces 20 tiles away stand at 0 fuel
 // and the bag is empty. After 4 game minutes the upkeep round must reckon the chest refilled (estimate), walk to it, take coal and fuel the
 // furnaces with no hand-mining. RCON gives the ground truth (chest, furnace fuel, bag) and the seconds the step took.
-//   FSWARM_SOCK=runtime/clients/NAME/bridge.sock FSWARM_PLAYER=NAME FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... node --test agent/test/live/upkeep-coal-refill.test.ts
+//   FSWARM_SOCK=runtime/clients/NAME/bridge.sock FSWARM_PLAYER=NAME FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... FSWARM_LIVE=1 node --test agent/test/live/upkeep-coal-refill.test.ts
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from '../../../rig/test/live/fixture.ts';

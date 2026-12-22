@@ -393,7 +393,7 @@ Passes against server `dev`, client `a1`. It is not part of `npm test`.
 
 ```
 ./swarm server start dev && ./swarm client start a1 --server dev
-node --test agent/test/live/
+FSWARM_LIVE=1 node --test --test-concurrency=1 agent/test/live/
 ```
 
 Observed: `insert_into` leaves no window open (it must click in the world), so

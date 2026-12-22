@@ -1,6 +1,7 @@
 // Live: slot clicks follow the window where the game put it (widget tree at the moment of the click). Take from a
 // chest, fuel and feed a furnace, fuel a drill, packs into a lab, an item from the bag: each checked against the server.
 // Then the character window and a furnace window are dragged by their title bars and the same clicks still land.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

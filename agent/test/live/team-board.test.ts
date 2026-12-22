@@ -6,6 +6,7 @@
 // Needs: server dev-b (peaceful map: swarm server create dev-b --seed 4242 --map-gen-settings eval/maps/eval-gen.json
 // --map-settings eval/maps/eval-settings.json --no-auto-pause) and clients b1, b2 on it (swarm client start b1 --server dev-b).
 // Skips when they are not there. Env FSWARM_B_SERVER names another server.
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

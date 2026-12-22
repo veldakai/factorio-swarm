@@ -1,6 +1,7 @@
 // Live: a client with the map open (a human, or an agent stopped mid look_map) is put right at the start of a run, and a stopped run leaves
 // the client in the plain game view. A scripted model (no network, no spend). Run against your own server and client:
-//   FSWARM_SOCK=runtime/clients/ch1/bridge.sock FSWARM_PLAYER=ch1 FSWARM_RCON=127.0.0.1:RCONPORT FSWARM_RCON_PASS=... node --test agent/test/live/clean-handover.test.ts
+//   FSWARM_SOCK=runtime/clients/ch1/bridge.sock FSWARM_PLAYER=ch1 FSWARM_RCON=127.0.0.1:RCONPORT FSWARM_RCON_PASS=... FSWARM_LIVE=1 node --test agent/test/live/clean-handover.test.ts
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import assert from 'node:assert/strict';

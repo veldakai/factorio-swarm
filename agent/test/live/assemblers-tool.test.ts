@@ -2,6 +2,7 @@
 // science, which feeds labs. Nobody touches them for 5 game minutes and the packs are counted by the server (RCON). Then a row with three
 // ingredients into chests, a row that starts from chests filled by hand, a row made longer, and links broken on purpose that it must name.
 // Plates come from bottomless chests through loaders.
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

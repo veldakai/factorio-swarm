@@ -1,5 +1,6 @@
 // Live: a tool or round that changes a machine ends by looking at it, so the goal check "with 8 or more fuel" over the machines it
 // fuelled is done with no further look, and the recorded fuel equals the server's. Also measures what the look after the act costs.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

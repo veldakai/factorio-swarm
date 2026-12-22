@@ -1,5 +1,6 @@
 // Live test of the map report: a throwaway server named pm (no client): the scan answers within seconds, agrees with the server's
 // own truth, a seed gives the same report twice, and discarding removes the process and the save. Needs no client.
+import '../../src/live-guard.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

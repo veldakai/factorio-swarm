@@ -1,5 +1,6 @@
 // Live: place_inserter's result names what stands at each end of the arm (pickupFrom, dropInto), checked against what is on the tiles.
 // A just-placed inserter has no drop target until its first swing, so the names come from the tiles the arm points at.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

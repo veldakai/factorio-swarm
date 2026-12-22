@@ -1,5 +1,6 @@
 // Live: the route_belt tool through the tool guard and the guarded hands over the real Player: a waiting chat line stops it before the
 // first belt, the next call builds the run round a chest row, and the belts are recorded as this agent's own.
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

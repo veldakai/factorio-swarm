@@ -1,4 +1,5 @@
 // Live: regressions for the hand and sense defects the seed study found (docs/environment.md, hands).
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

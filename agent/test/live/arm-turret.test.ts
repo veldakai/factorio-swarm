@@ -1,5 +1,6 @@
 // Live: from a character with a pistol, craft firearm magazines (they land in the weapon's ammo slot) and arm two gun turrets with
 // the tools only; set_recipe and feed_lab called from 30 tiles away walk first. Ground truth by RCON (fixtures and comparing only).
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from '../../../rig/test/live/fixture.ts';

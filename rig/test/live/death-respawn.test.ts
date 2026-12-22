@@ -1,6 +1,7 @@
 // Live: a killed character. The primitive layer reports dead with the countdown, waits, is ready again after the respawn with nothing
 // held and an empty bag; the corpse is emptied by the gestures of a player (walk there, mine it) and the server's bag shows the items back;
 // the death watch (agent/src/death.ts) finds the death, waits, writes the fact and says one line. The kill is the operator's fixture (RCON).
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, close } from './fixture.ts';

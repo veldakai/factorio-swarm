@@ -1,4 +1,5 @@
 // Live: each look agrees with the server's ground truth (RCON), makes its gesture, and is remembered.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

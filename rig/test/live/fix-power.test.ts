@@ -1,6 +1,7 @@
 // Live: fix_power on the case of a real game: a working plant, a line of small poles with one gap of 7.62 tiles, a drill without power 108
 // tiles away. One call names the gap, puts one pole in it and the drill works. Then the boiler is empty and the coal is in the bag.
 // The scene is built over RCON on ground the fixture levels (grass, one ore field), so no seed matters. Ground truth over RCON.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // Live: the combat sense sees the alert and the biters, and the fight routine kills them with the real shoot key.
+import '../../src/live-guard.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

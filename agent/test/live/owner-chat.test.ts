@@ -1,6 +1,7 @@
 // Live: the owner is always heard. The real console of a client (Player.heard), the real Ears, a scripted classifier (no credentials needed).
 // Lines come from the server console (RCON plain text is chat from "<server>", named as the owner). Run against your own server and client:
-//   FSWARM_SOCK=runtime/clients/NAME/bridge.sock FSWARM_PLAYER=NAME FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... node --test agent/test/live/owner-chat.test.ts
+//   FSWARM_SOCK=runtime/clients/NAME/bridge.sock FSWARM_PLAYER=NAME FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... FSWARM_LIVE=1 node --test agent/test/live/owner-chat.test.ts
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, env } from '../../../rig/test/live/fixture.ts';

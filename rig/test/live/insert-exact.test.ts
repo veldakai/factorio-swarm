@@ -1,4 +1,5 @@
 // Live: insert_into with a count puts exactly that many into a gun turret and a lab (drop-item key), against RCON ground truth.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

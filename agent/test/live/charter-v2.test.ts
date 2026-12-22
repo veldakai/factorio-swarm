@@ -2,6 +2,7 @@
 // burner drills on iron ore and two stone furnaces where the drills drop, through the real tools, looks and Player; the
 // driver checks the goals from what the looks remembered; RCON is the ground truth. Needs a running server and client:
 //   FSWARM_SOCK=runtime/clients/c1/bridge.sock FSWARM_PLAYER=c1 FSWARM_RCON=127.0.0.1:27131 FSWARM_SERVER_LOG=runtime/servers/dev-c/factorio-current.log
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

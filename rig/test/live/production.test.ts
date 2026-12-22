@@ -2,6 +2,7 @@
 // output chest) with a known rate is built over RCON; the look's numbers must match the server's flow statistics and the gears
 // that really arrived in the chest, the rate check must go unknown, not done, done as the line runs, and the window must be
 // closed afterwards. RCON is for the fixture and the ground truth only.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,5 +1,6 @@
 // Live: the refuel round on real burner machines, compared with RCON ground truth (the fuel slot of every machine and the
 // coal in the bag), and the tools that keep Memory true (insert_into reads the machine again, place remembers the machine).
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

@@ -1,5 +1,6 @@
 // Live: a target in reach but off the safe screen (8 tiles straight up or down, under the hotbar) is placed on and
 // reached at the first try: the character takes the few steps first. Fixtures and ground truth over RCON.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

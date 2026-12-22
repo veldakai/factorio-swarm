@@ -1,6 +1,7 @@
 // Live: ready() after a fresh join. A new world starts with the crash-site cutscene (about 900 ticks) in which the game answers
 // no hover; ready() must wait it out and then report ok, and the first hover afterwards must be answered at normal speed.
 // Own server and client (never a1, a2 or dev), made here and removed at the end; needs about 2 GB of memory and 2 minutes.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

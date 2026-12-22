@@ -1,5 +1,6 @@
 // Live: build_smelter between the ends of an ore belt and a coal belt. The column runs by itself: after 10 game minutes in which nobody
 // touches it every furnace works and the plates lie in the chests (RCON). Ore and coal come from bottomless chests through loaders.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, env } from './fixture.ts';

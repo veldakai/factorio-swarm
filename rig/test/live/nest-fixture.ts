@@ -1,4 +1,5 @@
 // Fixture for the clear_nest live tests: the character armed for the job and a nest 55 tiles east (RCON, tests only).
+import '../../src/live-guard.ts';
 import { arena } from './fixture.ts';
 
 type Truth = (lua: string) => Promise<any>;

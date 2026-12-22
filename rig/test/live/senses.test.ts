@@ -1,4 +1,5 @@
 // Live: senses agree with the server's ground truth (RCON).
+import '../../src/live-guard.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, connectOther, arena, close } from './fixture.ts';

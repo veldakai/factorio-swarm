@@ -1,4 +1,5 @@
 // Live: motor primitives, each checked against the server (RCON) after acting through input.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

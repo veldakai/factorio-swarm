@@ -1,4 +1,5 @@
 // Live: placing with a direction, rotating and picking up entities, by input only; ground truth over RCON.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

@@ -1,5 +1,6 @@
 // Live: the place tool while the character stands on the target tile (the drop tile of a burner drill), and with an item
-// lying there. Ground truth over RCON. Run: FSWARM_SOCK=.../po1/bridge.sock FSWARM_PLAYER=po1 FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... node --test rig/test/live/place-own.test.ts
+// lying there. Ground truth over RCON. Run: FSWARM_SOCK=.../po1/bridge.sock FSWARM_PLAYER=po1 FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... FSWARM_LIVE=1 node --test rig/test/live/place-own.test.ts
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

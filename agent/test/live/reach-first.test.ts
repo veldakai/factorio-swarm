@@ -1,4 +1,5 @@
 // Live: look_at, insert_into and take_from on a furnace 60 tiles away walk within reach first, then do their job (real Player and Looks).
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from '../../../rig/test/live/fixture.ts';

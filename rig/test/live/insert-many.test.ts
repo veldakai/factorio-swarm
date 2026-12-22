@@ -1,5 +1,6 @@
 // Live: insert_into with many items takes few clicks: the count lands (exact in a chest, up to a fifth short in a machine),
 // nothing stays on the cursor or falls on the ground. Server truth by RCON.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

@@ -1,6 +1,7 @@
 // Live smoke: a scripted model (no network) drives the real tool registry, real Looks and the real Player in a
 // running client. Checks the outcome, the tool results, RCON ground truth, the trace and a clean ending.
 // Some steps are functions: they read the previous tool result and pick the next target from it.
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

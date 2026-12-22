@@ -1,5 +1,6 @@
 // Live: a machine without power is told why (place_inserter, look_at, wait_until), and a pole at the suggested spot powers it.
 // Seed-free: the lake and the plant are built by the fixture (water tiles over RCON, then the power routine by input); ground truth over RCON.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

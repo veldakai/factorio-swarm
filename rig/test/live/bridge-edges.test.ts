@@ -1,5 +1,6 @@
 // Live: a slow or dying connection never causes late or stuck input, and a runaway query is stopped.
 // Needs a client with the bridge of this checkout (make -C bridge exp, swarm client start NAME --bridge exp).
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

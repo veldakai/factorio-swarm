@@ -1,6 +1,7 @@
 // Live: the research screen, starting and queueing technologies, and feeding a lab. Every result
 // is compared with RCON ground truth (the force's research queue, the lab's inventory).
 // Fixtures set up the research state and give the lab power with an energy interface.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

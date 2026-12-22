@@ -3,6 +3,7 @@
 // Env: FSWARM_FOCUS_SERVER (default dev), FSWARM_FOCUS_CLIENT (default focus1).
 // A steal can only happen while the app this test was started from (Terminal, an editor) is in front,
 // so run it from a terminal you are looking at; the test says which app was in front.
+import '../../src/live-guard.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';

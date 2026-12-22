@@ -1,8 +1,9 @@
 // Live: a chat line interrupts a long gather. A scripted model calls gather for 60 ore (about 2 minutes by hand); 20 s in, the
 // operator side says a line (RCON plain text is chat from "<server>", as a second player would). The test measures the seconds from
 // that line to the end of the routine. No credentials: the chat-line reflex is a stub. Run against your own server and client:
-//   FSWARM_SOCK=runtime/clients/ci1/bridge.sock FSWARM_PLAYER=ci1 FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... node --test agent/test/live/chat-interrupt.test.ts
+//   FSWARM_SOCK=runtime/clients/ci1/bridge.sock FSWARM_PLAYER=ci1 FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... FSWARM_LIVE=1 node --test agent/test/live/chat-interrupt.test.ts
 // Needs a peaceful map with iron ore (swarm server create --map-gen-settings eval/maps/eval-gen.json ...).
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

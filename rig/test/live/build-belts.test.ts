@@ -1,4 +1,5 @@
 // Live: belt runs laid by dragging with the mouse held; every tile read back from the server.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

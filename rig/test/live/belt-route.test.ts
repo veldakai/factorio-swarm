@@ -1,5 +1,6 @@
 // Live: route_belt lays a belt round a lake and under a standing belt, compared with the server's truth, and an item put on the first
 // tile arrives on the last. The same call again builds nothing; a run with a hole is finished.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

@@ -3,6 +3,7 @@
 // the inventory beside it, furnace output, lab input), a recipe set through the picker twice (without and
 // with a recipe, so both ways the picker opens), and a technology started. Needs a client whose bridge
 // has the gui op. Prints how far the measured tables are from the screen.
+import '../../src/live-guard.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';

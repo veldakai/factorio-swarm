@@ -1,7 +1,8 @@
 // Live: chat reaches the agent. A scripted operator, real Haiku for the reflexes, the real client. Lines come from the server
 // console (RCON plain text is chat from "<server>"). Needs credentials (ANTHROPIC_API_KEY or ANTHROPIC_PROFILE) or it skips.
 // Run against your own server and client, for example:
-//   FSWARM_SOCK=runtime/clients/r1/bridge.sock FSWARM_PLAYER=r1 FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... ANTHROPIC_PROFILE=swarm node --test agent/test/live/chat-rules.test.ts
+//   FSWARM_SOCK=runtime/clients/r1/bridge.sock FSWARM_PLAYER=r1 FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... ANTHROPIC_PROFILE=swarm FSWARM_LIVE=1 node --test agent/test/live/chat-rules.test.ts
+import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,6 +1,7 @@
 // Live: the boiler is fuelled first by the upkeep path. A fixture plant (pump stand-in, boiler, engine, a lab and an assembling machine
 // drawing power), the boiler holding 3 coal, coal in a chest 20 tiles away: over 5 game minutes the boiler never reaches 0 (RCON ground truth),
 // and holds the target afterwards. Then with no coal anywhere: the board hears it once. Also measures the coal the small plant burns.
+import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
