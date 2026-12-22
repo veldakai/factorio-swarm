@@ -555,3 +555,9 @@
 {"at":"2026-12-22T13:28:26.989Z","item":"assembler-row","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"layout and routine for a row of assemblers"}
 {"at":"2026-12-22T14:24:28.210Z","item":"fix-power","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"fix_power: trace a no_power machine to the plant and mend the pole line"}
 {"at":"2026-12-22T14:50:23.999Z","item":"look-threats","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"threats sense, look_threats tool, defence playbook"}
+{"at":"2026-12-22T15:00:27.661Z","item":"assembler-row","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing build_assemblers: code, unit tests, types"}
+{"at":"2026-12-22T15:00:28.073Z","item":"look-threats","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing look_threats sense, tool, reminder, charter"}
+{"at":"2026-12-22T15:02:35.627Z","item":"assembler-row","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"fix: honest answer, ore, resume, claim in build_assemblers"}
+{"at":"2026-12-22T15:03:55.026Z","item":"look-threats","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fixing review findings: reminder channel, own turrets, fed burners, turret goal, fog note"}
+{"at":"2026-12-22T15:06:59.296Z","item":"fight","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"alerts sense, fight tool, attack notice"}
+{"at":"2026-12-22T15:11:44.206Z","item":"fix-power","phase":"blocked","note":"tool is on main (8373bbf); map fix, live test, docs and playbooks (a3eea3b) wait on the branch: swarm land refused 4 times on belt-route timing tests under machine load"}

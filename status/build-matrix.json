@@ -867,21 +867,28 @@
           "title": "build_assemblers: a row of machines on one recipe, fed and emptied by belts",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "layout and routine for a row of assemblers"
+          "note": "fix: honest answer, ore, resume, claim in build_assemblers"
         },
         {
           "id": "fix-power",
           "title": "fix_power: trace a dead power line to its break and repair it",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-22",
-          "note": "fix_power: trace a no_power machine to the plant and mend the pole line"
+          "note": "tool is on main (8373bbf); map fix, live test, docs and playbooks (a3eea3b) wait on the branch: swarm land refused 4 times on belt-route timing tests under machine load"
         },
         {
           "id": "look-threats",
           "title": "look_threats: see nests and pollution on the map, and defend in time",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "threats sense, look_threats tool, defence playbook"
+          "note": "fixing review findings: reminder channel, own turrets, fed burners, turret goal, fog note"
+        },
+        {
+          "id": "fight",
+          "title": "fight: attack alerts are noticed, and an agent defends the base with gun and turrets",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "alerts sense, fight tool, attack notice"
         }
       ]
     },
