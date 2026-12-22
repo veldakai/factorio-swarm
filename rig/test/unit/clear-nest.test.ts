@@ -1,7 +1,8 @@
 // clear_nest against fake hands: refusals, the too-big rule, and that a failing sense leaves no key held.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACID_CLEAR, clearNest, lacking, tooBig, MIN_AMMO, MIN_TURRETS, WORM_SAFE, type Nest, type NestHands, type Screen } from '../../src/routines/clear-nest.ts';
+import { inCleanup, Cancelled } from '../../src/cancel.ts';
+import { ACID_CLEAR, clearNest, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, type Nest, type NestHands, type Screen } from '../../src/routines/clear-nest.ts';
 import type { Combat } from '../../src/combat.ts';
 import { Player } from '../../src/player.ts';
 
@@ -87,6 +88,76 @@ test('turrets are put down without a step, from outside worm range and clear of 
     for (const a of acid) assert.ok(Math.hypot(a.x - c.me.x, a.y - c.me.y) >= ACID_CLEAR - 1, JSON.stringify(c));
     assert.ok(Math.hypot(c.at.x - c.me.x, c.at.y - c.me.y) <= 8.5);
   }
+});
+
+const worm = (x: number, y = 0, name?: string): Nest => ({ x, y, worm: true, ...(name ? { name } : {}) });
+const spawner = (x: number, y = 0): Nest => ({ x, y, worm: false, name: 'biter-spawner' });
+
+/** A body that walks where told, and a screen that shows (with names) what is within 40 tiles across and 33 up and down. */
+function world(real: Nest[], charted: Nest[] = real.map(({ name, ...n }) => n)) {
+  const me = { x: 0, y: 0 }, log: string[] = [], placed: { x: number; y: number }[] = [], walks: { x: number; shooting: boolean }[] = [];
+  let down = false, t = 0, closest = Infinity;
+  const h: NestHands = {
+    ...hands(6, log),
+    key: async (k, d) => { down = d; log.push(`${k} ${d ? 'down' : 'up'}`); },
+    walkTo: async (to) => { me.x = to.x; me.y = to.y; walks.push({ x: to.x, shooting: down }); for (const n of real) closest = Math.min(closest, Math.hypot(n.x - me.x, n.y - me.y)); return { ok: true }; },
+    place: async (_i, at) => { placed.push(at); return { ok: true }; },
+  };
+  const screen = async (): Promise<Screen> => ({
+    box: { x1: me.x - 40, y1: me.y - 33, x2: me.x + 40, y2: me.y + 33 },
+    nests: real.filter((n) => Math.abs(n.x - me.x) <= 40 && Math.abs(n.y - me.y) <= 33), turrets: placed, acid: [],
+  });
+  const run = (o: Partial<Parameters<typeof clearNest>[1]> = {}) => clearNest(h, {
+    target: { x: 100, y: 0 }, maxSeconds: 60, charted, screen, read: async () => combat({ position: { ...me }, magazines: 120 }),
+    now: () => (t += 100), sleep: async () => {}, ...o,
+  });
+  return { h, me, log, placed, walks, run, screen, closest: () => closest };
+}
+
+test('a medium worm is seen on the way in: nothing is built, its range is not entered, and it walks home shooting', async () => {
+  const w = world([worm(100, 0, 'medium-worm-turret'), spawner(110)]);
+  const r = await w.run();
+  assert.match(r.reason, /medium-worm-turret/);
+  assert.deepEqual(w.placed, []);
+  assert.ok(w.closest() > 30, String(w.closest()));
+  assert.deepEqual([w.me.x, w.walks.at(-1)!.shooting], [0, true]);
+  assert.equal(w.log.filter((l) => l.startsWith('Space')).at(-1), 'Space up');
+});
+
+test('the whole linked base is counted when the aim is at its edge, up to exactly the link distance', async () => {
+  const big = [spawner(100), spawner(140), spawner(180)];
+  assert.equal(linkedBase(big, { x: 61, y: 0 }).length, 3);
+  assert.equal(linkedBase([spawner(100), spawner(140.1)], { x: 61, y: 0 }).length, 1);
+  const r = await world(big).run({ target: { x: 61, y: 0 } });
+  assert.match(r.reason, /3 spawners/);
+});
+
+test('a worm seen outside the base is kept clear of by its own range', () => {
+  assert.deepEqual(['small', 'medium', 'big', 'behemoth'].map((s) => wormRange(worm(0, 0, `${s}-worm-turret`))), [25, 30, 38, 48]);
+});
+
+test('success walks home with the shoot key down', async () => {
+  const real = [spawner(100)];
+  const w = world(real);
+  const screen = async () => { if (w.placed.length) real.length = 0; return w.screen(); };
+  const r = await w.run({ screen });
+  assert.equal(r.cleared, true, r.reason);
+  assert.deepEqual([w.me.x, w.walks.at(-1)!.shooting], [0, true]);
+});
+
+test('after a stop the shoot key still comes up and the screen zooms back', async () => {
+  const w = world([spawner(100)]);
+  const stop = new AbortController();
+  let stopped = false;
+  const gate = <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) => async (...a: A) => { if (stopped && !inCleanup()) throw new Cancelled('chat'); return fn(...a); };
+  w.h.wheel = gate(w.h.wheel);
+  w.h.key = gate(w.h.key) as NestHands['key'];
+  const walk = w.h.walkTo;
+  w.h.walkTo = async (...a) => { stopped = true; stop.abort(new Cancelled('chat')); return walk(...a); };
+  const screen = async () => ({ ...(await w.screen()), box: { x1: -20, y1: w.log.some((l) => l === 'wheel -1') ? -33 : -10, x2: 20, y2: w.log.some((l) => l === 'wheel -1') ? 33 : 10 } });
+  await w.run({ signal: stop.signal, screen });
+  assert.ok(w.log.includes('wheel 1'), w.log.join());
+  assert.equal(w.log.filter((l) => l.startsWith('Space')).at(-1), 'Space up');
 });
 
 test('place with walk false takes no step: a spot too far is out of reach', async () => {

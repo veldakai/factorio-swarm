@@ -431,9 +431,14 @@ screen, health, gun; reads only).
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
 `x`, `y`, `max_seconds` (60 to 240), `dry_run`. It refuses without a loaded gun, 4 gun turrets and
-80 firearm magazines, and on more than 2 spawners, more than 3 worms or a medium or bigger worm. A first group of
-turrets goes down outside worm range, then one turret at a time inside range of the outermost worm
-or spawner. A chat line or death stops it; turrets then stay out.
+80 firearm magazines, and on more than 2 spawners, more than 3 worms or a medium or bigger worm. These count
+the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps of up to 40. Worm sizes show
+only on screen, so they are checked on the way in, before anything is built. A first group of turrets goes down
+outside worm range, then one turret at a time inside range of the outermost worm or spawner. Afterwards, cleared or
+not, it walks back to where it started, shooting what follows. A chat line or death stops it; turrets then stay out.
+
+The size check on the way in and the walk home are unit tested only; the live figures below are from before them.
+A behemoth worm (range 48), or a big one (38) straight above or below, can reach the body before it is on screen.
 
 | Rule | Why |
 | --- | --- |

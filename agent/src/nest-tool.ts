@@ -3,19 +3,23 @@ import type { Looks } from '../../rig/src/looks.ts';
 import { readCombat } from '../../rig/src/combat.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
-import { clearNest, lacking, readScreen, tooBig, CLEAR_NEST, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { clearNest, lacking, linkedBase, mergeNests, readScreen, tooBig, CLEAR_NEST, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { LINK_TILES } from '../../rig/src/threats.ts';
 import { powerHands } from './hands-guard.ts';
 import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
 
-/** Open the map on the nest, read its worms and spawners, close it. */
+/** As far round the target as the map is read: a base reaches past the point aimed at. */
+const MAP_RADIUS = NEST_RADIUS + 2 * LINK_TILES;
+
+/** Open the map on the nest, read every worm and spawner it shows there, close it. */
 async function charted(h: Hands, x: number, y: number): Promise<Nest[]> {
   const looks = h.looks as unknown as Looks; // the sense needs the bridge; it only reads
-  const r = NEST_RADIUS;
+  const r = MAP_RADIUS;
   try {
     const shown = await looks.map({ left_top: { x: x - r, y: y - r }, right_bottom: { x: x + r, y: y + r } }, { refresh: true, keepOpen: true });
     if (!shown.ok) throw new Error(`could not look at the map there: ${shown.reason}`);
     const t = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
-    return t.nests.filter((n) => Math.hypot(n.x - x, n.y - y) <= r);
+    return t.nests;
   } finally {
     await h.closeMap().catch(() => {});
   }
@@ -25,7 +29,7 @@ async function charted(h: Hands, x: number, y: number): Promise<Nest[]> {
 export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'clear_nest',
   description:
-    `Destroy a small biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms; bigger ones it refuses) by turret creep and come back: puts gun turrets in range of one worm or spawner at a time, loads them, shoots what charges, moves the turrets forward and picks them up after. ` +
+    `Destroy a small biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms; counting all linked to the one aimed at; bigger ones it refuses) by turret creep and come back: puts gun turrets in range of one worm or spawner at a time, loads them, shoots what charges, moves the turrets forward and picks them up after. ` +
     'Carry at least 4 gun-turret, 80 firearm-magazine and a gun with ammunition (submachine gun is best); take 6 turrets and 120 magazines when you can. x, y: the nest, from look_threats. Say in chat that you go. ' +
     'First call it with dry_run true: it says what you lack and how big the nest is. Breaks off when too hurt or out of parts; a chat line stops it (turrets then stay out there).',
   input_schema: {
@@ -51,14 +55,16 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
     const hands = powerHands(h) as unknown as NestHands;
     let nests: Nest[];
     try { nests = await charted(h, target.x, target.y); } catch (e) { return { ok: false, reason: (e as Error).message }; }
-    if (!nests.length) return { ok: false, reason: `no worm or spawner is charted within ${NEST_RADIUS} tiles of there` };
-    const spawners = nests.filter((n) => !n.worm).length, worms = nests.length - spawners;
+    let base = linkedBase(nests, target);
+    if (!base.length) return { ok: false, reason: `no worm or spawner is charted within ${NEST_RADIUS} tiles of there` };
     if (i.dry_run) {
       try {
         const c = await readCombat(hands.bridge, hands.name);
         const near = (await readScreen(hands.bridge, hands.name)).nests; // worm sizes show only when on screen
         const lack = lacking(c, (await h.self()).inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), 0));
-        const big = tooBig([...nests, ...near.filter((n) => n.name && !n.name.startsWith('small') && Math.hypot(n.x - target.x, n.y - target.y) <= NEST_RADIUS)]);
+        base = linkedBase(mergeNests(nests, near), target);
+        const big = tooBig(base);
+        const spawners = base.filter((n) => !n.worm).length, worms = base.length - spawners;
         return {
           ok: true, dry_run: true, spawners, worms, distance: Math.round(Math.hypot(c.position.x - target.x, c.position.y - target.y)),
           lacking: lack, advice: big ? `do not: ${big}` : lack.length ? 'get what is lacking first' : 'go: worm sizes are checked again on arrival',

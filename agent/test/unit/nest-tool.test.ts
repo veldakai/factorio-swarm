@@ -1,0 +1,37 @@
+// Unit: clear_nest's dry run counts each nest once, the map read and the screen read together, and counts the linked base.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Player } from '../../../rig/src/player.ts';
+import { noBoardHands } from '../../src/hands-guard.ts';
+import { nestTool } from '../../src/nest-tool.ts';
+
+/** The real Player over a bridge that answers the three senses: the map (no names), the screen (entity names) and combat. */
+function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: number; y: number; worm: boolean; name: string }[]) {
+  const bridge = { raw: async (r: any) => {
+    const code = JSON.stringify(r);
+    const out = code.includes('polluted') ? { nests: map, own: [], polluted: [], turrets: [] }
+      : code.includes('acid') ? { box: { x1: -60, y1: -40, x2: 60, y2: 40 }, nests: screen, turrets: [], acid: [] }
+      : { tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 120, loadedSlot: 1, selectedSlot: 1, spare: 0 };
+    return { ok: true, result: JSON.stringify(out) };
+  }, close() {} };
+  const p = new Player(bridge as never, 't');
+  Object.assign(p, { closeMap: async () => ({ ok: true }), self: async () => ({ inventory: [{ name: 'gun-turret', count: 6 }] }) });
+  const rect = { left_top: { x: -200, y: -200 }, right_bottom: { x: 200, y: 200 } };
+  return noBoardHands(Object.assign(p, { looks: { p, map: async () => ({ ok: true, value: { rect } }) } }) as never);
+}
+const dry = (h: ReturnType<typeof hands>, x: number) => nestTool().run(h, { x, y: 0, max_seconds: 240, dry_run: true }) as Promise<any>;
+
+test('dry run: 2 spawners and 1 small worm on screen and on the map are counted once', async () => {
+  const names = [['biter-spawner', false, 30], ['spitter-spawner', false, 36], ['small-worm-turret', true, 33]] as const;
+  const r = await dry(hands(names.map(([, worm, x]) => ({ x, y: 0, worm })), names.map(([name, worm, x]) => ({ x, y: 0, worm, name }))), 33);
+  assert.deepEqual([r.ok, r.spawners, r.worms, r.advice.startsWith('go')], [true, 2, 1, true], JSON.stringify(r));
+});
+
+test('dry run: aiming at the edge of a base counts all of it, and a medium worm on screen is refused', async () => {
+  const map = [{ x: 30, y: 0, worm: false }, { x: 65, y: 0, worm: false }, { x: 100, y: 0, worm: false }];
+  const r = await dry(hands(map, []), -5);
+  assert.deepEqual([r.spawners, r.worms], [3, 0]);
+  assert.match(r.advice, /do not: too big: 3 spawners/);
+  const m = await dry(hands([{ x: 30, y: 0, worm: true }], [{ x: 30, y: 0, worm: true, name: 'medium-worm-turret' }]), 30);
+  assert.deepEqual([m.worms, /medium-worm/.test(m.advice)], [1, true]);
+});
