@@ -175,7 +175,10 @@ what was sent is sent.
 
 A key shows its state, pushed from the control server: green when its scene is on air or its game is focused, the agent's name on a slot key, a dimmed key for
 an empty slot, a red mark when that feed is black, "OBS off" when OBS is not connected. Code has a red mark and the words
-"no window" or "hidden" when a press would show the card instead of VS Code. A key press that cannot run shows the alert icon.
+"no window" or "hidden" when a press would show the card instead of VS Code.
+
+To add a key to a profile you already use: drag *Stream key* onto a free slot and choose its role. Importing the profile file again makes a second profile, it does not change
+the first. A new plugin version is picked up when you double-click the plugin file again, or when the Stream Deck app starts. A key press that cannot run shows the alert icon.
 
 ## Audio
 
