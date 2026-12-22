@@ -622,6 +622,14 @@ test('the known list marks what the agent did not place, without saying whose it
   assert.ok(line.endsWith(' [not placed by you]'), line);
 });
 
+test("a dead player's bag is fetched inside a teammate's claim", async () => {
+  const r = rig();
+  await r.board.claimArea('a2', { x1: 0, y1: 0, x2: 20, y2: 20 }, 'iron line');
+  assert.equal((await r.h.mine(at('character-corpse', 10, 10))).ok, true);
+  assert.equal((await r.h.mine(at('stone-furnace', 12, 10))).refused, true);
+  rm(r.dir);
+});
+
 test("inside a teammate's claim a thing is taken down with a reason; not without one, and not what the teammate placed a moment ago", async () => {
   let tick = 100_000;
   const r = rig({}, {}, { tick: async () => tick } as never);
