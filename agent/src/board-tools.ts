@@ -287,9 +287,9 @@ export const BOARD_PROMPT = boardPrompt('norm');
 
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
 export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
-  const tools = guardTools(reg, board, agent);
+  const tools = guardTools(tellsMachines(reg, board, agent), board, agent);
   tools.add(...boardTools(board, agent, gameTick, own));
-  let lastSummary = '', lastMessage = 0;
+  let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
   return {
     tools,
     /** The summary when it changed since the last step, plus new messages, quoted. */
@@ -299,9 +299,40 @@ export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTi
       const parts: string[] = [];
       if (sum !== lastSummary) { parts.push(sum); lastSummary = sum; }
       for (const m of v.messages) { parts.push(quoted(m)); lastMessage = Math.max(lastMessage, m.id); }
+      const news = board.events('making').filter((e) => e.agent !== agent && e.at > lastMade);
+      if (news.length) {
+        lastMade = Math.max(...news.map((e) => e.at));
+        parts.push(`Teammates just now: ${news.slice(-6).map((e) => `${e.agent} ${e.act} ${e.item}${typeof e.x === 'number' ? ` at ${e.x}, ${e.y}` : ''}`).join('; ')}. Do not make the same thing again unless two are needed: do the next part.`);
+      }
       return parts.length ? parts.join('\n') : undefined;
     },
   };
+}
+
+/** Machines of which the base needs one or few at this stage: two agents that each make one have wasted a minute. */
+const FEW = new Set(['lab', 'offshore-pump', 'boiler', 'steam-engine', 'electric-mining-drill', 'assembling-machine-1', 'assembling-machine-2']);
+/** How far back a starting run hears what teammates made. */
+const NEWS_MS = 3 * 60_000;
+
+/** The same tools, but a craft or a placement of such a machine is noted on the board, so teammates hear of it before their next step and not only at their next task. */
+function tellsMachines(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
+  const out = new ToolRegistry();
+  for (const spec of reg.specs()) {
+    const tool = reg.get(spec.name)!;
+    if (!['craft', 'place', 'setup_power'].includes(tool.name)) { out.add(tool); continue; }
+    out.add({
+      ...tool,
+      async run(h: Hands, i: Record<string, unknown>, ...rest: unknown[]): Promise<ToolResult> {
+        const r = await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(h, i, ...rest);
+        const item = tool.name === 'craft' ? i.recipe : tool.name === 'place' ? i.item : 'the pump, boiler and steam engine';
+        if (r.ok && typeof item === 'string' && (tool.name === 'setup_power' || FEW.has(item))) {
+          try { await board.noted(agent, 'making', { act: tool.name === 'craft' ? 'is crafting' : 'placed', item, ...(tool.name === 'place' ? { x: i.x, y: i.y } : {}) }); } catch { /* news is a courtesy */ }
+        }
+        return r;
+      },
+    });
+  }
+  return out;
 }
 
 /** Board events as spans: one short span per event so the trace and the dashboard can show them. */

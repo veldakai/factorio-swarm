@@ -261,6 +261,22 @@ test('withBoard: the prompt hook says changes once, and new messages quoted', as
   done(dir);
 });
 
+test('withBoard: a teammate hears before its next step that a lab is being crafted or was placed, once, and nothing about small things', async () => {
+  const dir = tmp();
+  const reg = new ToolRegistry();
+  for (const name of ['craft', 'place']) reg.add({ ...defaultTools().get(name)!, effect: 'global', run: async () => ({ ok: true }) } as any);
+  const a = withBoard(reg, new Board(dir), 'b1'), b = withBoard(reg, new Board(dir), 'b2');
+  await b.beforeStep();
+  await a.tools.get('craft')!.run({} as any, { recipe: 'iron-gear-wheel', count: 3 });
+  assert.equal(await b.beforeStep(), undefined);
+  await a.tools.get('craft')!.run({} as any, { recipe: 'lab', count: 1 });
+  await a.tools.get('place')!.run({} as any, { item: 'lab', x: 3, y: 4 });
+  assert.match((await b.beforeStep())!, /Teammates just now: b1 is crafting lab; b1 placed lab at 3, 4\. Do not make the same thing again/);
+  assert.equal(await b.beforeStep(), undefined);
+  assert.doesNotMatch((await a.beforeStep()) ?? '', /Teammates just now/);
+  done(dir);
+});
+
 const worker = (dir: string, mode: string, name: string) => new Promise<string[]>((resolve, reject) => {
   const c = spawn(process.execPath, [path.join(import.meta.dirname, '../fixtures/board-worker.ts'), dir, mode, name], { timeout: 120_000 });
   let out = '', err = '';
