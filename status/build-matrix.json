@@ -250,6 +250,20 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "fixing: chat-cut search backoff, orders/urgent tests, attack with chat"
+        },
+        {
+          "id": "nest-crowd",
+          "title": "A nest with a crowd around it is thinned before the assault",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "clear_nest: crowd met behind turrets, lure, dry run, remains"
+        },
+        {
+          "id": "attack-call-size",
+          "title": "An attack calls as many agents as it needs",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "call size from known biters, losses and turrets"
         }
       ]
     },
