@@ -1,7 +1,7 @@
 // Client lifecycle: launch a Factorio game client with the bridge injected, stop it, talk to its bridge socket.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { APP, BIN, DYLIB, DYLIB_EXP, RUNTIME, clientDir, configIni, ensureDataDir, readJson, writeJson, requireName, socketPathOk } from './paths.ts';
 import { isRunning, openApp, stopProcess, waitFor, withTimeout } from './proc.ts';
 import { Bridge, type Reply, type Step } from './bridge.ts';
@@ -62,6 +62,14 @@ export function loadClient(agent: string): ClientInfo {
 }
 
 export const clientRunning = (info: ClientInfo) => isRunning(info.pid, clientDir(info.agent));
+/** Whether the process is certainly not there: ps says it has no such pid, or the pid runs something else. A ps that failed
+ *  (timed out, could not start) says nothing. For the places where "not running" would let a second client start. */
+export function processGone(pid: number, needle: string, ps: (pid: number) => string = (p) => execFileSync('ps', ['-p', String(p), '-o', 'command='], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] })): boolean {
+  try { return !ps(pid).includes(needle); } catch (e) {
+    const x = e as { status?: number | null; stderr?: string };
+    return x.status === 1 && !x.stderr?.trim(); // ps's answer for a pid that does not exist
+  }
+}
 export const sockPath = (agent: string) => path.join(clientDir(agent), 'bridge.sock');
 
 /** One request to the bridge socket with a timeout; the connection is always closed afterwards. */
@@ -192,7 +200,8 @@ async function startClientInner(agent: string, connect: string, opts: { size: st
   if (!socketPathOk(sock)) throw new Error(`socket path too long (${sock})`);
   if (!fs.existsSync(dylib)) throw new Error(build === 'exp' ? 'experimental bridge missing (run: make -C bridge exp)' : 'bridge library missing (run: swarm setup)');
   const existing = readJson<ClientInfo>(path.join(dir, 'client.json'));
-  if (existing && clientRunning(existing)) throw new Error(`client ${agent} is already running (pid ${existing.pid})`);
+  // the message starts the same either way: startOrClean then leaves that client alone
+  if (existing?.pid && !processGone(existing.pid, dir)) throw new Error(`client ${agent} is already running (pid ${existing.pid}), or ps could not tell`);
   ensureDataDir(dir);
   fs.writeFileSync(path.join(dir, 'config/config.ini'), profileIni(dir, profile));
   const template = templateOf(profile);
@@ -222,7 +231,7 @@ async function startClientInner(agent: string, connect: string, opts: { size: st
     if (why) throw new Error(`connection refused: ${why}`); // at once: waiting out the time limit cannot help
     return false;
   };
-  await waitFor('client bridge and InGame', async () => inGame() && (await bridgeReachable(agent)), 120_000, () => isRunning(pid, dir));
+  await waitFor('client bridge and InGame', async () => inGame() && (await bridgeReachable(agent)), 120_000, () => !processGone(pid, dir));
   // The first client of a profile makes the template the next ones clone, once its cache is whole and stable; a client
   // whose cloned cache the game rewrote marks the template suspect.
   if (!checkSeeded(dir, template)) await promoteToTemplate(dir, template);

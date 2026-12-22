@@ -131,7 +131,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     now: Date.now,
     running: (n) => { try { return clientRunning(loadClient(n)); } catch { return false; } },
     start: async (n) => {
-      requireRoom(o.stream && o.streamProfile === 'stream' ? 3 : 1);
+      // memory only: a session that already runs gets its client back on a busy machine too (the first start checks the load)
+      requireRoom(o.stream && o.streamProfile === 'stream' ? 3 : 1, Infinity);
       await staggerClientStart();
       if (stopping || ceded || gate.handing) throw new Error('the session is stopping or reloading');
       await startOrClean(n, () => startClient(n, `127.0.0.1:${s.server.port}`, { size: o.size, attached: false, profile: o.stream ? o.streamProfile : 'background', ...(clientPassword ? { password: clientPassword } : {}) }), stopClient);

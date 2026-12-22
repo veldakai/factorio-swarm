@@ -219,6 +219,7 @@ stop or when the session cap is reached.
 A client this session started that stops running (a crash, a macOS logout, or `swarm client stop`) is started again by the
 supervisor with the same profile, size and server. Its agent is ended when the loss is seen and started again once the
 client is in game. A client counts as lost after two misses in a row, so one failed process check stops nothing.
+A start refuses while the old process may still be there: a failed `ps` counts as unknown, not as gone.
 
 Seen live (2026-12-22, Factorio 2.1.28, one agent):
 
@@ -226,15 +227,14 @@ Seen live (2026-12-22, Factorio 2.1.28, one agent):
 | --- | --- |
 | Client ended with SIGTERM (it leaves the server properly) | Loss seen after 8 s, in the game after 16 s, agent running after 18 s |
 | Client killed with SIGKILL, started again at once by hand | Refused (the server still lists the name) and failed after 3 s; in the game 29 s after the kill on the next try |
-| Client killed with SIGKILL while the machine's load was far above its 18 cores | Every try was refused with "not enough room" for over 9 minutes |
 
-Not yet seen live: the supervisor's own retry after a refused connection.
+Not yet seen live: the supervisor's own retry after a refused connection, and a recovery on a busy machine.
 
 | What | How |
 | --- | --- |
-| Pauses before each try | 5, 15, 30, 60, 120 s, then every 5 minutes for as long as the session runs; one client at a time |
+| Pauses before each try | 5, 15, 30, then 60 s for as long as the session runs; one client at a time; one log line per try |
 | Connection refused | The start fails at once (no 120 s wait) and is tried again after 5 s, for the first 4 tries |
-| Not enough room (memory or load) | The try fails and counts in the pauses above |
+| Not enough memory | The try fails and counts in the pauses above. The CPU load is not checked here, only at a first start |
 | What status shows | `client NAME NOT running since ..`, the tries, the last error; the agent shows `waiting for its client` |
 | Agent restart counts | The wait for a client uses none |
 | Game paused (no human online) or spend cap reached | The client is started; its agent waits for the game, or stays stopped at the cap |

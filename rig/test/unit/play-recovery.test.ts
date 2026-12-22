@@ -3,8 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { CLIENT_DELAYS_MS, CLIENT_SLOW_MS, CLIENT_STABLE_MS, REFUSED_FAST_TRIES, SAME_OUTAGE_MS, clientDelay, clientKeeper, startOrClean, modelLines, statusLines, type Session, type SessionAgent } from '../../src/play.ts';
-import { connectFailure } from '../../src/client.ts';
+import { connectFailure, processGone } from '../../src/client.ts';
+import { preflight } from '../../src/eval/slots.ts';
 
 const session = (): Session => ({
   name: 'rec', supervisor: 1, startedAt: '2026-12-22T10:00:00.000Z', owners: ['Alexa'],
@@ -52,7 +54,7 @@ test('starts that keep failing: growing pauses, then the slow pace for good; sta
   t.state.fail = 'no window server';
   await t.step();
   await t.step();
-  const gaps = [...CLIENT_DELAYS_MS, CLIENT_SLOW_MS, CLIENT_SLOW_MS];
+  const gaps = [...CLIENT_DELAYS_MS, CLIENT_SLOW_MS, CLIENT_SLOW_MS, CLIENT_SLOW_MS];
   for (const [i, gap] of gaps.entries()) {
     await t.step(gap - 1);
     assert.equal(t.calls.filter((c) => c === 'start ada').length, i);
@@ -174,4 +176,31 @@ test('a failed start is cleaned up; a client somebody else had just started is n
   assert.deepEqual(stopped, []);
   await assert.rejects(startOrClean('ada', async () => { throw new Error('connection refused: x'); }, stop), /refused/);
   assert.deepEqual(stopped, ['ada']);
+});
+
+test('recovery ignores the load but not the memory; a first start still checks both', () => {
+  const busy = { availableGb: 8, load: 68, cores: 18, newClients: 1 };
+  assert.equal(preflight({ ...busy, loadFraction: Infinity }), undefined);
+  assert.match(preflight({ ...busy, availableGb: 1, loadFraction: Infinity })!, /GB free/);
+  assert.match(preflight(busy)!, /load average/);
+  const src = fs.readFileSync(new URL('../../src/play-run.ts', import.meta.url), 'utf8');
+  assert.match(src, /requireRoom\(o\.stream && o\.streamProfile === 'stream' \? 3 : 1, Infinity\)/);
+  assert.match(src, /o\.agents\.length \* 3 : o\.agents\.length\);/);
+});
+
+test('no pause for a lost client is longer than a minute', () => {
+  for (let tries = 0; tries < 20; tries++) assert.ok(clientDelay(tries) <= 60_000);
+});
+
+test('a ps that failed is not a client that is gone', () => {
+  const fail = (x: object) => () => { throw Object.assign(new Error('ps'), x); };
+  assert.equal(processGone(4, '/c/ada', () => 'factorio -c /c/ada/config.ini'), false);
+  assert.equal(processGone(4, '/c/ada', () => 'something else'), true);
+  assert.equal(processGone(4, '/c/ada', fail({ status: 1, stderr: '' })), true);
+  assert.equal(processGone(4, '/c/ada', fail({ status: null })), false); // timed out
+  assert.equal(processGone(4, '/c/ada', fail({ code: 'EAGAIN' })), false); // could not start
+  assert.equal(processGone(spawnSync('true').pid!, '/c/ada'), true); // the real ps
+  const src = fs.readFileSync(new URL('../../src/client.ts', import.meta.url), 'utf8');
+  assert.match(src, /existing\?\.pid && !processGone\(existing\.pid, dir\)/);
+  assert.match(src, /\(\) => !processGone\(pid, dir\)/);
 });

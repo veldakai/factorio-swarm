@@ -291,8 +291,9 @@ export function modelLines(a: SessionAgent, text: string, now = Date.now()): boo
 // ----- clients that were lost: started again -----
 /** A client of this session that stopped running. down: it has not been started again yet. owed: its agent waits for it. */
 export type ClientLoss = { down: boolean; since: number; tries: number; nextAt: number; error?: string; backAt?: number; owed: boolean };
-export const CLIENT_DELAYS_MS = [5000, 15_000, 30_000, 60_000, 120_000];
-export const CLIENT_SLOW_MS = 300_000;
+export const CLIENT_DELAYS_MS = [5000, 15_000, 30_000, 60_000];
+/** The longest pause: the session is running and waits for this client. */
+export const CLIENT_SLOW_MS = 60_000;
 /** A client that stayed up this long after a restart starts from the short pause again. */
 export const CLIENT_STABLE_MS = 10 * 60_000;
 export const clientDelay = (tries: number): number => CLIENT_DELAYS_MS[tries] ?? CLIENT_SLOW_MS;
@@ -351,17 +352,16 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
     await ending.get(c.name);
     if (!d.mayAct()) return;
     l.tries++;
-    d.note(`client ${c.name}: starting it again (try ${l.tries})`);
     d.persist();
     try {
       await d.start(c.name);
       back(l);
-      d.note(`client ${c.name}: in game again`);
+      d.note(`client ${c.name}: in game again (try ${l.tries})`);
     } catch (e) {
       l.error = (e as Error).message.slice(0, 160);
       const delay = l.error.startsWith('connection refused') && l.tries <= REFUSED_FAST_TRIES ? CLIENT_DELAYS_MS[0]! : clientDelay(l.tries);
       l.nextAt = d.now() + delay;
-      d.note(`client ${c.name}: start failed, next try in ${delay / 1000} s: ${l.error.slice(0, 80)}`);
+      d.note(`client ${c.name}: try ${l.tries} failed, next in ${delay / 1000} s: ${l.error.slice(0, 80)}`);
     }
     d.persist();
   };
