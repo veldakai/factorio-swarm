@@ -796,20 +796,23 @@
         {
           "id": "bridge-edges",
           "title": "Bridge: cancel late input, release keys on disconnect, fail fast on a dead client",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "cancel late input, release held input on disconnect, fail fast on a closed socket, Lua limit"
         },
         {
           "id": "charted-place",
           "title": "Placement check only on charted land",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "charted-only queries: place, path, nearby, seed, richness"
         },
         {
           "id": "unlock-blueprints",
           "title": "Unlock blueprint shortcuts in agent clients",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "unlocking blueprint shortcuts at client start, testing hotkeys live"
         },
         {
           "id": "loop-cancel",
@@ -1000,8 +1003,9 @@
         {
           "id": "idle-metric",
           "title": "Idle metric counts every stretch without visible action",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "cut gaps at span borders in analyse()"
         },
         {
           "id": "obs-loader-fix",
@@ -1153,14 +1157,16 @@
         {
           "id": "no-human-protection",
           "title": "Remove human protection; agents cooperate like human teammates",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "removing human protection, evictions and strict mode; norm prompts"
         },
         {
           "id": "loop-standstill",
           "title": "Loop step 1: no stand-still, blocked goals do not hold a stage",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "goals that broke or are blocked no longer leave the agent standing still"
         }
       ]
     },
