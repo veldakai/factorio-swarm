@@ -903,6 +903,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "re-review of review fixes d690a1c"
+        },
+        {
+          "id": "runs-by-itself",
+          "title": "Agents see and finish what still depends on hands",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "re-review b4d20b2..a320604 look_by_hand"
         }
       ]
     },
