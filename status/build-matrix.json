@@ -805,7 +805,7 @@
           "title": "Placement check only on charted land",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "charted-only queries: place, path, nearby, seed, richness"
+          "note": "reviewing 0eb9459 charted-only queries"
         },
         {
           "id": "unlock-blueprints",

@@ -507,3 +507,4 @@
 {"at":"2026-12-22T09:47:19.868Z","item":"bridge-edges","phase":"build","agent":"bridge-engineer","model":"claude-opus-5-6","note":"cancel late input, release held input on disconnect, fail fast on a closed socket, Lua limit"}
 {"at":"2026-12-22T09:47:21.508Z","item":"no-human-protection","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"removing human protection, evictions and strict mode; norm prompts"}
 {"at":"2026-12-22T09:53:00.911Z","item":"idle-metric","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing idle share accounting"}
+{"at":"2026-12-22T09:53:58.643Z","item":"charted-place","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 0eb9459 charted-only queries"}
