@@ -93,6 +93,6 @@ Each step lands by itself with all tests green.
 | 2 | One belief record | todo |
 | 3 | One model turn, one wait | todo |
 | 4 | Pure `decide`, driver reduced to a short loop | todo |
-| 5 | Tools and routines can be cancelled | todo |
+| 5 | Tools and routines can be cancelled ([how](routines.md#stopping-a-call)) | done |
 | 6 | Body with an intent queue | todo |
 | 7 | Upkeep and filler work while the model thinks | todo |

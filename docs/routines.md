@@ -9,10 +9,10 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 
 | Routine | Version | Status |
 |---|---|---|
-| `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 and the amount-based time limit not run live yet |
+| `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 1 | working; live tests pass (see below) |
 | `route_belt` | 1 | working; unit and live tests pass (see below) |
-| `power` | 5 | continues a plant the agent knows of or sees (see below); live run recorded below |
+| `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
 ## gather
 
@@ -31,9 +31,9 @@ Result: `{ok: true, resource, gathered, seconds, tiles}`, or `{ok: false, reason
 When the time limit ends the call with part of the amount, the result is still ok and adds `missing` and `next`
 ("call gather again for the missing N"). A time limit with nothing mined is a failure.
 `gathered` is the inventory difference read at the end, so it is what the player really holds.
-A chat line from another player ends the call within a few seconds (the hold on a tile is cut into 10 s slices, and
-the routine asks "is a chat line waiting" before each): the result is ok with `interrupted: "chat"`, `missing` and `next`,
-and the model's next step sees both. Not a failure. See [Chat interrupts](#chat-interrupts).
+A chat line from another player ends the call within about a second, also in the middle of a hold: the result is ok with
+`interrupted: "chat"`, `missing` and `next`, and the model's next step sees both. Not a failure. See
+[Stopping a call](#stopping-a-call) and [Chat interrupts](#chat-interrupts).
 
 | Reason | Meaning |
 |---|---|
@@ -302,10 +302,10 @@ When the bag holds too little coal for the machines (fuel above the reserve is l
 
 | Source | Rule |
 |---|---|
-| Coal chest in Memory (a chest last seen holding coal, or one a coal drill drops into) | nearest first; `take_from` through the guarded hands, so a chest of another agent is refused and the reason names its owner; the bag keeps only what the round needs: the coal the machines are short of (boiler target included) less what the bag holds, plus the bag reserve (at most 10 taken from a chest). `take_from` moves every stack of coal at once (no smaller take exists), so what the bag does not need goes back in the same visit, in a `finally` with no chat check between, and the hand is cleared there too. The bag keeps the need rounded up to whole stacks (at most 49 more than needed); everything else goes back as whole stacks only, one gesture each: with the chest window open, left click a stack in the bag, then left click a chest slot that fits it (one holding coal with room, else an empty one, read from the window, so other items in the first slot do not matter). A Ctrl+click on a bag stack moves every stack of that item, so it cannot give back a part. A full chest leaves the stack in the bag and the line says so. Only when the chest would end under its keep amount (10, `COAL_CHEST_KEEP`) and machines are not dry, the keep amount goes back by single right clicks into slot 1. The line reads `took 50 coal from the wooden-chest at X, Y (it held 300, 250 went back), left 250 in it`. If a put-back fails the line says how much coal is still in the bag and the chest fact is made stale. Machines come first: while a dry or low machine (under a quarter of the target) still lacks coal, a chest at 10 or fewer is taken too and only what is left above that need goes back; the chest is looked at again afterwards. Measured (Factorio 2.1.25, one boiler at 3, two empty drills, 300 coal and 20 iron plates in the chest): 12.5 s, chest 250, bag 13 after fuelling. The hands' `putStacks(e, item, n)` (`Player.stashInto`) gives the stacks back, `putBack(e, item, n, slot)` the few single items; `agent/src/upkeep.ts` wires both. A take, taken or refused, voids only that chest's look: the looks at machines stay fresh |
+| Coal chest in Memory (a chest last seen holding coal, or one a coal drill drops into) | nearest first; `take_from` through the guarded hands, so a chest of another agent is refused and the reason names its owner; the bag keeps only what the round needs: the coal the machines are short of (boiler target included) less what the bag holds, plus the bag reserve (at most 10 taken from a chest). `take_from` moves every stack of coal at once (no smaller take exists), so what the bag does not need goes back in the same visit, in a `finally`, and the hand is cleared there too (a stop between the two leaves the coal in the bag, and the line says how much). The bag keeps the need rounded up to whole stacks (at most 49 more than needed); everything else goes back as whole stacks only, one gesture each: with the chest window open, left click a stack in the bag, then left click a chest slot that fits it (one holding coal with room, else an empty one, read from the window, so other items in the first slot do not matter). A Ctrl+click on a bag stack moves every stack of that item, so it cannot give back a part. A full chest leaves the stack in the bag and the line says so. Only when the chest would end under its keep amount (10, `COAL_CHEST_KEEP`) and machines are not dry, the keep amount goes back by single right clicks into slot 1. The line reads `took 50 coal from the wooden-chest at X, Y (it held 300, 250 went back), left 250 in it`. If a put-back fails the line says how much coal is still in the bag and the chest fact is made stale. Machines come first: while a dry or low machine (under a quarter of the target) still lacks coal, a chest at 10 or fewer is taken too and only what is left above that need goes back; the chest is looked at again afterwards. Measured (Factorio 2.1.25, one boiler at 3, two empty drills, 300 coal and 20 iron plates in the chest): 12.5 s, chest 250, bag 13 after fuelling. The hands' `putStacks(e, item, n)` (`Player.stashInto`) gives the stacks back, `putBack(e, item, n, slot)` the few single items; `agent/src/upkeep.ts` wires both. A take, taken or refused, voids only that chest's look: the looks at machines stay fresh |
 | Hand-mining (`gather` coal) | only when no chest gave coal and a coal patch in Memory is within 60 tiles; time is capped so fuelling still fits the 240 s |
 
-It takes what the machines need plus the reserve. A chat line ends the fetch at a safe point: ok, `interrupted: "chat"`, nothing visited.
+It takes what the machines need plus the reserve. A stop (a chat line, for example) ends the fetch: ok, `interrupted: "chat"`, nothing visited.
 With no source it fails as `you carry N coal ...; looked for coal: <chests tried and why not>; <patch known or not> (nothing was visited)`.
 Fuel upkeep takes from chests with the same code (`takeCoalFromChests`), once per round for all drills and furnaces; with no chest known it says so (`you carry no coal and no remembered chest holds any`): a chest the agent never looked at is not known. A boiler last seen with no water for over 2 game minutes while another boiler works is offered to the model once as a tidy job (`Tidy job: ... pick it up`); code never picks it up. A boiler last seen with no water (`no_input_fluid`) is never fuelled: the boiler rung goes to another boiler; when it is the only one known, upkeep says `the boiler at X, Y has no water: connect it to the pump` once per 3 minutes. A coal drill that drops on the ground is not a source: it holds one piece.
 Without fetch hands a short bag fails at once (`you carry N coal, and R must stay in the bag as the reserve, so none can be spent`) without walking. A chest the guard skips (a teammate's, or refused before) is reported as `did not try to take coal from the CHEST (it held N): it is off limits to you`, not as a failed take. A sense that throws (a dead character) ends it as `{ok: false, reason, machines so far}` after releasing input. The charter
@@ -369,7 +369,38 @@ when the bag is short, then one round over every remembered burner machine (look
 back by the round cap, and its wall budget is 240 s.
 | Run-wide round cap reached | the model gets one line: upkeep has stopped, refuelling is its job |
 
-The loop never starts a model step while the upkeep hook is unsettled: at 90 s it aborts the hook and waits up to 30 s more.
+The loop never starts a model step while the upkeep hook is unsettled: at 90 s it stops the hook like a tool
+(see [Stopping a call](#stopping-a-call)); a hook that does not end within 2 s ends the task.
+
+## Stopping a call
+
+Working: unit tested, and live tested in `agent/test/live/cancel.test.ts`. Every tool call can be stopped, and once it was
+stopped it sends no input again. The code is `rig/src/cancel.ts`; the loop starts each tool through `callTool`.
+
+| Reason | Raised by |
+|---|---|
+| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`) |
+| `timeout` | the deadline of the tool, or the end of the task's time |
+| `shutdown` | SIGINT or SIGTERM of the process |
+| `alarm`, `takeover` | nothing yet: they are for the intent queue ([agent-loop.md](agent-loop.md#intents)) |
+
+| After the stop | Limit |
+|---|---|
+| Keys and buttons are released | at once |
+| Every input call throws `Cancelled`; reads still work | from the stop on |
+| The routine reaches its safe point and returns what it did, with `interrupted` | 2 s, then it is given up |
+| Windows and the map are closed, the hand goes back to the bag (the only input still allowed) | 2 s |
+
+For a new routine: take `signal` as an option (a tool gets it as `ctx.signal`), check it between two units of work, use
+`rest(ms, signal)` for pauses, and return a partial result. A routine that does none of this is still safe: its next input
+throws, and the model is told that part of the work may be done.
+
+Not handled: coal taken from a chest and not yet put back stays in the bag when the stop falls between the two; the result
+says so.
+
+Measured (Factorio 2.1.25, background client): a walking character stood still 68 ms after the stop. `walk_to`, `gather` and
+`setup_power` returned after 0.3 to 0.6 s, a routine that ignores its signal was given up after 2.3 s, and nothing changed in
+the 5 s after each.
 
 ## Chat interrupts
 
@@ -378,23 +409,20 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 
 | Routine | Checked | Ends with |
 |---|---|---|
-| `gather` | before every mining slice of at most 10 s | ok, `interrupted: "chat"`, `gathered`, `missing` |
-| `refuel_round` | before every machine | ok, `interrupted: "chat"`, rows so far, the rest "not visited" |
-| `wait_until`, filler | at the top of every filler round (steps are 10 s at most, idle sleeps 5 s) | the wait ends, result says "stopped because a chat line is waiting" |
+| `gather` | every half second, also in a walk or a hold | ok, `interrupted: "chat"`, `gathered`, `missing` |
+| `refuel_round` | every half second | ok, `interrupted: "chat"`, rows so far, a machine cut in the middle "not finished", the rest "not visited" |
+| `wait_until`, filler | every half second, also in a filler step or an idle sleep | the wait ends, result says "stopped because a chat line is waiting" |
 | `build_plan` | before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
 | `route_belt` | as `build_plan` | the same; the same call continues it |
 | `setup_power`, `lay_belt`, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
 
-The signal is `Ears.waiting()` (`agent/src/ears.ts`), passed down as an `interrupted` callback. It is only a pre-filter: any chat
+The question is `Ears.waiting()` (`agent/src/ears.ts`). For the first three it is the tool's `watch`, which stops the call with
+reason `chat` ([Stopping a call](#stopping-a-call)); the two builders ask it themselves between pieces. It is only a pre-filter: any chat
 line by someone who is neither this agent nor another agent counts; the model step that follows decides what it means.
 A line that begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor says
 all, both, everyone, team or agents does not interrupt; the next normal poll still hears it. The cached answer is cleared
 when a poll takes the line (and by handled and failed), so a routine started right after is not cut at once.
 It reads the console at most once a second and never throws; a failing read is no signal. Fuel alarms are unchanged.
-
-Cost of the 10 s slices, measured (Factorio 2.1.25, background client, same 60 iron ore gather from the same spot, no chat,
-two runs each): without the callback 122.3 s and 122.3 s, with it 123.5 s and 123.6 s, 60 ore every time. That is
-1 % slower, so the hold is kept in slices (the limit was 5 %).
 
 A heard line is handled only after a model call that had it in its prompt completed. After a failed or stopped call it is
 offered again; after 3 failed calls it is dropped, logged, and answered in chat ("could not process your last message").
@@ -402,9 +430,8 @@ The pending list lives in the process: a restart forgets lines whose model call 
 
 ## Tool deadlines
 
-The agent loop ends a task whose tool call runs past its deadline (default 120 s), because the abandoned routine may still
-be driving the one body. So a tool whose routine can run longer declares its longest duration for the given arguments
-(`Tool.deadlineSeconds`), and the deadline is the larger of the default and that value (`toolLimitMs`, never past the
+The agent loop stops a tool call that runs past its deadline (default 120 s). So a tool whose routine can run longer
+declares its longest duration for the given arguments (`Tool.deadlineSeconds`), and the deadline is the larger of the default and that value (`toolLimitMs`, never past the
 task's own time limit).
 
 | Tool | Declared |
@@ -416,7 +443,8 @@ task's own time limit).
 | `route_belt` | 240 s + 30 s |
 | `wait_until` | its `max_seconds` (at most 150) + 60 s |
 
-Not safe to abandon: nothing can cancel a running routine, so a deadline that still fires stops the task (keys released).
+At the deadline the call is stopped with reason `timeout`. A routine that heeds it returns what it did and the task goes on;
+one that does not is given up, and the task stops.
 
 ## wait_until: the filler
 
