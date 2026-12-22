@@ -388,7 +388,7 @@ stopped it sends no input again. The code is `rig/src/cancel.ts`; the loop start
 |---|---|
 | Keys and buttons are released | at once |
 | Every input call throws `Cancelled`; reads still work | from the stop on |
-| The routine reaches its safe point and returns what it did, with `interrupted` | 2 s, then it is given up |
+| The routine reaches its safe point and returns what it did, with `interrupted`. A call that finishes its job here (ok) keeps its result | 2 s, then it is given up |
 | Windows and the map are closed, the hand goes back to the bag (the only input still allowed) | 2 s |
 
 For a new routine: take `signal` as an option (a tool gets it as `ctx.signal`), check it between two units of work, use
@@ -398,9 +398,19 @@ throws, and the model is told that part of the work may be done.
 Not handled: coal taken from a chest and not yet put back stays in the bag when the stop falls between the two; the result
 says so.
 
-Measured (Factorio 2.1.25, background client): a walking character stood still 68 ms after the stop. `walk_to`, `gather` and
-`setup_power` returned after 0.3 to 0.6 s, a routine that ignores its signal was given up after 2.3 s, and nothing changed in
-the 5 s after each.
+A stopped walk returns when the character stands (waited for at most 1 s), and says that position.
+`neutralState` waits for it too, and reports `still walking` if it never stands.
+
+Measured (Factorio 2.1.25, background client, times after the stop). Cold is the first action after a client start, on three
+starts.
+
+| Stopped | Cold | Warm |
+|---|---|---|
+| Walking character last moved (`walk_to`) | 0.51 to 0.57 s, **over the 0.5 s bound of the live test** | 0.07 s |
+| `walk_to` returned | 1.02 to 1.04 s | 0.57 s |
+
+`gather` and `setup_power` returned after 0.4 to 0.6 s, a routine that ignores its signal was given up after 2.4 s, and nothing
+changed in the 5 s after each.
 
 ## Chat interrupts
 
