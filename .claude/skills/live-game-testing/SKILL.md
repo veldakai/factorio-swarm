@@ -21,6 +21,9 @@ Every command and every wait gets a timeout. A hung call once cost 30 minutes.
 
 ## Ground truth
 - RCON (./swarm server rcon NAME ... or rig/src/rcon.ts) is for tests only: fixtures and comparing a sense with the server's truth.
+- A server you created has its own RCON password: read it from its server.json and pass it as FSWARM_RCON_PASS.
+- A script that uses Player ends with process.exit, or the open connection keeps it alive.
+- On macOS the game's Control in keyboard shortcuts is Left Command (copy, paste, undo); see Blueprint tools in docs/environment.md.
 - A test sets up its own preconditions through fixtures (known position, cleared cursor, closed GUIs, known inventory). Never depend on leftovers from an earlier run.
 - Live test files share one player; rig/test/live/fixture.ts holds a cross-process lock so files run one at a time. Use it.
 - More than one player may be online. Compare by player name; do not assume player index 1.

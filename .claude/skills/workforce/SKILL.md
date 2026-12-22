@@ -54,6 +54,8 @@ Give each worker its own files and its own server and client names. Two workers 
 
 ## Review, always
 - Every implementation goes to work-reviewer with the brief and the worker's report, before you accept it. The reviewer is given the code, not your opinion of it.
+- Start every reviewer with isolation worktree and tell it to switch to main (detached) first. Reviewers without their own worktree share the lead's checkout and move it under each other.
+- For team or loop logic, ask the reviewer to simulate a game hour with a goal that can never be met and to count model calls. Unit tests on small made-up units missed what a shipped charter showed.
 - ACCEPT WITH FIXES or REJECT: the reviewer's report ends with a fix brief. Give that brief to a fresh builder, then re-review only what changed. Never send work back to a finished builder.
 - You still read the diff summary and spot-check. A sub-agent once reported "fixed and tested" with no code behind it.
 - Skip the reviewer only for doc-only edits and trivial one-line changes; say that you skipped it.
