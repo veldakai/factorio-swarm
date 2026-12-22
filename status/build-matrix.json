@@ -249,7 +249,7 @@
           "title": "Agents arm themselves from the team's chests",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "stock choice by use, failed stocks skipped, attack-side refusal, orders first"
+          "note": "review of 87c55c5..1e6c2dc before load into running game"
         }
       ]
     },
