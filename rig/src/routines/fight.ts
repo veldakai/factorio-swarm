@@ -14,11 +14,13 @@ export const QUIET_MS = 3000;
 /** Worms and nests nearer than this keep the fight going; further ones are left alone. */
 export const NEST_TILES = 18;
 const HOP_MS = 1500;
+/** The game's shoot-enemy control: Space (measured on 2.1.28; C is shoot-selected, which fires only at the entity under the mouse). */
+export const SHOOT_KEY = 'Space';
 export const MAGAZINE_HINT = 'firearm-magazine is 4 iron plates, crafted by hand (craft)';
 
 export type FightHands = {
   bridge: Bridge; name: string;
-  key(control: 'shoot-enemy', down: boolean): Promise<void>;
+  key(control: string, down: boolean): Promise<void>;
   tap(key: string): Promise<void>;
   walkTo(target: Pos, tolerance?: number, timeoutMs?: number): Promise<{ ok: boolean; interrupted?: string }>;
   closeMap(): Promise<unknown>;
@@ -68,7 +70,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   const hold = async (down: boolean) => {
     if (down === held) return;
     held = true; // until the release has gone through
-    await h.key('shoot-enemy', down);
+    await h.key(SHOOT_KEY, down);
     held = down;
   };
   const look = async () => {
@@ -127,7 +129,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     reason = (e as Error).message;
   } finally {
     if (held) {
-      try { await h.key('shoot-enemy', false); } catch { await h.releaseAll().catch(() => {}); }
+      try { await h.key(SHOOT_KEY, false); } catch { await h.releaseAll().catch(() => {}); }
     }
   }
   try { await look(); } catch { /* keep the last read */ }
