@@ -20,6 +20,8 @@ export const KEYS = {
   'pick-items': 'F',
   'show-info': 'Left Option', // alt mode (default Left Alt; SDL names that key "Left Option" on macOS, "Left Alt" is unknown to the bridge)
   'production-statistics': 'P',
+  'command': 'Left Command', // the game's "Control" in keyboard shortcuts on macOS (copy, paste, cut, undo); Left Ctrl does nothing there
+  'blueprint-library': 'B',
   'shoot-enemy': 'C',
   'focus-search': 'F', // with Left Ctrl
   'craft-5': 'Left Shift', // modifier with a click on a recipe

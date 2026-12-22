@@ -234,6 +234,38 @@ Servers are native processes of the same game binary, bound to 127.0.0.1. Player
 no factorio.com account on them (`require_user_verification` is off), which is only safe
 because they are local; think before using `--lan`.
 
+## Blueprint tools
+
+Every client start sets the ten blueprint shortcuts to enabled in the client's
+`player-data.json` (undo, redo, copy, cut, paste, import string, blueprint, blueprint
+book, deconstruction and upgrade planner). The game would otherwise grey them until
+construction robotics is researched. Nothing else is unlocked. Agents use no console
+command.
+
+Measured on 2.1.25, nothing researched, keys sent through the bridge. On macOS the game's
+Control is **Left Command** in keyboard shortcuts; Left Ctrl does nothing.
+
+| Action | Input | Locked | Unlocked | Verified by |
+| --- | --- | --- | --- | --- |
+| Copy | Cmd+C, drag, click to place | works | works | blueprint in cursor, ghosts on the server |
+| Paste | Cmd+V, click | works | works | second set of ghosts |
+| Cut | Cmd+X, drag, click to place | works | works | originals marked, ghosts placed |
+| Undo | Cmd+Z | works | works | last paste's ghosts gone |
+| Redo | Cmd+Shift+Z (Cmd+Y does nothing) | works | works | ghosts back |
+| Deconstruction planner | Alt+D, drag | works | works | entities marked |
+| Upgrade planner | Alt+U, drag | works | works | belt marked for upgrade |
+| New blueprint | Alt+B | works | works | blueprint in cursor |
+| Blueprint library | B (again to close) | works | works | window on screen |
+| Import a string | shortcut panel button, type into the box, Import | no (greyed) | works | ghosts match the string |
+| Fill a ghost by hand | hover it, Q, click | works | works | real entity replaces the ghost |
+
+- **Robots are not needed to fill a ghost.** The pipette takes the item from the bag and a
+  click builds over the ghost.
+- **Import string has no hotkey.** Open the shortcut panel (the small button right of the
+  shortcut bar) and click the box of "Import string" once: its button then sits on the bar.
+  Do not use the dialog's Paste button: it reads the Mac's clipboard.
+- "Locked" was the same client data without the change.
+
 ## Streaming
 
 OBS capture of the agent windows, scenes, Stream Deck keys and live commands: see [streaming.md](streaming.md). Start a streamed session with
