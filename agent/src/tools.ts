@@ -22,7 +22,7 @@ import { fightTool } from './fight-tool.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
-import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type RowFlow, type RowSummary, type Source } from '../../rig/src/routines/assembler-row.ts';
+import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type ClaimGround, type RowFlow, type RowSummary, type Source } from '../../rig/src/routines/assembler-row.ts';
 import { fixPower, FIX_POWER, FIX_POWER_SECONDS, type FixHands } from '../../rig/src/routines/fix-power.ts';
 import { buildCoalFeed, COAL_FEED, FEED_MAX_SECONDS, MAX_BOILERS, MAX_DRILLS, MIN_DRILLS } from '../../rig/src/routines/coal-feed.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
@@ -928,6 +928,8 @@ export const buildAssemblersTool = (interrupted?: () => Promise<boolean>): Tool 
     if (pole === null) return { ok: false, reason: 'power_from must be "nearest" or "x, y"' };
     const r = await buildAssemblers(smelterHands(h), {
       recipe: i.recipe as string, machines: i.machines as number, machine: i.machine as (typeof MACHINES)[number], start: { x: i.start_x as number, y: i.start_y as number }, grows: i.grows as (typeof DIRS)[number], side: i.side as 'left' | 'right',
+      // The team board is wired by whoever guards the hands: without it nothing is claimed.
+      ...((h as { claimGround?: ClaimGround }).claimGround ? { claim: (h as { claimGround?: ClaimGround }).claimGround } : {}),
       sources, output: i.output as 'belt' | 'chest' | 'labs', ...(i.output === 'labs' ? { labs: i.labs as number } : {}), ...(pole ? { pole } : {}), dryRun: i.dry_run === true, ...ctx,
     });
     try {

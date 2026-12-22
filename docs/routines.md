@@ -330,6 +330,7 @@ joined at `second_pack`, two rows of labs, one belt that carries both ingredient
 | Look | The ground round the row and the belt ends is opened on the map |
 | Place | Only where the caller says. Taken ground: the reason names what is in the way and the nearest start that fits (`fits_at`). Ore is taken ground for every part but the belts: the reason names the ore |
 | Check | Every part against the game, the bill against the bag. A dry run ends here |
+| Claim | Only with `claim` given: the rectangle round all parts, belts and poles is asked for before the first part. A teammate holds some of it: nothing is built, the reason names them, `fits_at` a start outside it. **Not wired yet**: nothing hands the tool the team board, so in a game it claims nothing |
 | Build | Poles from the network on, then the row and its belts. The start tile comes last, so nothing moves before the lanes are right |
 | Watch | The first machine, the last one, two labs and the end of the output, for up to 40, 60 and 45 s. Names the first broken link: no power, no recipe, no ingredients (with the place where they stop, or the wrong item), full output |
 

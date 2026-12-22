@@ -2,7 +2,7 @@
 // power, and the ingredients keep to a lane each. Then its numbers, the place with its belts and poles, and the routine on a fake world.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildAssemblers, layoutRow, MAX_LABS, MAX_MACHINES, MAX_REPEATS, placeRow, poleLine, rowRates, tilesOf, type Feed, type RowHands, type RowLayout, type RowOptions, type RowSpec, type RowSurvey, type Source } from '../../src/routines/assembler-row.ts';
+import { buildAssemblers, layoutRow, MAX_LABS, MAX_MACHINES, MAX_REPEATS, placeRow, poleLine, rowRates, tilesOf, type Feed, type RowHands, type RowLayout, type RowOptions, type ClaimGround, type RowRect, type RowSpec, type RowSurvey, type Source } from '../../src/routines/assembler-row.ts';
 import { Cancelled } from '../../src/cancel.ts';
 import { DIR_NUM, DIRS, dirOf, opposite, tileOf, turn, vec, type Dir } from '../../src/build.ts';
 import { groundOf, mark, TAKEN, UNKNOWN } from '../../src/routines/belt-route.ts';
@@ -332,4 +332,22 @@ test('stopped in the middle of an input link and called again with the memory go
     assert.ok(r.ok && !r.next, 'cut ' + cut + ': ' + JSON.stringify(r));
     assert.deepEqual(w.st.ents.map((e) => e.name + key(e) + e.dir).sort(), whole.st.ents.map((e) => e.name + key(e) + e.dir).sort(), 'cut ' + cut);
   }
+});
+
+test('a teammate holds part of the ground: nothing is placed or claimed, the holder and a free start are named, also in a dry run', async () => {
+  const held = { x1: 13, y1: 2, x2: 18, y2: 5 }, claimed: RowRect[] = [];
+  const over = (a: RowRect, b: RowRect) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+  const claim: ClaimGround = async (r, probe) => { if (over(r, held)) return { ok: false, holder: 'kit' }; if (!probe) claimed.push(r); return { ok: true }; };
+  const w = world();
+  let fits: P | undefined;
+  for (const dryRun of [true, false]) {
+    const r = await buildAssemblers(w.h, { ...want({ dryRun, claim }), ...w.opts });
+    assert.ok(!r.ok && /kit has claimed/.test(r.reason) && r.fits, JSON.stringify(r));
+    assert.deepEqual([w.st.n, claimed.length], [0, 0]);
+    fits = r.fits;
+  }
+  const r = await buildAssemblers(w.h, { ...want({ start: fits!, claim }), ...w.opts });
+  assert.ok(r.ok && !r.next, JSON.stringify(r));
+  assert.equal(claimed.length, 1);
+  for (const t of r.built.flatMap(tilesOf)) assert.ok(t.x >= claimed[0].x1 && t.x < claimed[0].x2 && t.y >= claimed[0].y1 && t.y < claimed[0].y2, 'outside the claim at ' + key(t));
 });

@@ -359,7 +359,22 @@ export const ROW_WAITS = { first: 40, last: 60, output: 45 } as const;
 // ---------- the routine ----------
 
 export type RowHands = SmelterHands;
+export type RowRect = { x1: number; y1: number; x2: number; y2: number };
+/**
+ * Claims this ground on the team board, or with probe only asks. ok false only when a teammate holds part of it (holder: their name); a
+ * claim the board does not take for another reason is no obstacle.
+ */
+export type ClaimGround = (rect: RowRect, probe: boolean) => Promise<{ ok: true } | { ok: false; holder: string }>;
+/** The rectangle round every tile of these parts. */
+export function rectOfParts(list: PlanEntry[]): RowRect {
+  const t = list.flatMap(tilesOf), xs = t.map((p) => p.x), ys = t.map((p) => p.y);
+  return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs) + 1, y2: Math.max(...ys) + 1 };
+}
+/** Free starts tried at most, each with its belts and poles, when a teammate holds the ground. */
+const CLAIM_TRIES = 8;
+
 export type RowOptions = {
+  /** Without it (no team board) nothing is claimed. */ claim?: ClaimGround;
   recipe: string; machines: number; machine: (typeof MACHINES)[number];
   start: Pos; grows: Dir; side: 'left' | 'right';
   /** For each ingredient the last tile of the belt that brings it and the way it runs, or a new chest beside the start. The first two may name the same belt. */ sources: Source[];
@@ -458,6 +473,7 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
     let place = h.looks.memory.recall<RowPlace>('assemblers', key, { tick: 0, wall: 0 })?.value;
     const allOf = (p: RowPlace): PlanEntry[] => { const own = placed(layoutRow({ ...spec, swap: p.swap }), start), head = own.find((e) => same(e, start))!; const far = (e: PlanEntry) => (e.x - start.x) * vec(o.grows).x + (e.y - start.y) * vec(o.grows).y; return [...p.line, ...own.filter((e) => e !== head).sort((x, y) => far(x) - far(y)), ...p.links, head]; }; // the start last, so nothing moves before the lanes are right
     let stands: boolean[] = [];
+    let looked: { survey: RowSurvey; poles: Pos[] } | undefined; // for a free start when the ground is claimed
     /** The ore on the land just looked at. */
     const oreIn = async (box: Box): Promise<Ore[]> => {
       const mid = { x: (box.left_top.x + box.right_bottom.x) / 2, y: (box.left_top.y + box.right_bottom.y) / 2 }, r = Math.hypot(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y) / 2;
@@ -504,6 +520,7 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
         const l = (await lanesAt(h, [p]))[0], alien = [...l.left, ...l.right].find((n) => !names.includes(n));
         if (alien) return fail('the belt at ' + at(p) + ' carries ' + alien + ', which ' + o.recipe + ' does not take (it takes ' + list + ')');
       }
+      if (!rowStands) looked = { survey: survey!, poles };
       const r = placeRow(survey!, spec, start, sources, poles, rowStands ? { swap: most.swap } : undefined);
       if (!r.ok) { if (r.fits) sum.fits = r.fits; return fail(r.reason); }
       place = r.place;
@@ -520,10 +537,19 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
     l.feeds.forEach((x, k) => { if ('chest' in x) sum.inputs![k].from = 'chest at ' + at(abs(x.chest)); });
     sum.bill = billOf(all);
     sum.missing = await lacking(h, billOf(all.filter((_, i) => !stands[i])));
+    if (o.claim) { // before the first part, so a teammate does not start on the same spot
+      const c = await o.claim(rectOfParts(all), true);
+      if (!c.ok) {
+        const fits = looked && await unclaimed(looked.survey, looked.poles, spec, start, sources, o.claim);
+        if (fits) sum.fits = fits;
+        return fail('not started: ' + c.holder + ' has claimed part of the ground the row and its belts need' + (fits ? '. It fits with the start at ' + at(fits) : ': choose another start or side, or ask ' + c.holder + ' on the board'));
+      }
+    }
     if (o.dryRun) return { ok: true, ...done() };
     if (Object.keys(sum.missing).length) return fail('not started: the bag is short of ' + said(sum.missing));
 
     // ----- 3. build -----
+    if (o.claim) { const c = await o.claim(rectOfParts(all), false); if (!c.ok) return fail('not started: ' + c.holder + ' has just claimed part of the ground'); }
     h.looks.memory.remember('assemblers', key, place, { tick: (await h.self()).tick, wall: now() });
     // Poles one by one: a line cut short still hangs on the network.
     let repeats = 0;
@@ -556,6 +582,23 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
     if (seen === 'stopped' || signal?.aborted) return stopped(stopReason(signal)!);
     sum.flow = seen;
     return { ok: true, ...(seen.broken ? { next: 'the row stands but does not run: ' + seen.broken } : {}), ...done() };
+  };
+
+  /** The nearest start whose row, belts and poles all lie on ground nobody else holds. */
+  const unclaimed = async (survey: RowSurvey, poles: Pos[], spec: Omit<RowSpec, 'swap'>, start: Pos, sources: Source[], claim: ClaimGround): Promise<Pos | undefined> => {
+    const moves: Pos[] = [], body = layoutRow({ ...spec, swap: false }).entries;
+    for (let x = -MAX_MOVE; x <= MAX_MOVE; x++) for (let y = -MAX_MOVE; y <= MAX_MOVE; y++) if (x || y) moves.push({ x, y });
+    let tries = 0;
+    for (const v of moves.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))) {
+      const s = plus(start, v);
+      if (!(await claim(rectOfParts(body.map((e) => ({ ...e, ...plus(e, s) }))), true)).ok) continue;
+      const r = placeRow(survey, spec, s, sources, poles);
+      if (!r.ok) continue;
+      const own = placed(layoutRow({ ...spec, swap: r.place.swap }), s);
+      if ((await claim(rectOfParts([...own, ...r.place.links, ...r.place.line]), true)).ok) return s;
+      if (++tries >= CLAIM_TRIES) break;
+    }
+    return undefined;
   };
 
   /** Looks at the first and the last machine and at the end of the products' way, waiting for things to arrive; names the first broken link. */
