@@ -353,7 +353,7 @@
           "title": "A tool call finds the thing meant beside its coordinates",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "resolve name plus x,y to the near entity in hand tools"
+          "note": "landed effba1c, waiting for review"
         }
       ]
     },
