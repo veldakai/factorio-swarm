@@ -1,12 +1,21 @@
 ---
 name: defence
-version: 1
+version: 2
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
 # Defence
 
 Goal: turrets with magazines stand on the threatened side before the first attack.
+
+## When biters attack
+An `ATTACK at x, y` line, or a player saying so, comes before your goal.
+- The nearest agent goes: `fight` at that place. Say in chat that you go.
+- The other one brings magazines, or gun turrets with magazines, and sets them up there.
+- Carry a gun with 10 or more magazines at all times (4 iron plates each, crafted by hand).
+- Alone and against many: stay near your turrets; feed them before you shoot yourself.
+- Afterwards: replace what `fight` says was destroyed, repair what is damaged, refill turrets.
+- Then build turrets on that side, so the next wave meets them.
 
 ## Why attacks come
 - Burning and mining make pollution. It spreads over the map (the pollution overlay shows the cloud).
@@ -43,5 +52,5 @@ Worms outrange turrets: small worm 25 tiles, medium 30, big 38. So place a group
    with more.
 
 ## Not tested with our agents
-Turret creep, fighting by hand, and reacting to an attack in progress have not been tried in a game.
+Turret creep has not been tried in a game; fighting by hand only against 3 small biters.
 The numbers above are the game's usual values, not measured here.

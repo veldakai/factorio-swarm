@@ -266,3 +266,12 @@ test('the final check passes final to evaluate: reckoned fuel with only 1 item t
   assert.equal((await go(34))[0], 'stuck'); // without the margin 34 coal would hold to tick 53000: the final check asks for a look
   assert.equal((await go(35))[0], 'complete'); // with the margin 35 coal hold to 51300
 });
+
+test('a new attack puts its line into the next prompt', async () => {
+  const prompts: string[] = [], ac = new AbortController();
+  let said = false;
+  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal,
+    attack: { pending: async () => !said, wake: async () => false, line: async () => (said ? undefined : (said = true, 'ATTACK at 76, -12: burner-mining-drill hit 8 s ago. Go and fight (fight tool), or say who does.')) },
+    runOne: async (goal) => { prompts.push(goal); ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok' } as any; } });
+  assert.match(prompts[0]!, /ATTACK at 76, -12/);
+});
