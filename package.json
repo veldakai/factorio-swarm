@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test rig/test/unit/ agent/test/unit/",
+    "test": "nice -n 15 node --test --test-concurrency=4 rig/test/unit/ agent/test/unit/",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
