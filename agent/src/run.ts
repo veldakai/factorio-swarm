@@ -40,7 +40,6 @@ import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type Guard
 import { selfDefence } from './self-defence.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
-import { readCombat } from '../../rig/src/combat.ts';
 import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { placedByMe, Team } from './team.ts';
@@ -166,6 +165,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     stepAway: (to) => hands.walkTo(to, 2, 8000),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;
+  // An attack on the base (an alert, wherever it is): one line before the next step, and a long tool is ended once for it.
+  const attack = conn.combat && conn.memory ? attackWatch(conn.combat, conn.memory) : undefined;
+  const guard = defence && { ...defence, alarm: async () => (await defence.alarm()) || !!(await attack?.wake()) };
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
@@ -225,11 +227,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let title: string | undefined;
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
-      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(defence ? { defence } : {}),
+      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
-      ...(ears || wired || hooks?.beforeStep ? { beforeStep: async (signal) => [await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
+      ...(ears || wired || attack || hooks?.beforeStep ? { beforeStep: async (signal) => [await attack?.line(), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
     // follow-up step follows the task, with only the chat tool; when that yields nothing too, the agent types a coded line (Ears.settle, span chat_fallback).
@@ -271,7 +273,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         await notice.flush();
         if (!defence) return made.step(s);
         await defence.defend();
-        const c = await stoppable((signal) => made.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await defence.alarm()) ? 'alarm' : undefined) });
+        const c = await stoppable((signal) => made.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
         if (c.why === 'alarm') { await defence.defend(); return c.value ?? { ran: true, ok: false, line: 'Fuel upkeep was stopped by an attack.' }; }
         if (c.error !== undefined) throw c.error;
         return c.value;
@@ -287,7 +289,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => refuelRound(hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(conn.combat && conn.memory ? { attack: attackWatch(conn.combat, conn.memory) } : {}),
+        ...(attack ? { attack } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });

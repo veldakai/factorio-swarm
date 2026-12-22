@@ -51,7 +51,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     pending: async () => !!await news(),
     async wake() {
       const a = await news();
-      if (!a || a.tick <= woken) return false;
+      if (!a || a.type === 'turret_fire' || a.tick <= woken) return false; // turrets at work: told in the next step, nothing is broken off
       woken = c!.tick;
       return true;
     },

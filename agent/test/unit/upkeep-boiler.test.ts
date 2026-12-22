@@ -631,3 +631,31 @@ test('two boilers, one feed: the proof and the hand-fed state are per boiler', a
   assert.deepEqual(a.st.roundAt, [BOILER2], 'only boiler 2: the proof of boiler 1 does not cover it, and its own hand fill leaves boiler 1 alone');
   assert.match(r.line, /Build a feed now/, 'the pair beside boiler 1 is no feed for boiler 2: it is advised');
 });
+
+// ---- a belt feeds the boiler through an inserter ----
+const beltFed = (coal: number, over: { carried?: number } = {}) => {
+  const a = agent({ carried: over.carried ?? 100 });
+  lab(a.memory);
+  const e = (name: string, type: string, position: Pos) => ({ name, type, position, box: { left_top: position, right_bottom: position }, direction: 0, minable: true });
+  a.memory.remember('around', 'here', { rect: { left_top: { x: -70, y: -20 }, right_bottom: { x: -10, y: 20 } }, resources: [], entities: [e('boiler', 'boiler', BOILER), e('burner-inserter', 'inserter', INS), e('transport-belt', 'transport-belt', CHEST)] }, { tick: 0, wall: 0 });
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: coal }] }), 0);
+  return a;
+};
+
+test('a boiler that a belt feeds is not fuelled by hand, however soon its 5 coal would burn by the reckoning', async () => {
+  const a = beltFed(5);
+  for (const t of [0, 60, 200, 599]) { a.st.tick.v = t * 60; assert.equal(await a.up.step(), undefined, `after ${t} s`); }
+  assert.deepEqual(a.st.rounds, []);
+});
+
+test('the belt brings nothing (the boiler was seen empty): it is fuelled by hand, and after two fills in 10 minutes the belt is named', async () => {
+  const a = beltFed(0);
+  const first = (await a.up.step())!;
+  assert.match(first.line, /^the boiler at -41\.5, -2 is dry: power is down/);
+  assert.doesNotMatch(first.line, /Build a feed now/);
+  a.st.tick.v = 6000; see(a.memory, hover({ status: 'no_fuel', fuel: undefined }), 6000);
+  assert.ok((await a.up.step())!.ran);
+  a.st.tick.v = 12000; see(a.memory, hover({ status: 'no_fuel', fuel: undefined }), 12000);
+  assert.match((await a.up.step())!.line, /^the coal belt at the boiler at -41\.5, -2 does not keep it fed: look whether coal comes to the burner-inserter at -41\.5, -0\.5/);
+  assert.ok((await a.up.step())!.ran, 'and it is fuelled by hand meanwhile');
+});

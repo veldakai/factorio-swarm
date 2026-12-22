@@ -11,7 +11,8 @@ import type { Board } from './board.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
-import { brokenFeeds, fedToCheck } from '../../rig/src/fed.ts';
+import { brokenFeeds, fedToCheck, markFed } from '../../rig/src/fed.ts';
+import type { Around } from '../../rig/src/looks.ts';
 import { estimateFuel, rememberedBurners, coalPatches, takeCoalFromChests, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
 /** A round starts when a machine is estimated to have under this many seconds of fuel. */
@@ -43,6 +44,8 @@ export const TRIP_LEAD_SECONDS = 150;
 export const FEED_DOUBT_TICKS = 10 * 3600;
 /** Two looks this far apart (seconds) show whether the boiler's coal falls. */
 export const FALL_LOOKS_SECONDS = 30;
+/** A boiler that a belt feeds is looked at (not fuelled) when nobody has for this long. */
+export const BELT_LOOK_TICKS = 10 * 3600;
 /** An inserter keeps the fuel slot of a boiler at 5 coal (measured live, Factorio 2.1.25); a boiler above that falls whatever the inserter does. */
 export const FED_HOLD = 6;
 /** A feed seen working (its chest falling, or its inserter waiting for room in the boiler) is believed to hold the boiler for this long after that look. */
@@ -320,6 +323,23 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       ? `the ${f.inserter.name} at ${at(f.inserter.position)} that feeds the boiler has no fuel: put a few coal in it; until then the boiler is fuelled by hand`
       : `the boiler at ${at(b.m.position)} is dry although its feed chest at ${at(f.chest.position)} was reckoned to hold coal: look at the ${f.inserter.name} at ${at(f.inserter.position)}; until then the boiler is fuelled by hand`;
   };
+  /** The inserter that takes from a belt and stands next to the boiler, as the last screen that showed the boiler had it. It keeps about 5 coal in the boiler. */
+  const beltFeedOf = (b: BoilerFact): Known | undefined => {
+    let seen: { tick: number; value: Around } | undefined;
+    for (const k of o.memory.keys('around')) {
+      const f = o.memory.recall<Around>('around', k, { tick: 0, wall: 0 });
+      const r = f?.value?.rect, p = b.m.position;
+      if (r && p.x - 3 >= r.left_top.x && p.x + 3 <= r.right_bottom.x && p.y - 3 >= r.left_top.y && p.y + 3 <= r.right_bottom.y && (!seen || f!.tick > seen.tick)) seen = f!;
+    }
+    for (const i of seen?.value.entities ?? []) {
+      if (!/^(burner-|fast-)?inserter$/.test(i.name)) continue;
+      const o2 = outOf(b.m.position, i.position);
+      if (o2.inside || o2.gap > 1) continue;
+      if (seen!.value.entities.some((c) => /transport-belt$/.test(c.type) && Math.abs(c.position.x - (i.position.x + o2.out.x)) <= 0.6 && Math.abs(c.position.y - (i.position.y + o2.out.y)) <= 0.6)) return { name: i.name, position: i.position };
+    }
+    return undefined;
+  };
+  const beltLookAt = new Map<string, number>(); // boiler -> tick of the last look at one that a belt feeds
   let measuredAt = 0, measuredSig = '';
   /** The electric machines known: a measured rate holds only for this set. */
   const electricSig = (now: { tick: number; wall: number }) => o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)?.value).filter((v): v is Hovered => !!v?.position && !!o.burn.electric?.(v.name)).map((v) => keyOf(v)).sort().join('|');
@@ -328,7 +348,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (measured !== undefined && (now.tick - measuredAt >= MEASURED_TICKS || electricSig(now) !== measuredSig)) measured = undefined;
     return measured ?? boilerRate(o.memory, now, o.burn);
   };
-  const boilerStep = async (tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
+  const boilerStep = async (tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal; boundary?: boolean }): Promise<UpkeepReport | undefined> => {
     const list = boilerFacts(now);
     if (!list.length) return undefined;
     measure(list, now);
@@ -354,11 +374,21 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     // A burner inserter and a chest beside a boiler: the chest feeds it, so the chest is what upkeep serves.
     const known = knownEntities(now);
     const feeds = new Map<BoilerFact, FeedFacts>();
+    const belted = new Set<BoilerFact>(); // fed by a belt and seen with coal: nobody carries any there
     let doubted: string | undefined;
     for (const b of watered) {
       const k = keyOf(b.m), until = feedDoubt.get(k);
       if (until !== undefined && until <= tick) { feedDoubt.delete(k); feedSaid.delete('nofeed@' + k); }
       if (until !== undefined && until > tick) continue; // the chest is not believed for now
+      const belt = beltFeedOf(b);
+      if (belt) {
+        if (/^burner-/.test(belt.name)) markFed(o.memory, belt, now); // it takes its own coal from the belt
+        if ((fedFills.get(k) ?? []).filter((t) => tick - t < FEED_DOUBT_TICKS).length >= 2) { // seen empty twice in 10 minutes: the belt brings nothing
+          feedDoubt.set(k, tick + FEED_DOUBT_TICKS); fedFills.delete(k);
+          doubted = `the coal belt at the boiler at ${at(b.m.position)} does not keep it fed: look whether coal comes to the ${belt.name} at ${at(belt.position)} and why not; until then the boiler is fuelled by hand`;
+        } else if (b.items >= 3) belted.add(b);
+        continue;
+      }
       const f = feedOf(b, known, now, rate);
       if (!f) continue;
       // Proof that the chest feeds the boiler: its coal fell by 3 or more across two looks at least 30 s apart (a look after this agent's own fill counts as the first).
@@ -391,13 +421,21 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     // (an inserter and a chest stand beside the boiler) and must never switch this rule off: a dead boiler is a dead plant. Keep this check first in the filter.
     // The one fact allowed to vouch for a feed is an observed one: its chest seen falling (FED_PROOF_TICKS), and the boiler not seen nearly empty since.
     const proven = (b: BoilerFact) => { const at0 = fedProof.get(keyOf(b.m)); return at0 !== undefined && tick - at0 < FED_PROOF_TICKS; };
-    const hand = watered.filter((b) => { const f = feeds.get(b); return (!f || f.broken || f.coal <= 0 || (secsOf(b) < BOILER_DRY_SECONDS && !proven(b))) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
+    // A belt-fed boiler was seen with coal: the slot of 5 lasts seconds by the reckoning, but the belt refills it. It is looked at again every 10 minutes.
+    const hand = watered.filter((b) => { const f = feeds.get(b); return !belted.has(b) && (!f || f.broken || f.coal <= 0 || (secsOf(b) < BOILER_DRY_SECONDS && !proven(b))) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
     const serve = hand.length ? [] : watered.filter((b) => { const f = feeds.get(b); return !!f && !f.broken && f.coal < FEED_CHEST_LOW; });
-    if (!hand.length && !serve.length) return undefined;
+    if (!hand.length && !serve.length) {
+      const old = s.boundary === false ? undefined : [...belted].find((b) => b.ageSeconds * 60 > BELT_LOOK_TICKS && tick - (beltLookAt.get(keyOf(b.m)) ?? -Infinity) > BELT_LOOK_TICKS);
+      if (old && !(await o.hands.guiOpen()) && !(await o.hands.cursor())) {
+        beltLookAt.set(keyOf(old.m), tick);
+        await o.hands.round({ machines: [old.m], target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) });
+      }
+      return undefined;
+    }
     if (await o.hands.guiOpen()) return undefined;
     if ((await o.hands.cursor()) && (hand.length ? secsOf(hand[0]) > 0 : true)) return undefined;
     if (!hand.length) return chestTrip(serve[0], feeds.get(serve[0])!, tick, now, s, secsOf(serve[0]));
-    const b = hand[0], dry = secsOf(b), feed = feeds.get(b);
+    const b = hand[0], dry = secsOf(b), feed = feeds.get(b), belt = beltFeedOf(b);
     if (o.boilerTeam && !(await o.boilerTeam.claim(b.m, { runsDryInSeconds: dry }))) return undefined; // a teammate goes, or fuelled it and it lasts
     boilerTries++;
     let reported = false;
@@ -409,9 +447,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const need = Math.max(1, goal - Math.floor(dry * rate));
       const where = at(b.m.position), per = r1(rate * 60);
       // A full slot that lasts under the trigger: hand-fuelling cannot keep up, so trips are 5 minutes apart. A feed chest beside it has its own service: no gap, no advice.
-      const cannot = !feed && lastsSeconds(goal, rate) < BOILER_SOON_SECONDS;
+      const cannot = !feed && !belt && lastsSeconds(goal, rate) < BOILER_SOON_SECONDS;
       const advice = `The boiler burns about ${per} coal a minute: I am walking to it every trip. Build a feed now: a chest beside the boiler with a burner inserter between them (place_inserter), then fill the chest: I keep the chest topped up`;
-      const advise = !feed && lastsSeconds(goal, rate) < ADVICE_SLOT_SECONDS && (adviceAt === undefined || tick - adviceAt >= ADVICE_MODEL_TICKS) ? advice : '';
+      const advise = !feed && !belt && lastsSeconds(goal, rate) < ADVICE_SLOT_SECONDS && (adviceAt === undefined || tick - adviceAt >= ADVICE_MODEL_TICKS) ? advice : '';
       if (advise) { adviceAt = tick; await o.boilerTeam?.advise?.(b.m, advise).catch(() => {}); }
       if (cannot) boilerNextAt = tick + FEED_GAP_TICKS;
       const { carried, took } = await takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need, dry < BOILER_DRY_SECONDS ? need : 0);
@@ -422,7 +460,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         return { ran: false, ok: false, line: `${said}; bring coal: you carry none and no remembered chest holds any (${took.join('; ') || 'no chest known'}); about ${need} coal fill it for ${Math.round(BOILER_LASTS_MIN)} min at ${per} coal a minute.${advise ? ` ${advise}.` : ''}`, detail: { boiler: true, need } };
       }
       fillTicks.push(tick);
-      if (feed) fedFills.set(keyOf(b.m), [...(fedFills.get(keyOf(b.m)) ?? []).filter((t) => tick - t < FEED_DOUBT_TICKS), tick]);
+      if (feed || belt) fedFills.set(keyOf(b.m), [...(fedFills.get(keyOf(b.m)) ?? []).filter((t) => tick - t < FEED_DOUBT_TICKS), tick]);
       if (fillTicks.length > 20) fillTicks.shift();
       let r: RefuelResult;
       try {

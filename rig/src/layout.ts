@@ -134,9 +134,12 @@ const dialog = (t: Tree, test: (cls: string) => boolean): Widget | null =>
 /** Can a player see and click it: on screen, inside every scrolled area. */
 const shown = (w: Widget): boolean => !!w.clip && w.clip.w >= w.rect.w / 2 && w.clip.h >= w.rect.h / 2;
 
+/** The game's own menu and its screens (settings, save, load): a stray Escape opens it, and it takes every key until Escape closes it, one level a press. */
+export const isMenu = (cls: string): boolean => /(Menu|Settings|SaveGame|SaveMap|LoadMap|LoadGame)Gui$/.test(cls);
+
 /** The windows that cover the game and take the mouse: the research screen, the recipe picker, the game menu. Null without a tree. */
 export function coveringWindows(t: Tree): string[] {
-  return windows(t).map((w) => w.cls).filter((c) => c === 'TechnologyGui' || c === 'AssemblingMachineSelectRecipeGui' || c.includes('SelectListGui') || /MenuGui$/.test(c));
+  return windows(t).map((w) => w.cls).filter((c) => c === 'TechnologyGui' || c === 'AssemblingMachineSelectRecipeGui' || c.includes('SelectListGui') || isMenu(c));
 }
 
 // ---------- production statistics ----------

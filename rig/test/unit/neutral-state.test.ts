@@ -7,8 +7,8 @@ import { KEYS } from '../../src/keys.ts';
 
 type Req = Record<string, any>;
 /** A client whose map, window and cursor answer the real keys: M toggles the map, Escape closes the window, Q clears the cursor. */
-function fake(start: { map?: boolean; opened?: string; cursor?: string; research?: boolean }, stuck: { map?: boolean; window?: boolean } = {}) {
-  const st = { map: !!start.map, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null, research: !!start.research, alt: false };
+function fake(start: { map?: boolean; opened?: string; cursor?: string; research?: boolean; menu?: string[] }, stuck: { map?: boolean; window?: boolean } = {}) {
+  const st = { map: !!start.map, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null, research: !!start.research, menu: [...(start.menu ?? [])], alt: false };
   const keys: string[] = [];
   const down = new Set<string>();
   const json = () => JSON.stringify({ name: 't', position: { x: 0, y: 0 }, zoom: 1, density: 2, tick: 1, health: 250, reach: { build: 10, reach: 10, resource: 2.7 },
@@ -18,12 +18,13 @@ function fake(start: { map?: boolean; opened?: string; cursor?: string; research
       return { ok: true, result: r.code.includes('show_entity_info') ? JSON.stringify({ on: st.alt }) : r.code.includes('tostring(game.tick)') ? '1' : json() };
     }
     // The research screen has no gui_type: only the widget tree shows it (class TechnologyGui at depth 1).
-    if (r.op === 'gui') return { ok: true, widgets: st.research ? [['13TechnologyGui', 0, 0, 2560, 1440, 1, 0, -1]] : [] };
+    if (r.op === 'gui') return { ok: true, widgets: st.menu.length ? [[st.menu.at(-1), 0, 0, 552, 870, 1, 0, -1]] : st.research ? [['13TechnologyGui', 0, 0, 2560, 1440, 1, 0, -1]] : [] };
     for (const s of r.op === 'seq' ? r.steps : [r]) {
       if (s.op !== 'key') continue;
       if (s.down) down.add(s.key); else down.delete(s.key);
       if (!s.down) continue;
       keys.push(s.key);
+      if (st.menu.length) { if (s.key === KEYS['toggle-menu']) st.menu.pop(); continue; } // the menu takes every key; Escape goes back one level
       if (s.key === KEYS['show-info']) st.alt = !st.alt;
       if (s.key === KEYS['toggle-map'] && !stuck.map) st.map = !st.map;
       if (s.key === KEYS['toggle-menu'] && !stuck.window) { if (st.research) st.research = false; else st.opened = 'none'; }
@@ -46,6 +47,15 @@ test('window and cursor open: closed with Escape and Q, in that order', async ()
   const f = fake({ opened: 'entity', cursor: 'iron-plate' });
   assert.equal((await neutralState(f.p)).ok, true);
   assert.deepEqual(f.keys, [KEYS['toggle-menu'], KEYS['clear-cursor']]);
+});
+
+test('the settings screen of the game menu with an item in the hand: Escape until it is closed, then Q', async () => {
+  const f = fake({ cursor: 'wooden-chest', menu: ['11GameMenuGui', '16OtherSettingsGui'] });
+  assert.deepEqual(await neutralState(f.p, { timeoutMs: 8000 }), { ok: true, open: [] });
+  assert.deepEqual(f.keys, [KEYS['toggle-menu'], KEYS['toggle-menu'], KEYS['clear-cursor']]);
+  const g = fake({ menu: ['16OtherSettingsGui'] });
+  assert.equal((await g.p.closeGui()).ok, true);
+  assert.deepEqual(g.keys, [KEYS['toggle-menu']], 'a tool that starts by closing windows closes it too');
 });
 
 test('a key held when the run stopped is released first', async () => {

@@ -8,7 +8,7 @@ import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
-import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect } from './layout.ts';
+import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from './build.ts';
@@ -875,8 +875,19 @@ export class Player {
     return r.held ? { ok: true } : { ok: false, reason: 'inventory did not open', opened: r.value.opened };
   }
 
+  /** Closes the game's own menu when a stray Escape opened it: it hides from self() and takes every key. Escape goes back one level a press. */
+  async closeMenu(): Promise<void> {
+    for (let i = 0; i < 5; i++) {
+      const open = await this.coveringWindows().catch(() => null);
+      if (!open?.some(isMenu)) return;
+      await this.tap('toggle-menu');
+      await new Promise((r) => setTimeout(r, 450));
+    }
+  }
+
   /** Closes whatever GUI is open (Escape leaves a focused text box first, then closes the GUI). */
   async closeGui(): Promise<Result> {
+    await this.closeMenu();
     for (let i = 0; i < 3; i++) {
       if ((await this.self()).opened === 'none') return { ok: true };
       await this.tap('toggle-menu');
@@ -890,9 +901,12 @@ export class Player {
   /** Puts the cursor back into the inventory (Q). */
   async clearCursor(): Promise<Result> {
     if (!(await this.self()).cursor) return { ok: true };
-    await this.tap('clear-cursor');
-    const r = await this.until(() => this.self(), (s) => !s.cursor, 1000);
-    return r.held ? { ok: true } : { ok: false, reason: 'cursor not cleared' };
+    for (let i = 0; i < 2; i++) {
+      await this.tap('clear-cursor');
+      if ((await this.until(() => this.self(), (s) => !s.cursor, 1000)).held) return { ok: true };
+      await this.closeMenu(); // the key did nothing: the game menu may have it
+    }
+    return { ok: false, reason: 'cursor not cleared' };
   }
 
   /** Takes a whole stack of item into the hand by clicking its slot in the character screen. */
@@ -1938,9 +1952,10 @@ async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
     was = at;
     open = senses.openThings(s);
     let covering: string[] = [];
-    if (open.length === 0 && p.coveringWindows) {
+    // Also with an item in the hand: a covering window takes the key that would put it away.
+    if (s.render_mode === 'game' && (!s.opened || s.opened === 'none') && p.coveringWindows) {
       covering = (await p.coveringWindows().catch(() => null)) ?? [];
-      open = covering.map((c) => `a covering window (${c})`);
+      open = [...covering.map((c) => `a covering window (${c})`), ...open];
     }
     if (open.length === 0) {
       if (!stands) { // the first read, or the character still moves: nothing to press, look again
