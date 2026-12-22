@@ -35,7 +35,7 @@ Work is done at the lowest rung that can do it. Higher rungs cost more and run l
 | 1. Motor | `walkTo`, `mine`, `place`, open a GUI, click a slot; each verifies its own effect | code | free |
 | 2. Routines | Fixed procedures with parameters and pre/postconditions: "build this blueprint here", "set up mining on that patch", "refuel the burner line" | code | free |
 | 3. Reflexes | One typed answer with a confidence: "is this chat line an instruction for me?", "which of these 5 spots?", "fight or retreat?" | Jev, or Claude Haiku 5.5 | ~nothing |
-| 4. Operator | Runs one task end to end by choosing routines; handles the unexpected inside the task | Claude Sonnet 5.5 (Haiku for routine tasks) | cents per task |
+| 4. Operator | Runs one task end to end by choosing routines; handles the unexpected inside the task | Claude Haiku 5.5; Sonnet 5.6 for the owner's first jobs and goals that failed before | cents per task |
 | 5. Planner | Owns the goal tree; turns goals into tasks; replans on big events | Claude Opus 5.5; Fable 5.2 for rare hard calls | cents to dollars, a few times an hour |
 
 **Escalation.** A rung that cannot proceed hands a short, structured problem report to

@@ -476,8 +476,12 @@ allows 24 optional tool parameters in all and the registry is at that.
 
 ## Hands outside routines
 
+`clearBelt(from, to)` (`rig/src/routines/clear-belt.ts`, tool `clear_belt`) empties a belt that is choked with the wrong item: it
+picks up at most 10 pieces at a time with what lies on them and lays them again, up to 150 tiles; undergrounds and splitters stay.
+Measured in a game: 30 tiles in 76 s, the rest of 50 in 17 s. A stopped call says where the belt is open.
+
 `layBelt(from, to)` (tool `lay_belt`) and `placeInserter` (tool `place_inserter`) are single procedures in `rig/src/build.ts`.
-`layBelt` takes the L-shaped route that is green, walks beside each stretch within reach, drags with the left button held and reads
+`layBelt` refuses a run that would turn a standing belt out of a line that goes on beside it. It takes the L-shaped route that is green, walks beside each stretch within reach, drags with the left button held and reads
 every tile back (a missing tile is placed, a wrong-facing one turned). Reasons: `missing transport-belt: have N, need M`,
 `both routes are blocked at X,Y by NAME`, `belt at X,Y: ...`, `timeout`.
 `placeInserter({at, carries})` builds an inserter so it carries toward a direction, hovers it, reads its pickup and drop tile and what

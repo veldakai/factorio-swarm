@@ -51,7 +51,11 @@ About a minute later the agents are at work.
 | `--stream` | off | Clients in the watch profile (capturable) and the stream control server for OBS and the Stream Deck; `--stream-profile stream` for full quality. See [streaming.md](streaming.md) |
 | `--name play` | play | Names the session and its server; the same name reuses its map |
 
-Every agent runs Claude Haiku 5.5 with the burner-city playbook. The Claude profile is
+Every agent plays on Claude Haiku 5.5 with the burner-city playbook. Two kinds of task go to
+Claude Sonnet 5.6 at low effort: a first job from you (a `NOW NAME:` plan, see
+[team.md](team.md)) and a goal that failed before (`agent/src/two-models.ts`). Sonnet has its
+own limit of 0.60 USD per agent and hour; when that is used up, or a call to it fails, Haiku
+goes on in the same task. The Claude profile is
 given to the agent processes only, never exported.
 
 **Jev (optional).** Shadow mode asks Jev beside Claude about each chat line the agents
@@ -318,8 +322,15 @@ connection.
 
 ## Cost
 
-Claude Haiku 5.5 costs about 0.18 USD per agent-hour measured, so two agents about
-0.36 USD per hour. The agent cap (1.00 per hour each) and the session cap (3.00) stop
+Measured on 2026-12-22 in a live game, about 300 model calls per agent and hour:
+
+| | Haiku 5.5 | Sonnet 5.6, low effort |
+|---|---|---|
+| Cost per call | 0.001 USD | about 0.01 USD, the first call of a task about 0.11 |
+| An agent-hour | 0.33 USD | about 5 USD if it did everything (calculated) |
+| Time per answer (median) | 1.8 s | 3.2 s (first 10 calls) |
+
+With the mix an agent costs at most about 0.93 USD per hour. The agent cap (1.00 per hour each) and the session cap (3.00) stop
 them earlier; a stopped agent leaves the game running. Jev adds about 0.04 USD per
 million input tokens: next to nothing.
 
