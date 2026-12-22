@@ -798,7 +798,7 @@
           "title": "Bridge: cancel late input, release keys on disconnect, fail fast on a dead client",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing cancellation, held keys, Lua hook"
+          "note": "query limit by time, every holder of a key counted"
         },
         {
           "id": "charted-place",
@@ -1219,7 +1219,7 @@
           "title": "Loop step 1: no stand-still, blocked goals do not hold a stage",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "blocked goal: record whole unit, no free-turn reset by partner, no verdict in change signature"
+          "note": "re-review of the fix round"
         },
         {
           "id": "planner-team",
