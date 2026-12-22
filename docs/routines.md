@@ -13,7 +13,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_plan` | 2 | working; live tests pass (see below) |
 | `route_belt` | 3 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
-| `build_assemblers` | 1 | unit tested; live test written, not yet run (see below) |
+| `build_assemblers` | 1 | working for one and two ingredients from belts, with belt or labs as output (live tested); three ingredients, chests and longer rows unit tested only (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
@@ -266,7 +266,8 @@ a slower one stops with `next` and the same call goes on. Its single drill fed o
 
 ## build_assemblers
 
-Status: unit tested; live test in `agent/test/live/assemblers-tool.test.ts`, not yet run.
+Status: working; unit tests, and a gear row that feeds a science row that feeds labs live tested in
+`agent/test/live/assemblers-tool.test.ts`. Three ingredients, chests and longer rows: unit tested, not yet live.
 `buildAssemblers(hands, {recipe, machines, machine, start, grows, side, sources, output})`
 (`rig/src/routines/assembler-row.ts`, tool `build_assemblers`) builds a row of 1 to 12 assembling machines on one recipe.
 
@@ -306,6 +307,12 @@ Status: unit tested; live test in `agent/test/live/assemblers-tool.test.ts`, not
 - The same call again goes on or repairs. With more machines it makes the row longer: the end of the output belt stays where it is.
 - With labs, a belt with another science pack ended at `second_pack` runs past the same labs on the free lane. After that the row
   can no longer be made longer.
+
+A part whose click had no effect is tried once more, at most twice a call: on a loaded machine the game loses some clicks.
+
+Measured (Factorio 2.1.28, background client, a loaded machine): 2 gear machines, 44 parts, in 86 s; fed by them, 10 machines for
+red science with 10 labs, 176 parts, in 194 s, the check included. Then 5 game minutes untouched: 60.0 packs a minute made, 59.8
+used in the labs.
 
 Not handled: choosing the place by itself, an existing chest as a source, faster belts and inserters, full chests.
 

@@ -2,7 +2,7 @@
 // power, and the ingredients keep to a lane each. Then its numbers, the place with its belts and poles, and the routine on a fake world.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildAssemblers, layoutRow, MAX_LABS, MAX_MACHINES, placeRow, poleLine, rowRates, tilesOf, type Feed, type RowHands, type RowLayout, type RowOptions, type RowSpec, type RowSurvey, type Source } from '../../src/routines/assembler-row.ts';
+import { buildAssemblers, layoutRow, MAX_LABS, MAX_MACHINES, MAX_REPEATS, placeRow, poleLine, rowRates, tilesOf, type Feed, type RowHands, type RowLayout, type RowOptions, type RowSpec, type RowSurvey, type Source } from '../../src/routines/assembler-row.ts';
 import { Cancelled } from '../../src/cancel.ts';
 import { DIR_NUM, DIRS, dirOf, opposite, tileOf, turn, vec, type Dir } from '../../src/build.ts';
 import { groundOf, mark, TAKEN, UNKNOWN } from '../../src/routines/belt-route.ts';
@@ -251,6 +251,21 @@ test('it stands but does not run: no power, no recipe, full output, a belt that 
   assert.match(await broken('item_ingredient_shortage', only((p) => p.x < 0, { left: ['copper-plate'], right: ['iron-gear-wheel'] })), /copper-plate stops between the end of its belt .* and /);
   assert.match(await broken('item_ingredient_shortage', (p) => (p.x < 0 ? { left: ['copper-plate'] } : { left: ['stone'] })), /wrong item: stone/);
   assert.match(await broken('item_ingredient_shortage', () => ({ left: ['iron-gear-wheel'], right: ['iron-gear-wheel'] })), /both lanes .* carry iron-gear-wheel, so copper-plate has no lane/);
+});
+
+test('clicks the game lost are made good twice in one call, not a third time; an entry with something in its way is not tried again', async () => {
+  const lossy = async (times: number, reason: string) => {
+    const w = world(), place = (w.h as any).place; let lost = 0;
+    (w.h as any).place = async (item: string, ...a: any[]) => (item === M && lost < times && ++lost ? { ok: false, reason } : place(item, ...a));
+    return { w, r: await buildAssemblers(w.h, { ...want({ machines: 1 }), ...w.opts }), lost: () => lost };
+  };
+  const two = await lossy(MAX_REPEATS, 'not placed (blocked or out of reach)');
+  assert.ok(two.r.ok && !two.r.next && two.r.failed.length === 0 && two.r.already === 0, JSON.stringify(two.r));
+  assert.equal(Object.values(two.r.placed).reduce((a, b) => a + b, 0), two.w.st.n);
+  const three = await lossy(MAX_REPEATS + 1, 'not placed (blocked or out of reach)');
+  assert.ok(!three.r.ok && three.r.failed.length === 1 && /same arguments/.test(three.r.reason), JSON.stringify(three.r));
+  const blocked = await lossy(1, 'not placed (blocked or out of reach): stone-furnace in the way');
+  assert.ok(!blocked.r.ok && blocked.lost() === 1, JSON.stringify(blocked.r));
 });
 
 test('stopped by chat half way: the next call goes on; a sense that throws comes back as a result with the keys released', async () => {

@@ -316,6 +316,11 @@ export type RowSummary = {
 export type RowResult = ({ ok: true; interrupted?: StopReason; next?: string } & RowSummary) | ({ ok: false; reason: string } & RowSummary);
 export const ASSEMBLERS_SECONDS = 330;
 const AGAIN = 'call build_assemblers again with the same arguments: it goes on where it stopped';
+/** What build_plan says of an entry when the click had no effect and nothing stands in the way. */
+const LOST_CLICK = /^(not placed \(blocked or out of reach\)|out of reach)$/;
+/** Steps tried once more in one call at most. */
+export const MAX_REPEATS = 2;
+const count = (o: Record<string, number>) => Object.values(o).reduce((a, n) => a + n, 0);
 const MACHINE_TILES = 30; // land looked at round the row when no pole is seen nearer
 
 export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowResult> {
@@ -441,8 +446,21 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
 
     // ----- 3. build -----
     h.looks.memory.remember('assemblers', key, place, { tick: (await h.self()).tick, wall: now() });
-    for (const step of [...place.line.map((p) => [p]), all.slice(place.line.length, -1), all.slice(-1)]) { // poles one by one: a line cut short still hangs on the network
+    // Poles one by one: a line cut short still hangs on the network.
+    let repeats = 0;
+    for (const step of [...place.line.map((p) => [p]), all.slice(place.line.length, -1), all.slice(-1)]) {
+      const placedBefore = { ...b.placed }, alreadyBefore = b.already;
       await buildParts(h, step, { deadline, now, signal, into: b });
+      // On a loaded machine the game loses some clicks (measured: up to half of them in a bad minute, none in a good one). What was only
+      // not placed, with nothing named in the way, is tried once more; the parts that stand are skipped.
+      while (b.stop?.why === 'failed' && !signal?.aborted && b.failed.length > 0 && b.failed.every((x) => LOST_CLICK.test(x.reason)) && repeats < MAX_REPEATS) {
+        repeats++;
+        const again = await buildParts(h, step, { deadline, now, signal });
+        const before = count(b.placed) - count(placedBefore);
+        for (const [k, n] of Object.entries(again.placed)) b.placed[k] = (b.placed[k] ?? 0) + n;
+        b.already = alreadyBefore + Math.max(0, again.already - before);
+        b.failed = again.failed; b.stop = again.stop;
+      }
       if (b.stop?.interrupted) return stopped(b.stop.interrupted);
       if (b.stop?.why === 'failed') return fail(b.stop.reason + '. When that is solved, ' + AGAIN);
       if (b.stop) return { ok: true, next: b.stop.reason + ': ' + AGAIN, ...done() };
