@@ -76,17 +76,18 @@ const within = <T>(p: Promise<T>, ms: number): Promise<T> => new Promise((res, r
 /** read is asked at most every 3 s, and only when somebody asks here. A failed read is no news; a failed board calls this agent. */
 export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: () => number = Date.now, team?: AttackTeam): AttackWatch {
   let at = -Infinity, c: Combat | undefined, woken = -1, verdicts = new Map<Alert, AttackVerdict>(), stored: StoredCall[] = [];
-  const wokenStored = new Set<string>();
+  const wokenIds = new Set<string>();
   let reading: Promise<void> | undefined; // the read under way: callers that overlap wait for it, none sees half of it
-  const open = (a: Alert, before: Told[]) => !before.some((t) => t.called !== false && Math.hypot(t.x - a.x, t.y - a.y) <= SAME_TILES);
+  // a told mark does not hide a building destroyed after it
+  const open = (a: Alert, before: Told[]) => !before.some((t) => t.called !== false && Math.hypot(t.x - a.x, t.y - a.y) <= SAME_TILES && !(a.type === 'entity_destroyed' && a.tick > t.tick));
   const ask = async (now: Combat, t: AttackTeam): Promise<Map<Alert, AttackVerdict>> => {
-    const out = new Map<Alert, AttackVerdict>(), before = told(memory, now.tick);
+    const out = new Map<Alert, AttackVerdict>();
     const me = standingOf(now);
     stored = [];
     try {
       await within((async () => {
-        for (const a of now.alerts) if (now.tick - a.tick <= NEW_ALERT_TICKS && open(a, before)) out.set(a, await t.board.answerAttack(t.agent, a, a.type, me));
-        stored = await t.board.attackCalls(t.agent, me);
+        for (const a of now.alerts) if (now.tick - a.tick <= NEW_ALERT_TICKS) out.set(a, await t.board.answerAttack(t.agent, a, a.type, me));
+        stored = await t.board.attackCalls(t.agent, me, now.alerts.filter((a) => a.type === 'entity_under_attack'));
       })(), BOARD_WAIT_MS);
     } catch { /* no board this moment: as one alone */ }
     return out;
@@ -103,15 +104,17 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     await reading;
     if (!c) return undefined;
     const before = told(memory, c.tick);
+    const calls = heard(memory, c.tick);
     let quiet: News | undefined;
     for (const a of c.alerts) {
-      if (c.tick - a.tick > NEW_ALERT_TICKS || !open(a, before)) continue;
+      if (c.tick - a.tick > NEW_ALERT_TICKS) continue;
       const v = verdicts.get(a);
+      // a call the board has not been heard to make (a new pick, a new wave) is told whatever was told of the place
+      if (!open(a, before) && !(v?.call && v.id && !calls.includes(v.id))) continue;
       if (!v || v.call) return { a, ...(v ? { v } : {}) };
       if (!quiet && !before.some((t) => Math.hypot(t.x - a.x, t.y - a.y) <= SAME_TILES)) quiet = { a, v };
     }
-    const calls = heard(memory, c.tick);
-    const s = stored.find((x) => !calls.includes(x.verdict.id!) && open(x.alert, before));
+    const s = stored.find((x) => !calls.includes(x.verdict.id!));
     return s ? { a: s.alert, v: s.verdict, stored: true } : quiet;
   };
   const called = (n: News | undefined): n is News => !!n && n.v?.call !== false;
@@ -120,11 +123,11 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     async wake() {
       const n = await news();
       if (!called(n) || n.a.type === 'turret_fire') return false; // turrets at work: told in the next step, nothing is broken off
-      if (n.stored) {
-        if (wokenStored.has(n.v!.id!)) return false;
-        wokenStored.add(n.v!.id!);
-      } else if (n.a.tick <= woken) return false;
-      woken = c!.tick;
+      const id = n.v?.id;
+      // once per call of the board; an alert newer than the last one that woke is news too
+      if (!(id && !wokenIds.has(id)) && (n.stored || n.a.tick <= woken)) return false;
+      if (id) wokenIds.add(id);
+      if (!n.stored) woken = c!.tick;
       return true;
     },
     async line() {

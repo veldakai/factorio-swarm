@@ -161,7 +161,8 @@ would make, remembered with an age; changing tools mark the affected memory stal
 
 **Attack notice.** A charter run reads this player's attack alerts (at most every 3 s, only
 between steps). A new one (30 s) puts one line, `ATTACK at x, y: ...`, into the next prompt,
-once per attack (40 tiles, 60 s), and ends a wait. It costs no model call of its own, except a
+once per attack (40 tiles, 60 s; a building destroyed later, or a new pick or call of the board,
+is told again), and ends a wait. It costs no model call of its own, except a
 turn for an agent that was standing by. Not tried in a game.
 
 With a board and teammates, one agent answers (kept on the board for 3 minutes per place of 40
@@ -171,9 +172,12 @@ called too when a building was destroyed, or the one answering died, wrote "help
 the board, or had not answered 20 s after the first damage (turrets firing alone do not count).
 Answering means: armed and fighting with enemies on screen within 40 tiles of the place, or
 within 15 tiles of it with no enemy on screen. The answer holds 10 s after the last such
-moment; a hit after that is a new wave: the answerer is picked anew and has 20 s again.
+moment; a hit after that is a new wave: the answerer is picked anew and has 20 s again, and
+alerts from before it are not counted. A damage alert still listed after the answer has lapsed,
+at a place not seen quiet, starts the 20 s even if the game gives it no newer time.
 
-A large attack calls everybody at once: 3 or more different buildings hit, or 8 or more
+A large attack calls everybody at once: 3 or more different buildings hit (belts, splitters
+and pipes next to each other count as one, as do poles within wire reach), or 8 or more
 enemies on one agent's screen there (both numbers unmeasured, in `agent/src/board.ts`). The
 line says how many are known and to bring ammunition and turrets. One agent fighting does
 not settle it; an agent seeing the place quiet does. The call stays on the board until answered or 3
