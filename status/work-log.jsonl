@@ -720,3 +720,14 @@
 {"at":"2026-12-22T22:50:23.720Z","item":"attack-call-size","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"pre-load check of attack-call changes e0ea35a..af2e07c"}
 {"at":"2026-12-22T23:00:37.082Z","item":"defence-worms","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed b72f339..42c294f, ready for review"}
 {"at":"2026-12-22T23:00:57.544Z","item":"defence-worms","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review b72f339..42c294f before loading main"}
+{"at":"2026-12-22T23:02:51.039Z","item":"turret-loading","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"10 per turret first, several per call"}
+{"at":"2026-12-22T23:02:51.133Z","item":"turret-loading","phase":"review","note":"landed"}
+{"at":"2026-12-22T23:03:12.747Z","item":"turret-loading","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 42c294f..e01ed1b before loading main"}
+{"at":"2026-12-22T23:04:27.626Z","item":"defence-worms","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"worm memory forgetting, fight path past worms, self-defence step, retreat past biters"}
+{"at":"2026-12-22T23:09:25.055Z","item":"assault-losses","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"keep assault turrets off the losses list; allow removing entries"}
+{"at":"2026-12-22T23:09:27.211Z","item":"ammo-from-stock","phase":"accepted"}
+{"at":"2026-12-22T23:09:27.600Z","item":"stack-transfer","phase":"accepted"}
+{"at":"2026-12-22T23:09:27.783Z","item":"near-coordinates","phase":"accepted"}
+{"at":"2026-12-22T23:09:27.950Z","item":"clear-bigger-nest","phase":"accepted"}
+{"at":"2026-12-22T23:09:28.118Z","item":"attack-call-size","phase":"accepted"}
+{"at":"2026-12-22T23:09:30.495Z","item":"research-never-idle","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"queue duty, start_research list, state line"}

@@ -247,8 +247,8 @@
         {
           "id": "ammo-from-stock",
           "title": "Agents arm themselves from the team's chests",
-          "state": "doing",
-          "changed": "2026-12-22",
+          "state": "done",
+          "changed": "2026-12-23",
           "note": "fixing: chat-cut search backoff, orders/urgent tests, attack with chat"
         },
         {
@@ -261,8 +261,8 @@
         {
           "id": "attack-call-size",
           "title": "An attack calls as many agents as it needs",
-          "state": "doing",
-          "changed": "2026-12-22",
+          "state": "done",
+          "changed": "2026-12-23",
           "note": "pre-load check of attack-call changes e0ea35a..af2e07c"
         },
         {
@@ -270,7 +270,21 @@
           "title": "Self defence leaves worm range and falls back when hurt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review b72f339..42c294f before loading main"
+          "note": "worm memory forgetting, fight path past worms, self-defence step, retreat past biters"
+        },
+        {
+          "id": "assault-losses",
+          "title": "Turrets of an assault are not rebuilt as base losses",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "keep assault turrets off the losses list; allow removing entries"
+        },
+        {
+          "id": "research-never-idle",
+          "title": "Labs never stand still for want of research",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "queue duty, start_research list, state line"
         }
       ]
     },
@@ -365,16 +379,23 @@
         {
           "id": "stack-transfer",
           "title": "Chest transfers move whole stacks",
-          "state": "doing",
-          "changed": "2026-12-22",
+          "state": "done",
+          "changed": "2026-12-23",
           "note": "landed 1d050be, ready for review"
         },
         {
           "id": "near-coordinates",
           "title": "A tool call finds the thing meant beside its coordinates",
-          "state": "doing",
-          "changed": "2026-12-22",
+          "state": "done",
+          "changed": "2026-12-23",
           "note": "landed f84fa2a, ready for review"
+        },
+        {
+          "id": "turret-loading",
+          "title": "A turret is loaded in one click",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review 42c294f..e01ed1b before loading main"
         }
       ]
     },
@@ -1005,8 +1026,8 @@
         {
           "id": "clear-bigger-nest",
           "title": "Agents clear the nest that attacks the base, up to six spawners",
-          "state": "doing",
-          "changed": "2026-12-22",
+          "state": "done",
+          "changed": "2026-12-23",
           "note": "re-review 1e6c2dc..4c4769f: double-counted left turrets, bait without group, nest-tool test"
         }
       ]
