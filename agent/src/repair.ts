@@ -94,9 +94,11 @@ export function repairDuty(o: DutyOptions): (signal?: AbortSignal) => Promise<Up
         claim: async (d) => !skipped(d) && (!claim || claim(d)), ...(signal ? { signal } : {}),
       });
       if (!/^(attack|stopped)/.test(r.reason ?? '')) { // cut short is no failure
-        fails = r.repaired.length || r.ok ? 0 : fails + 1;
         const where = `${turret.name} at ${turret.position.x}, ${turret.position.y}:`;
-        if (r.skipped?.some((l) => l.startsWith(where) && !l.endsWith('a teammate is on it')) || (r.reason === 'time is over' && r.still_damaged.some((d) => d.x === turret.position.x && d.y === turret.position.y))) {
+        const itsFault = !!(r.skipped?.some((l) => l.startsWith(where) && !l.endsWith('a teammate is on it')) || (r.reason === 'time is over' && r.still_damaged.some((d) => d.x === turret.position.x && d.y === turret.position.y)));
+        // A turret's own fault only skips that turret; a longer gap for it would keep the others waiting past its skip.
+        fails = r.repaired.length || r.ok ? 0 : itsFault ? fails : fails + 1;
+        if (itsFault) {
           const n = (lost.get(repairKey(turret))?.n ?? 0) + 1;
           lost.set(repairKey(turret), { n, until: tick + SKIP_TICKS * 2 ** Math.min(n - 1, MAX_DOUBLINGS) });
         } else lost.delete(repairKey(turret));

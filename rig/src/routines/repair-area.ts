@@ -58,8 +58,17 @@ export async function readDamaged(p: Player, box: Box): Promise<Damaged[]> {
   return Array.isArray(r) ? r : [];
 }
 
-const ROOM = `local inv = game.get_player(A.player).get_main_inventory()
-return (inv and inv.can_insert{name = '${PACK}', count = 1}) and 'true' or 'false'`;
+// Slots are read one by one: can_insert{name = 'repair-pack'} desyncs the client (measured, 2.1.25).
+// The hand's reserved slot looks empty and is not; a slot filtered for another item takes no pack.
+const ROOM = `local P = game.get_player(A.player)
+local inv = P.get_main_inventory()
+if not inv then return 'false' end
+local hand = P.hand_location
+for i = 1, #inv do
+  local f = inv.get_filter(i)
+  if not inv[i].valid_for_read and not (hand and hand.inventory == inv.index and hand.slot == i) and (not f or (f.name or f) == '${PACK}') then return 'true' end
+end
+return 'false'`;
 
 export async function readRoom(p: Player): Promise<boolean> {
   return (await query(p.bridge, ROOM, { player: p.name })) === true;

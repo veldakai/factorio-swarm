@@ -51,10 +51,10 @@ test('a turret that cannot be reached is left for a while and the next is taken'
   const f = hands([turret(-20, 40), turret(5, 100)], { noStand: -20, inventory: [{ name: 'repair-pack', count: 5 }] }), d = duty(f.h);
   await d();
   assert.deepEqual(f.seen, ['stand -20']);
-  tick += 2 * REPAIR_GAP_TICKS;
+  tick += REPAIR_GAP_TICKS; // the turret's fault: no longer gap, so the next is taken at once
   await d();
   assert.deepEqual(f.seen, ['stand -20', 'stand 5']);
-  tick += Math.max(SKIP_TICKS, 4 * REPAIR_GAP_TICKS);
+  tick += SKIP_TICKS;
   await d();
   assert.equal(f.seen[2], 'stand -20');
 });

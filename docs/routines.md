@@ -523,8 +523,8 @@ It also runs after a step that only had a reminder to say (both lines are kept).
 | Duty only | Behaviour |
 |---|---|
 | Parts | crafts packs only with twice the gears and circuits they take in the bag; checked before walking |
-| A run that mends nothing | the gap doubles each time (6, 12, 24, at most 48 game minutes) until one mends something |
-| A turret it cannot mend | left for 10 game minutes, doubling each time; the next worst is taken |
+| A turret it cannot mend | left for 10 game minutes, doubling each time (at most 160); the next worst is taken |
+| Any other run that mends nothing (no materials, no crafting) | the gap doubles each time (6, 12, 24, at most 48 game minutes) until one mends something |
 
 Measured (2.1.25): 6 turrets at 5 to 60 percent and 10 belts at 30 percent, packs crafted on the way: 47 s, 4 packs. A
 biter arriving stopped it within 1 s. Inserters, drills and poles are not live tested.
