@@ -888,7 +888,7 @@
           "title": "look_threats: see nests and pollution on the map, and defend in time",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing look-threats: code, unit tests, types, live traces (read only)"
+          "note": "one agent answers an attack alert"
         },
         {
           "id": "fight",
