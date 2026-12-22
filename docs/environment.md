@@ -125,14 +125,13 @@ server's). Call `Player.ready()` before the first step. It:
 
 1. waits for the character, and closes a map or window left open (research screen, Import string, ...);
 2. taps the alt-mode key until three taps in a row show within 12 ticks, then leaves alt mode on;
-3. gives up after 20 s of slow input: `ok: false`, with the lag of the last tap.
+3. goes on after 20 s when input shows but stays slow (a far server); fails when no key press shows at all.
 
 | `ready()` right after `client start` | on a client already in game |
 | --- | --- |
 | 9 to 10 s | about 1 s |
 
-Measured on 2.1.25, background profile, local server. A server far away, with more than 12 ticks (0.2 s) of input lag,
-would not pass step 2; not tested.
+Measured on 2.1.25, background profile, local server. Not tested on a far server.
 
 ### Disk
 

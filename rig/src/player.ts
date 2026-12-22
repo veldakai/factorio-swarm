@@ -437,7 +437,7 @@ export class Player {
   /**
    * Waits until this player can act: the character exists, nothing covers the game, and input takes effect at normal speed.
    * For about 7 s after joining, the game applies every input some 35 ticks late (0.55 s): a walk overruns and a click lands
-   * late. Call before the first step. After INPUT_WAIT_MS of slow input it gives up: ok false with the lag it measured.
+   * late. Call before the first step. After INPUT_WAIT_MS it goes on with slow input (a far server) and fails only when no input shows at all.
    */
   async ready(timeoutMs = 90_000): Promise<senses.Ready> {
     const t0 = Date.now();
@@ -470,8 +470,8 @@ export class Player {
       fast = seen.held && lag! <= INPUT_LAG_TICKS ? fast + 1 : 0;
     }
     if ((await read()) !== was) { await this.tap('show-info'); await this.until(read, (on) => on === was, INPUT_SHOW_MS); }
-    if (fast >= INPUT_PROBES) return { ok: true };
-    return { ok: false, reason: `player ${this.name}: input still takes effect late after ${Math.round(timeoutMs / 1000)} s (${lag === null ? 'no key press showed' : `last key press ${lag} ticks, normal is at most ${INPUT_LAG_TICKS}`})` };
+    if (fast >= INPUT_PROBES || lag !== null) return { ok: true }; // still slow but working after the wait: a far server, playable like for a person
+    return { ok: false, reason: `player ${this.name}: no key press showed in the game for ${Math.round(timeoutMs / 1000)} s` };
   }
   nearby(radius = 32, opts: Parameters<typeof senses.nearby>[3] = {}): Promise<Entity[]> {
     return senses.nearby(this.bridge, this.name, radius, opts);

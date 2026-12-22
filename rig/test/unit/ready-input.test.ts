@@ -42,12 +42,11 @@ test('a press that takes exactly INPUT_LAG_TICKS is normal speed', async () => {
   assert.equal((await f.p.ready()).ok, true);
 });
 
-test('input that stays one tick too slow: ready() gives up within its bound, says the lag, and leaves alt mode as it was', async () => {
+test('input that stays slow (a far server): ready() goes on after its bound and leaves alt mode as it was', async () => {
   const f = fake(() => INPUT_LAG_TICKS + 1);
   f.p.altMode = false;
   const r = await f.p.ready(5000);
-  assert.equal(r.ok, false);
-  assert.match(!r.ok ? r.reason : '', new RegExp(`late after 5 s \\(last key press ${INPUT_LAG_TICKS + 1} ticks`));
+  assert.equal(r.ok, true);
   assert.ok(r.waitedMs < 8000, String(r.waitedMs));
   assert.equal(f.st.alt, false);
 });
