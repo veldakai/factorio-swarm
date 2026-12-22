@@ -109,6 +109,7 @@ children are done. A node with a deadline that is not done after that many game 
 | state `has_fuel` | entity, count, min (items, default 1) | Hover looks: items in the fuel slot | final |
 | state `holds_item` | entity (a name or a list: any counts), item, min, count | Hover looks: contents or fuel of a chest or machine | final |
 | state `working_count` | entity, count | Hover looks: status working | final |
+| state `runs_itself` | entity, count, item (optional: what the machine makes) | `look_by_hand`, at most 2 minutes old and nothing changed since: every input arrives by itself | final |
 | state `research` | tech, state `started` or `done` | `look_technologies` (queue and finished list), `look_research` (HUD) | started and done: latched |
 | event | name, where (optional field match) | A list of recorded events | latched |
 | rate | item, perMinute, windowMinutes | `look_production` for the frame that covers the window (see Rate goals) | final |

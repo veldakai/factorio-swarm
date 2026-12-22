@@ -31,6 +31,8 @@ export function luaFor(c: Check): string | null {
       const into = c.into.map(q).join(', ');
       return `local into = {${into}} local n = 0 for _, e in ipairs(${ents(c.entity)}) do local t = e.drop_target if t${c.on ? ` and e.mining_target and e.mining_target.name == ${q(c.on)}` : ''} then for _, name in ipairs(into) do if t.name == name then n = n + 1 break end end end end return n >= ${c.count}`;
     }
+    case 'runs_itself': // no twin yet: left out of the score
+      return null;
     case 'research':
       return c.state === 'done'
         ? `local t = P.force.technologies[${q(c.tech)}] return t ~= nil and t.researched`

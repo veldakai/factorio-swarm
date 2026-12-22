@@ -33,6 +33,8 @@ export type StateCheck =
   | { kind: 'state'; is: 'holds_item'; entity: string | string[]; item: string; min: number; count: number }
   /** At least count looked-at entities with status working. */
   | { kind: 'state'; is: 'working_count'; entity: string; count: number }
+  /** At least count machines of the entity (that make item, when given) whose inputs all arrive by themselves, as look_by_hand saw them. */
+  | { kind: 'state'; is: 'runs_itself'; entity: string; count: number; item?: string }
   /** A technology is started (current, queued or finished) or finished. */
   | { kind: 'state'; is: 'research'; tech: string; state: 'started' | 'done' };
 export type GameEvent = { tick: number; name: string; data?: Record<string, unknown> };
@@ -68,7 +70,7 @@ export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; sin
 export type LookSample = { tick: number; status: string };
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
-const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'holds_item', 'working_count', 'research'];
+const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'holds_item', 'working_count', 'runs_itself', 'research'];
 
 // ---------- loading ----------
 
@@ -139,6 +141,7 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
     else if (c.is === 'has_fuel') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.min !== undefined) pos(c.min, 'min'); }
     else if (c.is === 'holds_item') { names(c.entity); str(c.item, 'item'); pos(c.min, 'min'); pos(c.count, 'count'); }
     else if (c.is === 'working_count') { str(c.entity, 'entity'); pos(c.count, 'count'); }
+    else if (c.is === 'runs_itself') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.item !== undefined) str(c.item, 'item'); }
     else if (c.is === 'research') {
       str(c.tech, 'tech');
       if (c.state !== 'started' && c.state !== 'done') throw bad(`goal "${id}": research state must be started or done`);
@@ -162,7 +165,7 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
 export function latchOf(c: Check): 'latched' | 'final' {
   if (c.kind === 'rate') return 'final'; // a line can stop: a rate that was met once is not met later
   if (c.kind !== 'state') return 'latched';
-  if (['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status'].includes(c.is)) return 'final';
+  if (['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status', 'runs_itself'].includes(c.is)) return 'final';
   return 'latched';
 }
 
@@ -344,6 +347,7 @@ function runCheck(c: Check, { memory, events, tick, final }: EvalInput): Verdict
   if (c.is === 'has_fuel') { const min = c.min ?? 1; return entityCount(memory, now, c, (h) => fuelCount(h) >= min, min > 1 ? `with ${min} or more fuel` : 'with fuel', 'fuel', { min, final }); }
   if (c.is === 'holds_item') return entityCount(memory, now, c, (h) => [...(h.contents ?? []), ...(h.fuel ?? []), ...(h.ammo ?? [])].filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0) >= c.min, `holding ${c.min} or more ${c.item}`, 'status');
   if (c.is === 'working_count') return entityCount(memory, now, c, (h) => h.status === 'working', 'working', 'status');
+  if (c.is === 'runs_itself') return runsItself(memory, now, c);
   if (c.is === 'research') return researchCheck(memory, now, c);
   // The other two read what was seen on screen or hovered; the freshest looks that are still fresh count.
   // Existence: what the agent placed or hovered is there until a later look around shows its spot empty (or a tool took it); what it only saw in a look around is there for 10 game minutes.
@@ -380,10 +384,38 @@ function runCheck(c: Check, { memory, events, tick, final }: EvalInput): Verdict
   return { status: 'not_done', reason: `${c.entity} seen ${last ?? 'with no status'}, not ${c.status}` };
 }
 
+/** A look_by_hand fact is good for this many ticks (2 minutes), and no longer once a tool changed the world. */
+export const BY_HAND_TICKS = 7200;
+
+/** Machines of the entity whose inputs all arrive by themselves, from the facts look_by_hand remembered. */
+function runsItself(memory: Memory, now: Clock, c: { entity: string; count: number; item?: string }): Verdict {
+  let total = 0, fresh = 0, ok = 0;
+  let missing: string | undefined;
+  for (const key of memory.keys('byhand')) {
+    const f = memory.recall<{ name: string; makes: string[]; missing: string[] }>('byhand', key, now);
+    if (!f || f.value.name !== c.entity || (c.item !== undefined && !f.value.makes.includes(c.item))) continue;
+    total++;
+    if (f.invalid || f.ageTicks > BY_HAND_TICKS) continue;
+    fresh++;
+    if (f.value.missing.length) missing ??= `one still has ${f.value.missing[0]}`; else ok++;
+  }
+  const what = c.item ? `${c.entity} making ${c.item}` : c.entity;
+  const text = `${ok} of ${c.count} ${what} run by themselves`;
+  if (ok >= c.count) return { status: 'done', reason: text };
+  if (!total) return { status: 'unknown', reason: `no ${what} seen by look_by_hand`, look: 'look_by_hand' };
+  if (!fresh || ok + total - fresh >= c.count) return { status: 'unknown', reason: `${text}; the look is old or something was changed since`, look: 'look_by_hand' };
+  return { status: 'not_done', reason: missing ? `${text}; ${missing}` : text, look: 'look_by_hand' };
+}
+
 /** Seconds since the newest look a state check reads (the fact's age), or undefined when it reads none. For a verdict that is unknown: how old the look is. */
 export function lookAgeSeconds(memory: Memory, now: Clock, c: Check): number | undefined {
   const ages: number[] = [];
-  if (c.kind === 'state' && 'entity' in c) {
+  if (c.kind === 'state' && c.is === 'runs_itself') {
+    for (const key of memory.keys('byhand')) {
+      const f = memory.recall<{ name: string }>('byhand', key, now);
+      if (f && f.value.name === c.entity) ages.push(f.ageTicks);
+    }
+  } else if (c.kind === 'state' && 'entity' in c) {
     for (const key of memory.keys('at')) {
       const f = memory.recall<Hovered>('at', key, now);
       if (f && entityNames(c).includes(f.value.name)) ages.push(f.ageTicks);
