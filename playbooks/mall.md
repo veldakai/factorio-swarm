@@ -1,6 +1,6 @@
 ---
 name: mall
-version: 3
+version: 4
 description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand.
 applies: starter-base-60, builder
 ---
@@ -41,6 +41,11 @@ No tool limits a chest, and an inserter fills all 16 slots: a chest of magazines
 inserters 3200, of belts 2400, of pipes 1600. So products with iron get **no chest**. With no output inserter the
 machine holds one stack and stops; take it with `take_from` and it fills again.
 
+What feeds something is not taken by hand. Green science gets its belts and inserters by inserter only: machine to
+machine, or onto a belt that ends at the green row (`build_assemblers` with `output: belt`, then `route_belt` from
+`output_end`). Never through a chest. A second machine of the product then holds your building stock.
+A chest that something takes from (science, turrets, another machine) stays; remove a chest only when nothing does.
+
 | Product | Stop | Iron plates held, at most |
 | --- | --- | --- |
 | transport belt | the machine (100) | 150 |
@@ -58,5 +63,5 @@ held 13600. Keep the magazine machine fed first: turrets run empty.
 
 `look_by_hand` says nothing takes the output away of a machine without an output inserter: that is intended.
 `build_assemblers` builds each, `dry_run` first; three ingredients take a second belt with long-handed inserters.
-It has no output "none": build with `output: chest`, then `pick_up_entity` the output inserter and the chest (a
+It has no output "none": for a stock machine build with `output: chest`, then `pick_up_entity` the output inserter and the chest (a
 repeat of the same call puts them back).

@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 10
+version: 11
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -12,7 +12,7 @@ Road: burner start, power, a lab (leave hand-made red science fast); this base; 
 silo and a platform; the other planets.
 
 ## Done means it runs with nobody carrying
-Inputs by belt, fuel by belt (electric needs none), ammunition by belt or from a machine-filled chest, output taken
+Inputs by belt, fuel by belt (electric needs none), ammunition by belt, output taken
 away. `look_by_hand` lists what still depends on hands: call it before you say done. A chest you fill by hand is a
 bridge for one trip; the belt that replaces it is your next job. Automate in this order, each pays for the next:
 1. Coal by belt to boilers and furnaces (`build_coal_feed`, `build_smelter`).

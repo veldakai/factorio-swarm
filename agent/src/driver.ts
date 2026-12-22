@@ -147,7 +147,7 @@ function howCheck(g: Goal): string {
   if (c.is === 'has_fuel') return `when you have looked at ${c.count} ${c.entity} (hover each) and each holds ${(c.min ?? 1) > 1 ? `at least ${c.min}` : 'some'} fuel`;
   if (c.is === 'holds_item') return `when you have looked at ${c.count} ${entityNames(c).join(' or ')} (hover each) and each holds at least ${c.min} ${c.item}`;
   if (c.is === 'working_count') return `when you have looked at ${c.count} ${c.entity} (hover each) and its status is working`;
-  if (c.is === 'runs_itself') return `when look_by_hand shows ${c.count} ${c.entity}${c.item ? ` making ${c.item}` : ''} whose inputs all arrive by themselves (none carried or filled by hand)`;
+  if (c.is === 'runs_itself') return `when look_by_hand shows ${c.count} ${c.entity}${c.item ? ` making ${c.item}` : ''} ${c.packs ? `whose ${c.packs.join(' and ')} arrive by themselves (none carried or filled by hand; other packs do not count here)` : 'whose inputs all arrive by themselves (none carried or filled by hand)'}`;
   if (c.is === 'research') return c.state === 'done' ? `when the research screen (look_technologies) shows ${c.tech} researched` : `when ${c.tech} is being researched or queued (look_technologies or look_research)`;
   if (c.is === 'inventory_at_least') return `when you have looked at your inventory and it holds at least ${c.count} ${c.item}`;
   if (c.is === 'seen_at_least') return `when you have looked around and seen at least ${c.count} ${entityNames(c).join(' or ')}`;

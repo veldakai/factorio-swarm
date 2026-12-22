@@ -688,3 +688,10 @@ test('rateChecks lists the rate goals of a charter, nested ones too', () => {
   const c = charterOf([{ id: 'm', title: 'm', kind: 'milestone', children: [task('rate', rate)] }]);
   assert.deepEqual(rateChecks(c), [rate]);
 });
+
+test('howChecked: a goal that names packs names them, not all inputs', () => {
+  const lab = (packs?: string[]) => howChecked({ id: 'l', title: 'l', kind: 'task', check: { kind: 'state', is: 'runs_itself', entity: 'lab', count: 5, ...(packs ? { packs } : {}) } });
+  assert.match(lab(['automation-science-pack']), /whose automation-science-pack arrive by themselves/);
+  assert.doesNotMatch(lab(['automation-science-pack']), /all arrive/);
+  assert.match(lab(), /whose inputs all arrive by themselves/);
+});
