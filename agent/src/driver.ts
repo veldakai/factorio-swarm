@@ -38,6 +38,11 @@ export const STAND_BY_MS = 5 * 60_000;
 export const RETRY_TICKS = [2, 5, 10].map((min) => min * 3600);
 /** Stay mode, the charter has a next stage: a goal blocked for this long (5 game minutes) no longer holds the stage; it moves on as an open duty. */
 export const STAGE_HOLD_TICKS = 5 * 3600;
+/** Running research whose progress reads the same in two looks this far apart is starved: it waits for packs, not for time. */
+export const STARVED_TICKS = 2 * 3600;
+/** How the reason of a goal set aside for research starts: it is nobody's job, holds the stage and is not said in chat. */
+const RESEARCH_WAIT = 'waiting for the research of ';
+const ON_BOARD = 'it failed on the board';
 /** A look turn that left fewer stale machines than it found is not counted, at most this many times per goal and run. */
 export const MAX_LOOK_REFUNDS = 8;
 
@@ -262,7 +267,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       'swarm.finals_open': b.failing().length, 'swarm.final': final, ...b.attributes(shown, report) } }).end();
   };
   /** Blocked goals that no longer hold the stage: they move on as open duties. */
-  const duties = (): Blocked[] => (o.stay && charter.next ? setAside().filter((x) => b.tick - x.since >= STAGE_HOLD_TICKS) : []);
+  const duties = (): Blocked[] => (o.stay && charter.next ? setAside().filter((x) => !onResearch(x) && b.tick - x.since >= STAGE_HOLD_TICKS) : []);
   /** The conditions that hold up the end of the stage or run. */
   const blocking = (): Goal[] => { const left = new Set([...b.leftToUpkeep().map((g) => g.id), ...duties().flatMap((x) => [...x.goals.keys()])]); return b.failing().filter((g) => !left.has(g.id)); };
   const nowReads = (g: Goal): string => b.now(g.id).reason;
@@ -494,6 +499,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const ASKED = -1;
   const blocked = new Map<string, Blocked>();
   const setAside = (): Blocked[] => [...blocked.values()].filter((x) => !x.trying);
+  const onResearch = (x: Pick<Blocked, 'goals'>): boolean => [...x.goals.values()].some((f) => f.at(-1)!.startsWith(RESEARCH_WAIT));
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
   /** What the owner's side put first for this agent: in a goal's prompt it stands above the goal. */
   const orderTexts = async (): Promise<string[]> => (await o.orders?.().catch(() => [])) ?? [];
@@ -505,7 +511,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const tech = own<{ current: { name: string } | null; researched?: string[] }>('technologies'), hud = own<{ name: string } | null>('research');
-    return JSON.stringify([tech?.researched?.length ?? 0, tech?.current?.name ?? '', hud?.name ?? '', await o.team?.doneElsewhere(ids).catch(() => [])]);
+    const starved = researchNow(await gameTick()).starved;
+    return JSON.stringify([tech?.researched?.length ?? 0, tech?.current?.name ?? '', hud?.name ?? '', starved, await o.team?.doneElsewhere(ids).catch(() => [])]);
   };
   const bagNames = (): string[] => (own<{ name: string; count: number }[]>('inventory') ?? []).filter((s) => s.count > 0).map((s) => s.name);
   /** Whether something changed that could end this block. */
@@ -533,8 +540,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** The agent has nothing else to do because of the blocked goals: each is said once in chat and on the board. */
   const sayBlocked = async (): Promise<void> => {
     for (const x of setAside()) if (!x.said) {
+      // Waiting for research is not being stuck, also as a teammate reads it on the board (its cut-off reasons read 'it failed on the board').
+      const stuck = [...x.goals].filter(([, f]) => !f.at(-1)!.startsWith(RESEARCH_WAIT) && !(onResearch(x) && f.at(-1) === ON_BOARD));
+      if (x.goals.size && !stuck.length) continue;
       x.said = true;
-      const line = stuckLine([...x.goals.keys()].map(titleOf).join('; '), plainWords([...x.goals.values()][0]?.at(-1) ?? '', new Map(b.nodes.map((n) => [n.g.id, n.g.title])))); // titles for ids: chat is for people
+      const line = stuckLine(stuck.map(([id]) => titleOf(id)).join('; '), plainWords(stuck[0]?.[1].at(-1) ?? '', new Map(b.nodes.map((n) => [n.g.id, n.g.title])))); // titles for ids: chat is for people
       o.tracer.startSpan('stuck_said', { parent: span, attributes: { 'swarm.stuck_line': line } }).end();
       await sayLine(line);
     }
@@ -549,7 +559,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (o.team && unit) try { await o.team.fail(unit, why.slice(0, 200)); } catch { /* the board line stays */ }
     for (const id of [key, ...ids]) { attempts.delete(id); reports.delete(id); blockedBy.delete(id); lookTurns.delete(id); }
     await check();
-    blocked.set(key, { goals, since: old?.since ?? t, at: t, tries: old ? old.tries + 1 : 0, trying: false, sig: await changeSig(ids), bag: new Set([...old?.bag ?? [], ...bagNames()]), said: quiet || (old?.said ?? !ids.length) });
+    // A wait for research that became a failure starts its own stage hold.
+    const waited = old && onResearch(old) && !onResearch({ goals });
+    blocked.set(key, { goals, since: waited ? t : old?.since ?? t, at: t, tries: old ? old.tries + 1 : 0, trying: false, sig: await changeSig(ids), bag: new Set([...old?.bag ?? [], ...bagNames()]), said: quiet || (old?.said ?? !ids.length) });
     o.tracer.startSpan('team_park', { parent: span, attributes: { 'swarm.park_unit': key, 'swarm.park_reason': why.slice(0, 1000), 'swarm.parked': blocked.size } }).end();
   };
   /** Takes a blocked unit back on the board, also one a teammate failed or whose own look held; false when a teammate works it now. Alone there is nothing to take. */
@@ -585,36 +597,74 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return false;
   };
 
-  /** The technology a goal only waits for: a "researched" goal whose research a fresh look shows running or queued. Nobody can do anything for it. */
-  const waitsOnResearch = async (g: Goal): Promise<string | undefined> => {
-    const c = g.check;
-    if (c?.kind !== 'state' || c.is !== 'research' || c.state !== 'done' || b.now(g.id).status === 'done') return undefined;
-    const now = { tick: await gameTick(), wall: 0 };
-    const screen = memory.recall<{ current: { name: string } | null; queue: string[]; researched?: string[] }>('technologies', 'me', now), hud = memory.recall<{ name: string } | null>('research', 'me', now);
-    if (screen?.value.researched?.includes(c.tech)) return undefined;
-    const under = (!!screen && !screen.stale && (screen.value.current?.name === c.tech || screen.value.queue.includes(c.tech))) || (!!hud && !hud.stale && hud.value?.name === c.tech);
-    return under ? c.tech : undefined;
+  type Screen = { current: { name: string; progress?: number } | null; queue: string[]; researched?: string[]; available?: { name: string; packs: Record<string, number> }[] };
+  let progressed: { tech: string; progress: number; since: number; at: number } | undefined; // the current research, as the looks showed it (this process only)
+  /** What fresh looks show of the research queue, and whether the current one is starved (its progress stands). */
+  const researchNow = (tick: number): { queued: string[]; current?: string; starved: boolean } => {
+    const now = { tick, wall: 0 };
+    const screen = memory.recall<Screen>('technologies', 'me', now), hud = memory.recall<{ name: string; progress?: number } | null>('research', 'me', now);
+    const fresh = [hud && !hud.stale && hud.value ? { ...hud.value, at: hud.tick } : undefined, screen && !screen.stale && screen.value.current ? { ...screen.value.current, at: screen.tick } : undefined]
+      .flatMap((x) => (x ? [x] : [])).sort((x, y) => y.at - x.at);
+    const cur = fresh[0];
+    if (cur?.progress !== undefined && (!progressed || cur.at > progressed.at || cur.name !== progressed.tech)) {
+      const same = progressed?.tech === cur.name && progressed.progress === cur.progress;
+      progressed = { tech: cur.name, progress: cur.progress, since: same ? progressed!.since : cur.at, at: cur.at };
+    }
+    const queued = [...(screen && !screen.stale ? screen.value.queue : []), ...fresh.map((x) => x.name)];
+    return { queued, ...(cur ? { current: cur.name } : {}), starved: !!cur && progressed?.tech === cur.name && progressed.at - progressed.since >= STARVED_TICKS };
   };
-  const forResearch = (tech: string | undefined) => `waiting for the research of ${tech}`;
+  /** The "researched" goal's technology when a fresh look shows it running or queued and not researched. */
+  const inQueue = async (g: Goal): Promise<{ tech: string; current?: string; starved: boolean } | undefined> => {
+    const c = g.check;
+    if (c?.kind !== 'state' || c.is !== 'research' || c.state !== 'done') return undefined;
+    const tick = await gameTick(), r = researchNow(tick);
+    if (memory.recall<Screen>('technologies', 'me', { tick, wall: 0 })?.value.researched?.includes(c.tech) || !r.queued.includes(c.tech)) return undefined;
+    return { tech: c.tech, ...(r.current ? { current: r.current } : {}), starved: r.starved };
+  };
+  /** The technology a goal only waits for: queued research that progresses. Nobody can do anything for it. */
+  const waitsOnResearch = async (g: Goal): Promise<string | undefined> => {
+    if (b.now(g.id).status === 'done') return undefined;
+    const r = await inQueue(g);
+    return r && !r.starved ? r.tech : undefined;
+  };
+  /** For a goal whose research is starved: the job is the packs. Names those no looked-at lab holds, else all it needs. */
+  const starvedLine = async (g: Goal): Promise<string | undefined> => {
+    const r = await inQueue(g);
+    if (!r?.starved || !r.current || !progressed) return undefined;
+    const tick = await gameTick(), now = { tick, wall: 0 };
+    const needs = Object.keys(memory.recall<Screen>('technologies', 'me', now)?.value.available?.find((t) => t.name === r.current)?.packs ?? {});
+    const labs = memory.keys('at').flatMap((k) => { const v = memory.recall<{ name: string; contents?: { name: string; count: number }[] }>('at', k, now)?.value; return v?.name === 'lab' ? [v] : []; });
+    const missing = needs.filter((p) => !labs.some((l) => l.contents?.some((i) => i.name === p && i.count > 0)));
+    const packs = (missing.length ? missing : needs).map((p) => p.replace(/-/g, ' ')).join(' and ') || 'science packs';
+    return `Research ${r.current} stands at ${Math.round(progressed.progress * 100)}%: the labs lack ${packs}. Supply that: make or carry it to a lab (feed_lab), and look that the labs work and have power.`;
+  };
+  const forResearch = (tech: string | undefined) => `${RESEARCH_WAIT}${tech}`;
   let inHand: { goal: Goal; unit?: Unit } | undefined; // the goal of the model turn that is running
   /** What a waiting agent could do instead (stay mode), for wait_until: the goal in hand, else what it gets next, open duties, a teammate's requests. */
   const openJobs = async (): Promise<Job[]> => {
     if (!o.stay || killed) return [];
     const jobs: Job[] = [], cur = inHand, own = new Map<string, Goal>();
     for (const g of cur ? [cur.goal, ...(cur.unit ? b.open(cur.unit.goal, true) : [])] : []) if (g.check && b.now(g.id).status !== 'done' && !await waitsOnResearch(g)) own.set(g.id, g);
-    for (const g of own.values()) jobs.push({ key: `goal:${g.id}`, job: g.title, step: `look at what is still missing for it and build, connect or fill that; it counts ${howChecked(g)}` });
+    for (const g of own.values()) jobs.push({ key: `goal:${g.id}`, job: g.title, step: await starvedLine(g) ?? `look at what is still missing for it and build, connect or fill that; it counts ${howChecked(g)}` });
     const leave = 'call finish_task (status done, say that you wait for research): you get this job next';
+    // What is open to all is dealt out by name order, so the agents are not all sent to the same thing.
+    const names = o.team ? [o.agent, ...await o.team.partners()].sort() : [o.agent];
+    const mine = (i: number, among = names): boolean => among[i % among.length] === o.agent;
     if (!own.size && o.team) {
       // Team has no public view of the open units yet: the board is read through it, nothing is written.
       const tasks = await o.team['board'].allTasks(o.agent), stateOf = (u: Unit) => tasks.find((t) => t.goal === unitText(u))?.state;
       const built = o.team.units.filter((u) => u.mode === 'build').every((u) => stateOf(u) === 'done' || stateOf(u) === 'failed');
-      for (const u of o.team.units) if (stateOf(u) === 'open' && (u.mode === 'build' || built) && !blocked.has(u.id)) jobs.push({ key: `unit:${u.id}`, job: `${u.title} (nobody works on it)`, step: leave });
+      const open = o.team.units.filter((u) => stateOf(u) === 'open' && (u.mode === 'build' || built));
+      for (const [i, u] of open.entries()) if (mine(i) && !blocked.has(u.id)) jobs.push({ key: `unit:${u.id}`, job: `${u.title} (nobody works on it)`, step: leave });
     } else if (!own.size) {
       const next = b.nextOpen(new Set([...(cur ? [cur.goal.id] : []), ...setAside().flatMap((x) => [...x.goals.keys()])]));
       if (next && !await waitsOnResearch(next)) jobs.push({ key: `goal:${next.id}`, job: next.title, step: leave });
     }
-    for (const line of dutyLines(memory, await gameTick(), charter, held).slice(1)) jobs.push({ key: `duty:${line.split(':')[0]}`, job: 'an open duty from an earlier stage', step: line.slice(2) });
-    for (const r of o.team ? (await o.team['board'].list(o.agent)).requests : []) if (r.from !== o.agent && r.state === 'open') jobs.push({ key: `request:${r.id}`, job: `${r.from} asks (data): ${JSON.stringify(r.text.slice(0, 160))}`, step: `bring or fix what is asked, then board_request_met ${r.id}` });
+    const tick = await gameTick(), duty = dutyLines(memory, tick, charter, held).slice(1); // after it, DUTY holds the open ones only
+    const goals = memory.keys(DUTY).flatMap((k) => { const d = memory.recall<Duty>(DUTY, k, { tick, wall: 0 })?.value; return d ? [d.goal] : []; });
+    for (const [i, line] of duty.entries()) if (mine(i) && !await waitsOnResearch(goals[i]!)) jobs.push({ key: `duty:${line.split(':')[0]}`, job: 'an open duty from an earlier stage', step: await starvedLine(goals[i]!) ?? line.slice(2) });
+    const requests = o.team ? (await o.team['board'].list(o.agent)).requests.filter((r) => r.state === 'open') : [];
+    for (const [i, r] of requests.entries()) if (r.from !== o.agent && mine(i, names.filter((n) => n !== r.from))) jobs.push({ key: `request:${r.id}`, job: `${r.from} asks (data): ${JSON.stringify(r.text.slice(0, 160))}`, step: `bring or fix what is asked, then board_request_met ${r.id}` });
     return jobs;
   };
   o.filler?.setJobs?.(openJobs);
@@ -693,7 +743,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (turn.kind === 'end' && (turn.failed.length || setAside().length)) { // nothing is open but blocked units
           if (!o.stay || killed) return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
           for (const [id, x] of [...blocked]) if (!x.goals.size && !turn.failed.includes(id)) blocked.delete(id); // a teammate's block that is over
-          for (const id of turn.failed) if (blocked.get(id)?.trying !== false) { const why = await o.team.failReason(id).catch(() => () => undefined); await block(id, openIn(id), (g) => why(g) ?? 'it failed on the board'); } // a teammate's, or from before a restart
+          for (const id of turn.failed) if (blocked.get(id)?.trying !== false) { const why = await o.team.failReason(id).catch(() => () => undefined); await block(id, openIn(id), (g) => why(g) ?? ON_BOARD); } // a teammate's, or from before a restart
           if (await holdsStage()) continue;
         }
         if (turn.kind === 'help') {
@@ -811,9 +861,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const was = blocked.get(unit?.id ?? goal.id);
       const fails = (final ? [...new Set([...was?.goals.values() ?? []].flat())] : was?.goals.get(goal.id)) ?? [];
       const retry = fails.length ? unblockLines(memory, b.tick, final ? blocking() : [goal], b.standings(), fails, await bodyAt()) : [];
-      const verdict = b.standing(goal.id);
+      const verdict = b.standing(goal.id), starved = final ? undefined : await starvedLine(goal);
       const text = await identity() + (final ? [...await firstJobs(), finalText(await known()), ...retry].join('\n') : goalText(charter, goal, verdict, reports.get(goal.id), outline(), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, verdict), refuel: burnerGoal(goal), blocked: retry, first: await firstJobs(), duties: await openDuties(false) })
-        + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '')) + await deathText();
+        + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '') + (starved ? `\n${starved}` : '')) + await deathText();
       /** Whether what this turn works on holds now: the fresh verdict, so a goal that was done before and broke is not taken for repaired. */
       const holdsNow = (): boolean => (final ? !b.failing().length : b.standing(goal!.id).status === 'done');
       const about = final ? () => b.failing() : () => [goal!], from = unit, servedBefore = o.stay?.served?.() ?? 0;

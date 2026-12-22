@@ -105,8 +105,12 @@ Goals are evidence of progress, not gates.
 
 - After 3 failed attempts a goal is blocked, with its reason. The agent does other work.
 - With `--stay`, a goal that only needs research that is running or queued is set aside without a
-  model call and without a chat line, and comes back the same way. Its unit reads failed on the
-  board meanwhile, with the reason.
+  model call and without a chat line, also from a teammate, and comes back the same way. Its unit
+  reads failed on the board meanwhile, with the reason. It becomes no open duty, so it holds the
+  stage.
+- Research counts as running only while it progresses. When two looks 2 game minutes apart show
+  the same progress, the goal is worked instead: the job is to supply the labs, and the line
+  names the packs no looked-at lab holds. Kept for this process only. Unit tested only.
 - It is tried again when something relevant changed, or after 2, 5, then every 10 game
   minutes. It is never given up for good.
 - The unblock turn shows the exact failing check, the entities involved and the last

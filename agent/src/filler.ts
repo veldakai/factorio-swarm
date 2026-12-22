@@ -121,6 +121,8 @@ const SHORT_EVERY_MS = 60_000;
 /** A job refuses one wait, then not again for this long: a model that cannot do it repeats the wait and gets it. Run-wide cap on refusals. */
 export const REOFFER_MS = 10 * 60_000;
 export const MAX_REFUSALS_OF_WAITS = 60;
+/** While a job is open that already refused its wait, a wait that only passes time lasts this long at most. */
+export const REFUSED_WAIT_SECONDS = 10;
 
 export type FillerKind = 'fuel' | 'watch' | 'collect' | 'gather' | 'craft' | 'walk';
 export type Step = { kind: FillerKind; ok: boolean; line: string; seconds: number };
@@ -181,9 +183,13 @@ export function makeWaiter(o: WaiterOptions): Waiter {
   const pausedUntil = new Map<string, number>(); // kind or "kind:key" -> game tick
   const refusedAt = new Map<string, number>(); // job key -> when it last refused a wait
   let refusals = 0, shortAt = -Infinity;
-  const jobFor = async (): Promise<Job | undefined> => {
-    if (!o.jobs || refusals >= MAX_REFUSALS_OF_WAITS) return undefined;
-    try { return (await o.jobs()).find((j) => now() - (refusedAt.get(j.key) ?? -Infinity) >= REOFFER_MS); } catch { return undefined; }
+  /** offer: the job that refuses this wait; open: there is open work, offered before or not. */
+  const jobFor = async (): Promise<{ offer?: Job; open: boolean }> => {
+    try {
+      const jobs = await o.jobs?.() ?? [];
+      const offer = refusals >= MAX_REFUSALS_OF_WAITS ? undefined : jobs.find((j) => now() - (refusedAt.get(j.key) ?? -Infinity) >= REOFFER_MS);
+      return { ...(offer ? { offer } : {}), open: jobs.length > 0 };
+    } catch { return { open: false }; }
   };
   let recipes: ((i: string) => boolean) | undefined;
   const canCraft = o.canCraft ?? ((item: string) => {
@@ -361,7 +367,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
   // ---------- one wait ----------
   const wait = async (cond: Condition, maxSeconds: number, signal?: AbortSignal): Promise<WaitOutcome> => {
     const t0 = now();
-    const deadline = t0 + Math.max(1, maxSeconds) * 1000;
+    let deadline = t0 + Math.max(1, maxSeconds) * 1000, limit = maxSeconds;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), Math.max(1, maxSeconds) * 1000 + 1500); // a round in flight winds down after the deadline
     const stepSignal = signal ? AbortSignal.any([ctl.signal, signal]) : ctl.signal;
@@ -394,7 +400,11 @@ export function makeWaiter(o: WaiterOptions): Waiter {
           } catch (e) { seen = `the look failed (${(e as Error).message.slice(0, 80)})`; sp?.setStatus('ERROR', seen); } finally { sp?.end(); }
         }
         if ((interrupted = stopReason(signal))) break;
-        if (passive && !stopping && (job = await jobFor())) { refusals++; refusedAt.set(job.key, now()); break; }
+        if (passive && !stopping) {
+          const { offer, open } = await jobFor();
+          if (offer) { job = offer; refusals++; refusedAt.set(offer.key, now()); break; }
+          if (open && limit > REFUSED_WAIT_SECONDS) { limit = REFUSED_WAIT_SECONDS; deadline = t0 + limit * 1000; }
+        }
         const leftMs = () => deadline - now();
         if (stopping || leftMs() <= 0) { if (stopping) idleWhy ??= 'the run is stopping'; break; }
         let step: Step | undefined;
@@ -448,7 +458,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
       : cond.kind === 'seconds' ? `Waited ${waited} s (plain time).`
       : held ? `Waited ${waited} s for ${what}: it holds now (${seen}).`
       : blocked && machine ? `Waited ${waited} s for ${what}: ended early because it cannot happen now: the ${machine.name} at ${at2(machine.position)} ${blocked.why}.`
-        : `Waited ${waited} s for ${what}: not yet (${seen ?? 'not looked at'}), the ${maxSeconds} s maximum is used up.`;
+        : `Waited ${waited} s for ${what}: not yet (${seen ?? 'not looked at'}), the ${limit} s maximum is used up.`;
     const did = steps.map((s) => `${s.line}${s.ok ? '' : ' (failed)'} [${s.seconds} s]`);
     const l2 = `Meanwhile: ${did.length ? did.join('; ') : 'no work'}${idle >= 1 ? `; idle ${idle} s${idleWhy ? ` (${idleWhy})` : ''}` : idleWhy && !did.length ? ` (${idleWhy})` : ''}${notes.length ? `. Note: ${[...new Set(notes)].join(' ')}` : ''}.`;
     return { ended, held: cond.kind === 'seconds' ? null : !!held, ...(blocked && machine ? { blocked: { machine, ...blocked } } : {}), ...(interrupted ? { interrupted } : {}), ...(job ? { job } : {}), waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
