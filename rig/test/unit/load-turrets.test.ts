@@ -52,7 +52,7 @@ function dying(dies: number) {
     held: async () => w.held,
     self: async () => ({ cursor: { name: 'firearm-magazine' }, selected: alive() ? { name: 'gun-turret', position: spots[0] } : undefined }),
     select: async () => ({ ok: false, reason: 'not found' }),
-    nearby: async () => (alive() ? [{}] : []),
+    nearby: async (_r: number, o: any) => (o.names[0] === 'item-on-ground' ? Array(w.ground).fill({}) : alive() ? [{}] : []),
     tap: async () => { if (!alive()) w.ground++; w.presses++; w.held--; },
     until: async (read: () => Promise<number>) => ({ value: await read(), held: true }),
   });
@@ -64,8 +64,18 @@ test('a turret destroyed in the middle of the burst: the presses stop, the count
   const r = await f.p.dropItems({ name: 'gun-turret', position: spots[0] }, 'firearm-magazine', 25, 10);
   assert.equal(f.w.ground, 0);
   assert.equal(f.w.presses, 5);
-  assert.deepEqual([r.gone, r.moved], [true, 4]); // the fifth press was never confirmed
-  assert.match(r.why, /is gone \(destroyed\): 4 .*1 more may lie on the ground/);
+  assert.deepEqual([r.gone, r.moved, r.lying], [true, 5, 0]);
+});
+
+test('presses that dropped on the ground before the client showed it gone are not counted, and it says so', async () => {
+  const f = dying(5);
+  f.w.ground = 2; // the client showed the turret two presses longer than it stood
+  const d = await f.p.dropItems({ name: 'gun-turret', position: spots[0] }, 'firearm-magazine', 25, 10);
+  assert.deepEqual([d.moved, d.lying], [3, 2]);
+  const t = fake(0);
+  t.p.dropItems = async () => ({ moved: 3, why: '', gone: true, lying: 2 });
+  const r = await t.p.insertInto({ name: 'gun-turret', position: spots[0] }, 'firearm-magazine', 5, { exact: true });
+  assert.match(r.why, /is gone \(destroyed\): 3 firearm-magazine had gone in and went with it, 2 lying on the ground there/);
 });
 
 test('the first turret of a list is missing: the others are loaded and it is named', async () => {

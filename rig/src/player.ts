@@ -1484,9 +1484,10 @@ export class Player {
           const d = await this.dropItems(r.entity, item, n, BURST);
           got[i] += d.moved;
           if (d.gone) {
-            first ||= d.why;
+            const gone = `${at(position)} is gone (destroyed): ${got[i]} ${item} had gone in and went with it${d.lying ? `, ${d.lying} lying on the ground there` : ''}`;
+            first ||= gone;
             failed.add(i);
-            notes.add(d.why);
+            notes.add(gone);
           } else if (d.moved < n) {
             first ||= d.why;
             failed.add(i);
@@ -1636,8 +1637,7 @@ export class Player {
    * so nothing lands on the ground. Each press is verified by the item total; two presses in a row that change nothing stop it (full,
    * or it does not take the item). The rest stays in the hand: the caller clears it.
    */
-  private async dropItems(e: Entity, item: string, n: number, burst = 1): Promise<{ moved: number; why: string; gone?: boolean }> {
-    let unsure = 0; // presses no later look confirmed: the entity was not under the cursor any more, so they may lie on the ground
+  private async dropItems(e: Entity, item: string, n: number, burst = 1): Promise<{ moved: number; why: string; gone?: boolean; lying?: number }> {
     const start = await this.held(item);
     let last = start;
     let why = 'nothing moved (full, or it does not take this item)';
@@ -1670,12 +1670,12 @@ export class Player {
       t.held = t.value < last;
       dud = t.held ? 0 : dud + 1;
       last = t.value;
-      if (lost && await this.isGone(e)) { unsure = t.held ? 1 : 0; break; }
+      if (lost && await this.isGone(e)) break;
     }
-    const moved = start - last - unsure;
-    if (burst > 1 && moved < n && await this.isGone(e)) {
-      why = `the ${e.name} at ${e.position.x}, ${e.position.y} is gone (destroyed): ${moved} ${item} had gone in and went with it${unsure ? ', 1 more may lie on the ground there' : ''}`;
-      return { moved, why, gone: true };
+    if (burst > 1 && start - last < n && await this.isGone(e)) {
+      // Presses sent before the client showed it gone dropped their item where it stood: what lies there did not go in.
+      const lying = Math.min(start - last, (await this.lyingAt(e.position)));
+      return { moved: start - last - lying, why, gone: true, lying };
     }
     return { moved: start - last, why };
   }
@@ -1687,6 +1687,17 @@ export class Player {
     } catch (err) {
       if (err instanceof Cancelled) throw err;
       return false; // cannot see it: send nothing more blind
+    }
+  }
+
+  /** Items lying on the ground where an entity stood (on screen; a press drops one item each). */
+  private async lyingAt(at: Pos): Promise<number> {
+    try {
+      const found = await this.nearby(2.5, { center: at, names: ['item-on-ground'], limit: 20 });
+      return Array.isArray(found) ? found.length : 0;
+    } catch (err) {
+      if (err instanceof Cancelled) throw err;
+      return 0;
     }
   }
 
