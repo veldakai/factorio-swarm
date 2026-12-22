@@ -22,6 +22,7 @@ You are given the brief the worker received and its report. Your job is to find 
 - Operator safety: nothing raises, attaches or focuses a window; nothing touches the real keyboard or mouse.
 - Robustness: every wait has a timeout; no held keys on any exit path; no fixed coordinates or seed assumptions; expected failures return {ok: false, reason}.
 - Scope: only files the brief allowed were touched; no unrequested features.
+- New or changed Lua read: ask for its ./swarm sense smoke output (no "partial" on the changed branch) and for the place where its failure shows.
 - Docs: the doc that describes the changed behaviour is updated and still true.
 - Simplicity: could this be smaller or plainer and do the same.
 - Tests: a shared resource (one budget, one lock, one memory) is tested shared; a held-key test injects a failure; boundaries are tested at the boundary.

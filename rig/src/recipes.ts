@@ -73,7 +73,7 @@ export function cellOrder(rank: number, matches: number, max = 4): number[] {
 
 // Does the force have the recipe, can this machine make it, and which recipes the search would list
 // (enabled, this machine's categories, name containing the text) in picker order: group, subgroup, order, name.
-const INFO = WORDS_LUA + `local P = game.get_player(A.player)
+export const INFO = WORDS_LUA + `local P = game.get_player(A.player)
 local J = helpers.table_to_json
 local r = P.force.recipes[A.recipe]
 if not r then return J{known = false} end

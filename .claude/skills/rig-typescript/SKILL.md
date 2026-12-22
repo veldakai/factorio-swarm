@@ -30,6 +30,8 @@ description: Conventions for TypeScript work in rig/, agent/ and obs/ (bridge cl
 - npx tsc --noEmit -p .
 - npm test
 - For anything that touches the game: the live tests (see the live-game-testing skill).
+- A new or changed Lua read is done only after ./swarm sense smoke passed on a real client (add it to READS in rig/src/sense-smoke.ts).
+- A failed read is never swallowed silently: say what could not be read.
 - Update the doc that describes the behaviour you changed, in the same change.
 - Then record, commit and report as the delivery skill says.
 

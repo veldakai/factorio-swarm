@@ -16,10 +16,13 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - A task that outgrows its estimate on the dashboard is fine; a task that changes scope is not: report instead.
 
 ## Your own worktree
+- First step: switch to current main (git checkout -B ITEM main, on a clean tree). The worktree may start on a branch of the lead.
 - You work in your own git worktree on your own branch, under .claude/worktrees/. Check with git worktree list. If you find yourself in the main checkout and your brief does not say so explicitly, stop and report.
 - Nobody else edits your worktree, and you never commit to main or edit files in the main checkout.
 - The game runtime, node_modules, status/build-matrix.json and status/work-log.jsonl are shared and live in the main checkout. The swarm commands reach them from any worktree. Never edit those two status files by hand and never commit them.
 - Game runs from your worktree use your code and the shared runtime: use only the server and client names your brief gives you.
+- Never touch a live play session, its server or its clients. Write nothing under runtime/ unless the brief names it.
+- node --test always with file names.
 - Touch only the paths your brief gives you: two branches that edit the same lines end in a rebase conflict for whoever lands second.
 - No scratch files in the repository: use a temp directory and remove it.
 - Unrelated test or type failures in someone else's files: say so in the report, do not fix them.
@@ -29,6 +32,7 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - Stage by explicit path only: never git add -A, git add ., or git commit -a. Check git diff --cached --stat before committing.
 - One short subject line saying what the change does. End the message with the Co-Authored-By attribution line your own session specifies. Never push anywhere yourself.
 - Land when your done-checks pass, and again after review fixes: ./swarm land. It rebases your branch on main, runs the type check and unit tests, and moves main forward. If it refuses, fix what it names (uncommitted files, ignored files under test or fixture paths: git add -f them, a rebase conflict, red tests) and run it again. On a rebase conflict in a file outside your brief, stop and report.
+- Others working on the same files: git rebase main and re-run your checks before landing.
 - Land early rather than late: work that sits on a branch for hours conflicts more and is invisible to everyone else.
 - Never use FSWARM_LEAD_OVERRIDE and never pass --no-verify.
 - Your report names what landed (the range swarm land printed) and anything still only on your branch.

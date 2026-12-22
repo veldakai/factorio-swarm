@@ -47,7 +47,7 @@ return J{path = back, load = load}`;
 type Tile = Pos & { name: string; d: number };
 type Path = { missing?: string; apart?: boolean; path?: Tile[]; load?: Load | unknown[] };
 const loadOf = (l: Path['load']): Load => (l && !Array.isArray(l) ? l : {});
-const readPath = (b: Bridge, player: string, a: Pos, z: Pos): Promise<Path> => query(b, PATH, { player, x1: a.x, y1: a.y, x2: z.x, y2: z.y });
+export const readPath = (b: Bridge, player: string, a: Pos, z: Pos): Promise<Path> => query(b, PATH, { player, x1: a.x, y1: a.y, x2: z.x, y2: z.y });
 
 /** Pieces picked up before they are laid again: what stands open when a call is stopped in the middle. */
 export const PIECE = 10;

@@ -37,7 +37,7 @@ const BELT_TYPES = ['transport-belt', 'underground-belt', 'splitter'];
 type Meant = { entity: { name: string; position: Pos } } | { tile: Pos; belt: boolean };
 
 // What has to be read right before a click: where the screen is centred now and what the game has under the cursor.
-const AIM = `local P = game.get_player(A.player)
+export const AIM = `local P = game.get_player(A.player)
 local s = P.selected
 return helpers.table_to_json{position = P.position, zoom = P.zoom, density = P.display_density_scale, tick = game.tick, scale = P.display_scale,
   moving = P.walking_state.walking, selected = s and {name = s.name, type = s.type, position = s.position} or nil}`;
@@ -48,14 +48,14 @@ return helpers.table_to_json{position = P.position, zoom = P.zoom,
   density = P.display_density_scale}`;
 
 // Main inventory by slot: [[index, name, count], ...] (what the character screen shows).
-const MAIN_SIZE = `return tostring(#game.get_player(A.player).get_main_inventory())`;
-const AMMO_SLOTS = `local c = game.get_player(A.player).character
+export const MAIN_SIZE = `return tostring(#game.get_player(A.player).get_main_inventory())`;
+export const AMMO_SLOTS = `local c = game.get_player(A.player).character
 local inv = c and c.get_inventory(defines.inventory.character_ammo)
 local o = {}
 if inv then for i = 1, #inv do local s = inv[i] if s.valid_for_read then o[#o+1] = {i, s.name, s.count} end end end
 return #o > 0 and helpers.table_to_json(o) or '[]'`;
 
-const SLOTS = `local inv = game.get_player(A.player).get_main_inventory()
+export const SLOTS = `local inv = game.get_player(A.player).get_main_inventory()
 local o = {}
 for i = 1, #inv do local s = inv[i] if s.valid_for_read then o[#o+1] = {i, s.name, s.count} end end
 return #o > 0 and helpers.table_to_json(o) or '[]'`;
@@ -64,7 +64,7 @@ return #o > 0 and helpers.table_to_json(o) or '[]'`;
 // (the game counts the intermediates it crafts itself), the search label, the categories the hand can craft, the technologies that unlock
 // a recipe that is not available, and the recipes the search lists in the recipe's tab (in the order the panel draws them) with
 // the tab's position and the position of the tab the search lands on.
-const CRAFTABLE = WORDS_LUA + `local P = game.get_player(A.player)
+export const CRAFTABLE = WORDS_LUA + `local P = game.get_player(A.player)
 local F = P.force
 local r = F.recipes[A.recipe]
 if not r then return '{"known":false}' end

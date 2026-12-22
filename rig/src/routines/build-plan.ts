@@ -145,7 +145,7 @@ for i, c in ipairs(A.list) do
 end
 return helpers.table_to_json(out)`;
 
-async function readSite(h: PlanHands, items: Item[]): Promise<Site[]> {
+export async function readSite(h: PlanHands, items: Item[]): Promise<Site[]> {
   if (!items.length) return [];
   const r = await query(h.bridge, SITE, { player: h.name, list: items.map((i) => ({ name: i.name, position: i.position, box: i.box, recipe: i.recipe })) });
   return (r as (Site & { hits: unknown })[]).map((s) => ({ ...s, hits: Array.isArray(s.hits) ? s.hits as Hit[] : [] })); // an empty Lua table arrives as {}

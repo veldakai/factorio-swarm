@@ -123,7 +123,7 @@ export async function readView(p: Player): Promise<ResearchView> {
 }
 
 type TechState = { known: boolean; researched?: boolean; enabled?: boolean; missing?: string[]; trigger?: string; queue: string[]; current: ResearchView['current']; candidates?: number };
-async function techState(p: Player, name: string, text = searchText(name)): Promise<TechState> {
+export async function techState(p: Player, name: string, text = searchText(name)): Promise<TechState> {
   const r = await query(p.bridge, TECH, { player: p.name, name, text });
   return { ...r, queue: arr<string>(r.queue), missing: arr<string>(r.missing), current: nul(r.current), trigger: r.trigger === '\0' ? undefined : r.trigger };
 }

@@ -3,9 +3,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP, ROOT, DYLIB, MAIN_ROOT, clientDir, requireName, testRootWarning } from './paths.ts';
-import { flag, parseArgs, isRunning } from './proc.ts';
+import { flag, parseArgs, isRunning, withTimeout } from './proc.ts';
+import { Bridge } from './bridge.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
-import { bridgeRequest, cleanStaleClients, clientStatus, describeClean, loadClient, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
+import { bridgeRequest, cleanStaleClients, clientStatus, describeClean, loadClient, sockPath, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
 import { addItem, isState, listItems, readMatrix, setItemState, withStatusLock, writeMatrix } from './matrix.ts';
 import { guardSet, guardStatus, idleWarnings, land, listTrees } from './land.ts';
 import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
@@ -46,6 +47,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm eval check | run --level action [--case ID] [--seed N] [--slot ev1] [--keep]
                                          evaluation cases (docs/evaluation.md): validate them, or run a level on a slot
   swarm status
+  swarm sense smoke [--client NAME] [name ...]
+                                         run the reads of rig/src on a running client (default a1); reads only, exit 1 on a failure
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...
                                          one model-driven task in the agent's running client (needs credentials)
   swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N | --pick-map [N]] [--bind local|lan] [--no-auto-pause] [--dry-run] [--stream] | status | stop | reload
@@ -316,6 +319,24 @@ function work(sub: string | undefined, rest: string[]): void {
   } else throw new Error('usage: swarm work phase|spend|link|usage|list');
 }
 
+/** swarm sense smoke [--client NAME] [name ...] */
+async function senseCmd(sub: string | undefined, rest: string[]): Promise<void> {
+  const a = parseArgs(rest);
+  if (sub !== 'smoke') throw new Error('usage: swarm sense smoke [--client NAME] [name ...]');
+  const name = requireName('client', flag(a, 'client') ?? 'a1');
+  const { line, smoke, CALL_MS } = await import('./sense-smoke.ts');
+  const b = await withTimeout(Bridge.connect(sockPath(name)), CALL_MS, 'bridge connect');
+  try {
+    const out = await smoke(b, name, a.pos);
+    for (const o of out) console.log(line(o));
+    const failed = out.filter((o) => !o.ok).length;
+    console.log(`${out.length - failed} ok, ${failed} failed, on client ${name}`);
+    if (failed) process.exit(1);
+  } finally {
+    b.close();
+  }
+}
+
 /** swarm work tree list */
 function workTree(rest: string[]): void {
   if (rest[0] !== 'list') throw new Error('usage: swarm work tree list');
@@ -400,6 +421,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'server') await server(sub, rest);
   else if (cmd === 'client') await client(sub, rest);
   else if (cmd === 'status') await status();
+  else if (cmd === 'sense') await senseCmd(sub, rest);
   else if (cmd === 'matrix') await withStatusLock(() => matrix(sub, rest));
   else if (cmd === 'work' && sub === 'tree') workTree(rest);
   else if (cmd === 'work') await withStatusLock(() => work(sub, rest));

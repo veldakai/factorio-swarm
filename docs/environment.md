@@ -227,6 +227,7 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm stream ...` | OBS scenes and Stream Deck control for a streamed play session ([streaming.md](streaming.md)) |
 | `swarm play start --owner NAME \| status \| stop` | A play session with a human: server on the default map, agents, watcher ([play.md](play.md)) |
 | `swarm status` | Servers, clients, whether each is running and reachable |
+| `swarm sense smoke [--client NAME] [name ...]` | Run the reads of `rig/src` on a running client (default `a1`): ok or the Lua error, time, size; reads only, exit 1 on a failure |
 | `swarm flow TRACE [--json]` | From a recorded run (run id, run directory or agent trace file): idle share by cause, model latency, longest stalls, actions per minute and the kinds of operator decision ([agents.md](agents.md#flow)); reads files only |
 | `swarm obs up` / `load` / `check` | The Grafana dashboard and its stores (see [observability.md](observability.md)) |
 | `swarm land [--dry-run]` | In a worktree: rebase on main, `tsc` and `npm test`, fast-forward main, commit the status files ([workforce.md](workforce.md)) |

@@ -188,7 +188,7 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x, A.y}, {A.x + A
   if x >= 0 and y >= 0 and x < A.w and y < A.h and charted(e.position.x, e.position.y) then c[y * A.w + x + 1] = e.name == 'coal' and '1' or '2' end
 end
 return helpers.table_to_json{table.concat(c)}`;
-async function lookOre(h: FeedHands, middle: Pos, shown: Ground): Promise<Ore> {
+export async function lookOre(h: FeedHands, middle: Pos, shown: Ground): Promise<Ore> {
   const m = tileOf(middle), x = Math.max(shown.x, m.x - PATCH_HALF), y = Math.max(shown.y, m.y - PATCH_HALF);
   const w = Math.min(shown.x + shown.w, m.x + PATCH_HALF) - x, hh = Math.min(shown.y + shown.h, m.y + PATCH_HALF) - y;
   if (w < 1 || hh < 1) return { x, y, w: 0, h: 0, cells: new Uint8Array() };
@@ -198,7 +198,7 @@ async function lookOre(h: FeedHands, middle: Pos, shown: Ground): Promise<Ore> {
 
 /** What lies on a belt tile, as the screen shows it: the caller asks only for tiles on the screen. */
 export type BeltSeen = { at: Pos; stands: boolean; coal: number; other?: string };
-const ON_BELT = `local P = game.get_player(A.player)
+export const ON_BELT = `local P = game.get_player(A.player)
 ${CHARTED}local out = {}
 for i, c in ipairs(A.list) do
   local e = P.surface.find_entities_filtered{name = c.name, position = {c.x, c.y}, radius = 0.3}[1]

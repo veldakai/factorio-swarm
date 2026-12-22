@@ -131,7 +131,7 @@ export function layoutRow(s: RowSpec): RowLayout {
 export type Amount = { name: string; amount: number; fluid?: boolean };
 export type RecipeFacts = { known: boolean; enabled: boolean; can: boolean; speed: number; energy: number; ingredients: Amount[]; products: Amount[]; machineKnown: boolean; longHanded: boolean };
 /** What the recipe tooltip and the machine's tooltip show. */
-const RECIPE = `local P = game.get_player(A.player)
+export const RECIPE = `local P = game.get_player(A.player)
 local r, m = P.force.recipes[A.recipe], prototypes.entity[A.machine]
 local function open(n) local x = P.force.recipes[n] return x ~= nil and x.enabled end
 if not r or not m then return helpers.table_to_json{known = false} end

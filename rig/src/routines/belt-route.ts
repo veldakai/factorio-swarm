@@ -426,7 +426,7 @@ type LaySummary = Mend & { tiles?: number; turns?: number; undergrounds?: number
   joined?: Joined; placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number };
 /** The standing belt a run feeds: what it is, its tile, and the side it is fed from. */
 export type Joined = { name: string; x: number; y: number; from: 'behind' | 'side' };
-const JOINED = `local P = game.get_player(A.player)
+export const JOINED = `local P = game.get_player(A.player)
 ${CHARTED}local e = P.surface.find_entities_filtered{area = {{A.x + 0.1, A.y + 0.1}, {A.x + 0.9, A.y + 0.9}}, type = {'transport-belt', 'underground-belt', 'splitter'}}[1]
 return helpers.table_to_json(e and shown(e) and {name = e.name, direction = e.direction} or {})`;
 export type LayResult = ({ ok: true; interrupted?: StopReason; next?: string } & LaySummary) | ({ ok: false; reason: string } & LaySummary);

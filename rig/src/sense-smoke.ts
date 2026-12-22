@@ -1,0 +1,213 @@
+// `swarm sense smoke`: runs the reads of rig/src against one running client, so that a wrong Lua field name shows before it
+// counts as done. Unit fakes cannot see it. Reads only: the bridge handed to a read refuses every op but the Lua query.
+import type { Bridge, Reply, Step } from './bridge.ts';
+import * as senses from './senses.ts';
+import * as build from './build.ts';
+import { beltLine } from './belt-line.ts';
+import { readByHand } from './by-hand.ts';
+import { readCombat } from './combat.ts';
+import { readLosses } from './losses.ts';
+import { readOpened } from './machines.ts';
+import { AIM, AMMO_SLOTS, CRAFTABLE, MAIN_SIZE, Player, SLOTS } from './player.ts';
+import { readWindow } from './production.ts';
+import { INFO } from './recipes.ts';
+import { readView, searchText, techState } from './research.ts';
+import { nearestUncharted, readShore, readShoreAvoiding } from './shore.ts';
+import { SHOWN_NAMES, shownName } from './shown-names.ts';
+import { readThreats } from './threats.ts';
+import { RECIPE } from './routines/assembler-row.ts';
+import { beltsStood } from './routines/belt-guard.ts';
+import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts';
+import { readSite } from './routines/build-plan.ts';
+import { readPath } from './routines/clear-belt.ts';
+import { readScreen } from './routines/clear-nest.ts';
+import { lookOre, ON_BELT } from './routines/coal-feed.ts';
+import { gearHandsOf } from './routines/gear-up.ts';
+import { lanesAt } from './routines/smelter.ts';
+
+export const CALL_MS = 10_000;
+const READ_MS = 30_000;
+const HALF = 16;
+
+/** What the sample calls are aimed at: the player, a small box around it and whatever stands near. */
+export type Sample = {
+  b: Bridge; player: string; pos: senses.Pos; box: senses.Box;
+  belts: senses.Entity[]; inserter?: senses.Entity; drill?: senses.Entity; machine?: senses.Entity;
+};
+
+export type SenseRead = {
+  /** The function's name (or the Lua constant's), and the file under rig/src that declares it. */
+  name: string; file: string;
+  run(s: Sample): Promise<unknown>;
+  /** Why only part of the Lua could run here, when the thing it reads is not near. */
+  partial?(s: Sample): string | undefined;
+};
+
+/** Enough of a Player (or of a routine's hands) for a read: no motor method is there. */
+const hands = <T = Player>(s: Sample) => ({ bridge: s.b, name: s.player, window: { w: 1280, h: 720, pxPerPt: 1 } }) as unknown as T;
+const lua = (s: Sample, code: string, args: Record<string, unknown> = {}) => senses.query(s.b, code, { player: s.player, ...args });
+const read = (file: string, name: string, run: SenseRead['run'], partial?: SenseRead['partial']): SenseRead => ({ file, name, run, partial });
+
+const belt = (s: Sample) => s.belts.find((e) => e.name.endsWith('underground-belt')) ?? s.belts[0];
+const spot = (s: Sample) => belt(s)?.position ?? s.pos;
+const beltTiles = (s: Sample) => (s.belts.length ? s.belts.slice(0, 20).map((e) => e.position) : [s.pos]);
+const dirName = (e: senses.Entity | undefined) => build.DIRS[((e?.direction ?? 0) / 4) % 4];
+const noBelt = (s: Sample) => (s.belts.length ? undefined : 'no belt near');
+const noUnder = (s: Sample) => (s.belts.some((e) => e.name.endsWith('underground-belt')) ? undefined : 'no underground belt near');
+const no = (what: 'inserter' | 'drill' | 'machine') => (s: Sample) => (s[what] ? undefined : `no ${what} near`);
+const sample = (s: Sample, e: senses.Entity | undefined, fallback: string) => ({ name: e?.name ?? fallback, position: e?.position ?? s.pos });
+const around = (s: Sample) => ({ x: Math.floor(s.pos.x) - HALF, y: Math.floor(s.pos.y) - HALF, w: HALF * 2, h: HALF * 2 });
+
+export const READS: SenseRead[] = [
+  read('senses.ts', 'self', (s) => senses.self(s.b, s.player)),
+  read('senses.ts', 'life', (s) => senses.life(s.b, s.player, true)),
+  read('senses.ts', 'altMode', (s) => senses.altMode(s.b, s.player)),
+  read('senses.ts', 'nearby', (s) => senses.nearby(s.b, s.player, HALF, { reach: true })),
+  read('senses.ts', 'resources', (s) => senses.resources(s.b, s.player, s.box)),
+  read('senses.ts', 'entitiesIn', (s) => senses.entitiesIn(s.b, s.player, s.box)),
+  read('senses.ts', 'hovered', (s) => senses.hovered(s.b, s.player)),
+  read('senses.ts', 'resourceTile', (s) => senses.resourceTile(s.b, s.player, 'iron-ore', s.pos, HALF)),
+  read('senses.ts', 'tick', (s) => senses.tick(s.b)),
+  read('senses.ts', 'chatTick', (s) => senses.chatTick(s.b)),
+  read('senses.ts', 'onlinePlayers', (s) => senses.onlinePlayers(s.b)),
+  read('senses.ts', 'obstacles', (s) => senses.obstacles(s.b, s.player, s.pos, HALF)),
+  read('senses.ts', 'powerLines', (s) => senses.powerLines(s.b, s.player, s.box, s.machine && sample(s, s.machine, ''))),
+  read('build.ts', 'beltsAt', (s) => build.beltsAt(s.b, s.player, beltTiles(s)), noBelt),
+  read('build.ts', 'sideNotes', (s) => build.sideNotes(s.b, s.player, [{ ...spot(s), direction: dirName(belt(s)), end: 'output' }]), noUnder),
+  read('build.ts', 'protos', (s) => build.protos(s.b, [BELT, UNDER, 'inserter', 'assembling-machine-1'])),
+  read('build.ts', 'canPlace', (s) => build.canPlace(s.b, s.player, [{ name: BELT, position: s.pos, direction: 'north' }])),
+  read('build.ts', 'inserterEnds', (s) => build.inserterEnds(s.b, s.player, sample(s, s.inserter, 'inserter')), no('inserter')),
+  read('build.ts', 'dropOf', (s) => build.dropOf(s.b, s.player, sample(s, s.drill, 'burner-mining-drill')), no('drill')),
+  read('build.ts', 'shoreSpots', (s) => build.shoreSpots(s.b, s.player, s.box, s.pos)),
+  read('belt-line.ts', 'beltLine', (s) => beltLine(s.b, s.player, spot(s)), noBelt),
+  read('by-hand.ts', 'readByHand', (s) => readByHand(s.b, s.player, s.box)),
+  read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),
+  read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [])),
+  read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
+  read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
+  read('research.ts', 'readView', (s) => readView(hands(s))),
+  read('research.ts', 'techState', (s) => techState(hands(s), 'automation', searchText('automation'))),
+  read('threats.ts', 'readThreats', (s) => readThreats(s.b, s.player, s.box)),
+  read('shore.ts', 'readShore', (s) => readShore(hands(s), s.box, s.pos)),
+  read('shore.ts', 'readShoreAvoiding', (s) => readShoreAvoiding(hands(s), s.box, s.pos, [])),
+  read('shore.ts', 'nearestUncharted', (s) => nearestUncharted(hands(s), s.pos, 320)),
+  read('player.ts', 'Player.view', (s) => Player.prototype.view.call(hands(s))),
+  read('player.ts', 'AIM', (s) => lua(s, AIM)),
+  read('player.ts', 'SLOTS', (s) => lua(s, SLOTS)),
+  read('player.ts', 'AMMO_SLOTS', (s) => lua(s, AMMO_SLOTS)),
+  read('player.ts', 'MAIN_SIZE', (s) => lua(s, MAIN_SIZE)),
+  read('player.ts', 'CRAFTABLE', (s) => lua(s, CRAFTABLE, { recipe: BELT, shown: SHOWN_NAMES })),
+  read('recipes.ts', 'INFO', (s) => lua(s, INFO, { entity: 'assembling-machine-1', recipe: BELT, text: shownName(BELT), shown: SHOWN_NAMES })),
+  read('routines/assembler-row.ts', 'RECIPE', (s) => lua(s, RECIPE, { recipe: BELT, machine: 'assembling-machine-1' })),
+  read('routines/belt-guard.ts', 'beltsStood', async (s) => {
+    const r = await beltsStood(hands(s), beltTiles(s));
+    if (!r) throw new Error('beltsStood gave null');
+    return r;
+  }, noUnder),
+  read('routines/belt-route.ts', 'GROUND', (s) => lua(s, GROUND, { ...around(s), belt: BELT, under: UNDER, start: { x: Math.floor(s.pos.x), y: Math.floor(s.pos.y) }, ore: true })),
+  read('routines/belt-route.ts', 'JOINED', (s) => lua(s, JOINED, { x: spot(s).x, y: spot(s).y }), noBelt),
+  read('routines/belt-route.ts', 'standing', (s) => standing(hands<Parameters<typeof standing>[0]>(s), [{ name: BELT, ...spot(s), direction: dirName(belt(s)) }]), noBelt),
+  read('routines/build-plan.ts', 'readSite', (s) => readSite(hands<Parameters<typeof readSite>[0]>(s), [{
+    name: 'assembling-machine-1', position: s.pos, recipe: BELT,
+    box: { left_top: { x: s.pos.x - 1.4, y: s.pos.y - 1.4 }, right_bottom: { x: s.pos.x + 1.4, y: s.pos.y + 1.4 } },
+  } as Parameters<typeof readSite>[1][number]])),
+  read('routines/clear-belt.ts', 'readPath', (s) => readPath(s.b, s.player, spot(s), spot(s)), noBelt),
+  read('routines/clear-nest.ts', 'readScreen', (s) => readScreen(s.b, s.player)),
+  read('routines/coal-feed.ts', 'lookOre', (s) => lookOre(hands<Parameters<typeof lookOre>[0]>(s), s.pos, { ...around(s), cells: new Uint8Array() })),
+  read('routines/coal-feed.ts', 'ON_BELT', (s) => lua(s, ON_BELT, { list: [{ name: belt(s)?.name ?? BELT, ...spot(s), direction: belt(s)?.direction ?? 0 }] }), noBelt),
+  read('routines/gear-up.ts', 'gearHandsOf', (s) => gearHandsOf(hands(s)).gear()),
+  read('routines/smelter.ts', 'lanesAt', (s) => lanesAt(hands<Parameters<typeof lanesAt>[0]>(s), beltTiles(s)), noBelt),
+];
+
+const METHOD = 'a motor primitive (sends input); its Lua reads run as the player.ts entries';
+/** Functions of rig/src that call query and are not run here, each with the reason. */
+export const EXCEPTIONS: Record<string, string> = {
+  ...Object.fromEntries(['aim', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'craftOpen', 'insertInto', 'stashInto', 'guiSlot', 'putInSlot', 'putFromBag']
+    .map((m) => [`player.ts:Player.${m}`, METHOD])),
+  'machines.ts:findSlot': 'needs an open window and the gui op; its one query is MAIN_SIZE',
+  'recipes.ts:setRecipeOnScreen': 'sends input; its read is INFO',
+  'recipes.ts:setRecipeByTable': 'sends input; its read is INFO',
+  'shore.ts:withStands': 'runs inside readShore (the stand check only when there is water near)',
+  'routines/assembler-row.ts:buildAssemblers': 'builds; its read is RECIPE',
+  'routines/belt-route.ts:lookGround': 'moves the map; its read is GROUND',
+  'routines/belt-route.ts:layRoute': 'builds; its read is JOINED',
+  'routines/coal-feed.ts:onScreenBelts': 'needs a looked-at screen; its read is ON_BELT',
+};
+
+export type Outcome = { name: string; ok: boolean; ms: number; bytes: number; error?: string; note?: string };
+
+const short = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(-300); // a Lua error names its cause last
+
+/** The bridge a read gets: the query op only, with a timeout; failures are noted even when the read swallows them. */
+function readOnly(real: Pick<Bridge, 'raw'>, seen: { calls: number; bytes: number; errors: string[] }): Bridge {
+  const refuse = (op: string): never => {
+    seen.errors.push(`refused op ${op}: sense smoke only reads`);
+    throw new Error(seen.errors.at(-1));
+  };
+  return {
+    async raw(req: Step): Promise<Reply> {
+      if (req.op !== 'lua') refuse(req.op);
+      seen.calls++;
+      const r = await real.raw(req, CALL_MS);
+      if (r.ok) seen.bytes += String(r.result ?? '').length;
+      else seen.errors.push(String(r.error));
+      return r;
+    },
+    call: async (op: string) => refuse(op),
+    seq: async () => refuse('seq'),
+    close: () => {},
+  } as unknown as Bridge;
+}
+
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`no answer within ${ms} ms`)), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The player's place and what stands near it. A part that cannot be read is left empty: its own entry says why. */
+async function look(real: Pick<Bridge, 'raw'>, player: string): Promise<Omit<Sample, 'b'>> {
+  const b = readOnly(real, { calls: 0, bytes: 0, errors: [] });
+  const pos = (await within(senses.self(b, player), READ_MS)).position;
+  const near = (types: string[]) => within(senses.nearby(b, player, 32, { types, limit: 40 }), READ_MS).then((l) => (Array.isArray(l) ? l : []), () => [] as senses.Entity[]);
+  const [under, plain, inserters, drills, machines] = await Promise.all(
+    [['underground-belt'], ['transport-belt'], ['inserter'], ['mining-drill'], ['assembling-machine', 'furnace']].map(near));
+  return {
+    player, pos, box: { left_top: { x: pos.x - HALF, y: pos.y - HALF }, right_bottom: { x: pos.x + HALF, y: pos.y + HALF } },
+    belts: [...under.slice(0, 10), ...plain.slice(0, 10)], inserter: inserters[0], drill: drills[0], machine: machines[0],
+  };
+}
+
+/** Runs the named reads (all when none is named) one after the other. */
+export async function smoke(real: Pick<Bridge, 'raw'>, player: string, names: string[] = [], reads: SenseRead[] = READS): Promise<Outcome[]> {
+  const unknown = names.filter((n) => !reads.some((r) => r.name === n));
+  if (unknown.length) throw new Error(`unknown sense ${unknown.join(', ')}; one of: ${reads.map((r) => r.name).join(' ')}`);
+  const base = await look(real, player);
+  const out: Outcome[] = [];
+  for (const r of reads.filter((x) => !names.length || names.includes(x.name))) {
+    const seen = { calls: 0, bytes: 0, errors: [] as string[] };
+    const s = { ...base, b: readOnly(real, seen) };
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (...a: unknown[]) => { warned.push(a.join(' ')); };
+    const start = Date.now();
+    let thrown: string | undefined;
+    try {
+      await within(r.run(s), READ_MS);
+    } catch (e) {
+      thrown = e instanceof Error ? e.message : String(e);
+    } finally {
+      console.warn = warn;
+    }
+    // the bridge's own error first: a read that swallows it returns something harmless
+    const error = seen.errors[0] ?? (thrown && [thrown, ...warned].join('; ')) ?? (warned[0] || (seen.calls ? undefined : 'sent no query'));
+    out.push({ name: r.name, ok: !error, ms: Date.now() - start, bytes: seen.bytes, ...(error ? { error: short(error) } : {}), note: r.partial?.(s) });
+  }
+  return out;
+}
+
+export const line = (o: Outcome): string =>
+  `${o.name.padEnd(18)} ${o.ok ? 'ok  ' : 'FAIL'} ${String(o.ms).padStart(5)} ms ${String(o.bytes).padStart(7)} B${o.note ? `  (partial: ${o.note})` : ''}${o.error ? `  ${o.error}` : ''}`;
