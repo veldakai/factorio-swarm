@@ -35,7 +35,7 @@ test('chunks: every tile of a piece is within reach of its middle, nothing lost 
 
 // ---- the run against a fake player ----
 type Req = Record<string, any>;
-function world(o: { walkFailsAt?: number; belts?: number; blockAt?: string; failSeq?: boolean; drops?: number; carried?: number; jumpAt?: number; aimFails?: boolean; hidden?: (p: { x: number; y: number }) => boolean } = {}) {
+function world(o: { walkFailsAt?: number; belts?: number; blockAt?: string; failSeq?: boolean; drops?: number; carried?: number; jumpAt?: number; aimFails?: boolean; aimFailsOnce?: boolean; hidden?: (p: { x: number; y: number }) => boolean } = {}) {
   const st = { sent: [] as Req[], down: false, releases: 0, clears: 0, belts: new Map<string, number>(), placed: 0, rotated: 0, walks: 0, pos: P(0, 0), cam: 0, views: 0, presses: 0, drags: 0, log: [] as string[], skipped: 0, at: null as null | { x: number; y: number } };
   const screen = (p: any, v: any) => ({ x: 640 + (p.x - v.position.x) * 16, y: 360 + (p.y - v.position.y) * 16 });
   const names = new Map<string, string>(); // tiles that hold something else than a yellow belt
@@ -56,7 +56,7 @@ function world(o: { walkFailsAt?: number; belts?: number; blockAt?: string; fail
     toScreen: screen,
     toWorld: (p: any, v: any) => ({ x: (p.x - 640) / 16 + v.position.x, y: (p.y - 360) / 16 + v.position.y }),
     onScreen: () => true,
-    aim: async (at: any) => { st.log.push('aim'); return o.aimFails ? { ok: false, reason: 'still walking: nothing clicked' } : { ok: true, screen: screen(at, { position: P(st.cam, 0) }) }; },
+    aim: async (at: any) => { st.log.push('aim'); return o.aimFails || (o.aimFailsOnce && st.log.filter((x) => x === 'aim').length === 1) ? { ok: false, reason: 'still walking: nothing clicked' } : { ok: true, screen: screen(at, { position: P(st.cam, 0) }) }; },
     hover: async (p: any) => (o.hidden?.(p) ? { ok: false, reason: 'off screen' } : { ok: true, screen: P(640, 360), selected: null }),
     walkTo: async (p: any) => { st.walks++; if (o.walkFailsAt && st.walks >= o.walkFailsAt) return { ok: false, reason: 'stuck' }; st.pos = p; return { ok: true, position: p }; },
     pickItem: async () => ({ ok: true, count: 50 }),
@@ -247,4 +247,14 @@ test('layBelt: a stretch whose end is off screen is halved', async () => {
   assert.ok(r.ok, JSON.stringify(r));
   assert.ok(w.st.presses >= 2);
   assert.equal(w.st.belts.size, 14);
+});
+
+test('layBelt: a stretch whose drag could not start is walked to again, from the other side, and dragged', async () => {
+  const w = world({ aimFailsOnce: true });
+  const r: any = await layBelt(w.hands, P(0, 0), P(3, 0));
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(w.st.walks, 2);
+  assert.equal(w.st.presses, 1);
+  assert.equal(w.st.placed, 0);
+  assert.equal(r.placed, 4);
 });

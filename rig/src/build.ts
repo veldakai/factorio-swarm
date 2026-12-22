@@ -414,9 +414,9 @@ const RESTARTS = 3;
  * Drags one stretch. The camera follows the body, so the screen points are worked out only just before the button goes down
  * (h.aim: the walk has stopped, the cursor is on the first tile and not on another standing belt). A body that still moves
  * then (a belt under the feet) gets one view read per mouse move, and a cursor that slid off ends the drag, which starts again
- * at the next tile. Where no drag can be made nothing is clicked: the read-back places those tiles one by one.
+ * at the next tile. Where no drag can be made nothing is clicked. True when the drag reached the last tile.
  */
-async function drag(h: BeltHands, piece: BeltTile[]): Promise<void> {
+async function drag(h: BeltHands, piece: BeltTile[]): Promise<boolean> {
   const points = (from: number) => piece.slice(from).flatMap((t, i) => {
     const c = centre(t.tile);
     if (i === 0) return [{ at: c, tile: from }];
@@ -428,7 +428,7 @@ async function drag(h: BeltHands, piece: BeltTile[]): Promise<void> {
     const pts = points(next);
     const first = pts[0].at;
     const aimed = await h.aim(first, h.toScreen(first, await h.view()), { tile: first, belt: true });
-    if (!aimed.ok) return;
+    if (!aimed.ok) return false;
     const v = await h.view();
     const moving = (await h.until(() => h.view(), (x) => Math.hypot(x.position.x - v.position.x, x.position.y - v.position.y) > 0.02, 80, 20)).held;
     const now = moving ? await h.view() : v;
@@ -438,7 +438,7 @@ async function drag(h: BeltHands, piece: BeltTile[]): Promise<void> {
     try {
       if (!moving) {
         await h.seq([...press, ...pts.slice(1).flatMap((p) => [{ op: 'mouse_move', ...h.toScreen(p.at, v) }, { op: 'wait', ms: 45 }]), ...release]);
-        return;
+        return true;
       }
       await h.seq(press);
       let last = pts[0];
@@ -458,6 +458,7 @@ async function drag(h: BeltHands, piece: BeltTile[]): Promise<void> {
       throw err;
     }
   }
+  return next >= piece.length;
 }
 
 /**
@@ -555,7 +556,8 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     const wrong = (m: Map<string, BeltEntity>, r: BeltTile[]) => r.filter((t) => m.get(t.tile.x + ',' + t.tile.y)?.direction !== DIR_NUM[t.direction]);
 
     const pieces = chunks(route, Math.max(3, me.reach.build - 3));
-    for (const piece of pieces) { // a piece that does not fit the screen is replaced by its halves, further on in the list
+    const again = new Set<BeltTile[]>(); // stretches whose drag did not finish: walked to and dragged once more, from the other side
+    for (const [i, piece] of pieces.entries()) { // a piece that does not fit the screen is replaced by its halves, further on in the list
       if (now() > deadline) return fail('timeout');
       const have0 = await read(piece);
       if (wrong(have0, piece).length === 0) continue; // already built
@@ -563,7 +565,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
       const mid = { x: (piece[0].tile.x + piece[piece.length - 1].tile.x) / 2 + 0.5, y: (piece[0].tile.y + piece[piece.length - 1].tile.y) / 2 + 0.5 };
       const sideways = piece[0].direction === 'east' || piece[0].direction === 'west' ? { x: 0, y: 1 } : { x: 1, y: 0 };
       let at = false;
-      for (const s of [2.5, -2.5]) {
+      for (const s of again.has(piece) ? [-2.5, 2.5] : [2.5, -2.5]) {
         const w = await h.walkTo({ x: mid.x + sideways.x * s, y: mid.y + sideways.y * s }, 1.2, 20000);
         if (w.ok) { at = true; break; }
         if ('interrupted' in w && w.interrupted) return fail(w.reason, { interrupted: w.interrupted });
@@ -585,14 +587,20 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
       if (hidden) {
         if (!hidden.startsWith('off screen') || piece.length < 3) return fail(`end of the stretch: ${hidden}`);
         const half = Math.ceil(piece.length / 2);
-        pieces.splice(pieces.indexOf(piece) + 1, 0, piece.slice(0, half), piece.slice(half));
+        pieces.splice(i + 1, 0, piece.slice(0, half), piece.slice(half));
         continue;
       }
-      await drag(h, piece);
+      const dragged = await drag(h, piece);
       await h.clearCursor();
       // read back; fix what is missing or faces wrong
       let m = (await h.until(() => read(piece), (x) => wrong(x, piece).length === 0 || x.size >= piece.length, 1200, 100)).value;
       const before = piece.filter((t) => have0.get(t.tile.x + ',' + t.tile.y)?.direction !== DIR_NUM[t.direction]).length;
+      if (!dragged && !again.has(piece) && wrong(m, piece).length) { // carried off, or no clean view of the first tile
+        again.add(piece);
+        pieces.splice(i + 1, 0, piece);
+        placed += before - wrong(m, piece).length;
+        continue;
+      }
       placed += before;
       for (const t of wrong(m, piece)) {
         const e = m.get(t.tile.x + ',' + t.tile.y);

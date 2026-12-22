@@ -337,7 +337,8 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   the screen is halved. Measured on 2.1.25 (lines of 10 to 20 belts): just after a walk, 20
   lines, 1 tile corrected and 4 lines not laid before, 0 and 0 after; riding a yellow belt, 5
   lines, 8 belts beside the plan and 1 line not laid before, 0 and 0 after. A 20-tile line
-  takes 4.7 s (4.5 s before). Not measured: riding a fast or express belt.
+  takes 4.6 to 5.0 s (4.5 s before). A stretch whose drag does not finish is walked to
+  and dragged once more from the other side. Not measured: riding a fast or express belt.
 - **Hover panel** (right side of the screen), measured on 2.1.25 with five entity kinds. `hovered()`
   returns only these fields:
 
