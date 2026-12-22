@@ -641,6 +641,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { turn = await o.team.assign(b.reached(), b.standings()); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();
+        if (turn.kind !== 'work' || turn.unit.id !== idle.unit) idle.n = 0; // in a row only: a unit that comes back later starts anew
         if ((turn.kind === 'wait' || turn.kind === 'help') && await retryNext()) continue; // a blocked goal that is due comes before helping and waiting, after open work
         if (turn.kind === 'wait') {
           if (await wakeTurn('wait')) continue;
@@ -683,8 +684,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
             // No goal left to try but the unit is not done: a goal of it is unknown (its look is stale or missing). Look, as the unknown goal names.
             const unk = b.unknown(unit.goal).filter((g) => !open.includes(g));
             const fresh = unk.find((g) => (lookTurns.get(g.id) ?? 0) < MAX_LOOK_TURNS);
-            if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; looking = true; }
-            else if (!open.length && !unk.length && (idle.n = idle.unit === unit.id ? idle.n + 1 : 1) <= 3) { // just taken and it holds already: the next round reports it done
+            if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; looking = true; idle.n = 0; }
+            else if (!open.length && !unk.length && ++idle.n <= 3) { // just taken and it holds already: the next round reports it done
               idle.unit = unit.id;
               if (idle.n > 1) await rest(`nothing left to do in ${unit.id}, but the board still has it open`, { maxMs: POLL_MS });
               continue;
