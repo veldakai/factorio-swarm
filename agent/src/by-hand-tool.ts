@@ -70,7 +70,7 @@ export const byHandTool = (read: typeof readByHand = readByHand): Tool => ({
         const data: HandRead = await read(looks.p.bridge, looks.p.name, part);
         const machines = assess(data);
         rememberByHand(looks.memory, part, machines, { tick: await tick(looks.p.bridge), wall: Date.now() });
-        const r = report(machines);
+        const r = report(machines, data.cut);
         const r1 = (v: number) => Math.round(v);
         return { ok: true, total: r.total, rows: r.rows, area: `${r1(part.left_top.x)},${r1(part.left_top.y)} to ${r1(part.right_bottom.x)},${r1(part.right_bottom.y)}`,
           ...(n ? { note: 'the whole area did not fit the map: only the area named was checked' } : {}) };

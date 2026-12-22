@@ -75,7 +75,7 @@ const CHECK_SCHEMA = {
   type: 'object',
   properties: {
     kind: { type: 'string', enum: ['state', 'rate'] },
-    is: { type: 'string', enum: ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'holds_item', 'working_count', 'research'] },
+    is: { type: 'string', enum: ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'holds_item', 'working_count', 'runs_itself', 'research'] },
     entity: { type: 'string' }, item: { type: 'string' }, resource: { type: 'string' }, tech: { type: 'string' }, status: { type: 'string' }, on: { type: 'string' },
     state: { type: 'string', enum: ['started', 'done'] },
     into: { type: 'array', items: { type: 'string' } },
@@ -133,14 +133,16 @@ const CHECK_FIELDS: Record<string, string[]> = {
   rate: ['kind', 'item', 'perMinute', 'windowMinutes'],
   inventory_at_least: ['kind', 'is', 'item', 'count'], seen_at_least: ['kind', 'is', 'entity', 'count'], machine_status: ['kind', 'is', 'entity', 'status'],
   output_into: ['kind', 'is', 'entity', 'into', 'count', 'on'], on_resource: ['kind', 'is', 'entity', 'resource', 'count'], has_fuel: ['kind', 'is', 'entity', 'count', 'min'],
-  holds_item: ['kind', 'is', 'entity', 'item', 'min', 'count'], working_count: ['kind', 'is', 'entity', 'count'], research: ['kind', 'is', 'tech', 'state'],
+  holds_item: ['kind', 'is', 'entity', 'item', 'min', 'count'], working_count: ['kind', 'is', 'entity', 'count'], runs_itself: ['kind', 'is', 'entity', 'count', 'item'], research: ['kind', 'is', 'tech', 'state'],
 };
 const OPTIONAL = ['min', 'on'];
+// item is what a runs_itself machine makes: optional there, required by holds_item
+const optional = (check: unknown, k: string) => OPTIONAL.includes(k) || (check === 'runs_itself' && k === 'item');
 function normCheck(c: Record<string, unknown>): Record<string, unknown> {
   const keep = CHECK_FIELDS[c.kind === 'rate' ? 'rate' : String(c.is)];
   if (!keep) return c; // an unknown state word: left as it is, the loader names it
   const out: Record<string, unknown> = {};
-  for (const k of keep) if (c[k] !== undefined && c[k] !== null && !(OPTIONAL.includes(k) && (c[k] === 0 || c[k] === ''))) out[k] = c[k];
+  for (const k of keep) if (c[k] !== undefined && c[k] !== null && !(optional(c.is, k) && (c[k] === 0 || c[k] === ''))) out[k] = c[k];
   if (keep.includes('count') && !out.count) out.count = 1; // a count of zero or none means one entity: the model leaves it at 0 when the minimum carries the meaning
   return out;
 }
@@ -437,6 +439,7 @@ export const plannerSystem = (tools: ToolSpec[]): string => [
   '- state on_resource {entity, resource, count}: drills standing on that ore (hovered).',
   '- state output_into {entity, into:[names], count, on?}: drills whose output lands in a furnace or chest.',
   '- state has_fuel {entity, count, min?}, holds_item {entity, item, min, count}, working_count {entity, count}, machine_status {entity, status}: hovered machines in that condition. These are checked again at the end of the run.',
+  '- state runs_itself {entity, count, item?}: that many of the machine (making item) get every ingredient, pack, fuel and ammunition by belt and inserter, nothing by hand; seen with look_by_hand. The check to use for automation.',
   '- state research {tech, state: started|done}.',
   '- rate {item, perMinute, windowMinutes}: production per minute. HANDS says whether it can be read yet; if not, a goal with a rate check must also carry later (the reason). A goal marked later is shown but never handed out and a run is complete without it.',
   'Every count, min, perMinute and windowMinutes is a number above 0. A goal that is true when something is absent or zero cannot be a check: leave it out.',

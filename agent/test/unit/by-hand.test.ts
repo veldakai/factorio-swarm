@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
-import { assess, report, BEYOND, type HandRead, type Part } from '../../../rig/src/by-hand.ts';
+import { assess, report, readByHand, BEYOND, type HandRead, type Part } from '../../../rig/src/by-hand.ts';
 import { evaluate, loadCharter, latchOf, BY_HAND_TICKS, type Check } from '../../src/goals.ts';
 import { byHandTool } from '../../src/by-hand-tool.ts';
 import type { Hands } from '../../src/tools.ts';
@@ -18,9 +18,9 @@ const gear = (o: Partial<Part> = {}) => part('assembling-machine', 'assembling-m
 const missing = (parts: Part[], of: Part) => assess(read(parts)).find((m) => m.x === of.x)!.missing;
 
 test('a chest nothing fills is by hand; one an inserter fills from a drill-fed belt is not', () => {
-  const chest = part('container', 'iron-chest', { holds: ['iron-plate'] }), a = gear();
+  const chest = part('container', 'iron-chest'), a = gear();
   const feed = ins(chest, a);
-  assert.deepEqual(missing([chest, a, feed], a), [`iron-plate: comes from the chest at ${chest.x},0 that only hands fill`]);
+  assert.deepEqual(missing([chest, a, feed], a), ['iron-plate: comes from a chest that only hands fill']);
   const b = part('transport-belt');
   const drill = part('mining-drill', 'electric-mining-drill', { makes: ['iron-plate'], drop: b.id });
   assert.deepEqual(missing([chest, a, feed, b, drill, ins(b, chest)], a), []);
@@ -29,12 +29,12 @@ test('a chest nothing fills is by hand; one an inserter fills from a drill-fed b
 test('a belt counts only when fed: empty, fed upstream, fed from a hand chest, running out of the area', () => {
   const up = part('transport-belt'), down = part('transport-belt', 'transport-belt', { inputs: [up.id] }), a = gear();
   const feed = ins(down, a);
-  assert.match(missing([up, down, a, feed], a)[0], /belt at .* that nothing feeds \(belt empty\)/);
+  assert.match(missing([up, down, a, feed], a)[0], /comes from a belt that nothing feeds/);
   const src = gear({ needs: [], makes: ['iron-plate'] });
   assert.deepEqual(missing([up, down, a, feed, src, ins(src, up)], a), []);
   const chest = part('container', 'iron-chest');
-  assert.match(missing([up, down, a, feed, chest, ins(chest, up)], a)[0], /chest at .* that only hands fill/);
-  assert.match(missing([part('transport-belt', 'transport-belt', { id: up.id, more: true }), down, a, feed], a)[0], /runs out of the area/);
+  assert.match(missing([up, down, a, feed, chest, ins(chest, up)], a)[0], /a chest that only hands fill/);
+  assert.match(missing([part('transport-belt', 'transport-belt', { id: up.id, more: true }), down, a, feed], a)[0], /unknown, a belt runs in from outside the area/);
 });
 
 test('the wrong item does not count, and a source outside the area is said', () => {
@@ -52,7 +52,7 @@ test('furnace, coal pair, burner inserter, lab and turret', () => {
   coal.drop = coal2.id;
   const all = assess(read([f, iron, coal, coal2]));
   const of = (p: Part) => all.find((m) => m.x === p.x)!;
-  assert.deepEqual(of(f).missing, ['fuel: nothing that arrives by itself carries it']);
+  assert.deepEqual(of(f).missing, ['fuel: nothing that arrives by itself carries it', 'ore: comes from a burner-mining-drill that does not get fuel by itself']);
   assert.match(of(f).output!, /nothing takes it away/);
   assert.deepEqual(of(coal).missing, []);
   assert.deepEqual(of(iron).missing, ['fuel: no inserter puts it in, only hands bring it']);
@@ -73,6 +73,63 @@ test('report: total counts machines with inputs; rows are grouped, standing ones
   assert.equal(r.total, '0 of 3 machines run by themselves'); // the electric drill needs no item
   assert.match(r.rows[0], /^1 stone-furnace .*1 standing now \(no_fuel\)/);
   assert.match(r.rows[1], /^2 gun-turret at /);
+});
+
+test('an underground belt is read with the member the 2.1.28 API documents', async () => {
+  let lua = '';
+  await readByHand({ raw: async (q: { code: string }) => { lua = q.code; return { ok: true, result: '{"parts":{},"cut":true}' }; } } as any, 'a1', { left_top: { x: 0, y: 0 }, right_bottom: { x: 1, y: 1 } }).catch(() => {});
+  assert.match(lua, /underground_belt_neighbour/);
+  assert.doesNotMatch(lua, /e\.neighbours/);
+});
+
+test('what lies on a belt is not supply: ore from a drill and coal from a hand-filled chest on one belt', () => {
+  const belt = part('transport-belt'), f = part('furnace', 'stone-furnace', { burner: true, needs: ['iron-ore'], makes: ['iron-plate'] });
+  const drill = part('mining-drill', 'electric-mining-drill', { makes: ['iron-ore'], drop: belt.id });
+  const chest = part('container', 'iron-chest');
+  assert.deepEqual(missing([belt, f, drill, chest, ins(chest, belt), ins(belt, f)], f), ['fuel: comes from a chest that only hands fill']);
+});
+
+test('a depleted drill supplies nothing and a source with unknown output is not automatic', () => {
+  const f = part('furnace', 'stone-furnace', { burner: true });
+  const dead = part('mining-drill', 'electric-mining-drill', { drop: f.id, status: 'no_minable_resources' });
+  const got = assess(read([f, dead]));
+  assert.deepEqual(got[0].missing.map((m) => m.split(':')[0]), ['fuel', 'ore']);
+  assert.match(got[0].missing[1], /a drill that mines nothing/);
+  assert.match(got[1].output!, /^mines nothing/);
+  const idle = part('furnace', 'stone-furnace'), a = gear();
+  const unknown = assess(read([idle, a, ins(idle, a)])).find((m) => m.x === a.x)!;
+  assert.match(unknown.missing[0], /^iron-plate: unknown, what a stone-furnace makes/);
+  assert.equal(unknown.unknown, true);
+});
+
+test('the chain goes back to drills: gears from a furnace that hands feed do not run by themselves', () => {
+  const ore = part('container', 'iron-chest'), f = part('furnace', 'stone-furnace', { needs: ['iron-ore'], makes: ['iron-plate'] });
+  const chest = part('container', 'wooden-chest'), a = gear();
+  const parts = [ore, f, chest, a, ins(ore, f), ins(f, chest), ins(chest, a)];
+  assert.deepEqual(missing(parts, a), ['iron-plate: comes from a stone-furnace that does not get iron-ore by itself']);
+  const drill = part('mining-drill', 'electric-mining-drill', { makes: ['iron-ore'], drop: ore.id });
+  assert.deepEqual(missing([...parts, drill], a), []);
+});
+
+test('thirty equal faults make one row with three places', () => {
+  const parts: Part[] = [];
+  for (let k = 0; k < 30; k++) { const chest = part('container', 'iron-chest'), a = gear(); parts.push(chest, a, ins(chest, a)); }
+  const { rows } = report(assess(read(parts)));
+  assert.equal(rows.length, 1);
+  assert.match(rows[0], /^30 assembling-machine-1 at \d+,0 \d+,0 \d+,0 and more\. /);
+  assert.match(rows[0], /Broken at \d+,0 \d+,0 \d+,0 and more$/);
+});
+
+test('a long lab chain with two inserters a link is walked once; a pumpjack drops nothing; a cut read is said', () => {
+  const labs = Array.from({ length: 200 }, () => part('lab'));
+  const links = labs.slice(1).flatMap((l, k) => [ins(labs[k], l), ins(labs[k], l)]);
+  const started = Date.now();
+  const all = assess(read([...labs, ...links], ['automation-science-pack']));
+  assert.ok(Date.now() - started < 2000);
+  assert.match(all[199].missing[0], /a lab that only hands fill/);
+  const jack = part('mining-drill', 'pumpjack', { fluid: true });
+  assert.equal(assess(read([jack]))[0].output, undefined);
+  assert.match(report([], true).total, /only 6000 machines and belts were read/);
 });
 
 function fake(parts: Part[]) {

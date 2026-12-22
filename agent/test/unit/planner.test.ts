@@ -473,3 +473,11 @@ test('the plan span carries the accepted goal list compactly, and the validation
   assert.match(String(a['swarm.rejected_1']), /unknown state word/);
   assert.equal(a['swarm.plan_goals'], undefined);
 });
+
+test('runs_itself is a check the planner may use: in the schema, the prompt and the fields kept', () => {
+  assert.ok((PLAN_SCHEMA.properties.goals.items.properties.check.properties.is.enum as string[]).includes('runs_itself'));
+  assert.ok(PLANNER_SYSTEM.includes('- state runs_itself {entity, count, item?}'));
+  const v = validatePlan(raw([rg('a', null, { check: { kind: 'state', is: 'runs_itself', entity: 'lab', count: 2, item: '', on: '', min: 0 } })]), ctx([]));
+  assert.ok(v.ok);
+  if (v.ok) assert.deepEqual(v.goals[0].check, { kind: 'state', is: 'runs_itself', entity: 'lab', count: 2 });
+});
