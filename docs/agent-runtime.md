@@ -91,6 +91,16 @@ the board and its clock starts anew. Duties are kept in the saved Memory.
 The CLI prints the outcome line (`complete`, `partial`, `stuck`, `blocked` or `stopped (reason)`), one line per finished stage with its outcome (`stage 1 of 2: NAME partial after 900 s`), one line per goal with state and reason, one per claim, tasks, steps and cost, the trace path, and `summary outcome=… goals=DONE/TOTAL steps=N cost=USD seconds=S` for scripts. Exit code 1 for `stuck`, `blocked` and any `stopped` except the step cap (`capped`), 0 otherwise. The complete line counts the goals the tree lists (`all 6 goals done (5 tasks, 1 milestones)`), later goals apart. Code: `agent/src/driver.ts`.
 **Fuel rounds are shared (team; unit-tested, not yet seen live).** Before an upkeep round an agent claims its machines on the board for the round's time plus 30 s, and a teammate leaves those out of its own. Afterwards it notes what each holds; a teammate reckons the fuel from that when it is newer than its own look, never for a goal check. The final supply still visits all. Without a board, or when it fails, each agent walks its own round.
 
+**Which walks are made (unit-tested, not yet seen live).**
+
+| Case | Upkeep does |
+| --- | --- |
+| A hand-fed furnace or burner drill more than 60 tiles away | Leaves it until the agent is near; one line, at most once per 10 minutes, says which wait and where. An `idle` step would walk there too, but no caller passes it yet |
+| A coal drill or a boiler | Walks, at any distance |
+| A teammate picked the machine up or mined it | Forgets it (team board); a later placement or look at that spot counts again |
+| The round arrives and nothing is there | Forgets it at once, with no retry |
+| The final supply and watch rounds | Unchanged: any distance |
+
 Trace: a `stage_change` span (`swarm.stage_from`, `swarm.stage_to`, `swarm.stage_seconds`) marks a move to the next charter of a chain. A `charter` span (`swarm.charter`, `swarm.charter_version`, outcome, tasks, steps, `swarm.capped_tasks`, cost, `swarm.goal.ID` = `status: reason`, `swarm.claim.ID` = claim and check) is the parent of the `task` spans and of one `claim` span per claim (`swarm.claim_status`, `swarm.claim_reason`, `swarm.check_status`, `swarm.check_reason`). An `evaluate` span before each task, after each task and after the final sequence (a `final_sequence` span with the refuel result) carries the same per-goal results and `swarm.goals_done`, so progress can be plotted over time. Every evaluate span also has `swarm.verdict.ID` (fresh verdict, never the latch); the one after the final sequence has `swarm.final` true and shows fresh verdicts in `swarm.goal.ID` too, as does the charter span ([goals.md](goals.md)).
 
 ## Outcome

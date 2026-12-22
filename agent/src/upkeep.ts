@@ -7,11 +7,11 @@
 // State lives in this object: a new process starts with fresh caps.
 import { Memory } from '../../rig/src/memory.ts';
 import { withThreatsReminder } from './threats-tool.ts';
-import type { Board, FuelFact } from './board.ts';
+import type { Board, FuelFact, Removal } from './board.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
-import { brokenFeeds, fedToCheck, markFed } from '../../rig/src/fed.ts';
+import { brokenFeeds, fedToCheck, markFed, unfed } from '../../rig/src/fed.ts';
 import type { Around } from '../../rig/src/looks.ts';
 import { estimateFuel, rememberedBurners, coalPatches, takeCoalFromChests, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
@@ -80,6 +80,12 @@ export const MAX_SECONDS = 60;
 /** Watch rounds: at most one per 40 s of game time, 30 per run. */
 export const WATCH_GAP_TICKS = 2400;
 export const MAX_WATCH = 30;
+/** A hand-fed furnace or burner drill further than this (tiles) waits until the agent is near or has nothing else to do. */
+export const FAR_TILES = 60;
+/** The model hears which far machines wait once per 10 minutes. */
+export const WAITING_TICKS = 10 * 3600;
+/** The reason the refuel round gives for a machine it arrived at and did not find. */
+const GONE = 'nothing there any more';
 /** Wall seconds of the final supply (chest walk and round together). */
 export const FINAL_SECONDS = 240;
 
@@ -186,11 +192,13 @@ export type RoundTeam = {
   done(rows: { name: string; position: Pos; fuel: number; status: string }[], tick: number): Promise<void>;
   /** What teammates saw of machines, up to this game tick. */
   facts(tick: number): Promise<FuelFact[]>;
+  /** Machines teammates took down. */
+  removals?(): Promise<Removal[]>;
 };
 /** A claim outlasts the round it is for by this much; then it lapses (a dead or stuck agent). */
 export const CLAIM_SLACK_SECONDS = 30;
 const spot = (name: string, p: Pos) => `${name}@${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`;
-export function boardRoundTeam(board: Pick<Board, 'claimFuel' | 'endFuel' | 'teamFuel'>, agent: string): RoundTeam {
+export function boardRoundTeam(board: Pick<Board, 'claimFuel' | 'endFuel' | 'teamFuel' | 'removals'>, agent: string): RoundTeam {
   return {
     claim: async (machines, seconds) => {
       const mine = new Set(await board.claimFuel(agent, machines.map((m) => spot(m.name, m.position)), (seconds + CLAIM_SLACK_SECONDS) * 1000));
@@ -198,6 +206,7 @@ export function boardRoundTeam(board: Pick<Board, 'claimFuel' | 'endFuel' | 'tea
     },
     done: (rows, tick) => board.endFuel(agent, rows.map((r) => ({ key: spot(r.name, r.position), name: r.name, x: r.position.x, y: r.position.y, fuel: r.fuel, status: r.status, tick }))),
     facts: (tick) => board.teamFuel(agent, tick),
+    removals: () => board.removals(agent),
   };
 }
 export type UpkeepOptions = {
@@ -229,7 +238,8 @@ export type WatchSpec = { goal: string; entity: string; sustainMinutes: number; 
 export type UpkeepReport = { line: string; ran: boolean; ok: boolean; /** The round was (also) a watch round: the driver samples the window now. */ watch?: boolean; detail?: unknown; /** Sources (chest positions) whose take was refused: the driver does not offer them again. */ refused?: Pos[] };
 export type Upkeep = {
   /** boundary: the model is between tasks or at the first step of one. Mid-task a round waits unless a machine is estimated empty. Default true. */
-  step(o?: { boundary?: boolean; signal?: AbortSignal; watch?: WatchSpec }): Promise<UpkeepReport | undefined>; rounds(): number; notes(): number; watches(): number;
+  /** idle: there is nothing else to do, so far hand-fed machines are walked to as well. */
+  step(o?: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec }): Promise<UpkeepReport | undefined>; rounds(): number; notes(): number; watches(): number;
   /** The final sequence's supply: coal from a remembered chest if the bag is short, then a round over every remembered burner machine (or a look-only tour with no coal). */
   supply(o?: { signal?: AbortSignal; skip?: Pos[] }): Promise<UpkeepReport>;
 };
@@ -629,6 +639,30 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return lines.length ? { ran: false, ok: false, line: `Fuel upkeep: ${lines.join('; ')}.`, detail: { feed: true } } : undefined;
   };
 
+  /** Drops what Memory holds of a machine that is gone. A look or placement made after `until` (wall ms) is a new machine and stays. */
+  const forget = (m: Machine, until = Infinity): void => {
+    let kept = false;
+    for (const kind of ['at', 'placed']) {
+      for (const key of o.memory.keys(kind)) {
+        const f = o.memory.recall<{ name?: string; position?: Pos }>(kind, key, { tick: 0, wall: 0 });
+        if (f?.value.name !== m.name || !f.value.position || dist(f.value.position, m.position) >= 0.5) continue;
+        if (f.wall <= until) o.memory.forget(kind, key); else kept = true;
+      }
+    }
+    if (!kept) unfed(o.memory, m);
+  };
+  const dropRemoved = async (): Promise<void> => {
+    for (const r of await o.roundTeam?.removals?.().catch(() => []) ?? []) forget({ name: r.name, position: { x: r.x, y: r.y } }, r.at);
+  };
+  let waitingSaidAt: number | undefined;
+  /** The line about far machines that wait, when it is due. */
+  const waitingLine = (far: FuelEstimate[], from: Pos, tick: number): string | undefined => {
+    if (!far.length || (waitingSaidAt !== undefined && tick - waitingSaidAt < WAITING_TICKS)) return undefined;
+    waitingSaidAt = tick;
+    const shown = far.slice(0, 6).map((e) => `${e.name} at ${at(e.position)} (${Math.round(dist(from, e.position))} tiles)`).join('; ');
+    return `${far.length} hand-fed machine${far.length === 1 ? ' waits' : 's wait'} for coal, too far to walk for: ${shown}${far.length > 6 ? `; and ${far.length - 6} more` : ''}. I fuel them when you are near`;
+  };
+
   /** The estimates with a teammate's newer word on a machine in place of this agent's own look. For the fuel reckoning only: Memory is not written, so no goal check reads it. */
   const trusted = async (list: FuelEstimate[], now: { tick: number; wall: number }): Promise<FuelEstimate[]> => {
     const facts = list.length ? await o.roundTeam?.facts(now.tick).catch(() => []) : undefined;
@@ -655,13 +689,14 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     } catch { /* the board: a claim lapses by itself */ }
   };
 
-  const step = async (s: { boundary?: boolean; signal?: AbortSignal; watch?: WatchSpec } = {}): Promise<UpkeepReport | undefined> => {
+  const step = async (s: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec } = {}): Promise<UpkeepReport | undefined> => {
     if (rounds >= maxRounds && !told) {
       told = true;
       return { ran: false, ok: false, line: `Fuel upkeep has stopped: its limit of ${maxRounds} rounds for this run is reached. Refuelling is your job from now on (refuel_round).` };
     }
     const tick = await o.tick();
     const now = { tick, wall: 0 };
+    await dropRemoved();
     const boilerReport = await boilerStep(tick, now, s);
     if (boilerReport) return boilerReport;
     const fed = await fedStep(now, s);
@@ -674,15 +709,22 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const reachable = all.filter((_, i) => !skipped(mine[i]!, tick));
     const feed = fuelOpen ? feeders(now) : [];
     let low = fuelOpen ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? 2 * floor : floor) || e.unknown) : [];
-    let empty = all.some((e) => e.seconds <= 0 && !e.unknown);
+    // Distance counts for hand-fed furnaces and burner drills. A coal drill is the fuel of everything, the boiler too: it never waits.
+    const from = fuelOpen && !s.idle && low.length ? await o.hands.position() : undefined;
+    const waits = (e: FuelEstimate) => !!from && /furnace$|^burner-mining-drill$/.test(e.name) && !isFeeder(feed, e) && dist(from, e.position) > FAR_TILES;
+    const far = low.filter(waits);
+    low = low.filter((e) => !waits(e));
+    const waiting = from ? waitingLine(far, from, tick) : undefined;
+    const waitingReport = waiting ? { ran: false, ok: true, reminder: true, line: `Fuel upkeep: ${waiting}.` } : undefined;
+    let empty = all.some((e) => e.seconds <= 0 && !e.unknown && !waits(e));
     let fuelDue = low.length > 0 && !(s.boundary === false && !empty); // mid-way through a build: not now, not an attempt
     const watch = watchDue(s.watch, tick);
-    if (!fuelDue && !watch.length) return undefined;
+    if (!fuelDue && !watch.length) return waitingReport;
     if (await o.hands.guiOpen()) return undefined; // the model is using a window: not now, not an attempt
     const held = await o.hands.cursor();
     if (held && !(fuelDue && empty)) return undefined; // an item in the hand would be put back: only for a machine that is empty
     // The ones that will be low soon go with them: the walk is the cost. The routine orders them as a short tour.
-    let todo = fuelDue ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? FEEDER_VISIT_SECONDS : visit) || e.unknown) : [];
+    let todo = fuelDue ? reachable.filter((e) => !waits(e)).filter((e) => e.seconds < (isFeeder(feed, e) ? FEEDER_VISIT_SECONDS : visit) || e.unknown) : [];
     let claimed = false;
     if (fuelDue && o.roundTeam) { // what a teammate is walking to is left out; if that was all that is low, there is no round
       const got = await claimRound(todo, o.maxSeconds ?? MAX_SECONDS);
@@ -740,6 +782,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       let freshLoss = false;
       for (const m of r.machines) lost.delete(keyOf({ name: m.name, position: { x: m.x, y: m.y } }));
       for (const u of r.unreachable) {
+        if (u.reason === GONE) { forget({ name: u.name, position: { x: u.x, y: u.y } }); continue; } // no second trip, no retry
         const k = keyOf({ name: u.name, position: { x: u.x, y: u.y } });
         const l = lost.get(k) ?? { count: 0 };
         l.count++;
@@ -760,7 +803,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       for (const m of r.machines) seen.set(m.status ?? 'unknown', (seen.get(m.status ?? 'unknown') ?? 0) + 1);
       const dark = r.machines.find((m) => m.status === 'no_power');
       const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}${dark ? ` (call fix_power on the ${dark.name} at ${dark.x}, ${dark.y})` : ''}`;
-      const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost, ...(r.feeds ?? [])];
+      const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost, ...(r.feeds ?? []), ...(waiting ? [waiting] : [])];
       const why = [...(fuelRun ? [`${names(low)} was low`] : noCoal ? [`${names(low)} runs low but you carry no coal`] : []), ...(watch.length ? [looked] : [])];
       const handFed = estimateFuel(o.memory, { tick, wall: Date.now() }, o.burn).filter((e) => /furnace$|^burner-mining-drill$/.test(e.name)).length;
       const beltAdvice = fuelRun && handFed >= HAND_FED_MANY && (beltAdviceAt === undefined || tick - beltAdviceAt >= ADVICE_TICKS);
@@ -778,6 +821,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const supply = async (s: { signal?: AbortSignal; skip?: Pos[] } = {}): Promise<UpkeepReport> => {
     const tick = await o.tick();
     const now = { tick, wall: 0 };
+    await dropRemoved();
     const machines = rememberedBurners(o.memory, now);
     if (!machines.length) return { ran: false, ok: false, line: 'no burner machine remembered' };
     const deadline = now_() + (o.finalSeconds ?? FINAL_SECONDS) * 1000;

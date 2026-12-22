@@ -33,10 +33,15 @@ export type Msg = { id: number; from: string; to: string; text: string; tick: nu
 /** What one agent last judged about one unit of a shared goal, with the time (a fresh one is the proof the part holds now). */
 export type Verdict = { agent: string; unit: string; done: boolean; at: number };
 /** What one agent saw a burner machine hold after its round, with the game tick: a teammate reckons from it instead of its own older look. */
+/** A machine an agent took down (when, board clock ms). */
+export type Removal = { by: string; name: string; x: number; y: number; at: number };
+const MAX_REMOVALS = 200;
+/** The acts of a logged touch that take a machine away. */
+const REMOVING_ACTS = ['pick_up_entity', 'mine'];
 export type FuelFact = { key: string; name: string; x: number; y: number; fuel: number; status: string; tick: number };
 type FuelNote = FuelFact & { by: string };
 export const MAX_FUEL_FACTS = 200;
-type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[] };
+type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[] };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
@@ -473,7 +478,19 @@ export class Board {
 
   /** Logs what the hands did or refused (a touch of another's build, the refusal cap), so it can be counted from events.jsonl. */
   async noted(agent: string, kind: string, fields: Record<string, unknown>): Promise<void> {
-    await this.withLock((s, emit) => { this.touch(s, agent); emit({ kind, agent, ...fields }); });
+    await this.withLock((s, emit) => {
+      this.touch(s, agent);
+      emit({ kind, agent, ...fields });
+      const { act, entity, x, y } = fields;
+      if (kind !== 'touch' || !REMOVING_ACTS.includes(String(act)) || typeof entity !== 'string' || typeof x !== 'number' || typeof y !== 'number') return;
+      s.removals = [...(s.removals ?? []), { by: agent, name: entity, x, y, at: this.now() }].slice(-MAX_REMOVALS);
+      s.fuelFacts = s.fuelFacts?.filter((f) => f.name !== entity || Math.hypot(f.x - x, f.y - y) >= 0.5);
+    });
+  }
+
+  /** The machines teammates took down (not this agent's own acts). */
+  async removals(agent: string): Promise<Removal[]> {
+    return this.withLock((s) => (s.removals ?? []).filter((r) => r.by !== agent));
   }
 
   /** This agent's judgement of one unit of a shared goal, as of now. */
