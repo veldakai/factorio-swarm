@@ -10,7 +10,8 @@ const ctx = await connect();
 const { p, truth } = ctx;
 const b = await Bridge.connect(env.sock);
 const UP: Step[] = [...['W', 'S'].map((key) => ({ op: 'key', key, down: false })), { op: 'mouse_button', button: 1, down: false }];
-after(async () => { await b.raw({ op: 'seq', steps: UP }, 10_000); b.close(); p.close(); ctx.rcon.close(); });
+let stalled = false;
+after(async () => { await b.raw({ op: 'seq', steps: UP }, 10_000); if (stalled) await settle(); b.close(); p.close(); ctx.rcon.close(); });
 await arena(truth);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -19,6 +20,18 @@ async function until(what: string, f: () => Promise<boolean>, ms: number): Promi
   const t0 = Date.now();
   while (!(await f())) { if (Date.now() - t0 > ms) assert.fail(`not within ${ms} ms: ${what}`); await sleep(20); }
   return Date.now() - t0;
+}
+/** After a stall the game runs further behind the server for 20 to 40 s (key to server 190 ms instead of 60, measured), which
+ *  fails the next test file: taps a key until it is quick again, for at most a minute. */
+async function settle(): Promise<void> {
+  for (const end = Date.now() + 60_000; Date.now() < end; await sleep(2000)) {
+    const t = Date.now();
+    await b.raw({ op: 'key', key: 'W', down: true });
+    await until('walking', walking, 3000);
+    const lag = Date.now() - t;
+    await b.raw({ op: 'key', key: 'W', down: false });
+    if (lag < 100) return;
+  }
 }
 /** Another process that sends one request and stays connected, as an agent does; kill() is SIGKILL. */
 async function agent(req: Step): Promise<() => void> {
@@ -35,6 +48,7 @@ async function busy(ms: number): Promise<{ query: Promise<Reply> }> {
   assert.ok((await b.raw({ op: 'lua', code: code(1000) })).ok);
   const n = Math.round(1000 * Math.cbrt(ms / (Date.now() - t0)));
   const c = await Bridge.connect(env.sock);
+  stalled = true;
   return { query: c.raw({ op: 'lua', code: code(n) }).finally(() => c.close()) };
 }
 
