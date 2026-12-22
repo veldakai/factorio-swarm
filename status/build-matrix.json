@@ -284,7 +284,7 @@
           "title": "Labs never stand still for want of research",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of a350165..00d7779: shared wait, claim kept by endFuel, tile names, action techs, queue look"
+          "note": "review of e4fa744..eff1286 before loading main"
         },
         {
           "id": "science-bottleneck",
