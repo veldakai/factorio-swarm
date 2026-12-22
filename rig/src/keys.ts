@@ -24,7 +24,6 @@ export const KEYS = {
   'blueprint-library': 'B',
   'shoot-enemy': 'Space', // the nearest enemy; C is shoot-selected (measured on 2.1.28)
   'focus-search': 'F', // with Left Ctrl
-  'craft-5': 'Left Shift', // modifier with a click on a recipe
 } as const;
 
 export type Control = keyof typeof KEYS;
@@ -32,5 +31,5 @@ export type Control = keyof typeof KEYS;
 export const MOUSE = {
   left: 1, // build, select, open GUI, click slot
   middle: 2,
-  right: 3, // mine, deconstruct, pick half a stack
+  right: 3, // mine, deconstruct, pick half a stack, craft 5
 } as const;

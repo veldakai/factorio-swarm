@@ -132,7 +132,7 @@ type Fake2 = { p: Player; clicks: { x: number; y: number }[]; queue: { recipe: s
  * A panel with a widget tree: the search bar, one RecipeSlot per peer in the grid (each subgroup starts a row), one CraftingQueueSlot per
  * queue entry. A click on a recipe cell queues `queues(cellRecipe)`; a click on a queue entry removes one of it unless `stuck`.
  */
-function fake2(recipe: string, peers: [string, string][], opts: { queues?: (r: string) => string | null; stuck?: boolean; noTree?: boolean; shift?: number; cells?: number } = {}): Fake2 {
+function fake2(recipe: string, peers: [string, string][], opts: { craftable?: number; perRight?: number; queues?: (r: string) => string | null; stuck?: boolean; noTree?: boolean; shift?: number; cells?: number } = {}): Fake2 {
   const queue: { recipe: string; count: number }[] = [];
   const clicks: { x: number; y: number }[] = [];
   const order: string[] = [];
@@ -143,7 +143,7 @@ function fake2(recipe: string, peers: [string, string][], opts: { queues?: (r: s
   const bridge = { raw: async (r: any) => {
     if (r.op === 'lua') {
       order.push('lua');
-      const info = { known: true, enabled: true, craftable: 5, label: label(recipe), cats: hand, hand: true, peers, tab: 0, landing: 0 };
+      const info = { known: true, enabled: true, craftable: opts.craftable ?? 5, label: label(recipe), cats: hand, hand: true, peers, tab: 0, landing: 0 };
       return { ok: true, result: JSON.stringify(info) };
     }
     if (r.op === 'gui' && !opts.noTree) {
@@ -161,12 +161,14 @@ function fake2(recipe: string, peers: [string, string][], opts: { queues?: (r: s
   p.openInventory = async () => { order.push('open'); return { ok: true }; };
   p.closeGui = async () => ({ ok: true });
   p.type = async () => {};
-  p.click = async (pt: { x: number; y: number }) => {
+  p.click = async (pt: { x: number; y: number }, button = 1) => {
     clicks.push(pt);
+    const n = button === 3 ? opts.perRight ?? 5 : 1;
+    if (n === 0) return;
     const k = peers.findIndex((_, i) => Math.abs(cell(i).x + 12.5 - pt.x) < 1 && Math.abs(cell(i).y + 12.5 - pt.y) < 1);
     if (k >= 0) {
       const q = opts.queues ? opts.queues(peers[k]![0]) : peers[k]![0];
-      if (q) { const e = queue.find((x) => x.recipe === q); if (e) e.count++; else queue.push({ recipe: q, count: 1 }); }
+      if (q) { const e = queue.find((x) => x.recipe === q); if (e) e.count += n; else queue.push({ recipe: q, count: n }); }
       return;
     }
     const s = queue.findIndex((_, i) => Math.abs(slot(i).x + 12.5 - pt.x) < 1 && Math.abs(slot(i).y + 12.5 - pt.y) < 1);
@@ -186,6 +188,16 @@ for (const name of ['pipe', 'transport-belt', 'inserter', 'small-electric-pole',
     assert.equal(f.clicks.length, 2); // the search, the cell
   });
 }
+
+test('many at once: a right click queues five, single clicks make up the rest', async () => {
+  for (const [count, perRight, clicks] of [[4, 5, 4], [5, 5, 1], [12, 5, 4], [7, 1, 7], [6, 0, 7]] as const) { // perRight 1 or 0: the game does not craft five on a right click
+    const f = fake2('pipe', panelOrder('pipe'), { craftable: 20, perRight });
+    const r = await f.p.craft('pipe', count) as any;
+    assert.deepEqual([r.ok, r.queued], [true, count]);
+    assert.deepEqual(f.queue, [{ recipe: 'pipe', count }]);
+    assert.equal(f.clicks.length - 1, clicks, `${count} with ${perRight} a right click`); // the first click is the search
+  }
+});
 
 test('the cell count differs from the expected recipes: nothing is clicked on a cell', async () => {
   const peers = panelOrder('pipe');
