@@ -278,7 +278,7 @@ furnace it empties: without the second inserter that brings it coal, it stops af
 The place is remembered by the two belt ends, so the same call again goes on where it stopped, or only looks when all of it stands.
 The tool remembers every part it built and marks the furnaces and burner inserters as fed by the belt (`rig/src/fed.ts`), so
 `refuel_round` and the fuel upkeep leave them alone and goals still count them. One seen without fuel for more than 2 game
-minutes is reported once as a broken feed and may be fuelled by hand; the mark ends when the machine is removed or placed anew.
+minutes may be fuelled by hand, and upkeep asks for the coal belt (below); the mark ends when the machine is removed or placed anew.
 
 Before building it refuses, and names the right tile and direction, when the given tile has no belt but one lies within 2 tiles, or
 the belt goes on past it. It walks to the ends and refuses coal or plates seen on the ore belt, and anything but coal on the coal
@@ -583,12 +583,22 @@ driver runs the same routine in its final sequence and, as fuel upkeep, between 
 
 **Fuel estimate.** `estimateFuel` gives, per burner machine the agent looked at, the seconds of burning left: the fuel the
 look showed (items times their energy from `data/gamedata.json`) divided by the machine's power, less the time since the look.
-A machine seen idle (waiting for items, no ore, output full) burns nothing, so its estimate does not fall. That it is idle is no reason for a trip: upkeep walks to a
+A machine seen idle (waiting for items, no ore, output full) burns nothing, so its estimate does not fall for 5 minutes;
+after that it may have restarted, and the time beyond counts as burnt. That it is idle is no reason for a trip: upkeep walks to a
 machine seen low, or one that was working and whose burn time says it must be low now.
 
-Upkeep also leaves a machine alone when a screen or look it remembers shows an inserter putting into it from a belt, a machine or a chest (`suppliedByInserter` in
-`rig/src/fed.ts`; the boiler keeps its own rule). Such a machine seen with no fuel is not walked to; the model is told once
-(`coal does not reach N furnaces near X,Y: look at the belt`). What the belt carries is not checked, and an inserter the agent never saw is not known (not verified in a game).
+Upkeep also leaves a machine alone when a screen or look it remembers shows an inserter putting into it from a belt, a machine or
+a chest (`suppliedByInserter` in `rig/src/fed.ts`). A pickup seen holding only items that are no fuel (an ore belt or chest, a
+drill on ore) does not count; unseen or empty does.
+
+| Supplied or belt-fed machine | What upkeep does |
+|---|---|
+| Fuel last seen is spent, or dry for over 2 minutes | hovers it if it is on screen (24 by 13 tiles, at most 4 a step, once per 2 minutes each); never walks to it for this |
+| Seen dry twice, over 2 minutes apart | fuels it by hand like any other, until a look shows fuel again |
+| Dry for over 2 minutes and not seen with fuel since | says `no coal reaches N furnaces near X,Y: run a coal belt to them (route_belt, build_smelter) and check the inserter`, at most every 10 minutes |
+
+A far one seen dry once is told but not walked to until a look nearby confirms it. An inserter the agent never saw is not known.
+The map view is not used. Unit tested; not verified in a game.
 
 A stale look still counts; the next look replaces the estimate. A machine that was only placed has no estimate.
 

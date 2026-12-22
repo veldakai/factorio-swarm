@@ -1,12 +1,15 @@
 // The "fed" mark: a machine that a belt keeps supplied with fuel (a furnace or burner inserter; a boiler behind a coal feed later).
 // A marked machine is left out of hand-fuelling until looks show it without fuel for more than two game minutes: then the feed is
-// broken, that is said once, and the machine may be fuelled by hand. Kept in Memory (kind 'fed'), so it survives a restart.
+// broken, that is said (at most every 10 minutes), and the machine may be fuelled by hand. Kept in Memory (kind 'fed'), so it survives a restart.
 import type { Clock, Memory } from './memory.ts';
 import type { Box, Hovered, Pos } from './senses.ts';
 
 export const FED_DRY_TICKS = 7200;
 export type FedMachine = { name: string; position: Pos };
-type Mark = FedMachine & { drySince?: number; dryLast?: number; checkedAt?: number; reported?: boolean };
+/** seen: made by upkeep from a dry look at a machine an inserter supplies, not by a build; it lasts only while the inserter is seen. */
+type Mark = FedMachine & { drySince?: number; dryLast?: number; checkedAt?: number; seen?: boolean };
+/** The line about machines no coal reaches is said at most once per 10 game minutes. */
+export const FED_SAY_TICKS = 36000;
 /** fed: leave it alone. check: seen dry over two minutes ago and not looked at since: look again. broken: may be fuelled by hand. */
 export type FedState = 'no' | 'fed' | 'check' | 'broken';
 
@@ -17,6 +20,17 @@ const keyOf = (memory: Memory, m: FedMachine) => memory.keys('fed').find((k) => 
 /** Marks a machine as fed. One already marked keeps what was seen of it. */
 export function markFed(memory: Memory, m: FedMachine, now: Clock): void {
   if (keyOf(memory, m) === undefined) memory.remember<Mark>('fed', `${m.name}@${m.position.x},${m.position.y}`, { name: m.name, position: m.position }, now);
+}
+
+/** A supplied machine seen without fuel is marked from that look, so that how long it stays dry is followed. */
+export function noteDry(memory: Memory, m: FedMachine, look: Clock): void {
+  if (keyOf(memory, m) === undefined) memory.remember<Mark>('fed', `${m.name}@${m.position.x},${m.position.y}`, { name: m.name, position: m.position, drySince: look.tick, dryLast: look.tick, seen: true }, look);
+}
+
+/** Forgets a mark that only the sight of an inserter made (a build's mark stays). */
+export function dropSeen(memory: Memory, m: FedMachine): void {
+  const key = keyOf(memory, m);
+  if (key !== undefined && memory.recall<Mark>('fed', key, ZERO)!.value.seen) memory.forget('fed', key);
 }
 
 /** The machine was removed, or one was placed anew there. */
@@ -34,7 +48,7 @@ function read(memory: Memory, key: string): Mark {
     if (l.value?.position && l.tick > f.tick && same(l.value, mark) && (!look || l.tick > look.tick)) look = l;
   }
   if (!look || look.tick <= (mark.dryLast ?? -1)) return mark;
-  const next: Mark = look.value.status === 'no_fuel' ? { ...mark, drySince: mark.drySince ?? look.tick, dryLast: look.tick } : { name: mark.name, position: mark.position };
+  const next: Mark = look.value.status === 'no_fuel' ? { ...mark, drySince: mark.drySince ?? look.tick, dryLast: look.tick } : { name: mark.name, position: mark.position, ...(mark.seen ? { seen: true } : {}) };
   if (next.drySince !== undefined || mark.drySince !== undefined) memory.remember('fed', key, next, { tick: f.tick, wall: f.wall });
   return next;
 }
@@ -50,12 +64,12 @@ export function fedState(memory: Memory, m: FedMachine, now: Clock): FedState {
   return key === undefined ? 'no' : stateOf(read(memory, key), now);
 }
 
-/** The machines that need a second look, noted as looked for so one that cannot be reached is not tried at once again. */
-export function fedToCheck(memory: Memory, now: Clock): FedMachine[] {
+/** The machines that need a second look (`can`: those that can be looked at now), noted as looked for so none is tried at once again. */
+export function fedToCheck(memory: Memory, now: Clock, can: (m: FedMachine) => boolean = () => true): FedMachine[] {
   const out: FedMachine[] = [];
   for (const key of memory.keys('fed')) {
     const m = read(memory, key);
-    if (stateOf(m, now) !== 'check') continue;
+    if (stateOf(m, now) !== 'check' || !can(m)) continue;
     const f = memory.recall<Mark>('fed', key, ZERO)!;
     memory.remember('fed', key, { ...m, checkedAt: now.tick }, { tick: f.tick, wall: f.wall });
     out.push({ name: m.name, position: m.position });
@@ -63,28 +77,27 @@ export function fedToCheck(memory: Memory, now: Clock): FedMachine[] {
   return out;
 }
 
-/** One line for each feed found broken since the last call: each is said once, until the machine is seen with fuel again. */
+/** One line for all the machines seen dry for over 2 minutes and not seen with fuel since, at most once per FED_SAY_TICKS. */
 export function brokenFeeds(memory: Memory, now: Clock): string[] {
-  const out: string[] = [];
-  for (const key of memory.keys('fed')) {
-    const m = read(memory, key);
-    if (m.reported || stateOf(m, now) !== 'broken') continue;
-    const f = memory.recall<Mark>('fed', key, ZERO)!;
-    memory.remember('fed', key, { ...m, reported: true }, { tick: f.tick, wall: f.wall });
-    out.push(`broken feed: the ${m.name} at ${m.position.x}, ${m.position.y} has had no fuel for over 2 minutes although a belt should feed it; check the belt and its inserter, fuel it by hand until then`);
-  }
-  return out;
+  const dry = memory.keys('fed').map((k) => read(memory, k)).filter((m) => m.drySince !== undefined && (stateOf(m, now) === 'broken' || now.tick - m.drySince > FED_DRY_TICKS));
+  const said = memory.recall<boolean>('fedSaid', 'line', ZERO);
+  if (!dry.length || (said && now.tick - said.tick < FED_SAY_TICKS)) return [];
+  memory.remember('fedSaid', 'line', true, { tick: now.tick, wall: now.wall });
+  const mid = (a: 'x' | 'y') => Math.round(dry.reduce((s, m) => s + m.position[a], 0) / dry.length);
+  const noun = dry.every((m) => /furnace$/.test(m.name)) ? 'furnace' : 'machine';
+  return [`no coal reaches ${dry.length} ${noun}${dry.length === 1 ? '' : 's'} near ${mid('x')},${mid('y')}: run a coal belt to ${dry.length === 1 ? 'it' : 'them'} (route_belt, build_smelter) and check the inserter`];
 }
 
 const INSERTER = /^(burner-|fast-|bulk-|stack-|long-handed-)?inserter$/;
 const SOURCE = /(transport-belt|underground-belt|splitter|chest|furnace|assembling-machine-\d|mining-drill)$/;
 /** The side an inserter picks up from, by its direction (16 directions, north is up). */
+const FUEL = /^(coal|wood|solid-fuel|rocket-fuel|nuclear-fuel)$/;
 const SIDE: Record<number, Pos> = { 0: { x: 0, y: -1 }, 4: { x: 1, y: 0 }, 8: { x: 0, y: 1 }, 12: { x: -1, y: 0 } };
-type Thing = { name: string; position: Pos; direction?: number; box?: Box };
+type Thing = { name: string; position: Pos; direction?: number; box?: Box; contents?: { name: string }[]; mining_target?: { name: string } };
 
 /**
  * Whether the screens and looks this agent remembers show an inserter that puts into this machine from a belt, a machine or a
- * chest: its fuel arrives by itself. The one check of this kind, so that a sense of what runs by itself can replace it.
+ * chest that may carry fuel: its fuel arrives by itself. The one check of this kind, so that a sense of what runs by itself can replace it.
  */
 export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
   const screens = memory.keys('around').map((k) => memory.recall<{ rect?: { left_top: Pos; right_bottom: Pos }; entities?: Thing[] }>('around', k, ZERO)!);
@@ -99,11 +112,17 @@ export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
     const r = s.value.rect, p = i.position;
     return s.tick > i.tick && !!r && p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y && !(s.value.entities ?? []).some((e) => same(e, i));
   });
+  /** What was seen at the pickup carries no fuel: a belt or chest of ore, a drill on ore. Unseen or empty says nothing. */
+  const noCoal = (p: Pos) => {
+    const at = things.filter((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, p));
+    const seen = at.flatMap((t) => [...(t.contents ?? []), ...(t.mining_target ? [t.mining_target] : [])]);
+    return seen.length > 0 && !seen.some((c) => FUEL.test(c.name));
+  };
   return things.some((i) => {
     const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
     if (!v) return false;
     const reach = i.name.startsWith('long-handed') ? 2 : 1, p = i.position;
     const pickup = { x: p.x + v.x * reach, y: p.y + v.y * reach };
-    return covers(machine, { x: p.x - v.x * reach * 1.2, y: p.y - v.y * reach * 1.2 }) && things.some((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, pickup)) && !gone(i);
+    return covers(machine, { x: p.x - v.x * reach * 1.2, y: p.y - v.y * reach * 1.2 }) && things.some((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, pickup)) && !noCoal(pickup) && !gone(i);
   });
 }

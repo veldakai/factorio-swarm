@@ -14,11 +14,11 @@ const ent = (name: string, x: number, y: number, direction = 0) => ({ name, posi
 /** A belt along y 102.5 and an inserter at y 101.5 under each furnace of the row at y 100 (it picks up from the south). */
 const screen = (m: Memory, tick: number, xs: number[], inserters = true) => m.remember('around', 'row', { rect: { left_top: { x: -70, y: 90 }, right_bottom: { x: 0, y: 115 } }, resources: [], entities: xs.flatMap((x) => [ent('stone-furnace', x, 100), ent('transport-belt', x + 0.5, 102.5, 4), ...(inserters ? [ent('inserter', x + 0.5, 101.5, 8)] : [])]) }, { tick, wall: 0 });
 
-function rig() {
+function rig(b: Burn = burn) {
   const memory = new Memory();
-  const st = { tick: 1000, walks: [] as string[], left: [] as string[] };
+  const st = { tick: 1000, walks: [] as string[], left: [] as string[], looks: [] as number[], pos: { x: -40, y: 110 } };
   const hands: UpkeepHands = {
-    guiOpen: async () => false, cursor: async () => null, position: async () => ({ x: -40, y: 110 }), carried: async () => 100,
+    guiOpen: async () => false, cursor: async () => null, position: async () => st.pos, look: async (e) => { st.looks.push(e.position.x); }, carried: async () => 100,
     walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'none' }), changed: () => {},
     round: async (o) => {
       st.walks.push(o.machines.map((m) => `${m.name}@${m.position.x}`).join(','));
@@ -26,7 +26,7 @@ function rig() {
       return { ok: true, item: 'coal', target: 25, reserve: 0, carried: 100, left: 80, machines: [], unreachable: [], seconds: 1, routine: 'refuel_round', version: 2 };
     },
   };
-  return { memory, st, up: makeUpkeep({ memory, tick: async () => st.tick, hands, burn, now: () => 0 }) };
+  return { memory, st, up: makeUpkeep({ memory, tick: async () => st.tick, hands, burn: b, now: () => 0 }) };
 }
 
 test('furnaces seen idle minutes ago with fuel left bring no walk', async () => {
@@ -46,20 +46,78 @@ test('an inserter from a belt supplies a furnace: without the inserter it does n
   assert.equal(suppliedByInserter(m, furnace(-38, 100)), false);
 });
 
-test('a supplied furnace run dry is not walked to; the belt is named once, again only after it had fuel', async () => {
+const dry = (x: number) => furnace(x, 100, { status: 'no_fuel', fuel: undefined });
+const LINE = /^Fuel upkeep: no coal reaches 2 furnaces near -39,100: run a coal belt to them \(route_belt, build_smelter\) and check the inserter\.$/;
+
+test('a supplied furnace that stays dry is looked at when near, then told every 10 minutes and fuelled by hand', async () => {
   const r = rig();
+  r.st.pos = { x: -40, y: 105 };
   screen(r.memory, 500, [-38, -40]);
-  for (const x of [-38, -40]) see(r.memory, furnace(x, 100, { status: 'no_fuel', fuel: undefined }), 1000);
+  for (const x of [-38, -40]) see(r.memory, dry(x), 1000);
+  assert.equal(await r.up.step(), undefined);
+  r.st.tick = 1000 + 7200; // exactly two minutes dry: not yet
+  assert.equal(await r.up.step(), undefined);
+  assert.deepEqual([r.st.walks, r.st.looks], [[], []]);
+  r.st.tick += 1;
+  r.st.pos = { x: -40, y: 110 };
   const rep = (await r.up.step())!;
-  assert.equal(rep.line, 'Fuel upkeep: coal does not reach 2 furnaces near -39,100: look at the belt.');
-  r.st.tick += 36000;
-  assert.equal(await r.up.step(), undefined);
-  assert.deepEqual(r.st.walks, []);
-  see(r.memory, furnace(-38, 100, { status: 'working' }), r.st.tick);
-  assert.equal(await r.up.step(), undefined);
-  see(r.memory, furnace(-38, 100, { status: 'no_fuel', fuel: undefined }), r.st.tick + 1);
+  assert.deepEqual(r.st.looks.sort(), [-38, -40].sort());
+  assert.match(rep.line, LINE);
+  for (const x of [-38, -40]) see(r.memory, dry(x), r.st.tick + 1); // what the hovers read
   r.st.tick += 2;
-  assert.match((await r.up.step())!.line, /coal does not reach 1 furnace near -38,100/);
+  assert.ok((await r.up.step())!.ran);
+  assert.equal(r.st.walks.length, 1);
+  assert.deepEqual(r.st.left, []); // not left out: it is fuelled by hand
+  r.st.tick = 1000 + 7201 + 36000;
+  assert.match((await r.up.step())!.line, LINE);
+});
+
+test('a supplied furnace seen dry far away brings no walk and no hover, only the line', async () => {
+  const r = rig();
+  r.st.pos = { x: 200, y: 200 };
+  screen(r.memory, 500, [-38, -40]);
+  for (const x of [-38, -40]) see(r.memory, dry(x), 1000);
+  r.st.tick = 9000;
+  assert.match((await r.up.step())!.line, LINE);
+  assert.deepEqual([r.st.walks, r.st.looks], [[], []]);
+});
+
+test('once the fuel last seen is spent a supplied furnace on screen is hovered, one far away is not', async () => {
+  const r = rig();
+  screen(r.memory, 500, [-38]);
+  see(r.memory, furnace(-38, 100, { status: 'working' }), 1000); // 5 coal at 100 kW: 200 s
+  r.st.tick = 1000 + 200 * 60;
+  await r.up.step();
+  assert.deepEqual(r.st.looks, []);
+  r.st.tick += 1;
+  r.st.pos = { x: 200, y: 200 };
+  await r.up.step();
+  assert.deepEqual(r.st.looks, []);
+  r.st.pos = { x: -40, y: 110 };
+  await r.up.step();
+  await r.up.step();
+  assert.deepEqual([r.st.looks, r.st.walks], [[-38], []]);
+});
+
+test('a belt or chest seen with ore only supplies no fuel; with coal, or unseen, it does', () => {
+  const m = new Memory();
+  screen(m, 10, [-38]);
+  const belt = (names: string[], tick: number) => m.remember('at', 'transport-belt@-37.5,102.5', { name: 'transport-belt', type: 'transport-belt', position: { x: -37.5, y: 102.5 }, contents: names.map((name) => ({ name, count: 4 })) }, { tick, wall: 0 });
+  assert.equal(suppliedByInserter(m, furnace(-38, 100)), true);
+  belt(['iron-ore'], 20);
+  assert.equal(suppliedByInserter(m, furnace(-38, 100)), false);
+  belt(['iron-ore', 'coal'], 30);
+  assert.equal(suppliedByInserter(m, furnace(-38, 100)), true);
+});
+
+test('an idle hand-fed furnace with 5 coal is visited later, not at once', async () => {
+  const r = rig({ watts: () => 90000, joules: () => 4e6 }); // 5 coal: 222 s
+  see(r.memory, furnace(-38, 100), 1000);
+  r.st.tick = 1000 + 300 * 60;
+  assert.equal(await r.up.step(), undefined);
+  r.st.tick = 1000 + 410 * 60;
+  assert.ok((await r.up.step())!.ran);
+  assert.equal(r.st.walks.length, 1);
 });
 
 test('a hand-fed furnace run dry is walked to; a supplied one in the same round is left unfuelled', async () => {

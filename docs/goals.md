@@ -244,7 +244,7 @@ exists, and `swarm.goal.ID` and the result's `goals` show the same. Goals that a
 is sampled regularly, whoever placed the machine (rules in [routines.md](routines.md#refuel_round); span `upkeep` with `swarm.watch`, `swarm.watch_rounds` on the charter span).
 
 **Fuel upkeep.** Before each model step the driver reads a fuel estimate per burner machine the agent has looked at
-(the look's fuel less the burning since; a machine seen idle burns nothing; see [routines.md](routines.md#refuel_round)).
+(the look's fuel less the burning since; a machine seen idle burns nothing for 5 minutes; see [routines.md](routines.md#refuel_round)).
 When one has under 2 minutes left and the bag or a remembered coal chest can supply it, the driver runs the refuel round
 itself (`agent/src/upkeep.ts`): walking to the chest and `take_from` it first when the bag is short, then walking, inserting
 and hovering as the tool does, and tells the model in one line what it did and where the body now stands. Limits: one round

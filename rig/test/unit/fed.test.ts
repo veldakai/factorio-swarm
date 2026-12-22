@@ -1,7 +1,7 @@
 // Unit: the "fed" mark on machines a belt keeps in fuel, and who leaves them alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { brokenFeeds, FED_DRY_TICKS, fedState, fedToCheck, markFed, unfed } from '../../src/fed.ts';
+import { brokenFeeds, FED_DRY_TICKS, FED_SAY_TICKS, fedState, fedToCheck, markFed, unfed } from '../../src/fed.ts';
 import { Memory } from '../../src/memory.ts';
 import { estimateFuel, rememberedBurners } from '../../src/routines/refuel.ts';
 
@@ -22,7 +22,7 @@ test('a fed furnace is nobody\'s to fuel while looks show it fuelled; the mark g
   assert.equal(rememberedBurners(m, at(60_000)).length, 1);
 });
 
-test('dry for more than 2 game minutes by two looks: broken, said once, fuelled by hand; fuel seen again ends it', () => {
+test('dry for more than 2 game minutes by two looks: broken, said at most every 10 minutes, fuelled by hand; fuel seen again ends it', () => {
   const m = new Memory();
   markFed(m, F, at(100));
   look(m, 1000, 'no_fuel');
@@ -33,12 +33,14 @@ test('dry for more than 2 game minutes by two looks: broken, said once, fuelled 
   look(m, 1001 + FED_DRY_TICKS, 'no_fuel');
   const said = brokenFeeds(m, at(9000));
   assert.equal(said.length, 1);
-  assert.match(said[0], /broken feed: the stone-furnace at 10, 10/);
-  assert.deepEqual(brokenFeeds(m, at(20_000)), []);
+  assert.match(said[0], /^no coal reaches 1 furnace near 10,10: run a coal belt to it \(route_belt, build_smelter\) and check the inserter$/);
+  assert.deepEqual(brokenFeeds(m, at(9000 + FED_SAY_TICKS - 1)), []);
+  assert.equal(brokenFeeds(m, at(9000 + FED_SAY_TICKS)).length, 1);
   assert.equal(rememberedBurners(m, at(9000)).length, 1);
   assert.equal(estimateFuel(m, at(9000), burn)[0].seconds, 0);
-  look(m, 21_000, 'working');
-  assert.equal(fedState(m, F, at(21_000)), 'fed');
+  look(m, 50_000, 'working');
+  assert.equal(fedState(m, F, at(50_000)), 'fed');
+  assert.deepEqual(brokenFeeds(m, at(100_000)), []);
 });
 
 test('a look from before the mark says nothing; a suspect is offered for one look at a time; the mark survives a snapshot', () => {

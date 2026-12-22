@@ -11,7 +11,7 @@ import type { Board, FuelFact, Removal } from './board.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
-import { brokenFeeds, fedState, fedToCheck, markFed, suppliedByInserter, unfed } from '../../rig/src/fed.ts';
+import { brokenFeeds, dropSeen, fedState, fedToCheck, markFed, noteDry, suppliedByInserter, unfed, FED_DRY_TICKS } from '../../rig/src/fed.ts';
 import type { Around } from '../../rig/src/looks.ts';
 import { estimateFuel, rememberedBurners, coalPatches, takeCoalFromChests, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
@@ -88,6 +88,10 @@ export const WAITING_TICKS = 10 * 3600;
 const GONE = 'nothing there any more';
 /** Wall seconds of the final supply (chest walk and round together). */
 export const FINAL_SECONDS = 240;
+/** One screen round the character, in tiles each way: what can be hovered without a walk. */
+export const NEAR_X = 24, NEAR_Y = 13;
+/** Hovers of supplied machines per upkeep step, and the least game time between two of one machine. */
+export const MAX_FEED_LOOKS = 4;
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
 /** What upkeep uses of the body: the same primitives and looks the model's tools use. */
@@ -630,42 +634,54 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return w.machines;
   };
 
-  /** Belt-fed machines (rig/src/fed.ts): one seen dry two minutes ago is looked at again; a feed found broken is told once. */
-  const fedStep = async (now: { tick: number; wall: number }, s: { boundary?: boolean; signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
-    let lines = brokenFeeds(o.memory, now);
-    if (!lines.length && s.boundary !== false && !(await o.hands.guiOpen()) && !(await o.hands.cursor())) {
-      const machines = fedToCheck(o.memory, now);
-      if (machines.length) {
-        const r = await o.hands.round({ machines, target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) });
-        lines = [...(r.feeds ?? []), ...brokenFeeds(o.memory, now)];
-      }
-    }
-    return lines.length ? { ran: false, ok: false, line: `Fuel upkeep: ${lines.join('; ')}.`, detail: { feed: true } } : undefined;
+  /** A machine an inserter supplies gets no coal carried to it and no walk for it, until it stays dry. The boiler keeps its own rung. */
+  let tickNow = 0;
+  const supplied = (m: Machine): boolean => {
+    if (m.name === BOILER) return false;
+    const state = fedState(o.memory, m, { tick: tickNow, wall: 0 });
+    return state !== 'broken' && (state !== 'no' || suppliedByInserter(o.memory, m));
   };
-
-  /** A machine an inserter supplies gets no coal carried to it and no walk for it. The boiler keeps its own rung. */
-  const supplied = (m: Machine) => m.name !== BOILER && suppliedByInserter(o.memory, m);
-  /** Supplied machines last seen without fuel: the feed is at fault. Told once each (kept in Memory); a look with fuel again ends it. */
-  const unreached = (now: { tick: number; wall: number }): UpkeepReport | undefined => {
-    const latest = new Map<string, { m: Machine; status?: string; tick: number }>();
+  /** The newest look at each machine. */
+  const latestLooks = (now: { tick: number; wall: number }) => {
+    const latest = new Map<string, { m: Machine; h: Hovered; tick: number }>();
     for (const k of o.memory.keys('at')) {
       const f = o.memory.recall<Hovered>('at', k, now);
       if (!f?.value.position) continue;
       const m = { name: f.value.name, position: f.value.position }, key = keyOf(m);
-      if ((latest.get(key)?.tick ?? -1) < f.tick) latest.set(key, { m, ...(f.value.status ? { status: f.value.status } : {}), tick: f.tick });
+      if ((latest.get(key)?.tick ?? -1) < f.tick) latest.set(key, { m, h: f.value, tick: f.tick });
     }
-    const fresh: Machine[] = [];
-    for (const [key, l] of latest) {
-      if (l.status !== 'no_fuel') { if (o.memory.keys('unreached').includes(key)) o.memory.forget('unreached', key); continue; }
-      // one marked as fed is reported by brokenFeeds
-      if (o.memory.keys('unreached').includes(key) || !supplied(l.m) || fedState(o.memory, l.m, now) !== 'no') continue;
-      o.memory.remember('unreached', key, l.m, now);
-      fresh.push(l.m);
+    return [...latest.values()];
+  };
+  const fedLookedAt = new Map<string, number>();
+  /**
+   * Supplied and belt-fed machines (rig/src/fed.ts): a dry one is followed, and one that stayed dry or whose last seen fuel is spent is
+   * hovered when it is on screen (never walked to for this). What no coal reaches is told, at most every 10 minutes.
+   */
+  const fedStep = async (now: { tick: number; wall: number }, s: { boundary?: boolean }): Promise<UpkeepReport | undefined> => {
+    const spent: Machine[] = [];
+    for (const l of latestLooks(now)) {
+      if (l.m.name === BOILER) continue;
+      const bySight = suppliedByInserter(o.memory, l.m);
+      if (!bySight) dropSeen(o.memory, l.m);
+      if (bySight && l.h.status === 'no_fuel') noteDry(o.memory, l.m, { tick: l.tick, wall: 0 });
+      const watts = o.burn.watts(l.m.name);
+      if (!watts || l.h.status === 'no_fuel' || !(bySight || fedState(o.memory, l.m, now) !== 'no')) continue;
+      const seconds = (l.h.fuel ?? []).reduce((a, i) => a + i.count * o.burn.joules(i.name), 0) / watts;
+      if (now.tick - l.tick > Math.max(FED_DRY_TICKS, seconds * 60)) spent.push(l.m);
     }
-    if (!fresh.length) return undefined;
-    const mid = (a: 'x' | 'y') => Math.round(fresh.reduce((s, m) => s + m.position[a], 0) / fresh.length);
-    const noun = fresh.every((m) => /furnace$/.test(m.name)) ? 'furnace' : 'machine';
-    return { ran: false, ok: false, line: `Fuel upkeep: coal does not reach ${fresh.length} ${noun}${fresh.length === 1 ? '' : 's'} near ${mid('x')},${mid('y')}: look at the belt.`, detail: { feed: true } };
+    if (o.hands.look && s.boundary !== false && !(await o.hands.guiOpen()) && !(await o.hands.cursor())) {
+      const me = await o.hands.position();
+      const near = (m: Machine) => Math.abs(m.position.x - me.x) <= NEAR_X && Math.abs(m.position.y - me.y) <= NEAR_Y;
+      const due = spent.filter((m) => near(m) && now.tick - (fedLookedAt.get(keyOf(m)) ?? -Infinity) >= FED_DRY_TICKS);
+      let n = 0;
+      const dry = fedToCheck(o.memory, now, (m) => near(m) && n++ < MAX_FEED_LOOKS);
+      for (const m of [...dry, ...due].slice(0, MAX_FEED_LOOKS)) {
+        fedLookedAt.set(keyOf(m), now.tick);
+        await o.hands.look(m).catch(() => {});
+      }
+    }
+    const lines = brokenFeeds(o.memory, now);
+    return lines.length ? { ran: false, ok: false, line: `Fuel upkeep: ${lines.join('; ')}.`, detail: { feed: true } } : undefined;
   };
 
   /** Drops what Memory holds of a machine that is gone. A look or placement made after `until` (wall ms) is a new machine and stays. */
@@ -725,13 +741,12 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
     const tick = await o.tick();
     const now = { tick, wall: 0 };
+    tickNow = tick;
     await dropRemoved();
     const boilerReport = await boilerStep(tick, now, s);
     if (boilerReport) return boilerReport;
     const fed = await fedStep(now, s);
     if (fed) return fed;
-    const short = unreached(now);
-    if (short) return short;
     const tidy = tidyBoilers(now);
     if (tidy) return tidy;
     const fuelOpen = rounds < maxRounds && (nextAt === undefined || tick >= nextAt);
@@ -854,6 +869,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const supply = async (s: { signal?: AbortSignal; skip?: Pos[] } = {}): Promise<UpkeepReport> => {
     const tick = await o.tick();
     const now = { tick, wall: 0 };
+    tickNow = tick;
     await dropRemoved();
     const machines = rememberedBurners(o.memory, now).filter((m) => !supplied(m));
     if (!machines.length) return { ran: false, ok: false, line: 'no burner machine remembered' };

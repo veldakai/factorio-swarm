@@ -60,7 +60,8 @@ test('estimate: the look minus the burning since, nothing burnt while seen idle,
   const at = (tick: number) => Object.fromEntries(estimateFuel(m, { tick, wall: 0 }, burn).map((e) => [e.position.x, Math.round(e.seconds)]));
   assert.deepEqual(at(0), { 10: 120, 20: 120 });
   assert.deepEqual(at(60 * 100), { 10: 20, 20: 120 }); // 100 s later: the working one burnt 100 s, the idle one nothing
-  assert.deepEqual(at(60 * 100000), { 10: 0, 20: 120 }); // far past the freshness window: floored at 0, not negative
+  assert.deepEqual(at(60 * 340), { 10: 0, 20: 80 }); // idle seen over 5 minutes ago: the time beyond counts as burnt
+  assert.deepEqual(at(60 * 100000), { 10: 0, 20: 0 }); // far past the freshness window: floored at 0, not negative
 });
 
 test('estimate: a machine without fuel is 0 s, the data of the game gives real burn rates', () => {
