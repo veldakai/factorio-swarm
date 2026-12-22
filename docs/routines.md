@@ -11,7 +11,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 |---|---|---|
 | `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 3 | working; live tests pass (see below); the warning about poles is unit tested only |
-| `route_belt` | 3 | working; unit and live tests pass (see below) |
+| `route_belt` | 4 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
@@ -209,6 +209,20 @@ Measured (Factorio 2.1.25, background client, three runs, the last on a client t
 |---|---|
 | 20 mixed entities (drill, belts, underground pair, furnaces, inserters, poles, assembler with recipe), 2 trees | 16.2, 18.7 and 21.9 s: 0.81, 0.93 and 1.09 s an entity |
 | 24 belts, 35 tiles away | 18.1, 18.8 and 18.7 s, map look and walk included |
+
+## A belt into the side of an underground
+
+Only one lane of a belt gets into an underground end from the side; the other stands full. An entrance takes the lane on the half
+behind it, an exit the half in front (`laneIn` in `rig/src/build.ts`; unit tested, not yet tried in the game).
+
+| Where | What happens |
+| --- | --- |
+| `route_belt` (join) | never ends a run that way: it arrives another way, or says which tile to end on |
+| `lay_belt` | takes the other way round the corner; if only this one is clear, lays it and returns `side_feeds` |
+| `build_plan` | builds what was listed and returns `side_feeds` |
+| `look_at` on a belt, `look_by_hand` | where items lie on the shut lane: names the underground's tile and the remedy |
+
+A belt that stands full for another reason is not traced to the tile where it stops.
 
 ## route_belt
 

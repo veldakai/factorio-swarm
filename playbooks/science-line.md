@@ -1,6 +1,6 @@
 ---
 name: science-line
-version: 7
+version: 8
 description: Load after electric-start: a second engine, electric drills on a belt to furnaces, a red science line of two assembling machines and inserters, turrets with ammunition, then green science.
 applies: science-line-1, builder
 ---
@@ -20,6 +20,7 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 8. Research in this order (red packs only): gun-turret (10), logistic-science-pack (75), steel-processing (50), military (10). Never craft a thing before its technology: gun-turret, then craft turrets.
 9. Turrets: 2 near the base, ammunition from a magazine machine (playbook defence). Until its belt arrives, `craft` 10 firearm-magazine per turret and `insert_into` with `count` 10 (magazines may sit in `ammo_slot`; your gun keeps at least 1).
 10. Green: after logistic-science-pack, a third machine set to logistic-science-pack, fed inserters and transport belts by machines and belts, never through a chest (playbook mall). With 5 packs made, `start_research` military-2 (needs 20 red + 20 green in each lab).
+11. Never turn a belt straight into the side of an underground belt: only one lane enters there and the other stands. Put a plain belt that turns in front of it.
 
 ## Numbers
 

@@ -272,6 +272,14 @@ test('layRoute: a sense that throws ends as a reason with the keys released', as
   assert.ok(st.released > 0);
 });
 
+test('layRoute with join reads the undergrounds beside the last tile and does not run into the side of one', async () => {
+  const t = hands({ bag: { 'transport-belt': 20 } });
+  const raw = t.h.bridge.raw.bind(t.h.bridge);
+  (t.h.bridge as any).raw = async (r: any) => (r.code.includes("type = {'transport-belt', 'underground-belt'}, position") ? { ok: true, result: JSON.stringify([{ x: 10.5, y: 0.5, direction: 0, end: 'input' }]) } : raw(r));
+  const r = await layRoute(t.h, { from: P(0, 0), to: P(9, 0), endDirection: 'east', underground: false, join: true, dryRun: true });
+  assert.ok(!r.ok && /side of the underground at 10,0/.test(r.reason), JSON.stringify(r));
+});
+
 test('layRoute: a standing belt ahead is refused; with join the result names what was joined, and the side', async () => {
   // the look: a belt on 10,0
   const rows = (a: any) => Array.from({ length: a.h }, (_, y) => Array.from({ length: a.w }, (_, x) => (a.x + x === 10 && a.y + y === 0 ? 'h' : '0')).join(''));

@@ -8,7 +8,7 @@ import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
-import { boxAt, canPlace, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, snap, type Dir, type Proto } from '../build.ts';
+import { boxAt, canPlace, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, sideNotes, snap, type BeltAt, type Dir, type Proto } from '../build.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 3 } as const;
 export const MAX_ENTRIES = 60;
@@ -58,6 +58,7 @@ export type PlanSummary = Mend & {
   /** Moving the whole plan by this fits (only when places are blocked and nothing of the plan stands yet). */ shift?: Pos;
   /** Entries whose position was moved to the tile grid. */ moved?: { name: string; asked: Pos; at: Pos }[];
   /** Poles of the plan that will not join: farther apart than their wire reaches. */ warnings?: string[];
+  /** Belts of the plan (or against its undergrounds) that run into the side of an underground, so one lane is shut. Built as asked. */ side_feeds?: string[];
   started: boolean; seconds: number;
 };
 export type PlanResult = ({ ok: true; interrupted?: StopReason; next?: string } & PlanSummary) | ({ ok: false; reason: string } & PlanSummary);
@@ -219,6 +220,18 @@ export function workOrder<T extends { name: string; position: Pos; direction?: D
 }
 
 export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
+  const r = await runPlan(h, o);
+  const belts = o.entities.flatMap((e): BeltAt[] => {
+    const under = String(e.name).endsWith('underground-belt');
+    const x = e.x + (o.anchor?.x ?? 0), y = e.y + (o.anchor?.y ?? 0), direction = e.direction ?? 'north';
+    if (!(under || String(e.name).endsWith('transport-belt')) || !isDir(direction) || !Number.isFinite(x + y)) return [];
+    return [{ x, y, direction, ...(under && e.underground ? { end: e.underground } : {}) }];
+  });
+  const side = await sideNotes(h.bridge, h.name, belts);
+  return side.length ? { ...r, side_feeds: side } : r;
+}
+
+async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   const now = o.now ?? Date.now, t0 = now();
   const deadline = t0 + (o.maxSeconds ?? planSeconds(o.entities)) * 1000;
   const placed: Standing[] = [], already: Standing[] = [], rotated: Standing[] = [], failed: Problem[] = [];

@@ -1,15 +1,17 @@
 // Follows a belt as a player's eye does on the map: what loads it, where it ends, and which machines take from it. Read-only, charted land only.
 import type { Bridge } from './bridge.ts';
 import { CHARTED, query } from './senses.ts';
+import { shutSaid, SIDE_FEED } from './build.ts';
 
 type Pos = { x: number; y: number };
 export type Count = { name: string; count: number };
 /** loaded_by: drills (by what they mine) and machines whose inserters drop on it, upstream; also_loaded_downstream: the same for
  *  the rest of the line, past the tile looked at, with the lines that join it there; feeds: machines whose inserters take from it, downstream; ends: the last tiles. */
-export type BeltLine = { belts: number; loaded_by: Count[]; also_loaded_downstream: Count[]; feeds: Count[]; ends: Pos[] };
+export type BeltLine = { belts: number; loaded_by: Count[]; also_loaded_downstream: Count[]; feeds: Count[]; ends: Pos[];
+  /** Where this line, or one that joins it, runs into the side of an underground with items on the shut lane. */ shut?: string[] };
 
 const LINE = `local P = game.get_player(A.player)
-` + CHARTED + `local s = P.surface
+` + CHARTED + SIDE_FEED + `local s = P.surface
 local kinds = {'transport-belt', 'underground-belt', 'splitter'}
 local first = s.find_entities_filtered{type = kinds, position = {A.x, A.y}, limit = 1}[1]
 if not first or not shown(first) then return '{}' end
@@ -54,16 +56,21 @@ for _, d in ipairs(s.find_entities_filtered{type = 'mining-drill', area = box(al
 end
 local ends = {}
 for _, e in ipairs(down) do if #ends < 4 and #e.belt_neighbours.outputs == 0 and not (e.type == 'underground-belt' and e.belt_to_ground_type == 'input') then ends[#ends + 1] = e.position end end
-return helpers.table_to_json{belts = #down + #up - 1, loaded_by = out(loads), also_loaded_downstream = out(later), feeds = out(feeds), ends = ends}`;
+local sides, seen = {}, {}
+for _, list in ipairs({all, up}) do for _, e in ipairs(list) do
+  if not seen[e.unit_number] then seen[e.unit_number] = true sides[#sides + 1] = sideFeed(s, e) end
+end end
+return helpers.table_to_json{sides = sides, belts = #down + #up - 1, loaded_by = out(loads), also_loaded_downstream = out(later), feeds = out(feeds), ends = ends}`;
 
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table comes as {}
 /** The belt line through a tile, or undefined when no belt is there. */
 export async function beltLine(b: Bridge, player: string, at: Pos): Promise<BeltLine | undefined> {
   const r = await query(b, LINE, { player, x: at.x, y: at.y });
-  return r.belts === undefined ? undefined : { belts: r.belts, loaded_by: list<Count>(r.loaded_by), also_loaded_downstream: list<Count>(r.also_loaded_downstream), feeds: list<Count>(r.feeds), ends: list<Pos>(r.ends) };
+  const shut = shutSaid(r.sides);
+  return r.belts === undefined ? undefined : { ...(shut.length ? { shut } : {}), belts: r.belts, loaded_by: list<Count>(r.loaded_by), also_loaded_downstream: list<Count>(r.also_loaded_downstream), feeds: list<Count>(r.feeds), ends: list<Pos>(r.ends) };
 }
 /** In words, for a tool result. */
 export function lineText(l: BeltLine): string {
   const say = (c: Count[]) => (c.length ? c.slice(0, 5).map((x) => `${x.count} ${x.name}`).join(', ') : 'nothing');
-  return `a line of ${l.belts} belts, loaded by ${say(l.loaded_by)}${l.also_loaded_downstream.length ? `; further along, past this tile, ${say(l.also_loaded_downstream)} also load it` : ''}; it feeds ${say(l.feeds)}${l.ends.length ? `; ends at ${l.ends.map((p) => `${p.x}, ${p.y}`).join(' and ')}` : ''}`;
+  return `a line of ${l.belts} belts, loaded by ${say(l.loaded_by)}${l.also_loaded_downstream.length ? `; further along, past this tile, ${say(l.also_loaded_downstream)} also load it` : ''}; it feeds ${say(l.feeds)}${l.ends.length ? `; ends at ${l.ends.map((p) => `${p.x}, ${p.y}`).join(' and ')}` : ''}${l.shut ? `. ${l.shut.join('. ')}` : ''}`;
 }

@@ -125,6 +125,24 @@ test('layBelt: the drag fails with the button down: the button is released and t
   assert.ok(w.st.clears >= 1);
 });
 
+/** A world with a standing underground entrance on tile x,y facing `direction`. */
+function withUnder(x: number, y: number, direction: number) {
+  const w = world(), raw = w.hands.bridge.raw.bind(w.hands.bridge);
+  (w.hands.bridge as any).raw = async (r: Req) => (r.code.includes("type = {'transport-belt', 'underground-belt'}, position")
+    ? { ok: true, result: JSON.stringify([{ x: x + 0.5, y: y + 0.5, direction, end: 'input' }]) } : raw(r as any));
+  return w;
+}
+
+test('layBelt: the corner is taken the way that does not run into the side of an underground; with only that way it is laid and said', async () => {
+  const other: any = await layBelt(withUnder(3, 4, DIR_NUM.east).hands, P(0, 0), P(3, 3));
+  assert.ok(other.ok, JSON.stringify(other));
+  assert.equal(other.side_feeds, undefined);
+  assert.equal(other.path.at(-1).direction, 'east', 'y first');
+  const only: any = await layBelt(withUnder(4, 0, DIR_NUM.north).hands, P(0, 0), P(3, 0));
+  assert.ok(only.ok, JSON.stringify(only));
+  assert.match(only.side_feeds[0], /the belt at 3\.5, 0\.5 runs into the side of the underground at 4\.5, 0\.5/);
+});
+
 test('layBelt: same tile and unknown end direction are refused', async () => {
   const w = world();
   assert.ok(!(await layBelt(w.hands, P(1.2, 1.7), P(1.9, 1.1))).ok);

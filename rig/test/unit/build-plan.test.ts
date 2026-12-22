@@ -71,6 +71,12 @@ function world(o: { bag?: Record<string, number>; ents?: Ent[]; over?: (h: any, 
 const belts = (n: number, y = 0.5): PlanEntry[] => Array.from({ length: n }, (_, k) => ({ name: 'transport-belt', x: k + 0.5, y, direction: 'east' as const }));
 const ent = (name: string, x: number, y: number, dir: Dir = 'north', more: Partial<Ent> = {}): Ent => ({ name, type: TYPES[name][0], x, y, dir: DIR_NUM[dir], ...more });
 
+test('build_plan: a belt into the side of an underground of the plan is built as asked and said', async () => {
+  const w = world({ over: (h: any) => { const raw = h.bridge.raw; return { bridge: { raw: async (r: any) => (r.code.includes("type = {'transport-belt', 'underground-belt'}, position") ? { ok: true, result: '{}' } : raw(r)) } }; } });
+  const r = await buildPlan(w.h, { entities: [{ name: 'transport-belt', x: 0.5, y: 0.5, direction: 'east' }, { name: 'underground-belt', x: 1.5, y: 0.5, direction: 'north', underground: 'input' }], dryRun: true });
+  assert.match(r.side_feeds![0]!, /the belt at 0\.5, 0\.5 runs into the side of the underground at 1\.5, 0\.5/);
+});
+
 test('order at one spot: the item with most entries first, one direction after the other, along the row, underground inputs before outputs last', () => {
   const e = (name: string, x: number, direction?: Dir, underground?: string) => ({ name, position: P(x, 0), direction, underground });
   const got = workOrder([e('underground-belt', 1, 'east', 'output'), e('pole', 9), e('belt', 3, 'north'), e('underground-belt', 0, 'east', 'input'), e('belt', 2, 'east'), e('belt', 1, 'north')]);

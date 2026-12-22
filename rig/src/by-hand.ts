@@ -3,6 +3,7 @@
 // learns by hovering or opening them. assess() (pure) says for every input of every machine whether it arrives by itself.
 import type { Bridge } from './bridge.ts';
 import { CHARTED, query, type Box } from './senses.ts';
+import { SIDE_FEED, shutSaid, type SideFeed } from './build.ts';
 
 export type Part = {
   id: number; name: string; type: string; x: number; y: number; status?: string;
@@ -19,13 +20,13 @@ export type Part = {
   inputs?: number[]; more?: boolean;
 };
 export const BEYOND = -1;
-export type HandRead = { parts: Part[]; fuels: string[]; ammo: string[]; packs: string[]; cut?: boolean };
+export type HandRead = { parts: Part[]; fuels: string[]; ammo: string[]; packs: string[]; cut?: boolean; /** Belts that meet an underground from the side, with what their lanes carry. */ sides?: SideFeed[] };
 
 const MAX_PARTS = 6000;
 const TYPES = "{'assembling-machine','lab','furnace','boiler','mining-drill','inserter','ammo-turret','container','logistic-container','transport-belt','underground-belt','splitter'}";
 
 const HAND = `local P = game.get_player(A.player)
-` + CHARTED + `
+` + CHARTED + SIDE_FEED + `
 local surf, f, box = P.surface, P.force, A.box
 local TYPES = ${TYPES}
 local parts, ids, ents, fuels, ammo, packs, cut = {}, {}, {}, {}, {}, {}, false
@@ -49,6 +50,10 @@ local function keys(set) local o = {} for k in pairs(set) do o[#o + 1] = k end r
 local function idOf(e) return e and (ids[e.unit_number] or -1) end
 local function at(pos, self)
   for _, t in ipairs(surf.find_entities_filtered{position = pos, force = f, type = TYPES}) do if t ~= self then return t end end
+end
+local sides = {}
+for _, e in ipairs(ents) do
+  if e.type == 'transport-belt' or e.type == 'underground-belt' then sides[#sides + 1] = sideFeed(surf, e) end
 end
 local status = {}
 for k, v in pairs(defines.entity_status) do status[v] = k end
@@ -89,13 +94,13 @@ for n, e in ipairs(ents) do
   end
   o.makes, o.needs = keys(makes), keys(needs)
 end
-return helpers.table_to_json({parts = parts, fuels = keys(fuels) or {}, ammo = keys(ammo) or {}, packs = packs, cut = cut})`;
+return helpers.table_to_json({parts = parts, fuels = keys(fuels) or {}, ammo = keys(ammo) or {}, packs = packs, cut = cut, sides = sides})`;
 
 /** The machines, inserters, belts and chests inside `box`. Call it with the map open on that box. */
 export async function readByHand(b: Bridge, player: string, box: Box): Promise<HandRead> {
   const r = await query(b, HAND, { player, box, max: MAX_PARTS });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
-  return { parts: list(r.parts), fuels: list(r.fuels), ammo: list(r.ammo), packs: list(r.packs), ...(r.cut ? { cut: true } : {}) };
+  return { parts: list(r.parts), fuels: list(r.fuels), ammo: list(r.ammo), packs: list(r.packs), sides: list(r.sides), ...(r.cut ? { cut: true } : {}) };
 }
 
 // ---------- what arrives by itself ----------
@@ -264,7 +269,7 @@ const MAX_ROWS = 12;
 const MAX_PLACES = 3;
 
 /** The answer: one total and grouped rows, worst first by how many stand still now, then by how many there are. */
-export function report(machines: MachineState[], cut = false): { total: string; rows: string[] } {
+export function report(machines: MachineState[], cut = false, /** HandRead.sides: said first, they starve whole lines. */ sides?: SideFeed[]): { total: string; rows: string[] } {
   const counted = machines.filter((m) => m.inputs > 0);
   const byItself = counted.filter((m) => !m.missing.length).length;
   const unknown = counted.filter((m) => m.unknown).length;
@@ -289,5 +294,5 @@ export function report(machines: MachineState[], cut = false): { total: string; 
   if (sorted.length > MAX_ROWS) rows.push(`${sorted.length - MAX_ROWS} more groups: look with a smaller radius`);
   const total = `${byItself} of ${counted.length} machines run by themselves${unknown ? `, ${unknown} cannot be told` : ''}` +
     (cut ? `; only ${MAX_PARTS} machines and belts were read, the rest of the area was not: look with a smaller radius` : '');
-  return { total, rows };
+  return { total, rows: [...shutSaid(sides).slice(0, MAX_PLACES), ...rows] };
 }

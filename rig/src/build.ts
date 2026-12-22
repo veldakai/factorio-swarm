@@ -32,6 +32,91 @@ export function dirBetween(a: Pos, b: Pos): Dir | null {
 export const tileOf = (p: Pos): Pos => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
 export const centre = (t: Pos): Pos => ({ x: Math.floor(t.x) + 0.5, y: Math.floor(t.y) + 0.5 });
 
+// ---------- a belt into the side of an underground ----------
+// An underground end takes a belt from the side on one lane only: the half under its hood is shut. An entrance has its hood in front
+// (the way it faces), so it takes the half behind; an exit has its hood behind, so it takes the half in front.
+export type Lane = 'left' | 'right';
+export type UnderEnd = 'input' | 'output';
+/** Which lane (left or right as the items travel) of a belt running `feed` gets into an underground end facing `facing`. null: not from the side. */
+export function laneIn(end: UnderEnd, facing: Dir, feed: Dir): Lane | null {
+  const open = end === 'input' ? opposite(facing) : facing;
+  return turn(feed, -1) === open ? 'left' : turn(feed, 1) === open ? 'right' : null;
+}
+
+/** A belt whose front tile is an underground end it meets from the side. x, y: the underground; left, right: the items seen on the belt's lanes. */
+export type SideFeed = { x: number; y: number; end: UnderEnd; facing: number; feed: number; left?: string[]; right?: string[] };
+const sideOfFeed = (s: SideFeed): { in: Lane; shut: Lane } | null => {
+  const facing = dirOf(s.facing), feed = dirOf(s.feed), lane = facing && feed ? laneIn(s.end, facing, feed) : null;
+  return lane ? { in: lane, shut: lane === 'left' ? 'right' : 'left' } : null;
+};
+const REMEDY = 'put a plain belt that turns in front of it';
+const some = (l: unknown): string[] => (Array.isArray(l) ? [...new Set(l as string[])] : []);
+/** For a look: one line for each underground where items lie on the lane that cannot get in. */
+export function shutSaid(sides: unknown): string[] {
+  const out = new Set<string>();
+  for (const s of Array.isArray(sides) ? (sides as SideFeed[]) : []) {
+    const l = sideOfFeed(s), items = l ? some(s[l.shut]) : [];
+    if (items.length) out.add(`only one lane enters the underground at ${s.x}, ${s.y} from the side; these items lie on the other lane and stop there: ${items.join(', ')}; ${REMEDY}`);
+  }
+  return [...out];
+}
+
+/** Lua, for a sense that has `shown`: sideFeed(surface, belt) is the SideFeed record of a belt or underground exit that meets an underground end from the side, with what its two lanes carry; else nil. */
+export const SIDE_FEED = `local function sideFeed(surf, e)
+  local d = ({[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}})[e.direction]
+  if not d or not (e.type == 'transport-belt' or (e.type == 'underground-belt' and e.belt_to_ground_type == 'output')) then return nil end
+  local u = surf.find_entities_filtered{type = 'underground-belt', position = {e.position.x + d[1], e.position.y + d[2]}, limit = 1}[1]
+  if not u or not shown(u) or u.direction % 8 == e.direction % 8 then return nil end
+  local function lane(i) local t = {} for _, c in ipairs(e.get_transport_line(i).get_contents()) do t[#t + 1] = c.name end return t end
+  return {x = u.position.x, y = u.position.y, ['end'] = u.belt_to_ground_type, facing = u.direction, feed = e.direction, left = lane(1), right = lane(2)}
+end
+`;
+
+// What stands on a few tiles that carries a belt line, as far as the player is shown it.
+const BELTS_AT = `local P = game.get_player(A.player)
+${CHARTED}local out = {}
+for _, t in ipairs(A.tiles) do
+  local e = P.surface.find_entities_filtered{type = {'transport-belt', 'underground-belt'}, position = {t.x, t.y}, limit = 1}[1]
+  if e and shown(e) then out[#out + 1] = {x = e.position.x, y = e.position.y, direction = e.direction, ['end'] = e.type == 'underground-belt' and e.belt_to_ground_type or nil} end
+end
+return helpers.table_to_json(out)`;
+
+/** A belt tile as planned: `end` is set for an underground. */
+export type BeltAt = Pos & { direction: Dir; end?: UnderEnd };
+const keyOf = (p: Pos) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
+/** The belts and underground ends standing on these tiles. Look at the land first. */
+export async function beltsAt(b: Bridge, player: string, tiles: Pos[]): Promise<BeltAt[]> {
+  const read: unknown = await query(b, BELTS_AT, { player, tiles: tiles.map(centre) });
+  return (Array.isArray(read) ? (read as { x: number; y: number; direction: number; end?: UnderEnd }[]) : []).flatMap((r) => {
+    const direction = dirOf(r.direction);
+    return direction ? [{ x: r.x, y: r.y, direction, ...(r.end ? { end: r.end } : {}) }] : [];
+  });
+}
+/** For a builder: where a belt of `mine`, or a standing one against an underground of `mine`, runs into the side of an underground end.
+ *  Reads the belts beside them; [] when that read fails (a note is never worth a failed build). */
+export async function sideNotes(b: Bridge, player: string, mine: BeltAt[]): Promise<string[]> {
+  if (!mine.length) return [];
+  try {
+    const want = new Map<string, Pos>();
+    const add = (p: Pos) => want.set(keyOf(p), p);
+    for (const m of mine) {
+      if (m.end !== 'input') add({ x: m.x + vec(m.direction).x, y: m.y + vec(m.direction).y });
+      if (m.end) for (const q of [-1, 1]) add({ x: m.x + vec(turn(m.direction, q)).x, y: m.y + vec(turn(m.direction, q)).y });
+    }
+    const all = new Map<string, BeltAt>((await beltsAt(b, player, [...want.values()])).map((r) => [keyOf(r), r]));
+    const own = new Set(mine.map(keyOf));
+    for (const m of mine) all.set(keyOf(m), m);
+    const out: string[] = [];
+    for (const [key, f] of all) {
+      if (f.end === 'input') continue;
+      const u = all.get(keyOf({ x: f.x + vec(f.direction).x, y: f.y + vec(f.direction).y }));
+      if (!u?.end || !(own.has(key) || own.has(keyOf(u))) || !laneIn(u.end, u.direction, f.direction)) continue;
+      out.push(`the belt at ${centre(f).x}, ${centre(f).y} runs into the side of the underground at ${centre(u).x}, ${centre(u).y}: only one lane enters from the side; ${REMEDY}`);
+    }
+    return out;
+  } catch { return []; }
+}
+
 /** What the client's prototype data says about an entity (read-only). */
 export type Proto = {
   name: string;
@@ -272,7 +357,7 @@ export type BeltOptions = {
   item?: string;
 };
 export type BeltTile = { tile: Pos; direction: Dir };
-export type BeltResult = Result<{ tiles: number; placed: number; corrected: number; seconds: number; tilesPerSecond: number; path: BeltTile[] }>
+export type BeltResult = Result<{ tiles: number; placed: number; corrected: number; seconds: number; tilesPerSecond: number; path: BeltTile[]; side_feeds?: string[] }>
   | { ok: false; reason: string; placed: number; corrected: number; seconds: number; tilesPerSecond: number; built?: BeltTile[]; blockedAt?: Pos; interrupted?: StopReason };
 
 /** The tiles of an L-shaped run from a to b (inclusive), x first or y first, each with the direction toward the next tile. */
@@ -382,18 +467,27 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     let route: BeltTile[] | null = null;
     let firstBlocked: { tile: Pos; by?: string; uncharted?: boolean } | null = null;
     let cut: { tile: Pos; runs: Dir } | null = null;
+    let sided: { route: BeltTile[]; notes: string[] } | null = null; // a clear route that runs into the side of an underground
     for (const xFirst of [true, false]) {
       const r = lRoute(A, B, xFirst, opts.endDirection);
       const g = await canPlace(h.bridge, h.name, r.map((t) => ({ name: item, position: centre(t.tile), direction: t.direction })));
       const bad = g.findIndex((x) => !x.ok && x.blockedBy !== item);
       if (bad < 0) {
         const c = cutLine(r, await readBelts(h, r, LINE_PARTS));
-        if (!c) { route = r; break; }
+        if (!c) {
+          const notes = await sideNotes(h.bridge, h.name, r.map((t) => ({ ...centre(t.tile), direction: t.direction })));
+          if (!notes.length) { route = r; break; }
+          sided ??= { route: r, notes };
+          continue;
+        }
         cut ??= c;
         continue;
       }
       firstBlocked ??= { tile: r[bad].tile, by: g[bad].blockedBy, uncharted: g[bad].uncharted };
     }
+    // The other way round the corner was tried first; when only this one goes, the ends asked for it, so it is laid and said.
+    const side = !route && sided ? sided.notes : undefined;
+    route ??= sided?.route ?? null;
     if (!route && cut) return fail(`not laid: at ${cut.tile.x + 0.5},${cut.tile.y + 0.5} a belt runs ${cut.runs} and goes on beside this run; laying over it would cut that line. Cross it with route_belt (undergrounds true), or stop the run beside it to join it`, { blockedAt: cut.tile });
     if (!route && firstBlocked!.uncharted) return fail(`${firstBlocked!.tile.x},${firstBlocked!.tile.y} is ${NOT_CHARTED}`, { blockedAt: firstBlocked!.tile });
     if (!route) return fail(`both routes are blocked at ${firstBlocked!.tile.x},${firstBlocked!.tile.y}${firstBlocked!.by ? ' by ' + firstBlocked!.by : ''}`, { blockedAt: firstBlocked!.tile });
@@ -448,7 +542,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
       const still = wrong(m, piece);
       if (still.length) return fail(`belt at ${still[0].tile.x},${still[0].tile.y} does not face ${still[0].direction}`);
     }
-    return await mended({ ok: true, tiles: route.length, path: route, ...stats() });
+    return await mended({ ok: true, tiles: route.length, path: route, ...(side ? { side_feeds: side } : {}), ...stats() });
   } catch (err) {
     return fail(`error: ${(err as Error).message}`, err instanceof Cancelled ? { interrupted: err.why } : {});
   }

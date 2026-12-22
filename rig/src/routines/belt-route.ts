@@ -7,11 +7,11 @@ import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } fro
 import type { Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
-import { centre, DIR_NUM, DIRS, dirOf, NOT_CHARTED, opposite, protos, tileOf, vec, type Dir } from '../build.ts';
+import { beltsAt, centre, DIR_NUM, DIRS, dirOf, laneIn, NOT_CHARTED, opposite, protos, tileOf, vec, type BeltAt, type Dir } from '../build.ts';
 import type { Mend } from './belt-guard.ts';
 import { buildPlan, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
-export const ROUTE_BELT = { name: 'route_belt', version: 3 } as const;
+export const ROUTE_BELT = { name: 'route_belt', version: 4 } as const;
 export const BELT = 'transport-belt', UNDER = 'underground-belt';
 
 // ---------- the grid ----------
@@ -25,7 +25,7 @@ export const BELTS = 16; // a belt, underground or splitter stands here (with TA
 /** Not on the map: nothing is known, neither above nor below. */
 export const UNKNOWN = TAKEN | UNDER_NS | UNDER_EW;
 /** A rectangle of tiles; everything outside it is UNKNOWN. */
-export type Ground = { x: number; y: number; w: number; h: number; cells: Uint8Array };
+export type Ground = { x: number; y: number; w: number; h: number; cells: Uint8Array; /** Standing underground ends beside the last tile (read only for join). */ unders?: BeltAt[] };
 export const groundOf = (x: number, y: number, w: number, h: number): Ground => ({ x, y, w, h, cells: new Uint8Array(w * h) });
 export const cellAt = (g: Ground, t: Pos): number => {
   const cx = t.x - g.x, cy = t.y - g.y;
@@ -107,6 +107,13 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
   const A = tileOf(from), B = tileOf(to), { w, h, cells } = ground;
   /** The standing belt a last belt on B facing d would feed, when that is not asked for or is. */
   const ahead = (d: Dir): Pos | undefined => { const t = { x: B.x + vec(d).x, y: B.y + vec(d).y }; return cellAt(ground, t) & BELTS ? t : undefined; };
+  /** The underground end a last belt on B facing d would run into from the side: that shuts a lane, so no path ends like that. */
+  const sideInto = (d: Dir): BeltAt | undefined => ground.unders?.find((u) => Math.floor(u.x) === B.x + vec(d).x && Math.floor(u.y) === B.y + vec(d).y && !!u.end && laneIn(u.end, u.direction, d) !== null);
+  const shut = (u: BeltAt): NoRoute => {
+    const t = tileOf(u), back = vec(u.direction);
+    const instead = u.end === 'input' ? `end on the tile behind it, ${t.x - back.x},${t.y - back.y}, with end_direction ${u.direction}` : 'feed a plain belt past it instead';
+    return { ok: false, reason: `the last belt would run into the side of the underground at ${t.x},${t.y}, where only one lane enters: ${instead}`, at: t };
+  };
   const feeds = (t: Pos): NoRoute => ({ ok: false, reason: `the last belt would feed the standing belt at ${t.x},${t.y}: pass join true to join it, or end elsewhere`, at: t });
   if (!o.join && o.endDirection && ahead(o.endDirection)) return feeds(ahead(o.endDirection)!);
   for (const [t, what] of [[A, 'first'], [B, 'last']] as const) {
@@ -120,6 +127,8 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
     if (o.arrive && direction === opposite(o.arrive)) return { ok: false, reason: 'the last belt would face back the way the items come', at: B };
     const t = ahead(direction);
     if (t && !o.join) return feeds(t);
+    const u = sideInto(direction);
+    if (u) return shut(u);
     return { ok: true, entities: [{ name: BELT, ...centre(A), direction }], length: 1, turns: 0, undergrounds: 0, bill: { [BELT]: 1 }, cost: 1, ...(t ? { joins: { ...t, direction } } : {}) };
   }
   const max = o.underground ?? 0;
@@ -133,11 +142,13 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
   const heap = new Heap();
   const left = (x: number, y: number) => Math.abs(x - bx) + Math.abs(y - by);
   let fed: Pos | undefined; // an arrival at the end that was refused because it would feed a standing belt
+  let sided: BeltAt | undefined; // the same, because it would run into the side of an underground
   const push = (cell: number, d: number, dived: number, c: number, p: number, x: number, y: number) => {
     const s = (cell * 4 + d) * 2 + dived;
     if (c >= cost[s] || (cell === goal && end >= 0 && (end === (d + 2) % 4 || (dived && end !== d)))) return;
     if (banned.states.has(s)) return;
     if (cell === goal && !o.join) { const t = ahead(DIRS[end >= 0 ? end : d]); if (t) { fed = t; return; } }
+    if (cell === goal) { const u = sideInto(DIRS[end >= 0 ? end : d]); if (u) { sided = u; return; } }
     cost[s] = c; prev[s] = p;
     heap.push(c + left(x, y) + (cell === goal && end >= 0 && end !== d ? TURN : 0), s);
   };
@@ -170,6 +181,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
     }
   }
   if (last < 0 && fed) return feeds(fed);
+  if (last < 0 && sided) return shut(sided);
   if (last < 0) return { ok: false, reason: `no way for a belt from ${A.x},${A.y} to ${B.x},${B.y}${max ? '' : ' on the surface: allow undergrounds'}` };
 
   const states: number[] = [];
@@ -461,6 +473,8 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
         const box = boxAround([A, B], grow);
         const g = await lookGround(h, box, A);
         if (!g.ok) return fail(g.reason);
+        // A read that fails leaves the run as it was judged without it.
+        if (o.join) g.ground.unders = (await beltsAt(h.bridge, h.name, DIRS.map((d) => ({ x: B.x + vec(d).x, y: B.y + vec(d).y }))).catch(() => [])).filter((u) => u.end);
         const r = routeBelt(A, B, g.ground, { underground: max ? max - 1 : 0, endDirection: o.endDirection, join: o.join });
         if (r.ok) { route = r; break; }
         why = r.reason;
