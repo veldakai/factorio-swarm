@@ -548,7 +548,7 @@
           "title": "Fuel upkeep walks only when worth it",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review of 7200e08..a29f4f8 fuel upkeep skipping inserter-fed machines"
+          "note": "supply check, dry furnaces, idle estimates"
         }
       ]
     },
