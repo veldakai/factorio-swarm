@@ -55,10 +55,22 @@ export function stageFrom(latch: LatchState | undefined, chain: { name: string }
 
 /** The stage file next to the resume file: which stage of the chain the agent plays now, for swarm play status. Best effort. */
 export const STAGE_FILE = 'stage.json';
-export type StageNote = { stage: number; of: number; charter: string };
+export type StageNote = { stage: number; of: number; charter: string; /** The game it was played in (server, map and board). */ game?: string };
 export function writeStage(agentDir: string | undefined, s: StageNote): void {
   if (!agentDir) return;
   try { fs.mkdirSync(agentDir, { recursive: true }); fs.writeFileSync(path.join(agentDir, STAGE_FILE), JSON.stringify(s)); } catch { /* status only */ }
+}
+
+/** The furthest stage of the chain a teammate plays in this same game (0 when none is known): who joins later starts there, not at the beginner's stage. */
+export function teamStage(agentDir: string, mates: string[], game: string, chain: { name: string }[]): number {
+  let best = 0;
+  for (const m of mates) {
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(path.dirname(agentDir), m, STAGE_FILE), 'utf8')) as StageNote;
+      if (s.game === game) best = Math.max(best, chain.findIndex((c) => c.name === s.charter));
+    } catch { /* no file: that teammate has not played */ }
+  }
+  return best;
 }
 
 /** The ears state file next to the resume file: the ticks of chat lines a model call already handled, so a restart does not answer them again. */

@@ -11,7 +11,7 @@ import { charterChain, loadCharter, type Charter, type Goal } from '../../src/go
 import { ScriptedModel, say } from '../../src/model.ts';
 import { PLAYBOOKS_DIR } from '../../src/playbooks.ts';
 import { executeRun } from '../../src/run.ts';
-import { RESUME_FILE, STAGE_FILE, stageFrom } from '../../src/resume.ts';
+import { RESUME_FILE, STAGE_FILE, stageFrom, teamStage } from '../../src/resume.ts';
 import { Team } from '../../src/team.ts';
 import { goalTimeline } from '../../src/trace-query.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
@@ -159,6 +159,20 @@ test('the stage of a saved latch: its charter in the chain; no file, another cha
   assert.equal(stageFrom(undefined, [A, B]), 0);
 });
 
+test('an agent that joins later starts at the stage its team plays in the same game', () => {
+  const root = tmp();
+  try {
+    const put = (n: string, s: object) => { fs.mkdirSync(path.join(root, n), { recursive: true }); fs.writeFileSync(path.join(root, n, STAGE_FILE), JSON.stringify(s)); };
+    const chain = [{ name: 'stage-a' }, { name: 'stage-b' }], juno = path.join(root, 'juno');
+    assert.equal(teamStage(juno, ['mira', 'kit'], 'g1', chain), 0, 'nobody has played');
+    put('mira', { stage: 1, of: 2, charter: 'stage-a', game: 'g1' });
+    put('kit', { stage: 2, of: 2, charter: 'stage-b', game: 'g1' });
+    assert.equal(teamStage(juno, ['mira', 'kit'], 'g1', chain), 1);
+    assert.equal(teamStage(juno, ['mira', 'kit'], 'g2', chain), 0, 'another game');
+    assert.equal(teamStage(juno, ['mira', 'kit'], 'g1', [{ name: 'other' }]), 0, 'another chain');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 // ----- executeRun: the real caller -----
 const ID = 'localhost:34197|seed 42';
 let runs = 0;
@@ -192,7 +206,9 @@ test('executeRun --stay: stage A completes and B is played in the same process (
     assert.equal(sc.length, 1);
     assert.equal(attrs(sc[0])['swarm.stage_from'], 'stage-a'); assert.equal(attrs(sc[0])['swarm.stage_to'], 'stage-b');
     assert.equal(typeof attrs(sc[0])['swarm.stage_seconds'], 'number');
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'agent', STAGE_FILE), 'utf8')), { stage: 2, of: 2, charter: 'stage-b' });
+    const { game, ...note } = JSON.parse(fs.readFileSync(path.join(dir, 'agent', STAGE_FILE), 'utf8'));
+    assert.deepEqual(note, { stage: 2, of: 2, charter: 'stage-b' });
+    assert.match(game, /^localhost:34197\|/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'agent', RESUME_FILE), 'utf8')).latch.charter, 'stage-b');
     assert.ok(first.lines.some((l) => /stage 1 of 2: stage-a complete after \d+ s/.test(l)), first.lines.join('\n'));
     // a restart in the same game: stage B at once, its goals carried

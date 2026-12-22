@@ -46,7 +46,7 @@ import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts
 import { placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
 import { emitFlow } from './flow.ts';
-import { readResume, resumeLine, stageFrom, writeStage, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
+import { readResume, resumeLine, stageFrom, teamStage, writeStage, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
 
 /** How often a combat read writes this agent's position to the board. */
 const NOTE_POSITION_MS = 3000;
@@ -233,6 +233,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const file = path.join(d.agentDir, RESUME_FILE);
       const got = readResume(file, id, await conn.tick(), conn.memory, warnLine);
       if (got?.saved.latch) { seed = got.saved.latch; if (a.stay) stage = stageFrom(got.saved.latch, chain); } // a new game has no file: stage 1
+      if (a.stay && a.team) stage = Math.max(stage, teamStage(d.agentDir, (d.agentNames ?? []).filter((n) => n !== a.agent), id, chain)); // the team is further: join it there
       charter = chain[stage] ?? charter;
       if (got) resumeNote = resumeLine(got, charter);
       keeper = new ResumeKeeper({ file, identity: id, memory: conn.memory, tick: conn.tick, warn: warnLine, ...(d.saveEveryMs ? { everyMs: d.saveEveryMs } : {}), ...(got?.saved.doing ? { doing: got.saved.doing } : {}), ...(got?.saved.latch ? { latch: got.saved.latch } : {}) });
@@ -329,7 +330,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       let r: CharterResult, cur = charter, stageSeed = seed, stageStarted = Date.now();
       for (;;) {
       const team = makeTeam(cur);
-      writeStage(d.agentDir, { stage: stage + 1, of: chain.length, charter: cur.name });
+      writeStage(d.agentDir, { stage: stage + 1, of: chain.length, charter: cur.name, ...(gameId ? { game: gameId } : {}) });
       r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
         lookProduction: async (frames) => { for (const f of frames) await hands.looks.production(f, { refresh: true }); },
         where: async () => (await hands.self()).position,
