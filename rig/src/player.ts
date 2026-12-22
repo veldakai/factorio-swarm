@@ -8,7 +8,7 @@ import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
-import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, centre, DISAGREE, type Rect } from './layout.ts';
+import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from './build.ts';
@@ -280,6 +280,10 @@ export async function standOff(h: StandHands, target: Pos, reach: number, now: (
   return { ok: false, reason: `cannot stand anywhere to click ${where}: ${why}${walks ? `; ${walks} walk${walks > 1 ? 's' : ''} tried${last ? ' (' + last + ')' : ''}` : ''}`, position: pos };
 }
 
+/** ready(): a key press shows after 4 to 8 ticks, about 35 in the first seconds after a join (measured, local server). */
+export const INPUT_LAG_TICKS = 12, INPUT_PROBES = 3, INPUT_WAIT_MS = 20_000;
+const INPUT_SHOW_MS = 3000;
+
 export class Player {
   readonly bridge: Bridge;
   readonly name: string;
@@ -407,7 +411,9 @@ export class Player {
    */
   async coveringWindows(): Promise<string[] | null> {
     const t = await readTree(this.bridge, this.window.pxPerPt).catch(() => null);
-    return t ? coveringWindows(t) : null;
+    if (!t) return null;
+    // Import string (a text box over the middle of the screen) takes the mouse like the others; Escape closes it.
+    return [...coveringWindows(t), ...windows(t).map((w) => w.cls).filter((c) => c === 'ImportStringGui')];
   }
   /** Alt mode (recipe icons and so on) is switched on by ready() so viewers can read the factory. Set false to leave the view as it is. */
   altMode = true;
@@ -428,60 +434,44 @@ export class Player {
     } catch { /* a view without alt mode is not worth failing a run */ }
     return on;
   }
-  /** Waits until the character exists and the game view shows (a fresh client needs about 30 s). Call before the first step. */
+  /**
+   * Waits until this player can act: the character exists, nothing covers the game, and input takes effect at normal speed.
+   * For about 7 s after joining, the game applies every input some 35 ticks late (0.55 s): a walk overruns and a click lands
+   * late. Call before the first step. After INPUT_WAIT_MS of slow input it gives up: ok false with the lag it measured.
+   */
   async ready(timeoutMs = 90_000): Promise<senses.Ready> {
     const t0 = Date.now();
     const r = await senses.ready(this.bridge, this.name, timeoutMs, () => neutralState(this)); // a map or window left open is closed, as a player would
     if (!r.ok) return r;
-    // A research screen left open (a tool stopped by a reload) hides from self() but takes every mouse move: settle once more, which also reads the widget tree.
+    // A window with no gui_type (research screen, Import string) hides from self() but takes the mouse: settle once more, which also reads the widget tree.
     const n = await neutralState(this);
     if (!n.ok) return { ok: false, reason: `player ${this.name} not ready: still open: ${n.open.join(', ')}`, waitedMs: Date.now() - t0 };
-    const h = await this.hoverWarm(Math.max(5000, timeoutMs - (Date.now() - t0)));
+    const h = await this.inputAtSpeed(Math.min(INPUT_WAIT_MS, Math.max(5000, timeoutMs - (Date.now() - t0))));
     if (this.altMode) await this.ensureAltMode();
+    await this.moveMouse({ x: this.window.w - 30, y: this.window.h - 30 }); // the game ignores the first mouse move after a join
     return h.ok ? { ok: true, waitedMs: Date.now() - t0 } : { ok: false, reason: h.reason, waitedMs: Date.now() - t0 };
   }
 
   /**
-   * For about 10 s after joining, the game answers a mouse move only after ~0.5 s (33 ticks) and ignores the first one;
-   * afterwards it takes 3 to 5 ticks. Probes with an entity in view (hover it, hover empty screen, repeat) until three
-   * answers in a row come within 10 ticks, so the first look or click of a run is true. Nothing in view: nothing to probe.
+   * Taps the alt-mode key (it moves nothing and needs no target) until INPUT_PROBES taps in a row show within INPUT_LAG_TICKS,
+   * then leaves alt mode as it was.
    */
-  private async hoverWarm(timeoutMs: number): Promise<{ ok: true } | { ok: false; reason: string }> {
+  private async inputAtSpeed(timeoutMs: number): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const read = () => senses.altMode(this.bridge, this.name);
     const end = Date.now() + timeoutMs;
-    // A fresh world starts with the crash-site cutscene (about 900 ticks): the character flies in, the view moves and the game
-    // answers no hover at all. What is in view when ready() starts is gone a moment later, so the entity to probe is looked up
-    // again on every try, and the same one is kept while it answers (a neighbour may cover another one).
-    const answers = async (at: Pos, want: string | null): Promise<boolean> => {
-      const v = await this.view();
-      const s = this.toScreen(at, v);
-      if (!this.onScreen(s)) return false;
-      const tick0 = (await this.self()).tick;
-      await this.moveMouse(s);
-      for (;;) {
-        const x = await this.self();
-        if ((x.selected?.name ?? null) === want) return x.tick - tick0 <= 10;
-        if (x.tick - tick0 > 10 || Date.now() > end) return false;
-        await new Promise((r) => setTimeout(r, 10));
-      }
-    };
-    let fast = 0, pick = 0, seenAny = false;
-    while (Date.now() < end) {
-      const cands = (await this.nearby(7, { limit: 30 })).filter((e) => e.type !== 'character');
-      if (!cands.length) {
-        if (!seenAny) return { ok: true }; // nothing in view at the start: nothing to probe
-        await new Promise((r) => setTimeout(r, 300));
-        continue;
-      }
-      seenAny = true;
-      const e = cands[pick % cands.length];
-      const hit = await answers(e.position, e.name);
-      await this.moveMouse({ x: this.window.w - 30, y: this.window.h - 30 });
-      await new Promise((r) => setTimeout(r, 150));
-      if (hit) fast++;
-      else { fast = 0; pick++; }
-      if (fast >= 3) return { ok: true };
+    const was = await read();
+    let fast = 0, lag: number | null = null; // lag: of the last tap that showed
+    while (fast < INPUT_PROBES && Date.now() < end) {
+      const before = await read();
+      const tick0 = await senses.tick(this.bridge);
+      await this.tap('show-info');
+      const seen = await this.until(read, (on) => on !== before, INPUT_SHOW_MS, 10);
+      if (seen.held) lag = (await senses.tick(this.bridge)) - tick0;
+      fast = seen.held && lag! <= INPUT_LAG_TICKS ? fast + 1 : 0;
     }
-    return { ok: false, reason: `player ${this.name}: the game does not answer mouse moves at normal speed after ${Math.round(timeoutMs / 1000)} s` };
+    if ((await read()) !== was) { await this.tap('show-info'); await this.until(read, (on) => on === was, INPUT_SHOW_MS); }
+    if (fast >= INPUT_PROBES) return { ok: true };
+    return { ok: false, reason: `player ${this.name}: input still takes effect late after ${Math.round(timeoutMs / 1000)} s (${lag === null ? 'no key press showed' : `last key press ${lag} ticks, normal is at most ${INPUT_LAG_TICKS}`})` };
   }
   nearby(radius = 32, opts: Parameters<typeof senses.nearby>[3] = {}): Promise<Entity[]> {
     return senses.nearby(this.bridge, this.name, radius, opts);

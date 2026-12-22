@@ -8,13 +8,15 @@ import { KEYS } from '../../src/keys.ts';
 type Req = Record<string, any>;
 /** A client whose map, window and cursor answer the real keys: M toggles the map, Escape closes the window, Q clears the cursor. */
 function fake(start: { map?: boolean; opened?: string; cursor?: string; research?: boolean }, stuck: { map?: boolean; window?: boolean } = {}) {
-  const st = { map: !!start.map, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null, research: !!start.research };
+  const st = { map: !!start.map, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null, research: !!start.research, alt: false };
   const keys: string[] = [];
   const down = new Set<string>();
   const json = () => JSON.stringify({ name: 't', position: { x: 0, y: 0 }, zoom: 1, density: 2, tick: 1, health: 250, reach: { build: 10, reach: 10, resource: 2.7 },
     render_mode: st.map ? 'chart_zoomed_in' : 'game', opened: st.opened, cursor: st.cursor ? { name: st.cursor, count: 1 } : '\0', inventory: [], crafting: [] });
   const bridge = { raw: async (r: Req) => {
-    if (r.op === 'lua') return { ok: true, result: json() };
+    if (r.op === 'lua') { // ready() also reads alt mode and the tick for its input probe
+      return { ok: true, result: r.code.includes('show_entity_info') ? JSON.stringify({ on: st.alt }) : r.code.includes('tostring(game.tick)') ? '1' : json() };
+    }
     // The research screen has no gui_type: only the widget tree shows it (class TechnologyGui at depth 1).
     if (r.op === 'gui') return { ok: true, widgets: st.research ? [['13TechnologyGui', 0, 0, 2560, 1440, 1, 0, -1]] : [] };
     for (const s of r.op === 'seq' ? r.steps : [r]) {
@@ -22,6 +24,7 @@ function fake(start: { map?: boolean; opened?: string; cursor?: string; research
       if (s.down) down.add(s.key); else down.delete(s.key);
       if (!s.down) continue;
       keys.push(s.key);
+      if (s.key === KEYS['show-info']) st.alt = !st.alt;
       if (s.key === KEYS['toggle-map'] && !stuck.map) st.map = !st.map;
       if (s.key === KEYS['toggle-menu'] && !stuck.window) { if (st.research) st.research = false; else st.opened = 'none'; }
       if (s.key === KEYS['clear-cursor']) st.cursor = null;
@@ -126,10 +129,8 @@ test('without a readable widget tree the research screen is not guessed: no Esca
   assert.deepEqual(f.keys, []);
 });
 
-test('Player.ready: a research screen left open by a stopped tool is closed before the mouse probe, and ready says so when it cannot', async () => {
+test('Player.ready: a research screen left open by a stopped tool is closed before the input probe, and ready says so when it cannot', async () => {
   const f = fake({ research: true });
-  const raw = f.bridge.raw;
-  f.bridge.raw = async (r: Req) => (r.op === 'lua' && JSON.stringify(r).includes('find_entities_filtered') ? { ok: true, result: '[]' } : raw(r)); // nothing in view: no hover probe
   const r = await f.p.ready(20_000);
   assert.equal(r.ok, true);
   assert.equal(f.st.research, false);
