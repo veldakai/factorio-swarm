@@ -36,6 +36,8 @@ import { powerLine, withPower } from './power-feedback.ts';
 import { lookThreats } from './threats-tool.ts';
 import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
+import { beltLine, lineText, type BeltLine } from '../../rig/src/belt-line.ts';
+import type { Bridge } from '../../rig/src/bridge.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -332,8 +334,10 @@ export const lookAt: Tool = {
   async run(h, i) {
     const r = await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined });
     if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it
-    const out = seen(r, hoveredOut);
+    const out: ToolResult = seen(r, hoveredOut);
     if (!r.ok || !out.ok) return out;
+    const line = await lineAt(h, /^(transport-belt|underground-belt|splitter)$/.test(r.value.type) ? r.value.position : r.value.type === 'mining-drill' && /belt|splitter/.test(r.value.drop_target?.name ?? '') ? r.value.drop_target!.position : undefined);
+    if (line) out.belt_line = lineText(line);
     try { return withPower(out, await powerLine(h, r.value, false)); } catch { return out; }
   },
 };
@@ -589,6 +593,8 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
   let r = await go();
   if (r.ok) {
     const e = r.entity as { name?: string; position?: { x: number; y: number }; direction?: unknown } | undefined;
+    const off = e?.position ? Math.max(Math.abs(e.position.x - pos.x), Math.abs(e.position.y - pos.y)) : 0;
+    if (off > 0.75) r = { ...r, moved: `it stands at ${e!.position!.x}, ${e!.position!.y}, not where you asked: look whether it still meets its belt or neighbour, else pick it up and place it again` };
     const d = e?.name ? dropTile(e.name, e.position ?? pos, typeof r.direction === 'string' ? r.direction : direction) : undefined;
     const ore = NOT_ON_ORE.test(item) ? await h.nearby(1.2, { center: pos, resources: true, limit: 20 }).then((l) => (l as unknown as Near[]).find((x) => x.type === 'resource' && !/oil|geyser/.test(x.name))?.name, () => undefined) : undefined;
     if (ore) return { ...r, on_ore: `it stands on ${ore}, where a drill could mine: ore patches stay free for drills and what serves them. Pick it up and place it beside the patch, unless there is no other place` };
@@ -658,13 +664,36 @@ export const rotate: Tool = changing({
   run: (h, i) => h.rotateEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.direction as (typeof DIRS)[number]),
 }, ['around', 'at']); // nothing enters or leaves the inventory by turning
 
+/** The belt line at a place (drawn on the map, a player follows it with the eye); undefined without one or without a bridge. */
+async function lineAt(h: Hands, p: { x: number; y: number } | undefined): Promise<BeltLine | undefined> {
+  const via = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } }).p;
+  return p && via?.bridge && via.name ? beltLine(via.bridge, via.name, p).catch(() => undefined) : undefined;
+}
+/** What boilers live on is asked about once before it is picked up: the last drill or a piece of the belt that feeds them. */
+const powerAsked = new Map<string, number>();
+const ASK_AGAIN_MS = 5 * 60_000;
+async function feedsPower(h: Hands, name: string, p: { x: number; y: number }): Promise<string | undefined> {
+  if (!/mining-drill$|belt$|splitter$/.test(name)) return undefined;
+  const key = `${name}@${p.x},${p.y}`;
+  if (Date.now() - (powerAsked.get(key) ?? -Infinity) < ASK_AGAIN_MS) return undefined;
+  const at = /mining-drill$/.test(name) ? (await h.nearby(1, { center: p, resources: false, limit: 10 }).then((l) => (l as unknown as Near[]).find((e) => e.name === name), () => undefined)) : undefined;
+  const drop = at && dropTile(name, at.position, DIR_NAMES[at.direction / 2]);
+  const line = await lineAt(h, /mining-drill$/.test(name) ? drop : p);
+  if (!line?.feeds.some((f) => f.name === 'boiler')) return undefined;
+  powerAsked.set(key, Date.now());
+  return `not picked up yet: it belongs to the belt that keeps the BOILERS burning (${lineText(line)}). Without it the electricity goes. Put the replacement in place first; to pick it up all the same, call again`;
+}
+
 export const pickUpEntity: Tool = changing({
   name: 'pick_up_entity',
   description:
     'Pick up a building (hold the mining button on it): it goes back to your inventory with everything inside it. Use it to undo a misplaced belt, inserter or machine, or to help take a build down. ' +
     'Fails with "not found" or "cannot be picked up".',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y }),
-  run: (h, i) => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
+  run: async (h, i) => {
+    const power = await feedsPower(h, i.name as string, { x: i.x as number, y: i.y as number });
+    return power ? { ok: false, reason: power } : h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
+  },
 }, ['inventory', 'around', 'at']);
 
 export const placeInserterTool: Tool = checkingPower(changing({
