@@ -1820,7 +1820,8 @@ export class Player {
     const o = await this.openEntity(e); // checks reach and walks the few steps the click needs
     if (!o.ok) return o;
     try {
-      const roles = Object.keys(o.opened.inventories).filter((r) => r !== 'trash' && (!outputOnly || r === 'output'));
+      // Without an item: what was made or stored, never the fuel, ingredients or modules.
+      const roles = Object.keys(o.opened.inventories).filter((r) => r !== 'trash' && (!outputOnly || r === 'output') && (item !== undefined || r === 'output' || r === 'contents'));
       const names = [...new Set(roles.flatMap((r) => o.opened.inventories[r].items.map((i) => i.name)))];
       if (item === undefined && names.length > 1) return { ok: false, reason: `say which item to take: it holds ${names.join(', ')}` };
       const what = item ?? names[0];

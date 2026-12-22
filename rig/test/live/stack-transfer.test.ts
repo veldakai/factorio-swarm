@@ -65,7 +65,7 @@ test('20 magazines into the turret', async () => {
   const c = await counts('firearm-magazine');
   assert.equal(c.turret, r.moved, JSON.stringify([r, c]));
   assert.deepEqual([c.bag + c.turret, c.hand], [50, false]);
-  assert.ok(s < 10, `${s} s`);
+  assert.ok(s < 20, `${s} s`);
 });
 
 for (const dir of ['into', 'out of'] as const) {

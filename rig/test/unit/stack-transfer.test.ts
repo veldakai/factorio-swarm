@@ -63,7 +63,7 @@ function fake(o: { bag?: number; chest?: number; bagSize?: number; chestSize?: n
     until: async (read: () => Promise<any>, ok: (v: any) => boolean) => { const value = await read(); return { held: ok(value), value }; },
   });
   const e = { name: 'iron-chest', position: { x: 0, y: 0 } };
-  return { w, insert: (n?: number) => p.insertInto(e, ITEM, n), take: (n: number) => p.takeFrom(e, ITEM, { count: n }) };
+  return { w, p, e, insert: (n?: number) => p.insertInto(e, ITEM, n), take: (n: number) => p.takeFrom(e, ITEM, { count: n }) };
 }
 
 const COUNTS = [1, 49, 50, 51, 1100, 3000];
@@ -131,4 +131,13 @@ test('a full bag ends without a click and says what to do; a nearly full one tak
   const part = fake({ chest: 500, bagSize: 3, bagOther: 2 });
   const s: any = await part.take(200);
   assert.deepEqual([s.ok, s.taken, part.w.hand, count(part.w.chest)], [true, { [ITEM]: 100 }, 0, 400]);
+});
+
+test('a count without an item leaves fuel, ingredients and modules of a machine whose output is empty', async () => {
+  const f = fake();
+  const slot = (name: string) => ({ size: 1, items: [{ slot: 1, name, count: 5 }] });
+  f.p.openEntity = async () => ({ ok: true, opened: { name: 'stone-furnace', type: 'furnace', position: { x: 0, y: 0 },
+    inventories: { fuel: slot('coal'), input: slot('iron-ore'), modules: slot('speed-module'), output: { size: 1, items: [] } } } });
+  assert.deepEqual(await f.p.takeFrom(f.e, undefined, { count: 5 }), { ok: false, reason: 'nothing taken (empty, or no output)' });
+  assert.equal(f.w.clicks, 0);
 });
