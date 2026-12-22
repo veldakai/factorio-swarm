@@ -650,7 +650,7 @@
           "title": "A play session recovers lost clients and tells when the model is unreachable",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "client restart, model-failing status, empty server"
+          "note": "review 33562fd..dd16bc8: client restart, status, empty server"
         }
       ]
     },
