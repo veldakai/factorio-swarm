@@ -21,6 +21,7 @@
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <pthread.h>
+#include <poll.h>
 #include <stdatomic.h>
 #include <mach/mach.h>
 
@@ -288,17 +289,31 @@ static NSDictionary *screenshot(NSDictionary *req) {
 }
 
 // ---------- commands that must run on the game's main thread ----------
-static NSDictionary *onMain(NSDictionary *(^block)(void)) {
+static NSDictionary *err(NSString *m) { return @{@"ok": @NO, @"error": m}; }
+
+// Runs block on the main thread and waits up to 5 s. A request that has not started by then is cancelled: it never
+// runs, so what was reported as failed cannot happen later. With keep it stays queued (releases: late beats never).
+enum { QUEUED, STARTED, CANCELLED };
+static NSDictionary *runOnMain(BOOL keep, NSDictionary *(^block)(void)) {
   if (pthread_main_np()) return block();
   dispatch_semaphore_t sem = dispatch_semaphore_create(0);
   __block NSDictionary *res = nil;
-  dispatch_async(dispatch_get_main_queue(), ^{ res = block(); dispatch_semaphore_signal(sem); });
-  if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)))
-    return @{@"ok": @NO, @"error": @"main thread did not service the request within 5s"};
-  return res;
+  __block atomic_int state = QUEUED;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    int q = QUEUED;
+    if (!atomic_compare_exchange_strong(&state, &q, STARTED)) return;
+    res = block();
+    dispatch_semaphore_signal(sem);
+  });
+  if (!dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC))) return res;
+  if (keep) return err(@"main thread did not finish the release within 5s; it stays queued and will still run");
+  int q = QUEUED;
+  if (atomic_compare_exchange_strong(&state, &q, CANCELLED))
+    return err(@"main thread did not service the request within 5s; it is cancelled and will not run");
+  return err(@"main thread started the request but did not finish it within 5s; it may have taken effect");
 }
+static NSDictionary *onMain(NSDictionary *(^block)(void)) { return runOnMain(NO, block); }
 
-static NSDictionary *err(NSString *m) { return @{@"ok": @NO, @"error": m}; }
 static NSDictionary *OK(void) { return @{@"ok": @YES}; }
 
 static void assertFocus(SDL_Window *w) {
@@ -336,7 +351,10 @@ static NSDictionary *info(void) {
   return d;
 }
 
-static NSDictionary *inputOp(NSString *op, NSDictionary *r) {
+// Which connection last pressed each key (by scancode) and mouse button; 0 is up. Main thread only.
+static int gKeyBy[512], gButtonBy[256];
+
+static NSDictionary *inputOp(NSString *op, NSDictionary *r, int conn) {
   SDL_Window *w = mainWindow();
   if (!w) return err(@"no game window yet");
   assertFocus(w);
@@ -347,6 +365,7 @@ static NSDictionary *inputOp(NSString *op, NSDictionary *r) {
     if (!sc) return err([NSString stringWithFormat:@"unknown key %@", r[@"key"]]);
     if (!S.SendKeyboardKey) return err(@"SDL_SendKeyboardKey missing");
     S.SendKeyboardKey(ts, 1, 0, sc, [r[@"down"] boolValue]);
+    if (sc > 0 && sc < 512) gKeyBy[sc] = [r[@"down"] boolValue] ? conn : 0;
     return OK();
   }
   if ([op isEqual:@"text"]) {
@@ -361,7 +380,9 @@ static NSDictionary *inputOp(NSString *op, NSDictionary *r) {
   }
   if ([op isEqual:@"mouse_button"]) {
     if (!S.SendMouseButton) return err(@"SDL_SendMouseButton missing");
-    S.SendMouseButton(ts, w, 1, (uint8_t)[r[@"button"] intValue], [r[@"down"] boolValue]);
+    uint8_t b = (uint8_t)[r[@"button"] intValue];
+    S.SendMouseButton(ts, w, 1, b, [r[@"down"] boolValue]);
+    gButtonBy[b] = [r[@"down"] boolValue] ? conn : 0;
     return OK();
   }
   if ([op isEqual:@"mouse_wheel"]) {
@@ -370,6 +391,16 @@ static NSDictionary *inputOp(NSString *op, NSDictionary *r) {
     return OK();
   }
   return nil;
+}
+
+// Releases what a closed connection still holds. Queued behind its last input and never cancelled.
+static void releaseHeldBy(int conn) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    int n = 0;
+    for (int b = 0; b < 256; b++) if (gButtonBy[b] == conn) { inputOp(@"mouse_button", @{@"button": @(b), @"down": @NO}, conn); n++; }
+    for (int k = 0; k < 512; k++) if (gKeyBy[k] == conn) { inputOp(@"key", @{@"scancode": @(k), @"down": @NO}, conn); n++; }
+    if (n) blog(@"connection %d closed: released %d held keys and buttons", conn, n);
+  });
 }
 
 static NSDictionary *windowOp(NSDictionary *r) {
@@ -418,6 +449,11 @@ static struct {
   const char *(*tolstring)(lua_State *, int, size_t *);
   int (*gettop)(lua_State *);
   void (*settop)(lua_State *, int);
+  int (*sethook)(lua_State *, void (*fn)(lua_State *, void *), int mask, int count);
+  void (*(*gethook)(lua_State *))(lua_State *, void *);
+  int (*gethookmask)(lua_State *);
+  int (*gethookcount)(lua_State *);
+  int (*error)(lua_State *, const char *fmt, ...);
 } F;
 static void resolveGame(void) {
   F.global = dlsym(RTLD_MAIN_ONLY, "global");
@@ -430,6 +466,20 @@ static void resolveGame(void) {
   F.tolstring = dlsym(RTLD_MAIN_ONLY, "lua_tolstring");
   F.gettop = dlsym(RTLD_MAIN_ONLY, "lua_gettop");
   F.settop = dlsym(RTLD_MAIN_ONLY, "lua_settop");
+  F.sethook = dlsym(RTLD_MAIN_ONLY, "lua_sethook");
+  F.gethook = dlsym(RTLD_MAIN_ONLY, "lua_gethook");
+  F.gethookmask = dlsym(RTLD_MAIN_ONLY, "lua_gethookmask");
+  F.gethookcount = dlsym(RTLD_MAIN_ONLY, "lua_gethookcount");
+  F.error = dlsym(RTLD_MAIN_ONLY, "luaL_error");
+}
+// Stops a runaway query: a Lua count hook raises an error after this many VM instructions. From then on it fires on
+// every instruction, so a pcall inside the query cannot carry on. Time spent inside one C function is not counted.
+#define LUA_LIMIT 200000000
+#define LUA_COUNT_MASK 8 // LUA_MASKCOUNT
+static void luaLimitHook(lua_State *l, void *ar) {
+  (void)ar;
+  F.sethook(l, luaLimitHook, LUA_COUNT_MASK, 1);
+  F.error(l, "query stopped after %d instructions", LUA_LIMIT);
 }
 // reads a pointer without risking a crash on a bad address
 static bool readPtr(uintptr_t addr, uintptr_t *out) {
@@ -451,6 +501,10 @@ static NSDictionary *luaOnMain(NSString *code) {
   lua_State *l = (lua_State *)L;
   int top = F.gettop(l);
   NSDictionary *res;
+  bool limit = F.sethook && F.gethook && F.gethookmask && F.gethookcount && F.error;
+  void (*hook)(lua_State *, void *) = limit ? F.gethook(l) : NULL;
+  int mask = limit ? F.gethookmask(l) : 0, count = limit ? F.gethookcount(l) : 0;
+  if (limit) F.sethook(l, luaLimitHook, LUA_COUNT_MASK, LUA_LIMIT);
   if (F.loadstring(l, code.UTF8String) != 0 || F.pcallk(l, 0, 1, 0, 0, NULL) != 0) {
     const char *m = F.tolstring(l, -1, NULL);
     res = err([NSString stringWithFormat:@"lua: %s", m ?: "?"]);
@@ -461,6 +515,7 @@ static NSDictionary *luaOnMain(NSString *code) {
     res = @{@"ok": @YES, @"result": str ?: (id)NSNull.null};
   }
   F.settop(l, top);
+  if (limit) F.sethook(l, hook, mask, count); // as the game had it
   return res;
 }
 // The player's on-screen console (chat, pings, game messages), newest first.
@@ -599,15 +654,44 @@ static NSDictionary *guiOnMain(NSUInteger max) {
            @"truncated": @(c.out.count >= max)};
 }
 
+// The connection this thread serves (set in connThread).
+static _Thread_local int tConn, tFd = -1;
+static bool peerGone(int fd) {
+  struct pollfd p = {fd, POLLHUP, 0};
+  return poll(&p, 1, 0) > 0 && (p.revents & (POLLHUP | POLLERR | POLLNVAL));
+}
+// Waits ms; false as soon as the connection is closed (checked every 20 ms).
+static bool waitMs(double ms, int fd) {
+  uint64_t end = nowNS() + (uint64_t)(MAX(ms, 0) * 1e6);
+  for (;;) {
+    if (peerGone(fd)) return false;
+    uint64_t t = nowNS();
+    if (t >= end) return true;
+    usleep((useconds_t)MIN((end - t) / 1000 + 1, 20000));
+  }
+}
+static bool isRelease(NSDictionary *r) {
+  return ([r[@"op"] isEqual:@"key"] || [r[@"op"] isEqual:@"mouse_button"]) && ![r[@"down"] boolValue];
+}
+
 static NSDictionary *handle(NSDictionary *r);
 static NSDictionary *handleSeq(NSDictionary *r) {
   NSArray *steps = r[@"steps"];
   if (![steps isKindOfClass:NSArray.class]) return err(@"steps required");
   NSUInteger i = 0;
   for (NSDictionary *st in steps) {
-    if ([st[@"op"] isEqual:@"wait"]) { usleep((useconds_t)([st[@"ms"] doubleValue] * 1000)); i++; continue; }
-    NSDictionary *res = handle(st);
-    if (![res[@"ok"] boolValue]) return @{@"ok": @NO, @"error": res[@"error"] ?: @"?", @"failed_step": @(i)};
+    NSDictionary *res;
+    if ([st[@"op"] isEqual:@"wait"]) res = waitMs([st[@"ms"] doubleValue], tFd) ? OK() : err(@"connection closed");
+    else res = handle(st);
+    if (![res[@"ok"] boolValue]) {
+      // the rest does not run, except its releases: a step that failed half way must not leave a key down
+      int conn = tConn;
+      for (NSUInteger j = i + 1; j < steps.count; j++) {
+        NSDictionary *up = steps[j];
+        if (isRelease(up)) dispatch_async(dispatch_get_main_queue(), ^{ inputOp(up[@"op"], up, conn); });
+      }
+      return @{@"ok": @NO, @"error": res[@"error"] ?: @"?", @"failed_step": @(i)};
+    }
     i++;
   }
   return @{@"ok": @YES, @"steps": @(i)};
@@ -623,14 +707,23 @@ static NSDictionary *handle(NSDictionary *r) {
   if ([op isEqual:@"console"]) { NSUInteger n = [r[@"limit"] unsignedIntegerValue] ?: 50; return onMain(^{ return consoleOnMain(n); }); }
   if ([op isEqual:@"window"]) return onMain(^{ return windowOp(r); });
   if ([op isEqual:@"gui"]) { NSUInteger n = [r[@"limit"] unsignedIntegerValue] ?: 20000; return onMain(^{ return guiOnMain(n); }); }
-  if ([op isEqual:@"key"] || [op isEqual:@"text"] || [op hasPrefix:@"mouse_"])
-    return onMain(^{ return inputOp(op, r) ?: err(@"bad input op"); });
+  if ([op isEqual:@"key"] || [op isEqual:@"text"] || [op hasPrefix:@"mouse_"]) {
+    int conn = tConn, fd = tFd;
+    BOOL up = isRelease(r);
+    return runOnMain(up, ^{
+      if (!up && peerGone(fd)) return err(@"connection closed");
+      return inputOp(op, r, conn) ?: err(@"bad input op");
+    });
+  }
   return err([NSString stringWithFormat:@"unknown op %@", op]);
 }
 
 // ---------- socket server ----------
 static void *connThread(void *arg) {
   int fd = (int)(intptr_t)arg;
+  static atomic_int last;
+  tConn = atomic_fetch_add(&last, 1) + 1;
+  tFd = fd;
   @autoreleasepool {
     NSMutableData *buf = [NSMutableData new];
     char tmp[65536];
@@ -659,6 +752,7 @@ static void *connThread(void *arg) {
       }
     }
   }
+  releaseHeldBy(tConn);
   close(fd);
   return NULL;
 }

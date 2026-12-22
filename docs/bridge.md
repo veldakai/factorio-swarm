@@ -42,7 +42,8 @@ runtime/factorio.app/Contents/MacOS/factorio -c <client dir>/config/config.ini -
 ## Protocol
 
 One JSON object per line over the Unix socket; one reply per request. `id` is echoed.
-Every reply has `ok`; failures add `error`.
+Every reply has `ok`; failures add `error`. What a late reply or a lost connection means is
+under [Slow or lost connections](#slow-or-lost-connections).
 
 | `op` | Fields | Effect |
 | --- | --- | --- |
@@ -52,15 +53,31 @@ Every reply has `ok`; failures add `error`.
 | `mouse_move` | `x`, `y` (window points, origin top-left) | Move the game's cursor |
 | `mouse_button` | `button` (1 left, 2 middle, 3 right), `down` | Press or release a mouse button |
 | `mouse_wheel` | `x`, `y` | Scroll (`y` > 0 is up / zoom in) |
-| `seq` | `steps`: list of the ops above plus `{"op":"wait","ms":N}` | Runs the steps back to back inside the game, so gesture timing is exact |
+| `seq` | `steps`: list of the ops above plus `{"op":"wait","ms":N}` | Runs the steps back to back inside the game, so gesture timing is exact. A failed step ends it (`failed_step`); only the releases after it still run |
 | `screenshot` | `path` (.png or .jpg), `scale`, `quality` | Writes the last finished frame |
-| `lua` | `code` (a chunk that returns a string) | Read-only query of game state; returns `result` |
+| `lua` | `code` (a chunk that returns a string) | Read-only query of game state; returns `result`. Stopped with an error after 200 million Lua instructions |
 | `console` | `limit` | The player's on-screen console, newest first: chat lines (`from`, `message.s` = `": text"`), map pings as `[gps=x,y]` tags, game notices |
 | `gui` | `limit` (default 20000) | What the player sees of the game's own GUI: only visible widgets not wholly cut away by a scrolled or sized parent. `fields` names the columns of each `widgets` row: class (mangled C++ name), x, y, w, h (window pixels), depth, index among the parent's children (private children count down from -1), parent row, toggled (a text button pressed in, such as the selected time frame; null for anything else). Read-only |
 | `window` | `detached`, `frame` [x,y,w,h], `order` (`front`, `back`, `out`) | `back` parks the window below all others (default); `front` floats it on top for watching; `detached:false` hands it to a human |
 
 Window points versus pixels: on a Retina display a 1280x720 window is 2560x1440 pixels.
 Mouse coordinates are points; screenshots are pixels (before `scale`).
+
+### Slow or lost connections
+
+Input never happens later than reported, and nothing stays held by an agent that is gone.
+
+| Situation | What happens | What the caller sees |
+| --- | --- | --- |
+| The game's main thread does not start a request within 5 s | The request is cancelled and never runs | `... it is cancelled and will not run` |
+| It started, but did not finish within 5 s | It runs to its end | `... it may have taken effect` |
+| A release (`down: false`) does not finish within 5 s | It stays queued and runs: late is better than a key held for good | `... it stays queued and will still run` |
+| The connection closes (agent killed, or its side closed) | A running `seq` stops within 20 ms, waiting input is dropped, and the keys and buttons this connection pressed last are released | |
+| The socket is closed on the `rig/src/bridge.ts` side | Waiting and later requests are answered at once, without their timeout | `bridge connection closed`; for a waiting request also that it may have taken effect |
+
+A key belongs to the connection that pressed it last, so one agent's end does not release a key
+another connection has pressed since. Each `swarm client call` is its own connection: a key
+pressed that way is released when the command ends; use `seq` with a `wait` to hold it.
 
 ### The one rule for `lua`
 
@@ -82,6 +99,9 @@ force has actually charted or can see.
   `GlobalContext::getGameSafe()` -> `Game` -> `Scenario` -> `LuaContext` ->
   `LuaContext::getDefaultScript()` -> `lua_State`. The query runs on the main thread from
   inside SDL's event pump, a point where the game's update thread is idle between ticks.
+  A count hook (`lua_sethook`, exported) stops a runaway query, also one that catches errors with
+  `pcall`; the hook the game had is put back afterwards. An empty endless loop is stopped after
+  about 0.4 s (2.1.25). Time inside a single C function, such as one `string.find`, is not counted.
 - **Console.** `Game::getLocalPlayer()` and `Player::getOutputConsole()` are exported.
   The console keeps a list of items (tick, sender, message); the bridge walks it with
   fault-safe reads.

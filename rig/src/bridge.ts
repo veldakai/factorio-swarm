@@ -34,9 +34,10 @@ export class Bridge {
       }
     });
     sock.on('close', () => {
-      for (const w of this.waiting.values()) w({ ok: false, error: 'bridge connection closed' });
+      for (const w of this.waiting.values()) w({ ok: false, error: 'bridge connection closed before the reply; the request may have taken effect' });
       this.waiting.clear();
     });
+    sock.on('error', () => {}); // a write to a dead socket; 'close' follows and answers what waits
   }
 
   static connect(socketPath: string): Promise<Bridge> {
@@ -49,7 +50,8 @@ export class Bridge {
 
   /**
    * Sends one request; resolves with the reply even when ok is false. Never hangs. A read-only request (lua, console, ping,
-   * info, gui) the game's main thread did not service in time is sent once more; input is never repeated.
+   * info, gui) the game's main thread did not service in time is sent once more; input is never repeated. Once the
+   * connection is closed, waiting and later requests are answered with an error at once.
    */
   async raw(req: Step, timeoutMs = 60_000): Promise<Reply> {
     const r = await this.once(req, timeoutMs);
@@ -58,6 +60,7 @@ export class Bridge {
   }
 
   private once(req: Step, timeoutMs: number): Promise<Reply> {
+    if (!this.sock.writable) return Promise.resolve({ ok: false, error: 'bridge connection closed' });
     const id = this.next++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
