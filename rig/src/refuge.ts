@@ -48,14 +48,22 @@ type Seen = Pos & { tick: number };
 export type Memo = { turrets: Map<string, Seen>; friends: Map<string, Seen> };
 const memos = new WeakMap<object, Memo>();
 
-/** Adds what this screen shows to what is known; a turret seen empty is forgotten. */
-export function noteSeen(owner: object, c: Pick<Combat, 'tick' | 'turrets' | 'friends'>): Memo {
+/** The read keeps this many turrets (combat.ts): a full list says nothing about what it left out. */
+const TURRETS_READ = 24;
+
+/** Adds what this screen shows to what is known; a turret seen empty is forgotten, and with inSight (whether a place is on the
+ *  screen) one whose place shows without it is too. */
+export function noteSeen(owner: object, c: Pick<Combat, 'tick' | 'turrets' | 'friends'>, inSight?: (p: Pos) => boolean): Memo {
   let m = memos.get(owner);
   if (!m) memos.set(owner, (m = { turrets: new Map(), friends: new Map() }));
   for (const t of c.turrets) {
     const key = spot(t);
     if (t.loaded === false) m.turrets.delete(key);
     else if (t.loaded) m.turrets.set(key, { x: t.x, y: t.y, tick: c.tick });
+  }
+  if (inSight && c.turrets.length < TURRETS_READ) {
+    const there = new Set(c.turrets.map(spot));
+    for (const [key, t] of m.turrets) if (!there.has(key) && inSight(t)) m.turrets.delete(key);
   }
   for (const f of c.friends ?? []) m.friends.set(f.name, { x: f.x, y: f.y, tick: c.tick });
   return m;
@@ -75,11 +83,13 @@ const along = (from: Pos, to: Pos, step: number): Pos => {
 
 export type Refuge = { kind: 'turrets' | 'teammate' | 'away'; to: Pos; turrets: Pos[] };
 
-/** Where to go from a crowd whose nearest member is at `enemy`. A turret or teammate that lies towards the enemy is left out. */
+/** Where to go from a crowd whose nearest member is at `enemy`. A turret or teammate that lies towards the enemy is left out,
+ *  except a turret that stands between the player and the enemy: behind it is the place to be. */
 export function pickRefuge(c: Pick<Combat, 'tick' | 'position'>, enemy: Pos, known: Memo | undefined): Refuge {
   const at = c.position, behind = (t: Pos) => (dist(at, t) <= 8 && dist(at, t) < dist(at, enemy)) || // beside it, and not beyond the enemy
     ((t.x - at.x) * (enemy.x - at.x) + (t.y - at.y) * (enemy.y - at.y)) / (dist(at, t) * (dist(at, enemy) || 1)) < 0.3;
-  const turrets = [...(known?.turrets.values() ?? [])].filter((t) => fresh(c.tick - t.tick, TURRET_TICKS) && dist(at, t) <= REFUGE_TILES && behind(t))
+  const between = (t: Pos) => dist(at, t) < dist(at, enemy) && dist(t, enemy) < dist(at, enemy);
+  const turrets = [...(known?.turrets.values() ?? [])].filter((t) => fresh(c.tick - t.tick, TURRET_TICKS) && dist(at, t) <= REFUGE_TILES && (behind(t) || between(t)))
     .sort((a, b) => dist(at, a) - dist(at, b));
   if (turrets.length) {
     const group = turrets.filter((t) => dist(t, turrets[0]!) <= GROUP_TILES);

@@ -1,7 +1,8 @@
 // Defend a place: walk there, hold the game's shoot-enemy control (with the mouse by the body, see aim.ts) while enemies are on screen,
 // step back when hurt. The key is released on every exit.
 import type { Bridge } from '../bridge.ts';
-import { readCombat, type Combat, type Enemy } from '../combat.ts';
+import { Cancelled, rest, stoppable } from '../cancel.ts';
+import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import type { Pos } from '../senses.ts';
 import { closeCount, crowdLimit, giveUpBelow, moves, noteSeen, pickRefuge, retreatBelow, spot, strength, without, type FellBack, type Refuge } from '../refuge.ts';
 import { aimNear, type AimHands } from './aim.ts';
@@ -18,6 +19,8 @@ const CHASED_TILES = 8;
 /** Worms and nests nearer than this keep the fight going; further ones are left alone. */
 export const NEST_TILES = 18;
 const HOP_MS = 1500;
+/** While falling back the screen is read at least this often, also in the middle of a long walk around something. */
+const CHECK_MS = 500;
 /** A badly hurt body keeps shooting while it backs off from anything that moves and is this near. */
 export const FOLLOW_TILES = 15;
 /** The game's shoot-enemy control: Space (measured on 2.1.28; C is shoot-selected, which fires only at the entity under the mouse). */
@@ -87,12 +90,50 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   let fell: FellBack | undefined, refuge: Refuge | undefined;
   const bad = new Set<string>(); // turrets and places given up in this fight
   const memo = {}; // for a read that is not readCombat (which remembers by the bridge itself)
-  const known = () => noteSeen(h.bridge ?? memo, last!);
+  let inSight: ((p: Pos) => boolean) | undefined; // whether a place was on the screen at the last read
+  const known = () => noteSeen(h.bridge ?? memo, last!, inSight);
   const look = async () => {
     last = await read();
-    known();
+    inSight = undefined;
+    if (known().turrets.size) { // only a remembered turret can be missed
+      const v = await h.view();
+      if (v.render_mode === 'game') {
+        const mid = h.toScreen(v.position, v), tile = h.toScreen({ x: v.position.x + 1, y: v.position.y }, v).x - mid.x;
+        inSight = (p) => {
+          const q = h.toScreen(p, v); // a tile inside the edge, and no further than the read looks
+          return Math.abs(q.x - mid.x) <= mid.x - tile && Math.abs(q.y - mid.y) <= mid.y - tile && Math.abs(p.x - v.position.x) < MAX_HALF.x - 1 && Math.abs(p.y - v.position.y) < MAX_HALF.y - 1;
+        };
+        known();
+      }
+    }
     for (const e of last.enemies) seen[e.name] = Math.max(seen[e.name] ?? 0, e.count);
     return last;
+  };
+  /** One leg of the way back. A walk around something takes many seconds, so the screen is read and the gun handled meanwhile;
+   *  death, the end of the time or a stop of the call end the walk. */
+  const walk = async (to: Pos, shootWithin: number, end: number) => {
+    const stop = new AbortController();
+    let done = false;
+    const walking = stoppable(() => h.walkTo(to, 1, HOP_MS), { hands: {}, limitMs: MAX_FIGHT_SECONDS * 1000, signals: o.signal ? [stop.signal, o.signal] : [stop.signal] })
+      .then((r) => { done = true; return r; });
+    try {
+      for (;;) {
+        const wait = new AbortController();
+        await Promise.race([walking, rest(CHECK_MS, wait.signal)]);
+        wait.abort();
+        if (done) break;
+        const x = await look();
+        if (x.health === null || now() >= end || o.signal?.aborted) break;
+        const m = x.enemies.find(moves);
+        await hold(!!m && m.distance <= shootWithin);
+      }
+    } finally {
+      const cut = !done;
+      if (cut) stop.abort(new Cancelled('takeover'));
+      const r = await walking;
+      if (cut) await hold(false); // the stopped walk may have let go of every key
+      if (r.error && !(r.error instanceof Cancelled)) throw r.error;
+    }
   };
   try {
     await h.closeMap(); // with the map open neither the health nor the enemies can be read
@@ -151,11 +192,11 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           } else if (r.kind === 'away') {
             if (!mover) { await sleep(250); continue; }
             await hold(mover.distance <= CHASED_TILES);
-            await h.walkTo(pickRefuge(c, mover.nearest, undefined).to, 1, HOP_MS);
+            await walk(pickRefuge(c, mover.nearest, undefined).to, CHASED_TILES, end);
           } else {
             from = c.position;
             await hold(!!mover && mover.distance <= BITING_TILES);
-            await h.walkTo(r.to, 1, HOP_MS);
+            await walk(r.to, BITING_TILES, end);
           }
           continue;
         }

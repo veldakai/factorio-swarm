@@ -433,13 +433,14 @@ outrunning them.
 
 | Known | It does |
 | --- | --- |
-| Loaded gun turrets seen in the last 30 minutes, within 60 tiles, not towards the enemy | walks behind the nearest group, gun silent until they are within 3 tiles, shoots from there |
+| Loaded gun turrets seen in the last 30 minutes, within 60 tiles, not beyond the enemy | walks behind the nearest group, gun silent until they are within 3 tiles, shoots from there |
 | Only a teammate seen in the last minute | runs to the teammate |
 | Neither | runs straight away, shooting once they are within 8 tiles |
 
 The agent is told how many came, where it went, how many turrets stand there and what to do.
-A turret found empty or gone on arrival or later, or a way that is blocked, is dropped and
-it picks again; while running, a turret coming into sight is taken.
+A turret found empty, or gone when its place is on the screen, is forgotten; that, or a way
+that is blocked, makes it pick again. While running, a turret coming into sight is taken.
+During a long walk the screen is still read twice a second.
 Turrets and teammates are remembered from the screen only, and forgotten on a restart.
 Proven against a simulated crowd in unit tests, not yet in the game.
 

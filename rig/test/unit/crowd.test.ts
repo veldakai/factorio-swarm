@@ -2,20 +2,25 @@
 // the fight decides by.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Cancelled, rest, runningSignal } from '../../src/cancel.ts';
 import type { Combat } from '../../src/combat.ts';
 import { closeCount, crowdLimit, fallBackText, giveUpBelow, noteSeen, pickRefuge, retreatBelow, strength } from '../../src/refuge.ts';
 import { fight, type FightHands } from '../../src/routines/fight.ts';
 import type { Pos } from '../../src/senses.ts';
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
-const TICK = 0.05, PLAYER_SPEED = 9, BITER_SPEED = 12, SLOWED = 0.5; // how much the game slows a shooting player is not measured
+const TICK = 0.05, PLAYER_SPEED = 9, BITER_SPEED = 12;
+// data/base/prototypes/item.lua, 2.1.25: range, shots a second (cooldown) and the speed left while shooting (1 - movement_slow_down_factor).
+const GUNS = { 'submachine-gun': { range: 18, rate: 10, speed: 0.3 }, pistol: { range: 15, rate: 4, speed: 0.8 } };
 type Biter = Pos & { health: number };
 
-/** The crowd comes from the east, `away` tiles off. Turrets stand where given; the player starts at 0, 0 with a submachine gun. */
-function world(n: number, turrets: Pos[], away = 14, o: { gone?: Pos[]; empty?: () => Pos[] } = {}) {
+/** The crowd comes from the east, `away` tiles off. Turrets stand where given; the player starts at 0, 0, on a 40 x 22 tile screen. */
+function world(n: number, turrets: Pos[], away = 14, o: { gone?: Pos[]; empty?: () => Pos[]; gun?: keyof typeof GUNS } = {}) {
+  const gun = o.gun ?? 'submachine-gun', { range, rate, speed } = GUNS[gun];
   let t = 0, shooting = false, health = 250, shot = 0;
   const at: Pos = { x: 0, y: 0 };
-  const biters: Biter[] = Array.from({ length: n }, (_, i) => ({ x: away + (i % 8) * 1.5, y: ((i * 7) % 13) - 6, health: 15 }));
+  const crowd = (): Biter[] => Array.from({ length: n }, (_, i) => ({ x: away + (i % 8) * 1.5, y: ((i * 7) % 13) - 6, health: 15 }));
+  let biters = crowd();
   // gone: remembered but no longer standing. empty: standing, out of ammunition from the moment it says so.
   const standing = () => turrets.filter((p) => !o.gone?.includes(p)), dry = () => o.empty?.() ?? [];
   const guns = standing().map((p) => ({ ...p, shot: 0 }));
@@ -26,7 +31,7 @@ function world(n: number, turrets: Pos[], away = 14, o: { gone?: Pos[]; empty?: 
   const step = (to?: Pos) => {
     if (health <= 0) { t += TICK; return; }
     if (to) {
-      const d = dist(at, to), s = Math.min(d, PLAYER_SPEED * (shooting ? SLOWED : 1) * TICK);
+      const d = dist(at, to), s = Math.min(d, PLAYER_SPEED * (shooting ? speed : 1) * TICK);
       if (d > 0) { at.x += (to.x - at.x) / d * s; at.y += (to.y - at.y) / d * s; }
     }
     let biting = 0;
@@ -36,15 +41,15 @@ function world(n: number, turrets: Pos[], away = 14, o: { gone?: Pos[]; empty?: 
       if (d > 0.81) { /* a hair over, or rounding keeps them just out of reach */ const s = Math.min(d - 0.8, BITER_SPEED * TICK); b.x += (at.x - b.x) / d * s; b.y += (at.y - b.y) / d * s; }
       if (dist(b, at) <= 0.81 && biting++ < 8) health -= 12 * TICK; // no more fit around a body
     }
-    if (shooting) for (shot += 10 * TICK; shot >= 1; shot--) hit(at, 18);
+    if (shooting) for (shot += rate * TICK; shot >= 1; shot--) hit(at, range);
     for (const g of guns.filter((x) => !dry().some((e) => e.x === x.x && e.y === x.y))) for (g.shot += 10 * TICK; g.shot >= 1; g.shot--) hit(g, 18);
     t += TICK;
   };
   const read = async (): Promise<Combat> => {
     const alive = biters.filter((b) => b.health > 0).sort((a, c) => dist(a, at) - dist(c, at));
     return {
-      tick: Math.round(t * 60), position: { ...at }, health: health > 0 ? health : null, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine',
-      magazines: 100, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: standing().map((p) => ({ ...p, loaded: !dry().includes(p) })),
+      tick: Math.round(t * 60), position: { ...at }, health: health > 0 ? health : null, maxHealth: 250, gun, ammo: 'firearm-magazine',
+      magazines: 100, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: standing().filter((p) => Math.abs(p.x - at.x) <= 20 && Math.abs(p.y - at.y) <= 11).map((p) => ({ ...p, loaded: !dry().includes(p) })),
       enemies: alive[0] ? [{ name: 'small-biter', kind: 'unit', count: alive.length, near: alive.filter((b) => dist(b, at) <= 20).length, nearest: { x: alive[0].x, y: alive[0].y }, distance: dist(alive[0], at) }] : [],
     };
   };
@@ -56,12 +61,14 @@ function world(n: number, turrets: Pos[], away = 14, o: { gone?: Pos[]; empty?: 
       return { ok: dist(at, to) <= tolerance };
     },
     closeMap: async () => {}, closeGui: async () => {}, releaseAll: async () => { shooting = false; },
-    view: async () => ({ position: at, zoom: 1, density: 1, render_mode: 'game' }),
-    toScreen: (w: Pos) => w, moveMouse: async () => {},
+    view: async () => ({ position: { ...at }, zoom: 1, density: 1, render_mode: 'game' }),
+    toScreen: (w: Pos, v: { position: Pos }) => ({ x: 640 + (w.x - v.position.x) * 32, y: 352 + (w.y - v.position.y) * 32 }), moveMouse: async () => {},
   } as FightHands;
   const sleep = async (ms: number) => { for (let left = ms / 1000; left > 1e-9; left -= TICK) step(); };
   const remember = () => noteSeen(hands.bridge, { tick: 0, turrets: turrets.map((p) => ({ ...p, loaded: true })), friends: [] });
-  return { at, hands, read, remember, run: () => fight(hands, { target: { x: away, y: 0 }, maxSeconds: 60, read, sleep, now: () => t * 1000 }) };
+  /** The player is back at the start and a new crowd comes. */
+  const wave = () => { at.x = 0; at.y = 0; biters = crowd(); };
+  return { at, hands, read, remember, wave, run: () => fight(hands, { target: { x: away, y: 0 }, maxSeconds: 60, read, sleep, now: () => t * 1000 }) };
 }
 const BEHIND = [{ x: -18, y: -2 }, { x: -18, y: 0 }, { x: -18, y: 2 }];
 
@@ -167,3 +174,51 @@ test('a turret beyond the enemy is no refuge, and a memory of another game is no
   assert.equal(pickRefuge({ tick: 500, position: { x: 0, y: 0 } }, { x: -3, y: 0 }, m).kind, 'turrets');
   assert.equal(pickRefuge({ tick: 100, position: { x: 0, y: 0 } }, { x: -3, y: 0 }, m).kind, 'away');
 });
+
+test('a turret whose place is in sight without it is forgotten; one off the screen is kept', () => {
+  const owner = {}, turrets = [{ x: 5, y: 0, loaded: true }, { x: 50, y: 0, loaded: true }];
+  noteSeen(owner, { tick: 1, turrets });
+  const m = noteSeen(owner, { tick: 2, turrets: [] }, (p) => Math.abs(p.x) < 20);
+  assert.deepEqual([...m.turrets.keys()], ['50,0']);
+});
+
+test('a destroyed turret is not walked to again in the next fight', async () => {
+  const near = [{ x: -16, y: 0 }], far = [{ x: -40, y: -1 }, { x: -40, y: 1 }, { x: -40, y: 3 }];
+  const w = world(40, [...near, ...far], 14, { gone: near });
+  w.remember();
+  await w.run();
+  const m = noteSeen(w.hands.bridge, { tick: 0, turrets: [] });
+  assert.equal(m.turrets.has('-16,0'), false, [...m.turrets.keys()].join(' '));
+  w.wave();
+  const r = await w.run();
+  assert.equal(r.fell_back?.turrets, 3, JSON.stringify(r.fell_back));
+  assert.ok(r.fell_back!.at.x < -40);
+});
+
+test('30 biters and loaded turrets in front of the player: it stands behind them', async () => {
+  const w = world(30, [{ x: 10, y: -2 }, { x: 10, y: 0 }, { x: 10, y: 2 }], 14);
+  w.remember();
+  const r = await w.run();
+  assert.equal(r.fell_back?.toward, 'turrets', JSON.stringify(r.fell_back));
+  assert.equal(r.fell_back?.reached, true);
+  assert.equal(r.enemies_left, 0);
+  assert.ok(r.health! > 0);
+});
+
+for (const why of ['died', 'chat'] as const) {
+  test(`a long walk while falling back does not stop the checks: ${why}`, async () => {
+    const w = world(30, BEHIND), stop = new AbortController();
+    let walking = false, over = false, reads = 0;
+    w.hands.walkTo = async () => { walking = true; await rest(15000, runningSignal()); over = true; return { ok: false }; };
+    const read = async () => {
+      const c = await w.read();
+      if (!walking || ++reads < 2) return c;
+      if (why === 'chat') { stop.abort(new Cancelled('chat')); return c; }
+      return { ...c, health: null };
+    };
+    const t0 = Date.now();
+    const r = await fight(w.hands, { target: { x: 14, y: 0 }, maxSeconds: 30, read, signal: stop.signal, sleep: async () => {} });
+    assert.match(r.reason, why === 'chat' ? /a chat line is waiting/ : /^you died$/);
+    assert.ok(over && Date.now() - t0 < 4000, `${Date.now() - t0} ms`);
+  });
+}
