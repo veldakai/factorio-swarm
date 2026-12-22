@@ -62,6 +62,21 @@ test('blocked with another unit open: the next model call is for that unit, with
   r.done();
 });
 
+test('a turn that served a player and ended as blocked leaves the goal open: the same goal is next, nothing is set aside', async () => {
+  const r = rig(twoBuild());
+  const prompts: string[] = [];
+  let served = 0;
+  await runCharter({ ...r.base, stay: { ...r.base.stay, served: () => served }, runOne: async (p: string) => {
+    prompts.push(p);
+    if (prompts.length === 1) { served++; return BLOCKED('Priority removal done: the marked chest is picked up'); }
+    r.ac.abort(new Error('over')); return OK;
+  } });
+  assert.equal(goalOf(prompts[1]!), 'Furnace A');
+  assert.match(prompts[1]!, /went to a player's request/);
+  assert.equal(r.spans.filter((s) => s.name === 'team_park').length, 0);
+  r.done();
+});
+
 test('blocked with nothing open and a low fuel: upkeep runs in every wait slice, the slices are at most 30 s, no model call, the wait span says what it waits for', async () => {
   const r = rig(oneWood());
   r.memory.remember('research', 'me', { name: 'automation', progress: 0.4 }, { tick: 100, wall: 0 });

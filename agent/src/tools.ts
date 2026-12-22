@@ -1374,7 +1374,8 @@ export const finishTask: Tool = {
   name: FINISH_TOOL,
   description:
     'End your task and say how it went. status "done": you believe the goal is met (the run still checks it against what you looked at, so look first). ' +
-    'status "blocked": you cannot go on; the reason says what stops you and what you tried. The task stops at once, so call it alone, last.',
+    'status "blocked": this goal cannot be reached now; the reason says what stops you and what you tried. Having done something else first (a wish of a player, fuel) is no block: go on with the goal. ' +
+    'The task stops at once, so call it alone, last.',
   input_schema: schema({
     status: { type: 'string', description: 'done or blocked.', enum: ['done', 'blocked'] },
     reason: { type: 'string', description: 'One or two sentences: what you did and saw, or what stops you.' },

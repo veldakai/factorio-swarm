@@ -77,6 +77,9 @@ export const asksAll = (text: string, to: string): boolean => {
 };
 const GREETING = /^\s*(hi|hello|hey|hallo|yo)\b/i;
 const RECENT = 5;
+/** An order of the moment ("remove that chest") stops being a rule after this long: 5 minutes. Read for ever, it would be carried out again and again. A stop or a ban repeats nothing and stays. */
+export const ORDER_TICKS = 5 * 3600;
+const HOLDS_ON = /\b(stop|wait|pause|halt|stay|keep|leave|always|never|don'?t|do not|no more|from now on|until)\b/i;
 const MAX_PLACES = 3;
 const MAX_NOTE_LINES = 6;
 /** Starts the line with the chat before the new lines. */
@@ -132,6 +135,7 @@ export class Ears {
     this.lastError = undefined;
     if (!this.recent.length) this.recent = lines.filter((l) => l.kind === 'chat' && l.tick <= this.d.book.heardUntil).map((l) => `${oneLine(l.from)}: ${oneLine(l.text)}`).slice(-RECENT); // after a restart: what was said before still explains the next line
     lines = await this.withReplay(lines);
+    await this.endOldOrders();
     this.lastWait = { at: -Infinity, value: false }; // the lines are taken: a cached "waiting" is stale
     for (const p of this.pending) p.offered = false; // offered but never answered (the hook ran out of time): offered again, not counted as a failure
     const t0 = this.ms();
@@ -182,6 +186,8 @@ export class Ears {
   }
 
   /** A model call that had the offered lines in its prompt completed: they are handled and never offered again. */
+  /** Owner lines a finished model call had in its prompt: a turn in which this grew served a person, not only its goal. */
+  ownerServed = 0;
   handled(spoke = true): void {
     this.lastWait = { at: -Infinity, value: false };
     const offered = this.pending.filter((q) => q.offered);
@@ -190,6 +196,7 @@ export class Ears {
     this.lastMust = spoke ? offered.filter((p) => p.must) : [];
     for (const p of owe) { this.owed.push(p); this.span('chat_owed', p.tick, p.from, '', 'the model call that had the line did not use the chat tool: a follow-up step is due'); }
     const done = offered.filter((q) => !owe.includes(q));
+    this.ownerServed += done.filter((p) => this.owners.has(p.from)).length;
     for (const p of done) this.span('chat_handled', p.tick, p.from, '', 'a model call that had the line in its prompt completed');
     if (done.length) {
       this.handledTicks = [...this.handledTicks, ...done.map((p) => p.tick)].slice(-KEEP_HANDLED);
@@ -284,6 +291,15 @@ export class Ears {
   }
 
   /** First poll after a start: the owner's lines of the last 2 minutes that no line of mine followed are heard again, although an earlier run took them. */
+  /** Ends the orders of the moment that are older than ORDER_TICKS; standing patterns and orders tied to a named phase, role or area stay. */
+  private async endOldOrders(): Promise<void> {
+    const orders = this.d.book.all().filter((r) => r.state === 'active' && r.kind === 'instruction' && r.scope.kind === 'phase' && !r.scope.value.trim() && !HOLDS_ON.test(`${r.words} ${r.rule}`));
+    if (!orders.length || !this.d.now) return;
+    let now: number;
+    try { now = await this.d.now(); } catch { return; }
+    for (const r of orders) if (now - r.tick >= ORDER_TICKS) { this.d.book.setState(r.id, 'done'); this.span('order_over', r.tick, r.speaker, r.words, `the order is over: rule ${r.id} no longer applies`); }
+  }
+
   private async withReplay(lines: ConsoleLine[]): Promise<ConsoleLine[]> {
     if (this.replayed) return lines;
     this.replayed = true;

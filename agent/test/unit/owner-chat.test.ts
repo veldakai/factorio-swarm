@@ -1,7 +1,7 @@
 // Unit: the owner is always heard (the "dress" deafness): a stand-in human client is no agent, every owner line is offered, a pending order never blocks a later line, every heard line has a span, a restart hears recent unanswered owner lines.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Ears, MAX_TRIES, REPLAY_TICKS, teamOf } from '../../src/ears.ts';
+import { Ears, MAX_TRIES, ORDER_TICKS, REPLAY_TICKS, teamOf } from '../../src/ears.ts';
 import { Rulebook } from '../../src/rulebook.ts';
 import type { ReflexProvider, ReflexReply, ReflexRequest } from '../../src/reflex.ts';
 import type { ConsoleLine } from '../../../rig/src/senses.ts';
@@ -138,4 +138,16 @@ test('restart: a failing clock still hears the lines after heardUntil, and a fai
   const r2 = mk([line(9, 'hana', 'ada, hello')], { hello: ['question', 'me'] }, { now: async () => 9, heard: async (s) => { if (fail) { fail = false; throw new Error('console'); } return [line(9, 'hana', 'ada, hello')].filter((l) => l.tick > s); } });
   assert.equal(await r2.ears.poll(), undefined);
   assert.match((await r2.ears.poll())!, /ada, hello/);
+});
+
+test('an order of the moment stops being a rule after ORDER_TICKS; a stop, a pattern and a younger order stay', async () => {
+  const book = new Rulebook();
+  const add = (words: string, tick: number, kind: 'instruction' | 'pattern' = 'instruction') => book.add({ words, speaker: 'hana', tick, kind, rule: words, scope: { kind: 'phase', value: '' } }).id;
+  const old = add('remove the iron chest', 100), stop = add('stop mining there', 100), pattern = add('use yellow belts', 100, 'pattern'), young = add('bring me coal', 200);
+  const NOW = 100 + ORDER_TICKS;
+  const { ears, spans } = mk([], {}, { book, now: async () => NOW });
+  await ears.poll();
+  assert.deepEqual(book.active().map((r) => r.id), [stop, pattern, young]);
+  assert.equal(book.all().find((r) => r.id === old)!.state, 'done');
+  assert.equal(spans.filter((s) => s.name === 'order_over').length, 1);
 });

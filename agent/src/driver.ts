@@ -92,7 +92,7 @@ export type DriverOptions = {
    * Play-session mode (--stay): the run does not end while goals are open and it can act (units marked done by an earlier run are reopened when the
    * senses say they do not hold), and when everything holds it stands by: upkeep, and one model call every helpEveryMs or when chatWaiting says a chat line arrived.
    */
-  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number; /** Says one line in game chat (hands.chat, no model turn). Without it the stuck line goes to the board only. */ say?: (line: string) => Promise<void>; /** An order or a line naming this agent is waiting: after one chat abort of a final sequence only this stops the next one. */ chatUrgent?: () => Promise<boolean>; /** Empties the hand and closes any window: run after a final sequence was stopped by chat. */ settle?: () => Promise<void> };
+  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number; /** Says one line in game chat (hands.chat, no model turn). Without it the stuck line goes to the board only. */ say?: (line: string) => Promise<void>; /** An order or a line naming this agent is waiting: after one chat abort of a final sequence only this stops the next one. */ chatUrgent?: () => Promise<boolean>; /** Owner lines served so far: a turn in which it grew says nothing about its goal by claiming blocked. */ served?: () => number; /** Empties the hand and closes any window: run after a final sequence was stopped by chat. */ settle?: () => Promise<void> };
 };
 
 export type GoalLine = { id: string; title: string; depth: number; status: Verdict['status']; reason: string };
@@ -749,7 +749,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '')) + await deathText();
       /** Whether what this turn works on holds now: the fresh verdict, so a goal that was done before and broke is not taken for repaired. */
       const holdsNow = (): boolean => (final ? !b.failing().length : b.standing(goal!.id).status === 'done');
-      const about = final ? () => b.failing() : () => [goal!], from = unit;
+      const about = final ? () => b.failing() : () => [goal!], from = unit, servedBefore = o.stay?.served?.() ?? 0;
       const r = await modelTurn(looking ? 'look' : final ? 'final' : fails.length ? 'unblock' : 'work', text, {
         goal: {
           holds: async () => { await check(true); return holdsNow(); }, watch: async () => watchSpec(memory, about(), await o.clock.tick()),
@@ -803,6 +803,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         const claim: Claim = { goal: goal.id, status: claimed.status, reason: claimed.reason, check: v.status, checkReason: v.reason };
         record(claim, { 'swarm.check_status': v.status, 'swarm.check_reason': v.reason });
         if (claim.status === 'blocked') {
+          // The turn did what a person asked for and ended with that: the goal is as open as before.
+          if (goal.id !== FINAL && (o.stay?.served?.() ?? 0) > servedBefore) { reports.set(goal.id, `the last attempt went to a player's request (${claim.reason.slice(0, 300)}). That is over: go on with this goal now`); continue; }
           // One attempt like any other: the next one is shown the reason; at the attempt limit the run ends as blocked.
           blockedBy.set(goal.id, claim.reason);
           reports.set(goal.id, `you declared this blocked: ${claim.reason.slice(0, REPORT_CHARS)}`);
