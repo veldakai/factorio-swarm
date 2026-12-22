@@ -135,6 +135,14 @@ test('neutralState: a character that never stands is reported as still walking',
   assert.deepEqual(await neutralState(f.p, { timeoutMs: 600 }), { ok: false, open: ['still walking'] });
 });
 
+test('neutralState: a walking key left down by a killed process is let go by the next one', async () => {
+  const f = client();
+  await f.p.key(RIGHT, true);
+  const next = new Player((f.p as any).bridge, 't'); // a new process: it holds nothing itself
+  assert.deepEqual(await neutralState(next, { timeoutMs: 3000 }), { ok: true, open: [] });
+  assert.equal(f.down.size, 0);
+});
+
 test('mine: a stop ends the hold, the button goes up, the gain so far is reported', async () => {
   const f = client();
   const r = await stopAfter(f, 700, () => f.p.mine({ name: 'iron-ore', position: { x: 1, y: 0 } }, 20_000, 500));

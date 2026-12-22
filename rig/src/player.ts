@@ -341,6 +341,8 @@ export class Player {
 
   /** Releases every key and mouse button this Player may hold. Safe when nothing is held. Throws if the release fails. */
   releaseAll(): Promise<void> { return cleanup(() => this.releaseHeld()); }
+  /** The four walking keys up, also when this Player never pressed them: a process killed while walking leaves its key down in the client. */
+  releaseWalk(): Promise<void> { return cleanup(async () => { await this.seq((['move-up', 'move-down', 'move-left', 'move-right'] as const).map((k) => ({ op: 'key', key: KEYS[k], down: false }))); }); }
   /** neutralState within ms, after which it sends nothing more: the cleanup of a stopped call. */
   neutral(ms: number): Promise<Neutral> { return cleanup(() => neutralState(this, { timeoutMs: ms }), ms); }
   /** The last step of a primitive that holds something: let go of it, also when the call was stopped meanwhile. */
@@ -2070,7 +2072,7 @@ function nearestStandable(target: Pos, r: number, obs: { boxes: number[][]; wate
 }
 
 /** What neutralState needs from a player. */
-export type NeutralHands = Pick<Player, 'self' | 'closeMap' | 'closeGui' | 'clearCursor' | 'releaseAll'> & Partial<Pick<Player, 'coveringWindows' | 'tap'>>;
+export type NeutralHands = Pick<Player, 'self' | 'closeMap' | 'closeGui' | 'clearCursor' | 'releaseAll'> & Partial<Pick<Player, 'coveringWindows' | 'tap' | 'releaseWalk'>>;
 export type Neutral = { ok: boolean; open: string[] };
 
 /**
@@ -2092,7 +2094,7 @@ export function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {})
 const settling = new WeakMap<object, Promise<unknown>>();
 
 async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
-  let clean = 0, was: string | undefined; // was: where the character was at the read before
+  let clean = 0, walks = 0, was: string | undefined; // was: where the character was at the read before
   await p.releaseAll().catch(() => {});
   let open: string[] = [];
   while (Date.now() < end) {
@@ -2111,6 +2113,7 @@ async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
       if (!stands) { // the first read, or the character still moves: nothing to press, look again
         clean = 0;
         open = ['still walking'];
+        if (s.walking?.walking && ++walks % 5 === 0) await p.releaseWalk?.().catch(() => {}); // a key held by another process, killed while walking
         await new Promise((r) => setTimeout(r, 100));
         continue;
       }
