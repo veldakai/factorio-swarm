@@ -64,11 +64,14 @@ const players = async (name: string): Promise<string[]> => withRcon(name, async 
 });
 
 /** Agent state files: the standing rule on playing as a teammate (none in ownership mode open), and a new map's chat ticks start again. */
+/** A reload of a session whose spend cap was reached starts no agent: nothing would stop it again. */
+export const mayStart = (s: Pick<Session, 'capReached'>): boolean => !s.capReached;
+
 export function seedAgents(o: Pick<PlayOpts, 'agents' | 'ownership'>, newMap: boolean, runtime: string = RUNTIME): void {
   for (const n of o.agents) {
     const book = new Rulebook(path.join(runtime, 'agents', n, 'rulebook.json'));
     const rule = o.ownership === 'open' ? undefined : STANDING_RULE;
-    if (newMap) book.resetHeard();
+    if (newMap) { book.resetHeard(); fs.rmSync(path.join(runtime, 'agents', n, 'stage.json'), { force: true }); } // the stage belongs to the old map
     for (const old of book.all()) if (old.speaker === 'play-session' && old.state === 'active' && old.rule !== rule) book.setState(old.id, 'revoked'); // an older wording, or a rule a saved session left
     if (rule && !book.all().some((r) => r.speaker === 'play-session' && r.state === 'active')) book.add({ words: 'play session standing rule', speaker: 'play-session', tick: 0, kind: 'pattern', rule, scope: { kind: 'permanent', value: '' } });
   }
@@ -248,6 +251,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       say(`agent ${p.name}: ${again ? 'restarted' : 'started'} (pid ${child.pid}), log ${path.join(sessionDir(o.name), `agent-${p.name}.log`)}`);
     };
     const startAgents = async (): Promise<void> => {
+      if (!mayStart(s)) { for (const a of s.agents) { a.state = 'stopped'; delete a.pid; } note(s, `session cap $${s.sessionCap.toFixed(2)} was reached before the reload: no agent started (swarm play reload --session-cap raises it)`); persist(); return; }
       for (const p of plan) {
         launch(p);
         const a = s.agents.find((x) => x.name === p.name)!;

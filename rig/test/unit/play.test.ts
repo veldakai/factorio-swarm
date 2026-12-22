@@ -2,7 +2,7 @@
 // the status text. No game and no network: the checks run on fakes. Secrets are invented.
 import { Rulebook } from '../../../agent/src/rulebook.ts';
 import { STANDING_RULE } from '../../../agent/src/prompt.ts';
-import { seedAgents } from '../../src/play-run.ts';
+import { mayStart, seedAgents } from '../../src/play-run.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -370,6 +370,19 @@ test('status shows how often an agent was restarted; every play agent is started
   assert.match(statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true }).join('\n'), /restarted 2 times/);
   s.agents[0].restarts = 1;
   assert.match(statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true }).join('\n'), /restarted 1 time(?!s)/);
+});
+
+test('a new map forgets the stage of the old one; a saved game keeps it; a session at its spend cap starts no agent', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-')), f = path.join(dir, 'agents', 'a1', 'stage.json');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, '{}');
+  seedAgents({ agents: ['a1'], ownership: 'norm' }, false, dir);
+  assert.equal(fs.existsSync(f), true);
+  seedAgents({ agents: ['a1'], ownership: 'norm' }, true, dir);
+  assert.equal(fs.existsSync(f), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(mayStart({ capReached: true }), false);
+  assert.equal(mayStart({ capReached: false }), true);
 });
 
 test('ownership open: no standing teammate rule, and one left by a saved session is withdrawn; norm adds it once', () => {

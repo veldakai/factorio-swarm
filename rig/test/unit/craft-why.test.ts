@@ -131,6 +131,8 @@ test('the search types the words the game shows: names whose words differ are fo
   assert.equal(shownName('long-handed-inserter'), 'long-handed inserter');
   assert.equal(shownName('stone-wall'), 'wall');
   assert.equal(shownName('fast-inserter'), 'fast inserter');
+  assert.equal(shownName('teslagun'), 'tesla gun');
+  assert.equal(shownName('fluoroketone-cooling'), 'cooling hot fluoroketone');
   for (const n of Object.keys(SHOWN_NAMES)) assert.ok(data.recipes[n], n);
 });
 

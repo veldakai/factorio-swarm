@@ -7,6 +7,7 @@ export const SHOWN_NAMES: Record<string, string> = {
   'exoskeleton-equipment': 'exoskeleton', 'fission-reactor-equipment': 'portable fission reactor', 'fusion-reactor-equipment': 'portable fusion reactor',
   'night-vision-equipment': 'nightvision', 'personal-laser-defense-equipment': 'personal laser defense', 'personal-roboport-equipment': 'personal roboport',
   'personal-roboport-mk2-equipment': 'personal roboport mk2', 'solar-panel-equipment': 'portable solar panel',
+  teslagun: 'tesla gun', 'fluoroketone-cooling': 'cooling hot fluoroketone',
 };
 /** What to type into a recipe search for this recipe. */
 export const shownName = (recipe: string): string => SHOWN_NAMES[recipe] ?? recipe.replace(/-/g, ' ');
