@@ -1047,7 +1047,7 @@
         {
           "id": "obs-loader-fix",
           "title": "Loader: no giant delete statement; stale data is visible",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "load health never fresh on unread source; pass errors; watch log"
         }
@@ -1209,7 +1209,7 @@
           "title": "Remove human protection; agents cooperate like human teammates",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing removal of human protection"
+          "note": "review fixes: furnace collect, coal floor, notices, labels, docs"
         },
         {
           "id": "loop-standstill",
