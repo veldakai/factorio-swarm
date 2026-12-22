@@ -74,6 +74,8 @@ export type DriverOptions = {
   filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void };
   /** New attack alerts (agent/src/fight-tool.ts): one line in the next prompt, and it ends a wait. */
   attack?: AttackWatch;
+  /** What a human put first for this agent on the board (Board.orders), as text. */
+  orders?: () => Promise<string[]>;
   /** SIGINT or SIGTERM of the process: the driver writes one last evaluate span and ends the run as stopped (interrupted). */
   signal?: AbortSignal;
   /** Makes the production look for these frames (the gesture: open the statistics window, pick the frame). Called before a run is called complete. */
@@ -489,7 +491,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const blocked = new Map<string, Blocked>();
   const setAside = (): Blocked[] => [...blocked.values()].filter((x) => !x.trying);
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
-  const openDuties = async (): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
+  const openDuties = async (): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t), first = await o.orders?.().catch(() => []) ?? []; return [...(attack ? [attack] : []), ...first.map((x) => `First job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now; when it stands already, say so once in chat and go on with your goal.`), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const tech = own<{ current: { name: string } | null; researched?: string[] }>('technologies'), hud = own<{ name: string } | null>('research');

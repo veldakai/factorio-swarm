@@ -476,6 +476,11 @@ export class Board {
 
   async plans(): Promise<Plan[]> { return this.withLock((s) => s.plans ?? []); }
 
+  /** What a human posted for this agent to do first: plans that begin with "NOW name:" (or "NOW:" for all). Only the command line posts as a human. */
+  async orders(agent: string): Promise<Plan[]> {
+    return (await this.plans()).filter((p) => { const m = p.by.startsWith(HUMAN_PREFIX) && p.text.match(/^NOW(?: +([\w-]+))? *:/); return !!m && (!m[1] || m[1] === agent); });
+  }
+
   /** Logs what the hands did or refused (a touch of another's build, the refusal cap), so it can be counted from events.jsonl. */
   async noted(agent: string, kind: string, fields: Record<string, unknown>): Promise<void> {
     await this.withLock((s, emit) => {

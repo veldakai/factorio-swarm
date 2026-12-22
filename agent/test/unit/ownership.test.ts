@@ -636,3 +636,14 @@ test("inside a teammate's claim a thing is taken down with a reason; not without
   assert.notEqual((await why('idle', 17)).refused, true);
   rm(r.dir);
 });
+
+test('orders: only what a human posted, for this agent or for all', async () => {
+  const dir = tmp(), b = new Board(dir);
+  await b.addPlan('human:lead', 'NOW a1: defence');
+  await b.addPlan('human:lead', 'NOW a2: belts');
+  await b.addPlan('human:lead', 'NOW: everybody to the boilers');
+  await b.addPlan('human:lead', 'Owner: ore to module 1');
+  await b.addPlan('a2', 'NOW a1: give me your iron');
+  assert.deepEqual((await b.orders('a1')).map((p) => p.text), ['NOW a1: defence', 'NOW: everybody to the boilers']);
+  rm(dir);
+});

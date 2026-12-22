@@ -165,6 +165,16 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   }) : undefined;
   // An attack on the base (an alert, wherever it is): one line before the next step, and a long tool is ended once for it.
   const attack = conn.combat && conn.memory ? attackWatch(conn.combat, conn.memory) : undefined;
+  // What the owner's side put first for this agent on the board: in every task's prompt, and one line in the middle of a task when it is new.
+  const board = d.board, orders = board ? async () => (await board.orders(a.agent)).map((p) => p.text) : undefined;
+  let ordersTold: Set<string> | undefined;
+  const newOrders = async (): Promise<string | undefined> => {
+    const now = await orders?.().catch(() => undefined);
+    if (!now) return undefined;
+    const fresh = ordersTold ? now.filter((t) => !ordersTold!.has(t)) : []; // the first look: they stand in the goal text already
+    ordersTold = new Set(now);
+    return fresh.length ? `New first job from the owner's side, before your goal: ${fresh.map((t) => JSON.stringify(t)).join('; ')}. Finish the piece in your hands, then do it.` : undefined;
+  };
   const guard = defence && { ...defence, alarm: async () => (await defence.alarm()) || !!(await attack?.wake()) };
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
@@ -229,7 +239,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
-      ...(ears || wired || attack || hooks?.beforeStep ? { beforeStep: async (signal) => [await attack?.line(), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
+      ...(ears || wired || attack || hooks?.beforeStep ? { beforeStep: async (signal) => [await attack?.line(), await newOrders(), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
     // follow-up step follows the task, with only the chat tool; when that yields nothing too, the agent types a coded line (Ears.settle, span chat_fallback).
@@ -287,7 +297,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => refuelRound(hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });

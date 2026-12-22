@@ -629,7 +629,7 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
     .map((e) => (e.type === 'character' ? `another player's character at ${pos1(e.position)} is standing on that tile: ask them on the board to step off, or build one tile over` : `${e.name} at ${pos1(e.position)}`));
   if (blockers.some(myself) && !named.length) named.push(tried ? `your own character (it could not step aside: walking to ${tried} free tile${tried > 1 ? 's' : ''} next to it failed)` : 'your own character (no free tile next to it to step to)');
   const lying = onGround.length ? `; items on the ground there (${onGround.length}) do not block a build` : '';
-  if (!named.length) return r.reason.includes('in the way') ? r : { ...r, reason: r.reason + ' (nothing is on the spot: a reach or a spot problem, move closer or look again)' + lying };
+  if (!named.length) return r.reason.includes('in the way') ? r : { ...r, reason: r.reason + ' (nothing stands on the spot: water, or out of reach. build_plan with dry_run true says what is wrong there and names a nearby shift that fits)' + lying };
   return { ...r, reason: `not placed: blocked by ${named.join(', ')}${lying}`, blocked_by: named };
 }
 
