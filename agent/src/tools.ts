@@ -17,7 +17,7 @@ import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { layBelt, placeInserter, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
-import { buildGhostsTool } from './ghosts-tool.ts';
+import { buildGhostsTool, rememberGhosts } from './ghosts-tool.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
@@ -113,6 +113,7 @@ export function validateInput(schema: Schema, input: unknown): string | null {
   for (const k of schema.required) if (!(k in o)) return `missing "${k}"`;
   for (const [k, v] of Object.entries(o)) {
     const p = schema.properties[k];
+    if (!p && k === 'reason') continue; // many tools ask for a reason: one given to a tool that does not is no mistake worth a turn
     if (!p) return `unknown argument "${k}"`;
     if (looseProps.has(p)) continue;
     if (p.type === 'array') {
@@ -245,12 +246,14 @@ export const lookAround: Tool = {
   input_schema: schema({ limit: bounded({ type: 'integer', description: 'Most entities to list, nearest first. Default 20.' }, 1, 50), refresh }, []),
   async run(h, i) {
     const limit = (i.limit as number | undefined) ?? 20;
+    const tick = await h.self().then((s) => s.tick, () => 0);
     return seen(await h.looks.around({ refresh: i.refresh as boolean | undefined }), (v: Around) => {
       const sorted = [...v.entities].sort((a, b) => a.dist - b.dist);
       const list = first(sorted, limit);
       const patches = first(v.resources, 10);
       const crossed = sorted.filter((e) => e.marked).slice(0, 10);
       const ghosts = sorted.filter((e) => e.ghost);
+      if (ghosts.length) rememberGhosts(h.looks.memory, ghosts.length, ghosts[0]!.position, { tick, wall: Date.now() });
       return {
         ...(ghosts.length ? { ghosts: { ...countBy(ghosts, (e) => e.ghost!).counts, nearest: pos(ghosts[0]!.position), farthest: pos(ghosts.at(-1)!.position), note: 'planned by a player; build_ghosts builds them as drawn' } } : {}),
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),

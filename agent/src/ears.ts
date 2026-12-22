@@ -325,7 +325,7 @@ export class Ears {
     if (r.escalate || !r.answer) {
       if (this.toOtherAgent(text)) return { did: `not classified (${(r.reason ?? 'no answer').slice(0, 60)}) but it names the other agent: not offered` };
       if (owner && this.speaksToMe(text)) await this.reply(`Sorry ${from}, I could not tell what you meant. Say it again in one short sentence?`);
-      return { note: `${said} (${owner ? 'a teammate you play with: read it with the lines before it; when it asks for something or corrects you, do it next and say so in one short line; when it is nothing for you, go on' : `could not tell what this is: ${r.reason ?? 'no answer'}; read it yourself`})`, did: `not classified (${(r.reason ?? 'no answer').slice(0, 80)})` };
+      return { note: `${said} (${owner ? 'a teammate you play with: read it with the lines before it; when it asks for something, corrects you or says something is not finished, that is work for you NOW, before your goal: do it and say so in one short line; when it is nothing for you, go on' : `could not tell what this is: ${r.reason ?? 'no answer'}; read it yourself`})`, did: `not classified (${(r.reason ?? 'no answer').slice(0, 80)})` };
     }
     const { kind, addressed_to: to } = r.answer;
     const did = `classified ${kind} to ${to}`;

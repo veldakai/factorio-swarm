@@ -1,15 +1,17 @@
 // build_ghosts reads what a player planned and hands it to build_plan as drawn: direction, order along the belt, only what the bag holds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGhostsTool, inOrder, planOf } from '../../src/ghosts-tool.ts';
+import { Memory } from '../../../rig/src/memory.ts';
+import { buildGhostsTool, ghostsLine, inOrder, planOf } from '../../src/ghosts-tool.ts';
 import type { Tool } from '../../src/tools.ts';
 
 const belt = (x: number, y: number) => ({ name: 'entity-ghost', type: 'entity-ghost', ghost: 'transport-belt', position: { x, y }, direction: 8 });
 function rig(ghosts: ReturnType<typeof belt>[], bag: Record<string, number>) {
   const calls: any[] = [];
   const plan = { name: 'build_plan', description: '', input_schema: {}, run: async (_h: unknown, i: any) => { calls.push(i); ghosts.splice(0, i.entities.length); return { ok: true, placed: { 'transport-belt': i.entities.length } }; } } as unknown as Tool;
-  const h = { nearby: async () => [...ghosts], self: async () => ({ position: { x: 0, y: 0 } }), looks: { inventory: async () => ({ value: Object.entries(bag).map(([name, count]) => ({ name, count })) }) } } as any;
-  return { tool: buildGhostsTool(plan), h, calls };
+  const memory = new Memory();
+  const h = { nearby: async () => [...ghosts], self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }), looks: { memory, inventory: async () => ({ value: Object.entries(bag).map(([name, count]) => ({ name, count })) }) } } as any;
+  return { tool: buildGhostsTool(plan), h, calls, memory };
 }
 
 test('a belt of ghosts is built from the near end on, facing as drawn, as far as the bag goes', async () => {
@@ -18,6 +20,9 @@ test('a belt of ghosts is built from the near end on, facing as drawn, as far as
   assert.deepEqual(r.calls[0].entities, [{ name: 'transport-belt', x: 0.5, y: 7.5, direction: 'south' }, { name: 'transport-belt', x: 0.5, y: 8.5, direction: 'south' }]);
   assert.deepEqual([out.ok, out.ghosts_left, out.short_of], [true, 1, { 'transport-belt': 1 }]);
   assert.match(out.next, /short_of/);
+  assert.match(ghostsLine(r.memory, 200)!, /Open job, before your goal: a player drew a plan of ghosts near 0\.5, 8\.5 \(1 seen\)/); // it stays on the mind until it stands
+  await r.tool.run(r.h, { x: 0, y: 8, dry_run: false });
+  assert.equal(ghostsLine(r.memory, 300), undefined);
 });
 
 test('dry_run counts and builds nothing; an empty bag and no ghosts say so', async () => {

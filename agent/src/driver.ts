@@ -9,6 +9,7 @@ import { contradicted, knownLines, knownNames, knownSignature, knownThings, stal
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
 import { entityNames, evaluate, rateFrames, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
+import { ghostsLine } from './ghosts-tool.ts';
 import type { StopCause } from './loop.ts';
 import type { Attrs, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
@@ -484,7 +485,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const blocked = new Map<string, Blocked>();
   const setAside = (): Blocked[] => [...blocked.values()].filter((x) => !x.trying);
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
-  const openDuties = async (): Promise<string[]> => dutyLines(memory, await gameTick(), charter, held);
+  const openDuties = async (): Promise<string[]> => { const t = await gameTick(), drawn = ghostsLine(memory, t); return [...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const tech = own<{ current: { name: string } | null; researched?: string[] }>('technologies'), hud = own<{ name: string } | null>('research');

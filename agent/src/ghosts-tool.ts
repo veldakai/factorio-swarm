@@ -1,12 +1,24 @@
 // build_ghosts: builds what a player has planned as ghosts (the see-through blue entities), exactly as drawn. Before construction robots
 // exist this is how one player lays something out and another builds it.
 import { MAX_ENTRIES, type PlanEntry } from '../../rig/src/routines/build-plan.ts';
+import type { Clock, Memory } from '../../rig/src/memory.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
 /** How far from the named place ghosts are looked for, in tiles. A long belt is followed over several calls. */
 export const GHOST_RADIUS = 100;
 const NAMES = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 export type Ghost = { name: string; x: number; y: number; direction: number; underground?: 'input' | 'output' };
+
+/** Ghosts seen and not built yet stay on the agent's mind: a plan somebody drew is an open job until it stands. */
+const KIND = 'ghosts';
+export function rememberGhosts(memory: Memory, count: number, at: { x: number; y: number }, now: Clock): void {
+  if (count) memory.remember(KIND, 'me', { count, at }, now); else memory.forget(KIND, 'me');
+}
+/** The line for the prompt while such a plan waits; undefined without one. */
+export function ghostsLine(memory: Memory, tick: number): string | undefined {
+  const g = memory.recall<{ count: number; at: { x: number; y: number } }>(KIND, 'me', { tick, wall: 0 })?.value;
+  return g && `Open job, before your goal: a player drew a plan of ghosts near ${g.at.x}, ${g.at.y} (${g.count} seen) and waits for it. Make or fetch the parts, all at once, and call build_ghosts there until ghosts_left is 0; if your teammate is on it, bring parts or go on with your goal.`;
+}
 
 /** The ghosts in building order: from the one nearest to `from`, always on to the nearest one left, so a belt is walked along once. */
 export function inOrder(ghosts: Ghost[], from: { x: number; y: number }): Ghost[] {
@@ -41,6 +53,8 @@ export function buildGhostsTool(plan: Tool): Tool {
       const read = async (): Promise<Ghost[]> => (await h.nearby(GHOST_RADIUS, { center: { x: i.x as number, y: i.y as number }, types: ['entity-ghost'], resources: false, limit: 500 }))
         .filter((e) => e.ghost).map((e) => ({ name: e.ghost!, x: e.position.x, y: e.position.y, direction: e.direction, ...(e.underground ? { underground: e.underground } : {}) }));
       const ghosts = await read();
+      const note = async (list: Ghost[]) => rememberGhosts(h.looks.memory, list.length, list[0] ?? { x: 0, y: 0 }, { tick: (await h.self()).tick, wall: Date.now() });
+      await note(ghosts);
       if (!ghosts.length) return { ok: false, reason: `no ghosts within ${GHOST_RADIUS} tiles of ${i.x}, ${i.y}: they are built already, or the place is another one` };
       const needs: Record<string, number> = {}, short: Record<string, number> = {};
       for (const g of ghosts) needs[g.name] = (needs[g.name] ?? 0) + 1;
@@ -53,7 +67,8 @@ export function buildGhostsTool(plan: Tool): Tool {
       const now = inOrder(ghosts, (await h.self()).position).filter((g) => (have[g.name] ?? 0) > 0 && (have[g.name]!--, true)).slice(0, MAX_ENTRIES);
       if (!now.length) return { ok: false, reason: 'your bag holds none of what the ghosts need: craft or fetch it first', ghosts: ghosts.length, ...shortOf } as ToolResult;
       const r = await plan.run(h, { entities: now.map(planOf), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
-      const left = (await read().catch(() => ghosts)).length;
+      const rest = await read().catch(() => ghosts), left = rest.length;
+      await note(rest).catch(() => {});
       return { ...r, ...shortOf, ghosts_left: left, ...(left ? { next: Object.keys(short).length ? 'get what short_of names, then call build_ghosts again' : 'call build_ghosts again at once' } : {}) } as ToolResult;
     },
   };

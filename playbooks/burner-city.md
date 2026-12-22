@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 11
+version: 12
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -35,7 +35,8 @@ something else, fed with coal you planned for, and the first technologies starte
    If `gather` wood fails twice (it says "no trees in view"), stop looking for trees: the start has none.
    Mine coal by hand for fuel, and craft an **iron chest** (8 iron plates) instead of a wooden chest;
    a drill drops into either. The chest goals accept either kind.
-2. Stone (`gather` stone, 25 to 50): furnaces for smelting and for drills. Later from drills around a chest (Patterns), not by hand.
+2. Stone (`gather` stone, 25 to 50): furnaces for smelting and for drills. Later from drills around a chest (Patterns), not by hand:
+   look for a chest among stone drills (yours, a teammate's or the human's) and `take_from` it before you ever `gather` stone again.
 3. Coal by hand once (`gather` coal, 15): only to start the first machines. After that coal comes from drills.
 4. Iron ore by hand only until the first drill exists (about 10 to 20 ore, smelted in a furnace).
 5. First on coal: a self-feeding pair of drills (Patterns). It never runs dry, and you take your coal from it.

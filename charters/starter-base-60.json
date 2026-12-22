@@ -1,6 +1,6 @@
 {
   "name": "starter-base-60",
-  "version": 3,
+  "version": 4,
   "playbooks": [
     "road-to-the-edge",
     "electric-start",
@@ -137,7 +137,7 @@
     },
     {
       "id": "red-30",
-      "title": "Red science by machine",
+      "title": "Red science by machine, used by labs that inserters feed",
       "kind": "milestone",
       "children": [
         {
@@ -161,28 +161,10 @@
             "perMinute": 30,
             "windowMinutes": 1
           }
-        }
-      ]
-    },
-    {
-      "id": "labs-5",
-      "title": "Labs fed by inserters",
-      "kind": "milestone",
-      "children": [
-        {
-          "id": "labs-5-stand",
-          "title": "5 labs stand",
-          "kind": "task",
-          "check": {
-            "kind": "state",
-            "is": "seen_at_least",
-            "entity": "lab",
-            "count": 5
-          }
         },
         {
           "id": "labs-5-work",
-          "title": "5 labs work",
+          "title": "The labs keep up with the packs: 5 labs work (add a lab only when those that stand are all busy and packs pile up)",
           "kind": "task",
           "check": {
             "kind": "state",
