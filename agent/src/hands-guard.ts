@@ -394,6 +394,23 @@ export function gatherHands(h: Hands): GatherHands {
 }
 /** belt runs and inserters: hover, tap, seq, until and the bridge of the build gestures. */
 export function buildHands(h: Hands): BeltHands & InserterHands { return bindAll(fullOf(h)) as BeltHands & InserterHands; }
+/** The same hands, routines' full set included, that tell of every item they put down. */
+export function watchPlace(h: Hands, placed: (item: string, at: { x: number; y: number }) => Promise<void>): Hands {
+  const watched = (t: any): any => new Proxy(t, {
+    get(target, k) {
+      const v = Reflect.get(target, k, target);
+      if (k === CAP && v) return watched(v);
+      if (typeof v !== 'function') return v;
+      if (k !== 'place') return v.bind(target);
+      return async (...a: any[]) => {
+        const r = await v.apply(target, a);
+        if (r?.ok) await placed(String(a[0]), r.entity?.position ?? a[1]);
+        return r;
+      };
+    },
+  });
+  return watched(h);
+}
 /** setup_power: select and the bridge, for reading placement spots and the status of what it built. */
 export function powerHands(h: Hands): PowerHands { return bindAll(fullOf(h)) as PowerHands; }
 /** build_plan: the bridge for its read-only site look, and the screen geometry it chooses standing spots with. Every place, turn and recipe goes through the guard. */

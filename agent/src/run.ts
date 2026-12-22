@@ -319,7 +319,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
       ...(ears || wired || attack || armed || hooks?.beforeStep ? { beforeStep: async (signal) => {
         const call = await attack?.line(), order = await newOrders(), board = await wired?.beforeStep(), heard = await ears?.poll();
-        return [call, await armLines(call, [order, heard], signal), order, board, heard, await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [call, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one

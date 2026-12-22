@@ -151,6 +151,8 @@ Working in unit tests only; the sense has not run against a game.
 | Step | What happens |
 | --- | --- |
 | Notice | Each agent's "destroyed" alerts go into one list on the board: name, place, time, and the direction and recipe from a ghost or an earlier look of any agent. Losses over 150 tiles from the base are left out. |
+| Not rebuilt | A turret `clear_nest` put down. A turret or wall more than 40 tiles from every drill, furnace, machine or chest (standing or lost; belts and poles do not count): it is named once before a model step. |
+| Take off | `board_list` shows the list; its `drop` (x, y, radius, reason) takes entries off. |
 | Leave the list | The thing, or another building on its tile, is seen on an agent's screen (its own, a teammate's or a human's work), or the team took it down. |
 | Wait | A group (losses within 8 tiles of each other) is left until 45 s after its last loss, attack alert or biter seen within 24 tiles. |
 | Job | One agent gets the nearest group as a model turn before its goal: a `build_plan` call with every entry. Lines and uncovered turrets come first, covered turrets last. |

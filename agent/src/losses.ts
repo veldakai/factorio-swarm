@@ -21,6 +21,11 @@ export const KEEP_MS = 60 * 60_000;
 export const MAX_KEPT = 300;
 /** The most entities one job names (one build_plan call). */
 export const MAX_JOB = 30;
+/** A turret or wall that falls farther than this from every building that is not defence protects nothing: it is not rebuilt. */
+export const LONE_TILES = 40;
+const DEFENCE = new Set(['ammo-turret', 'electric-turret', 'wall', 'gate']);
+/** What a defence piece can stand for. Belts, inserters and poles are not here: a turret's magazine feed has them too. */
+const ANCHOR = /mining-drill|furnace|assembling-machine|boiler|steam-engine|offshore-pump|^pump$|^lab$|chest|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo/;
 const SCAN_EVERY_MS = 5000;
 /** The timer's read: a "destroyed" alert stays in the player's list for 30 s only, whatever the agent is doing meanwhile. */
 export const WATCH_MS = 10_000;
@@ -31,7 +36,7 @@ const CHEAP = new Set(['wall', 'gate', 'transport-belt', 'pipe', 'pipe-to-ground
 /** A group given up this often is dropped: the job's turns are capped for good. */
 export const GIVE_UPS = 2;
 
-export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** Something of the base that is not cheap was known near it. */ near?: boolean };
+export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean };
 
 const BELT = /transport-belt$/;
 const LINE_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'inserter', 'electric-pole', 'mining-drill', 'pipe', 'pipe-to-ground']);
@@ -80,6 +85,27 @@ const basePlaces = (memory: Memory): (Pos & { name?: string })[] => ['placed', '
   return v?.position ? [{ ...v.position, ...(v.name ? { name: v.name } : {}) }] : [];
 }));
 
+/** The buildings this agent has seen or placed that a defence piece could stand for. */
+const seenAnchors = (memory: Memory): (Pos & { name?: string })[] => [
+  ...basePlaces(memory),
+  ...memory.keys('around').flatMap((k) => ((memory.recall<{ entities?: { name?: string; position?: Pos }[] }>('around', k, { tick: 0, wall: 0 })?.value?.entities ?? [])
+    .flatMap((e) => (e.position ? [{ ...e.position, ...(e.name ? { name: e.name } : {}) }] : [])))),
+];
+
+/** Turrets an assault put down are no losses; a defence piece far from every other building is marked lone. */
+function judgeDefence(book: LossBook, memory: Memory): void {
+  const anchors = [...seenAnchors(memory), ...book.anchors, ...book.list].filter((p) => p.name && ANCHOR.test(p.name)) as Pos[];
+  for (const l of book.list) {
+    if (l.done || !DEFENCE.has(l.kind)) continue;
+    if (l.kind === 'ammo-turret' && book.assault.some((t) => same(t, l))) l.done = true;
+    else if (anchors.length) l.lone = !anchors.some((p) => dist(p, l) <= LONE_TILES); // knowing no building at all says nothing
+  }
+}
+
+/** The list in short, a line for each group of neighbours. */
+export const lossLines = (list: Loss[]): string[] => groups(list).map((g) => { const s = summary(g); return `${s.what} round ${s.centre}`; });
+export const isListed = (l: Loss): boolean => !l.done && !l.lone;
+
 /** Puts one agent's read into the list: new losses, what stands again, what the team took down itself, where it is still hot. */
 export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked: Set<string> = new Set()): void {
   const now = book.now;
@@ -114,6 +140,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     if (!l.done && solid.some((p) => dist(p, l) <= NEAR_TILES && !same(p, l))) l.near = true;
     if (!l.done) recall(l);
   }
+  judgeDefence(book, memory);
   book.list = book.list.slice(-MAX_KEPT);
   book.hot = [...book.hot.filter((h) => now - h.at < QUIET_MS && !read.hot.some((p) => dist(p, h) < 4)), ...read.hot.map((p) => ({ x: p.x, y: p.y, at: now }))].slice(-100);
 }
@@ -210,7 +237,7 @@ function rank(book: LossBook, l: Loss): number {
 export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | undefined {
   const now = book.now;
   const free = (l: Loss) => !l.by || l.by === agent || book.absent(l.by);
-  const all = groups(book.list.filter((l) => !l.done));
+  const all = groups(book.list.filter(isListed));
   for (const g of all) { // a new loss joined two holders' groups: one of them has it all, or neither could take it
     const n = new Map<string, number>();
     for (const l of g) if (l.by && !book.absent(l.by)) n.set(l.by, (n.get(l.by) ?? 0) + 1);
@@ -274,6 +301,7 @@ export function lossTracker(o: LossTrackerOptions) {
   let scannedAt = -Infinity, position: Pos = { x: 0, y: 0 }, scanning: Promise<void> | undefined;
   let held = { key: '', turns: 0, left: 0 };
   const asked = new Set<string>();
+  let unnamed: Loss[] = []; // to be named in the next attack line
   const told = new Set<LossFailure>();
   const fail = (kind: LossFailure, e: unknown): undefined => {
     if (!told.has(kind)) { told.add(kind); o.failed?.(kind, String((e as Error)?.message ?? e).slice(0, 300)); }
@@ -287,7 +315,10 @@ export function lossTracker(o: LossTrackerOptions) {
       const r = await o.read(places);
       position = r.position;
       kind = 'board';
-      if (places.length || r.lost.length || r.hot.length) await o.board.losses(o.agent, (book) => noteLosses(book, r, o.memory, asked));
+      if (places.length || r.lost.length || r.hot.length) await o.board.losses(o.agent, (book) => {
+        noteLosses(book, r, o.memory, asked);
+        for (const l of book.list) if (l.lone && !l.done && !l.told) { l.told = true; unnamed.push(l); }
+      });
     } catch (e) { fail(kind, e); }
   };
   /** At most every 5 s. A failed read or a busy board is no news. */
@@ -333,6 +364,13 @@ export function lossTracker(o: LossTrackerOptions) {
   };
   return {
     scan,
+    /** The line on defence pieces left unbuilt, once: the board remembers that they were named. */
+    told(): string | undefined {
+      if (!unnamed.length) return undefined;
+      const line = `Not to be rebuilt, no building stands near: ${lossLines(unnamed).join('; ')}.`;
+      unnamed = [];
+      return line;
+    },
     /** The read under way, if any. */
     idle: (): Promise<void> => scanning ?? Promise.resolve(),
     /** Reads on a timer of its own, so that an alert is seen inside a long tool, a walk, a wait or a fight. Returns the stop. */

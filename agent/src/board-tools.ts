@@ -7,6 +7,8 @@ import { tagPlaces } from '../../rig/src/chat-text.ts';
 import { TEAMMATE_NORM } from './prompt.ts';
 import type { Ownership, OwnershipMode } from './ownership.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { isListed, lossLines } from './losses.ts';
+import { watchPlace } from './hands-guard.ts';
 import { ago, seenLying, SEEN_MS } from './seen-lying.ts';
 
 /**
@@ -16,9 +18,9 @@ import { ago, seenLying, SEEN_MS } from './seen-lying.ts';
 export const EFFECTS: Record<string, Effect> = {
   glance: 'read', look_inventory: 'read', look_around: 'read', look_at: 'read', look_map: 'read', look_patch_richness: 'read', look_crafting: 'read',
   look_production: 'read', gap_report: 'read', look_research: 'read', look_technologies: 'read', read_opened: 'read', open_map: 'read', close_map: 'read',
-  open_entity: 'read', board_list: 'read', look_by_hand: 'read',
+  open_entity: 'read', look_by_hand: 'read',
   walk_to: 'global', gear_up: 'global', repair_area: 'global', pick_item: 'global', clear_belt: 'global', craft: 'global', chat: 'global', close_gui: 'global', start_research: 'global', finish_task: 'global',
-  board_claim_task: 'global', board_claim_area: 'global', board_release: 'global', board_done: 'global', board_message: 'global', board_request: 'global', board_request_met: 'global', board_share: 'global', board_plan: 'global', board_plan_edit: 'global', board_plan_remove: 'global',
+  board_list: 'global', board_claim_task: 'global', board_claim_area: 'global', board_release: 'global', board_done: 'global', board_message: 'global', board_request: 'global', board_request_met: 'global', board_share: 'global', board_plan: 'global', board_plan_edit: 'global', board_plan_remove: 'global',
   place: { at: 'xy', item: true }, mine: { at: 'xy' }, take_from: { at: 'xy' }, insert_into: { at: 'xy' }, pick_from_slot: { at: 'xy' }, put_in_slot: { at: 'xy' },
   set_recipe: { at: 'xy' }, feed_lab: { at: 'xy' },
   gather: { body: 1 },
@@ -177,11 +179,15 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
   return [
     {
       name: 'board_list',
-      description: 'Read the shared board: area claims (yours and other agents\'), open tasks and the tasks you hold, and new messages to you.',
-      input_schema: obj({}),
-      async run() {
+      description: 'Read the shared board: area claims (yours and other agents\'), open tasks and the tasks you hold, and new messages to you. ' +
+        'Also lists what attacks destroyed and the team will rebuild (to_rebuild). drop takes entries off that list, for example when an owner says not to rebuild there; [] only reads.',
+      input_schema: obj({ drop: { type: 'array', description: 'Places to take off the rebuild list, [] for none.', items: { type: 'object', additionalProperties: false, required: ['x', 'y', 'radius', 'reason'], properties: { x: num('World x.'), y: num('World y.'), radius: num('Tiles round it.'), reason: str('Why it is not rebuilt.') } } } }),
+      async run(_h, i) {
+        let dropped = 0;
+        for (const d of (i.drop ?? []) as { x: number; y: number; radius: number; reason: string }[]) dropped += await board.dropLosses(agent, d);
+        const to_rebuild = lossLines(await board.losses(agent, (b) => b.list.filter(isListed)));
         const v = await board.list(agent);
-        return { ok: true, claims: v.claims.map(claimText), tasks: v.tasks, requests: v.requests, messages: v.messages.map(quoted) };
+        return { ok: true, ...(dropped ? { dropped } : {}), to_rebuild, claims: v.claims.map(claimText), tasks: v.tasks, requests: v.requests, messages: v.messages.map(quoted) };
       },
     },
     {
@@ -324,6 +330,13 @@ function tellsMachines(reg: ToolRegistry, board: Board, agent: string): ToolRegi
   const out = new ToolRegistry();
   for (const spec of reg.specs()) {
     const tool = reg.get(spec.name)!;
+    if (tool.name === 'clear_nest') {
+      // the turrets it puts down are written on the board as they go: one may fall before the call ends
+      out.add({ ...tool, run: (h, i, ...rest) => (tool.run as (...a: unknown[]) => Promise<ToolResult>)(watchPlace(h, async (item, at) => {
+        if (item === 'gun-turret') await board.assaultTurret(agent, at).catch(() => undefined);
+      }), i, ...rest) });
+      continue;
+    }
     if (!['craft', 'place', 'setup_power'].includes(tool.name)) { out.add(tool); continue; }
     out.add({
       ...tool,

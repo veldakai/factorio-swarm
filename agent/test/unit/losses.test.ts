@@ -260,7 +260,7 @@ test('a line that ends beside another belt: not known, and the job says what sta
 test('standing belts beside a loss that no screen shows come from an earlier look', () => {
   const s = setup();
   s.w.attack();
-  const book = { now: 1, list: [], hot: [], removals: [], turrets: [], absent: () => false } as Parameters<typeof noteLosses>[0];
+  const book = { now: 1, list: [], hot: [], removals: [], turrets: [], assault: [], anchors: [], absent: () => false } as Parameters<typeof noteLosses>[0];
   const memory = looked([belt(7.5, 0.5, 4)]);
   noteLosses(book, { tick: 5000, position: { x: 0, y: 0 }, lost: [{ name: 'transport-belt', kind: 'transport-belt', x: 8.5, y: 0.5, tick: 2 }], hot: [], places: [] }, memory);
   assert.deepEqual(book.list[0]!.ends, [belt(7.5, 0.5, 4)]);

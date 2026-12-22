@@ -123,9 +123,10 @@ const orderFor = (agent: string) => (p: Plan) => { const m = p.by.startsWith(HUM
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[] };
+type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: { x: number; y: number }[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[] };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
-export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; absent: (agent: string) => boolean };
+const MAX_ASSAULT = 300;
+export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; assault: { x: number; y: number }[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
@@ -791,10 +792,29 @@ export class Board {
     return this.withLock((s) => {
       this.touch(s, agent);
       const now = this.now();
-      const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], absent: (n) => isAbsent(s.seen?.[n], now) };
+      const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], assault: s.assault ?? [], anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now) };
       const out = f(book);
       s.losses = book.list; s.hot = book.hot;
       return out;
+    });
+  }
+
+  /** A turret an assault put down (clear_nest): it is no loss when it falls. */
+  async assaultTurret(agent: string, p: { x: number; y: number }): Promise<void> {
+    await this.withLock((s) => {
+      this.touch(s, agent);
+      s.assault = [...(s.assault ?? []), { x: p.x, y: p.y }].slice(-MAX_ASSAULT);
+    });
+  }
+
+  /** Takes entries off the list of destroyed things by place; returns how many. They stay marked, so a late alert adds nothing. */
+  async dropLosses(agent: string, at: { x: number; y: number; radius: number; reason: string }): Promise<number> {
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      const gone = (s.losses ?? []).filter((l) => !l.done && Math.hypot(l.x - at.x, l.y - at.y) <= at.radius);
+      for (const l of gone) { l.done = true; delete l.by; }
+      if (gone.length) emit({ kind: 'losses_dropped', agent, x: at.x, y: at.y, radius: at.radius, count: gone.length, reason: at.reason.slice(0, 200) });
+      return gone.length;
     });
   }
 
