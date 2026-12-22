@@ -267,6 +267,20 @@ test('the final check passes final to evaluate: reckoned fuel with only 1 item t
   assert.equal((await go(35))[0], 'complete'); // with the margin 35 coal hold to 51300
 });
 
+test('the prompt of the final check carries the first job', async () => {
+  const memory = new Memory(), prompts: string[] = [];
+  const c: Charter = { ...charter, goals: [{ id: 'fuel', title: 'Fuel a drill', kind: 'task', check: { kind: 'state', is: 'has_fuel', entity: 'burner-mining-drill', count: 1 } }] };
+  let ticks = 0;
+  memory.remember('at', 'd', { name: 'burner-mining-drill', position: { x: 1, y: 1 }, fuel: [{ name: 'coal', count: 34 }], status: 'working' }, { tick: 100, wall: 0 });
+  await runCharter({ agent: 'a1', charter: c, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (++ticks <= 1 ? 100 : 50000) }, limits: { maxFinalAttempts: 1 },
+    upkeep: { step: async () => undefined, supply: async () => ({ ran: false, ok: true, line: '' }), rounds: () => 0, notes: () => 0, watches: () => 0 } as any,
+    orders: async () => ['NOW a1: move the iron belt'],
+    runOne: async (goal) => { prompts.push(goal); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', messages: [] } as any; } });
+  const final = prompts.filter((p) => /Final check:/.test(p));
+  assert.ok(final.length > 0);
+  assert.match(final[0]!, /Your FIRST job[^\n]*move the iron belt/);
+});
+
 test('a new attack puts its line into the next prompt', async () => {
   const prompts: string[] = [], ac = new AbortController();
   let said = false;

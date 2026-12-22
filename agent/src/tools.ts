@@ -336,7 +336,7 @@ export const lookAt: Tool = {
     if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it
     const out: ToolResult = seen(r, hoveredOut);
     if (!r.ok || !out.ok) return out;
-    const line = await lineAt(h, /^(transport-belt|underground-belt|splitter)$/.test(r.value.type) ? r.value.position : r.value.type === 'mining-drill' && /belt|splitter/.test(r.value.drop_target?.name ?? '') ? r.value.drop_target!.position : undefined);
+    const line = await lineAt(h, /^(transport-belt|underground-belt|splitter)$/.test(r.value.type) ? r.value.position : r.value.type === 'mining-drill' && /belt|splitter/.test(r.value.drop_target?.name ?? '') ? r.value.drop_target!.position : undefined).catch(() => undefined);
     if (line) out.belt_line = lineText(line);
     try { return withPower(out, await powerLine(h, r.value, false)); } catch { return out; }
   },
@@ -491,7 +491,7 @@ export const mine: Tool = changing({
     'Returns what was added to your inventory. Fails with "not found", "not selectable" (something covers it), "out of reach" or "timeout". Ore tiles stay after mining; trees and rocks vanish. ' +
     'Mining one thing is slow work: for more than a couple of items use gather, which does the walking and the mining of many tiles in one call.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "iron-ore" or "tree-01".' }, x, y }),
-  run: (h, i) => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),
+  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, () => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
 
 /** Slack on top of a routine's own cap in deadlineSeconds: a routine may end a little after its limit (a walk or a look in progress). */
@@ -667,7 +667,7 @@ export const rotate: Tool = changing({
 /** The belt line at a place (drawn on the map, a player follows it with the eye); undefined without one or without a bridge. */
 async function lineAt(h: Hands, p: { x: number; y: number } | undefined): Promise<BeltLine | undefined> {
   const via = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } }).p;
-  return p && via?.bridge && via.name ? beltLine(via.bridge, via.name, p).catch(() => undefined) : undefined;
+  return p && via?.bridge && via.name ? beltLine(via.bridge, via.name, p) : undefined;
 }
 /** What boilers live on is asked about once before it is picked up: the last drill or a piece of the belt that feeds them. */
 const powerAsked = new Map<string, number>();
@@ -676,12 +676,20 @@ async function feedsPower(h: Hands, name: string, p: { x: number; y: number }): 
   if (!/mining-drill$|belt$|splitter$/.test(name)) return undefined;
   const key = `${name}@${p.x},${p.y}`;
   if (Date.now() - (powerAsked.get(key) ?? -Infinity) < ASK_AGAIN_MS) return undefined;
-  const at = /mining-drill$/.test(name) ? (await h.nearby(1, { center: p, resources: false, limit: 10 }).then((l) => (l as unknown as Near[]).find((e) => e.name === name), () => undefined)) : undefined;
+  const at = /mining-drill$/.test(name) ? (await h.nearby(1, { center: p, resources: false, limit: 10 }).then((l) => (l as unknown as Near[]).find((e) => e.name === name))) : undefined;
   const drop = at && dropTile(name, at.position, DIR_NAMES[at.direction / 2]);
   const line = await lineAt(h, /mining-drill$/.test(name) ? drop : p);
   if (!line?.feeds.some((f) => f.name === 'boiler')) return undefined;
   powerAsked.set(key, Date.now());
-  return `not picked up yet: it belongs to the belt that keeps the BOILERS burning (${lineText(line)}). Without it the electricity goes. Put the replacement in place first; to pick it up all the same, call again`;
+  return `not taken away yet: it belongs to the belt that keeps the BOILERS burning (${lineText(line)}). Without it the electricity goes. Put the replacement in place first; to take it all the same, call again`;
+}
+/** Every tool that takes a building away goes through this: it asks once for the boilers' sake; a check that fails lets the removal go on and says so. */
+async function guardingPower(h: Hands, name: string, p: { x: number; y: number }, act: () => Promise<ToolResult>): Promise<ToolResult> {
+  let ask: string | undefined, unchecked = false;
+  try { ask = await feedsPower(h, name, p); } catch { unchecked = true; }
+  if (ask) return { ok: false, reason: ask };
+  const r = await act();
+  return unchecked ? { ...r, note: 'the belt could not be checked: whether this fed the boilers is not known. Look at the boilers' } : r;
 }
 
 export const pickUpEntity: Tool = changing({
@@ -690,10 +698,7 @@ export const pickUpEntity: Tool = changing({
     'Pick up a building (hold the mining button on it): it goes back to your inventory with everything inside it. Use it to undo a misplaced belt, inserter or machine, or to help take a build down. ' +
     'Fails with "not found" or "cannot be picked up".',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y }),
-  run: async (h, i) => {
-    const power = await feedsPower(h, i.name as string, { x: i.x as number, y: i.y as number });
-    return power ? { ok: false, reason: power } : h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
-  },
+  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, () => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
 }, ['inventory', 'around', 'at']);
 
 export const placeInserterTool: Tool = checkingPower(changing({

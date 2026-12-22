@@ -25,13 +25,14 @@ const world = () => {
 const isStand = (p: string) => /Every goal of the charter holds: all goals are done/.test(p);
 
 /** One run: sleep(n) is called between polls; hook may change the world; the run ends by abort after maxSleeps. */
-async function run(o: { hook?: (n: number, w: ReturnType<typeof world>) => void; chat?: () => boolean; maxSleeps?: number; team?: (board: Board, clock: { t: number }) => Team; helpEveryMs?: number; stay?: boolean; onTurn?: (goal: string, w: ReturnType<typeof world>) => void; seed?: LatchState; latches?: LatchState[]; failStand?: boolean }) {
+async function run(o: { hook?: (n: number, w: ReturnType<typeof world>) => void; chat?: () => boolean; maxSleeps?: number; team?: (board: Board, clock: { t: number }) => Team; helpEveryMs?: number; stay?: boolean; onTurn?: (goal: string, w: ReturnType<typeof world>) => void; seed?: LatchState; latches?: LatchState[]; failStand?: boolean; orders?: () => string[] }) {
   const dir = tmp(), w = world(), board = new Board(dir), clock = { t: 1_000_000 };
   const spans: SpanRecord[] = [], said: string[] = [], prompts: string[] = [], ctl = new AbortController();
   let sleeps = 0;
   const out = await runCharter({
     agent: 'juno', charter, memory: w.memory, events: [], tracer: createTracer({ sink: (r) => spans.push(r) }), clock: { tick: async () => w.state.tick }, signal: ctl.signal,
     ...(o.team ? { team: o.team(board, clock) } : {}),
+    ...(o.orders ? { orders: async () => o.orders!() } : {}),
     ...(o.seed ? { seed: o.seed } : {}), onLatch: (s: LatchState) => { o.latches?.push(s); },
     ...(o.stay === false ? {} : { stay: { chatWaiting: async () => o.chat?.() ?? false, waitMs: 0, ...(o.helpEveryMs !== undefined ? { helpEveryMs: o.helpEveryMs } : {}), say: async (l: string) => { said.push(l); } } }),
     sleep: async () => { clock.t += 5000; sleeps++; o.hook?.(sleeps, w); if (sleeps >= (o.maxSleeps ?? 40)) ctl.abort(); },
@@ -54,6 +55,12 @@ test('every goal done in stay mode, no team: one chat line, free-play turns by n
   assert.match(turns[0]!, /A drill with coal|burner-mining-drill/, 'what stands');
   assert.match(turns[0]!, /keep research going/);
   assert.ok(r.spans.some((s) => s.name === 'team_wait' && /exhausted/.test(String(s.attributes['swarm.team_wait_reason']))));
+});
+
+test('a new NOW order wakes an agent standing by and gets one turn at once, long before the next free-play turn', async () => {
+  let orders: string[] = [];
+  const r = await run({ helpEveryMs: 3_600_000, maxSleeps: 12, orders: () => orders, hook: (n) => { if (n === 3) orders = ['NOW juno: move the iron belt']; } });
+  assert.equal(r.prompts.filter((p) => /Your FIRST job[^\n]*move the iron belt/.test(p)).length, 1);
 });
 
 test('without --stay (evaluation) the run ends as before: complete, no free play, no chat line', async () => {

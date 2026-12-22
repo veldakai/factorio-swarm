@@ -315,6 +315,30 @@ test('look_at a belt says its line; what feeds the boilers is picked up only at 
   assert.equal((await run('pick_up_entity', go('stone-furnace'), { ...belt, x: 5.5 })).ok, true);
 });
 
+test('mine and pick_up_entity ask once before the drill or belt that feeds the boilers goes; a line that cannot be read lets it go with a note', async () => {
+  const reply = JSON.stringify({ belts: 4, loaded_by: {}, also_loaded_downstream: [{ name: 'electric-mining-drill on coal', count: 2 }], feeds: [{ name: 'boiler', count: 1 }], ends: {} });
+  const go = (raw: () => Promise<unknown>) => {
+    const f = fakeHands({ nearby: async () => [{ name: 'electric-mining-drill', position: { x: 20.5, y: 20.5 }, direction: 4 }, { name: 'electric-mining-drill', position: { x: 30.5, y: 20.5 }, direction: 4 }] });
+    (f.hands.looks as any).p = { name: 'a1', bridge: { raw } };
+    return f.hands;
+  };
+  const hands = go(async () => ({ ok: true, result: reply }));
+  for (const [tool, name, x] of [['mine', 'electric-mining-drill', 20.5], ['mine', 'transport-belt', 21.5], ['pick_up_entity', 'electric-mining-drill', 30.5], ['pick_up_entity', 'transport-belt', 31.5]] as const) {
+    const first = await run(tool, hands, { name, x, y: 20.5 });
+    assert.equal(first.ok, false, `${tool} ${name}`);
+    assert.match(first.reason, /BOILERS.*further along, past this tile, 2 electric-mining-drill on coal also load it/);
+    const again = await run(tool, hands, { name, x, y: 20.5 });
+    assert.equal(again.ok, true);
+    assert.equal(again.note, undefined);
+  }
+  const broken = go(async () => ({ ok: false, error: 'boom' }));
+  for (const tool of ['mine', 'pick_up_entity']) {
+    const r = await run(tool, broken, { name: 'transport-belt', x: 41.5, y: 20.5 });
+    assert.equal(r.ok, true);
+    assert.match(r.note, /could not be checked/);
+  }
+});
+
 test('routine tools fail as results, not throws, when the game does not answer; the rotate and pick up failures pass through', async () => {
   const { hands } = fakeHands({ rotateEntity: async () => ({ ok: false, reason: 'transport-belt cannot be rotated' }), pickUpEntity: async () => ({ ok: false, reason: 'not found' }) });
   for (const [name, input] of [['place_inserter', { x: 1, y: 1, carries: 'east', item: 'inserter' }], ['lay_belt', { from_x: 1, from_y: 1, to_x: 4, to_y: 1 }], ['setup_power', { name: 'lab', x: 1, y: 1 }]] as const) {

@@ -424,7 +424,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const fp = o.team?.free ?? new FreePlay(() => Date.now());
   let playSig: string | undefined, news = true; // the board and the upkeep warning at the last slice; whether something changed since the last turn
   /** One wait (wait.ts): up to 30 s, ended by a chat line, a change of the board or the goals, a blocked goal that is due, or what the caller names. An evaluation run waits for its partner's work on the board alone. */
-  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!await o.attack?.wake() || !!await w.due?.() || (await dueBlocks()).length > 0 });
+  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!await o.attack?.wake() || !!await w.due?.() || await newOrder() || (await dueBlocks()).length > 0 });
   const identity = async (): Promise<string> => (o.team ? `${await o.team.identityLine()}\n` : '');
   /**
    * Stay mode, no goal can be worked (all hold, the rest is blocked, or a teammate's word is awaited: awaiting says whose): one slice of play, then the
@@ -445,7 +445,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       return;
     }
     const attacked = !!await o.attack?.pending(); // the line itself is in openDuties
-    if (chat || attacked || fp.ready(o.stay?.helpEveryMs)) {
+    const ordered = await newOrder();
+    if (ordered) { fp.reset(); news = true; }
+    if (chat || attacked || ordered || fp.ready(o.stay?.helpEveryMs)) {
       const free = { state: waits.length ? 'blocked' : 'after_done', changed: news, streak: fp.streak };
       fp.begin(); news = false;
       const text = afterDonePrompt({ goalsDone: b.countDone(b.report()), goalsTotal: b.nodes.length, blocked: waits.flatMap((x) => [...x.goals].map(([id, f]) => `- ${titleOf(id)}: ${f.at(-1)}`)), standing: [...await known(), ...await openDuties()], ...(turns.low ? { low: turns.low } : {}), research: researchLine(memory), board: o.team ? await o.team.boardLine().catch(() => 'the board could not be read.') : 'you play alone; what humans said in chat is in this prompt.' });
@@ -493,7 +495,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const setAside = (): Blocked[] => [...blocked.values()].filter((x) => !x.trying);
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
   /** What the owner's side put first for this agent: in a goal's prompt it stands above the goal. */
-  const firstJobs = async (): Promise<string[]> => ((await o.orders?.().catch(() => [])) ?? []).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works; when it stands already, say so once in chat.`);
+  const orderTexts = async (): Promise<string[]> => (await o.orders?.().catch(() => [])) ?? [];
+  const ordersSeen = new Set<string>(); // orders that stood in a prompt of this run
+  /** An order no prompt has carried yet: in stay mode it ends a stand and gets a turn at once. */
+  const newOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).some((x) => !ordersSeen.has(x));
+  const firstJobs = async (): Promise<string[]> => (await orderTexts()).map((x) => (ordersSeen.add(x), x)).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works; when it stands already, say so once in chat.`);
   const openDuties = async (withFirst = true): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
@@ -638,6 +644,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (turn.kind !== 'work' || turn.unit.id !== idle.unit) idle.n = 0; // in a row only: a unit that comes back later starts anew
         if ((turn.kind === 'wait' || turn.kind === 'help') && await retryNext()) continue; // a blocked goal that is due comes before helping and waiting, after open work
         if (turn.kind === 'wait') {
+          if (await newOrder()) { await playOn(); continue; }
           if (await wakeTurn('wait')) continue;
           // Stay mode: the unit needs time. After WAIT_WORK_AFTER_MS of standing a teammate's request, then a free-play turn (state waiting), takes the time.
           const early = WAIT_WORK_AFTER_MS - waiter.stood;
@@ -757,7 +764,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const fails = (final ? [...new Set([...was?.goals.values() ?? []].flat())] : was?.goals.get(goal.id)) ?? [];
       const retry = fails.length ? unblockLines(memory, b.tick, final ? blocking() : [goal], b.standings(), fails, await bodyAt()) : [];
       const verdict = b.standing(goal.id);
-      const text = await identity() + (final ? [finalText(await known()), ...retry].join('\n') : goalText(charter, goal, verdict, reports.get(goal.id), outline(), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, verdict), refuel: burnerGoal(goal), blocked: retry, first: await firstJobs(), duties: await openDuties(false) })
+      const text = await identity() + (final ? [...await firstJobs(), finalText(await known()), ...retry].join('\n') : goalText(charter, goal, verdict, reports.get(goal.id), outline(), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, verdict), refuel: burnerGoal(goal), blocked: retry, first: await firstJobs(), duties: await openDuties(false) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '')) + await deathText();
       /** Whether what this turn works on holds now: the fresh verdict, so a goal that was done before and broke is not taken for repaired. */
       const holdsNow = (): boolean => (final ? !b.failing().length : b.standing(goal!.id).status === 'done');
