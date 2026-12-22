@@ -133,3 +133,27 @@ test('clear_nest: a stop in the middle leaves no key held', when('stop'), async 
   assert.equal(r.cleared, false);
   assert.match(r.reason, /stopped/);
 });
+
+/** Measurements, run only when named: a large nest with a crowd round it (90 spread towards home, a base group behind the body), and the old one with 45. */
+for (const [name, opts] of [['crowd', { distance: 80, spread: 40, biters: 90, medium: 6, base: 8 }], ['forty-five', { distance: 55, biters: 45, medium: 3 }]] as const) {
+  test(`clear_nest measured: ${name}`, { timeout: 600_000, skip: !only?.includes(name) }, async () => {
+    const at = await setup(truth, 5, 3, 14, 500, { ...opts, research: true, evolution: 0.15 });
+    await new Promise((r) => setTimeout(r, 1500));
+    const seen = await readThreats(p.bridge, p.name, { left_top: { x: at.x - 120, y: at.y - 120 }, right_bottom: { x: at.x + 120, y: at.y + 120 } });
+    const t0 = Date.now();
+    let low = 250, sampling = true;
+    const sampler = (async () => {
+      while (sampling) {
+        low = Math.min(low, await truth(`return P.character and P.character.health or 0`));
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    })();
+    const r = await clearNest(p, { target: at, charted: seen.nests, own: seen.turrets, maxSeconds: 420, ...(process.env.NEST_TRACE ? { note: (l: string) => console.log(((Date.now() - t0) / 1000).toFixed(1), l.slice(0, 90)) } : {}) });
+    const seconds = Math.round((Date.now() - t0) / 1000);
+    sampling = false;
+    await sampler;
+    const [nestsLeft, health] = await left();
+    console.log(`measured ${name}`, JSON.stringify({ cleared: r.cleared, seconds, turretsLost: r.turrets_lost, turretsBack: r.turrets_back, standing: r.left_standing.length, magazinesUsed: 500 - r.magazines_left, low: Math.round(low), health, nestsLeft, reason: r.reason }));
+    assert.equal(r.cleared, true, r.reason);
+  });
+}
