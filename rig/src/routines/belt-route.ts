@@ -48,6 +48,9 @@ export type RouteOptions = {
   endDirection?: Dir;
   /** The last belt may face a standing belt and so feed it, from the side or from behind. */
   join?: boolean;
+  /** A pipe instead of a belt: pipe and pipe-to-ground, pairs preferred at any length, single pipes at both ends. underground is then
+   *  the most tiles a pipe pair passes under. */
+  pipe?: boolean;
 };
 export type Route = {
   ok: true;
@@ -64,6 +67,9 @@ export type NoRoute = { ok: false; reason: string; at?: Pos };
 
 // Costs in tiles of belt. A turn is worth a detour of 2, a dive one of 8 (two undergrounds cost as much iron as about ten belts), a tree one of 4.
 const TURN = 2, DIVE = 8, CLEAR = 4, ON_ORE = 8;
+// A pipe pair costs the same however far it goes, so the longest one wins, and a pair beats as many pipes as it spans.
+const PIPE_DIVE = 3;
+export const PIPE = 'pipe', PIPE_UNDER = 'pipe-to-ground';
 
 // A search knows only the standing belts, so a path may use one of its own tiles twice, or put an underground between the two ends of
 // another pair on the same axis. Such a path is searched for again without the offending step, this many times.
@@ -129,6 +135,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
     if (t && !o.join) return feeds(t);
     const u = sideInto(direction);
     if (u) return shut(u);
+    if (o.pipe) return { ok: true, entities: [{ name: PIPE, ...centre(A) }], length: 1, turns: 0, undergrounds: 0, bill: { [PIPE]: 1 }, cost: 1 };
     return { ok: true, entities: [{ name: BELT, ...centre(A), direction }], length: 1, turns: 0, undergrounds: 0, bill: { [BELT]: 1 }, cost: 1, ...(t ? { joins: { ...t, direction } } : {}) };
   }
   const max = o.underground ?? 0;
@@ -140,13 +147,14 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
   const N = w * h * 8;
   const cost = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
   const heap = new Heap();
-  const left = (x: number, y: number) => Math.abs(x - bx) + Math.abs(y - by);
+  const perTile = o.pipe && max ? Math.min(1, PIPE_DIVE / (max + 2)) : 1; // the estimate must not exceed what a tile can cost
+  const left = (x: number, y: number) => (Math.abs(x - bx) + Math.abs(y - by)) * perTile;
   let fed: Pos | undefined; // an arrival at the end that was refused because it would feed a standing belt
   let sided: BeltAt | undefined; // the same, because it would run into the side of an underground
   const push = (cell: number, d: number, dived: number, c: number, p: number, x: number, y: number) => {
     const s = (cell * 4 + d) * 2 + dived;
     if (c >= cost[s] || (cell === goal && end >= 0 && (end === (d + 2) % 4 || (dived && end !== d)))) return;
-    if (banned.states.has(s)) return;
+    if (banned.states.has(s) || (o.pipe && dived && cell === goal)) return;
     if (cell === goal && !o.join) { const t = ahead(DIRS[end >= 0 ? end : d]); if (t) { fed = t; return; } }
     if (cell === goal) { const u = sideInto(DIRS[end >= 0 ? end : d]); if (u) { sided = u; return; } }
     cost[s] = c; prev[s] = p;
@@ -171,13 +179,13 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
       if (!(cells[n] & TAKEN)) push(n, q, 0, c + 1 + (q !== d ? TURN : 0) + (cells[n] & NATURAL ? CLEAR : 0) + (cells[n] & ORE ? ON_ORE : 0), s, nx, ny);
     }
     // A dive goes on the way the items arrive: an entrance fed from the side takes only one lane. The first tile qualifies when it is known what feeds it.
-    if (max < 1 || dived || (cell === first && !o.arrive) || (cells[cell] & axis[d])) continue;
+    if (max < 1 || dived || (cell === first && (o.pipe || !o.arrive)) || (cells[cell] & axis[d])) continue;
     for (let k = 1; k <= max + 1; k++) {
       const nx = x + DX[d] * k, ny = y + DY[d] * k;
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) break;
       const n = ny * w + nx;
       if (cells[n] & axis[d]) break;
-      if (k >= 2 && !(cells[n] & TAKEN) && !banned.dives.has(`${cell}>${n}`)) push(n, d, 1, c + k + DIVE + (cells[n] & NATURAL ? CLEAR : 0) + (cells[n] & ORE ? ON_ORE : 0), s, nx, ny);
+      if (k >= 2 && !(cells[n] & TAKEN) && !banned.dives.has(`${cell}>${n}`)) push(n, d, 1, c + (o.pipe ? PIPE_DIVE : k + DIVE) + (cells[n] & NATURAL ? CLEAR : 0) + (cells[n] & ORE ? ON_ORE : 0), s, nx, ny);
     }
   }
   if (last < 0 && fed) return feeds(fed);
@@ -198,12 +206,16 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
     if (i > 0 && out !== arrive) turns++;
     const dives = next !== undefined && (next & 1) === 1;
     if (dives) undergrounds++;
+    if (o.pipe) { // a pipe-to-ground faces its open mouth: back along the way at the entrance, on along it at the exit
+      entities.push(dives ? { name: PIPE_UNDER, ...at, direction: opposite(DIRS[out]) } : s & 1 ? { name: PIPE_UNDER, ...at, direction: DIRS[arrive] } : { name: PIPE, ...at });
+      return;
+    }
     entities.push({ name: dives || s & 1 ? UNDER : BELT, ...at, direction: DIRS[out], ...(dives ? { underground: 'input' as const } : s & 1 ? { underground: 'output' as const } : {}) });
   });
   let length = 1;
   for (let i = 1; i < entities.length; i++) length += Math.abs(entities[i].x - entities[i - 1].x) + Math.abs(entities[i].y - entities[i - 1].y);
-  const out = entities[entities.length - 1].direction!, t = ahead(out);
-  return { ok: true, entities, length, turns, undergrounds, bill: billOf(entities), cost: cost[last], ...(t ? { joins: { ...t, direction: out } } : {}) };
+  const out = entities[entities.length - 1].direction, t = out && ahead(out);
+  return { ok: true, entities, length, turns, undergrounds, bill: billOf(entities), cost: cost[last], ...(t && out ? { joins: { ...t, direction: out } } : {}) };
 }
 
 /** Items a list of entities needs: every entity here is placed by the item of its name. */
@@ -262,10 +274,13 @@ local function tile(p, b) set(math.floor(p.x or p[1]), math.floor(p.y or p[2]), 
 -- Where a belt, drill or inserter drops: taken for a belt passing by, but just the place to begin one that carries those items on.
 local function drop(x, y) if not (A.start and x == A.start.x and y == A.start.y) then set(x, y, 1) end end
 local area = {{X, Y}, {X + W, Y + H}}
+-- For a pipe (A.fluid): the tiles beside anything with a fluid box are taken, except the two ends, which are there to join.
+local beside = {}
+local function isEnd(x, y) for _, p in ipairs(A.ends or {}) do if p.x == x and p.y == y then return true end end return false end
 for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'player'}) do set(math.floor(t.position.x), math.floor(t.position.y), 1) end
 local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true, character = true}
 local step = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
-for _, e in ipairs(s.find_entities_filtered{area = area}) do
+for _, e in ipairs(s.find_entities_filtered{area = A.fluid and {{X - 1, Y - 1}, {X + W + 1, Y + H + 1}} or area}) do
   local m = e.prototype.collision_mask
   if not skip[e.type] and m and next(m.layers) and shown(e) then
     local b = e.bounding_box
@@ -277,13 +292,23 @@ for _, e in ipairs(s.find_entities_filtered{area = area}) do
     else
       local natural = e.minable and (e.type == 'tree' or e.type == 'simple-entity') and e.force.name == 'neutral'
       local belt = e.type == 'transport-belt' or e.type == 'splitter' or e.type == 'underground-belt'
-      for x = x0, x1 do for y = y0, y1 do set(x, y, natural and 8 or (belt and 17 or 1)) end end
-      local d = step[e.direction]
+      for x = x0, x1 do for y = y0, y1 do set(x, y, natural and 8 or ((belt and not A.fluid) and 17 or 1)) end end
+      if A.fluid and e.fluids_count > 0 then
+        for x = x0, x1 do for y = y0, y1 do
+          for _, q in pairs(step) do if not isEnd(x + q[1], y + q[2]) then beside[#beside + 1] = {x + q[1], y + q[2]} end end
+        end end
+      end
+      -- a standing pipe-to-ground owns the line behind it as far as a pair reaches
+      if A.fluid and e.type == 'pipe-to-ground' and step[e.direction] then
+        local q = step[e.direction]
+        for k = 0, A.reach do set(math.floor(e.position.x) - q[1] * k, math.floor(e.position.y) - q[2] * k, q[1] == 0 and 2 or 4) end
+      end
+      local d = not A.fluid and step[e.direction]
       if d and (e.type == 'transport-belt' or e.type == 'splitter' or (e.type == 'underground-belt' and e.belt_to_ground_type == 'output')) then
         for x = x0, x1 do for y = y0, y1 do drop(x + d[1], y + d[2]) end end
       end
       if e.type == 'inserter' then tile(e.pickup_position, 1) drop(math.floor(e.drop_position.x), math.floor(e.drop_position.y)) end
-      if e.type == 'mining-drill' then drop(math.floor(e.drop_position.x), math.floor(e.drop_position.y)) end
+      if e.type == 'mining-drill' and not A.fluid then drop(math.floor(e.drop_position.x), math.floor(e.drop_position.y)) end
       if e.type == 'underground-belt' and e.name == A.under and d then
         local b2 = d[1] == 0 and 2 or 4
         tile(e.position, b2)
@@ -297,6 +322,7 @@ for _, e in ipairs(s.find_entities_filtered{area = area}) do
     end
   end
 end
+for _, b in ipairs(beside) do set(b[1], b[2], 1) end
 if A.ore then
   for _, e in ipairs(s.find_entities_filtered{area = area, type = 'resource'}) do
     local x, y = math.floor(e.position.x), math.floor(e.position.y)
@@ -328,12 +354,14 @@ export async function showBox(h: RouteHands, box: Box): Promise<{ ok: true; box:
 }
 
 /** The tiles of an area as a belt sees them. The area is shown first; what it did not show, or is not charted, is UNKNOWN. */
-export async function lookGround(h: RouteHands, area: Box, /** The tile a new belt begins on: what drops there does not take it. */ start?: Pos): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
+export async function lookGround(h: RouteHands, area: Box, /** The tile a new belt begins on: what drops there does not take it. */ start?: Pos,
+  /** For a pipe: its two end tiles and how far a pipe-to-ground pair reaches. */ fluid?: { ends: Pos[]; reach: number }): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
   const s = await showBox(h, { left_top: tileOf(area.left_top), right_bottom: { x: Math.ceil(area.right_bottom.x), y: Math.ceil(area.right_bottom.y) } });
   if (!s.ok) return s;
   const { left_top: a, right_bottom: b } = s.box, w = b.x - a.x, hh = b.y - a.y;
   if (w < 1 || hh < 1) return { ok: false, reason: 'the map did not show the land' };
-  const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: BELT, under: UNDER, ...(start ? { start: tileOf(start), ore: true } : {}) });
+  const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: fluid ? PIPE : BELT, under: fluid ? PIPE_UNDER : UNDER,
+    ...(start ? { start: tileOf(start), ore: true } : {}), ...(fluid ? { fluid: true, ends: fluid.ends.map(tileOf), reach: fluid.reach } : {}) });
   const g = groundOf(a.x, a.y, w, hh);
   rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 36); });
   return { ok: true, ground: g };
@@ -370,11 +398,11 @@ export type Built = Mend & {
 const add = (to: Record<string, number>, from: Record<string, number>) => { for (const [k, n] of Object.entries(from)) to[k] = (to[k] ?? 0) + n; };
 
 /** Builds a list of any length in order, part by part, with buildPlan. Stops at the first part that does not stand in full. */
-export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline: number; now: () => number; signal?: AbortSignal; into?: Built }): Promise<Built> {
+export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline: number; now: () => number; signal?: AbortSignal; into?: Built; size?: number }): Promise<Built> {
   const b: Built = o.into ?? { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
   const signal = o.signal ?? runningSignal();
   const stopped = (why: StopReason) => { b.stop = { why: 'interrupted', reason: STOP_WORDS[why], interrupted: why }; return b; };
-  for (const part of parts(list)) {
+  for (const part of parts(list, o.size)) {
     if (signal?.aborted) return stopped(stopReason(signal)!);
     const left = (o.deadline - o.now()) / 1000;
     if (left < 5) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }

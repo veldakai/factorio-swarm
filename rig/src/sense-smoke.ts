@@ -3,6 +3,7 @@
 import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import * as build from './build.ts';
+import { pipeEnd } from './routines/pipe-route.ts';
 import { beltLine } from './belt-line.ts';
 import { readByHand } from './by-hand.ts';
 import { readCombat } from './combat.ts';
@@ -123,6 +124,7 @@ export const READS: SenseRead[] = [
   read('routines/repair-area.ts', 'readDamaged', (s) => readDamaged(hands(s), s.box)),
   read('routines/repair-area.ts', 'readRoom', (s) => readRoom(hands(s))),
   read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),
+  read('routines/pipe-route.ts', 'pipeEnd', (s) => pipeEnd(hands<Parameters<typeof pipeEnd>[0]>(s), s.pos)),
   read('routines/smelter.ts', 'lanesAt', (s) => lanesAt(hands<Parameters<typeof lanesAt>[0]>(s), beltTiles(s)), noBelt),
 ];
 
@@ -139,6 +141,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'routines/assembler-row.ts:buildAssemblers': 'builds; its read is RECIPE',
   'routines/belt-route.ts:lookGround': 'moves the map; its read is GROUND',
   'routines/belt-route.ts:layRoute': 'builds; its read is JOINED',
+  'routines/pipe-route.ts:layPipe': 'builds; its reads are IRON and pipeEnd',
   'routines/coal-feed.ts:onScreenBelts': 'needs a looked-at screen; its read is ON_BELT',
 };
 

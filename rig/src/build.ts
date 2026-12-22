@@ -128,6 +128,8 @@ export type Proto = {
   supplyArea?: number; // electric poles: half side of the powered square
   wireReach?: number;
   maxUnderground?: number;
+  /** Pipe-to-ground: the farthest its other end may be, in tiles. */
+  pipeUnderground?: number;
   pickup?: Pos; drop?: Pos; // inserters, facing north
 };
 
@@ -213,6 +215,11 @@ for _, n in ipairs(A.names) do
       fluidboxes = fbs, supply_area = p.get_supply_area_distance and p.get_supply_area_distance() or nil,
       wire = p.get_max_wire_distance and p.get_max_wire_distance() or nil,
       max_underground = p.max_underground_distance or nil,
+      pipe_underground = (function() -- a pipe-to-ground keeps it on its underground connection
+        for _, f in ipairs(p.fluidbox_prototypes or {}) do
+          for _, c in ipairs(f.pipe_connections) do if c.connection_type == 'underground' then return c.max_underground_distance end end
+        end
+      end)(),
       pickup = pick and {x = pick[1] or pick.x, y = pick[2] or pick.y} or nil,
       drop = drop and {x = drop[1] or drop.x, y = drop[2] or drop.y} or nil}
   end
@@ -232,7 +239,7 @@ export async function protos(b: Bridge, names: string[]): Promise<Record<string,
       c.set(n, x ? {
         name: n, item: x.item || null, supportsDirection: x.supports_direction, box: x.box, tileWidth: x.tile_width, tileHeight: x.tile_height,
         fluidboxes: ((Array.isArray(x.fluidboxes) ? x.fluidboxes : []) as { production: string; conns: { positions: Pos[]; dir: number; flow: string }[] }[])
-          .map((f) => ({ production: f.production, conns: f.conns.map((k) => ({ ...k, dir: dirOf(k.dir)! })) })), supplyArea: x.supply_area, wireReach: x.wire, maxUnderground: x.max_underground,
+          .map((f) => ({ production: f.production, conns: f.conns.map((k) => ({ ...k, dir: dirOf(k.dir)! })) })), supplyArea: x.supply_area, wireReach: x.wire, maxUnderground: x.max_underground, pipeUnderground: x.pipe_underground,
         pickup: x.pickup, drop: x.drop,
       } : null);
     }

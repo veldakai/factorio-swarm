@@ -12,6 +12,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 3 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `route_belt` | 4 | working; unit and live tests pass (see below) |
+| `route_pipe` | 1 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
@@ -253,6 +254,28 @@ holes in it. When nothing of it stands any more, it plans anew.
 Not handled: splitters, faster belts.
 Measured (Factorio 2.1.25, background client): 69 tiles round a lake and under a belt, 65 pieces: 40.4 s, 2 turns, one pair; the
 same call again 3.8 s; three belts mended 15.3 s. 200 tiles over broken ground are planned in about 10 ms.
+
+## route_pipe
+
+Status: working, unit and live tested (`rig/test/live/pipe-route.test.ts`). `layPipe(hands, {from, to})`
+(`rig/src/routines/pipe-route.ts`, tool `route_pipe`) lays a pipe for any fluid, up to 600 tiles. Look, path, bill check,
+build and the repeat call work as in `route_belt`; the same pure router is used with `pipe: true`.
+
+| Rule | Why |
+|---|---|
+| Pipe-to-ground pairs at their full reach (10 tiles end to end, read from the prototype); single pipes at both ends and at corners | Few pieces, and one can walk over it |
+| A tile off everything with a fluid box, except at the two ends | Pipes join every neighbour by themselves |
+| Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
+| Belts are passed underground; water, cliffs and buildings are gone round or under | |
+
+`from` and `to` are the free tiles beside the two fluid connections. The result gives `needs` (pipe, pipe-to-ground),
+`missing`, `iron_plates` (for all of it and for what is missing) and, once built, `from_end` and `to_end`: the fluid
+boxes that end really joined and the fluid in the pipe there, read from the game.
+
+Measured (Factorio 2.1.25, background client): 144 tiles from a pumpjack to a refinery round a lake and under a belt, 5 pipes
+and 28 pipe-to-ground (215 iron plates): 55 s, plan 1.3 s. Crude arrived and the refinery made petroleum gas.
+
+Not handled: pumps (very long lines), teeing onto a standing pipe.
 
 ## build_smelter
 
@@ -922,7 +945,7 @@ task's own time limit).
 | `setup_power` | 170 s + 30 s |
 | `fix_power` | 150 s + 30 s |
 | `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
-| `route_belt` | 240 s + 30 s |
+| `route_belt`, `route_pipe` | 240 s + 30 s |
 | `build_smelter` | 240 s + 30 s |
 | `build_assemblers` | 330 s + 30 s |
 | `build_coal_feed` | 360 s + 30 s |

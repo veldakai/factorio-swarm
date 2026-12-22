@@ -111,7 +111,7 @@ function rechecked(h: Hands, board: Board, agent: string): Hands {
  * with no declared effect is refused. Refusals of positions are counted on the board.
  */
 /** Tools whose acts are judged again, with the help rules, by the guarded hands under them (hands-guard.ts): here only an unreadable position stops them, the claims are checked there. The routines that plan first (build_plan, route_belt, build_coal_feed, build_smelter, build_assemblers) are judged entity by entity there. lay_belt is not in it: it drags with the mouse (seq), which no gated method sees. */
-const JUDGED_BELOW = new Set(['place', 'place_inserter', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab', 'take_from', 'pick_from_slot', 'pick_up_entity', 'build_plan', 'build_ghosts', 'fix_power', 'route_belt', 'build_coal_feed', 'build_smelter', 'build_assemblers']);
+const JUDGED_BELOW = new Set(['place', 'place_inserter', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab', 'take_from', 'pick_from_slot', 'pick_up_entity', 'build_plan', 'build_ghosts', 'fix_power', 'route_belt', 'route_pipe', 'build_coal_feed', 'build_smelter', 'build_assemblers']);
 const MAX_REMEMBERED = 200;
 
 export function guardTools(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {

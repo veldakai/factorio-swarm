@@ -24,6 +24,7 @@ import { gearUp, gearHandsOf, CRAFT_WAIT_MS } from '../../rig/src/routines/gear-
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
+import { layPipe, ROUTE_PIPE, PIPE_MAX_SECONDS, PIPE_MAX_RUN } from '../../rig/src/routines/pipe-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
 import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type ClaimGround, type RowFlow, type RowSummary, type Source } from '../../rig/src/routines/assembler-row.ts';
 import { fixPower, FIX_POWER, FIX_POWER_SECONDS, type FixHands } from '../../rig/src/routines/fix-power.ts';
@@ -919,6 +920,31 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
     });
     const { failed, already, end, endDirection, cleared, ...rest } = r;
     return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(end ? { end: { ...end, faces: endDirection } } : {}), ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed) } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
+
+/** The route_pipe tool: a pipe that finds its own way. */
+export const routePipeTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'route_pipe',
+  description:
+    `Lay a pipe for water, oil or another fluid from one tile to another over charted land (up to ${PIPE_MAX_RUN} tiles). It goes mostly underground with pipe-to-ground pairs, passes under belts, goes round water, cliffs and buildings, and keeps one tile off anything with a fluid box except at the two ends. ` +
+    'The ends are the free tiles beside the fluid connections: look_at the pumpjack or machine, fluid_connections gives each pipe_tile with its way in or out and its fluid. ' +
+    'With dry_run true it only says needs (pipe, pipe-to-ground), missing in your bag and the iron plates. Call it again with the same ends to finish or repair a run. ' +
+    'Returns from_end and to_end: what each end joined and the fluid in the pipe; an empty joined means that end tile is beside no connection. Fails with "the last tile X,Y is taken", "no way for a pipe" or "the bag is short of".',
+  input_schema: schema({
+    from_x: { type: 'number', description: 'World x of the first pipe tile.' }, from_y: { type: 'number', description: 'World y of it.' },
+    to_x: { type: 'number', description: 'World x of the last pipe tile.' }, to_y: { type: 'number', description: 'World y of it.' },
+    dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
+  }),
+  routine: { name: ROUTE_PIPE.name, version: ROUTE_PIPE.version },
+  // The path is not known before the look: the ends are judged here, every part on the way again by the guarded hands.
+  effect: { cells: (i) => [['from_x', 'from_y'], ['to_x', 'to_y']].map(([a, b]) => ({ x1: Number(i[a]) - 1, y1: Number(i[b]) - 1, x2: Number(i[a]) + 1, y2: Number(i[b]) + 1 })) },
+  deadlineSeconds: () => PIPE_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
+    const r = await layPipe(routeHands(h), { from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, dryRun: i.dry_run === true, ...ctx });
+    const { failed, already, cleared, ...rest } = r;
+    return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed) } as ToolResult;
   },
 }, ['inventory', 'around', 'at']);
 
@@ -1886,7 +1912,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const told = (t: Tool): Tool => (!opts.waiter?.acted || ONLY_LOOKS.test(t.name) ? t : { ...t, run: (h, i, ctx) => { opts.waiter!.acted!(); return t.run(h, i, ctx); } });
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool,

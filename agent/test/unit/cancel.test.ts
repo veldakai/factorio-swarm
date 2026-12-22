@@ -126,7 +126,7 @@ test('chat stops gather, build_plan, route_belt, build_smelter, build_assemblers
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cancel-'));
   try {
     const reg = guardTools(defaultTools({ interrupted: async () => true }), new Board(dir), 'a1');
-    assert.deepEqual(reg.specs().map((s) => s.name).filter((n) => reg.get(n)!.watch), ['gather', 'build_plan', 'build_ghosts', 'route_belt', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'fix_power', 'refuel_round', 'wait_until', 'fight', 'clear_nest']);
+    assert.deepEqual(reg.specs().map((s) => s.name).filter((n) => reg.get(n)!.watch), ['gather', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'fix_power', 'refuel_round', 'wait_until', 'fight', 'clear_nest']);
     const slowMine = fakeHands({ mine: async () => { await sleep(700); return { ok: true, gained: { 'iron-ore': 1 } }; }, nearby: async () => [{ name: 'iron-ore', type: 'resource', position: { x: 2, y: 2 }, minable: true, dist: 1 }] });
     const g = await callTool(reg.get('gather')!, slowMine.hands, { resource: 'iron-ore', count: 50 }, { limitMs: 60_000 });
     assert.equal(g.result.interrupted, 'chat', JSON.stringify(g));
