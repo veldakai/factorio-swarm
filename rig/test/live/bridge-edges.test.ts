@@ -94,6 +94,35 @@ test('a key pressed again by a living connection is not released with the dead o
   await until('stopped', async () => !(await walking()), 1500);
 });
 
+test('a key held by two connections stays down until the last of them ends', async () => {
+  await arena(truth);
+  assert.ok((await b.raw({ op: 'key', key: 'W', down: true })).ok); // the living one pressed first
+  await until('walking', walking, 3000);
+  const other = await Bridge.connect(env.sock);
+  assert.ok((await other.raw({ op: 'key', key: 'W', down: true })).ok);
+  other.close();
+  await sleep(700);
+  const still = await walking();
+  await b.raw({ op: 'key', key: 'W', down: false });
+  assert.ok(still, 'closing the second connection released the key of the first');
+  await until('stopped', async () => !(await walking()), 1500);
+});
+
+test('a failed sequence does not release a key another connection holds', async () => {
+  await arena(truth);
+  assert.ok((await b.raw({ op: 'key', key: 'W', down: true })).ok);
+  await until('walking', walking, 3000);
+  const other = await Bridge.connect(env.sock);
+  after(() => other.close());
+  const r = await other.raw({ op: 'seq', steps: [{ op: 'nonsense' }, { op: 'key', key: 'W', down: true }, { op: 'wait', ms: 50 }, { op: 'key', key: 'W', down: false }] });
+  await sleep(700);
+  const still = await walking();
+  await b.raw({ op: 'key', key: 'W', down: false });
+  assert.equal(r.failed_step, 0);
+  assert.ok(still, 'the failed sequence released the key of another connection');
+  await until('stopped', async () => !(await walking()), 1500);
+});
+
 test('a click that timed out never happens; a release that timed out does', async () => {
   const me = await arena(truth);
   const at = { x: Math.floor(me.x) + 3.5, y: Math.floor(me.y) + 0.5 };
@@ -142,12 +171,15 @@ test('a sequence that fails half way releases what is left to release', async ()
 });
 
 test('a runaway query is stopped, also one that catches errors, and the next query works', async (t) => {
-  for (const code of ['while true do end', 'while true do pcall(function() while true do end end) end', `local t = {} for i = 1, 9 do t[i] = i end table.sort(t, function() while true do end end)`]) {
+  stalled = true; // each stops the game for 3 s
+  for (const code of ['while true do end', 'while true do local all = game.surfaces[1].find_entities_filtered{} end', 'while true do pcall(function() while true do end end) end', `local t = {} for i = 1, 9 do t[i] = i end table.sort(t, function() while true do end end)`]) {
     const t0 = Date.now();
     const r = await b.raw({ op: 'lua', code });
-    t.diagnostic(`${Date.now() - t0} ms: ${r.error}`);
+    const took = Date.now() - t0;
+    t.diagnostic(`${took} ms: ${r.error}`);
     assert.equal(r.ok, false);
-    assert.match(String(r.error), /query stopped after \d+ instructions/);
+    assert.match(String(r.error), /query stopped after 3 s/);
+    assert.ok(took < 5000, `stopped after ${took} ms`);
     assert.equal((await b.raw({ op: 'lua', code: 'local n = 0 for i = 1, 1000000 do n = n + i end return tostring(n)' })).result, '500000500000');
   }
   assert.equal(await truth('return P.connected'), true);

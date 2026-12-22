@@ -351,8 +351,18 @@ static NSDictionary *info(void) {
   return d;
 }
 
-// Which connection last pressed each key (by scancode) and mouse button; 0 is up. Main thread only.
-static int gKeyBy[512], gButtonBy[256];
+// Every connection that holds each key (by scancode) and mouse button; none is up. Main thread only.
+static NSMutableSet<NSNumber *> *gKeyBy[512], *gButtonBy[256];
+static void setHold(NSMutableSet<NSNumber *> *__strong *by, bool down, int conn) {
+  if (!down) { [*by removeAllObjects]; return; }
+  if (!*by) *by = [NSMutableSet new];
+  [*by addObject:@(conn)];
+}
+static int scancodeOf(NSDictionary *r) {
+  int sc = [r[@"scancode"] intValue];
+  if (!sc && [r[@"key"] isKindOfClass:NSString.class] && S.GetScancodeFromName) sc = S.GetScancodeFromName([r[@"key"] UTF8String]);
+  return sc;
+}
 
 static NSDictionary *inputOp(NSString *op, NSDictionary *r, int conn) {
   SDL_Window *w = mainWindow();
@@ -360,12 +370,11 @@ static NSDictionary *inputOp(NSString *op, NSDictionary *r, int conn) {
   assertFocus(w);
   uint64_t ts = nowNS();
   if ([op isEqual:@"key"]) {
-    int sc = [r[@"scancode"] intValue];
-    if (!sc && [r[@"key"] isKindOfClass:NSString.class] && S.GetScancodeFromName) sc = S.GetScancodeFromName([r[@"key"] UTF8String]);
+    int sc = scancodeOf(r);
     if (!sc) return err([NSString stringWithFormat:@"unknown key %@", r[@"key"]]);
     if (!S.SendKeyboardKey) return err(@"SDL_SendKeyboardKey missing");
     S.SendKeyboardKey(ts, 1, 0, sc, [r[@"down"] boolValue]);
-    if (sc > 0 && sc < 512) gKeyBy[sc] = [r[@"down"] boolValue] ? conn : 0;
+    if (sc > 0 && sc < 512) setHold(&gKeyBy[sc], [r[@"down"] boolValue], conn);
     return OK();
   }
   if ([op isEqual:@"text"]) {
@@ -382,7 +391,7 @@ static NSDictionary *inputOp(NSString *op, NSDictionary *r, int conn) {
     if (!S.SendMouseButton) return err(@"SDL_SendMouseButton missing");
     uint8_t b = (uint8_t)[r[@"button"] intValue];
     S.SendMouseButton(ts, w, 1, b, [r[@"down"] boolValue]);
-    gButtonBy[b] = [r[@"down"] boolValue] ? conn : 0;
+    setHold(&gButtonBy[b], [r[@"down"] boolValue], conn);
     return OK();
   }
   if ([op isEqual:@"mouse_wheel"]) {
@@ -393,13 +402,25 @@ static NSDictionary *inputOp(NSString *op, NSDictionary *r, int conn) {
   return nil;
 }
 
-// Releases what a closed connection still holds. Queued behind its last input and never cancelled.
+// Ends this connection's hold on the key or button of a release (down false); the key goes up only if no other
+// connection holds it. False when this connection did not hold it. Main thread only.
+static bool dropHold(NSDictionary *up, int conn) {
+  bool key = [up[@"op"] isEqual:@"key"];
+  int i = key ? scancodeOf(up) : (uint8_t)[up[@"button"] intValue];
+  NSMutableSet<NSNumber *> *by = !key ? gButtonBy[i] : i > 0 && i < 512 ? gKeyBy[i] : nil;
+  if (![by containsObject:@(conn)]) return false;
+  [by removeObject:@(conn)];
+  if (!by.count) inputOp(up[@"op"], up, conn);
+  return true;
+}
+
+// Drops what a closed connection still holds. Queued behind its last input and never cancelled.
 static void releaseHeldBy(int conn) {
   dispatch_async(dispatch_get_main_queue(), ^{
     int n = 0;
-    for (int b = 0; b < 256; b++) if (gButtonBy[b] == conn) { inputOp(@"mouse_button", @{@"button": @(b), @"down": @NO}, conn); n++; }
-    for (int k = 0; k < 512; k++) if (gKeyBy[k] == conn) { inputOp(@"key", @{@"scancode": @(k), @"down": @NO}, conn); n++; }
-    if (n) blog(@"connection %d closed: released %d held keys and buttons", conn, n);
+    for (int b = 0; b < 256; b++) n += dropHold(@{@"op": @"mouse_button", @"button": @(b), @"down": @NO}, conn);
+    for (int k = 1; k < 512; k++) n += dropHold(@{@"op": @"key", @"scancode": @(k), @"down": @NO}, conn);
+    if (n) blog(@"connection %d closed: dropped its hold on %d keys and buttons", conn, n);
   });
 }
 
@@ -471,15 +492,26 @@ static void resolveGame(void) {
   F.gethookmask = dlsym(RTLD_MAIN_ONLY, "lua_gethookmask");
   F.gethookcount = dlsym(RTLD_MAIN_ONLY, "lua_gethookcount");
   F.error = dlsym(RTLD_MAIN_ONLY, "luaL_error");
+  NSMutableArray *gone = [NSMutableArray new];
+  if (!F.sethook) [gone addObject:@"lua_sethook"];
+  if (!F.gethook) [gone addObject:@"lua_gethook"];
+  if (!F.gethookmask) [gone addObject:@"lua_gethookmask"];
+  if (!F.gethookcount) [gone addObject:@"lua_gethookcount"];
+  if (!F.error) [gone addObject:@"luaL_error"];
+  if (gone.count) blog(@"warning: missing %@: lua queries run without a time limit", [gone componentsJoinedByString:@", "]);
 }
-// Stops a runaway query: a Lua count hook raises an error after this many VM instructions. From then on it fires on
-// every instruction, so a pcall inside the query cannot carry on. Time spent inside one C function is not counted.
-#define LUA_LIMIT 200000000
+// Stops a runaway query: a Lua count hook looks at the clock every LUA_CHECK_EVERY VM instructions and raises an error
+// past the deadline. From then on it fires on every instruction, so a pcall inside the query cannot carry on.
+// It cannot interrupt a C function: one long call runs to its end first.
+#define LUA_LIMIT_S 3
+#define LUA_CHECK_EVERY 100 // about a dozen calls: 1000 let a loop of 20 ms scans run 2.5 s past the deadline
 #define LUA_COUNT_MASK 8 // LUA_MASKCOUNT
+static uint64_t gLuaDeadline; // main thread only
 static void luaLimitHook(lua_State *l, void *ar) {
   (void)ar;
+  if (nowNS() < gLuaDeadline) return;
   F.sethook(l, luaLimitHook, LUA_COUNT_MASK, 1);
-  F.error(l, "query stopped after %d instructions", LUA_LIMIT);
+  F.error(l, "query stopped after %d s", LUA_LIMIT_S);
 }
 // reads a pointer without risking a crash on a bad address
 static bool readPtr(uintptr_t addr, uintptr_t *out) {
@@ -504,7 +536,8 @@ static NSDictionary *luaOnMain(NSString *code) {
   bool limit = F.sethook && F.gethook && F.gethookmask && F.gethookcount && F.error;
   void (*hook)(lua_State *, void *) = limit ? F.gethook(l) : NULL;
   int mask = limit ? F.gethookmask(l) : 0, count = limit ? F.gethookcount(l) : 0;
-  if (limit) F.sethook(l, luaLimitHook, LUA_COUNT_MASK, LUA_LIMIT);
+  gLuaDeadline = nowNS() + LUA_LIMIT_S * NSEC_PER_SEC;
+  if (limit) F.sethook(l, luaLimitHook, LUA_COUNT_MASK, LUA_CHECK_EVERY);
   if (F.loadstring(l, code.UTF8String) != 0 || F.pcallk(l, 0, 1, 0, 0, NULL) != 0) {
     const char *m = F.tolstring(l, -1, NULL);
     res = err([NSString stringWithFormat:@"lua: %s", m ?: "?"]);
@@ -684,11 +717,12 @@ static NSDictionary *handleSeq(NSDictionary *r) {
     if ([st[@"op"] isEqual:@"wait"]) res = waitMs([st[@"ms"] doubleValue], tFd) ? OK() : err(@"connection closed");
     else res = handle(st);
     if (![res[@"ok"] boolValue]) {
-      // the rest does not run, except its releases: a step that failed half way must not leave a key down
+      // the rest does not run, except its releases of what this connection holds: a step that failed half way must not
+      // leave a key down, nor take one from another connection
       int conn = tConn;
       for (NSUInteger j = i + 1; j < steps.count; j++) {
         NSDictionary *up = steps[j];
-        if (isRelease(up)) dispatch_async(dispatch_get_main_queue(), ^{ inputOp(up[@"op"], up, conn); });
+        if (isRelease(up)) dispatch_async(dispatch_get_main_queue(), ^{ dropHold(up, conn); });
       }
       return @{@"ok": @NO, @"error": res[@"error"] ?: @"?", @"failed_step": @(i)};
     }
