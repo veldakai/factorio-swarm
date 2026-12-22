@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { callTool } from '../../src/loop.ts';
 import { defaultTools, hasDied, ToolRegistry, validateInput, walkTo, type Tool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
-import { placeMakingRoom, type Hands } from '../../src/tools.ts';
+import { gatherTool, placeMakingRoom, type Hands } from '../../src/tools.ts';
+import { seenLying } from '../../src/seen-lying.ts';
+import { Memory as LookMemory } from '../../../rig/src/memory.ts';
 
 const run = (name: string, h: any, input: Record<string, unknown> = {}): Promise<any> => defaultTools().get(name)!.run(h, input);
 
@@ -695,4 +697,13 @@ test('place: a turret on ore is told to move beside the patch; a drill on ore is
   const h = { place: async (item: string, p: { x: number; y: number }) => ({ ok: true, entity: { name: item, position: p } }), nearby: async () => [{ name: 'iron-ore', type: 'resource', position: { x: 1, y: 1 } }] } as unknown as Hands;
   assert.match(String((await placeMakingRoom(h, 'gun-turret', { x: 1, y: 1 }, undefined) as Record<string, unknown>).on_ore), /stands on iron-ore/);
   assert.equal((await placeMakingRoom(h, 'burner-mining-drill', { x: 1, y: 1 }, undefined) as Record<string, unknown>).on_ore, undefined);
+});
+
+test('gather: a chest the agent saw with enough of it is offered first; too little there is not', async () => {
+  const memory = new LookMemory();
+  memory.remember('at', 'iron-chest@-47.5,51.5', { name: 'iron-chest', type: 'container', position: { x: -47.5, y: 51.5 }, contents: [{ name: 'stone', count: 100 }] }, { tick: 1, wall: Date.now() });
+  assert.equal(seenLying(memory, 'stone', Date.now(), 101), '');
+  const r = await gatherTool().run({ looks: { memory, changed: () => {} } } as unknown as Hands, { resource: 'stone', count: 25 });
+  assert.equal(r.ok, false);
+  assert.match(String((r as { reason?: string }).reason), /you saw 100 stone in the iron-chest at -47\.5, 51\.5 \(0 s ago\)\. take_from there/);
 });

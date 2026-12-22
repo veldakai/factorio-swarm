@@ -35,6 +35,7 @@ import type { GuardedHands } from './hands-guard.ts';
 import { powerLine, withPower } from './power-feedback.ts';
 import { lookThreats } from './threats-tool.ts';
 import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands } from './hands-guard.ts';
+import { seenLying, SEEN_MS } from './seen-lying.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -524,6 +525,7 @@ const chatOrDeath = (chat?: () => Promise<boolean>): NonNullable<Tool['watch']> 
 };
 
 /** The gather tool; interrupted tells when a chat line is waiting. */
+let gatherHinted = -Infinity;
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
   description:
@@ -540,7 +542,12 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
   routine: { name: GATHER.name, version: GATHER.version },
   deadlineSeconds: (i) => Math.min((i.max_seconds as number | undefined) ?? MAX_CALL_SECONDS, MAX_CALL_SECONDS) + DEADLINE_MARGIN_SECONDS,
   watch: chatOrDeath(interrupted),
-  run: (h, i, ctx) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...ctx }),
+  run: async (h, i, ctx) => {
+    // A chest the agent saw with enough of it: said once in a while, asked again it digs.
+    const lying = Date.now() - gatherHinted > SEEN_MS / 5 ? seenLying((h as Partial<Hands>).looks?.memory as Memory | undefined, String(i.resource), Date.now(), i.count as number) : '';
+    if (lying) { gatherHinted = Date.now(); return { ok: false, reason: `not started: you saw ${lying}. take_from there instead of digging by hand; if it is gone, call gather again` }; }
+    return gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...ctx });
+  },
 }, ['inventory', 'around', 'richness', 'map']); // not "at": gathering changes no machine
 export const gather: Tool = gatherTool(); // mining can exhaust ore tiles and trees, and the routine walks
 

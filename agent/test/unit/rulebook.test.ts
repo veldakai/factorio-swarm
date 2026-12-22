@@ -319,11 +319,11 @@ test('chat bridge: an owner line the reflex cannot place is read by the operator
   assert.deepEqual((await hearWith('miro', 'hmm maybe', low)).said, []);
 });
 
-test('chat bridge: an instruction that cannot be written down gets an honest reply and no rule', async () => {
+test('chat bridge: an instruction that cannot be written down is kept in the owner\'s own words, with no apology', async () => {
   const r = await hearWith('miro', 'ada, do the thing', { 'ada, do the thing': ['instruction', 'me', 0.95] }, { interpretFails: true });
-  assert.equal(r.book.all().length, 0);
-  assert.match(r.said[0], /could not turn that into something/);
-  assert.ok(!r.note!.includes('TOP PRIORITY'));
+  assert.deepEqual(r.book.all().map((x) => x.rule), ['ada, do the thing']);
+  assert.deepEqual(r.said, []);
+  assert.match(r.note!, /TOP PRIORITY/);
 });
 
 test('chat bridge: a non-owner instruction for me is no task and no rule; the reply names who may give orders', async () => {

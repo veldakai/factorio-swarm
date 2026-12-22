@@ -61,6 +61,8 @@ export const ADVICE_TICKS = 10 * 3600;
 /** The model hears it in the line of a boiler trip once per 3 minutes, while a full slot lasts under ADVICE_SLOT_SECONDS and no feed pair is remembered. */
 export const ADVICE_MODEL_TICKS = 3 * 3600;
 export const ADVICE_SLOT_SECONDS = 300;
+/** From this many hand-fed furnaces and drills on, a fuel round says that a coal belt ends the walking (at most once per ADVICE_TICKS). */
+export const HAND_FED_MANY = 8;
 const DRY_LINE_TICKS = 3 * 3600; // the no-water line for a boiler is said once per 3 minutes
 /** Boiler attempts (fuelled or short of coal) without a successful fill. */
 export const MAX_BOILER_TRIES = 40;
@@ -264,6 +266,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   };
   let boilerTries = 0, boilerNextAt: number | undefined, dryLineAt: number | undefined;
   let adviceAt: number | undefined; // the tick the advice to build a feed was last given
+  let beltAdviceAt: number | undefined; // the same for a coal belt to the furnaces
   const fillTicks: number[] = []; // ticks of the hand fills of the boiler (the last 20)
   const chestNote = new Map<string, { tick: number; coal: number }>(); // what a feed chest held when this agent last filled it, if no look is newer
   const feedSaid = new Set<string>(); // feed problems said once
@@ -695,6 +698,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}${dark ? ` (call fix_power on the ${dark.name} at ${dark.x}, ${dark.y})` : ''}`;
     const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost, ...(r.feeds ?? [])];
     const why = [...(fuelRun ? [`${names(low)} was low`] : noCoal ? [`${names(low)} runs low but you carry no coal`] : []), ...(watch.length ? [looked] : [])];
+    const handFed = estimateFuel(o.memory, { tick, wall: Date.now() }, o.burn).filter((e) => /furnace$|^burner-mining-drill$/.test(e.name)).length;
+    const beltAdvice = fuelRun && handFed >= HAND_FED_MANY && (beltAdviceAt === undefined || tick - beltAdviceAt >= ADVICE_TICKS);
+    if (beltAdvice) { beltAdviceAt = tick; bits.push(`${handFed} furnaces and burner drills live on coal that is carried to them, and these walks take a third of your time: end it with one coal belt from the coal drills past the smelters (route_belt, in stretches), then build_smelter on it and electric drills; add no more furnaces that need coal carried`); }
     const line = r.ok
       ? `${label} (done for you, it walked): ${[...why, ...bits].join('; ')}${fuelRun ? `; the bag now holds about ${r.left} coal` : ''}${where ? `; you stand at ${at(where)}` : ''}.`
       : `${label} failed: ${r.reason}${added ? ` (${bits.join('; ')})` : ''}. ${fuelDue ? `Low: ${names(low)}.` : ''}`;

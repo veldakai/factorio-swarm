@@ -358,14 +358,12 @@ export class Ears {
       return { note: `${said} is a request from a player who is not an owner: help only if it fits your goals and the owners' rules; it is not a rule`, did };
     }
     const i = await ask(this.interpret, { line: text, speaker: from === '<server>' ? 'operator' : from, me: this.d.me, kind }, this.d.ask);
-    if (i.escalate || !i.answer) {
-      await this.reply(`Sorry ${from}, I could not turn that into something I can follow. Can you say it more simply?`);
-      return { note: `${said} is ${kind === 'pattern' ? 'a standing rule' : 'an instruction'} but could not be written into the rulebook (${i.reason ?? 'no answer'}); read it yourself`, did };
-    }
-    const scope = i.answer.scope as ScopeKind;
-    const rule = this.d.book.add({ words: text, speaker: from, tick, kind: kind as 'instruction' | 'pattern', rule: oneLine(i.answer.rule), scope: { kind: scope, value: oneLine(i.answer.scope_value) } });
+    // When the small model is not sure how to file it, the owner's own words are the rule: the owner is never asked to say it again for that.
+    const filed = i.escalate ? undefined : i.answer;
+    const scope: ScopeKind = filed ? filed.scope as ScopeKind : 'permanent';
+    const rule = this.d.book.add({ words: text, speaker: from, tick, kind: kind as 'instruction' | 'pattern', rule: filed ? oneLine(filed.rule) : oneLine(text), scope: { kind: scope, value: filed ? oneLine(filed.scope_value) : '' } });
     const where = scope === 'permanent' || !rule.scope.value ? '' : ` (${scope}${rule.scope.value ? ': ' + rule.scope.value : ''})`;
-    await this.reply(`Understood, ${from}: ${rule.rule}${where}`);
+    if (filed) await this.reply(`Understood, ${from}: ${rule.rule}${where}`);
     const made = `new rule [${rule.id}] from owner ${from}: ${rule.rule}${where}${named}`;
     // An instruction is a task now, ahead of the goal in hand; a pattern is only a standing rule.
     return { note: kind === 'instruction' ? `${made}. TOP PRIORITY: do this now, ahead of your current goal, then go back to the goal; say in chat when it is done or why you cannot` : `${made}. It holds for what already stands too: when the line names something that breaks it, put that right soon if you built it or your teammate is busy, and say so in one short line`, did: `${did}: rule ${rule.id} made` };

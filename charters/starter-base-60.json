@@ -1,12 +1,12 @@
 {
   "name": "starter-base-60",
-  "version": 4,
+  "version": 5,
   "playbooks": [
     "road-to-the-edge",
     "electric-start",
     "defence"
   ],
-  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_assemblers builds a row of machines on one recipe with its belts and inserters (gears, red science with labs), build_plan places a whole row in one call; ask each with dry_run first where it has one. One boiler feeds two steam engines: a third engine needs a second boiler. Supply before machines: a science machine without gears coming by belt or inserter makes nothing, so build the gear machine first and add science machines only while the ones that stand are never short. Biters are on: after the plates, defence comes before science (playbook defence, look_threats). Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
+  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_assemblers builds a row of machines on one recipe with its belts and inserters (gears, red science with labs), build_plan places a whole row in one call; ask each with dry_run first where it has one. Coal comes by belt too: lay one coal belt from the coal patch past the copper and the iron smelting early (route_belt in stretches; it costs 3 iron plates for 2 tiles), and join build_smelter columns to it. Furnaces that live on carried coal cost you a third of your time: add no more of them. One boiler feeds two steam engines: a third engine needs a second boiler. Supply before machines: a science machine without gears coming by belt or inserter makes nothing, so build the gear machine first and add science machines only while the ones that stand are never short. Biters are on: after the plates, defence comes before science (playbook defence, look_threats). Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
   "profile": {
     "speed": "steady",
     "scale": "medium",
@@ -66,7 +66,7 @@
       "children": [
         {
           "id": "iron-rate-225",
-          "title": "225 iron plates a minute are made",
+          "title": "225 iron plates a minute are made, in smelting columns whose ore and coal come by belt: nobody carries coal to them",
           "kind": "task",
           "check": {
             "kind": "rate",
@@ -84,7 +84,7 @@
       "children": [
         {
           "id": "copper-rate-75",
-          "title": "75 copper plates a minute are made",
+          "title": "75 copper plates a minute are made, in a smelting column whose ore and coal come by belt: nobody carries coal to it",
           "kind": "task",
           "check": {
             "kind": "rate",

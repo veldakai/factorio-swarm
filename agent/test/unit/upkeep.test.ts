@@ -708,3 +708,17 @@ test('the line says what the round saw of each fuelled machine after the fuel we
   assert.match(rep.line, /after fuelling: burner-mining-drill at 10, 10 holds 20 fuel, working;/);
   assert.ok(!/stone-furnace at 30, 0 holds/.test(rep.line));
 });
+
+test('many hand-fed machines: a fuel round says a coal belt ends the walking, not again within 10 minutes', async () => {
+  const run = async (n: number) => {
+    const r = rig({ carried: 400 });
+    for (let i = 0; i < n; i++) see(r.memory, hover({ position: { x: 10 + 3 * i, y: 10 }, fuel: undefined, status: 'no_fuel' }), r.st.tick);
+    const first = (await r.up.step())!.line;
+    r.st.tick += GAP_TICKS;
+    return [first, (await r.up.step())?.line ?? ''];
+  };
+  const [a, b] = await run(8);
+  assert.match(a, /8 furnaces and burner drills live on coal that is carried .*one coal belt/);
+  assert.doesNotMatch(b, /live on coal that is carried/);
+  assert.doesNotMatch((await run(7))[0], /live on coal that is carried/);
+});
