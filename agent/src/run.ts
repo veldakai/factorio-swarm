@@ -41,6 +41,8 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { gearDuty, withGear } from './gear.ts';
+import { armer, Stocks, withArm } from './stocks.ts';
+import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
@@ -186,8 +188,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // Coded routines of this agent that are running now: the production window is not opened meanwhile (productionLook).
   let routines = 0;
   const coded = async <T>(work: () => Promise<T>): Promise<T> => { routines++; try { return await work(); } finally { routines--; } };
+  // Arming from the team's stocks (stocks.ts); built below, once the hands are.
+  let armed: ReturnType<typeof armer> | undefined, stocks: Stocks | undefined;
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
-  const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses,
+  const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, supply: (need) => coded(async () => armed?.supply(need)),
     failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined;
   const combat = read && team ? async () => { void losses?.scan(); const c = await read(); note(c, false); return c; } : read;
   // During a fight (the tool or self-defence) nothing else reads the screen: say where this agent is and that it fights.
@@ -205,6 +209,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       finally { clearInterval(beat); }
     },
     stepAway: (to) => coded(() => hands.walkTo(to, 2, 8000)),
+    rearm: (signal) => coded(async () => armed?.urgent(signal)),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;
   // An attack on the base (an alert, wherever it is): one line before the next step, and a long tool is ended once for it. In a team one
@@ -232,6 +237,20 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   } };
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
+  if (combat && conn.memory && conn.tick) {
+    stocks = new Stocks({ agent: a.agent, memory: conn.memory, tick: conn.tick, opened: () => hands.opened(), ...(d.board && a.team ? { board: d.board } : {}) });
+    armed = armer({ stocks, hands: armHandsOf(powerHands(hands) as unknown as Player), combat, tick: conn.tick, agent: a.agent, memory: conn.memory, ...(d.board && a.team ? { board: d.board } : {}),
+      look: (chest) => hands.looks.at(chest, { refresh: true }) });
+  }
+  // Said before each model step: own magazines and where the stocks are; on a call to an attack, what was fetched for it first.
+  const armLines = async (called: string | undefined, signal?: AbortSignal): Promise<string | undefined> => {
+    if (!armed || !stocks || !combat) return undefined;
+    try {
+      const got = called && !/answers it\. Keep on/.test(called) ? await coded(() => armed!.urgent(signal)) : undefined;
+      const c = await combat();
+      return [got, c.health === null ? undefined : await stocks.line(c.magazines + c.spare)].filter(Boolean).join('\n') || undefined;
+    } catch { return undefined; }
+  };
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined);
@@ -296,7 +315,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
-      ...(ears || wired || attack || hooks?.beforeStep ? { beforeStep: async (signal) => [await attack?.line(), await newOrders(), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined } : {}),
+      ...(ears || wired || attack || armed || hooks?.beforeStep ? { beforeStep: async (signal) => { const call = await attack?.line(); return [call, await armLines(call, signal), await newOrders(), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
     // follow-up step follows the task, with only the chat tool; when that yields nothing too, the agent types a coded line (Ears.settle, span chat_fallback).
@@ -333,9 +352,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
       const made = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick), roundTeam: boardRoundTeam(d.board, a.agent) } : {}) });
-      const geared = withGear(made, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick }));
       const team_ = d.board && a.team ? d.board : undefined;
-      const mended = withRepair(geared, repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick,
+      // arming stands before gear and repair: an agent without magazines is no help
+      const stocked = armed ? withArm(made, (signal) => armed!.duty(signal)) : made;
+      const geared2 = withGear(stocked, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick }));
+      const mended = withRepair(geared2, repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick,
         ...(team_ ? { claim: async (x) => (await team_.claimFuel(a.agent, [repairKey(x)], CLAIM_MS)).length > 0 } : {}) }));
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
       // A fuel round and a stand-by wait are watched for biters like a tool is.

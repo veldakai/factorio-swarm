@@ -44,6 +44,8 @@ export type DefenceOptions = {
   stepAway: (to: Pos) => Promise<unknown>;
   hands: StopHands;
   now?: () => number;
+  /** Fetches ammunition first when the fight can wait (stocks.ts decides: low, near, not at close range). The line says what was done. */
+  rearm?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For the trace. */
   onFight?: (attributes: Record<string, string | number | boolean>) => void;
 };
@@ -71,7 +73,7 @@ export function selfDefence(o: DefenceOptions): Defence {
     if (c && c.health !== null && (hurt || c.enemies.some((e) => moves(e) && e.distance <= LEASH_TILES))) trouble();
     if (c && c.health !== null && !attacker(c, hurt) && c.magazines + c.spare < LOW_MAGAZINES && now() - lowSaid >= LOW_SAID_MS) {
       lowSaid = now();
-      said.push(`You carry only ${c.magazines + c.spare} magazines: craft 10 firearm-magazine soon (4 iron plates each), before biters come.`);
+      said.push(`You carry only ${c.magazines + c.spare} magazines: take some from a team stock, else craft 10 firearm-magazine soon (4 iron plates each), before biters come.`);
     }
   };
   const alarm = async (): Promise<boolean> => {
@@ -81,6 +83,14 @@ export function selfDefence(o: DefenceOptions): Defence {
   };
   const defend = async (): Promise<void> => {
     if (!(await alarm())) return;
+    if (o.rearm && !hurt) {
+      busy = true;
+      try {
+        const got = (await stoppable((signal) => o.rearm!(signal), { hands: o.hands, limitMs: 17_000 })).value;
+        if (got) { said.push(got); readAt = -Infinity; }
+      } finally { busy = false; }
+      if (!(await alarm())) return;
+    }
     const c = last!, foe = attacker(c, hurt)!, count = c.enemies.filter(moves).reduce((n, e) => n + e.count, 0);
     busy = true;
     try {

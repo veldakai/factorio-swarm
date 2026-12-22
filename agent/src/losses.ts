@@ -256,7 +256,7 @@ export function rebuildText(group: Loss[]): string {
   }
   const { what, centre } = summary(group);
   return [
-    `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). Craft or fetch the parts, all at once.`,
+    `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). Take gun turrets and magazines from a team stock first; craft only what no stock holds. Get the parts all at once.`,
     entries.length ? `Then call build_plan with anchor_x 0, anchor_y 0, dry_run false, partial true, entities ${JSON.stringify(entries)}` : '',
     unknown.length ? `Which way these faced is not known: ${unknown.map((l) => `${l.name} at ${l.x}, ${l.y} (${beside(l)})`).join('; ')}. Look at what stands beside them (look_around) and build them as the line runs.` : '',
     group.some((l) => l.kind === 'ammo-turret') ? 'Load 10 magazines into each turret you build.' : '',
@@ -266,7 +266,7 @@ export function rebuildText(group: Loss[]): string {
 }
 
 export type LossFailure = 'read' | 'board' | 'job';
-export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void };
+export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void; /** Fetches a job's turrets and magazines from the team's stocks before the model sees it (stocks.ts). */ supply?: (need: { turrets: number; magazines: number }) => Promise<string | undefined> };
 
 /** One agent's end of the list: scan() notes what its alerts and screen say; job() is the rebuild job when it is this agent's turn. */
 export function lossTracker(o: LossTrackerOptions) {
@@ -302,6 +302,7 @@ export function lossTracker(o: LossTrackerOptions) {
       if (!scanning) scannedAt = -Infinity; // a job is given on what is there now
       await scan();
       let left: string | undefined; // a group given up after its one try
+      let turrets = 0;
       const text = await o.board.losses(o.agent, (book) => {
         const g = claimGroup(book, o.agent, position);
         if (!g) return undefined;
@@ -323,10 +324,12 @@ export function lossTracker(o: LossTrackerOptions) {
           return undefined;
         }
         held.turns++;
+        turrets = g.slice(0, MAX_JOB).filter((l) => l.kind === 'ammo-turret').length;
         return rebuildText(g);
       });
       if (left) await o.board.message(o.agent, 'lead', left);
-      return text;
+      const got = text && turrets ? await o.supply?.({ turrets, magazines: 10 * turrets }).catch(() => undefined) : undefined;
+      return got ? `${text}\n${got}` : text;
   };
   return {
     scan,

@@ -25,6 +25,7 @@ import { lookOre, ON_BELT } from './routines/coal-feed.ts';
 import { gearHandsOf } from './routines/gear-up.ts';
 import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
+import { readSpace } from './routines/arm.ts';
 
 export const CALL_MS = 10_000;
 const READ_MS = 30_000;
@@ -119,6 +120,7 @@ export const READS: SenseRead[] = [
   read('routines/gear-up.ts', 'gearHandsOf', (s) => gearHandsOf(hands(s)).gear()),
   read('routines/repair-area.ts', 'readDamaged', (s) => readDamaged(hands(s), s.box)),
   read('routines/repair-area.ts', 'readRoom', (s) => readRoom(hands(s))),
+  read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),
   read('routines/smelter.ts', 'lanesAt', (s) => lanesAt(hands<Parameters<typeof lanesAt>[0]>(s), beltTiles(s)), noBelt),
 ];
 

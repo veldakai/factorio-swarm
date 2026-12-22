@@ -1,0 +1,146 @@
+// Arming from the team's stocks (agent/src/stocks.ts, rig/src/routines/arm.ts), with fake hands over a fake chest.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import { Board } from '../../src/board.ts';
+import { armer, amongBiters, mergeStocks, share, stockOf, Stocks, ARM_GAP_TICKS } from '../../src/stocks.ts';
+import { takeStock, type ArmHands } from '../../../rig/src/routines/arm.ts';
+import type { Combat } from '../../../rig/src/combat.ts';
+
+const MAG = 'firearm-magazine';
+const at = { x: 60.5, y: 0.5 };
+
+function world(o: { count?: number; space?: number; magazines?: number } = {}) {
+  const st = { tick: 10_000, ms: 1_000_000, slots: [] as number[], space: o.space ?? 10_000, walks: 0, enemies: [] as any[], magazines: o.magazines ?? 5, pos: { x: 0, y: 0 } };
+  const fill = (n: number) => { st.slots = []; for (let left = n; left > 0; left -= 100) st.slots.push(Math.min(100, left)); };
+  fill(o.count ?? 500);
+  const chest = () => st.slots.reduce((a, b) => a + b, 0);
+  const items = () => st.slots.map((count, i) => ({ slot: i + 1, name: MAG, count })).filter((x) => x.count > 0);
+  const hands = {
+    self: async () => ({ position: st.pos, opened: 'none', cursor: null, inventory: [] }),
+    walkTo: async () => { st.walks++; return { ok: true }; },
+    openEntity: async () => ({ ok: true, opened: { inventories: { contents: { items: items(), size: 16 } } } }),
+    opened: async () => null,
+    pickFromSlot: async (_e: unknown, _r: string, slot: number, n: number) => { st.slots[slot - 1] -= n; st.magazines += n; st.space -= n; return { ok: true, item: MAG, count: n }; },
+    clearCursor: async () => ({ ok: true }), closeGui: async () => ({ ok: true }),
+    space: async () => st.space,
+  } as unknown as ArmHands;
+  const combat = async () => ({ health: 250, maxHealth: 250, position: st.pos, magazines: st.magazines, spare: 0, enemies: st.enemies }) as unknown as Combat;
+  const see = (m: Memory, count: number, tick = st.tick - 100) => m.remember('at', `iron-chest@${at.x},${at.y}`, { name: 'iron-chest', type: 'container', position: at, contents: count ? [{ name: MAG, count }] : [] }, { tick, wall: 0 });
+  const agent = (name: string, board?: Board) => {
+    const memory = new Memory();
+    const stocks = new Stocks({ agent: name, memory, tick: async () => st.tick, now: () => st.ms, ...(board ? { board } : {}) });
+    const arm = armer({ stocks, hands, combat, tick: async () => st.tick, agent: name, memory, look: async () => { see(memory, chest(), st.tick); }, ...(board ? { board } : {}) });
+    return { memory, stocks, arm };
+  };
+  return { st, chest, hands, see, agent };
+}
+const board = () => new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'stocks-')));
+const mover = (x: number, distance: number) => ({ name: 'small-biter', kind: 'unit', nearest: { x, y: 0 }, distance, count: 3 });
+
+test('the share: 200 of a large stock, half of one below 200', () => {
+  assert.deepEqual([share(500), share(200), share(199), share(1)], [200, 200, 99, 0]);
+});
+
+test('the newest look wins and an emptied chest leaves the list; a look from a later game is dropped', async () => {
+  const w = world(), a = w.agent('a');
+  w.see(a.memory, 500, 100);
+  assert.equal((await a.stocks.sync())[0]!.items[MAG], 500);
+  assert.equal(mergeStocks([stockOf('iron-chest', at, [{ name: MAG, count: 7 }], 200)], [stockOf('iron-chest', at, [{ name: MAG, count: 9 }], 100)], 10_000)[0]!.items[MAG], 7);
+  w.see(a.memory, 0, 300);
+  assert.deepEqual(await a.stocks.sync(), []);
+  assert.equal(mergeStocks([stockOf('iron-chest', at, [{ name: MAG, count: 7 }], 20_000)], [], 10_000).length, 0);
+});
+
+test('an agent low on magazines takes its share; a teammate that never saw the chest reads it off the board and the rest is right', async () => {
+  const w = world(), b = board(), a = w.agent('a', b), c = w.agent('b', b);
+  w.see(a.memory, 500);
+  const r = await a.arm.duty();
+  assert.match(r!.line, /took 200 firearm-magazine/);
+  assert.equal(w.chest(), 300);
+  assert.match(await c.stocks.line(0), /You carry 0 magazines\. Team stocks: firearm-magazine 300 at 61,1\./);
+  w.st.magazines = 0;
+  w.st.tick += 1;
+  assert.equal(await c.arm.duty(), undefined, 'the chest is claimed by the first agent for a while');
+});
+
+test('not above 60, and not twice in two minutes', async () => {
+  const w = world({ magazines: 60 }), a = w.agent('a');
+  w.see(a.memory, 500);
+  assert.equal(await a.arm.duty(), undefined);
+  w.st.magazines = 59;
+  assert.ok((await a.arm.duty())!.ok);
+  w.st.magazines = 0;
+  w.st.tick += ARM_GAP_TICKS - 1;
+  assert.equal(await a.arm.duty(), undefined);
+  w.st.tick += 1;
+  assert.ok((await a.arm.duty())!.ok);
+});
+
+test('a chest found empty leaves the list; a full bag takes nothing and backs off', async () => {
+  const w = world({ count: 0 }), a = w.agent('a');
+  w.see(a.memory, 500);
+  const r = await a.arm.duty();
+  assert.equal(r!.ok, false);
+  assert.deepEqual(await a.stocks.sync(), []);
+  const full = world({ space: 0 }), b = full.agent('b');
+  full.see(b.memory, 500);
+  assert.match((await b.arm.duty())!.line, /the bag has no room/);
+  assert.equal(full.chest(), 500);
+  full.st.tick += ARM_GAP_TICKS;
+  assert.ok(await b.arm.duty(), 'the first failure waits one gap');
+  full.st.tick += ARM_GAP_TICKS;
+  assert.equal(await b.arm.duty(), undefined, 'the second two');
+});
+
+test('the bag takes only what fits', async () => {
+  const w = world({ space: 30 });
+  const r = await takeStock(w.hands, { name: 'iron-chest', position: at }, MAG, share);
+  assert.equal(r.taken, 30);
+  assert.equal(w.chest(), 470);
+});
+
+test('no walk to a stock among biters seen in the last minute, also on the way there', async () => {
+  const w = world(), a = w.agent('a');
+  w.see(a.memory, 500);
+  w.st.enemies = [mover(30, 30)];
+  assert.equal(await a.arm.duty(), undefined);
+  assert.equal(w.st.walks, 0);
+  w.st.enemies = [];
+  w.st.ms += 59_000;
+  assert.equal(await a.arm.urgent(), undefined);
+  w.st.ms += 1000;
+  assert.match((await a.arm.urgent())!, /fetched 200/);
+  assert.equal(amongBiters([{ x: 30, y: 21, at: 0 }], { x: 0, y: 0 }, at, 0), false);
+});
+
+test('before a fight: under 20 and within 80 tiles only, never at close range', async () => {
+  const w = world({ magazines: 20 }), a = w.agent('a');
+  w.see(a.memory, 500);
+  assert.equal(await a.arm.urgent(), undefined, '20 is enough');
+  w.st.magazines = 19;
+  w.st.pos = { x: -30, y: 0 };
+  assert.equal(await a.arm.urgent(), undefined, '90 tiles is too far');
+  w.st.pos = { x: 0, y: 0 };
+  w.st.enemies = [mover(-8, 8)];
+  assert.equal(await a.arm.urgent(), undefined);
+  w.st.enemies = [];
+  assert.match((await a.arm.urgent())!, /fetched 200/);
+});
+
+test('with no stock known it hovers a few known chests and arms from what it finds', async () => {
+  const w = world(), a = w.agent('a');
+  for (let i = 0; i < 5; i++) a.memory.remember('placed', `iron-chest@${i},0`, { name: 'iron-chest', position: { x: 60.5 + i * 0, y: 0.5 + i * 0 } }, { tick: 1, wall: 0 });
+  const r = await a.arm.duty();
+  assert.match(r!.line, /took 200/);
+});
+
+test('a rebuild is supplied with the turrets and magazines it needs, no more', async () => {
+  const w = world({ magazines: 0 }), a = w.agent('a');
+  w.see(a.memory, 500);
+  assert.match((await a.arm.supply({ turrets: 0, magazines: 30 }))!, /30 firearm-magazine/);
+  assert.equal(w.chest(), 470);
+});

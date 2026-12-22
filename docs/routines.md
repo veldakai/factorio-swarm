@@ -502,6 +502,27 @@ health 250, window 1280 x 720:
 A nest of 4 spawners and 4 worms was not cleared in any of 3 earlier runs (too hurt, out of magazines, out of time;
 the character lived), so it is refused. Sizes in between are not tested.
 
+## Arming from the team's stocks
+
+A duty with no model call (`agent/src/stocks.ts`; taking: `rig/src/routines/arm.ts`). Live
+tested peaceful: 500 magazines in a chest 60 tiles away, 200 taken in 7 s (Factorio 2.1.25,
+background profile). Not tested in an attack or with three agents in a game.
+
+A stock is a chest an agent saw inside (hover, open window): firearm and piercing magazines,
+gun turrets, repair packs, walls. Team agents keep the list on the board. The newest look
+wins; an emptied chest goes off. Machines' own inventories are not stocks.
+
+| When | Rule |
+| --- | --- |
+| Quiet, under 60 magazines | walks to the nearest stock and takes 200, or half of a stock under 200; a try per 2 game minutes, doubling after failures |
+| Call to an attack or self-defence, under 20 | fetches first if a stock is within 80 tiles, at most 15 s; not with a biter within 8 tiles or while being bitten |
+| Biters seen in the last minute | no walk to a stock at them or with them on the way |
+| No stock known | hovers up to 3 chests it knows, those beside assembling machines first |
+| Rebuilding turrets | fetches the job's turrets and 10 magazines each before the model gets the job |
+| Every model step | one line: own magazines, stocks with place and count |
+
+Turret feeding by the model is only asked to take from stocks first.
+
 ## repair_area
 
 `repairArea(x, y, radius)` (`rig/src/routines/repair-area.ts`, tool `repair_area`) repairs by hand: repair pack in the hand,

@@ -493,7 +493,7 @@ export class Team {
     const feedLine = `Make them load with nobody carrying: a machine that makes magazines from a plate belt, a belt along the turrets and an inserter into each.${feed.length ? ` Not there yet: ${feed.map((g) => g.title).join('; ')}.` : ''}`;
     const text = [await this.identityLine(),
       ...(load
-        ? [`Turrets come first: ${low.length} gun turrets are empty or nearly empty: ${places}. You alone have this job. Craft ${mags} magazines (${mags * 4} iron plates) before you set out, fill each listed one with ${each}, and look_at each one after loading it. Leave the others. If plates are short, take some from a furnace or chest; still short, craft what you can and put 5 into each, emptiest first. Do not wait for plates.`]
+        ? [`Turrets come first: ${low.length} gun turrets are empty or nearly empty: ${places}. You alone have this job. Craft ${mags} magazines (${mags * 4} iron plates) before you set out, or take them from a team stock if one holds them (stocks first), fill each listed one with ${each}, and look_at each one after loading it. Leave the others. If plates are short, take some from a furnace or chest; still short, craft what you can and put 5 into each, emptiest first. Do not wait for plates.`]
         : ['You have the turret job. Do not carry magazines to turrets in this turn: work on their feed.', feedLine]),
       'Say in chat in one short line what you are doing, then call finish_task with status done and a short reason.'].join('\n');
     return { turn: { kind: 'turrets', job: { kind: 'model', job: 'turrets', text } }, taken: false };

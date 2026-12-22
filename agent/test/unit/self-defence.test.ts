@@ -87,7 +87,21 @@ test('few magazines in peace: said once in 10 minutes, nothing is stopped', asyn
   const { st, d, later } = body();
   st.c = combat({ magazines: 2 });
   assert.equal(await d.alarm(), false);
-  assert.match(d.lines()!, /^You carry only 2 magazines: craft 10 firearm-magazine soon/);
+  assert.match(d.lines()!, /^You carry only 2 magazines: take some from a team stock, else craft 10 firearm-magazine soon/);
   later(599_000); await d.alarm(); assert.equal(d.lines(), undefined);
   later(2000); await d.alarm(); assert.ok(d.lines());
+});
+
+test('a fight that can wait fetches ammunition first; a bite does not', async () => {
+  let fetched = 0;
+  const { st, d, later } = body({ rearm: async () => { fetched++; return 'Done for you first: you fetched 200.'; } });
+  st.c = combat({ enemies: [biter(12)] });
+  await d.defend();
+  assert.equal(fetched, 1);
+  assert.equal(st.fights, 1);
+  assert.match(d.lines()!, /^Done for you first: you fetched 200\./);
+  later(); st.c = combat({ health: 240, enemies: [biter(12)] }); await d.alarm();
+  later(); st.c = combat({ health: 200, enemies: [biter(12)] });
+  await d.defend();
+  assert.equal(fetched, 1);
 });
