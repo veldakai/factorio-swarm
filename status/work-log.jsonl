@@ -577,3 +577,4 @@
 {"at":"2026-12-22T16:15:44.112Z","item":"clear-nest","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"clear_nest tool: routine, tool, live test on zu/zua"}
 {"at":"2026-12-22T16:21:09.909Z","item":"exact-insert","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 52af73e..1ce18e9"}
 {"at":"2026-12-22T16:23:14.452Z","item":"exact-insert","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"insert_into never overshoots; review findings"}
+{"at":"2026-12-22T16:35:18.194Z","item":"exact-insert","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of review fixes d690a1c"}
