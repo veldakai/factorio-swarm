@@ -499,6 +499,12 @@ test('watch round: only as many tours as the window needs while all work; a mach
   assert.deepEqual(seen, [true, true, false, false]);
 });
 
+test('watch round: a machine without power is named with the tool that mends it; with none the line says nothing of it', async () => {
+  const line = async (status: string) => { const r = rig({ round: () => round(rows(2, status)) }); see(r.memory, furnaceAt(30), 1000); return (await r.up.step({ watch: watchSpec([30, 34]) }))!.line; };
+  assert.match(await line('no_power'), /2 no_power \(call fix_power on the \S+ at -?[\d.]+, -?[\d.]+\)/);
+  assert.doesNotMatch(await line('working'), /fix_power/);
+});
+
 test('watch round: never with a window open or an item in the hand, and not an attempt then', async () => {
   const r = rig({ gui: true, round: () => round(rows(1, 'working')) });
   see(r.memory, furnaceAt(30), 1000);

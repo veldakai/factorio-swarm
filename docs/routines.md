@@ -10,12 +10,13 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | Routine | Version | Status |
 |---|---|---|
 | `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
-| `build_plan` | 2 | working; live tests pass (see below) |
+| `build_plan` | 3 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `route_belt` | 3 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
+| `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
 
@@ -140,6 +141,34 @@ Measured: 6.8 s from the call to a powered lab (pump on a shore 8 tiles from the
 Measured (2.1.25, background client, seed 777 peaceful map, cold and warm): `look_shore` with no arguments from 73 to 113 tiles off the nearest water: 1.3 to 1.9 s in 2 map steps (5 to 6 s in 3 steps when the shore was 115 tiles away); the spots had a way on foot (walked to). A pond walled in 14 tiles from the lab was listed "not reachable" and not chosen; `setup_power` from 56 to 76 tiles away built at the real shore with a working engine in 23.1 s and 27.5 s.
 Not verified: two engines in a live game, a layout with pipes in a live game, setup_power on a west- or north-facing shore (`look_shore` and `place` were run live on all four facings; the unit tests cover the geometry).
 
+## fix_power
+
+Finds out why a machine has no power and mends it in one call. Tool: `fix_power {name, x, y}`.
+Working: a gap in the pole line and an empty boiler, live. Unit tested only: every other row below.
+
+1. Walks to the machine and hovers it. It has power: it says so and stops.
+2. Opens the map over the machine and the nearest pump, boiler or engine the agent remembers. With none remembered, or no
+   engine there: squares of half side 64, then 130 tiles.
+3. Reads the rectangle the map showed (`senses.powerLines`): poles, engines with their status, boilers, and which of them
+   hang on one line. Own force and charted land only.
+4. Mends the first cause, then looks again. A second cause is mended in the same call (at most 6 repairs, 150 s).
+
+| Cause | What it does |
+|---|---|
+| No pole reaches the machine | poles from the nearest line to it |
+| The line is broken: its poles hold no engine | names the two nearest poles across the gap and the distance, puts as few poles as fit evenly into it |
+| The engine hangs on no pole | poles from the engine to the line |
+| The boiler has no fuel | up to 20 coal from the bag |
+| No water, no boiler, no engine, or the engine is not joined | says so and names `setup_power` |
+| More machines than the engines feed | says so |
+
+Poles missing in the bag are made by hand first. They are never put in front of a drill or inserter. Returns `cause`,
+`did`, `placed`, `status`, and `missing` when an item lacks. A chat line, death or the time limit stops it with what was
+done; the same call goes on from there. Poles and coal go through the guarded hands, so a teammate's claim holds.
+
+Measured (2.1.28, background client, loaded machine, peaceful map; the engine 108 tiles from the drill): 20 to 27 s for a gap of
+7.62 tiles (5 runs), 39 and 40 s for an empty boiler (2 runs), walks both ways included.
+
 ## build_plan
 
 Status: working, unit and live tested (`rig/test/live/build-plan.test.ts`, `agent/test/live/build-plan-tool.test.ts`).
@@ -167,6 +196,9 @@ swapped when turned); a position off that grid is moved and listed in `moved` (a
 machines without a front (assembling machines, furnaces). An underground belt needs `underground`: input or output. The call stops
 after 5 failures in a row and when its time is up (30 s plus 2 s an entry and 4 s a recipe, at most 210 s). Inside another
 agent's claim each entry is judged on its own by the help rules.
+
+`warnings` (also in a dry run) names poles that will not join: two poles of the plan, or the plan and the nearest standing pole
+in view, farther apart in a straight line than the wire reaches (7.5 tiles for the small pole, read from the prototype).
 
 Not handled: blueprints and ghosts, fuel, and a machine that needs its recipe before it can be turned.
 
@@ -569,7 +601,7 @@ stopped it sends no input again. The code is `rig/src/cancel.ts`; the loop start
 
 | Reason | Raised by |
 |---|---|
-| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`, `build_plan`, `route_belt`, `build_assemblers`, `build_coal_feed`) |
+| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`, `build_plan`, `route_belt`, `build_assemblers`, `build_coal_feed`, `fix_power`) |
 | `timeout` | the deadline of the tool, or the end of the task's time |
 | `shutdown` | SIGINT or SIGTERM of the process |
 | `alarm`, `takeover` | nothing yet: they are for the intent queue ([agent-loop.md](agent-loop.md#intents)) |
@@ -617,6 +649,7 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `build_smelter` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
 | `build_assemblers` | as `build_smelter` | the same; the same call continues it |
 | `coal_feed` | as `build_plan`, and between two machines it fuels and two looks at the belt's end | the same; the same call continues it |
+| `fix_power` | every half second; acted on at the next input and between two steps | `interrupted: "chat"`, what was done so far; the same call goes on |
 | `setup_power`, `lay_belt`, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
 
 The question is `Ears.waiting()` (`agent/src/ears.ts`). For all but the filler it is the tool's `watch`, which stops the call with
@@ -643,6 +676,7 @@ task's own time limit).
 | `gather` | its `max_seconds` (at most 180, default 180) + 30 s |
 | `refuel_round` | 240 s + 30 s |
 | `setup_power` | 170 s + 30 s |
+| `fix_power` | 150 s + 30 s |
 | `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
 | `route_belt` | 240 s + 30 s |
 | `build_smelter` | 240 s + 30 s |
@@ -721,6 +755,8 @@ electric energy source in its prototype: inserter, assembling machine, drill, la
 | not connected (no pole's supply square covers it) | outside every supply area; nearest pole on screen with distance and supply size; a free tile for a new pole within wire reach of that pole and supply reach of the machine. No pole on screen: says so and names the remembered pole or engine |
 | connected, but its status is `no_power` or its energy buffer is empty (and it is not working) | connected, but the network has no power, then from the boilers the agent knows (on screen, hovered, placed) with their last status and age: one boiler last seen `no_input_fluid` is named as having no water (not connected to the pump); the one last seen working with coal is named with its coal and age ("the machine may be outside the pole network or the engine is saturated"); one of unknown state: check its fuel and the steam engine; several that cannot be told apart: each with last status and age |
 | connected and powered | nothing |
+
+Every such line ends with `Call fix_power on this machine.`; the line of a watch round that saw `no_power` names the machine too.
 
 Fields read, all read-only, on the entity under the cursor alone (`rig/src/senses.ts`, `Hovered.electric`): `electric_network_id` (empty =
 the tooltip's "not connected to electric network") and `energy` / `electric_buffer_size` (the satisfaction bar). The network's

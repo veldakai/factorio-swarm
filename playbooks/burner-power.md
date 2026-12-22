@@ -1,6 +1,6 @@
 ---
 name: burner-power
-version: 4
+version: 5
 description: Load after the burner base runs: steam power for one lab with setup_power, then research.
 applies: burner-city-3, builder
 ---
@@ -35,4 +35,5 @@ automation is already researched, pick the next one the screen offers; that is n
 | water charted, no shore can be walked to | another lake: walk on, `look_shore` again |
 | Standing: .. Remaining: .. (a part is placed) | call setup_power again: it continues |
 | the boiler at X,Y does not join the pump | pick it up, call setup_power again |
-| lab says no power, or no layout fits | hover each pole and the engine: add a pole at the gap; or walk 20 tiles along the shore and call again |
+| a machine without power | `fix_power` with its name and position. Small poles at most 7.5 tiles apart in a straight line: 6 over and 4 down, not 7 over and 3 down |
+| no layout fits | walk 20 tiles along the shore, call setup_power again |

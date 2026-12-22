@@ -17,8 +17,8 @@ Goal: power runs, so mine, craft and research with it, not with burner drills al
 3. `place` the drills on iron ore with a direction. A drill is 3x3 and drops ore on the tile just past
    its edge on the side it faces: furnace or belt centre 2 tiles from the drill centre. Not into a chest: the ore then waits
    for somebody to carry it. Turn a drill that faces a chest to a furnace or a belt (`rotate`, or `lay_belt` from its drop tile).
-4. Poles: a machine needs a pole within 2.5 tiles of its edge; poles chain when within 7.5 tiles of each
-   other. `look_at` a drill: working, not no_power; a "power" field says why and where to put a pole.
+4. Poles: a machine needs a pole within 2.5 tiles of its edge. `look_at` a drill: working, not no_power.
+   A machine without power: `fix_power`; small poles at most 7.5 tiles apart in a straight line, so 6 over and 4 down, not 7 over and 3 down.
 5. `lay_belt` from the drop tile to a furnace (1 plate + 1 gear make 2 belts); `rotate` the last one.
 6. Assembling machine (needs automation): 9 plates, 5 gears, 3 circuits. Place near a pole,
    `set_recipe` iron-gear-wheel, `insert_into` plates, `look_at`: working. Later automation-science-pack.

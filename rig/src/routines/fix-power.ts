@@ -41,6 +41,8 @@ const MAX_FAILED_PLACES = 2;
 const PLANT_FAR = 250;
 /** Half sides of the map squares around the machine, tried until one shows an engine. */
 const MAP_HALVES = [64, 130];
+/** Tiles between the character and the centre of a map area below which the map is not dragged. */
+const SMALL_PAN = 10;
 /** A boiler this near (tiles) to an engine is taken for its boiler. */
 const BOILER_NEAR = 14;
 const COAL = 20;
@@ -56,6 +58,17 @@ const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const dot = (p: Pos): Box => ({ left_top: { x: p.x - 0.15, y: p.y - 0.15 }, right_bottom: { x: p.x + 0.15, y: p.y + 0.15 } });
 const tile = (p: Pos) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
+
+/**
+ * The map opens centred on the character. An area whose centre is a few tiles off is widened to be centred there: a drag of less than
+ * about 16 points does not move the map (measured 2.1.28: 3 tiles at zoom 0.125 and 6 at 0.0625 fail, 4 and 8 work).
+ */
+export function aroundMe(a: Box, me: Pos): Box {
+  const c = { x: (a.left_top.x + a.right_bottom.x) / 2, y: (a.left_top.y + a.right_bottom.y) / 2 };
+  if (dist(c, me) > SMALL_PAN) return a;
+  const hx = Math.max(me.x - a.left_top.x, a.right_bottom.x - me.x), hy = Math.max(me.y - a.left_top.y, a.right_bottom.y - me.y);
+  return { left_top: { x: me.x - hx, y: me.y - hy }, right_bottom: { x: me.x + hx, y: me.y + hy } };
+}
 
 /** Whether the hovered machine has power: on a line, not dark and not starved. */
 export function hasPower(v: Hovered): boolean {
@@ -199,14 +212,15 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
     if (hasPower(seen.v)) { causes.push(`nothing is wrong: ${who} has power`); await tidy(); return { ok: true, ...summary() }; }
 
     // ----- the map over machine and plant: every later read stays inside the rectangle it showed -----
+    const me = (await h.self()).position;
     const plant = (o.remembered ?? []).filter((p) => dist(p.position, m.position) <= PLANT_FAR).sort((a, b) => dist(a.position, m.position) - dist(b.position, m.position))[0];
     const M = 12;
     const areas: Box[] = plant ? [{ left_top: { x: Math.min(plant.position.x, m.position.x) - M, y: Math.min(plant.position.y, m.position.y) - M }, right_bottom: { x: Math.max(plant.position.x, m.position.x) + M, y: Math.max(plant.position.y, m.position.y) + M } }] : [];
-    for (const half of MAP_HALVES) areas.push({ left_top: { x: m.position.x - half, y: m.position.y - half }, right_bottom: { x: m.position.x + half, y: m.position.y + half } });
+    for (const half of MAP_HALVES) areas.push({ left_top: { x: me.x - half, y: me.y - half }, right_bottom: { x: me.x + half, y: me.y + half } });
     let rect: Box | undefined, net: PowerLines | undefined, noMap = '';
     for (const area of areas) {
       left();
-      const g = await o.map(area);
+      const g = await o.map(aroundMe(area, me));
       if (!g.ok) { noMap = g.reason; continue; }
       rect = g.value.rect;
       net = await senses.powerLines(h.bridge, h.name, rect, machine);
