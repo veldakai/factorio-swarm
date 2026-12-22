@@ -184,7 +184,7 @@ test('motor tools pass the primitive result through, including {ok: false}', asy
   const { hands, calls } = fakeHands({ mine: async () => ({ ok: false, reason: 'not found' }) });
   assert.deepEqual(await run('walk_to', hands, { x: 3, y: 4 }), { ok: true, position: { x: 3, y: 4 } });
   assert.deepEqual(await run('mine', hands, { name: 'tree', x: 1, y: 2 }), { ok: false, reason: 'not found' });
-  await run('place', hands, { item: 'stone-furnace', x: 5, y: 6 });
+  await run('place', hands, { item: 'iron-chest', x: 5, y: 6 });
   await run('craft', hands, { recipe: 'iron-gear-wheel', count: 2 });
   await run('chat', hands, { text: 'hi' });
   await run('open_map', hands);
@@ -195,7 +195,7 @@ test('motor tools pass the primitive result through, including {ok: false}', asy
   assert.deepEqual(names, ['walkTo', 'mine', 'place', 'craft', 'chat', 'openMap', 'closeMap', 'closeGui', 'pickItem']);
   assert.deepEqual(calls.find((c) => c[0] === 'walkTo')![1], { x: 3, y: 4 });
   assert.deepEqual(calls.find((c) => c[0] === 'mine')![1], { name: 'tree', position: { x: 1, y: 2 } });
-  assert.deepEqual(calls.find((c) => c[0] === 'place')!.slice(1), ['stone-furnace', { x: 5, y: 6 }]);
+  assert.deepEqual(calls.find((c) => c[0] === 'place')!.slice(1), ['iron-chest', { x: 5, y: 6 }]);
 });
 
 test('machine tools call the hands with the entity, role and slot, and summarise the open window', async () => {
@@ -703,6 +703,8 @@ test('gather: a chest the agent saw with enough of it is offered first; too litt
   const memory = new LookMemory();
   memory.remember('at', 'iron-chest@-47.5,51.5', { name: 'iron-chest', type: 'container', position: { x: -47.5, y: 51.5 }, contents: [{ name: 'stone', count: 100 }] }, { tick: 1, wall: Date.now() });
   assert.equal(seenLying(memory, 'stone', Date.now(), 101), '');
+  assert.match(seenLying(memory, 'stone', Date.now() + 3600_000, 90), /100 stone .*60 min ago/, 'drills keep such a chest full: it is remembered for long');
+  assert.equal(seenLying(memory, 'stone', Date.now() + 4 * 3600_000, 90), '');
   const r = await gatherTool().run({ looks: { memory, changed: () => {} } } as unknown as Hands, { resource: 'stone', count: 25 });
   assert.equal(r.ok, false);
   assert.match(String((r as { reason?: string }).reason), /you saw 100 stone in the iron-chest at -47\.5, 51\.5 \(0 s ago\)\. take_from there/);

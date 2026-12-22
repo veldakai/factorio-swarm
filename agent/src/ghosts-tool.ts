@@ -32,6 +32,23 @@ export function inOrder(ghosts: Ghost[], from: { x: number; y: number }): Ghost[
   return out;
 }
 
+/** From this many drawn furnaces on, the drawing is the team's smelting array and no furnace goes anywhere else. */
+export const DRAWN_ARRAY = 8;
+/** How far round the player a drawn array is looked for, in tiles: drawings are on the map, a player sees them from anywhere. */
+const ARRAY_RADIUS = 300;
+type SeesGhosts = { nearby(radius: number, o: { types: string[]; resources: false; limit: number }): Promise<{ ghost?: string; position: { x: number; y: number } }[]>; self(): Promise<{ tick: number }>; looks: { memory: Memory } };
+/** Why these furnaces are not built: a player drew a smelting array that still waits, and they are not on its ghosts. Undefined: go on. */
+export async function offTheDrawing(h: SeesGhosts, furnaces: { x: number; y: number }[] | 'elsewhere'): Promise<string | undefined> {
+  if (furnaces !== 'elsewhere' && !furnaces.length) return undefined;
+  const ghosts = (await h.nearby(ARRAY_RADIUS, { types: ['entity-ghost'], resources: false, limit: 5000 })).filter((e) => e.ghost);
+  const drawn = ghosts.filter((g) => /furnace$/.test(g.ghost!));
+  if (drawn.length < DRAWN_ARRAY) return undefined;
+  if (furnaces !== 'elsewhere' && furnaces.every((f) => drawn.some((g) => Math.abs(g.position.x - f.x) <= 1 && Math.abs(g.position.y - f.y) <= 1))) return undefined;
+  const first = drawn.reduce((a, b) => (b.position.y < a.position.y || (b.position.y === a.position.y && b.position.x < a.position.x) ? b : a)).position;
+  rememberGhosts(h.looks.memory, ghosts.length, first, { tick: (await h.self()).tick, wall: Date.now() });
+  return `not built: a player drew the smelting array as ghosts at ${first.x}, ${first.y} (${drawn.length} furnaces still wait) and wants all smelting there, nowhere else. Carry your furnaces, inserters and belts there and call build_ghosts (its area: the module the board names); lead ore and coal there by belt. Take down what you began here`;
+}
+
 export const planOf = (g: Ghost): PlanEntry => ({ name: g.name, x: g.x, y: g.y, direction: NAMES[Math.round(g.direction / 2) % 8], ...(g.underground ? { underground: g.underground } : {}) }) as PlanEntry;
 
 /** The tool, on top of build_plan, which walks, clears, builds and checks each piece. */

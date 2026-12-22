@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../../rig/src/memory.ts';
-import { buildGhostsTool, ghostsLine, inOrder, planOf } from '../../src/ghosts-tool.ts';
+import { buildGhostsTool, ghostsLine, offTheDrawing, inOrder, planOf } from '../../src/ghosts-tool.ts';
 import type { Tool } from '../../src/tools.ts';
 
 const belt = (x: number, y: number) => ({ name: 'entity-ghost', type: 'entity-ghost', ghost: 'transport-belt', position: { x, y }, direction: 8 });
@@ -48,4 +48,15 @@ test('an area takes one part of a big plan: needs and what is left count that pa
   assert.deepEqual([r.calls[0].entities.length, out.ghosts_left], [1, 0]);
   assert.match(((await r.tool.run(r.h, { x: 0, y: 8, dry_run: true, area: '1, 2' })) as any).reason, /four numbers/);
   assert.match(ghostsLine(r.memory, 200)!, /2 seen/, 'the other parts stay an open job');
+});
+
+test('while a player\'s smelting array waits as ghosts, furnaces go on its ghosts and nowhere else', async () => {
+  const furnace = (x: number) => ({ ...belt(x, 100), ghost: 'stone-furnace' });
+  const r = rig(Array.from({ length: 8 }, (_, k) => furnace(-70 + 2 * k)), {});
+  assert.match((await offTheDrawing(r.h, 'elsewhere'))!, /ghosts at -70, 100 \(8 furnaces still wait\)/);
+  assert.match((await offTheDrawing(r.h, [{ x: -70, y: 100 }, { x: 60, y: 50 }]))!, /not built/);
+  assert.equal(await offTheDrawing(r.h, [{ x: -70, y: 100 }]), undefined);
+  assert.equal(await offTheDrawing(r.h, []), undefined, 'a plan without furnaces is nobody\'s business');
+  assert.match(ghostsLine(r.memory, 200)!, /Open job/, 'the drawing is on the mind from then on');
+  assert.equal(await offTheDrawing(rig([furnace(1)], {}).h, 'elsewhere'), undefined, 'one drawn furnace is no array');
 });

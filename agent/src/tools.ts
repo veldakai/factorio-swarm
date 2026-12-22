@@ -17,7 +17,7 @@ import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { layBelt, placeInserter, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
-import { buildGhostsTool, rememberGhosts } from './ghosts-tool.ts';
+import { buildGhostsTool, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
 import { fightTool } from './fight-tool.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
@@ -642,7 +642,10 @@ export const place: Tool = changing({
     'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block. ' +
     'A machine that needs electricity (assembling machine, inserter, drill, lab) is hovered afterwards: with no power the first field "power" says why and what to do (the nearest pole and a spot for a new one).',
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction }, ['item', 'x', 'y']),
-  run: (h, i) => placeMakingRoom(h, i.item as string, { x: i.x as number, y: i.y as number }, i.direction as (typeof DIRS)[number] | undefined),
+  run: async (h, i) => {
+    const off = /furnace$/.test(String(i.item)) ? await offTheDrawing(h, [{ x: i.x as number, y: i.y as number }]) : undefined;
+    return off ? { ok: false, reason: off } : placeMakingRoom(h, i.item as string, { x: i.x as number, y: i.y as number }, i.direction as (typeof DIRS)[number] | undefined);
+  },
 }, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
 
 export const rotate: Tool = changing({
@@ -767,6 +770,8 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     const pe = planEntries(i) as { name: string; x: number; y: number; direction?: string }[];
     const fed = pe.find((e) => e.name === 'electric-mining-drill' && (() => { const d = dropTile(e.name, e, e.direction); return !!d && pe.some((f) => /furnace$/.test(f.name) && Math.abs(f.x - d.x) <= 1 && Math.abs(f.y - d.y) <= 1); })());
     if (fed) return { ok: false, reason: `not built: the electric drill at ${fed.x}, ${fed.y} would drop straight into a furnace, which then wants coal by hand for ever. The owner's rule: electric drills face an ore belt, the belt runs to one central smelting array where coal comes by belt too` };
+    const off = await offTheDrawing(h, pe.filter((e) => /furnace$/.test(e.name)).map((e) => ({ x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) })));
+    if (off) return { ok: false, reason: off };
     const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, ...ctx });
     if (r.placed.length) {
       try { // like the place tool: the agent knows its own buildings before it has hovered them
@@ -851,6 +856,8 @@ export const buildSmelterTool = (interrupted?: () => Promise<boolean>): Tool => 
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
     const dir = (k: string) => i[k] as (typeof DIRS)[number];
+    const off = await offTheDrawing(h, 'elsewhere');
+    if (off) return { ok: false, reason: off };
     const r = await buildSmelter(smelterHands(h), {
       ore: { position: { x: i.ore_x as number, y: i.ore_y as number }, direction: dir('ore_direction') }, coal: { position: { x: i.coal_x as number, y: i.coal_y as number }, direction: dir('coal_direction') },
       furnaces: i.furnaces as number, inserter: i.inserters as 'auto' | 'electric' | 'burner', dryRun: i.dry_run === true,
