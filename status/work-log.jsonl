@@ -646,3 +646,4 @@
 {"at":"2026-12-22T20:24:37.169Z","item":"turret-feeding","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of d639192 turret feed fixes"}
 {"at":"2026-12-22T20:26:58.245Z","item":"belt-neighbours","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 980ffd5"}
 {"at":"2026-12-22T20:28:48.775Z","item":"turret-feeding","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review findings of d639192: feed turn cap, release claims, magazine batch"}
+{"at":"2026-12-22T20:29:57.070Z","item":"belt-neighbours","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"belt guard reads underground_belt_neighbour, shows failed reads, names the repair"}

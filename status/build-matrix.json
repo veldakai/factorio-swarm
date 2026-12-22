@@ -937,7 +937,7 @@
           "title": "Laying and removing belts leaves standing belts working",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "re-review of 980ffd5"
+          "note": "belt guard reads underground_belt_neighbour, shows failed reads, names the repair"
         }
       ]
     },
