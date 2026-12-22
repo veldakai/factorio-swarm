@@ -52,7 +52,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   const what = a.type === 'turret_fire' ? `${a.name} firing` : a.type === 'entity_destroyed' ? `${a.name} destroyed` : `${a.name} hit`;
   const seen = biters(c.enemies).map((e) => `${e.count} ${e.name}`).join(', ');
   const todo = !v || !v.others ? 'Go and fight (fight tool), or say who does.'
-    : v.all && (v.all === 'large' || v.all === 'second' || v.by !== me) ? `${WHY[v.all](v.by)}: go and fight (fight tool).`
+    : v.all && (v.all === 'large' || v.all === 'second' || v.by !== me) ? `${WHY[v.all]?.(v.by) ?? 'You are called to it'}: go and fight (fight tool).` // a board file may hold a call of older code
     : 'You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.';
   return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${v?.large ? sizeText(v.large) : ''}`;
 }

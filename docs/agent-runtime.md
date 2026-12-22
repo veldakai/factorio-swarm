@@ -180,8 +180,11 @@ replayed from recorded attacks, not tried in a game.
 | The answerer died, wrote "help" or "backup" on the board, or had not answered in time | Everybody, busy or far |
 
 - Enemies are the most one agent's screen showed there. Radar cover is not read.
+- Destroyed turrets and buildings count over all places under attack. With damage only, the
+  turrets must have been looked at in the last 2 minutes. A second who dies is replaced.
 - **Busy** agents are picked last and not called for size: fighting elsewhere (`fight`,
-  `clear_nest`), at turrets (20 tiles) with a `NOW` order, or on another attack hit in the last
+  `clear_nest`), with a `NOW` order at a turret (20 tiles) that is loaded, looked at in the last 2
+  minutes and over 40 tiles from the base's known machines, or on another attack hit in the last
   30 s. With two large attacks each agent goes to the nearer one.
 - **Answering** means: armed and fighting with enemies on screen within 40 tiles of the place, or
   within 15 tiles of it with no enemy on screen. In time is 20 s after the first damage (turrets

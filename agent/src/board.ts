@@ -71,8 +71,11 @@ export const SUFFICE_TURRETS = 2;
 export const TURRET_FRESH_MS = 10 * 60_000;
 /** An agent farther than this is not the second: only a large attack (or an answer that failed) calls it. */
 export const FAR_TILES = 150;
-/** An agent with a NOW order and a turret this near holds those turrets. */
+/** An agent with a NOW order and a loaded forward turret this near, looked at within SEEN_MS, holds those turrets. */
 export const HOLD_TILES = 20;
+export const SEEN_MS = 2 * 60_000;
+/** A turret is forward when it is farther than this from every machine of the base the board knows. */
+export const FORWARD_TILES = 40;
 /** An answerer farther than REACH_TILES gets the walking time of the rest on top of ANSWER_MS. */
 export const REACH_TILES = 100;
 export const WALK_TILES_PER_S = 8;
@@ -261,6 +264,7 @@ export class Board {
     (s.where ??= {})[agent] = { ...(fightingAt === undefined ? {} : { fightingAt }), x: me.x, y: me.y, alive: me.alive, ...(me.armed === undefined ? {} : { armed: me.armed }), ...(me.enemies ? { enemies: me.enemies } : {}), at: this.now() };
     for (const a of s.attacks ?? []) if (a.by === agent || a.helper === agent) {
       if (!me.alive) {
+        if (a.helper === agent) delete a.helper; // judge picks another
         if (a.by === agent && (!dealt(a) || near(a, me) <= ATTACK_TILES)) { a.all ??= 'died'; delete a.answeredAt; }
         continue;
       }
@@ -356,7 +360,10 @@ export class Board {
     const w = s.where![n]!, now = this.now();
     if (near(w, place) <= ATTACK_TILES) return false; // it is there already
     if (w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS) return true;
-    if ((s.plans ?? []).some(orderFor(n)) && (s.turrets ?? []).some((t) => near(t, w) <= HOLD_TILES)) return true;
+    if ((s.plans ?? []).some(orderFor(n))) {
+      const base: Pos[] = [...(s.fuelFacts ?? []), ...s.tasks.flatMap((t) => t.report?.built ?? []).filter((b) => !/turret/.test(b.name))];
+      if ((s.turrets ?? []).some((t) => near(t, w) <= HOLD_TILES && t.ammo > 0 && now - t.at <= SEEN_MS && base.every((m) => near(m, t) > FORWARD_TILES))) return true;
+    }
     return (s.attacks ?? []).some((b) => b !== self && !b.all && near(b, place) > ATTACK_TILES && (b.by === n || b.helper === n) && !b.quiet && now - (b.hitLast ?? b.at) < LIVE_MS);
   }
 
@@ -381,10 +388,14 @@ export class Board {
     }
     const foes = a.foes ?? 0, fallen = (a.lost ?? []).filter((l) => now - l.at <= LOST_MS).map((l) => l.b);
     const turretsFallen = fallen.filter((b) => /turret@/.test(b)).length;
-    if (foes > UPTO_TWO || turretsFallen >= BREAK_TURRETS || buildings(fallen) >= BREAK_BUILDINGS) a.large = true;
+    // the base breaking is counted over every place under attack, not this one alone
+    const everywhere = !fallen.length ? [] : [...new Set((s.attacks ?? []).flatMap((b) => (b.lost ?? []).filter((l) => now - l.at <= LOST_MS).map((l) => l.b)))];
+    if (foes > UPTO_TWO || everywhere.filter((b) => /turret@/.test(b)).length >= BREAK_TURRETS || buildings(everywhere) >= BREAK_BUILDINGS) a.large = true;
     if (a.large || foes > UPTO_ONE || turretsFallen) a.two = true;
     const gone = new Set((a.lost ?? []).map((l) => l.b.split('@')[1]));
-    const shooting = (s.turrets ?? []).filter((t) => t.ammo > 0 && now - t.at <= TURRET_FRESH_MS && near(t, a) <= ATTACK_TILES && !gone.has(`${Math.round(t.x)},${Math.round(t.y)}`));
+    // damage and nothing fallen: only a recent look says the turrets still shoot
+    const age = a.hit?.type === 'entity_under_attack' && !a.lost?.length ? SEEN_MS : TURRET_FRESH_MS;
+    const shooting = (s.turrets ?? []).filter((t) => t.ammo > 0 && now - t.at <= age && near(t, a) <= ATTACK_TILES && !gone.has(`${Math.round(t.x)},${Math.round(t.y)}`));
     a.repair = !a.two && shooting.length >= SUFFICE_TURRETS && (a.lost ?? []).every((l) => INFRA.test(l.b.split('@')[0]!));
     if (a.repair) delete a.hitAt; // nobody is expected to hurry
     if (a.two && !a.helper) {

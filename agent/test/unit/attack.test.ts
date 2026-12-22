@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES } from '../../src/board.ts';
+import { Board, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, FORWARD_TILES } from '../../src/board.ts';
 import { attackText, attackWatch } from '../../src/fight-tool.ts';
 import { executeRun } from '../../src/run.ts';
 import { ScriptedModel, say, reply } from '../../src/model.ts';
@@ -289,6 +289,7 @@ test('a fallen turret calls two; two fallen, or many buildings within 20 s, ever
   clock.t += 1000;
   assert.equal((await calls(b, 3, 'gun-turret', 2, 'entity_destroyed')).mira, 'large');
 
+  clock.t += LOST_MS + 1; // the turrets above are out of the base-wide count
   await three(b);
   const lose = (i: number) => calls(b, 1000 + 3 * i, 'inserter', i + 1, 'entity_destroyed');
   await three(b, { juno: 1020, kit: 1060, mira: 1100 });
@@ -296,6 +297,7 @@ test('a fallen turret calls two; two fallen, or many buildings within 20 s, ever
   clock.t += LOST_MS + 1;
   await three(b, { juno: 1020, kit: 1060, mira: 1100 });
   assert.notEqual((await lose(BREAK_BUILDINGS - 1)).mira, 'large', 'the earlier ones fell too long ago');
+  clock.t += LOST_MS + 1;
   await three(b, { juno: 2020, kit: 2060, mira: 2100 });
   const burst = (i: number) => calls(b, 2000 + 3 * i, 'inserter', 100 + i, 'entity_destroyed');
   for (let i = 0; i < BREAK_BUILDINGS - 1; i++) assert.equal((await burst(i)).mira, false);
@@ -343,6 +345,51 @@ test('one fighting elsewhere or holding turrets by a NOW order is picked last an
   clock.t += ANSWER_MS;
   assert.equal((await ask('kit')).all, 'no answer');
 }));
+
+test('a NOW order exempts only at loaded, recently seen, forward turrets', () => withBoard(async (b, clock) => {
+  await b.addPlan('human:owner', 'NOW kit: hold the forward turrets');
+  const second = async (x: number, ammo: number, age: number) => {
+    clock.t += ATTACK_TTL_MS;
+    await b.turretLooks('kit', [{ x, y: 0, ammo, tick: clock.t }]);
+    clock.t += age;
+    await b.standing('kit', { ...at(x), armed: true });
+    await b.standing('juno', { ...at(x + 100), y: 300, armed: true });
+    await b.standing('mira', { ...at(x + 100), armed: true, enemies: UPTO_ONE + 1 });
+    const place = { x: x + 100, y: 0, name: 'gun-turret', tick: clock.t };
+    await b.answerAttack('mira', place, HIT, { ...at(x + 100), armed: true, enemies: UPTO_ONE + 1 });
+    return (await b.answerAttack('kit', place, HIT, { ...at(x), armed: true })).all;
+  };
+  await b.endFuel('mira', [{ key: 'd', name: 'burner-mining-drill', x: 1000, y: 0, fuel: 1, status: 'working', tick: 1 }]);
+  assert.equal(await second(100, 10, SEEN_MS), undefined, 'forward, loaded, seen');
+  assert.equal(await second(300, 0, 0), 'second', 'empty');
+  assert.equal(await second(500, 10, SEEN_MS + 1), 'second', 'stale');
+  assert.equal(await second(1000 - FORWARD_TILES, 10, 0), 'second', 'at the base');
+}));
+
+test('losses at two places count together; a dead second is replaced', () => withBoard(async (b) => {
+  await three(b);
+  assert.equal((await calls(b, 0, 'gun-turret', 1, 'entity_destroyed')).kit, 'second');
+  await b.standing('kit', at(0, 0, false));
+  assert.equal((await calls(b, 1, 'gun-turret', 2)).mira, 'second');
+  assert.equal((await calls(b, 100, 'gun-turret', 3, 'entity_destroyed')).mira, 'large');
+}));
+
+test('damage only with turrets not looked at lately: the nearest goes', () => withBoard(async (b, clock) => {
+  await b.turretLooks('kit', [{ x: 2, y: 0, ammo: 10, tick: 1 }, { x: 4, y: 0, ammo: 10, tick: 1 }]);
+  clock.t += SEEN_MS + 1;
+  await b.standing('juno', { ...at(10), armed: true });
+  const v = await b.answerAttack('juno', { x: 0, y: 0, name: 'wall', tick: 1 }, HIT, at(10));
+  assert.deepEqual([v.call, v.repair], [true, undefined]);
+}));
+
+test('a call an older board file holds is told, not thrown', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attack-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ seq: 0, tasks: [], claims: [], messages: [], attacks: [{ x: 76, y: -12, by: 'juno', at: Date.now(), all: 'destroyed', hit: { type: HIT, name: 'wall', tick: 9_000 } }] }));
+    const w = attackWatch(async () => combat({}), new Memory(), () => 0, { board: new Board(dir), agent: 'mira' });
+    assert.match((await w.line())!, /You are called to it: go and fight/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('an answerer far off gets the walking time on top of the 20 s', () => withBoard(async (b, clock) => {
   const far = REACH_TILES + 10 * WALK_TILES_PER_S;
