@@ -13,7 +13,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_plan` | 2 | working; live tests pass (see below) |
 | `route_belt` | 2 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
-| `coal_feed` | 1 | working; unit and live tests pass, 30 game minutes untouched (see below) |
+| `coal_feed` | 1 | working; 30 game minutes untouched, live; the live test of restarting a feed that ran completely dry fails (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
 ## gather
@@ -278,7 +278,7 @@ keep each other fuelled, but nothing leaves such a pair for a belt. Everything b
 | Look | The boiler and its row, the nearest known coal (or `patch`), the land between them on the map |
 | Plan | Drills as deep inside the coal as is worth the way (amounts are not on the map), the line as in `route_belt` |
 | Check | The bill against the bag: `needs`, `missing`. Short: nothing is built. `dry_run` always ends here |
-| Build | Drills, 3 coal in each, the belt, the boiler inserters. A burner inserter starts by itself on the first coal in its reach |
+| Build | Drills, 3 coal in each, the belt, the boiler inserters. A newly placed burner inserter starts by itself on the first coal in its reach |
 | Watch | Waits until coal lies before every boiler and each boiler holds fuel (seen once, not watched further) |
 | Not there in time | Walks the line back and names the first broken link in `broken` |
 
@@ -289,7 +289,8 @@ keep each other fuelled, but nothing leaves such a pair for a belt. Everything b
 | Drills by default | 3 for one boiler, 5 for two, 7 for three; fewer when the bag holds fewer, at least 2 |
 
 The plan is remembered by the boiler's position (also in the resume file): the same call again finishes the feed, puts back what
-is gone, and gives coal to drills found without fuel by the call before.
+is gone, and gives coal to drills found without fuel by the call before. It does not fuel inserters: after a feed ran completely dry, put a
+coal into each burner inserter by hand.
 
 Measured (Factorio 2.1.25, background client; coal 62 tiles from the boilers behind a lake and a standing belt, 5 drills, two
 boilers with an engine each under a steady 1.5 MW):
@@ -300,7 +301,7 @@ boilers with an engine each under a steady 1.5 MW):
 | Built | 135 to 142 s, coal in both boilers included |
 | 30 game minutes untouched (game speed 5 and 8) | both boilers held coal and both engines worked at every minute; 1220 coal dug |
 | The same call again | 20 s |
-| All coal taken away | the first call names the drills without fuel (146 s), the second starts them again (115 s) |
+| All coal and stored energy taken away | the first call names the drills without fuel (143 s). The second gives the drills coal but does **not** restart the feed: the inserters stay without fuel beside a belt with coal |
 
 Not handled: electric drills, joining a coal belt that stands already, steel furnaces or other users on the line, a patch that is
 running out.

@@ -23,7 +23,7 @@ export const MAX_BOILERS = 4;
 /** A boiler at full load burns 27 coal a minute (1.8 MW, 4 MJ a coal); a burner drill digs 15 and burns 2.25 of them. */
 const BOILER_COAL = 27, DRILL_COAL = 12.5;
 export const drillsFor = (boilers: number): number => Math.min(MAX_DRILLS, Math.max(MIN_DRILLS, Math.ceil((BOILER_COAL * boilers) / DRILL_COAL)));
-/** The first coal by hand, for the drills only: a drill runs 80 s on it, its inserter brings the next long before. A burner inserter starts by itself on the first coal in its reach (measured on 2.1.25). */
+/** The first coal by hand, for the drills only: a drill runs 80 s on it, its inserter brings the next long before. A newly placed burner inserter starts by itself on the first coal in its reach; one that ran completely dry does not (both seen on 2.1.25), and nothing here fuels it yet. */
 const FIRST_COAL = 3;
 /** Tiles round the middle of the patch where drills are looked for. */
 const PATCH_HALF = 28;
