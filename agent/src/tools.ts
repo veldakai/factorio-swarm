@@ -1275,6 +1275,7 @@ export const feedLab: Tool = changing({
  */
 const DELIVERY_WAIT_S = 8;
 const CRAFT_WAIT_S = 10;
+const CRAFT_WAIT_AGAIN_S = 25;
 export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>): Tool {
   let craftWait: { item: string; at: number } | undefined; // the last wait for an own craft that was cut short
   return {
@@ -1304,13 +1305,13 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       if (!p.ok) return { ok: false, reason: p.reason };
       const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
       // An item for the own bag comes from a craft in the queue or from somebody's hand: with no craft running it is a wait for a delivery, and that stays short.
-      // A craft goes on while the player walks, builds and mines: the first wait for it is short and says so; asked again at once, it is waited out.
+      // A craft goes on while the player walks, builds and mines: the first wait for it is short and says so; asked again at once, it is somewhat longer.
       const forBag = i.until === 'items' && i.where === 'inventory';
       const queue = forBag ? (await h.self().catch(() => undefined))?.crafting : undefined;
       const forDelivery = !!queue && !queue.length;
       const again = !!queue?.length && !!craftWait && craftWait.item === i.what && Date.now() - craftWait.at < 30_000;
       const forCraft = !!queue?.length && !again && (i.max_seconds as number) > CRAFT_WAIT_S;
-      const r = await w.wait(p.cond, forDelivery ? Math.min(DELIVERY_WAIT_S, i.max_seconds as number) : forCraft ? CRAFT_WAIT_S : i.max_seconds as number, ctx?.signal ?? runningSignal());
+      const r = await w.wait(p.cond, forDelivery ? Math.min(DELIVERY_WAIT_S, i.max_seconds as number) : forCraft ? CRAFT_WAIT_S : again ? Math.min(CRAFT_WAIT_AGAIN_S, i.max_seconds as number) : i.max_seconds as number, ctx?.signal ?? runningSignal());
       craftWait = forCraft && !r.held ? { item: i.what as string, at: Date.now() } : undefined;
       let blocked: string | undefined;
       if (r.blocked) {

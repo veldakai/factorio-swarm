@@ -1,4 +1,4 @@
-// A wait for an item in the own bag: short while a craft makes it (the hands are free meanwhile), short for a delivery, in full when asked again.
+// A wait for an item in the own bag: short while a craft makes it (the hands are free meanwhile), short for a delivery, somewhat longer when asked again.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { waitUntilTool } from '../../src/tools.ts';
@@ -11,11 +11,11 @@ const rig = (crafting: { recipe: string; count: number }[], held = false) => {
   return { waits, ask };
 };
 
-test('a wait for an own craft is cut short once with what to do instead, and waited out when asked again', async () => {
+test('a wait for an own craft is cut short once with what to do instead, and is somewhat longer when asked again', async () => {
   const r = rig([{ recipe: 'lab', count: 1 }]);
   assert.match((await r.ask()).hint, /crafts go on by themselves/);
   assert.equal((await r.ask()).hint, undefined);
-  assert.deepEqual(r.waits, [10, 90]);
+  assert.deepEqual(r.waits, [10, 25]);
 });
 
 test('with nothing in the crafting queue it is a wait for a delivery: short, with a hint', async () => {
