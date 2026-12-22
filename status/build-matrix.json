@@ -548,7 +548,7 @@
           "title": "Fuel upkeep walks only when worth it",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "belt line and boiler guard fixes"
+          "note": "upkeep skips self-fed and idle machines"
         }
       ]
     },
@@ -888,7 +888,7 @@
           "title": "look_threats: see nests and pollution on the map, and defend in time",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "board: answered expiry, call all on large attacks, slow-board wake"
+          "note": "review of 104ab57 threat board fixes"
         },
         {
           "id": "fight",
@@ -947,6 +947,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "part 1 landed: README, roadmap, evaluation, workforce, lessons"
+        },
+        {
+          "id": "automation-taught",
+          "title": "Playbooks and charter make automation the measure of done",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "playbooks and starter-base-60: done only when it runs with nobody carrying"
         }
       ]
     },
