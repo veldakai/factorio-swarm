@@ -357,11 +357,11 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   | Turret, lab | drop-item key (Z), one item a press with the entity under the cursor | exact, at most 50 a call |
 
   Slot clicks take the whole or half of a bag stack (right click; half rounds up), then
-  put surplus back or add singles, one click each. A quarter is half put into an empty
-  target slot and half of that taken back by a right click. The bag cannot halve twice: it
-  sorts and merges the stacks. Measured on 2.1.25, unloaded machine: 1.2 to 3.6 s for 20
-  to 100 items. An exact count far from a half still costs one click per item of the
-  difference. With no count, or all that is held, Ctrl+click moves whole stacks. If no
+  put surplus back or add singles, one click each. Nothing is clicked into the target while
+  the hand holds more than is still wanted, so it never holds more than was asked for, not
+  even for a moment. The bag cannot halve twice: it sorts and merges the stacks. So a count
+  far from a whole or half stack costs one click per item of the difference. Measured on 2.1.25 (live test `insert-many`): about 1 s for 60 or
+  100 of a stack, 9 s for 30 of 100. With no count, or all that is held, Ctrl+click moves whole stacks. If no
   slot takes a split (no recipe, say), presses are used, never a whole stack. A turret
   armed from the weapon's ammo slot leaves 2 magazines there.
 - **`releaseAll()`** releases every key and mouse button this Player may hold (it tracks what

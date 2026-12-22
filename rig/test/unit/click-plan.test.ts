@@ -3,10 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player, clickPlan } from '../../src/player.ts';
 
-const plan = (have: number, n: number, min: number, empty = true) => {
-  const { cost, half, back, singles, takeHalf } = clickPlan(have, n, min, empty);
-  return { cost, half, back, singles, ...(takeHalf ? { takeHalf } : {}) };
-};
+const plan = (have: number, n: number, min: number) => clickPlan(have, n, min);
 
 test('the whole hand: one left click after the pick up; half of a stack: one right click and one left', () => {
   assert.deepEqual(plan(100, 100, 100), { cost: 2, half: false, back: 0, singles: 0 });
@@ -19,11 +16,8 @@ test('an exact count: surplus goes back one by one, or singles go in, whichever 
   assert.deepEqual(plan(100, 3, 3), { cost: 4, half: false, back: 0, singles: 3 });
 });
 
-test('a quarter goes through the empty target slot, not through a slot that holds something', () => {
-  assert.deepEqual(plan(100, 30, 24), { cost: 4, half: true, back: 0, singles: 0, takeHalf: true });
-  assert.equal(clickPlan(100, 30, 24, false).takeHalf, undefined);
-  assert.equal(clickPlan(100, 30, 25, true).takeHalf, true); // 25 stays: exactly the least allowed
-  assert.equal(clickPlan(100, 30, 26, true).takeHalf, undefined);
+test('a quarter: half the stack, then one by one back to the count', () => {
+  assert.deepEqual(plan(100, 30, 24), { cost: 22, half: true, back: 20, singles: 0 });
 });
 
 /** insertInto with a count against a fake putInSlot that moves what `take` says of each ask. */

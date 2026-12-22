@@ -1335,10 +1335,14 @@ export class Player {
           enough = count >= 20 && where.role !== 'contents' ? count - Math.floor(count / 5) : count;
           for (const slot of where.slots) {
             const n = Math.min(count - moved, pr.stack);
+            const before = await this.held(item);
             const put = await this.putInSlot(e, where.role, slot, { item, n, min: Math.min(n, Math.max(1, enough - moved)) });
             await this.clearCursor();
             if (put.ok) { moved += put.count; again = true; break; }
             why = put.reason;
+            // A click that was only late has landed by now: count it and plan again, never ask for the same items twice.
+            const late = before - (await this.held(item));
+            if (late > 0) { moved += late; again = true; break; }
           }
         }
         await this.clearCursor();
@@ -1594,8 +1598,8 @@ export class Player {
     const total = s.item.count;
     if (n !== undefined && (n < 1 || n > total)) return { ok: false, reason: `slot holds ${total}, asked for ${n}` };
     const hand = async () => (await this.until(() => this.self(), (x) => !!x.cursor, 800)).value.cursor;
-    const back = (count: number) => // put single items back into the slot, one right click each
-      this.rightClicks(s.at, count, async () => (await this.self()).cursor?.count ?? 0);
+    const back = (count: number) => { // put single items back into the slot, one right click each
+       let start: number | undefined; return this.rightClicks(s.at, count, async () => { const c = (await this.self()).cursor?.count ?? 0; return (start ??= c) - c; }); };
     try {
       let want = n ?? total;
       await this.click(s.at, n !== undefined && n <= Math.floor(total / 2) ? MOUSE.right : MOUSE.left);
@@ -1622,66 +1626,69 @@ export class Player {
   }
 
   /**
-   * n right clicks on one point, one at a time: each must change the count read by `read` before the next. A click sent in a burst is lost while a fresh client lags (measured: 3 of 6 came through), so a click
-   * that changed nothing is sent again. Stops early when a click cannot be made to count.
+   * Right clicks on one point, one at a time, until `done` (how many items the clicks have moved so far, 0 at the start) reaches n:
+   * each click must raise it before the next. A click sent in a burst is lost while a fresh client lags (measured: 3 of 6 came
+   * through), so a click that changed nothing is sent again, at most `most` clicks in all and never three dead ones in a row.
+   * Where one item too many must not happen, `most` is the limit: a click that is only late still lands.
    */
-  private async rightClicks(at: Pos, n: number, read: () => Promise<number>): Promise<void> {
-    let now = await read();
-    for (let i = 0; i < n; i++) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        await this.seq([
-          { op: 'mouse_move', x: at.x, y: at.y }, { op: 'wait', ms: 40 },
-          { op: 'mouse_button', button: MOUSE.right, down: true }, { op: 'wait', ms: 40 },
-          { op: 'mouse_button', button: MOUSE.right, down: false }]);
-        const r = await this.until(read, (c) => c !== now, 700, 40);
-        if (r.held) { now = r.value; break; }
-        if (attempt === 2) return;
-      }
+  private async rightClicks(at: Pos, n: number, done: () => Promise<number>, most = 3 * n): Promise<void> {
+    let now = await done();
+    for (let sent = 0, dead = 0; now < n && sent < most && dead < 3; sent++) {
+      await this.seq([
+        { op: 'mouse_move', x: at.x, y: at.y }, { op: 'wait', ms: 40 },
+        { op: 'mouse_button', button: MOUSE.right, down: true }, { op: 'wait', ms: 40 },
+        { op: 'mouse_button', button: MOUSE.right, down: false }]);
+      const r = await this.until(done, (c) => c > now, 700, 40);
+      dead = r.held ? 0 : dead + 1;
+      now = r.value;
     }
   }
 
   /**
    * The hand part of putInSlot for insertInto, hand empty, the window open: takes from the bag stack that needs the fewest clicks
-   * (see clickPlan), halving it with right clicks, and puts surplus back one by one. Puts between min and n into the slot at `to`
-   * (less when the bag stack is smaller: the caller comes again). Returns how many left the hand.
+   * (see clickPlan), halving it with a right click, and puts surplus back one by one. Nothing is clicked into the slot at `to`
+   * while the hand holds more than n (a bag stack can grow by crafting): the hand is emptied and it plans again. Puts up to n into
+   * the slot (less than min when the bag stack is smaller or a click was lost: the caller comes again). Returns how many left the
+   * hand.
    */
-  private async putFromBag(opened: machines.Opened, to: Pos, empty: boolean, item: string, n: number, min: number): Promise<Result<{ item: string; count: number }>> {
-    const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
-    let best: { slot: number; plan: ClickPlan } | undefined;
-    for (const [slot, name, count] of slots) {
-      if (name !== item) continue;
-      const plan = clickPlan(count, n, min, empty);
-      if (!best || plan.cost < best.plan.cost) best = { slot, plan };
-    }
-    if (!best) return { ok: false, reason: 'not in inventory' };
-    const { plan } = best;    const from = await this.guiSlot(opened, 'character', best.slot);
-    if (!from.ok) return from;
+  private async putFromBag(opened: machines.Opened, to: Pos, item: string, n: number, min: number): Promise<Result<{ item: string; count: number }>> {
     const hand = async () => (await this.self()).cursor?.count ?? 0;
     const changed = async (was: number) => (await this.until(hand, (c) => c !== was, 800)).value;
-    const total = await this.held(item);
-    await this.click(from.at, plan.half ? MOUSE.right : MOUSE.left);
-    let got = await changed(0);
-    const inHand = (await this.self()).cursor;
-    if (inHand?.name !== item) return { ok: false, reason: 'layout mismatch', got: inHand?.name ?? null, at: from.at };
-    if (plan.back) {
-      await this.rightClicks(from.at, plan.back, hand);
-      got = await hand();
-      if (got > n) return { ok: false, reason: 'could not take exactly that many', held: got };
-    } else got = inHand.count;
-    if (plan.takeHalf) { // all of the hand into the empty slot, then a right click there takes half of it back
-      await this.click(to);
-      if (await changed(got)) return { ok: false, reason: 'nothing was put in (slot full or does not take it)' };
-      await this.rightClicks(to, 1, hand);
-      return { ok: true, item, count: total - (await this.held(item)) }; // the slot may be eaten from meanwhile: count what left the player
+    let held = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
+      let best: { slot: number; plan: ClickPlan } | undefined;
+      for (const [slot, name, count] of slots) {
+        if (name !== item) continue;
+        const plan = clickPlan(count, n, min);
+        if (!best || plan.cost < best.plan.cost) best = { slot, plan };
+      }
+      if (!best) return { ok: false, reason: 'not in inventory' };
+      const { plan } = best;
+      const from = await this.guiSlot(opened, 'character', best.slot);
+      if (!from.ok) return from;
+      await this.click(from.at, plan.half ? MOUSE.right : MOUSE.left);
+      await changed(0);
+      const inHand = (await this.self()).cursor;
+      if (inHand?.name !== item) return { ok: false, reason: 'layout mismatch', got: inHand?.name ?? null, at: from.at };
+      const start = inHand.count;
+      if (plan.back && start > n) await this.rightClicks(from.at, start - n, async () => start - (await hand()));
+      const got = await hand();
+      if (plan.singles) await this.rightClicks(to, plan.singles, async () => got - (await hand()), n);
+      else if (got <= n) {
+        await this.click(to);
+        await changed(got);
+      } else {
+        held = got;
+        const c = await this.clearCursor();
+        if (!c.ok) return c;
+        continue;
+      }
+      const placed = got - (await hand());
+      if (placed <= 0) return { ok: false, reason: 'nothing was put in (slot full or does not take it)' };
+      return { ok: true, item, count: placed };
     }
-    if (plan.singles) await this.rightClicks(to, plan.singles, async () => got - (await hand()));
-    else {
-      await this.click(to);
-      await changed(got);
-    }
-    const placed = got - (await hand());
-    if (!placed) return { ok: false, reason: 'nothing was put in (slot full or does not take it)' };
-    return { ok: true, item, count: placed };
+    return { ok: false, reason: 'could not take exactly that many', held };
   }
 
   /**
@@ -1707,7 +1714,7 @@ export class Player {
     if (!s.ok) return s;
     if (!held && item && n !== undefined && min !== undefined) {
       if (s.item && s.item.name !== item) return { ok: false, reason: `slot holds ${s.item.name}` };
-      return this.putFromBag(s.opened, s.at, !s.item, item, n, min);
+      return this.putFromBag(s.opened, s.at, item, n, min);
     }
     if (!held) {
       const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
@@ -1781,16 +1788,16 @@ export class Player {
 
 /**
  * How to get items from a bag stack into a slot: take all or half of it, put `back` items back, then one left click, or `singles`
- * right clicks; takeHalf: one left click and a right click that takes half of the slot back.
+ * right clicks into the slot.
  */
-export type ClickPlan = { half: boolean; back: number; singles: number; takeHalf?: boolean; cost: number };
+export type ClickPlan = { half: boolean; back: number; singles: number; cost: number };
 
 /**
- * The fewest clicks that put min to n of a bag stack of `have` into a slot. A right click on a stack takes half, rounded up,
- * and leaves the rest rounded down (measured on 2.1.25). A second halving cannot be done in the bag (it sorts and merges the
- * stacks again), only in an `empty` target slot. When the hand is below min, the cost counts the second trip for the rest.
+ * The fewest clicks that put min to n of a bag stack of `have` into a slot, without ever more than n in it. A right click on a
+ * stack takes half, rounded up, and leaves the rest rounded down (measured on 2.1.25). It cannot be halved twice: the bag sorts
+ * and merges the stacks again. When the hand is below min, the cost counts the second trip for the rest.
  */
-export function clickPlan(have: number, n: number, min: number, empty: boolean): ClickPlan {
+export function clickPlan(have: number, n: number, min: number): ClickPlan {
   let best: ClickPlan | undefined;
   const take = (p: ClickPlan) => { if (!best || p.cost < best.cost) best = p; };
   for (const half of [false, true]) {
@@ -1798,8 +1805,6 @@ export function clickPlan(have: number, n: number, min: number, empty: boolean):
     if (h > n) take({ half, back: h - n, singles: 0, cost: 1 + h - n + 1 });
     else take({ half, back: 0, singles: 0, cost: 2 + (h < min ? 1 + min - h : 0) });
     if (h > min) take({ half, back: 0, singles: min, cost: 1 + min });
-    const stays = Math.floor(h / 2);
-    if (empty && h > n && stays >= min && stays <= n) take({ half, back: 0, singles: 0, takeHalf: true, cost: 4 });
   }
   return best!;
 }

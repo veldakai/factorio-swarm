@@ -585,13 +585,15 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     // The coal in the bag is put in, however little (even none): missing coal never stops the build, it is the one next step.
     bag = await h.self();
     const coal = Math.min(fuel.count, have(fuel.item));
+    let fed = 0;
     if (coal > 0) {
       const ins = await h.insertInto(boiler, fuel.item, coal);
       if (!ins.ok) return fail(`fuel: ${ins.reason}`);
+      fed = ins.moved;
     }
     fuelled = true;
     const dry = (what: string | null) => !what || /no_fuel/.test(what);
-    if (coal < fuel.count) notes.push('the boiler got ' + coal + ' ' + fuel.item + ' (asked ' + fuel.count + ')');
+    if (fed < fuel.count) notes.push('the boiler got ' + fed + ' ' + fuel.item + ' (asked ' + fuel.count + ')');
 
     // 6. look: boiler and engine where they stand, then the consumer twice (walking to it when it is away)
     const status = async (e: { name: string; position: Pos }): Promise<string | null> => {

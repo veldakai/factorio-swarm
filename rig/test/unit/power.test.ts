@@ -112,7 +112,7 @@ function world(o: { water?: boolean; have?: Record<string, number>; nearbyThrows
       entities.push(e); st.placed.push(e);
       return { ok: true, entity: e };
     },
-    insertInto: async () => { if (o.fuelFails) return { ok: false, reason: 'nothing moved' }; st.fueled = true; return { ok: true, moved: 10, requested: 10 }; },
+    insertInto: async (_e: unknown, _i: string, n: number) => { if (o.fuelFails) return { ok: false, reason: 'nothing moved' }; st.fueled = true; return { ok: true, moved: n, requested: n }; },
     select: async () => ({ ok: true, screen: P(1, 1) }),
     closeGui: async () => ({ ok: true }),
     clearCursor: async () => { st.clears++; return { ok: true }; },
