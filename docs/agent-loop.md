@@ -104,6 +104,9 @@ spin, every goal tried, chat answered in the next turn, no waiting beside open w
 Goals are evidence of progress, not gates.
 
 - After 3 failed attempts a goal is blocked, with its reason. The agent does other work.
+- With `--stay`, a goal that only needs research that is running or queued is set aside without a
+  model call and without a chat line, and comes back the same way. Its unit reads failed on the
+  board meanwhile, with the reason.
 - It is tried again when something relevant changed, or after 2, 5, then every 10 game
   minutes. It is never given up for good.
 - The unblock turn shows the exact failing check, the entities involved and the last

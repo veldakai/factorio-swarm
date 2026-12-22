@@ -113,11 +113,22 @@ export type Focus = {
   tracer?: Tracer;
 };
 
+/** Open work the agent could do instead of letting time pass: what it is and how to start. */
+export type Job = { key: string; job: string; step: string };
+/** A wait this short may belong to a job (something about to come out of a machine): one a minute passes without the question. */
+export const SHORT_WAIT_SECONDS = 15;
+const SHORT_EVERY_MS = 60_000;
+/** A job refuses one wait, then not again for this long: a model that cannot do it repeats the wait and gets it. Run-wide cap on refusals. */
+export const REOFFER_MS = 10 * 60_000;
+export const MAX_REFUSALS_OF_WAITS = 60;
+
 export type FillerKind = 'fuel' | 'watch' | 'collect' | 'gather' | 'craft' | 'walk';
 export type Step = { kind: FillerKind; ok: boolean; line: string; seconds: number };
 export type WaitOutcome = {
   /** held: the condition held (ended early). max: the time ran out. */
-  ended: 'held' | 'max' | 'blocked';
+  ended: 'held' | 'max' | 'blocked' | 'open_work';
+  /** Set when a wait that only passes time was refused or cut short for this job. */
+  job?: Job;
   /** Set when the wait ended at once because the machine cannot reach the condition for a reason visible now (no power, no fuel, no recipe, full output). */
   blocked?: { machine: Machine; why: string; electric?: 'unconnected' | 'dry' };
   /** Whether the condition held at the last look; null for plain seconds, undefined-looking never. */
@@ -139,6 +150,8 @@ export type WaiterOptions = {
   hands: FillerHands;
   tick: () => Promise<number>;
   focus?: () => Promise<Focus | undefined> | Focus | undefined;
+  /** The open work of the team that this agent could do, most pressing first. Without it no wait is refused. */
+  jobs?: () => Promise<Job[]> | Job[];
   /** Machines the filler may work on (a team game: only what this agent placed). Without it every remembered machine. */
   owned?: (m: Machine) => boolean;
   /** Places the filler must not work at (refused earlier): a patch there is not gathered from. */
@@ -152,7 +165,7 @@ export type WaiterOptions = {
   caps?: Partial<{ seconds: number; steps: number; gathered: number; crafts: number; walks: number }>;
 };
 /** signal: aborted (rig/src/cancel.ts), the wait and the step in progress end within a moment, with interrupted: the reason. */
-export type Waiter = { wait(c: Condition, maxSeconds: number, signal?: AbortSignal): Promise<WaitOutcome>; stats(): { steps: number; seconds: number; gathered: number; crafts: number; walks: number } };
+export type Waiter = { /** It is told the open work, so a long wait on research needs no cut by the caller. */ watchesJobs?: boolean; wait(c: Condition, maxSeconds: number, signal?: AbortSignal): Promise<WaitOutcome>; stats(): { steps: number; seconds: number; gathered: number; crafts: number; walks: number } };
 
 const COLLECT = { items: FURNACE_OUTPUTS, above: HALF_STACK };
 const FURNACES = ['stone-furnace', 'steel-furnace'];
@@ -166,6 +179,12 @@ export function makeWaiter(o: WaiterOptions): Waiter {
   const owned = o.owned ?? (() => true);
   const used = { steps: 0, ms: 0, gathered: 0, crafts: 0, walks: 0 };
   const pausedUntil = new Map<string, number>(); // kind or "kind:key" -> game tick
+  const refusedAt = new Map<string, number>(); // job key -> when it last refused a wait
+  let refusals = 0, shortAt = -Infinity;
+  const jobFor = async (): Promise<Job | undefined> => {
+    if (!o.jobs || refusals >= MAX_REFUSALS_OF_WAITS) return undefined;
+    try { return (await o.jobs()).find((j) => now() - (refusedAt.get(j.key) ?? -Infinity) >= REOFFER_MS); } catch { return undefined; }
+  };
   let recipes: ((i: string) => boolean) | undefined;
   const canCraft = o.canCraft ?? ((item: string) => {
     if (!recipes) {
@@ -348,6 +367,10 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const stepSignal = signal ? AbortSignal.any([ctl.signal, signal]) : ctl.signal;
     const steps: Step[] = [], notes: string[] = [];
     let interrupted: StopReason | undefined;
+    let job: Job | undefined;
+    // Only a wait that does nothing but pass time is questioned: items and status waits belong to a job.
+    let passive = cond.kind === 'seconds' || cond.kind === 'research';
+    if (passive && maxSeconds <= SHORT_WAIT_SECONDS && t0 - shortAt >= SHORT_EVERY_MS) { shortAt = t0; passive = false; }
     let idleMs = 0, seen: string | undefined, held: boolean | undefined, idleWhy: string | undefined, blocked: Blocker | undefined;
     let soft: Blocker | undefined, softFrom = 0; // no_fuel and full_output: the filler's own step may fix them, so they end the wait only after a round of steps (or when no step is left)
     const sleepFor = async (ms: number) => { const sp = span('idle', false); const a = now(); try { await Promise.race([sleep(ms), ...(signal ? [rest(ms, signal)] : [])]); } finally { idleMs += now() - a; sp?.end(); } };
@@ -371,6 +394,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
           } catch (e) { seen = `the look failed (${(e as Error).message.slice(0, 80)})`; sp?.setStatus('ERROR', seen); } finally { sp?.end(); }
         }
         if ((interrupted = stopReason(signal))) break;
+        if (passive && !stopping && (job = await jobFor())) { refusals++; refusedAt.set(job.key, now()); break; }
         const leftMs = () => deadline - now();
         if (stopping || leftMs() <= 0) { if (stopping) idleWhy ??= 'the run is stopping'; break; }
         let step: Step | undefined;
@@ -415,20 +439,21 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     }
     const waited = Math.round((now() - t0) / 100) / 10;
     const idle = Math.round(idleMs / 100) / 10;
-    const ended = held ? 'held' : blocked ? 'blocked' : 'max';
+    const ended = held ? 'held' : job ? 'open_work' : blocked ? 'blocked' : 'max';
     const machine = (cond.kind === 'status' || (cond.kind === 'items' && cond.at !== 'inventory')) ? (cond as { at: Machine }).at : undefined;
     const what = cond.kind === 'seconds' ? 'time to pass' : cond.kind === 'research' ? `${cond.tech} to finish` : cond.kind === 'status' ? `the ${cond.at.name} at ${at2(cond.at.position)} to be ${cond.status}` : `${cond.count} ${cond.item} in ${cond.at === 'inventory' ? 'your inventory' : `the ${cond.at.name} at ${at2(cond.at.position)}`}`;
     const l1 = interrupted === 'chat' ? `Waited ${waited} s${held ? ` for ${what}: it holds now (${seen})` : ''}: stopped because a chat line is waiting for you.`
       : interrupted ? `Waited ${waited} s: stopped because ${STOP_WORDS[interrupted]}.`
+      : job ? `Waited ${waited} s and stopped: do not wait, there is open work you can do. Job: ${job.job}. First step: ${job.step}`
       : cond.kind === 'seconds' ? `Waited ${waited} s (plain time).`
       : held ? `Waited ${waited} s for ${what}: it holds now (${seen}).`
       : blocked && machine ? `Waited ${waited} s for ${what}: ended early because it cannot happen now: the ${machine.name} at ${at2(machine.position)} ${blocked.why}.`
         : `Waited ${waited} s for ${what}: not yet (${seen ?? 'not looked at'}), the ${maxSeconds} s maximum is used up.`;
     const did = steps.map((s) => `${s.line}${s.ok ? '' : ' (failed)'} [${s.seconds} s]`);
     const l2 = `Meanwhile: ${did.length ? did.join('; ') : 'no work'}${idle >= 1 ? `; idle ${idle} s${idleWhy ? ` (${idleWhy})` : ''}` : idleWhy && !did.length ? ` (${idleWhy})` : ''}${notes.length ? `. Note: ${[...new Set(notes)].join(' ')}` : ''}.`;
-    return { ended, held: cond.kind === 'seconds' ? null : !!held, ...(blocked && machine ? { blocked: { machine, ...blocked } } : {}), ...(interrupted ? { interrupted } : {}), waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
+    return { ended, held: cond.kind === 'seconds' ? null : !!held, ...(blocked && machine ? { blocked: { machine, ...blocked } } : {}), ...(interrupted ? { interrupted } : {}), ...(job ? { job } : {}), waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
   };
-  return { wait, stats: () => ({ steps: used.steps, seconds: Math.round(used.ms / 100) / 10, gathered: used.gathered, crafts: used.crafts, walks: used.walks }) };
+  return { wait, watchesJobs: !!o.jobs, stats: () => ({ steps: used.steps, seconds: Math.round(used.ms / 100) / 10, gathered: used.gathered, crafts: used.crafts, walks: used.walks }) };
 }
 
 /** The filler's hands over a real Player with its looks: the same primitives and looks the tools use. Only guarded hands (agent/src/hands-guard.ts) are accepted, so every step is checked one by one. */

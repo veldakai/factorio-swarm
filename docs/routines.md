@@ -777,6 +777,16 @@ one that does not is given up, and the task stops.
 [agents.md](agents.md#flow). The model says what it waits for and a maximum; the driver fills the time and ends the wait the
 moment the condition holds.
 
+A wait that only passes time (`seconds`, `research`) ends at once, or mid-way, when there is open
+work, and names the job and its first step. Unit tested only, on a simulated clock.
+
+| Rule | Value |
+|---|---|
+| Open work (`--stay` only), in this order | the goal in hand, else an unclaimed unit (alone: the next goal); open duties; a teammate's request |
+| Short wait that passes without the question | at most 15 s, once a minute |
+| Same job refuses again | after 10 minutes; 60 refusals per process at most |
+| `items` and `status` waits | never refused |
+
 | Input | Meaning |
 |---|---|
 | `until` items | at least `count` of `what` in `where` (`inventory`, or a machine or chest as `name@x,y`); looked at by opening the inventory or hovering the machine |

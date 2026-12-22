@@ -44,7 +44,7 @@ import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { placedByMe, Team } from './team.ts';
-import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
+import { fillerHandsOf, makeWaiter, type Focus, type Job } from './filler.ts';
 import { emitFlow } from './flow.ts';
 import { readResume, resumeLine, stageFrom, teamStage, writeStage, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
 
@@ -258,8 +258,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
-    const focus: { f?: () => Promise<Focus | undefined> } = {};
-    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
+    const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
+    const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting() } : {}) });
     const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick, own) : undefined;
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
@@ -330,7 +330,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       for (;;) {
       const team = makeTeam(cur);
       writeStage(d.agentDir, { stage: stage + 1, of: chain.length, charter: cur.name, ...(gameId ? { game: gameId } : {}) });
-      r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; } },
+      r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; }, setJobs: (f) => { focus.jobs = f; } },
         lookProduction: async (frames) => { for (const f of frames) await hands.looks.production(f, { refresh: true }); },
         where: async () => (await hands.self()).position,
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
