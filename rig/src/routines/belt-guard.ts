@@ -13,7 +13,8 @@ export type Stood = { x: number; y: number; name: string; d: number; to: Pos[]; 
 type Read = Stood[] & { others?: Pos[]; reach?: number };
 /** left_alone: not mended on purpose, somebody may have meant it. */
 export type BrokenBelt = { x: number; y: number; name: string; must_face: Dir; problem: string; left_alone?: true };
-export type Mend = { belts_repaired?: BrokenBelt[]; belts_broken?: BrokenBelt[] };
+/** belts_unchecked: the belts could not be read, so nothing was checked; said once per connection. */
+export type Mend = { belts_repaired?: BrokenBelt[]; belts_broken?: BrokenBelt[]; belts_unchecked?: string };
 export type MendHands = Pick<Player, 'bridge' | 'name' | 'rotateEntity' | 'place'>;
 /** How far (tiles, diagonals too) from a tile of the work a belt is still watched. */
 export const NEAR = 2;
@@ -32,8 +33,8 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = {{x1, y1}, {x2, y2}},
     local to = {}
     for _, n in ipairs(e.belt_neighbours.outputs) do if n.type ~= 'entity-ghost' then to[#to + 1] = {x = n.position.x, y = n.position.y} end end
     local pair
-    if e.type == 'underground-belt' and e.neighbours then
-      pair = {x = e.neighbours.position.x, y = e.neighbours.position.y}
+    if e.type == 'underground-belt' and e.underground_belt_neighbour then
+      pair = {x = e.underground_belt_neighbour.position.x, y = e.underground_belt_neighbour.position.y}
       if e.belt_to_ground_type == 'input' then to[#to + 1] = pair end
     end
     out[#out + 1] = {x = p.x, y = p.y, name = e.name, d = e.direction, to = to, pair = pair}
@@ -46,16 +47,33 @@ for _, q in pairs(game.connected_players) do
 end
 return helpers.table_to_json{stood = true, belts = out, others = others, reach = P.character and P.character.build_distance}`;
 
+/** Why the belts could not be read, kept per connection (one per agent run) until it has been said once. */
+const unread = new WeakMap<object, { why: string; said?: true }>();
+function failed(h: Pick<Player, 'bridge' | 'name'>, why: string): null {
+  if (!unread.has(h.bridge)) {
+    const end = why.replace(/\s+/g, ' ').slice(-200); // a Lua error names its cause last, after the chunk's own text
+    unread.set(h.bridge, { why: end });
+    console.warn(`${h.name}: standing belts could not be checked: ${end}`);
+  }
+  return null;
+}
+const unchecked = (h: MendHands): Mend => {
+  const u = unread.get(h.bridge);
+  if (!u || u.said) return {};
+  u.said = true;
+  return { belts_unchecked: `the standing belts around this work could not be checked (look at them yourself): ${u.why}` };
+};
+
 /** The belts standing around these tiles now; null when they cannot be read. */
 export async function beltsStood(h: Pick<Player, 'bridge' | 'name'>, tiles: Pos[]): Promise<Read | null> {
   if (!tiles.length) return [];
   try {
     const r = await query(h.bridge, BELTS_STOOD, { player: h.name, tiles: tiles.map((t) => ({ x: t.x, y: t.y })), near: NEAR });
-    if (r?.stood !== true) return null;
+    if (r?.stood !== true) return failed(h, 'the read gave no belts');
     // an empty Lua table arrives as {}
     const belts = (Array.isArray(r.belts) ? r.belts as Stood[] : []).map((b) => ({ ...b, to: Array.isArray(b.to) ? b.to : [] }));
     return Object.assign(belts, { others: Array.isArray(r.others) ? r.others as Pos[] : [], reach: typeof r.reach === 'number' ? r.reach : 10 });
-  } catch { return null; }
+  } catch (e) { return failed(h, e instanceof Error ? e.message : String(e)); }
 }
 
 const key = (p: Pos) => `${p.x},${p.y}`;
@@ -95,9 +113,10 @@ export function damage(before: Stood[], after: Stood[], purpose: Pos[]): BrokenB
  * is clicked for a belt another player could build on, nor once the call was stopped or taken over (`stopped`, or its signal).
  */
 export async function mendBelts(h: MendHands, before: Read | null, tiles: Pos[], purpose: Pos[], stopped = false): Promise<Mend> {
-  if (!before?.length) return {};
+  if (!before) return unchecked(h);
+  if (!before.length) return {};
   let after = await beltsStood(h, tiles);
-  if (!after) return {};
+  if (!after) return unchecked(h);
   const others = [...before.others ?? []], theirs = new Set<string>();
   const judge = (now: Read): BrokenBelt[] => {
     others.push(...now.others ?? []);
@@ -130,12 +149,23 @@ export async function mendBelts(h: MendHands, before: Read | null, tiles: Pos[],
 
 const one = (b: BrokenBelt) => `the ${b.name} at ${b.x}, ${b.y} ${b.problem} and must face ${b.must_face}`;
 const some = (list: BrokenBelt[], say: (b: BrokenBelt) => string) => `${list.slice(0, 4).map(say).join('; ')}${list.length > 4 ? `; and ${list.length - 4} more` : ''}`;
-/** Why a call that left a standing belt broken is not ok. What was left alone on purpose is not to be undone blindly. */
+/** Its tile holds another belt part now: placing would replace it, so there is no repair call to name. */
+const taken = (b: BrokenBelt) => b.problem.includes('stands there now');
+/** The call that puts it right; none for a belt that stands and faces right but no longer leads on. */
+const repair = (b: BrokenBelt): string | null => {
+  const at = `x: ${b.x}, y: ${b.y}, direction: "${b.must_face}"`;
+  if (b.problem.startsWith('was turned')) return `rotate {name: "${b.name}", ${at}}`;
+  return b.problem.startsWith('is gone') ? `place {item: "${b.name}", ${at}}` : null;
+};
+const told = (b: BrokenBelt) => `${one(b)}: ${repair(b) ?? 'look at the tile it led into'}`;
+const UNLESS = 'Repair it now with the call named, unless a teammate meant the change (the board and the chat tell)';
+/** Why a call that left a standing belt broken is not ok. A tile that holds another belt part now is not to be undone blindly. */
 export const brokenSaid = (list: BrokenBelt[]): string => {
-  const ours = list.filter((b) => !b.left_alone), alone = list.filter((b) => b.left_alone);
+  const ours = list.filter((b) => !b.left_alone), alone = list.filter((b) => b.left_alone && !taken(b)), held = list.filter(taken);
   return [
-    ours.length ? `A STANDING BELT IS BROKEN by this call: ${some(ours, one)}. Put it right before anything else` : '',
-    alone.length ? `Standing belts changed during this call and were left as they are, somebody may have meant it: ${some(alone, (b) => `the ${b.name} at ${b.x}, ${b.y} (faced ${b.must_face}) ${b.problem}`)}. Look and ask before you change them` : '',
+    ours.length ? `A STANDING BELT IS BROKEN by this call: ${some(ours, told)}. ${UNLESS}` : '',
+    alone.length ? `Standing belts changed during this call and were not put back: ${some(alone, told)}. ${UNLESS}` : '',
+    held.length ? `Standing belts were replaced during this call and were left as they are, somebody may have meant it: ${some(held, (b) => `the ${b.name} at ${b.x}, ${b.y} (faced ${b.must_face}) ${b.problem}`)}. Look and ask before you change them` : '',
   ].filter(Boolean).join('. ');
 };
 

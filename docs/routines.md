@@ -544,7 +544,7 @@ picks up at most 10 pieces at a time with what lies on them and lays them again,
 Yellow, fast and express belts are lifted, each laid again with its own item; undergrounds, splitters and turbo belts stay and are listed in `skipped`.
 Measured in a game: 30 tiles in 76 s, the rest of 50 in 17 s. A stopped call says where the belt is open.
 
-**Standing belts are left as they were** (`rig/src/routines/belt-guard.ts`; unit-tested, not tried in a game). A belt clicked
+**Standing belts are left as they were** (`rig/src/routines/belt-guard.ts`; unit-tested; not yet run against a game since its read was fixed). A belt clicked
 onto a standing one turns it and takes no item, so a click that lands a tile off leaves no other trace. `route_belt`,
 `build_plan` and the builders that use it, `lay_belt`, `clear_belt`, and `place` and `rotate` of a belt read the belts within 2
 tiles of their own tiles before and after.
@@ -559,7 +559,12 @@ tiles of their own tiles before and after.
 | Cannot be put right, or an underground belt or splitter is gone, or it no longer leads into the next one | ok false, `belts_broken` with the tile and the direction it must have |
 | Other end of an underground belt the call works on (`rotate` turns both) | part of the work, not checked |
 
-An entry with `left_alone` is worded as a change somebody may have meant: look and ask before undoing it. A change by a player
+For a turned or removed belt the reason names the repair call (`rotate` or `place` with the name, `x`, `y` and `direction`)
+and says to repair it now unless a teammate meant the change (the board and the chat tell). Only a tile that holds another belt
+part now says look and ask. If the belts cannot be read the call goes on, and the first result of the run says so in
+`belts_unchecked`, with the reason (`route_belt` and `build_assemblers` do not pass it on; it is then only in the run's
+log). A unit test checks the entity fields the Lua reads against the game's API description
+(`rig/test/unit/lua-entity-fields.test.ts`, skipped without `runtime/`). A change by a player
 who has walked away, or who works from the map view, is not recognised and is put back. The team board is not consulted.
 `build_assemblers` is never ok while `belts_broken` is set.
 

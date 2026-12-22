@@ -98,7 +98,7 @@ test('a tile that holds another belt part now is reported and never placed on', 
     assert.deepEqual(w.clicks, [], name);
     assert.equal(r.ok, false);
     assert.match((r as unknown as { reason: string }).reason, new RegExp(`left as they are.*at 22.5, 89.5 .*a ${name} stands there now`));
-    assert.doesNotMatch((r as unknown as { reason: string }).reason, /Put it right/);
+    assert.doesNotMatch((r as unknown as { reason: string }).reason, /Repair it now/);
   }
 });
 
@@ -128,4 +128,33 @@ test('no mending click after the call was stopped or taken over; the break is st
   lifting.hands.pickUpEntity = async () => { turn(lifting); return { ok: false, reason: 'stopped', interrupted: 'takeover' } as never; };
   await clearBelt(lifting.hands, tileA, tileA);
   assert.deepEqual(lifting.clicks, []);
+});
+
+const UNLESS = 'Repair it now with the call named, unless a teammate meant the change (the board and the chat tell)';
+
+test('brokenSaid: with another player in reach, the text names the call that repairs a turned and a removed belt', async () => {
+  const w = world(scene, { others: [{ x: 23.5, y: 91.5 }] });
+  const r = await guardBelts(w.hands, [tileA], async () => { w.belts.get('22,89')!.d = DIR.south; w.belts.delete('21,89'); return { ok: true }; });
+  assert.equal(brokenSaid(r.belts_broken!), 'Standing belts changed during this call and were not put back: '
+    + 'the transport-belt at 21.5, 89.5 is gone, with another player in reach and must face east: place {item: "transport-belt", x: 21.5, y: 89.5, direction: "east"}; '
+    + 'the transport-belt at 22.5, 89.5 was turned to face south, with another player in reach and must face east: rotate {name: "transport-belt", x: 22.5, y: 89.5, direction: "east"}. ' + UNLESS);
+  assert.deepEqual(w.clicks, []);
+});
+
+test('brokenSaid: a stopped call names the repair call too', async () => {
+  const w = world(scene);
+  const r = await guardBelts(w.hands, [tileA], async () => { w.belts.get('22,89')!.d = DIR.south; return { ok: true, interrupted: 'takeover' }; });
+  assert.equal(brokenSaid(r.belts_broken!), 'A STANDING BELT IS BROKEN by this call: the transport-belt at 22.5, 89.5 was turned to face south and must face east: '
+    + 'rotate {name: "transport-belt", x: 22.5, y: 89.5, direction: "east"}. ' + UNLESS);
+});
+
+test('belts that cannot be read: the result says so and why, once; the call is not failed by it', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const w = world(scene);
+  (w.hands as unknown as MendHands).bridge.raw = async () => ({ ok: false, error: `[string "${'local x '.repeat(80)}"]:35: LuaEntity doesn't contain key neighbours.` }) as never;
+  const act = async () => ({ ok: true as const });
+  const first = await guardBelts(w.hands, [tileA], act), second = await guardBelts(w.hands, [tileA], act);
+  assert.ok(first.ok);
+  assert.match(first.belts_unchecked!, /could not be checked.*doesn't contain key neighbours/);
+  assert.deepEqual(second, { ok: true });
 });

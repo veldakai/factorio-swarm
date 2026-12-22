@@ -349,7 +349,9 @@ test('routine tools fail as results, not throws, when the game does not answer; 
     assert.equal(r.ok, false, name);
     assert.match(r.reason, /error:|unexpected|answers nothing|missing|not found/, name);
   }
-  assert.deepEqual(await run('rotate', hands, { name: 'transport-belt', x: 1, y: 1, direction: 'east' }), { ok: false, reason: 'transport-belt cannot be rotated' });
+  const { belts_unchecked, ...turned } = await run('rotate', hands, { name: 'transport-belt', x: 1, y: 1, direction: 'east' });
+  assert.deepEqual(turned, { ok: false, reason: 'transport-belt cannot be rotated' });
+  assert.ok(belts_unchecked === undefined || /could not be checked/.test(belts_unchecked)); // said once per bridge
   assert.deepEqual(await run('pick_up_entity', hands, { name: 'x', x: 1, y: 1 }), { ok: false, reason: 'not found' });
   assert.equal(defaultTools().get('setup_power')!.routine!.name, 'power');
 });
