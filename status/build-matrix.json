@@ -409,7 +409,7 @@
           "title": "A turret is loaded in one click",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fix review findings on turret burst: destroyed turret, missing first, distance guard, stop, count"
+          "note": "reviewing turret-loading fixes before load"
         }
       ]
     },
