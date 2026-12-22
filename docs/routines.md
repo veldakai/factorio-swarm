@@ -436,7 +436,7 @@ the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps
 only on screen, so they are checked on the way in, before anything is built. A first group of turrets goes down
 outside worm range, then one turret at a time inside range of the outermost worm or spawner. Afterwards, cleared or
 not, it walks back to where it started, shooting what follows, and keeps shooting there until no biter is within 24
-tiles (at most 12 s). A chat line or death stops it; turrets then stay out.
+tiles (at most 12 s). A chat line or low health makes it retreat; death stops it and the turrets stay out.
 
 To see worms in time it zooms out until the screen shows 33 tiles up and down (15 wheel notches from the client's
 usual zoom at 1280 x 720, still the game view, not the map) and zooms back afterwards. A screen that cannot show
