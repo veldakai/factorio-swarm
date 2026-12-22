@@ -1,5 +1,6 @@
 // Prices and the spend cap. The clock is injected so tests can move time; the spend can be kept in a file
-// so the cap holds across process restarts.
+// so the cap holds across process restarts. Beside that file, which is pruned, every spend is also appended to a
+// ledger that is never pruned: the play session's total is summed from it (rig/src/play.ts sessionSpend).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -39,6 +40,9 @@ export type BudgetCheck =
   | { ok: true; spent: number; cap: number }
   | { ok: false; spent: number; cap: number; resumeAtMs: number; reason: string };
 
+/** spend.json -> spend.ledger.jsonl */
+export const ledgerPath = (file: string): string => file.replace(/\.json$/, '') + '.ledger.jsonl';
+
 /** Spend cap per agent over a rolling window (one hour). Ask before every model call. */
 export class Budget {
   readonly capUsdPerHour: number;
@@ -65,10 +69,13 @@ export class Budget {
   }
 
   spend(usd: number): void {
-    this.entries.push({ at: this.now(), usd });
+    const at = this.now();
+    this.entries.push({ at, usd });
     if (this.file) {
       this.spent(); // keep the file small
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      // One append per spend: nothing already written can be lost, also when a process is replaced or dies.
+      fs.appendFileSync(ledgerPath(this.file), JSON.stringify({ at, usd }) + '\n');
       const tmp = this.file + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify(this.entries));
       fs.renameSync(tmp, this.file);

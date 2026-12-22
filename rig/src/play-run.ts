@@ -17,7 +17,7 @@ import { Rulebook } from '../../agent/src/rulebook.ts';
 import { STANDING_RULE } from '../../agent/src/prompt.ts';
 import {
   SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, startOrClean, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
-  restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, watchStep, writeSession, GRAFANA,
+  restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, lastHourSpend, sessionSpend, statusLines, tracedSpend, teardown, watchStep, writeSession, GRAFANA,
   type PlayOpts, type Session, type StopDeps, type Want,
   parseCaps, withCaps, type Caps, clientKeeper, modelLines,
 } from './play.ts';
@@ -64,6 +64,13 @@ const players = async (name: string): Promise<string[]> => withRcon(name, async 
 });
 
 /** Agent state files: the standing rule on playing as a teammate (none in ownership mode open), and a new map's chat ticks start again. */
+/** Gives a session without a spend seed one, from its agents' traces, and notes it. */
+export function seedSpend(s: Session, root?: string, now = Date.now()): void {
+  if (s.spendSeed) return;
+  s.spendSeed = { usd: tracedSpend(s.agents.map((a) => a.name), Date.parse(s.startedAt), root), at: now };
+  note(s, `spend total seeded from the agents' traces since the start: $${s.spendSeed.usd.toFixed(2)}`);
+}
+
 /** A reload of a session whose spend cap was reached starts no agent: nothing would stop it again. */
 export const mayStart = (s: Pick<Session, 'capReached'>): boolean => !s.capReached;
 
@@ -116,6 +123,9 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     clients: [], agents: o.agents.map((name) => ({ name, state: 'starting' as const })), agentCap: o.agentCap, sessionCap: o.sessionCap, model: o.model, charter: o.charter,
     jev: plan.some((p) => p.shadowJev), team: o.team, ownership: o.ownership, paused: false, humans: [], capReached: false, notes: [], opts: o, restartHistory: {},
   };
+  // A new session counts from its ledger alone. One adopted from code without a ledger is seeded once, now, while no agent of it runs.
+  if (!adopting) s.spendSeed = { usd: 0, at: Date.parse(s.startedAt) };
+  else seedSpend(s);
   let ceded = false; // after the new supervisor took over the file, the old one writes nothing
   const persist = (): void => { if (!ceded) writeSession(s); };
   let reloadHook: () => void = () => say('reload ignored: the session is still starting');
@@ -417,7 +427,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         try { const l = (await import('./obs.ts')).startTile(); if (l.startsWith('tile started')) note(s, `stream: ${l}`); } catch { /* the panel is not worth the session */ }
       }
       keeper.step(); // never waits for a client start
-      const spent = sessionSpend(o.agents, since);
+      const spent = sessionSpend(o.agents, since, s.spendSeed);
       if (spent >= o.sessionCap && !s.capReached) {
         s.capReached = true;
         note(s, `session cap $${o.sessionCap.toFixed(2)} reached: agents stopped`);
@@ -525,7 +535,7 @@ async function statusCommand(name: string): Promise<void> {
   try { if (serverRunning(loadServer(s.server.name))) online = await players(s.server.name); } catch { /* unknown */ }
   const since = Date.parse(s.startedAt);
   const grafana = await fetch(GRAFANA + '/api/health', { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
-  const lines = statusLines(s, { online, grafana, spent: sessionSpend(s.agents.map((a) => a.name), since), goals: Object.fromEntries(s.agents.map((a) => [a.name, currentGoal(a.name, since)])), stages: Object.fromEntries(s.agents.map((a) => [a.name, currentStage(a.name, since)])), alive: (a) => !!a.pid && isRunning(a.pid, `agent run ${a.name}`) });
+  const lines = statusLines(s, { online, grafana, spent: sessionSpend(s.agents.map((a) => a.name), since, s.spendSeed), lastHour: lastHourSpend(s.agents.map((a) => a.name), since), goals: Object.fromEntries(s.agents.map((a) => [a.name, currentGoal(a.name, since)])), stages: Object.fromEntries(s.agents.map((a) => [a.name, currentStage(a.name, since)])), alive: (a) => !!a.pid && isRunning(a.pid, `agent run ${a.name}`) });
   const secrets = secretValues(process.env);
   lines.forEach((l) => console.log(scrub(l, secrets)));
   if (s.closed?.length) s.closed.forEach((l) => console.log('closed    ' + l));

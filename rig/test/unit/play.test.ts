@@ -2,7 +2,8 @@
 // the status text. No game and no network: the checks run on fakes. Secrets are invented.
 import { Rulebook } from '../../../agent/src/rulebook.ts';
 import { STANDING_RULE } from '../../../agent/src/prompt.ts';
-import { mayStart, seedAgents } from '../../src/play-run.ts';
+import { mayStart, seedAgents, seedSpend } from '../../src/play-run.ts';
+import { Budget } from '../../../agent/src/budget.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, agentArgs, agentEnv, buildAgents, currentGoal, describeAgent, formatChecks, joinLines,
-  jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, sessionSpend, statusLines, teardown, watchStep,
+  jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, lastHourSpend, sessionSpend, statusLines, teardown, watchStep,
   type CheckDeps, type PlayOpts, type Session, type StopDeps,
 } from '../../src/play.ts';
 import { JEV_KEY_VARS as AGENT_JEV_VARS } from '../../../agent/src/jev.ts';
@@ -240,16 +241,78 @@ test('stop: a failing client stop does not keep the server from stopping', async
   assert.match(lines.join('\n'), /client mira: no client named mira/);
 });
 
-test('session spend counts the agents\' spend files from the start on, the planner\'s too, and a spend exactly at the start', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'play-'));
+const tmpRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'play-spend-'));
+const money = (n: number) => Number(n.toFixed(4));
+/** One agent's span file of a run, as agent/src/telemetry.ts writes it. */
+function trace(root: string, run: string, agent: string, spans: [name: string, atMs: number, usd: number][]): void {
+  const d = path.join(root, 'traces', run); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, agent + '.jsonl'), spans.map(([name, at, usd]) => JSON.stringify({ name, endTimeUnixNano: `${at}000000`, attributes: { 'swarm.cost_usd': usd } })).join('\n') + '\n{"name":"chat cut off","swarm.cost_usd"');
+}
+const budgetOf = (root: string, agent: string, now: () => number, file = 'spend.json') => new Budget({ capUsdPerHour: 100, now, file: path.join(root, 'agents', agent, file) });
+
+test('the session total keeps what pruning, a reload and a restart drop from the spend files; the hourly cap is unchanged', () => {
+  const root = tmpRoot();
   try {
-    const put = (a: string, f: string, rows: unknown) => { fs.mkdirSync(path.join(root, 'agents', a), { recursive: true }); fs.writeFileSync(path.join(root, 'agents', a, f), JSON.stringify(rows)); };
-    put('mira', 'spend.json', [{ at: 100, usd: 5 }, { at: 1000, usd: 0.25 }, { at: 2000, usd: 0.5 }]);
-    put('mira', 'planner-spend.json', [{ at: 1500, usd: 0.1 }]);
-    put('kit', 'spend.json', [{ at: 1000, usd: 0.15 }]);
-    assert.equal(Number(sessionSpend(['mira', 'kit'], 1000, root).toFixed(4)), 1);
-    assert.equal(sessionSpend(['nobody'], 0, root), 0);
+    let t = 1_000_000;
+    const now = () => t, seed = { usd: 0, at: t };
+    const first = budgetOf(root, 'mira', now);
+    first.spend(2);
+    t += 2 * 3_600_000;
+    first.spend(0.5);
+    assert.equal(first.spent(), 0.5); // pruned to the hour
+    assert.equal(money(sessionSpend(['mira'], 1_000_000, seed, root)), 2.5);
+    budgetOf(root, 'mira', now).spend(0.25); // the process that replaced it
+    budgetOf(root, 'kit', now).spend(1);
+    assert.equal(money(sessionSpend(['mira', 'kit'], 1_000_000, seed, root)), 3.75);
+    assert.equal(money(lastHourSpend(['mira', 'kit'], 1_000_000, t, root)), 1.75);
+    assert.ok(sessionSpend(['mira', 'kit'], 1_000_000, seed, root) >= 3, 'a cap of 3 dollars is reached though the last hour holds less');
+    assert.equal(sessionSpend(['mira'], t, seed, root), 0.75, 'a row exactly at the start counts, older ones are another session');
+    assert.equal(sessionSpend(['nobody'], 0, seed, root), 0);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the session total counts a planner call once, and a ledger line cut off by a crash loses only itself', () => {
+  const root = tmpRoot();
+  try {
+    const now = () => 5000, seed = { usd: 0, at: 0 };
+    const agent = budgetOf(root, 'mira', now), planner = budgetOf(root, 'mira', now, 'planner-spend.json');
+    planner.spend(0.1); agent.spend(0.1); // what Planner does with budget and agentBudget
+    assert.equal(money(sessionSpend(['mira'], 0, seed, root)), 0.1);
+    fs.appendFileSync(path.join(root, 'agents', 'mira', 'spend.ledger.jsonl'), '{"at":5000,"us');
+    agent.spend(0.2);
+    assert.equal(money(sessionSpend(['mira'], 0, seed, root)), 0.3);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a session without a ledger is seeded once from its chat spans, and nothing counts twice', () => {
+  const root = tmpRoot();
+  try {
+    const start = Date.parse('2026-01-01T10:00:00Z');
+    trace(root, 'r1', 'mira', [['chat claude-haiku-5-5', start - 1, 9], ['chat claude-haiku-5-5', start, 1], ['chat claude-sonnet-5-6', start + 1000, 2], ['task', start + 1000, 3], ['charter', start + 1000, 3]]);
+    trace(root, 'r2', 'kit', [['chat jev-1.16.0', start + 2000, 0.5]]);
+    const s = session({ startedAt: new Date(start).toISOString() });
+    assert.equal(money(sessionSpend(['mira', 'kit'], start, undefined, root)), 3.5);
+    const at = start + 10_000;
+    seedSpend(s, root, at);
+    assert.equal(money(s.spendSeed!.usd), 3.5);
+    assert.match(s.notes.join('\n'), /seeded from the agents' traces since the start: \$3\.50/);
+    budgetOf(root, 'mira', () => at + 1000).spend(0.25);
+    trace(root, 'r3', 'mira', [['chat claude-haiku-5-5', at + 1000, 0.25]]); // the same call, as traced
+    seedSpend(s, root, at + 5000);
+    assert.equal(s.notes.length, 1);
+    assert.equal(money(sessionSpend(['mira', 'kit'], start, s.spendSeed, root)), 3.75);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('status: the last hour, and when the session cap is reached at that rate', () => {
+  const now = Date.parse('2026-01-01T10:00:00');
+  const s = session({ startedAt: new Date(now - 2 * 3_600_000).toISOString(), sessionCap: 93 });
+  const text = (live: { spent: number; lastHour: number }, over: Session = s) => statusLines(over, { grafana: true, goals: {}, alive: () => true, now, ...live }).join('\n');
+  assert.match(text({ spent: 9, lastHour: 7 }), /rate      \$7\.00 in the last hour; at this rate the session cap is reached at 2026-01-01 22:00 \(in 12 h 0 min\)|rate      \$7\.00 in the last hour; at this rate the session cap is reached at 22:00 \(in 12 h 0 min\)/);
+  assert.match(text({ spent: 9, lastHour: 0 }), /no estimate/);
+  assert.match(text({ spent: 93, lastHour: 7 }), /the session cap is reached$/m);
+  // a session 30 minutes old: the sum is of 30 minutes, not of an hour
+  assert.match(text({ spent: 3, lastHour: 3 }, { ...s, startedAt: new Date(now - 1_800_000).toISOString(), sessionCap: 9 }), /at 11:00 \(in 1 h 0 min\)/);
 });
 
 test('the current goal is read from the newest task request in the model log', () => {

@@ -422,6 +422,7 @@ export type Session = {
   clients: { name: string; startedByUs: boolean; lost?: ClientLoss }[]; agents: SessionAgent[];
   agentCap: number; sessionCap: number; model: string; charter: string; jev: boolean; team: boolean; ownership?: string;
   paused: boolean; humans: string[]; capReached: boolean; notes: string[]; ended?: string; closed?: string[];
+  /** Where the spend total starts from (sessionSpend). Absent: the session was started by code without a ledger. */ spendSeed?: SpendSeed;
   /** The options of the start, so a reload can run the same session again (no secret in it: the password comes from the server settings). */ opts?: PlayOpts;
   /** True once the supervisor watches and the agents run: only then can a reload hand it over. */ ready?: boolean;
   /** When the supervisor started each agent again after an exit (the hourly cap counts these); kept across a reload. */ restartHistory?: Record<string, number[]>;
@@ -780,12 +781,54 @@ export function parsePlayers(text: string): string[] {
 }
 
 // ----- spend and goal, read from the agents' own files -----
-/** Dollars this session's agents spent since it started: their spend files (operator and reflexes) and planner files. */
-export function sessionSpend(agents: string[], sinceMs: number, root: string = RUNTIME): number {
+// The agent's spend.json is pruned to one hour (its own cap), so a total comes from the ledger it appends to beside it
+// (agent/src/budget.ts). spend.json already holds the planner's and the strong model's calls: their own files are not added.
+
+/** What a session had spent before its agents kept a ledger: that sum, and from when on the ledger counts. */
+export type SpendSeed = { usd: number; at: number };
+
+/** Whole {"at":..,"usd":..} objects only: a line cut off by a crash counts for nothing and does not spoil the next one. */
+const LEDGER_ROW = /\{"at":(\d+),"usd":([0-9.eE+-]+)\}/g;
+
+/** Dollars this session's agents spent since it started. Without a seed (a session started by code with no ledger) it is what their traces hold. */
+export function sessionSpend(agents: string[], sinceMs: number, seed?: SpendSeed, root: string = RUNTIME): number {
+  if (!seed) return tracedSpend(agents, sinceMs, root);
+  const from = Math.max(sinceMs, seed.at);
+  let total = seed.usd;
+  for (const a of agents) {
+    const f = path.join(root, 'agents', a, 'spend.ledger.jsonl');
+    if (!fs.existsSync(f)) continue;
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(LEDGER_ROW)) if (Number(m[1]) >= from) total += Number(m[2]) || 0;
+  }
+  return total;
+}
+
+/** The model calls in the agents' traces since sinceMs. Only the chat spans: the task and charter spans repeat the same money. */
+export function tracedSpend(agents: string[], sinceMs: number, root: string = RUNTIME): number {
+  const dir = path.join(root, 'traces');
+  if (!fs.existsSync(dir)) return 0;
   let total = 0;
-  for (const a of agents) for (const f of ['spend.json', 'planner-spend.json']) {
-    const rows = readJson<{ at: number; usd: number }[]>(path.join(root, 'agents', a, f));
-    if (Array.isArray(rows)) total += rows.filter((e) => typeof e?.at === 'number' && e.at >= sinceMs).reduce((n, e) => n + (Number(e.usd) || 0), 0);
+  for (const run of fs.readdirSync(dir)) for (const a of agents) {
+    const f = path.join(dir, run, a + '.jsonl');
+    if (!fs.existsSync(f) || fs.statSync(f).mtimeMs < sinceMs) continue;
+    for (const l of fs.readFileSync(f, 'utf8').split('\n')) {
+      if (!l.includes('"swarm.cost_usd"')) continue;
+      try {
+        const s = JSON.parse(l);
+        if (s.name.startsWith('chat ') && Number(s.endTimeUnixNano) / 1e6 >= sinceMs) total += Number(s.attributes['swarm.cost_usd']) || 0;
+      } catch { /* a line cut off mid-write */ }
+    }
+  }
+  return total;
+}
+
+/** Dollars of the last hour (since the start when that is less): the spend files hold just that. */
+export function lastHourSpend(agents: string[], sinceMs: number, now: number = Date.now(), root: string = RUNTIME): number {
+  const from = Math.max(sinceMs, now - 3_600_000);
+  let total = 0;
+  for (const a of agents) {
+    const rows = readJson<{ at: number; usd: number }[]>(path.join(root, 'agents', a, 'spend.json'));
+    if (Array.isArray(rows)) total += rows.filter((e) => typeof e?.at === 'number' && e.at >= from).reduce((n, e) => n + (Number(e.usd) || 0), 0);
   }
   return total;
 }
@@ -823,8 +866,20 @@ export function currentStage(agent: string, sinceMs: number, root: string = RUNT
   } catch { return undefined; }
 }
 
-export type Live = { online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; /** Stage of each agent playing a chain of charters. */ stages?: Record<string, { stage: number; of: number; charter: string } | undefined>; spent: number; alive: (a: SessionAgent) => boolean; now?: number };
+export type Live = { online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; /** Stage of each agent playing a chain of charters. */ stages?: Record<string, { stage: number; of: number; charter: string } | undefined>; spent: number; lastHour?: number; alive: (a: SessionAgent) => boolean; now?: number };
 const age = (ms: number) => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+
+/** The last hour's spend and, at that rate, when the session cap is reached (local time). */
+function rateLine(s: Session, spent: number, lastHour: number, now: number): string {
+  const span = Math.min(3_600_000, now - Date.parse(s.startedAt));
+  const head = `rate      $${lastHour.toFixed(2)} in the last hour`;
+  if (s.capReached || spent >= s.sessionCap) return head + '; the session cap is reached';
+  if (lastHour <= 0 || span < 60_000) return head + '; no estimate of when the session cap is reached';
+  const left = ((s.sessionCap - spent) / lastHour) * span;
+  if (left > 30 * 86_400_000) return head + '; at this rate the session cap is more than 30 days away';
+  const at = new Date(now + left), day = at.toDateString() === new Date(now).toDateString() ? '' : `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} `;
+  return `${head}; at this rate the session cap is reached at ${day}${at.toTimeString().slice(0, 5)} (in ${age(left)})`;
+}
 
 export function statusLines(s: Session, live: Live): string[] {
   const up = sessionAlive(s);
@@ -852,6 +907,7 @@ export function statusLines(s: Session, live: Live): string[] {
     l.push(`agent     ${a.name.padEnd(8)} ${state.padEnd(14)} goal: ${live.goals[a.name] ?? '(none seen yet)'}${live.stages?.[a.name] ? `  [stage ${live.stages[a.name]!.stage} of ${live.stages[a.name]!.of}: ${live.stages[a.name]!.charter}]` : ''}`);
   }
   l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}`);
+  if (live.lastHour !== undefined) l.push(rateLine(s, live.spent, live.lastHour, live.now ?? Date.now()));
   l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, ownership ${s.ownership ?? 'norm'}`);
   l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);
   if (s.reloads) {

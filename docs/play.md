@@ -189,6 +189,14 @@ takes one turn per 10 minutes until a chat line, a teammate's new request, a uni
 holding is worked first. Worst case per agent and hour: 40 turns, about 600 model calls, $0.30 at 0.0005 USD a call.
 The hourly cap (`--agent-cap`) is checked in the agent loop before each model step; the session cap is enforced by the play supervisor (`rig/src/play-run.ts`), which stops the agents. Both apply to these turns.
 
+The session cap counts all money spent since the start, also over reloads, agent restarts and
+crashes: the sum of each agent's `runtime/agents/NAME/spend.ledger.jsonl` (never pruned;
+`spend.json` keeps only the hour the agent cap needs). `play status` shows the total, the last
+hour, and when the cap is reached at that rate. A session started by older code is seeded once,
+at its next reload, from the model calls in its agents' traces, and a note line says with what
+sum; until then `play status` reads the traces, and the running supervisor still enforces the
+old count.
+
 A goal that cannot be done does not stop an agent. It works everything else that is open first, then
 tries the blocked goal again after 2, 5, then every 10 game minutes, sooner when the research or the
 finished units changed or the bag holds something new for that goal, and never gives it up. Once nothing else is left it says so in chat
