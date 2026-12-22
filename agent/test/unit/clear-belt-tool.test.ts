@@ -11,20 +11,20 @@ import { Ownership } from '../../src/ownership.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 
-test('clear_belt reaches the pick-up key through the guard and the board', async () => {
+test('clear_belt works through the guard and the board', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clear-'));
   try {
-    const keys: string[] = [];
-    const f = fakeHands();
+    const did: string[] = [];
+    const f = fakeHands({ pickUpEntity: async () => { did.push('up'); return { ok: true, gained: {} }; }, place: async () => { did.push('place'); return { ok: true, entity: {} }; } } as never);
     Object.assign(f.hands, {
-      name: 'a1', key: async (k: string, down: boolean) => { keys.push(k + (down ? ' down' : ' up')); },
-      bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ path: [{ x: 0.5, y: 0.5 }, { x: 3.5, y: 0.5 }], load: { coal: 8 } }) }) },
+      name: 'a1',
+      bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ path: [{ x: 0.5, y: 0.5, name: 'transport-belt', d: 4 }], load: { coal: 8 } }) }) },
     });
     const board = new Board(dir), own = new Ownership(dir, 'a1');
     const hands = guardHands(f.hands, { board, agent: 'a1', own, mode: 'norm', say: Object.assign(async () => {}, { flush: async () => {}, drain: async () => {} }), agentNames: [] });
     const { tools } = withBoard(defaultTools(), board, 'a1', async () => 100, own);
     const r = await tools.get('clear_belt')!.run(hands, { from_x: 0.5, from_y: 0.5, to_x: 3.5, to_y: 0.5, reason: 'coal on the ore belt' });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.deepEqual(keys, ['pick-items down', 'pick-items up']);
+    assert.deepEqual(did, ['up', 'place']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

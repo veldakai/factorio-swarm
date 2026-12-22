@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Budget } from '../../src/budget.ts';
 import { goalText } from '../../src/driver.ts';
 import { ModelError, type Model, type ModelRequest } from '../../src/model.ts';
+import { telemetryModel } from '../../src/telemetry.ts';
 import { REST_MS, TwoModels } from '../../src/two-models.ts';
 
 const req: ModelRequest = { system: 'S', tools: [], messages: [{ role: 'user', content: 'x' }] };
@@ -50,4 +51,13 @@ test('a failed call is answered by the everyday model and the stronger one rests
   st.fail = new ModelError('aborted', 'stop');
   await assert.rejects(() => m.call(req, signal));
   assert.equal(st.calls.length, 4);
+});
+
+test('through the telemetry wrapper of a run the id and the calls follow the choice', async () => {
+  const { m, st } = rig();
+  const wrapped = telemetryModel(m, { noteModelText: () => {}, noteTaskStart: () => {} } as never);
+  m.begin('Your FIRST job, before your goal: x');
+  assert.equal(wrapped.id, 'claude-sonnet-5-6');
+  await wrapped.call(req, signal);
+  assert.deepEqual(st.calls, ['claude-sonnet-5-6']);
 });

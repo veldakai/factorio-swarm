@@ -759,14 +759,14 @@ export const layBeltTool: Tool = changing({
 export const clearBeltTool: Tool = changing({
   name: 'clear_belt',
   description:
-    'Take everything that lies on a stretch of belt into your bag: walks along the belt with the pick-up key held, as a player does. For a belt that is choked with the wrong item (coal on an ore belt whose furnaces have fuel enough). ' +
+    'Take everything that lies on a stretch of belt into your bag: picks the belts up, a few at a time, and lays them again. For a belt that is choked with the wrong item (coal on an ore belt whose furnaces have fuel enough). ' +
     'Give the first and the last tile in the direction the belt runs, at most 150 tiles. First stop what puts the wrong item on it, else it comes back. Returns what lay on it before and after, and what you gained; the good items can go back with insert_into or a chest.',
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
     to_x: { type: 'number', description: 'World x of the last belt tile, further along the way the belt runs.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
   }),
   async run(h, i) {
-    return clearBelt(powerHands(h) as unknown as ClearHands, // the full set: the guard has no narrower one for a routine that walks with a key held
+    return clearBelt(powerHands(h) as unknown as ClearHands, // the full set: the guard has no narrower one for this routine
       { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number }, { maxSeconds: 80 }) as Promise<ToolResult>;
   },
 }, ['inventory', 'around', 'at']);
