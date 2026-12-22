@@ -19,6 +19,9 @@ export const MODEL_DOWN_MAX_MS = 15 * 60_000;
 /** Stay mode: the wait after a refused call, and the one before a spent hourly budget is looked at again. */
 export const REFUSAL_WAIT_MS = 30_000;
 export const BUDGET_WAIT_MS = 120_000;
+/** Lines the play supervisor reads from the agent's output (rig/src/play.ts modelLine). */
+export const MODEL_DOWN_MARK = 'swarm-model down ';
+export const MODEL_UP_MARK = 'swarm-model up';
 /** The task runners that have made a step in this process. The runner outlives a change of stage, a Turns does not. */
 const stepped = new WeakSet<RunOne>();
 /** The takeover check after a tool runs at most this often. */
@@ -109,6 +112,8 @@ export type TurnDeps = {
   /** One line to the players. */
   say: (line: string) => Promise<void>;
   chat?: () => Promise<boolean>;
+  /** A line for the supervisor, on standard output. */
+  report?: (line: string) => void;
 };
 
 export class Turns {
@@ -194,7 +199,7 @@ export class Turns {
   private async ending(out: Outcome, lost: string | undefined, first: boolean): Promise<Ending> {
     const { d } = this;
     const limit = out.kind === 'stopped' && (out.reason === 'max_steps' || (d.stay && (out.reason === 'task_limit' || out.reason === 'tool_timeout')));
-    if ((this.down || this.spent) && (out.kind === 'done' || limit)) { this.down = undefined; this.spent = false; await d.say(MODEL_BACK_LINE); }
+    if ((this.down || this.spent) && (out.kind === 'done' || limit)) { if (this.down) this.report(MODEL_UP_MARK); this.down = undefined; this.spent = false; await d.say(MODEL_BACK_LINE); }
     if (out.kind === 'stopped' && out.reason === 'max_steps') this.capped++;
     const dead = await this.recover();
     if (d.killed()) return { kind: 'killed' };
@@ -215,6 +220,8 @@ export class Turns {
     return { kind: reason === 'budget' ? 'budget' : 'stopped', reason, detail };
   }
 
+  private report(line: string): void { (this.d.report ?? console.log)(line); }
+
   /**
    * Stay mode, the model gave no answer: says so once in chat and waits 30 s, 60 s, then 120 s each time, with the upkeep running. The next turn is the
    * try itself (there is no probe call). A chat line that comes in ends the wait at once; one that was waiting already does so once per outage, or the
@@ -222,6 +229,7 @@ export class Turns {
    */
   private async outage(detail: string): Promise<Ending> {
     const { d } = this;
+    this.report(MODEL_DOWN_MARK + JSON.stringify({ error: detail.slice(0, 200) })); // each failure: the supervisor keeps when it began
     if (!this.down) { this.down = { ms: 0, step: 0, chatTried: false }; await d.say(MODEL_DOWN_LINE); }
     const { down } = this;
     if (down.ms >= MODEL_DOWN_MAX_MS) return { kind: 'stopped', reason: 'model_down', detail };

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { Outcome } from '../../src/loop.ts';
 import { MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE } from '../../src/chat-words.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
-import { BUDGET_WAIT_MS, MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, REFUSAL_WAIT_MS, Turns, type TaskHooks, type TurnDeps, type TurnGoal } from '../../src/turn.ts';
+import { BUDGET_WAIT_MS, MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, MODEL_DOWN_MARK, MODEL_UP_MARK, REFUSAL_WAIT_MS, Turns, type TaskHooks, type TurnDeps, type TurnGoal } from '../../src/turn.ts';
 import { POLL_MS, Waiter } from '../../src/wait.ts';
 
 const DONE = { kind: 'done', text: 'ok', problem: false, steps: 2, costUsd: 0.25, messages: [] } as Outcome;
@@ -110,6 +110,18 @@ test('outage: one line, waits of 30, 60, then 120 s, one line when it answers; a
   down = true; s.state.slept = 0;
   while (await next() === 'model_down') assert.ok(s.state.slept < 2 * MODEL_DOWN_MAX_MS);
   assert.ok(s.state.slept >= MODEL_DOWN_MAX_MS);
+});
+
+test('outage: each failure and the recovery are reported to the supervisor on one line each', async () => {
+  let down = true;
+  const lines: string[] = [];
+  const s = setup({ run: () => (down ? stop('model_down') : DONE), report: (l) => lines.push(l) });
+  await s.turns.modelTurn('work', 'go');
+  await s.turns.modelTurn('work', 'go');
+  down = false;
+  await s.turns.modelTurn('work', 'go');
+  await s.turns.modelTurn('work', 'go');
+  assert.deepEqual(lines, [`${MODEL_DOWN_MARK}{"error":"why"}`, `${MODEL_DOWN_MARK}{"error":"why"}`, MODEL_UP_MARK]);
 });
 
 test('outage with a chat line that nobody could answer: it cuts one wait short, not every one', async () => {
