@@ -798,7 +798,7 @@
           "title": "Bridge: cancel late input, release keys on disconnect, fail fast on a dead client",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "cancel late input, release held input on disconnect, fail fast on a closed socket, Lua limit"
+          "note": "reviewing cancellation, held keys, Lua hook"
         },
         {
           "id": "charted-place",
