@@ -20,7 +20,7 @@
 //      to the old holder; it, back, finds the new holder active and takes other work). A unit a present teammate holds is helped with; when
 //      every help job is spent, the agent works ahead: one free-play turn per FREE_PLAY_EVERY_MS, or per FREE_PLAY_SLOW_MS after
 //      MAX_FREE_NOEFFECT in a row that changed nothing, until the board changes.
-import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Task } from './board.ts';
+import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task } from './board.ts';
 import type { Message } from './model.ts';
 import type { Goal, Charter, Results, Verdict } from './goals.ts';
 import { entityNames } from './goals.ts';
@@ -87,7 +87,7 @@ const ZERO = { tick: 0, wall: 0 };
 export const RECHECK_DONE_AFTER_MS = 10 * 60_000;
 const ASKS_CHECK = /check|look|verify|confirm|still/i;
 
-export type TeamOptions = { /** The clock of the board (ms), for the age of a teammate's word; tests set it. */ now?: () => number; board: Board; agent: string; charter: Charter; /** This agent's Memory: its own machines are the ones fuel upkeep and the watch rounds work. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode };
+export type TeamOptions = { /** The clock of the board (ms), for the age of a teammate's word; tests set it. */ now?: () => number; board: Board; agent: string; charter: Charter; /** This agent's Memory: what it carries, placed and looked at. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode };
 
 export class Team {
   readonly agent: string;
@@ -271,12 +271,6 @@ export class Team {
     return out;
   }
 
-  /** The goal of a unit as this agent works it: the charter's own counts, over every machine it has looked at. */
-  goalOf(u: Unit): Goal { return u.goal; }
-
-  /** The machines this agent placed, as the hover facts show them. */
-  ownMemory(): Memory | undefined { return this.memory ? ownView(this.memory) : undefined; }
-
   /**
    * What this agent does now. Marks a unit it finished as done (and gives back its claims), keeps the unit it holds, or takes the next
    * one it may; otherwise helps the partner, waits, or ends when nothing is left (failed lists the units that failed).
@@ -315,6 +309,7 @@ export class Team {
     const done = (u: Unit) => state(u)?.state === 'done' || (u.mode !== 'shared' && holds(u));
     const buildsDone = this.units.filter((u) => u.mode === 'build').every((u) => done(u) || state(u)?.state === 'failed');
     const order: Mode[] = ['build', 'exclusive', 'shared'];
+    let lost = false; // a teammate was quicker: what is said below needs the board as it is now
     for (const mode of order) {
       for (const u of this.units) {
         const t = state(u);
@@ -322,11 +317,12 @@ export class Team {
         if (mode !== 'build' && !buildsDone) continue;
         if (!(t.state === 'open' || (t.shared && t.state === 'claimed'))) continue;
         const r = await this.board.claimTask(t.id, this.agent);
-        if (!r.ok) { this.refusedClaims++; continue; }
+        if (!r.ok) { this.refusedClaims++; lost = true; continue; }
         this.held.add(u.id);
         return { kind: 'work', unit: u };
       }
     }
+    if (lost) tasks = await this.board.allTasks(this.agent);
     // Nothing is open for this agent: a unit a teammate holds but has not been seen on the board for ABSENT_MS is taken over (rule 8).
     const cand = this.units.filter((u) => { const t = state(u); return t?.state === 'claimed' && !t.shared && !!t.agent && t.agent !== this.agent && t.agent !== 'team' && !this.sharedDone.has(u.id); });
     if (this.idleWork && cand.length) {
@@ -459,11 +455,11 @@ export class Team {
     const lines = [`Team goals (you are ${this.agent}; the other agents work the same base): done: ${doneIds.join(', ') || 'none'}; held: ${held.join('; ') || 'none'}; open: ${open.join(', ') || 'none'}${failedIds.length ? `; failed: ${failedIds.join(', ')}` : ''}.`];
     if (!unit) return lines;
     lines.push(unit.mode === 'shared'
-      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. The goal below counts the charter's numbers over every machine you have looked at, a partner's too (looking at them is always fine). ${this.mode === 'norm' ? "Fuel a partner's machine or empty its full output when you pass one that needs it." : ''}`
+      ? `Your part: "${unit.id}" is shared: all of you keep the machines fuelled and working and look at them, whoever placed them. The goal below counts the charter's numbers over every machine you have looked at.`
       : unit.mode === 'build'
         ? `Your part: "${unit.id}". Claim the area you build in (board_claim_area) before placing anything. Do not build what a partner's part already covers.`
-        : `Your part: "${unit.id}", yours alone for now. Take plates and ore from your own machines first; ask the partner with board_request for what only they can supply.`);
-    if (this.mode === 'norm') lines.push(`Machines you did not place are the partner's or a human's, and the base is everyone's: fuel them, empty a full output, fix an obvious mistake and say so in one line.`);
+        : `Your part: "${unit.id}", yours alone for now. Take the plates and ore you need from any machine or chest of the team, say so in one line and leave enough for running machines; ask the partner with board_request for what is short.`);
+    if (this.mode === 'norm') lines.push(`Whoever placed the machines, the base is everyone's: fuel them, empty a full output, fix an obvious mistake and say so in one line.`);
     return lines;
   }
 
@@ -488,12 +484,14 @@ export class Team {
   /** Says a line to everyone on the board (stay mode: what this agent is stuck on). */
   async tell(text: string): Promise<void> { await this.board.message(this.agent, 'all', text, null); }
 
-  /** What others did on the board (messages, requests, tasks): changes when someone else acts, not on this agent's own entries. */
-  async changeSig(withMessages = true): Promise<string> {
-    const tasks = await this.board.allTasks(this.agent);
-    const v = await this.board.list(this.agent);
-    return JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), withMessages ? v.messages.filter((m) => m.from !== this.agent).map((m) => m.id) : [], tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+  /**
+   * What is new on the board for this agent: others' open requests, the units that are done and, unless left out, others' messages. A unit taken, failed or
+   * tried again is no news, or two agents on one blocked unit would keep giving each other their free-play turns back.
+   */
+  private newsOf(tasks: Task[], v: { requests: Request[]; messages: Msg[] }, withMessages = true): string {
+    return JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), withMessages ? v.messages.filter((m) => m.from !== this.agent).map((m) => m.id) : [], tasks.filter((t) => t.state === 'done' && !t.goal.startsWith(RECHECK_PREFIX)).map((t) => t.id)]);
   }
+  async changeSig(withMessages = true): Promise<string> { return this.newsOf(await this.board.allTasks(this.agent), await this.board.list(this.agent), withMessages); }
 
   /** The first line of every prompt of this agent: who it is, and who its teammate is. */
   async identityLine(): Promise<string> {
@@ -543,7 +541,7 @@ export class Team {
     const v = await this.board.list(this.agent);
     const reqs = v.requests.filter((r) => r.from !== this.agent);
     const msgs = v.messages.filter((m) => m.from !== this.agent);
-    const sig = JSON.stringify([reqs.map((r) => r.id), msgs.map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+    const sig = this.newsOf(tasks, v);
     const changed = sig !== this.lastHelpSig; // the one signature of help and wait turns: alternating between them does not reset the no-effect streak
     this.lastHelpSig = sig;
     if (changed) this.free.reset();
@@ -588,7 +586,7 @@ export class Team {
     const tasks = await this.board.allTasks(this.agent);
     const v = await this.board.list(this.agent);
     const reqs = v.requests.filter((r) => r.from !== this.agent);
-    const sig = JSON.stringify([reqs.map((r) => r.id), v.messages.filter((m) => m.from !== this.agent).map((m) => m.id), tasks.filter((t) => !t.goal.startsWith(RECHECK_PREFIX)).map((t) => [t.id, t.state, t.agent, t.also, t.doneBy])]);
+    const sig = this.newsOf(tasks, v);
     const changed = sig !== this.lastHelpSig;
     this.lastHelpSig = sig;
     if (changed) this.free.reset(); // a change on the board gives the free-play turns back
@@ -602,7 +600,7 @@ export class Team {
     if (asks && reqs.length && changed) {
       this.jobTurns.ask++;
       const rs = reqs.map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`);
-      return { kind: 'model', job: 'requests', text: [...head, `Help without changing their machines: carry coal, ore or plates into a chest near their work, or into a chest you place and mark shared with board_share, and tell ${partner} with board_message; craft what they ask for. Open requests to the team: ${rs.join('; ')}. When one is met, close it with board_request_met.`, ending].join('\n') };
+      return { kind: 'model', job: 'requests', text: [...head, `Help as a good teammate: bring coal, ore or plates to where they are needed (into the machine, a chest near the work, or a chest you place and mark shared with board_share), fuel or fix the machine that is the trouble, whoever placed it, craft what they ask for, and say in one line to ${partner} what you did (board_message). Leave enough for running machines. Open requests to the team: ${rs.join('; ')}. When one is met, close it with board_request_met.`, ending].join('\n') };
     }
     // 1. a unit whose goals are unknown (or stale): one agent looks again
     for (const u of this.units) {
@@ -647,7 +645,7 @@ export class Team {
     if (!this.idleWork) { // an evaluation run: the general help task, once per board change
       if (!reqs.length && changed && asks) {
         this.jobTurns.ask++;
-        return { kind: 'model', job: 'generic', text: [...head, 'No open requests: look at the board (board_list), keep your own machines fuelled and working, and do one useful thing that makes the partner\'s part easier.', ending].join('\n') };
+        return { kind: 'model', job: 'generic', text: [...head, 'No open requests: look at the board (board_list), fuel and fix the machines that need it, whoever placed them, and do one useful thing that makes the partner\'s part easier.', ending].join('\n') };
       }
       return { kind: 'idle' };
     }
@@ -722,7 +720,7 @@ export class FreePlay {
   record(messages: Message[]): void { if (madeAChange(messages)) this.streak = 0; else this.streak++; }
 }
 /** Tools whose ok result moved an item or placed something. */
-const CHANGES_WORLD = new Set(['insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab']);
+const CHANGES_WORLD = new Set(['insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab', 'build_plan']);
 /** Whether a model turn's tool results show an item moved or something placed (an ok result of one of the tools that do). */
 export function madeAChange(messages: Message[]): boolean {
   const names = new Map<string, string>();
@@ -738,37 +736,7 @@ export function madeAChange(messages: Message[]): boolean {
 export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
 const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
-/**
- * A view of Memory that shows only the machines this agent placed (a hover fact counts when a placement of the same name stands within
- * one tile). Used by fuel upkeep and the shared goals. Everything else (inventory, around, map) is as in Memory.
- */
-export function ownView(memory: Memory, isMine?: (name: string, position: Pos) => boolean): Memory {
-  const view = Object.create(memory) as Memory;
-  const mineKey = (key: string): boolean => {
-    const h = memory.recall<{ name?: string; position?: Pos }>('at', key, { tick: 0, wall: 0 })?.value;
-    if (!h?.position || !h.name) return false;
-    if (isMine) return isMine(h.name, h.position); // the ownership record: what any hand placed, kept over restarts
-    return placedFacts(memory).some((p) => p.name === h.name && Math.hypot(p.position.x - h.position!.x, p.position.y - h.position!.y) < 1);
-  };
-  view.keys = (kind: string) => (kind === 'at' ? memory.keys('at').filter(mineKey) : memory.keys(kind));
-  return view;
-}
-
 /** Whether an entity at this place is one this agent placed. */
 export function placedByMe(memory: Memory): (name: string, position: Pos) => boolean {
   return (name, position) => placedFacts(memory).some((v) => v.name === name && Math.hypot(v.position.x - position.x, v.position.y - position.y) < 1);
-}
-
-/** The same hands, but the looks' Memory shows only this agent's machines: the model's refuel tool then visits only those. */
-export function ownHands<H extends { looks: { memory: Memory } }>(hands: H, isMine?: (name: string, position: Pos) => boolean): H {
-  const own = ownView(hands.looks.memory, isMine);
-  const wrap = <T extends object>(t: T, over: Record<string, unknown> = {}): T => new Proxy(t, {
-    get(target, k) {
-      if (typeof k === 'string' && k in over) return over[k];
-      const v = Reflect.get(target, k, target);
-      return typeof v === 'function' ? v.bind(target) : v;
-    },
-  });
-  const looks = wrap(hands.looks, { memory: own });
-  return wrap(hands, { looks });
 }

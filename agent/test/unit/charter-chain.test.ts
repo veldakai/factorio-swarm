@@ -162,14 +162,14 @@ test('the stage of a saved latch: its charter in the chain; no file, another cha
 // ----- executeRun: the real caller -----
 const ID = 'localhost:34197|seed 42';
 let runs = 0;
-async function go(dir: string, o: { tick: number; identity?: string; stay?: boolean; abortMs?: number; charter?: string }) {
+async function go(dir: string, o: { tick: number; /** Game ticks that pass between two reads of the clock. */ step?: number; identity?: string; stay?: boolean; abortMs?: number; charter?: string }) {
   const h = fakeHands();
   h.memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }, { name: 'stone', count: 3 }], { tick: o.tick, wall: 0 });
   const ctl = new AbortController();
   const model = new ScriptedModel(Array.from({ length: 8 }, () => say('looked')));
   const run = 'r' + ++runs;
   const d = { model, run, tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: path.join(dir, 'charters'), agentDir: path.join(dir, 'agent'), signal: ctl.signal, saveEveryMs: 50,
-    connect: async () => ({ hands: h.hands, close() {}, memory: h.memory, tick: async () => o.tick, identity: async () => o.identity ?? ID }) };
+    connect: async () => ({ hands: h.hands, close() {}, memory: h.memory, tick: async () => (o.tick += o.step ?? 0), identity: async () => o.identity ?? ID }) };
   if (o.stay !== false) setTimeout(() => ctl.abort(), o.abortMs ?? 400);
   const lines = await executeRun({ agent: 'a1', charter: o.charter ?? 'stage-a', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 3, resume: true, ...(o.stay !== false ? { stay: true } : {}) }, d);
   const traceFile = path.join(dir, 'traces', run, 'a1.jsonl');
@@ -210,6 +210,19 @@ test('executeRun --stay: stage A completes and B is played in the same process (
     // an unknown next fails before anything is touched
     writeAll(path.join(dir, 'charters'), { 'stage-a': { ...a, next: 'nowhere' } });
     await assert.rejects(go(dir, { tick: 1000, stay: false }), /next "nowhere" cannot be loaded/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('executeRun --stay: a stage that moved on with a goal still open is printed as partial, not complete', async () => {
+  const dir = tmp();
+  try {
+    const a = mk('stage-a', 'wood-a', { next: 'stage-b' }), b = mk('stage-b', 'stone-b');
+    fs.mkdirSync(path.join(dir, 'charters'), { recursive: true });
+    a.goals = tree('wood-a', inv('wood', 99)); b.goals = tree('stone-b', inv('stone', 3));
+    writeAll(path.join(dir, 'charters'), { 'stage-a': a, 'stage-b': b });
+    const r = await go(dir, { tick: 1000, step: 5 * 3600 }); // every read of the clock is 5 game minutes later: the blocked goal stops holding the stage
+    assert.equal(names(r.spans, 'stage_change').length, 1);
+    assert.ok(r.lines.some((l) => /stage 1 of 2: stage-a partial after \d+ s/.test(l)), r.lines.join('\n'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

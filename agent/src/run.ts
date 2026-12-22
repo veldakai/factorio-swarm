@@ -267,12 +267,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent() } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });
-      // Stay mode, the charter is complete and names a next one: the same process plays the next stage with its own playbooks (a stay run never ends otherwise).
+      // Stay mode, the stage is over (complete, or partial with blocked goals left as duties) and names a next one: the same process plays the next stage with its own playbooks (a stay run never ends otherwise).
       const to = r.advance ? chain[stage + 1] : undefined;
       if (!to || d.signal?.aborted) break;
       const secs = Math.round((Date.now() - stageStarted) / 1000);
       tracer.startSpan('stage_change', { attributes: { 'swarm.stage_from': cur.name, 'swarm.stage_to': to.name, 'swarm.stage_seconds': secs, 'swarm.stage': stage + 2, 'swarm.stages': chain.length } }).end();
-      stageLines.push(`stage ${stage + 1} of ${chain.length}: ${cur.name} complete after ${secs} s`);
+      stageLines.push(`stage ${stage + 1} of ${chain.length}: ${cur.name} ${r.outcome} after ${secs} s`);
       stage++; cur = to; charter = to; stageSeed = undefined; stageStarted = Date.now();
       loaded = booksOf(to); base = composeSystem(OPERATOR_PROMPT, loaded, available());
       }

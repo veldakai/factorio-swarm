@@ -49,6 +49,18 @@ function rig(tasks: Task[], over: { maxAttempts?: number; model?: ScriptedModel;
 }
 const firstGoal = (m: ScriptedModel, n: number) => (m.requests[n].messages[0].content as string);
 
+test('a watch round visits every machine the goal names, whoever placed it', async () => {
+  const memory = new Memory(), ac = new AbortController();
+  let watched: number[] = [];
+  for (const x of [1, 30]) memory.remember('at', 'f' + x, { name: 'stone-furnace', type: 'furnace', position: { x, y: 1 }, status: 'no_fuel' }, { tick: 100, wall: 0 });
+  await runCharter({ agent: 'a1', memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal,
+    charter: { ...charter, goals: [{ id: 'work', title: 'Furnaces work', kind: 'task', sustainMinutes: 2, check: { kind: 'state', is: 'working_count', entity: 'stone-furnace', count: 2 } }] },
+    mine: (_name, p) => p.x === 1, // the other one is a teammate's
+    upkeep: { step: async (o: any) => { if (o.watch) watched = o.watch.machines.map((m: any) => m.position.x); return undefined; } } as any,
+    runOne: async (_goal, _t, hooks) => { await hooks.beforeStep?.(); ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok' } as any; } });
+  assert.deepEqual(watched, [1, 30]);
+});
+
 test('a charter is completed over several tasks, each handed the next unfinished goal', async () => {
   const r = rig([
     { say: 'got wood', look: (l) => l({ wood: 2 }) },

@@ -13,7 +13,7 @@ import { runTask } from '../../src/loop.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
-import { ownCount, ownHands, ownView, placedByMe, Team, unitsOf } from '../../src/team.ts';
+import { ownCount, placedByMe, Team, unitsOf } from '../../src/team.ts';
 import { fakeHands } from './helpers.ts';
 import { parseRunArgs } from '../../src/args.ts';
 
@@ -84,14 +84,9 @@ test('two processes posting at once make one task per unit', async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('ownView shows only hovered machines this agent placed; placedByMe agrees', () => {
+test('placedByMe: this agent placed a machine of that name within a tile', () => {
   const m = new Memory(), now = { tick: 1, wall: 0 };
   m.remember('placed', 'mine', { name: 'stone-furnace', position: { x: 1, y: 1 } }, now);
-  m.remember('at', 'k1', { name: 'stone-furnace', position: { x: 1.2, y: 1 } }, now);
-  m.remember('at', 'k2', { name: 'stone-furnace', position: { x: 9, y: 9 } }, now);
-  m.remember('inventory', 'me', [], now);
-  assert.deepEqual(ownView(m).keys('at'), ['k1']);
-  assert.deepEqual(ownView(m).keys('inventory'), ['me']);
   assert.equal(placedByMe(m)('stone-furnace', { x: 9, y: 9 }), false);
   assert.equal(placedByMe(m)('stone-furnace', { x: 1, y: 1.5 }), true);
 });
@@ -175,8 +170,7 @@ test('a shared unit counts the charter\'s numbers over every machine looked at, 
   const run = unitsOf(sharedCharter).find((u) => u.id === 'run')!;
   assert.equal(run.mode, 'shared');
   assert.equal(ownCount(m, ['burner-mining-drill']), 1);
-  const team = new Team({ board: new Board(tmp()), agent: 'a1', charter: sharedCharter, memory: m });
-  assert.equal((team.goalOf(run).children![0].check as any).count, 4); // the charter's count, not the number this agent placed
+  assert.equal((run.goal.children![0]!.check as any).count, 4); // the charter's count, not the number this agent placed
   const v0 = evaluate(sharedCharter, { memory: m, events: [], tick: 2 });
   assert.equal(v0.get('fuel')!.status, 'unknown');
   assert.equal(v0.get('fuel')!.look, 'look_at');
@@ -230,20 +224,6 @@ test('requests: open, shown in the partner\'s summary as data, closed when met, 
   for (let i = 0; i < MAX_OPEN_REQUESTS; i++) assert.ok((await board.request('a1', 'x' + i)).ok);
   assert.equal((await board.request('a1', 'one more')).ok, false); // boundary: the sixth is refused
   fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('ownHands: the model\'s looks show only the machines this agent placed, and writes still reach the real Memory', () => {
-  const m = new Memory(), now = { tick: 1, wall: 0 };
-  m.remember('placed', 'k', { name: 'stone-furnace', position: { x: 1, y: 1 } }, now);
-  m.remember('at', 'mine', { name: 'stone-furnace', position: { x: 1, y: 1 } }, now);
-  m.remember('at', 'theirs', { name: 'stone-furnace', position: { x: 30, y: 1 } }, now);
-  const hands = { name: 'a1', looks: { memory: m, changed(k: string) { this.memory.invalidate(k); } } };
-  const own = ownHands(hands);
-  assert.deepEqual(own.looks.memory.keys('at'), ['mine']);
-  own.looks.memory.remember('at', 'new', { name: 'x', position: { x: 50, y: 1 } }, now);
-  assert.ok(m.keys('at').includes('new')); // the real Memory has it
-  own.looks.changed('at'); // a method still works on the real looks
-  assert.equal(own.name, 'a1');
 });
 
 test('a unit is not done on the board while one of its goals is unknown', async () => {
