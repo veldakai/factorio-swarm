@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 4
+version: 5
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -26,6 +26,7 @@ The goal you were given is the next step on that road, not the end. The human's 
 - When the human gives a tip about how to build, use it on the next build and on what already stands.
 - What the human built, turned or connected was done on purpose. Learn from it and build the next one that way; if it
   seems wrong, ask in chat before you change it.
+- What the human marks for deconstruction (red cross) you pick up with `pick_up_entity` when you pass: no robots do it yet.
 - Tell the human in one short line what you start and when a line runs. Ask when a choice is theirs.
 - `build_assemblers` builds a whole row on one recipe (gears, circuits, inserters, belts, red and green science, labs beside it): use
   it for every row of the table below, `dry_run` first. Its `per_minute` counts the inserters too: circuits and inserters want 3 machines, not 1.

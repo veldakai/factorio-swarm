@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 8
+version: 9
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -36,7 +36,7 @@ something else, fed with coal you planned for, and the first technologies starte
    Mine coal by hand for fuel, and craft an **iron chest** (8 iron plates) instead of a wooden chest;
    a drill drops into either. The chest goals accept either kind.
 2. Stone (`gather` stone, 25 to 50): furnaces for smelting and for drills.
-3. Coal by hand (`gather` coal, 30): enough for the first machines.
+3. Coal by hand once (`gather` coal, 15): only to start the first machines. After that coal comes from drills.
 4. Iron ore by hand only until the first drill exists (about 10 to 20 ore, smelted in a furnace).
 5. First on coal: a self-feeding pair of drills (Patterns). It never runs dry, and you take your coal from it.
    A single drill into a chest needs coal carried to it: turn it into a pair as soon as you have the second drill.
@@ -71,8 +71,9 @@ Stop hand-mining iron once a drill runs on it (half your speed, but it never sto
   coal from your coal chest first if your bag is short) and tells you in one line. It walks, so
   read that line for where you stand now. When it says there is no coal anywhere, get coal first.
   It does not replace the refuel round before you finish.
-- Your coal chest is your coal source. Walk to it and `take_from` it once it holds 10; hand-gather
-  coal only when the chest does not exist yet or holds less. Never walk past your own chest to mine coal.
+- Self-feeding coal pairs are the coal supply, not your hands. A pair makes about 25 coal a minute and each drill stores 50:
+  `take_from` one drill of a pair and leave the other, it starts the first again. One pair per 4 to 5 burner machines, a second
+  one before the boiler runs. When a trip finds too little, build the next pair beside the last one (2 tiles further), do not mine.
 - Fuel every burner machine to 20 the moment you place it. A drill left on 2 coal ran dry and
   restarted a work window for 8 minutes.
 - "nothing moved (full, ...)" means it is full: never repeat that call, go to the next machine.

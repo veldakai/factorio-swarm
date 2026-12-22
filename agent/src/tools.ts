@@ -8,7 +8,7 @@ import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
-import { refuelRound, burnOf, BURNERS as FUEL_BURNERS, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPatches, refillChests, refillNote, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
+import { refuelRound, burnOf, BURNERS as FUEL_BURNERS, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPairs, coalPatches, refillChests, refillNote, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
@@ -1641,7 +1641,9 @@ async function coalNextStep(h: Hands, reason: string, i: Record<string, unknown>
   if (dryDrill && patch) return cap(`${head}${refillNote(dryDrill)} (gather coal near ${at1(patch)})`);
   if (patch) {
     const want = Math.max(1, Math.min(100, (i.target as number) + (i.reserve as number) - Number(carry)));
-    return cap(`${head}mine coal by hand at ${at1(patch)} (${Math.round(Math.hypot(patch.x - me.x, patch.y - me.y))} tiles away): gather coal ${want}`);
+    const far = Math.round(Math.hypot(patch.x - me.x, patch.y - me.y));
+    if (coalPairs(mem, now).length) return cap(`${head}your coal drills hold too little yet. Add another self-feeding pair (2 burner drills facing each other) on the coal at ${at1(patch)}, ${far} tiles away, and take_from them later`);
+    return cap(`${head}build a self-feeding pair (2 burner drills facing each other) on the coal at ${at1(patch)}, ${far} tiles away, and take coal from it. To start it, or with no drill yet: gather coal ${want}`);
   }
   return cap(`${head}no coal source known: look around for coal (the map)`);
 }
@@ -1652,7 +1654,7 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
     `Fuel round over your burner machines: visits every drill, furnace and boiler you have placed or looked at (or the ones you name), walks the short way round, ` +
     `tops each up to target fuel (use ${DEFAULT_TARGET}; it never spends the last reserve you carry, use ${DEFAULT_RESERVE}) and hovers each one in the same visit, so the answer and your facts are fresh. ` +
     'Returns per machine what it held, what was added and its status, and the ones it could not reach. Prefer it to fuelling one by one: use it when goals ask for fuel or working, and before leaving the base. ' +
-    'When you carry too little coal it first fetches what it needs: from a coal chest you may take from (it keeps 10 in the chest), else by hand-mining a charted patch within 60 tiles. ' +
+    'When you carry too little coal it first fetches what it needs: from a self-feeding pair of coal drills or a coal chest (it keeps 10 in the chest), and by hand-mining only while no such pair stands. ' +
     'A boiler comes first and is filled to what lasts about 10 minutes at what your plant draws (at most a stack of 50), whatever target you give; the result names its fuel and how long it lasts. ' +
     'It stops after about four minutes. Fails with "no burner machine remembered", "inventory: ..." or, when no coal source was found, a message that says what was looked for.',
   // Every parameter is required: the API allows 24 optional ones across all tools and the set is at that limit.

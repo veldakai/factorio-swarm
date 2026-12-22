@@ -48,7 +48,7 @@ test('refuel: the chest was seen empty 20 s ago: not named as a source, the patc
   withBoiler(memory);
   drillChest(memory, 1 - 1200);
   memory.remember('map', 'k', { patches: [{ resource: 'coal', centroid: { x: 40, y: 20 } }] }, at(0));
-  assert.match((await refuel(hands)).reason, /mine coal by hand at 40, 20/);
+  assert.match((await refuel(hands)).reason, /on the coal at 40, 20/);
 });
 
 test('refuel: the coal drill seen with no fuel and the chest empty: the message says to fuel the coal drill first', async () => {
@@ -66,7 +66,7 @@ test('refuel: no chest but a known coal patch says where to mine by hand and how
   withBoiler(memory);
   memory.remember('map', 'k', { patches: [{ resource: 'coal', centroid: { x: 40.25, y: 20 } }, { resource: 'iron-ore', centroid: { x: 2, y: 2 } }] }, at(0));
   const r = await refuel(hands);
-  assert.equal(r.reason, 'you carry 0 coal (10 stay as reserve): mine coal by hand at 40.3, 20 (43 tiles away): gather coal 30');
+  assert.equal(r.reason, 'you carry 0 coal (10 stay as reserve): build a self-feeding pair (2 burner drills facing each other) on the coal at 40.3, 20, 43 tiles away, and take coal from it. To start it, or with no drill yet: gather coal 30');
   assert.ok(r.reason.length < 240);
 });
 
