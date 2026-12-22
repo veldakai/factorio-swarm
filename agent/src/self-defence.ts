@@ -48,6 +48,8 @@ export type DefenceOptions = {
   now?: () => number;
   /** Worms and acid on screen, looked at when health falls with nothing to shoot at. */
   screen?: () => Promise<Screen>;
+  /** Whose memory of worms and turrets (the bridge); default: its own. */
+  owner?: () => object;
   /** Fetches ammunition first when the fight can wait (stocks.ts decides: low, near, not at close range). The line says what was done. */
   rearm?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For the trace. */
@@ -70,7 +72,7 @@ export function selfDefence(o: DefenceOptions): Defence {
   const said: string[] = [];
   /** Where to step when acid or a worm hurts and nothing is there to shoot. */
   let out: { to: Pos; worm?: Worm } | undefined;
-  const memo = {};
+  const own = {};
   const look = async () => {
     if (now() - readAt < ASK_EVERY_MS) return;
     readAt = now();
@@ -81,7 +83,7 @@ export function selfDefence(o: DefenceOptions): Defence {
     if (o.screen && c && hurt && !attacker(c, hurt)) {
       const s = await o.screen().catch(() => undefined);
       if (s) {
-        const worms = noteWorms(memo, s.nests.filter((n) => n.worm), s.box), worm = reaching(c.position, worms), from = worm ?? acidAt(c.position, s.acid);
+        const memo = o.owner?.() ?? own, worms = noteWorms(memo, s.nests.filter((n) => n.worm), s.box), worm = reaching(c.position, worms), from = worm ?? acidAt(c.position, s.acid);
         if (from) out = { to: wayOut(c, from, worm, cover(noteSeen(memo, c), c.position, worms)), ...(worm ? { worm } : {}) };
       }
     }

@@ -77,7 +77,7 @@ export function noteWorms(owner: object, worms: (Pos & { name?: string })[], box
   let m = wormMemos.get(owner);
   if (!m) wormMemos.set(owner, (m = new Map()));
   if (box) for (const [key, w] of m) if (w.x > box.x1 + 2 && w.x < box.x2 - 2 && w.y > box.y1 + 2 && w.y < box.y2 - 2) m.delete(key);
-  for (const w of worms) m.set(spot(w), { x: w.x, y: w.y, ...(w.name ? { name: w.name } : {}) });
+  for (const w of worms) { const name = w.name ?? m.get(spot(w))?.name; m.set(spot(w), { x: w.x, y: w.y, ...(name ? { name } : {}) }); } // the map tells no size
   return [...m.values()];
 }
 export const isWorm = (e: { name: string; kind: string }): boolean => e.kind === 'turret' && /worm/.test(e.name);

@@ -1,6 +1,7 @@
 // Threats: the biter nests and the pollution cloud as the map shows them, read only. The sense reads one rectangle (what the
 // map shows at that moment), charted chunks only; assess() groups the nests into bases and says whether pollution is on them.
 import type { Bridge } from './bridge.ts';
+import { noteWorms } from './refuge.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
 export const MAX_NESTS = 600;
@@ -54,7 +55,9 @@ return helpers.table_to_json({nests = nests, own = own, polluted = polluted, tur
 export async function readThreats(b: Bridge, player: string, box: Box): Promise<ThreatRead> {
   const r = await query(b, THREATS, { player, box, max: MAX_NESTS });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
-  return { nests: list(r.nests), own: list(r.own), polluted: list(r.polluted), turrets: list(r.turrets) };
+  const nests = list(r.nests) as ThreatRead['nests'];
+  noteWorms(b, nests.filter((n) => n.worm)); // what the map showed is known: the fight keeps out of their reach
+  return { nests, own: list(r.own), polluted: list(r.polluted), turrets: list(r.turrets) };
 }
 
 export const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];

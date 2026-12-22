@@ -462,7 +462,7 @@ During a long walk the screen is still read twice a second.
 Turrets and teammates are remembered from the screen only, and forgotten on a restart.
 Proven against a simulated crowd in unit tests, not yet in the game.
 
-Worms are those on screen or seen by this player before (forgotten on a restart); acid is read from
+Worms are those on screen, or seen by this player before on screen or on the map (forgotten on a restart); acid is read from
 the screen while health falls or a worm is in sight. The result names the worm and its reach, and
 `walk_to` to a place in a known reach warns in its answer. `clear_nest` has its own rules.
 
