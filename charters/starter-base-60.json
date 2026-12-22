@@ -1,11 +1,12 @@
 {
   "name": "starter-base-60",
-  "version": 2,
+  "version": 3,
   "playbooks": [
     "road-to-the-edge",
-    "electric-start"
+    "electric-start",
+    "defence"
   ],
-  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_assemblers builds a row of machines on one recipe with its belts and inserters (gears, red science with labs), build_plan places a whole row in one call; ask each with dry_run first where it has one. One boiler feeds two steam engines: a third engine needs a second boiler. Supply before machines: a science machine without gears coming by belt or inserter makes nothing, so build the gear machine first and add science machines only while the ones that stand are never short. Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
+  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_assemblers builds a row of machines on one recipe with its belts and inserters (gears, red science with labs), build_plan places a whole row in one call; ask each with dry_run first where it has one. One boiler feeds two steam engines: a third engine needs a second boiler. Supply before machines: a science machine without gears coming by belt or inserter makes nothing, so build the gear machine first and add science machines only while the ones that stand are never short. Biters are on: after the plates, defence comes before science (playbook defence, look_threats). Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
   "profile": {
     "speed": "steady",
     "scale": "medium",
@@ -95,6 +96,46 @@
       ]
     },
     {
+      "id": "defence",
+      "title": "The base can defend itself",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "turret-known",
+          "title": "Gun turret is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "gun-turret",
+            "state": "done"
+          }
+        },
+        {
+          "id": "turrets-4",
+          "title": "4 gun turrets stand where biters would come from",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "gun-turret",
+            "count": 4
+          }
+        },
+        {
+          "id": "turrets-4-armed",
+          "title": "The turrets are loaded",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "gun-turret",
+            "count": 4
+          }
+        }
+      ]
+    },
+    {
       "id": "red-30",
       "title": "Red science by machine",
       "kind": "milestone",
@@ -177,46 +218,6 @@
             "is": "research",
             "tech": "steel-processing",
             "state": "done"
-          }
-        },
-        {
-          "id": "turret-known",
-          "title": "Gun turret is researched",
-          "kind": "task",
-          "check": {
-            "kind": "state",
-            "is": "research",
-            "tech": "gun-turret",
-            "state": "done"
-          }
-        }
-      ]
-    },
-    {
-      "id": "defence",
-      "title": "The base can defend itself",
-      "kind": "milestone",
-      "children": [
-        {
-          "id": "turrets-4",
-          "title": "4 gun turrets stand where biters would come from",
-          "kind": "task",
-          "check": {
-            "kind": "state",
-            "is": "seen_at_least",
-            "entity": "gun-turret",
-            "count": 4
-          }
-        },
-        {
-          "id": "turrets-4-armed",
-          "title": "The turrets are loaded",
-          "kind": "task",
-          "check": {
-            "kind": "state",
-            "is": "working_count",
-            "entity": "gun-turret",
-            "count": 4
           }
         }
       ]

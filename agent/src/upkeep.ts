@@ -6,6 +6,7 @@
 // full furnaces, and supply(), the final sequence's version of the same supply. A failure is reported to the model, never thrown.
 // State lives in this object: a new process starts with fresh caps.
 import type { Memory } from '../../rig/src/memory.ts';
+import { withThreatsReminder } from './threats-tool.ts';
 import type { Board } from './board.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
@@ -676,5 +677,5 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`, ...after(r)] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r), ...(r.feeds ?? [])];
     return { ran: true, ok: r.ok, line: `Final supply${r.ok ? '' : ` failed: ${r.reason}`}: ${bits.join('; ')}`, detail: { took, added, carried, machines: r.machines.length, unreachable: r.unreachable.length }, ...(refused.length ? { refused } : {}) };
   };
-  return { step, supply, rounds: () => rounds, notes: () => notes, watches: () => watchRuns };
+  return { step: withThreatsReminder(step, o.memory, o.tick), supply, rounds: () => rounds, notes: () => notes, watches: () => watchRuns };
 }

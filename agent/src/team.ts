@@ -668,7 +668,7 @@ export class Team {
 
 const RECHECK_MS = 5 * 60_000;
 /** In every free-play prompt (after the charter, and while waiting for the team). */
-export const STAY_NEAR_BASE = 'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away.';
+export const STAY_NEAR_BASE = 'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away, except on a prepared trip to clear a nest (playbook defence): turrets and magazines in the bag, a teammate or the human told in chat.';
 /** What the agent knows of the research: the technologies look, as one short line. */
 export function researchLine(memory: Memory): string {
   const t = memory.recall<{ current: { name: string; progress?: number } | null; queue: string[]; available?: { name: string }[]; researched?: string[] }>('technologies', 'me', { tick: 0, wall: 0 })?.value;

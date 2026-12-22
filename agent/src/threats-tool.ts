@@ -1,0 +1,113 @@
+// look_threats: the map opened round the agent, the nests and the pollution cloud read off what it shows, remembered for some
+// minutes, answered in short lines with advice. Also the one-line reminder to look again. Advice only: nothing is blocked.
+import type { Looks } from '../../rig/src/looks.ts';
+import type { Memory, Clock } from '../../rig/src/memory.ts';
+import { rememberedBurners } from '../../rig/src/routines/refuel.ts';
+import { tick } from '../../rig/src/senses.ts';
+import { assess, direction, readThreats, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
+import type { Tool } from './tools.ts';
+import type { Upkeep } from './upkeep.ts';
+
+/** How long an answer is given again without opening the map (game ticks: 5 minutes). */
+export const REMEMBER_TICKS = 18000;
+/** A look older than this is worth repeating, and the reminder is said at most this often (10 game minutes). */
+export const REMIND_TICKS = 36000;
+/** With no look yet, the reminder waits for this many burning machines. */
+export const REMIND_BURNERS = 5;
+/** Half the side of the square shown on the map, widest first: a map window that cannot fit one gets the next. */
+const RADII = [320, 224, 160, 96];
+/** A nest base this small and this close is worth clearing early. */
+export const SMALL = { spawners: 3, worms: 2, distance: 250 };
+
+const at = (p: { x: number; y: number }) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
+const nestName = (b: NestBase) => `${b.spawners} spawner${b.spawners === 1 ? '' : 's'}, ${b.worms} worm${b.worms === 1 ? '' : 's'}`;
+
+export function turretsFor(b: NestBase): number {
+  const big = b.spawners + b.worms > 5;
+  return b.pollution === 'on' ? (big ? 6 : 4) : big ? 4 : 2;
+}
+/** A spot on the way from the nearest machines to the nest: 12 tiles out, or halfway when the nest is closer than 24. */
+export function turretSpot(b: NestBase): { x: number; y: number } {
+  const dx = b.nearestNest.x - b.nearestMachine.x, dy = b.nearestNest.y - b.nearestMachine.y;
+  const d = Math.hypot(dx, dy) || 1, step = Math.min(12, d / 2);
+  return { x: Math.round(b.nearestMachine.x + (dx / d) * step), y: Math.round(b.nearestMachine.y + (dy / d) * step) };
+}
+
+export function threatLines(t: Threats, radius: number): string[] {
+  const lines: string[] = [];
+  const reach = COMPASS.filter((d) => t.reach[d] !== undefined).map((d) => `${d} ${t.reach[d]}`);
+  lines.push(reach.length ? `Pollution reaches from the base (tiles): ${reach.join(', ')}.` : 'No pollution on the map yet.');
+  if (!t.machines) lines.push('None of your machines is in the area shown: distances are from where you stand.');
+  for (const b of t.bases) {
+    const state = b.pollution === 'on' ? 'pollution is on it' : b.pollution === 'near' ? 'pollution is near it' : 'no pollution near it';
+    lines.push(`Nest at ${at(b.center)}, ${b.direction}, ${Math.round(b.distance)} tiles from your machines: ${nestName(b)}; ${state}.`);
+  }
+  if (t.omitted) lines.push(`${t.omitted} more nest groups farther off.`);
+  const threat = t.bases.filter((b) => b.pollution !== 'no');
+  for (const b of threat.slice(0, 2)) {
+    const why = b.pollution === 'on' ? 'Pollution reaches' : 'Pollution is close to';
+    lines.push(`${why} the nest at ${at(b.center)} (${b.direction})${b.pollution === 'on' ? ': attacks come' : ''}. Put ${turretsFor(b)} gun turrets with 10 firearm magazines each on the ${direction(t.base, b.nearestNest)} side of the base at about ${at(turretSpot(b))}.`);
+  }
+  if (!threat.length) lines.push(t.bases.length ? 'No attack expected from these yet.' : `Nothing near: no nest charted within about ${radius} tiles.`);
+  const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance).sort((a, b) => a.distance - b.distance)[0];
+  if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat (playbook defence).`);
+  return lines;
+}
+
+type Remembered = { lines: string[]; radius: number };
+
+export const lookThreats: Tool = {
+  name: 'look_threats',
+  description:
+    'Open the map round you and check the biter threat: how far pollution reaches, the charted nests with their direction and distance, whether pollution is on them (attacks come), ' +
+    'and what to do (where to put gun turrets, which small nest to clear). Use it when the base burns coal or ore is mined, again about every 10 minutes. ' +
+    'Only charted land. The answer is remembered for 5 minutes. Takes no arguments.',
+  input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  effect: 'read',
+  async run(h) {
+    const looks = h.looks as unknown as Looks; // the sense needs the bridge; it only reads
+    const now: Clock = { tick: await tick(looks.p.bridge), wall: Date.now() };
+    const old = looks.memory.recall<Remembered>('threats', 'me', now);
+    if (old && !old.invalid && old.ageTicks <= REMEMBER_TICKS) return { ok: true, lines: old.value.lines, age_ticks: old.ageTicks, remembered: true };
+    if (old) looks.memory.invalidate('threats', 'me');
+    let from = (await h.self()).position;
+    let why = 'the map did not open';
+    for (const radius of RADII) {
+      try {
+        const shown = await looks.map({ left_top: { x: from.x - radius, y: from.y - radius }, right_bottom: { x: from.x + radius, y: from.y + radius } }, { refresh: true, keepOpen: true });
+        if (!shown.ok) { why = shown.reason; await h.closeMap(); if (/fit/.test(why)) continue; break; }
+        const lines = threatLines(assess(await readThreats(looks.p.bridge, looks.p.name, shown.value.rect), from), radius);
+        looks.memory.remember('threats', 'me', { lines, radius }, now);
+        return { ok: true, lines, age_ticks: 0, remembered: false };
+      } catch (e) {
+        why = e instanceof Error ? e.message : String(e);
+        break;
+      } finally {
+        await h.closeMap().catch(() => {});
+      }
+    }
+    return { ok: false, reason: `could not look for threats: ${why}` };
+  },
+};
+
+/** The reminder, when one is due; saying it is remembered, so it comes at most once per REMIND_TICKS. */
+export function threatsReminder(memory: Memory, now: Clock): string | undefined {
+  const seen = memory.recall('threats', 'me', now);
+  if (seen ? seen.ageTicks <= REMIND_TICKS : rememberedBurners(memory, now).length < REMIND_BURNERS) return undefined;
+  const said = memory.recall('threats_reminded', 'me', now);
+  if (said && said.ageTicks < REMIND_TICKS) return undefined;
+  memory.remember('threats_reminded', 'me', true, now);
+  return seen
+    ? `Biter check: your last look_threats is ${Math.round(seen.ageTicks / 3600)} minutes old; call look_threats when it suits.`
+    : 'Biter check: the base makes pollution and you have not looked for nests; call look_threats when it suits.';
+}
+
+/** The upkeep step, with the reminder on a step that has nothing else to say. */
+export function withThreatsReminder(step: Upkeep['step'], memory: Memory, tickNow: () => Promise<number>): Upkeep['step'] {
+  return async (s) => {
+    const r = await step(s);
+    if (r) return r;
+    const line = threatsReminder(memory, { tick: await tickNow(), wall: Date.now() });
+    return line ? { line, ran: false, ok: true } : undefined;
+  };
+}

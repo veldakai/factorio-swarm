@@ -1,0 +1,109 @@
+// Threats: the biter nests and the pollution cloud as the map shows them, read only. The sense reads one rectangle (what the
+// map shows at that moment), charted chunks only; assess() groups the nests into bases and says whether pollution is on them.
+import type { Bridge } from './bridge.ts';
+import { CHARTED, query, type Box, type Pos } from './senses.ts';
+
+export const MAX_NESTS = 600;
+
+export type ThreatRead = {
+  nests: { x: number; y: number; worm: boolean }[];
+  /** The player's own producing machines, one entry per chunk that has any: their mean position and count. */
+  own: { x: number; y: number; n: number }[];
+  /** Charted chunks with pollution on them. */
+  polluted: { cx: number; cy: number; p: number }[];
+};
+
+const THREATS = `local P = game.get_player(A.player)
+` + CHARTED + `
+local surf, box = P.surface, A.box
+local area = {{box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.right_bottom.y}}
+local nests, own, polluted, by = {}, {}, {}, {}
+for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', type = {'unit-spawner', 'turret'}}) do
+  local p = e.position
+  if #nests < A.max and charted(p.x, p.y) then nests[#nests+1] = {x = p.x, y = p.y, worm = e.type == 'turret'} end
+end
+for _, e in ipairs(surf.find_entities_filtered{area = area, force = P.force,
+    type = {'mining-drill', 'furnace', 'assembling-machine', 'boiler', 'generator', 'offshore-pump', 'lab'}}) do
+  local p = e.position
+  if charted(p.x, p.y) then
+    local c = chunk(p.x, p.y)
+    local k = c[1] .. ',' .. c[2]
+    local a = by[k]
+    if not a then a = {x = 0, y = 0, n = 0}; by[k] = a; own[#own+1] = a end
+    a.x, a.y, a.n = a.x + p.x, a.y + p.y, a.n + 1
+  end
+end
+for _, a in ipairs(own) do a.x, a.y = a.x / a.n, a.y / a.n end
+for ch in surf.get_chunks() do
+  local ca = ch.area
+  if ca.right_bottom.x > box.left_top.x and ca.left_top.x < box.right_bottom.x and ca.right_bottom.y > box.left_top.y
+      and ca.left_top.y < box.right_bottom.y and P.force.is_chunk_charted(surf, ch) then
+    local v = surf.get_pollution({ch.x * 32 + 16, ch.y * 32 + 16})
+    if v > 0 then polluted[#polluted+1] = {cx = ch.x, cy = ch.y, p = math.ceil(v)} end
+  end
+end
+return helpers.table_to_json({nests = nests, own = own, polluted = polluted})`;
+
+/** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. */
+export async function readThreats(b: Bridge, player: string, box: Box): Promise<ThreatRead> {
+  const r = await query(b, THREATS, { player, box, max: MAX_NESTS });
+  const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
+  return { nests: list(r.nests), own: list(r.own), polluted: list(r.polluted) };
+}
+
+export const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+export const direction = (from: Pos, to: Pos): string =>
+  COMPASS[(Math.round(Math.atan2(to.x - from.x, from.y - to.y) / (Math.PI / 4)) + 8) % 8];
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+
+export type NestBase = {
+  center: Pos; spawners: number; worms: number;
+  /** Tiles from the nearest of its nests to the nearest own machine (to where the agent stands when there is none). */
+  distance: number; direction: string; nearestMachine: Pos; nearestNest: Pos;
+  /** on: pollution is on a nest (attacks come). near: within 2 chunks of one. */
+  pollution: 'on' | 'near' | 'no';
+};
+export type Threats = { base: Pos; machines: number; bases: NestBase[]; omitted: number; /** Tiles the cloud reaches from the base, per direction that has any. */ reach: Record<string, number> };
+
+/** Nests closer than this to one another are one base. */
+export const LINK_TILES = 40;
+export const MAX_BASES = 6;
+
+export function assess(r: ThreatRead, from: Pos): Threats {
+  const machines = r.own.reduce((s, o) => s + o.n, 0);
+  const base = machines ? { x: r.own.reduce((s, o) => s + o.x * o.n, 0) / machines, y: r.own.reduce((s, o) => s + o.y * o.n, 0) / machines } : from;
+  const polluted = new Set(r.polluted.map((c) => `${c.cx},${c.cy}`));
+  const stateOf = (p: Pos): 0 | 1 | 2 => {
+    const cx = Math.floor(p.x / 32), cy = Math.floor(p.y / 32);
+    if (polluted.has(`${cx},${cy}`)) return 2;
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) if (polluted.has(`${cx + dx},${cy + dy}`)) return 1;
+    return 0;
+  };
+  const left = [...r.nests];
+  const bases: NestBase[] = [];
+  while (left.length) {
+    const group = [left.pop()!];
+    for (let i = 0; i < group.length; i++)
+      for (let j = left.length - 1; j >= 0; j--) if (dist(group[i], left[j]) <= LINK_TILES) group.push(...left.splice(j, 1));
+    const center = { x: group.reduce((s, n) => s + n.x, 0) / group.length, y: group.reduce((s, n) => s + n.y, 0) / group.length };
+    let best = { distance: Infinity, nearestMachine: from as Pos, nearestNest: center };
+    for (const n of group) for (const m of machines ? r.own : [from]) {
+      const d = dist(n, m);
+      if (d < best.distance) best = { distance: d, nearestMachine: { x: m.x, y: m.y }, nearestNest: { x: n.x, y: n.y } };
+    }
+    const worst = Math.max(...group.map(stateOf));
+    bases.push({
+      center, spawners: group.filter((n) => !n.worm).length, worms: group.filter((n) => n.worm).length,
+      ...best, direction: direction(base, center), pollution: worst === 2 ? 'on' : worst === 1 ? 'near' : 'no',
+    });
+  }
+  const rank = { on: 0, near: 1, no: 2 };
+  bases.sort((a, b) => rank[a.pollution] - rank[b.pollution] || a.distance - b.distance);
+  const reach: Record<string, number> = {};
+  for (const c of r.polluted) {
+    const p = { x: c.cx * 32 + 16, y: c.cy * 32 + 16 };
+    const d = direction(base, p);
+    reach[d] = Math.max(reach[d] ?? 0, Math.round(dist(base, p)));
+  }
+  return { base, machines, bases: bases.slice(0, MAX_BASES), omitted: Math.max(0, bases.length - MAX_BASES), reach };
+}
