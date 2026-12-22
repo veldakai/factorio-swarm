@@ -10,7 +10,7 @@ import type { Board } from './board.ts';
 export type Ingredients = (item: string) => string[];
 export type Step = { working: number; waiting: number; full: number; total: number };
 export type ScienceFacts = { machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients };
-export type Science = { line: string; /** Set when something holds science back: the step's name, 'labs' or an item. */ step?: string };
+export type Science = { line: string; /** Set when something holds science back: 'power', 'labs' or an item. */ step?: string; /** A look that is still missing: the job begins with it. */ look?: string };
 
 /** A hover look older than this says nothing about a machine now. */
 export const SCIENCE_FACT_TICKS = 30 * 3600;
@@ -18,6 +18,12 @@ export const SCIENCE_FACT_TICKS = 30 * 3600;
 export const STOCKED = 200;
 /** A step holds when at least this share of its machines wait. */
 export const WAIT_SHARE = 0.2;
+/** A line is never longer than this. */
+export const LINE_MAX = 160;
+/** The job is limited for the team as a whole: agents see different steps, so the limit is not kept by step. */
+const TEAM_JOB = 'team';
+const DARK = new Set(['no_power', 'low_power']);
+const LOOK = 'look at production (P)';
 
 const PACK = /science-pack$/;
 const WAITS = new Set(['item_ingredient_shortage', 'fluid_ingredient_shortage', 'no_ingredients', 'missing_science_packs', 'no_fuel', 'no_power', 'no_minable_resources']);
@@ -30,6 +36,8 @@ function makes(h: Hovered): string | undefined {
   if (h.type !== 'assembling-machine' && h.type !== 'furnace') return undefined;
   return h.recipe ?? (h.type === 'furnace' ? h.contents?.find((c) => /-plate$/.test(c.name))?.name : undefined);
 }
+/** The head, then each further part that still fits. */
+const fit = (head: string, parts: string[]) => parts.reduce((line, p) => (line.length + p.length + 2 <= LINE_MAX ? `${line}; ${p}` : line), head).slice(0, LINE_MAX);
 const count = (list: Hovered[]): Step => ({
   total: list.length, working: list.filter((h) => h.status === 'working').length,
   waiting: list.filter((h) => WAITS.has(h.status ?? '')).length, full: list.filter((h) => FULL.has(h.status ?? '')).length,
@@ -50,6 +58,18 @@ export function science(f: ScienceFacts): Science | undefined {
   const waits = (item: string) => !stocked(item) && holds(step(item));
   const missing = (item: string) => !stocked(item) && !byItem.has(item) && !!f.rows && !(f.rows.find((r) => r.item === item)?.produced);
 
+  const rate = (of: 'produced' | 'consumed') => Math.round((f.rows ?? []).filter((r) => PACK.test(r.item)).reduce((n, r) => n + r[of], 0));
+  const chestPacks = packs.reduce((n, i) => n + (stock.get(i) ?? 0), 0);
+  const work = labs.total ? `${labs.working}/${labs.total} labs work` : 'no lab looked at';
+  const facts = [work, f.rows ? `packs ${rate('produced')}/min made, ${rate('consumed')} used` : 'production not looked at', `${chestPacks} in chests`];
+
+  // Power first: without it every other step only seems to wait.
+  const labList = f.machines.filter((h) => h.type === 'lab');
+  for (const [list, what] of [[labList, 'labs'], [[...labList, ...[...byItem.values()].flat()], 'science machines']] as const) {
+    const dark = list.filter((h) => DARK.has(h.status ?? '')).length;
+    if (dark && dark >= list.length * WAIT_SHARE) return { step: 'power', line: fit(`science: power holds it back; ${dark} of ${list.length} ${what} have low or no power: check boilers for coal, add engines`, facts) };
+  }
+
   let at = holds(labs) ? 'labs' : packs.find(waits);
   const seen = new Set<string>();
   let inputs: string[] = [];
@@ -60,24 +80,21 @@ export function science(f: ScienceFacts): Science | undefined {
     if (!up) break;
     at = up;
   }
-
-  const rate = (of: 'produced' | 'consumed') => Math.round((f.rows ?? []).filter((r) => PACK.test(r.item)).reduce((s, r) => s + r[of], 0));
-  const chestPacks = packs.reduce((s, i) => s + (stock.get(i) ?? 0), 0);
-  const facts = [
-    labs.total ? `${labs.working} of ${labs.total} labs work` : 'no lab looked at',
-    f.rows ? `packs ${rate('produced')}/min made, ${rate('consumed')}/min used` : 'production not looked at',
-    `${chestPacks} packs in chests`,
-  ].join(', ');
-  if (!at) return { line: `science: nothing seen holds it back; ${facts}` };
+  if (!at) return { line: fit('science: nothing seen holds it back', facts) };
 
   const s = at === 'labs' ? labs : step(at);
   const none = inputs.filter(missing);
   const there = inputs.filter((i) => stocked(i));
-  const why = none.length ? `nothing makes ${none.join(' or ')}: build that`
-    : at === 'labs' ? (there.length ? `packs wait in chests or machines: build labs or feed the ${s.waiting} idle` : `feed the ${s.waiting} idle labs`)
-    : `${s.waiting} of ${s.total} of its machines wait for input: bring it to them (belt, inserter, what lies on the belt)`;
-  const enough = [...new Set([...there, ...(f.ingredients(at).filter(stocked))])];
-  return { step: at, line: `science: ${at} ${at === 'labs' ? 'hold' : 'holds'} it back; ${why}; ${facts}${enough.length ? `; enough of ${enough.join(', ')}, do not build more of it` : ''}` };
+  // Packs that lie in chests while the production window shows none used: the labs do not get them.
+  const unfed = at === 'labs' && f.rows ? packs.filter((i) => (stock.get(i) ?? 0) >= STOCKED && !f.rows!.find((r) => r.item === i)?.consumed) : [];
+  const why = [
+    unfed.length ? `feed labs from chests (more inserters, or by hand first): ${unfed.map((i) => `${stock.get(i)} ${i}`).join(', ')}, none used` : '',
+    none.length ? `nothing makes ${none.join(' or ')} (none in 10 min): build that` : '',
+  ].filter(Boolean).join('; ') || (at !== 'labs' ? `${s.waiting} of ${s.total} of its machines wait for input: bring it to them${f.rows ? ' (belt, inserter)' : ''}`
+    : there.length ? `packs wait in stock: build labs or feed the ${s.waiting} idle` : `feed the ${s.waiting} idle labs`);
+  const enough = [...new Set([...there, ...f.ingredients(at).filter(stocked)])].filter((i) => !unfed.includes(i));
+  const head = `science: ${at} ${at === 'labs' ? 'hold' : 'holds'} it back; ${f.rows ? '' : `production not looked at, ${LOOK} first; `}${why}`;
+  return { step: at, ...(f.rows ? {} : { look: LOOK }), line: fit(head, [...(enough.length && at !== 'labs' ? [`enough ${enough.join(', ')}`] : []), ...facts.filter((x) => x !== 'production not looked at')]) };
 }
 
 /** The hover looks of this agent that are recent enough to count. */
@@ -103,9 +120,9 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
       let facts = await now();
       if (!facts.rows && o.look && facts.machines.some((h) => h.type === 'lab')) { await o.look(); facts = await now(); }
       const s = science(facts);
-      if (!s?.step || !(await o.board.takeScienceJob(o.agent, s.step))) return undefined;
+      if (!s?.step || !(await o.board.takeScienceJob(o.agent, TEAM_JOB))) return undefined;
       return {
-        text: `Team job, yours alone: ${s.line}. This is judged from your own looks: look at the machines of that step first, then fix it in any sensible way. Do not build more of what is already full. Then call finish_task with status done and one line on what you found.`,
+        text: `Team job, yours alone: ${s.line}. ${s.look ? `First ${s.look}: without it this is a guess. ` : ''}This is judged from your own looks: look at the machines of that step first, then fix it in any sensible way. Do not build more of what is already full. Then call finish_task with status done and one line on what you found.`,
         done: () => o.board.endScienceJob(o.agent),
       };
     },

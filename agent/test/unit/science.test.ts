@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { science } from '../../src/science.ts';
+import { LINE_MAX, science, scienceDuty } from '../../src/science.ts';
+import { Memory } from '../../../rig/src/memory.ts';
 import { Board, SCIENCE_EVERY_MS } from '../../src/board.ts';
 import type { Hovered } from '../../../rig/src/senses.ts';
 import type { ProductionRow } from '../../../rig/src/production.ts';
@@ -25,8 +26,7 @@ test('labs hold it back while packs wait in chests', () => {
   const s = science({ ingredients, rows: rows(made), machines: [...many(5, 'lab', 'working'), ...many(5, 'lab', 'missing_science_packs'),
     ...many(12, 'assembling-machine', 'working', 'logistic-science-pack'), chest({ 'logistic-science-pack': 2880, 'automation-science-pack': 5679 })] })!;
   assert.equal(s.step, 'labs');
-  assert.match(s.line, /^science: labs hold it back; packs wait .*build labs or feed the 5 idle; 5 of 10 labs work, packs 33\/min made, 10\/min used, 8559 packs in chests/);
-  assert.match(s.line, /do not build more of it/);
+  assert.match(s.line, /^science: labs hold it back; packs wait .*build labs or feed the 5 idle; .*5\/10 labs work/);
 });
 
 test('one belt machine without iron holds back twelve green science machines', () => {
@@ -35,7 +35,7 @@ test('one belt machine without iron holds back twelve green science machines', (
     ...many(2, 'assembling-machine', 'full_output', 'inserter'), ...many(30, 'furnace', 'full_output', 'iron-plate')] })!;
   assert.equal(s.step, 'transport-belt');
   assert.match(s.line, /1 of 1 of its machines wait for input/);
-  assert.match(s.line, /enough of .*iron-plate/);
+  assert.match(s.line, /enough .*iron-plate/);
 });
 
 test('full furnaces are not a shortage: the step above them is named, not copper', () => {
@@ -43,7 +43,7 @@ test('full furnaces are not a shortage: the step above them is named, not copper
     ...many(4, 'assembling-machine', 'item_ingredient_shortage', 'automation-science-pack'),
     ...many(38, 'furnace', 'full_output', 'copper-plate'), ...many(57, 'furnace', 'working', 'copper-plate')] })!;
   assert.equal(s.step, 'automation-science-pack');
-  assert.match(s.line, /enough of copper-plate/);
+  assert.match(s.line, /enough copper-plate/);
 });
 
 test('an input nothing makes is named', () => {
@@ -70,5 +70,53 @@ test('one science job at a time, and the same step at most every ten minutes', a
     assert.equal(await board.takeScienceJob('a2', 'labs'), false);
     now += 1;
     assert.equal(await board.takeScienceJob('a2', 'labs'), true);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('labs without power are a power problem, whatever is in stock', () => {
+  for (const status of ['low_power', 'no_power']) {
+    const s = science({ ingredients, rows: rows(made), machines: [...many(22, 'lab', status), chest({ 'automation-science-pack': 5000 })] })!;
+    assert.equal(s.step, 'power');
+    assert.match(s.line, /power holds it back; 22 of 22 labs have low or no power: check boilers for coal, add engines/);
+    assert.ok(s.line.length <= LINE_MAX);
+  }
+  // exactly the share counts
+  assert.equal(science({ ingredients, rows: rows(made), machines: [...many(1, 'lab', 'low_power'), ...many(4, 'lab', 'working')] })!.step, 'power');
+});
+
+test('waiting labs alone give no claim that nothing makes a pack; the look comes first', () => {
+  const s = science({ ingredients, machines: many(6, 'lab', 'missing_science_packs') })!;
+  assert.doesNotMatch(s.line, /nothing makes/);
+  assert.match(s.line, /production not looked at, look at production \(P\) first/);
+  assert.equal(s.look, 'look at production (P)');
+  const none = science({ ingredients, rows: rows({ 'iron-plate': 5 }), machines: [...many(6, 'lab', 'missing_science_packs'), chest({ 'automation-science-pack': 5 })] })!;
+  assert.match(none.line, /nothing makes automation-science-pack \(none in 10 min\)/);
+});
+
+test('a stocked pack that no lab gets is named with its stock and how to feed it', () => {
+  const s = science({ ingredients, rows: [{ item: 'logistic-science-pack', produced: 16, consumed: 0 }], machines: [...many(22, 'lab', 'missing_science_packs'),
+    ...many(12, 'assembling-machine', 'full_output', 'logistic-science-pack'), chest({ 'automation-science-pack': 5900 })] })!;
+  assert.equal(s.step, 'labs');
+  assert.match(s.line, /more inserters, or by hand first\): 5900 automation-science-pack, none used/);
+  assert.ok(s.line.length <= LINE_MAX);
+});
+
+test('agents with different views share one job in ten minutes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'science-'));
+  let now = 1_000_000;
+  const board = new Board(path.join(dir, 'board.json'), { now: () => now });
+  const duty = (agent: string, machines: Hovered[]) => {
+    const memory = new Memory();
+    machines.forEach((m, i) => memory.remember('at', String(i), m, { tick: 100, wall: 0 }));
+    return scienceDuty({ agent, board, memory, tick: async () => 100, ingredients });
+  };
+  try {
+    const a = duty('a1', many(4, 'lab', 'missing_science_packs')), b = duty('a2', many(4, 'lab', 'no_power'));
+    const first = await a.job();
+    assert.match(first!.text, /First look at production/);
+    await first!.done();
+    assert.equal(await b.job(), undefined);
+    now += SCIENCE_EVERY_MS;
+    assert.ok(await b.job());
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

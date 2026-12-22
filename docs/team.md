@@ -150,11 +150,15 @@ Each agent judges it from what it has seen itself: the production window (10 min
 looks and chest contents from the last 30 minutes. The chain starts at the labs and follows the
 machines that wait for input. It ends at the last waiting step whose inputs are there, or that
 nothing makes.
+Labs or science machines with low or no power come first: the job is then to restore power.
+"Nothing makes it" is said only after the production window showed none in 10 minutes; without
+that look the job begins with it. Packs in chests that labs do not use are named. A line is at
+most 160 characters.
 
 | Part | Behaviour |
 |---|---|
-| Line | In the first lines of each team prompt, such as `science: labs hold it back; ...; 5 of 10 labs work, ...` |
-| Job | Stay mode: one agent at a time, while it waits, helps or has free play; the same step at most every 10 minutes |
+| Line | In the first lines of each team prompt, such as `science: labs hold it back; ...; 5/10 labs work; ...` |
+| Job | Stay mode: one agent at a time, while it waits, helps or has free play; one job in 10 minutes for the whole team |
 | Method | The model's choice |
 
 Code: `agent/src/science.ts`. Tested with fixtures; not yet seen in a running game. Agents do
