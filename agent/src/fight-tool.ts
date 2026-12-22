@@ -32,7 +32,7 @@ export const standingOf = (c: Combat, fighting = false): Standing =>
 
 /** The newest attack alert that is new and not told yet. */
 const WHY: Record<CallAll, (by: string) => string> = {
-  destroyed: () => 'A building was destroyed, so everyone is called',
+  second: (by) => `${by} answers it and you are the second`,
   died: (by) => `${by} was answering and died`,
   'no answer': (by) => `${by} was to answer and has not got there`,
   'asked for help': (by) => `${by} asked for help`,
@@ -47,11 +47,12 @@ const sizeText = ({ enemies, buildings }: { enemies: number; buildings: number }
 /** me and v: with a board and teammates; without them the line is the one for a player alone. */
 export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: string, v?: AttackVerdict): string {
   const at = `${Math.round(a.x)}, ${Math.round(a.y)}`;
+  if (v?.repair) return `Attack at ${at}: the turrets there handle it. Keep on with your work and repair there after the fight.`;
   if (v && !v.call) return `Attack at ${at}: ${v.by} answers it. Keep on with your work; you are called if it needs you, and no chat line is wanted.`;
   const what = a.type === 'turret_fire' ? `${a.name} firing` : a.type === 'entity_destroyed' ? `${a.name} destroyed` : `${a.name} hit`;
   const seen = biters(c.enemies).map((e) => `${e.count} ${e.name}`).join(', ');
   const todo = !v || !v.others ? 'Go and fight (fight tool), or say who does.'
-    : v.all && (v.all === 'destroyed' || v.all === 'large' || v.by !== me) ? `${WHY[v.all](v.by)}: go and fight (fight tool).`
+    : v.all && (v.all === 'large' || v.all === 'second' || v.by !== me) ? `${WHY[v.all](v.by)}: go and fight (fight tool).`
     : 'You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.';
   return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${v?.large ? sizeText(v.large) : ''}`;
 }
@@ -121,7 +122,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     return s ? { a: s.alert, v: s.verdict, stored: true } : quiet;
   };
   let lastPlace: { x: number; y: number } | undefined;
-  const called = (n: News | undefined): n is News => !!n && n.v?.call !== false;
+  const called = (n: News | undefined): n is News => !!n && n.v?.call !== false && !n.v?.repair;
   return {
     place: () => lastPlace,
     pending: async () => called(await news()),

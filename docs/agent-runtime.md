@@ -165,25 +165,37 @@ once per attack (40 tiles, 60 s; a building destroyed later, or a new pick or ca
 is told again), and ends a wait. It costs no model call of its own, except a
 turn for an agent that was standing by. Not tried in a game.
 
-With a board and teammates, one agent answers (kept on the board for 3 minutes per place of 40
-tiles): the nearest living one with ammunition in its gun, by what agents write there, a tie
-going by name. The others are not interrupted and get one line naming who answers. They are
-called too when a building was destroyed, or the one answering died, wrote "help" or "backup" on
-the board, or had not answered 20 s after the first damage (turrets firing alone do not count).
-Answering means: armed and fighting with enemies on screen within 40 tiles of the place, or
-within 15 tiles of it with no enemy on screen. The answer holds 10 s after the last such
-moment; a hit after that is a new wave: the answerer is picked anew and has 20 s again, and
-alerts from before it are not counted. A damage alert still listed after the answer has lapsed,
-at a place not seen quiet, starts the 20 s even if the game gives it no newer time.
+With a board and teammates, the board decides how many are called, from what is known. One
+agent always answers (kept for 3 minutes per place of 40 tiles): the nearest living one with
+ammunition in its gun, by what agents write there, a tie going by name. Those not called get one
+line naming who answers. Numbers are in `agent/src/board.ts`; none is measured. Unit tested and
+replayed from recorded attacks, not tried in a game.
 
-A large attack calls everybody at once: 3 or more different buildings hit (belts, splitters
-and pipes next to each other count as one, as do poles within wire reach), or 8 or more
-enemies on one agent's screen there (both numbers unmeasured, in `agent/src/board.ts`). The
-line says how many are known and to bring ammunition and turrets. One agent fighting does
-not settle it; an agent seeing the place quiet does. The call stays on the board until answered or 3
-minutes old, also after the alert is gone. During a fight the position is written every few
-seconds. Board writes and reads never hold up self-defence. Biters at an agent's own body are
-still fought at once (self-defence).
+| What is known | Who goes |
+|---|---|
+| 2 or more turrets there with ammunition (looked at in the last 10 minutes), at most 15 enemies, nothing but belts, pipes and poles destroyed | Nobody hurries; the nearest repairs there after the fight |
+| Up to 15 enemies | The nearest |
+| 16 to 40 enemies, or a turret destroyed | The two nearest (the second within 150 tiles) |
+| Over 40 enemies, or 2 turrets or 6 buildings destroyed within 20 s | Everybody |
+| The answerer died, wrote "help" or "backup" on the board, or had not answered in time | Everybody, busy or far |
+
+- Enemies are the most one agent's screen showed there. Radar cover is not read.
+- **Busy** agents are picked last and not called for size: fighting elsewhere (`fight`,
+  `clear_nest`), at turrets (20 tiles) with a `NOW` order, or on another attack hit in the last
+  30 s. With two large attacks each agent goes to the nearer one.
+- **Answering** means: armed and fighting with enemies on screen within 40 tiles of the place, or
+  within 15 tiles of it with no enemy on screen. In time is 20 s after the first damage (turrets
+  firing alone do not count), plus the walk beyond 100 tiles at 8 tiles a second.
+- The answer holds 10 s after the last such moment; a hit after that is a new wave: everything
+  is picked anew, and alerts from before it are not counted. A damage alert still listed after
+  the answer has lapsed, at a place not seen quiet, starts the time even if the game gives it no
+  newer time.
+- A large attack's line says how many enemies and buildings are known and to bring ammunition
+  and turrets. A call for more than one stays on the board until the place is seen quiet or 3
+  minutes pass, also after the alert is gone.
+
+During a fight the position is written every few seconds. Board writes and reads never hold up
+self-defence. Biters at an agent's own body are still fought at once (self-defence).
 
 **Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were, except those within 3 tiles of a chest or container that was acted on (what feeds or empties it may have changed status). A hover in the tick of the click can still show the old count: when the item that moved shows the same count as before, it reads again after the next tick (3 reads, 0.5 s at most) and, if still unchanged, records what it sees and says so in `now_in_it.note`. A look that fails leaves that one fact stale.
 

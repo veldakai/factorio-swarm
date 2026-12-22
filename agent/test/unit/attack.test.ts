@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, LARGE_BUILDINGS, LARGE_ENEMIES, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES } from '../../src/board.ts';
+import { Board, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES } from '../../src/board.ts';
 import { attackText, attackWatch } from '../../src/fight-tool.ts';
 import { executeRun } from '../../src/run.ts';
 import { ScriptedModel, say, reply } from '../../src/model.ts';
@@ -77,7 +77,7 @@ test('turrets firing call nobody else, however long; the 20 s count from the fir
   assert.equal((await ask(HIT)).call, true);
 }));
 
-test('the others are called when the one answering dies, asks for help, or a building is destroyed', () => withBoard(async (b, clock) => {
+test('the others are called when the one answering dies or asks for help; a destroyed wall calls nobody else', () => withBoard(async (b, clock) => {
   await b.standing('juno', at(100));
   const ask = (x: number, kind: Alert['type'] = HIT) => b.answerAttack('mira', { x, y: 0 }, kind, at(x + 2000));
   await ask(0);
@@ -91,18 +91,18 @@ test('the others are called when the one answering dies, asks for help, or a bui
   assert.equal((await ask(1000)).all, 'asked for help');
   clock.t += 1; // the help message above is older than this record
   await ask(2000);
-  assert.equal((await ask(2000, 'entity_destroyed')).all, 'destroyed');
+  assert.equal((await ask(2000, 'entity_destroyed')).call, false);
 }));
 
 const combat = (o: Partial<Combat>): Combat => ({ tick: 10_000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: 'firearm-magazine', magazines: 5, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: [], ...o });
 const alert = (tick: number, type: Alert['type'] = HIT): Alert => ({ type, name: 'gun-turret', x: 76, y: -12, tick });
 
-test('two watches on one board: one is called and woken, the other reads who answers and works on; a destroyed building then calls it', () => withBoard(async (b) => {
+test('two watches on one board: one is called and woken, the other reads who answers and works on; a destroyed turret then calls it as the second', () => withBoard(async (b) => {
   let clock = 0, list = [alert(10_000)];
   const memories = { mira: new Memory(), juno: new Memory() };
   const watch = (agent: 'mira' | 'juno', x: number) => attackWatch(async () => combat({ position: { x, y: 0 }, alerts: list }), memories[agent], () => (clock += 5000), { board: b, agent });
   await b.standing('juno', at(90));
-  const mira = watch('mira', 300), juno = watch('juno', 90);
+  const mira = watch('mira', 200), juno = watch('juno', 90);
   assert.equal(await mira.wake(), false);
   assert.equal(await mira.pending(), false);
   assert.equal(await mira.line(), 'Attack at 76, -12: juno answers it. Keep on with your work; you are called if it needs you, and no chat line is wanted.');
@@ -111,7 +111,7 @@ test('two watches on one board: one is called and woken, the other reads who ans
   assert.equal(await juno.line(), 'ATTACK at 76, -12: gun-turret hit 0 s ago. You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.');
   list = [alert(10_000, 'entity_destroyed')];
   assert.equal(await mira.wake(), true);
-  assert.equal(await mira.line(), 'ATTACK at 76, -12: gun-turret destroyed 0 s ago. A building was destroyed, so everyone is called: go and fight (fight tool).');
+  assert.equal(await mira.line(), 'ATTACK at 76, -12: gun-turret destroyed 0 s ago. juno answers it and you are the second: go and fight (fight tool).');
   assert.equal(await mira.line(), undefined);
   assert.equal(await juno.line(), undefined, 'told already');
 }));
@@ -252,24 +252,119 @@ test('a second wave 125 s later is a new one: whoever stands there answers it', 
   assert.deepEqual(bare(await b.answerAttack('mira', hit(7500), HIT, { ...at(3), armed: true })), { by: 'mira', call: true, others: true });
 }));
 
-test(`${LARGE_BUILDINGS} different buildings hit make a large attack; fewer, or one hit again, do not`, () => withBoard(async (b) => {
-  await b.standing('juno', at(10));
-  const ask = (x: number, tick: number) => b.answerAttack('mira', hit(tick, x), HIT, at(200));
-  for (let i = 0; i < LARGE_BUILDINGS - 1; i++) await ask(i, i);
-  assert.equal((await ask(0, 9)).call, false);
-  const v = await ask(LARGE_BUILDINGS - 1, 10);
-  assert.deepEqual([v.call, v.all, v.large], [true, 'large', { enemies: 0, buildings: LARGE_BUILDINGS }]);
+/** Three agents on one board; juno is nearest to the place, then kit, then mira. */
+async function three(b: Board, xs = { juno: 20, kit: 60, mira: 100 }) {
+  for (const [n, x] of Object.entries(xs)) await b.standing(n, { ...at(x), armed: true });
+}
+const calls = async (b: Board, x = 0, name = 'gun-turret', tick = 1, kind: Alert['type'] = HIT) => {
+  const out: Record<string, string | boolean> = {};
+  for (const n of ['juno', 'kit', 'mira']) {
+    const w = JSON.parse(fs.readFileSync(path.join(b.dir, 'board.json'), 'utf8')).where[n];
+    const v = await b.answerAttack(n, { x, y: 0, name, tick }, kind, w);
+    out[n] = v.repair ? 'repair' : v.call && (v.all ?? true);
+  }
+  return out;
+};
+/** juno sees n enemies at the place. */
+const sees = (b: Board, n: number, x = 20) => b.standing('juno', { ...at(x), armed: true, enemies: n });
+
+test(`up to ${UPTO_ONE} enemies the nearest, up to ${UPTO_TWO} the two nearest, more everybody`, () => withBoard(async (b) => {
+  await three(b);
+  await calls(b);
+  await sees(b, UPTO_ONE);
+  assert.deepEqual(await calls(b), { juno: true, kit: false, mira: false });
+  await sees(b, UPTO_ONE + 1);
+  assert.deepEqual(await calls(b), { juno: true, kit: 'second', mira: false });
+  await sees(b, UPTO_TWO);
+  assert.deepEqual(await calls(b), { juno: true, kit: 'second', mira: false });
+  await sees(b, UPTO_TWO + 1);
+  assert.deepEqual(await calls(b), { juno: 'large', kit: 'large', mira: 'large' });
+  const v = await b.answerAttack('mira', hit(1), HIT, at(100));
+  assert.match(attackText(alert(10_000), combat({}), 'mira', v), /The attack is large, so everyone is called: go and fight \(fight tool\)\. Large attack: 41 enemies seen there, \d buildings? hit\. Bring ammunition and turrets\.$/);
 }));
 
-test(`${LARGE_ENEMIES} enemies on one screen make a large attack, one fewer does not; one agent fighting does not settle it`, () => withBoard(async (b) => {
-  await b.standing('juno', { ...at(10), armed: true });
-  const ask = () => b.answerAttack('mira', hit(1), HIT, at(200));
+test('a fallen turret calls two; two fallen, or many buildings within 20 s, everybody; slower losses do not', () => withBoard(async (b, clock) => {
+  await three(b);
+  assert.deepEqual(await calls(b, 0, 'gun-turret', 1, 'entity_destroyed'), { juno: true, kit: 'second', mira: false });
+  clock.t += 1000;
+  assert.equal((await calls(b, 3, 'gun-turret', 2, 'entity_destroyed')).mira, 'large');
+
+  await three(b);
+  const lose = (i: number) => calls(b, 1000 + 3 * i, 'inserter', i + 1, 'entity_destroyed');
+  await three(b, { juno: 1020, kit: 1060, mira: 1100 });
+  for (let i = 0; i < BREAK_BUILDINGS - 1; i++) assert.equal((await lose(i)).mira, false);
+  clock.t += LOST_MS + 1;
+  await three(b, { juno: 1020, kit: 1060, mira: 1100 });
+  assert.notEqual((await lose(BREAK_BUILDINGS - 1)).mira, 'large', 'the earlier ones fell too long ago');
+  await three(b, { juno: 2020, kit: 2060, mira: 2100 });
+  const burst = (i: number) => calls(b, 2000 + 3 * i, 'inserter', 100 + i, 'entity_destroyed');
+  for (let i = 0; i < BREAK_BUILDINGS - 1; i++) assert.equal((await burst(i)).mira, false);
+  assert.equal((await burst(BREAK_BUILDINGS - 1)).mira, 'large');
+}));
+
+test('turrets that shoot and only a belt fallen: nobody hurries, the nearest repairs after, and no answer is not waited for', () => withBoard(async (b, clock) => {
+  await three(b);
+  await b.turretLooks('kit', [{ x: 2, y: 0, ammo: 10, tick: 1 }, { x: 4, y: 0, ammo: 10, tick: 1 }]);
+  assert.deepEqual(await calls(b, 0, 'transport-belt', 1, 'entity_destroyed'), { juno: 'repair', kit: false, mira: false });
+  clock.t += 60_000;
+  await three(b);
+  assert.deepEqual(await calls(b, 0, 'transport-belt', 2), { juno: 'repair', kit: false, mira: false });
+  const v = await b.answerAttack('juno', hit(3), HIT, at(20));
+  assert.equal(attackText(alert(10_000), combat({}), 'juno', v), 'Attack at 76, -12: the turrets there handle it. Keep on with your work and repair there after the fight.');
+  let t = 0;
+  const w = attackWatch(async () => combat({ position: { x: 20, y: 0 }, alerts: [{ type: HIT, name: 'wall', x: 0, y: 0, tick: 9999 }] }), new Memory(), () => (t += 5000), { board: b, agent: 'juno' });
+  assert.equal(await w.wake(), false);
+  // a turret falls: now two are called
+  assert.deepEqual(await calls(b, 2, 'gun-turret', 4, 'entity_destroyed'), { juno: true, kit: 'second', mira: false });
+}));
+
+test(`an agent beyond ${FAR_TILES} tiles is not the second; a large attack calls it`, () => withBoard(async (b) => {
+  await three(b, { juno: 20, kit: FAR_TILES + 1, mira: 400 });
+  await calls(b);
+  await sees(b, UPTO_ONE + 1);
+  assert.deepEqual(await calls(b), { juno: true, kit: false, mira: false });
+  await three(b, { juno: 20, kit: FAR_TILES, mira: 400 });
+  assert.equal((await calls(b)).kit, 'second');
+  await sees(b, UPTO_TWO + 1);
+  assert.equal((await calls(b)).mira, 'large');
+}));
+
+test('one fighting elsewhere or holding turrets by a NOW order is picked last and not called for size; it is when nobody answers', () => withBoard(async (b, clock) => {
+  await three(b);
+  await b.standing('juno', { ...at(60, 0), y: 60, armed: true, fighting: true });
+  await b.addPlan('human:owner', 'NOW kit: hold the forward turrets');
+  await b.turretLooks('kit', [{ x: 62, y: 0, ammo: 10, tick: 1 }]);
+  await b.standing('mira', { ...at(100), armed: true, enemies: 0 });
+  const first = await b.answerAttack('mira', hit(1), HIT, at(100));
+  assert.equal(first.by, 'mira');
+  await b.standing('mira', { ...at(20), armed: true, enemies: UPTO_TWO + 1 });
+  const ask = (n: string) => b.answerAttack(n, hit(1), HIT, n === 'kit' ? at(60) : { ...at(60), y: 60, fighting: true });
+  assert.deepEqual([(await ask('kit')).call, (await ask('juno')).call], [false, false]);
+  clock.t += ANSWER_MS;
+  assert.equal((await ask('kit')).all, 'no answer');
+}));
+
+test('an answerer far off gets the walking time on top of the 20 s', () => withBoard(async (b, clock) => {
+  const far = REACH_TILES + 10 * WALK_TILES_PER_S;
+  await b.standing('juno', { ...at(far), armed: true });
+  const ask = () => b.answerAttack('mira', hit(1), HIT, at(500));
   await ask();
-  await b.standing('juno', { ...fights(10), enemies: LARGE_ENEMIES - 1 });
+  clock.t += ANSWER_MS + 9999;
   assert.equal((await ask()).call, false);
-  await b.standing('juno', { ...fights(10), enemies: LARGE_ENEMIES });
-  assert.equal((await b.attackCalls('mira', at(200)))[0]!.verdict.all, 'large');
-  assert.match(attackText(alert(10_000), combat({}), 'mira', await ask()), /The attack is large, so everyone is called: go and fight \(fight tool\)\. Large attack: 8 enemies seen there, 1 building hit\. Bring ammunition and turrets\.$/);
+  clock.t += 1;
+  assert.equal((await ask()).all, 'no answer');
+}));
+
+test('two large attacks at once: each agent is called to the nearer one', () => withBoard(async (b) => {
+  await three(b, { juno: 10, kit: 290, mira: 250 });
+  await b.standing('juno', { ...at(10), armed: true, enemies: UPTO_TWO + 1 });
+  await b.standing('kit', { ...at(290), armed: true, enemies: UPTO_TWO + 1 });
+  assert.equal((await b.answerAttack('juno', hit(1, 0), HIT, { ...at(10), enemies: UPTO_TWO + 1 })).by, 'juno');
+  assert.equal((await b.answerAttack('kit', hit(1, 300), HIT, { ...at(290), enemies: UPTO_TWO + 1 })).by, 'kit');
+  const mira = (x: number) => b.answerAttack('mira', hit(2, x), HIT, at(250));
+  assert.deepEqual([(await mira(0)).call, (await mira(300)).all], [false, 'large']);
+  assert.equal((await b.answerAttack('juno', hit(2, 300), HIT, at(10))).call, false);
+  assert.equal((await b.answerAttack('kit', hit(2, 0), HIT, at(290))).call, false);
 }));
 
 test('a slow board: line() beside wake() waits for the same read and calls no quiet agent', async () => {
@@ -368,9 +463,9 @@ test('three damaged belt pieces with no enemy seen call nobody else', () => with
   for (let i = 0; i < 3; i++) assert.equal((await b.answerAttack('mira', hit(i, i, 'transport-belt'), HIT, at(200))).call, false);
 }));
 
-test('a lone agent reads the plain line also on destroyed or no answer; the answerer is never "You was"', () => {
+test('a lone agent reads the plain line also on large or no answer; the answerer is never "You was"', () => {
   const c = combat({});
-  for (const all of ['destroyed', 'no answer'] as const) {
+  for (const all of ['large', 'no answer'] as const) {
     assert.match(attackText(alert(10_000), c, 'mira', { by: 'mira', call: true, others: false, all }), /ago\. Go and fight \(fight tool\), or say who does\.$/);
   }
   assert.match(attackText(alert(10_000), c, 'mira', { by: 'mira', call: true, others: true, all: 'no answer' }), /You are the nearest and answer it/);
