@@ -837,15 +837,16 @@
         {
           "id": "routed-belts",
           "title": "Belts routed around obstacles, with undergrounds and splitters",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "no self-overlap or bad pairing, no accidental feeding of standing belts"
         },
         {
           "id": "coal-feed",
           "title": "Routine: coal belt to the boiler",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "router first (routed-belts), then the coal feed"
+          "note": "refuse a line end that feeds a standing belt"
         },
         {
           "id": "smelting-column",
