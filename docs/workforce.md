@@ -18,13 +18,14 @@ The lead does little typing. It writes briefs, reads verdicts and decides.
 
 ## Agents
 
-Defined in `.claude/agents/`.
+Defined in `.claude/agents/`. The model column is what runs today; the lead may override the
+model in the file for one task.
 
-| Agent | Job | Model | Can edit files |
+| Agent | Job | Model today | Can edit files |
 | --- | --- | --- | --- |
-| `rig-engineer` | TypeScript in `rig/`: senses, motor primitives, routines, CLI, tests | Sonnet | yes |
-| `bridge-engineer` | Native bridge, reverse engineering the game binary, porting to a new game version | Opus | yes |
-| `work-reviewer` | Checks a finished change against its brief: reads the diff, re-runs the checks, verifies the rules | Sonnet | no |
+| `rig-engineer` | TypeScript in `rig/` and `agent/`: senses, motor primitives, routines, CLI, tests | Sonnet 5.6; Opus 5.6 for agent loop and logistics work | yes |
+| `bridge-engineer` | Native bridge, reverse engineering the game binary, porting to a new game version | Opus 5.6 | yes |
+| `work-reviewer` | Checks a finished change against its brief: reads the diff, re-runs the checks, verifies the rules | Sonnet 5.6; Opus 5.6 for bridge and loop | no |
 | `play-reviewer` | Reads a recorded session or episode and files findings | Sonnet (Haiku for small episodes) | no |
 | `council-member` | One critic with one lens | Sonnet | no |
 | `obs-engineer` | Observability stack and telemetry: collector, stores, Postgres loader, Grafana dashboards as code | Sonnet | yes |
@@ -39,7 +40,7 @@ of work, so briefs stay short and the same mistakes are not repeated.
 
 | Skill | For | Says |
 | --- | --- | --- |
-| `delivery` | builders, reviewers | Recording your own phases for the dashboard, working in a shared tree, committing your own work, reporting |
+| `delivery` | builders, reviewers | Recording your own phases for the dashboard, working in your own worktree, landing with `swarm land`, reporting |
 | `rig-typescript` | builders | Stack rules, fair-play rules, the shape of a primitive, done-checks, report format |
 | `live-game-testing` | builders, reviewers | Starting and stopping clients, never disturbing the operator, timeouts, fixtures, desync check |
 | `bridge-native` | bridge-engineer | What injection allows, how to find functions and offsets, safety rules, window checks |
@@ -57,20 +58,21 @@ of work, so briefs stay short and the same mistakes are not repeated.
 1. The lead writes a brief: goal, files owned, files off-limits, done-checks, and a short summary of the surroundings (who else works on what, who checks this) so the worker can escalate what does not fit while staying in its own role.
 2. A builder implements and reports with evidence.
 3. `work-reviewer` gets the brief and the report, re-runs the checks, returns
-   ACCEPT, ACCEPT WITH FIXES or REJECT with findings.
+   ACCEPT, ACCEPT WITH FIXES or REJECT with findings. A reviewer works in its own worktree,
+   switched to main (detached), so that it does not share the lead's checkout.
 4. Fixes go to a fresh builder with the reviewer's fix brief (a finished builder is never resumed); only the changed part is re-reviewed.
 5. The lead spot-checks, accepts and marks the build-matrix item, which Grafana shows at once.
 
 Tasks are kept small: one build-matrix item or less per brief. A builder commits its own
-files when its checks pass and commits review fixes separately, so the history and the
-commits table of the dashboard move with the work.
+files when its checks pass, lands them, and commits review fixes separately, so the history
+and the commits table of the dashboard move with the work.
 
 Doc-only edits and one-line changes skip step 3.
 
 ## How a builder works: tree, commit, land
 
 Every builder works in its own git worktree on its own branch and never commits to main.
-Working: yes (tested in temporary repositories; the guard is not yet set in the real checkout).
+The guard is set in the main checkout (`core.hooksPath` is `githooks/`).
 
 | Step | Command |
 | --- | --- |
@@ -147,11 +149,8 @@ line in a skill.
 
 | Concern | Decision | Reason |
 | --- | --- | --- |
-| Cost ("CFO") | `cost-analyst`, advises only | Cost came up repeatedly; the first estimate was five times too low; the lead was 46% of spend |
+| Cost ("CFO") | `cost-analyst`, advises only | Cost came up repeatedly, and the first estimate was five times too low |
 | Observability | `obs-engineer` | A stack of its own (stores, collector, dashboards) with rules unlike rig code |
 | Release and commits | No role; the `delivery` skill | Every builder commits its own work; nothing left to coordinate |
 | Security and fair play | No role; standing rules in `review-work` | Checked on every change already |
-| Game design and factory quality | No role yet; a council lens | Waits for the first recorded play |
-
-Not yet exercised: `cost-analyst`, `obs-engineer`, `play-reviewer` and the council wait for the first recorded sessions
-and evaluation results.
+| Game design and factory quality | No role; a council lens | Not enough recurring work yet |
