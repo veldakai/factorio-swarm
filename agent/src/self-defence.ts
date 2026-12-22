@@ -16,6 +16,8 @@ const UNARMED_MS = 30_000;
 /** A worm is not fought with a pistol: this far away from it. */
 const WORM_STEP = 20;
 export const LOW_MAGAZINES = 5;
+/** In peace the model hears that ammunition is low this often. */
+const LOW_SAID_MS = 600_000;
 
 export type Defence = {
   /** Asked by a running call: true ends it, because the body must defend itself now. */
@@ -49,7 +51,7 @@ export function attacker(c: Combat, hurt: boolean): Enemy | undefined {
 
 export function selfDefence(o: DefenceOptions): Defence {
   const now = o.now ?? Date.now;
-  let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false;
+  let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false, lowSaid = -Infinity;
   const said: string[] = [];
   const look = async () => {
     if (now() - readAt < ASK_EVERY_MS) return;
@@ -57,6 +59,10 @@ export function selfDefence(o: DefenceOptions): Defence {
     const c = await o.read().catch(() => undefined);
     hurt = c?.health != null && last?.health != null && c.health < last.health - 1;
     last = c ?? last;
+    if (c && c.health !== null && !attacker(c, hurt) && c.magazines + c.spare < LOW_MAGAZINES && now() - lowSaid >= LOW_SAID_MS) {
+      lowSaid = now();
+      said.push(`You carry only ${c.magazines + c.spare} magazines: craft 10 firearm-magazine soon (4 iron plates each), before biters come.`);
+    }
   };
   const alarm = async (): Promise<boolean> => {
     if (busy || now() < notBefore) return false;

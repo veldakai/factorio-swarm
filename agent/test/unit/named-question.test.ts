@@ -109,7 +109,7 @@ test('an order "mira, bring 20 plates" is acknowledged as before and is never ow
   const r = mk('mira', [line(1, 'hana', 'mira, bring 20 plates')], SPEC);
   const note = (await r.ears.poll())!;
   assert.match(note, /new rule \[r1\]/);
-  assert.deepEqual(r.said, ['Understood, hana: Do it. (phase)']); // the acknowledgement of today
+  assert.deepEqual(r.said, ['Understood, hana: Do it.']);
   r.ears.handled(false); // the model went to work without chat
   assert.equal(r.ears.owedText(), undefined);
   assert.equal(r.said.length, 1);

@@ -38,7 +38,6 @@ import { loadGameData } from '../../rig/src/gamedata.ts';
 import { boardBoilerTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
 import { selfDefence } from './self-defence.ts';
-import type { Bridge } from '../../rig/src/bridge.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
@@ -158,9 +157,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
-  const body = conn.hands as { bridge?: Bridge; name?: string };
-  const defence = body.bridge && body.name && conn.memory ? selfDefence({
-    read: () => readCombat(body.bridge!, body.name!), hands: conn.hands as StopHands,
+  const defence = conn.combat && conn.memory ? selfDefence({
+    read: conn.combat, hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
     fight: (target, maxSeconds, signal) => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal }),
     stepAway: (to) => hands.walkTo(to, 2, 8000),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },

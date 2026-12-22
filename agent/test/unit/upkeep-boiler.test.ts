@@ -622,6 +622,7 @@ test('two boilers, one feed: the proof and the hand-fed state are per boiler', a
   const BOILER2: Pos = { x: -20.5, y: -2 };
   const a = chestFed({ chestCoal: 300, boilerCoal: 60, carried: 200 });
   plant146(a.memory);
+  for (let i = 0; i < 6; i++) see(a.memory, { name: 'assembling-machine-2', type: 'assembling-machine', position: { x: 10 + 4 * i, y: 90 }, status: 'working' }, 0); // twice the draw: the two boilers share it
   await a.up.step();
   a.st.tick.v = 40 * 60; see(a.memory, chestFact(CHEST, 290), a.st.tick.v);
   see(a.memory, hover({ fuel: [{ name: 'coal', count: 5 }] }), a.st.tick.v); // boiler 1: proven by the chest falling

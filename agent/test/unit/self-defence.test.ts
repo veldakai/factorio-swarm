@@ -82,3 +82,12 @@ test('a worm that hits is stepped away from, not fought', async () => {
   assert.equal(st.fights, 0);
   assert.deepEqual(st.steps, [{ x: -20, y: 0 }]);
 });
+
+test('few magazines in peace: said once in 10 minutes, nothing is stopped', async () => {
+  const { st, d, later } = body();
+  st.c = combat({ magazines: 2 });
+  assert.equal(await d.alarm(), false);
+  assert.match(d.lines()!, /^You carry only 2 magazines: craft 10 firearm-magazine soon/);
+  later(599_000); await d.alarm(); assert.equal(d.lines(), undefined);
+  later(2000); await d.alarm(); assert.ok(d.lines());
+});

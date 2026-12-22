@@ -321,10 +321,9 @@ export class Ears {
     const named = pings.length ? ` (place named: ${pings.slice(0, MAX_PLACES).map((p) => `(${p.x}, ${p.y}${p.surface ? ' on ' + p.surface : ''})`).join(', ')})` : '';
     const said = `${who}, quoted: ${quote(text)}${named}`;
     const r = await ask(this.chatLine, { line: text, speaker: from === '<server>' ? 'operator' : from, me: this.d.me, recent }, this.d.ask);
-    // A line the reflex cannot place goes up to the operator, who reads it. An owner who spoke to us gets an honest reply.
+    // A line the reflex cannot place goes up to the operator, who reads it, acts and answers: nothing is typed here.
     if (r.escalate || !r.answer) {
       if (this.toOtherAgent(text)) return { did: `not classified (${(r.reason ?? 'no answer').slice(0, 60)}) but it names the other agent: not offered` };
-      if (owner && this.speaksToMe(text)) await this.reply(`Sorry ${from}, I could not tell what you meant. Say it again in one short sentence?`);
       return { note: `${said} (${owner ? 'a teammate you play with: read it with the lines before it; when it asks for something, corrects you or says something is not finished, that is work for you NOW, before your goal: do it and say so in one short line; when it is nothing for you, go on' : `could not tell what this is: ${r.reason ?? 'no answer'}; read it yourself`})`, did: `not classified (${(r.reason ?? 'no answer').slice(0, 80)})` };
     }
     const { kind, addressed_to: to } = r.answer;
@@ -374,8 +373,11 @@ export class Ears {
 
   /** Whether a line begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor calls everyone. */
   private toOtherAgent(text: string): boolean {
-    if (this.speaksToMe(text) || /\bboth\b/i.test(text)) return false;
     const re = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // "kit, you asked mira for plates" is for kit; "kit, mira: come" is for both
+    if (/\b(both|all|everyone|everybody|team)\b/i.test(text)) return false;
+    if ((this.d.agentNames ?? []).some((n) => n !== this.d.me && n !== '' && new RegExp(`^\\s*@?${re(n)}\\s*[,:](?!\\s*(?:and\\s+)?@?${re(this.d.me)}\\b)`, 'i').test(text))) return true;
+    if (this.speaksToMe(text)) return false;
     return (this.d.agentNames ?? []).some((n) => n !== this.d.me && n !== '' && new RegExp(`^\\s*@?${re(n)}\\b|(?:^|\\s)@?${re(n)}\\s*[,:]`, 'i').test(text));
   }
 

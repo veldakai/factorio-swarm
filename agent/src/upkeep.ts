@@ -346,7 +346,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   /** Coal per second the boiler burns: the measured rate while it is young and the plant is the same, else reckoned from the plant. */
   const rateOf = (now: { tick: number; wall: number }) => {
     if (measured !== undefined && (now.tick - measuredAt >= MEASURED_TICKS || electricSig(now) !== measuredSig)) measured = undefined;
-    return measured ?? boilerRate(o.memory, now, o.burn);
+    // The plant's draw is shared by the boilers that have water; a measured rate is one boiler's own.
+    const n = Math.max(1, boilerFacts(now).filter((b) => b.status !== 'no_input_fluid').length);
+    return measured ?? boilerRate(o.memory, now, o.burn, 1.8e6 * n) / n;
   };
   const boilerStep = async (tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal; boundary?: boolean }): Promise<UpkeepReport | undefined> => {
     const list = boilerFacts(now);

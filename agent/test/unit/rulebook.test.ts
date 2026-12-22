@@ -310,11 +310,11 @@ test('chat bridge: a line for another agent, chatter and a design idea say nothi
   }
 });
 
-test('chat bridge: an owner line the reflex cannot place gets an honest reply only when it speaks to this agent; others stay silent', async () => {
+test('chat bridge: an owner line the reflex cannot place is read by the operator, and no coded apology is typed', async () => {
   const low: Record<string, [string, string, number]> = { 'ada do something': ['instruction', 'me', 0.2], 'hmm maybe': ['instruction', 'me', 0.2] };
   const to = await hearWith('miro', 'ada do something', low);
   assert.equal(to.book.all().length, 0);
-  assert.match(to.said[0], /could not tell what you meant/);
+  assert.deepEqual(to.said, []);
   assert.match(to.note!, /a teammate you play with: read it with the lines before it/); // the operator still reads it
   assert.deepEqual((await hearWith('miro', 'hmm maybe', low)).said, []);
 });
