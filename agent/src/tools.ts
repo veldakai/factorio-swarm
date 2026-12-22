@@ -575,12 +575,16 @@ const pos1 = (p: { x: number; y: number }) => `${Math.round(p.x * 10) / 10}, ${M
  * spot is no obstacle for a player: it steps to a free tile in build reach (not onto the drop tile of a drill) and builds. Items lying
  * on the ground do not block a build (measured), so they are named but not picked up. After a drill is placed the result says where it drops.
  */
+/** What has no business on an ore patch (drills, furnaces at drills, belts, inserters, poles and pipes have). */
+const NOT_ON_ORE = /turret$|^lab$|^assembling-machine|^steam-engine$|^boiler$|^radar$|^stone-wall$/;
 export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; y: number }, direction: (typeof DIRS)[number] | undefined): Promise<ToolResult> {
   const go = () => (direction === undefined ? h.place(item, pos) : h.place(item, pos, { direction })) as Promise<ToolResult>;
   let r = await go();
   if (r.ok) {
     const e = r.entity as { name?: string; position?: { x: number; y: number }; direction?: unknown } | undefined;
     const d = e?.name ? dropTile(e.name, e.position ?? pos, typeof r.direction === 'string' ? r.direction : direction) : undefined;
+    const ore = NOT_ON_ORE.test(item) ? await h.nearby(1.2, { center: pos, resources: true, limit: 20 }).then((l) => (l as unknown as Near[]).find((x) => x.type === 'resource' && !/oil|geyser/.test(x.name))?.name, () => undefined) : undefined;
+    if (ore) return { ...r, on_ore: `it stands on ${ore}, where a drill could mine: ore patches stay free for drills and what serves them. Pick it up and place it beside the patch, unless there is no other place` };
     return d ? { ...r, drops_at: d, note: `it drops its output on the tile at ${d.x}, ${d.y}: a chest or furnace goes there` } : r;
   }
   if (!/^not placed/.test(r.reason)) return r;

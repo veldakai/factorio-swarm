@@ -37,7 +37,7 @@ import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/re
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { boardBoilerTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
-import { selfDefence } from './self-defence.ts';
+import { LEASH_TILES, selfDefence } from './self-defence.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
@@ -159,7 +159,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
   const defence = conn.combat && conn.memory ? selfDefence({
     read: conn.combat, hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
-    fight: (target, maxSeconds, signal) => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal }),
+    fight: (target, maxSeconds, signal) => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES }),
     stepAway: (to) => hands.walkTo(to, 2, 8000),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;

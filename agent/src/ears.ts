@@ -368,7 +368,7 @@ export class Ears {
     await this.reply(`Understood, ${from}: ${rule.rule}${where}`);
     const made = `new rule [${rule.id}] from owner ${from}: ${rule.rule}${where}${named}`;
     // An instruction is a task now, ahead of the goal in hand; a pattern is only a standing rule.
-    return { note: kind === 'instruction' ? `${made}. TOP PRIORITY: do this now, ahead of your current goal, then go back to the goal; say in chat when it is done or why you cannot` : made, did: `${did}: rule ${rule.id} made` };
+    return { note: kind === 'instruction' ? `${made}. TOP PRIORITY: do this now, ahead of your current goal, then go back to the goal; say in chat when it is done or why you cannot` : `${made}. It holds for what already stands too: when the line names something that breaks it, put that right soon if you built it or your teammate is busy, and say so in one short line`, did: `${did}: rule ${rule.id} made` };
   }
 
   /** Whether a line begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor calls everyone. */

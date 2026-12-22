@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { callTool } from '../../src/loop.ts';
 import { defaultTools, hasDied, ToolRegistry, validateInput, walkTo, type Tool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
+import { placeMakingRoom, type Hands } from '../../src/tools.ts';
 
 const run = (name: string, h: any, input: Record<string, unknown> = {}): Promise<any> => defaultTools().get(name)!.run(h, input);
 
@@ -688,4 +689,10 @@ test('look_at and look_around say which way belts and splitters run and inserter
     const r = await run('look_at', f.hands, { x: 3, y: 3 });
     assert.deepEqual({ direction: r.direction, carries: r.carries }, { direction: undefined, carries: undefined, ...want }, name);
   }
+});
+
+test('place: a turret on ore is told to move beside the patch; a drill on ore is not', async () => {
+  const h = { place: async (item: string, p: { x: number; y: number }) => ({ ok: true, entity: { name: item, position: p } }), nearby: async () => [{ name: 'iron-ore', type: 'resource', position: { x: 1, y: 1 } }] } as unknown as Hands;
+  assert.match(String((await placeMakingRoom(h, 'gun-turret', { x: 1, y: 1 }, undefined) as Record<string, unknown>).on_ore), /stands on iron-ore/);
+  assert.equal((await placeMakingRoom(h, 'burner-mining-drill', { x: 1, y: 1 }, undefined) as Record<string, unknown>).on_ore, undefined);
 });

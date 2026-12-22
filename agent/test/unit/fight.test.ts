@@ -44,11 +44,25 @@ test('a sense that throws mid-fight: ok false, the key is released', async () =>
 });
 
 test('steps back under 40 percent and gives up under 25, not at it', async () => {
-  const hurt = setup([state({ enemies: [biter(8)] }), state({ health: 62.5, enemies: [biter(8)] }), state({ health: 62, enemies: [biter(8)] })]);
+  const hurt = setup([state({ enemies: [biter(8)] }), state({ health: 62.5, enemies: [biter(8)] }), state({ health: 62, enemies: [biter(8)] }), state({ health: 40, enemies: [biter(15)] }), state({ health: 40, enemies: [biter(15.1)] })]);
   const r = await fight(hurt.hands, { ...hurt.opts });
   assert.match(r.reason, /gave up/);
-  assert.deepEqual(hurt.log, ['C down', 'walk -6,0', 'walk -14,0', 'C up']);
+  assert.deepEqual(hurt.log, ['C down', 'walk -6,0', 'walk -10,0', 'walk -10,0', 'C up'], 'it keeps shooting while biters follow');
   assert.equal(held(hurt.log), 'C up');
+});
+
+test('self-defence (leash) does not run after a far enemy or a nest', async () => {
+  const s = setup([state({ enemies: [biter(21), { ...biter(16), name: 'biter-spawner', kind: 'unit-spawner' }] })]);
+  const r = await fight(s.hands, { ...s.opts, leash: 20 });
+  assert.equal(r.ok, true);
+  assert.deepEqual(s.log, []);
+});
+
+test('the map is closed before the first look', async () => {
+  const s = setup([state()]);
+  const order: string[] = [];
+  await fight({ ...s.hands, closeMap: async () => { order.push('map'); } }, { ...s.opts, read: async () => { order.push('look'); return state(); } });
+  assert.deepEqual(order.slice(0, 2), ['map', 'look']);
 });
 
 test('closes in on a far enemy, and the time ends it', async () => {

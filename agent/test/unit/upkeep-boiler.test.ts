@@ -21,7 +21,7 @@ const lab = (m: Memory, tick = 0) => see(m, { name: 'lab', type: 'lab', position
 /** One agent's upkeep over a fake body: it records the walk, the takes and every round. */
 function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: string; chestCoal?: number | 'refused'; tick?: { v: number }; takeThrows?: boolean; team?: BoilerTeam; feedChest?: { at: Pos; coal: number } }) {
   const memory = o.memory ?? new Memory();
-  const st = { tick: o.tick ?? { v: 0 }, carried: o.carried ?? 0, calls: [] as string[], puts: [] as { at: Pos; n: number }[], looks: [] as Pos[], feedCoal: o.feedChest?.coal ?? 0, rounds: [] as { machines: string[]; target: number }[], roundAt: [] as Pos[] };
+  const st = { tick: o.tick ?? { v: 0 }, carried: o.carried ?? 0, calls: [] as string[], puts: [] as { at: Pos; n: number }[], looks: [] as Pos[], feedCoal: o.feedChest?.coal ?? 0, rounds: [] as { machines: string[]; target: number }[], roundAt: [] as Pos[], looked: [] as Pos[], onLook: undefined as (() => void) | undefined };
   const hands: UpkeepHands = {
     guiOpen: async () => false, cursor: async () => null, position: async () => ({ x: 0, y: 0 }), carried: async () => st.carried,
     walkTo: async () => ({ ok: true }),
@@ -30,6 +30,11 @@ function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: str
     clearCursor: async () => {},
     look: async (e) => { st.looks.push(e.position); if (o.feedChest) see(memory, chestFact(o.feedChest.at, st.feedCoal), st.tick.v); },
     round: async (r) => {
+      if (r.lookOnly) { // a hover, nothing is put in: by default it sees what was there
+        st.looked.push(...r.machines.map((m) => m.position));
+        if (st.onLook) st.onLook(); else for (const m of r.machines) see(memory, hover({ position: m.position }), st.tick.v);
+        return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: st.carried, left: st.carried, machines: [], unreachable: [], seconds: 1, routine: 'refuel_round', version: 4 } as RefuelResult;
+      }
       st.rounds.push({ machines: r.machines.map((m) => m.name), target: r.target }); st.roundAt.push(...r.machines.map((m) => m.position));
       const rows = r.machines.map((m) => { const added = Math.min(r.target, st.carried); st.carried -= added; return { name: m.name, x: m.position.x, y: m.position.y, had: 0, added, now: added, status: 'working' }; });
       for (const m of r.machines) if (m.name === 'boiler') see(memory, hover({ position: m.position, fuel: [{ name: 'coal', count: rows.find((x) => x.name === 'boiler')!.now }] }), st.tick.v);
@@ -643,20 +648,38 @@ const beltFed = (coal: number, over: { carried?: number } = {}) => {
   return a;
 };
 
-test('a boiler that a belt feeds is not fuelled by hand, however soon its 5 coal would burn by the reckoning', async () => {
-  const a = beltFed(5);
-  for (const t of [0, 60, 200, 599]) { a.st.tick.v = t * 60; assert.equal(await a.up.step(), undefined, `after ${t} s`); }
+test('a boiler that a belt feeds: looked at when its coal must have burnt, then every 5 minutes, never fuelled', async () => {
+  const a = beltFed(5); // 5 coal at 0.025 coal/s: 200 s
+  const at = async (s: number) => { a.st.tick.v = s * 60; assert.equal(await a.up.step(), undefined, `after ${s} s`); };
+  await at(190); assert.equal(a.st.looked.length, 0);
+  await at(210); assert.equal(a.st.looked.length, 1, 'one look: still 5, so the belt brings it');
+  await at(420); assert.equal(a.st.looked.length, 1);
+  await at(520); assert.equal(a.st.looked.length, 2, '5 minutes later');
   assert.deepEqual(a.st.rounds, []);
 });
 
-test('the belt brings nothing (the boiler was seen empty): it is fuelled by hand, and after two fills in 10 minutes the belt is named', async () => {
-  const a = beltFed(0);
+test('a dead belt: the boiler is found empty when its coal must have burnt, filled by hand, and the belt is named after the second time', async () => {
+  const a = beltFed(5);
+  const empty = () => see(a.memory, hover({ status: 'no_fuel', fuel: undefined }), a.st.tick.v);
+  a.st.onLook = empty;
+  a.st.tick.v = 210 * 60; await a.up.step(); // the look: empty
+  assert.equal(a.st.looked.length, 1);
+  a.st.tick.v += 60;
   const first = (await a.up.step())!;
   assert.match(first.line, /^the boiler at -41\.5, -2 is dry: power is down/);
   assert.doesNotMatch(first.line, /Build a feed now/);
-  a.st.tick.v = 6000; see(a.memory, hover({ status: 'no_fuel', fuel: undefined }), 6000);
-  assert.ok((await a.up.step())!.ran);
-  a.st.tick.v = 12000; see(a.memory, hover({ status: 'no_fuel', fuel: undefined }), 12000);
+  const lasts = a.st.rounds[0]!.target / 0.025; // what was filled burns
+  a.st.tick.v += (lasts + 10) * 60; await a.up.step();
+  assert.equal(a.st.looked.length, 2);
+  a.st.tick.v += 60; assert.ok((await a.up.step())!.ran, 'the second fill');
+  a.st.tick.v += 60;
   assert.match((await a.up.step())!.line, /^the coal belt at the boiler at -41\.5, -2 does not keep it fed: look whether coal comes to the burner-inserter at -41\.5, -0\.5/);
-  assert.ok((await a.up.step())!.ran, 'and it is fuelled by hand meanwhile');
+});
+
+test('a dry second boiler does not halve the reckoned draw of the one that works', async () => {
+  const a = agent({ carried: 200 });
+  plant146(a.memory);
+  see(a.memory, hover({ position: { x: -20.5, y: -2 }, status: 'no_fuel', fuel: undefined }), 0);
+  see(a.memory, hover({ fuel: [{ name: 'coal', count: 50 }] }), 0);
+  assert.match((await a.up.step())!.line, /at 14\.6 coal a minute/);
 });

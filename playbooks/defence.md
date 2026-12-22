@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 2
+version: 3
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -36,7 +36,8 @@ every 10 minutes, and after adding boilers or drills. Tell the human what it fou
 | Range | 18 tiles |
 
 - Place them in pairs, so one covers the other, on the side facing the nest, between it and the
-  machines. Drills and boilers are what biters come for.
+  machines. Drills and boilers are what biters come for. Beside an ore patch, never on it: ore stays
+  free for drills.
 - Keep them loaded: look at them now and then and after every attack, top up to 10, carry spares.
 
 ## Clearing a small nest early (turret creep)

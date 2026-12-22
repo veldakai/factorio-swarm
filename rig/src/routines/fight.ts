@@ -14,6 +14,8 @@ export const QUIET_MS = 3000;
 /** Worms and nests nearer than this keep the fight going; further ones are left alone. */
 export const NEST_TILES = 18;
 const HOP_MS = 1500;
+/** A badly hurt body keeps shooting while it backs off from anything that moves and is this near. */
+export const FOLLOW_TILES = 15;
 /** The game's shoot-enemy control: Space (measured on 2.1.28; C is shoot-selected, which fires only at the entity under the mouse). */
 export const SHOOT_KEY = 'Space';
 export const MAGAZINE_HINT = 'firearm-magazine is 4 iron plates, crafted by hand (craft)';
@@ -29,6 +31,8 @@ export type FightHands = {
 };
 export type FightOptions = {
   target: Pos; maxSeconds: number; signal?: AbortSignal;
+  /** Only enemies within this many tiles of where the fight began count: self-defence does not chase. */
+  leash?: number;
   read?: () => Promise<Combat>; now?: () => number; sleep?: (ms: number) => Promise<void>;
 };
 export type FightResult = {
@@ -79,12 +83,14 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     return last;
   };
   try {
+    await h.closeMap(); // with the map open neither the health nor the enemies can be read
     let c = await look();
     startTick = c.tick;
+    const start = c.position;
+    const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash));
     const why = unarmed(c);
     if (why) reason = why;
     else {
-      await h.closeMap();
       await h.closeGui();
       for (let i = 0; i < 2 && c.selectedSlot !== c.loadedSlot && !(c.gun && c.magazines); i++) { await h.tap('Tab'); await sleep(200); c = await look(); }
       const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
@@ -95,9 +101,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (c.health === null) { reason = 'you died'; break; }
         if (c.loadedSlot === null) { reason = `out of ammunition: ${MAGAZINE_HINT}`; break; }
         if (now() >= end) { reason = 'the time is over'; break; }
-        const foes = threatening(c.enemies), near = foes[0], hurt = c.health / c.maxHealth;
+        const foes = foesOf(c), near = foes[0], hurt = c.health / c.maxHealth;
         if (hurt < GIVE_UP_BELOW) {
-          if (near) { await hold(true); await h.walkTo(retreatPoint(c.position, near.nearest, c.turrets, 14), 1, 3000); }
+          const follows = c.enemies.find((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner' && e.distance <= FOLLOW_TILES);
+          if (follows) { await hold(true); await h.walkTo(retreatPoint(c.position, follows.nearest, c.turrets, 10), 1, HOP_MS); continue; }
           reason = 'too hurt: gave up and stepped back; health comes back by itself, or come again with turrets or help';
           break;
         }

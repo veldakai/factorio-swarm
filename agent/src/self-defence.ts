@@ -11,6 +11,8 @@ export const ASK_EVERY_MS = 600;
 export const FIGHT_SECONDS = 45;
 /** After a fight that did not end well the body is left to the work (or the model) for this long. */
 const PAUSE_MS = 5000;
+/** Self-defence shoots what comes this near to where it began; it does not run after anything. */
+export const LEASH_TILES = 20;
 /** Without a loaded gun nothing can be done here: the model hears it at most this often. */
 const UNARMED_MS = 30_000;
 /** A worm is not fought with a pistol: this far away from it. */
@@ -89,7 +91,7 @@ export function selfDefence(o: DefenceOptions): Defence {
       }
       const f = await stoppable((signal) => o.fight(foe.nearest, FIGHT_SECONDS, signal), { hands: o.hands, limitMs: (FIGHT_SECONDS + 15) * 1000 });
       const r = f.value;
-      if (!r?.ok) notBefore = now() + PAUSE_MS;
+      if (!r || /time is over/.test(r.reason)) notBefore = now() + PAUSE_MS; // still not over after all that time: the model gets a turn. Otherwise the next bite is answered at once
       const seen = Object.entries(r?.enemies_seen ?? {}).map(([n, k]) => `${k} ${n}`).join(', ') || `${count} ${foe.name}`;
       said.push(`You were attacked at ${at(c.position)} by ${seen} and shot back (done for you): ${r?.reason ?? 'the fight did not end by itself'}; ${r?.enemies_left ?? 'some'} left, health ${r?.health ?? 'unknown'} of ${c.maxHealth}` +
         `${r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each)` : ''}. What you were doing was stopped: look what is done. Repair what was hit here, and put gun turrets on this side.`);
