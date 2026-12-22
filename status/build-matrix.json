@@ -977,13 +977,14 @@
           "title": "Loop step 2: one belief record",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "part B: one belief record per goal in beliefs.ts, baseline recording first"
+          "note": "reviewing loop-standstill part A and loop-beliefs"
         },
         {
           "id": "loop-turn-wait",
           "title": "Loop step 3: one model turn, one wait",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "one modelTurn and one waitFor replace the copies in driver.ts"
         },
         {
           "id": "loop-decide",
