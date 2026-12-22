@@ -95,9 +95,9 @@ The CLI prints the outcome line (`complete`, `partial`, `stuck`, `blocked` or `s
 
 | Case | Upkeep does |
 | --- | --- |
-| A hand-fed furnace or burner drill more than 60 tiles away | Leaves it until the agent is near; one line, at most once per 10 minutes, says which wait and where. An `idle` step would walk there too, but no caller passes it yet |
-| A coal drill or a boiler | Walks, at any distance |
-| A teammate picked the machine up or mined it | Forgets it (team board); a later placement or look at that spot counts again |
+| A hand-fed furnace, or a burner drill last seen mining something other than coal, more than 60 tiles away | Leaves it until the agent is near; one line, at most once per 10 minutes, says which wait and where. An `idle` step would walk there too, but no caller passes it yet |
+| A coal drill, a burner drill with no mining target in its last look, or a boiler | Walks, at any distance |
+| A teammate picked the machine up or mined it, its own or anyone's | Forgets it (team board); a later placement or look at that spot counts again |
 | The round arrives and nothing is there | Forgets it at once, with no retry |
 | The final supply and watch rounds | Unchanged: any distance |
 

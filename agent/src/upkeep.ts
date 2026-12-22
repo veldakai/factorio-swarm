@@ -598,6 +598,10 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const feeders = (now: { tick: number; wall: number }): Machine[] =>
     o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)?.value).filter((v): v is Hovered => !!v?.position && v.mining_target?.name === 'coal')
       .map((v) => ({ name: v.name, position: v.position }));
+  /** Drills whose last look shows something other than coal under them. */
+  const drillsElsewhere = (now: { tick: number; wall: number }): Machine[] =>
+    o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)?.value).filter((v): v is Hovered => !!v?.position && !!v.mining_target && v.mining_target.name !== 'coal')
+      .map((v) => ({ name: v.name, position: v.position }));
   const isFeeder = (list: Machine[], e: { name: string; position: Pos }) => list.some((f) => f.name === e.name && dist(f.position, e.position) < 0.5);
   const coalPatch = (now: { tick: number; wall: number }, from: Pos): Pos | undefined => coalPatches(o.memory, now, from)[0];
 
@@ -708,10 +712,12 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const all = fuelOpen ? await trusted(mine, now) : mine;
     const reachable = all.filter((_, i) => !skipped(mine[i]!, tick));
     const feed = fuelOpen ? feeders(now) : [];
+    const otherDrills = fuelOpen ? drillsElsewhere(now) : [];
     let low = fuelOpen ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? 2 * floor : floor) || e.unknown) : [];
     // Distance counts for hand-fed furnaces and burner drills. A coal drill is the fuel of everything, the boiler too: it never waits.
+    // An empty drill may show no mining_target, so a drill waits only when its last look shows one that is not coal.
     const from = fuelOpen && !s.idle && low.length ? await o.hands.position() : undefined;
-    const waits = (e: FuelEstimate) => !!from && /furnace$|^burner-mining-drill$/.test(e.name) && !isFeeder(feed, e) && dist(from, e.position) > FAR_TILES;
+    const waits = (e: FuelEstimate) => !!from && (/furnace$/.test(e.name) || (e.name === 'burner-mining-drill' && isFeeder(otherDrills, e))) && !isFeeder(feed, e) && dist(from, e.position) > FAR_TILES;
     const far = low.filter(waits);
     low = low.filter((e) => !waits(e));
     const waiting = from ? waitingLine(far, from, tick) : undefined;

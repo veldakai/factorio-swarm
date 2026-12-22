@@ -8,6 +8,9 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import type { Burn, RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { Board } from '../../src/board.ts';
+import { guardHands } from '../../src/hands-guard.ts';
+import { Ownership } from '../../src/ownership.ts';
+import { fakeHands } from './helpers.ts';
 import { makeUpkeep, boardRoundTeam, FAR_TILES, GAP_TICKS, WAITING_TICKS, type RoundTeam, type UpkeepHands } from '../../src/upkeep.ts';
 
 const burn: Burn = { watts: (n) => (n === 'boiler' ? 1.8e6 : 100000), joules: () => 4e6 };
@@ -32,7 +35,7 @@ function rig(o: { team?: RoundTeam; gone?: boolean } = {}) {
 
 test('a far furnace and burner drill wait; one line says where, once per 10 minutes', async () => {
   const r = rig();
-  r.see('stone-furnace', 150); r.see('burner-mining-drill', 140);
+  r.see('stone-furnace', 150); r.see('burner-mining-drill', 140, { type: 'mining-drill', mining_target: { name: 'iron-ore' } } as Partial<Hovered>);
   const first = await r.up.step();
   assert.match(first!.line, /2 hand-fed machines wait.*stone-furnace at 150, 0 \(150 tiles\)/);
   assert.equal((first as { reminder?: boolean }).reminder, true);
@@ -83,6 +86,30 @@ test('a machine a teammate took down is forgotten; a new one at the same spot co
   r.see('stone-furnace', 20, {}, clock.ms + 1);
   await r.up.step();
   assert.deepEqual(r.st.rounds, [['stone-furnace@20']]);
+});
+
+test('a far burner drill whose last look shows no mining target is walked to', async () => {
+  const r = rig();
+  r.see('burner-mining-drill', 150, { type: 'mining-drill' });
+  await r.up.step();
+  assert.deepEqual(r.st.rounds, [['burner-mining-drill@150']]);
+});
+
+test('removing its own machine by the guarded hands is on the board, without chat: a teammate forgets it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trips-own-'));
+  const board = new Board(dir), said: string[] = [];
+  const hands = guardHands(fakeHands().hands, { board, agent: 'b', own: new Ownership(dir, 'b'), mode: 'norm', say: async (t) => { said.push(t); } }) as any;
+  for (const [x, take] of [[20, 'pickUpEntity'], [30, 'mine']] as const) {
+    assert.equal((await hands.place('stone-furnace', { x, y: 0 })).ok, true);
+    assert.equal((await hands[take]({ name: 'stone-furnace', position: { x, y: 0 } })).ok, true);
+  }
+  assert.deepEqual((await board.removals('a')).map((m) => m.x), [20, 30]);
+  assert.deepEqual(said, []);
+  assert.equal(hands.touches().changing, 0);
+  const r = rig({ team: boardRoundTeam(board, 'a') });
+  r.see('stone-furnace', 20);
+  assert.equal(await r.up.step(), undefined);
+  assert.deepEqual([...r.memory.keys('at')], []);
 });
 
 test('arriving and finding nothing forgets the machine: no second trip, no "cannot reach"', async () => {

@@ -193,7 +193,11 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     const stop = await early(e.name, p);
     if (stop) return { stop };
     // What this agent placed itself is never refused: a claim laid over my own chest is no reason to lose it.
-    if (!isNatural(e.name) && o.own.owns(e.name, p)) return {};
+    if (!isNatural(e.name) && o.own.owns(e.name, p)) {
+      // A removal of its own goes on the board too (no chat line, no touch count): teammates forget the machine instead of walking to it.
+      if (verb !== 'mine' && verb !== 'pick_up_entity') return {};
+      return { after: () => o.board.noted(o.agent, 'touch', { act: verb, group, mode, entity: e.name, x: p.x, y: p.y, owner: o.agent, ...(coded ? { coded: true } : {}) }) };
+    }
     // Cooperation: additive help, taking items out and hand-gathering of natural things (ore not under another's drill) pass inside a
     // teammate's claim: a claim keeps two builders off one spot, what the machines make belongs to the team.
     // Taking down or correcting what stands there is help too when the agent says why: not what the teammate placed a moment ago, and not coded routines.
