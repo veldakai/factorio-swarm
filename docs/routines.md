@@ -12,6 +12,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 1 | working; live tests pass (see below) |
 | `route_belt` | 1 | working; unit and live tests pass (see below) |
+| `build_smelter` | 1 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
 ## gather
@@ -149,7 +150,7 @@ call. Code calls the same function; its result lists every entry by index.
 | Check | Names, free ground, overlaps inside the plan, recipes, items in the bag. Nothing is touched yet |
 | Decide | Something cannot be built: the call ends with each reason, unless `partial` is true. `dry_run` always ends here |
 | Clear | Trees and rocks on the spots, at most 10; more are reported |
-| Build | Stands where the nearest entry and most others are in reach, builds item by item with the stack kept in the hand, then sets recipes |
+| Build | Stands where the nearest entry and most others are in reach, never on a belt, waits until the body is still, builds item by item with the stack kept in the hand, then sets recipes |
 | Verify | Reads what stands at each entry: name, direction, underground end, recipe |
 
 | What stands at an entry | Result |
@@ -200,6 +201,55 @@ Not handled: splitters, joining a standing belt, faster belts.
 
 Measured (Factorio 2.1.25, background client): 69 tiles round a lake and under a belt, 65 pieces: 40.4 s, 2 turns, one pair; the
 same call again 3.8 s; three belts mended 15.3 s. 200 tiles over broken ground are planned in about 10 ms.
+
+## build_smelter
+
+Status: working, unit and live tested (`rig/test/live/smelter.test.ts`, `agent/test/live/smelter-tool.test.ts`).
+`buildSmelter(hands, {furnaces, ore, coal})` (`rig/src/routines/smelter.ts`, tool `build_smelter`) builds a column of 4 to 24
+stone furnaces that feeds itself, from the last tile of an ore belt and of a coal belt. Afterwards nobody carries ore, coal or
+plates to or from it.
+
+```
+electric                        burner
+>>>>>>>>>>>>>   feed belt       >>>>>>>>>>   one lane ore, one lane coal
+ i  i i  i      inserters        i i i i     the middle two bring coal to the inserters below them
+ FFpFFFFpFF     furnaces,        FFiCiFF     two furnaces share a chest (C)
+ FF FFFF FF     poles (p)        FF   FF
+ i  i i  i      inserters
+ >>>>>>>>>>>>   plate belt, then inserters into chests
+```
+
+| Input | Meaning |
+|---|---|
+| `ore`, `coal` | the last belt tile and the way it runs, or a mining drill and the side it drops on |
+| `furnaces` | 4 to 24; one makes 19 plates a minute. Up to 8 stand on one side of the feed belt, more on both |
+| `inserter` | `auto` (default of the tool): electric when a pole stands within 30 tiles of the ore belt's end, else burner |
+| `to` | a tile the plate belt is led to; without it the plates go into wooden chests at the column |
+
+| Step | What happens |
+|---|---|
+| Look | The ground round the belt ends is opened on the map |
+| Place | The nearest open ground beside the ore belt's end, or up to 20 tiles on, where the coal belt, the plate belt and the poles find a way too |
+| Check | Every part against the game, the whole bill against the bag. Short: nothing is built, `missing` lists the rest. A dry run ends here |
+| Build | Furnaces, poles, inserters and belts, with `buildPlan`. The tile where ore and coal meet comes last |
+| Watch | Looks at the first furnace, the last one and the plates, for up to 40, 60 and 60 s, and names the first link that is broken |
+
+Two rules of the game shape it (measured, 2.1.25). A belt fed from the side takes items only on its near lane: ore comes in from
+one side, coal from the other, and an empty belt behind that tile keeps it straight. A burner inserter takes fuel only from what it carries, not from the
+furnace it empties: without the second inserter that brings it coal, it stops after 7 plates.
+
+The place is remembered by the two belt ends, so the same call again goes on where it stopped, or only looks when all of it stands.
+The tool does not note the furnaces and burner inserters as machines to fuel by hand, so `refuel_round` and the fuel upkeep leave them alone.
+
+Not handled: chests that are full (the column stops), steel furnaces, faster belts, joining a belt that already feeds something. The ore a
+drill or belt brings is not measured: 24 furnaces need a full lane (7.5 a second).
+
+Measured (Factorio 2.1.25, background client, a loaded machine), 8 furnaces, then 10 game minutes untouched:
+
+| Kind | Parts | Build and watch | After 10 minutes |
+|---|---|---|---|
+| electric | 109, coal belt from 18 tiles away and poles included | 105 s | 8 of 8 working, 1504 plates in chests |
+| burner | 94, coal belt included | 117 s | 8 of 8 working, 1540 plates in chests |
 
 ## Facing
 
@@ -424,10 +474,11 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `wait_until`, filler | every half second, also in a filler step or an idle sleep | the wait ends, result says "stopped because a chat line is waiting" |
 | `build_plan` | before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
 | `route_belt` | as `build_plan` | the same; the same call continues it |
+| `build_smelter` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
 | `setup_power`, `lay_belt`, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
 
 The question is `Ears.waiting()` (`agent/src/ears.ts`). For the first three it is the tool's `watch`, which stops the call with
-reason `chat` ([Stopping a call](#stopping-a-call)); the two builders ask it themselves between pieces. It is only a pre-filter: any chat
+reason `chat` ([Stopping a call](#stopping-a-call)); the three builders ask it themselves between pieces. It is only a pre-filter: any chat
 line by someone who is neither this agent nor another agent counts; the model step that follows decides what it means.
 A line that begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor says
 all, both, everyone, team or agents does not interrupt; the next normal poll still hears it. The cached answer is cleared
@@ -451,6 +502,7 @@ task's own time limit).
 | `setup_power` | 170 s + 30 s |
 | `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
 | `route_belt` | 240 s + 30 s |
+| `build_smelter` | 240 s + 30 s |
 | `wait_until` | its `max_seconds` (at most 150) + 60 s |
 
 At the deadline the call is stopped with reason `timeout`. A routine that heeds it returns what it did and the task goes on;

@@ -21,6 +21,7 @@ after(async () => { await p.releaseAll().catch(() => {}); await p.closeGui().cat
 const own = new Ownership(dir, 'a1'), looks = new Looks(p);
 const hands = guardHands(Object.assign(p, { looks }), { board: new Board(dir), agent: 'a1', own, mode: 'norm' });
 const tool = guardTools(defaultTools(), new Board(dir), 'a1').get('build_smelter')!;
+const at = (s: string) => { const [x, y] = s.split(', ').map(Number); return { x, y }; };
 const O = { x: 400, y: 200 };
 await truth(`local s = P.surface s.peaceful_mode = true s.request_to_generate_chunks({${O.x}, ${O.y}}, 3) s.force_generate_chunk_requests()
   local box = {{${O.x - 45}, ${O.y - 45}}, {${O.x + 45}, ${O.y + 45}}}
@@ -45,9 +46,10 @@ test('through both guards: built, the missing coal named; with coal the same cal
   t.diagnostic(JSON.stringify(r));
   assert.ok(r.ok && r.placed['stone-furnace'] === 4 && r.running, JSON.stringify(r));
   assert.deepEqual(r.feed_belt, dry.feed_belt);
+  assert.deepEqual(r.running, { ore: true, coal: false, plates: false });
   assert.match(r.broken, /^first furnace: no coal at the coal belt/);
   assert.equal(await truth("return P.surface.count_entities_filtered{name = 'stone-furnace', position = P.position, radius = 40}"), 4);
-  assert.ok(own.owns('stone-furnace', r.first_furnace), 'recorded as its own');
+  assert.ok(own.owns('stone-furnace', at(r.first_furnace)), 'recorded as its own');
   assert.deepEqual(rememberedBurners(looks.memory), []);
   await truth("for _, c in ipairs(P.surface.find_entities_filtered{name = 'infinity-chest', position = P.position, radius = 60}) do if not c.get_infinity_container_filter(1) then c.set_infinity_container_filter(1, {name = 'coal', count = 200, mode = 'at-least'}) end end return true");
   const again = await tool.run(hands, input) as any;

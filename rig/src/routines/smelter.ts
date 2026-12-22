@@ -289,7 +289,7 @@ export function brokenLink(need: Need, chain: Link[], hand: { position: Pos; sta
 }
 
 export type Flow = {
-  /** Seen at the first and at the last furnace (ore, coal), and at the end of the plates' way. Each is true once seen. */ ore: boolean; coal: boolean; plates: boolean;
+  /** Seen at the first and at the last furnace (ore, coal; when one of the two lacks something, what that one has), and at the end of the plates' way. True once seen: it says things arrived, not that they keep coming. */ ore: boolean; coal: boolean; plates: boolean;
   /** The link that is broken; absent when all three move. */ broken?: string;
   first?: string; last?: string; seconds: number;
 };
@@ -472,7 +472,7 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
       });
       if (ok === 'chat') return 'chat';
       if (!ok) {
-        if (which === 'last') { flow.ore = ore; flow.coal = coal; }
+        flow.ore = ore; flow.coal = coal;
         if (!v) return end(`the ${which} furnace at ${at(p)} could not be looked at`);
         const text = await trace(ore ? 'coal' : 'ore', f);
         return end(`${which} furnace: ${text}`);

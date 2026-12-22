@@ -838,7 +838,7 @@ export const buildSmelterTool = (interrupted?: () => Promise<boolean>): Tool => 
       ...(s ? { feed_belt: { starts: pos1(s.head), runs: s.runs }, inserters: s.inserter, first_furnace: pos1(s.furnaces[0]), last_furnace: pos1(s.furnaces[s.furnaces.length - 1]), ...(s.chests.length ? { chests: s.chests.map(pos1) } : {}), ...(s.trees ? { trees: s.trees } : {}) } : {}),
       ...(some(r.bill) ? { needs: r.bill } : {}), ...(some(r.missing) ? { missing: r.missing } : {}), placed: r.placed, already_there: r.already, ...failedOut(r.failed),
       ...(r.flow ? { running: { ore: r.flow.ore, coal: r.flow.coal, plates: r.flow.plates }, ...(r.flow.broken ? { broken: r.flow.broken } : {}) } : {}),
-      ...(r.note ? { note: r.note } : {}), ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,
+      ...(r.note ? { note: r.note } : {}), ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next && !r.flow ? { next: r.next } : {}), seconds: r.seconds,
     } as ToolResult;
   },
 }, ['inventory', 'around', 'at']);
