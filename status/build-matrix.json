@@ -242,7 +242,7 @@
           "title": "The session cap counts all money spent since the start",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "session total from an unpruned ledger, seeded from traces"
+          "note": "pre-load review of 9fbe8cd..196dc82"
         }
       ]
     },
