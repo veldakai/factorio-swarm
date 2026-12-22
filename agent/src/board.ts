@@ -435,7 +435,7 @@ export class Board {
       this.touch(s, agent);
       const t = s.tasks.find((x) => x.id === id);
       if (!t || t.shared || t.state !== 'claimed' || t.agent !== agent) return { ok: false, reason: `task ${id} is not this agent's to give back` };
-      t.state = 'open'; t.reason = reason.slice(0, 200); delete t.agent; delete t.since;
+      t.state = 'open'; t.reason = reason.slice(0, 300); delete t.agent; delete t.since;
       emit({ kind: 'task_reopened', task: id, agent, reason: t.reason });
       return { ok: true, task: t };
     });

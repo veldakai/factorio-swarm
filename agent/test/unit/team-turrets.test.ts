@@ -13,7 +13,7 @@ import { runTask } from '../../src/loop.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
-import { LOW_TURRET, TURRET_FACT_MS, TURRET_REST_MS, TURRET_TURNS, Team, type Turn } from '../../src/team.ts';
+import { FEED_MIN_TURNS, FEED_TURNS, LOW_TURRET, ROUND_TURNS, TURRET_LOAD, TURRET_FACT_MS, TURRET_REST_MS, TURRET_TURNS, Team, type Turn } from '../../src/team.ts';
 import { fakeHands } from './helpers.ts';
 
 const bag = (id: string) => ({ id: `${id}-part`, title: id, kind: 'milestone', children: [{ id, title: `Carry ${id}`, kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: id, count: 2 } }] }) as const;
@@ -64,7 +64,7 @@ test('turrets empty while the holder of defence works another unit: one agent ge
   kit.look(5, 0);
   const k = await kit.team.assign(nothing);
   assert.equal(k.kind, 'turrets');
-  assert.match(k.kind === 'turrets' ? k.job.text : '', /1 gun turrets are low on magazines: \[gps=5,0\] has 0/);
+  assert.match(k.kind === 'turrets' ? k.job.text : '', /1 gun turrets are empty or nearly empty: \[gps=5,0\] has 0/);
   assert.equal(unit(await mira.team.assign(nothing)), 'wood');
   assert.equal((await kit.team.assign(nothing)).kind, 'turrets');
   s.end();
@@ -160,5 +160,140 @@ test('driver, stay mode: a low turret gives a turrets turn with its text, and th
   });
   assert.match(prompts[0]!, /Turrets come first/);
   assert.deepEqual(await s.held('mira'), []);
+  s.end();
+});
+
+test('driver: the owner\'s order stands before the turret text', async () => {
+  const s = setup();
+  const mira = s.mk('mira');
+  mira.look(5, 0);
+  const prompts: string[] = [], ctl = new AbortController();
+  const tracer = createTracer({ sink: () => {} });
+  const model = new ScriptedModel(Array.from({ length: 4 }, () => say('ok')));
+  const hands = fakeHands().hands;
+  let tick = 100;
+  await runCharter({
+    agent: 'mira', charter, memory: mira.memory, events: [], tracer, clock: { tick: async () => (tick += 10) }, team: mira.team, signal: ctl.signal,
+    stay: { chatWaiting: async () => false, helpEveryMs: 1e12, waitMs: 0 }, orders: async () => ['build a wall north'], sleep: async () => {},
+    runOne: async (goal, t) => {
+      prompts.push(goal); ctl.abort();
+      return runTask({ agent: 'mira', goal, system: 'S', model, tools: defaultTools(), hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 2, timeoutMs: 5000 });
+    },
+  });
+  const p = prompts[0]!;
+  assert.ok(p.indexOf('build a wall north') >= 0 && p.indexOf('build a wall north') < p.indexOf('Turrets come first'), p);
+  assert.equal(p.split('build a wall north').length, 2);
+  s.end();
+});
+
+const textOf = (t: Turn) => (t.kind === 'turrets' ? t.job.text : '');
+const loading = (t: Turn) => /Turrets come first/.test(textOf(t));
+
+test('ten feed turns with loaded turrets do not give the job up', async () => {
+  const s = setup();
+  const mira = s.mk('mira');
+  mira.look(5, 0);
+  assert.ok(loading(await mira.team.assign(nothing)));
+  s.clock.t += 1000;
+  mira.look(5, TURRET_LOAD);
+  for (let i = 0; i < 10; i++) {
+    s.clock.t += 60_000;
+    const t = await mira.team.assign(nothing);
+    assert.match(textOf(t), /work on their feed/, `feed turn ${i}`);
+  }
+  assert.equal(await s.board.turretHolder('x'), 'mira');
+  s.end();
+});
+
+test(`turrets used up again at once: a round, then feed turns; an empty one ends them only after ${FEED_MIN_TURNS}`, async () => {
+  const s = setup();
+  const mira = s.mk('mira');
+  const kinds: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    s.clock.t += 60_000;
+    mira.look(5, 0); // never loaded for long
+    mira.look(6 + (i % 2), 10); mira.look(7 - (i % 2), 0); // one of the two was loaded
+    kinds.push(loading(await mira.team.assign(nothing)) ? 'L' : 'f');
+  }
+  assert.equal(kinds.join(''), ('L'.repeat(ROUND_TURNS) + 'f'.repeat(FEED_MIN_TURNS)).repeat(4));
+  s.end();
+});
+
+test(`nearly empty only: after the round the feed gets all ${FEED_TURNS} turns while the low ones are not empty`, async () => {
+  const s = setup();
+  const mira = s.mk('mira');
+  mira.look(5, LOW_TURRET - 1);
+  for (let i = 0; i < ROUND_TURNS; i++) { s.clock.t += 1; assert.ok(loading(await mira.team.assign(nothing))); }
+  for (let i = 0; i < FEED_TURNS; i++) { s.clock.t += 1; assert.ok(!loading(await mira.team.assign(nothing))); }
+  s.clock.t += 1;
+  assert.ok(loading(await mira.team.assign(nothing)));
+  s.end();
+});
+
+test('a unit given back releases its own claims, not the kept unit\'s, and says what stands half built', async () => {
+  const s = setup();
+  const mira = s.mk('mira'), kit = s.mk('kit');
+  const tasks = await (async () => { await mira.team.assign(nothing); return s.board.allTasks('lead'); })(); // mira: wood
+  const claim = (x: number) => s.board.claimArea('mira', { x1: x, y1: 0, x2: x + 5, y2: 5 }, 'work');
+  await claim(0); // wood's
+  await s.board.claimTask(tasks.find((t) => t.goal.startsWith('stone'))!.id, 'mira');
+  await mira.team.assign(nothing); // wood kept, stone given back: it had no claim
+  assert.equal((await s.board.myClaims('mira')).length, 1);
+  mira.look(5, 0);
+  mira.memory.remember('at', '9,9', { name: 'gun-turret', position: { x: 9, y: 9 } }, { tick: 1, wall: 0 });
+  assert.equal((await mira.team.assign(nothing)).kind, 'turrets'); // wood given back
+  assert.equal((await s.board.myClaims('mira')).length, 0);
+  await claim(20); // the job's own claim stays
+  await mira.team.assign(nothing);
+  assert.equal((await s.board.myClaims('mira')).length, 1);
+  // the defence unit, held and then left, names its parts
+  const def = (await s.board.allTasks('lead')).find((t) => t.goal.startsWith('defence'))!;
+  await s.board.claimTask(def.id, 'mira');
+  await mira.team.assign(nothing);
+  const after = (await s.board.allTasks('lead')).find((t) => t.id === def.id)!;
+  assert.match(after.reason!, /half built: gun-turret at /);
+  const unitDef = kit.team.units.find((u) => u.id === 'defence')!;
+  assert.match((await kit.team.promptLines(unitDef)).join('\n'), /Started before \(data\).*half built: gun-turret/);
+  s.end();
+});
+
+/**
+ * One hour, 40 turrets in six groups 100 tiles apart; those of two groups use one magazine per two minutes. Assumed: every turret's count is
+ * seen at each turn; a loading turn takes 40 s of model time, the walk at 8.9 tiles/s and 5 s a turret; a feed turn takes 120 s.
+ */
+test('a simulated hour under fire: little carrying, the feed gets its turns, no turret stays empty for long', async (ctx) => {
+  const s = setup();
+  const mira = s.mk('mira');
+  const turrets = Array.from({ length: 40 }, (_, i) => { const g = i % 6; return { x: (g % 3) * 100 + Math.floor(i / 6) * 3, y: Math.floor(g / 3) * 100, used: g < 2, ammo: g < 2 ? 8 : 10, empty: 0, worst: 0 }; });
+  let sec = 0, carrying = 0, other = 0, feedTurns = 0, loadTurns = 0, at = { x: 0, y: 0 };
+  const pass = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      sec++; s.clock.t += 1000;
+      for (const t of turrets) {
+        if (t.used && sec % 120 === 0 && t.ammo > 0) t.ammo--;
+        t.empty = t.ammo ? 0 : t.empty + 1; t.worst = Math.max(t.worst, t.empty);
+      }
+    }
+  };
+  while (sec < 3600) {
+    for (const t of turrets) mira.memory.remember('at', `${t.x},${t.y}`, { name: 'gun-turret', position: { x: t.x, y: t.y }, ammo: [{ name: 'firearm-magazine', count: t.ammo }] }, { tick: s.clock.t, wall: 0 });
+    const turn = await mira.team.assign(nothing);
+    if (turn.kind !== 'turrets') { other++; pass(120); continue; }
+    if (!loading(turn)) { feedTurns++; assert.match(textOf(turn), /work on their feed/); pass(120); continue; }
+    loadTurns++;
+    const start = sec;
+    pass(40);
+    for (const [, x, y] of textOf(turn).matchAll(/\[gps=(\d+),(\d+)\]/g)) {
+      const t = turrets.find((o) => o.x === Number(x) && o.y === Number(y))!;
+      pass(Math.ceil(Math.hypot(t.x - at.x, t.y - at.y) / 8.9) + 5);
+      at = t; t.ammo = TURRET_LOAD;
+    }
+    carrying += sec - start;
+  }
+  const worst = Math.max(...turrets.map((t) => t.worst));
+  ctx.diagnostic(`carrying ${Math.round((100 * carrying) / sec)}% (${loadTurns} turns), feed turns ${feedTurns}, other turns ${other}, longest empty ${worst} s`);
+  assert.ok(carrying / sec < 0.2, `carrying ${carrying} s`);
+  assert.ok(feedTurns >= 20, `${feedTurns} feed turns`);
+  assert.ok(worst <= 5 * 60, `empty for ${worst} s`);
   s.end();
 });

@@ -20,8 +20,9 @@
 //      to the old holder; it, back, finds the new holder active and takes other work). A unit a present teammate holds is helped with; when
 //      every help job is spent, the agent works ahead: one free-play turn per FREE_PLAY_EVERY_MS, or per FREE_PLAY_SLOW_MS after
 //      MAX_FREE_NOEFFECT in a row that changed nothing, until the board changes.
-//   9. (stay mode) An agent works one exclusive or build unit at a time: another it holds goes back to open. While a turret the team looked at is
-//      low on magazines, one agent has the turret job and does it before any unit (an owner's order still stands above it in the prompt).
+//   9. (stay mode) An agent works one exclusive or build unit at a time: another it holds goes back to open, with that unit's area claims given
+//      back and the half built parts named on the task. While a turret the team looked at is low on magazines, one agent has the turret job: a
+//      round of loading, then turns for the feed or its own unit, then the next round (an owner's order stands above it in the prompt).
 import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
 import type { Message } from './model.ts';
 import { contradictsWord } from './beliefs.ts';
@@ -74,11 +75,17 @@ export type Turn =
   | { kind: 'wait'; reason: string }
   | { kind: 'end'; failed: string[] };
 
-/** A gun turret with fewer magazines than this is low. */
-export const LOW_TURRET = 5;
+/** A gun turret with fewer magazines than this is low: empty or nearly empty. */
+export const LOW_TURRET = 3;
+/** Magazines a loading turn puts into each low turret (at one per two minutes, an hour's worth). */
+export const TURRET_LOAD = 30;
+/** A round of loading is at most this many turns; FEED_TURNS turns without loading follow. An empty turret ends those after FEED_MIN_TURNS. */
+export const ROUND_TURNS = 4;
+export const FEED_TURNS = 4;
+export const FEED_MIN_TURNS = 2;
 /** A look at a turret older than this no longer counts (it may be loaded, or gone). */
 export const TURRET_FACT_MS = 20 * 60_000;
-/** The holder gives the turret job up after this many turns in a row that brought no low turret fewer, and leaves it for TURRET_REST_MS. */
+/** The holder gives the turret job up after this many loading turns in a row that got no low turret loaded, and leaves it for TURRET_REST_MS. */
 export const TURRET_TURNS = 6;
 export const TURRET_REST_MS = 10 * 60_000;
 const turretGoals = (u: Unit) => tasksOf(u.goal).filter((g) => !g.later && g.check?.kind === 'state' && 'entity' in g.check && entityNames(g.check).includes('gun-turret'));
@@ -111,7 +118,10 @@ export class Team {
   private pendingReopen: { unit: string; reason: string }[] = [];
   readonly now: () => number;
   private working?: string; // the unit id assign handed out last
-  private turretRun = { turns: 0, low: Infinity, restUntil: 0 };
+  /** turns: loading turns that loaded nothing; was: the turrets the last one was sent to; round: loading turns in this round; off: turns left before the next. */
+  private turretRun = { turns: 0, was: [] as string[], round: 0, off: 0, restUntil: 0 };
+  private claimFor?: string; // what the last turn worked: a unit id or the turn's kind
+  private readonly claimUnits = new Map<string, string | undefined>(); // claim id to claimFor when the claim first appeared
   /** Claims of tasks that lost a race, for the report. */
   refusedClaims = 0;
 
@@ -271,6 +281,14 @@ export class Team {
    * broke since (its final check reports it); in stay mode the unit is kept and repaired.
    */
   async assign(results: Results, fresh: Results = results): Promise<Turn> {
+    // A claim made since the last call belongs to what that turn worked.
+    for (const c of await this.board.myClaims(this.agent)) if (!this.claimUnits.has(c.id)) this.claimUnits.set(c.id, this.claimFor);
+    const turn = await this.nextTurn(results, fresh);
+    this.claimFor = turn.kind === 'work' ? turn.unit.id : turn.kind;
+    return turn;
+  }
+
+  private async nextTurn(results: Results, fresh: Results): Promise<Turn> {
     // A goal marked later is nobody's work now, so it does not keep its unit open (else the unit has nothing to do and is never finished).
     const reached = (u: Unit) => { const now = tasksOf(u.goal).filter((g) => !g.later); return results.get(u.id)?.status === 'done' || (now.length < tasksOf(u.goal).length && now.every((g) => results.get(g.id)?.status === 'done')); };
     const holds = (u: Unit) => reached(u) && !unknownIn(u.goal, fresh).length && !(this.idleWork && brokenIn(u.goal, fresh).length);
@@ -305,7 +323,7 @@ export class Team {
     if (this.idleWork) {
       const job = await this.turretTurn(results);
       if (job.turn) {
-        await this.giveBack(unfinished, undefined, `${this.agent} loads the turrets first`);
+        await this.giveBack(unfinished, undefined, `${this.agent} has the turret job`, true);
         return job.turn;
       }
       turretsTaken = job.taken;
@@ -361,10 +379,21 @@ export class Team {
     return { kind: 'wait', reason: `waiting for ${active.map((u) => `${u.id} (${state(u)!.agent})`).join(', ')}` };
   }
 
-  private async giveBack(held: { task: Task; unit: Unit }[], keep: Unit | undefined, why: string): Promise<void> {
+  /**
+   * Units held but not worked go back to open. Their area claims are released (with no unit kept, claims of unknown origin too), and the task
+   * says what stands half built. turretJob: the job goes on with the turret units, so their claims stay.
+   */
+  private async giveBack(held: { task: Task; unit: Unit }[], keep: Unit | undefined, why: string, turretJob = false): Promise<void> {
     for (const { task, unit } of held) {
       if (unit === keep || unit.mode === 'shared') continue;
-      if ((await this.board.giveBack(task.id, this.agent, why)).ok) this.held.delete(unit.id);
+      const built = this.builtOf(unit).slice(0, 6).map((b) => `${b.name} at ${b.x},${b.y}`).join('; ');
+      if (!(await this.board.giveBack(task.id, this.agent, built ? `${why}; half built: ${built}` : why)).ok) continue;
+      this.held.delete(unit.id);
+      if (turretJob && turretGoals(unit).length) continue;
+      for (const c of await this.board.myClaims(this.agent)) {
+        const of = this.claimUnits.get(c.id);
+        if (of === unit.id || (of === undefined && !keep)) await this.board.release(this.agent, c.id);
+      }
     }
   }
 
@@ -380,36 +409,49 @@ export class Team {
   }
 
   /**
-   * The turret job (rule 9). While the team has looked at a turret with fewer than LOW_TURRET magazines, one agent fills them, then builds
-   * the feed; it stays that agent's until no turret is low and the charter's feed goals hold. taken: a teammate has it.
+   * The turret job (rule 9). While the team has looked at a turret with fewer than LOW_TURRET magazines, one agent loads them, a round at a
+   * time; between rounds it builds the feed, or (the feed stands) works its own unit. It keeps the job until no turret is low and the
+   * charter's feed goals hold. taken: a teammate has it. No turn with taken false: this agent goes on as usual.
    */
   private async turretTurn(results: Results): Promise<{ turn?: Turn; taken: boolean }> {
     const notes = await this.board.turretLooks(this.agent, this.turretFacts());
-    const low = notes.filter((t) => t.ammo < LOW_TURRET && this.now() - t.at < TURRET_FACT_MS);
+    const low = notes.filter((t) => t.ammo < LOW_TURRET && this.now() - t.at < TURRET_FACT_MS).sort((a, b) => a.ammo - b.ammo);
     const feed = this.units.flatMap(turretGoals).filter((g) => g.check?.kind === 'state' && g.check.is === 'runs_itself' && results.get(g.id)?.status !== 'done');
     let holder = await this.board.turretHolder(this.agent);
+    const fresh = () => ({ turns: 0, was: [] as string[], round: 0, off: 0, restUntil: this.turretRun.restUntil });
     if (!low.length && (holder !== this.agent || !feed.length)) {
       if (holder === this.agent) await this.board.turretJob(this.agent, false);
-      this.turretRun = { turns: 0, low: Infinity, restUntil: this.turretRun.restUntil };
+      this.turretRun = fresh();
       return { taken: false };
     }
     if (this.now() < this.turretRun.restUntil) return { taken: !!holder && holder !== this.agent };
     holder = await this.board.turretJob(this.agent, true);
     if (holder !== this.agent) return { taken: true };
-    const run = this.turretRun;
-    if (low.length < run.low || (run.low === 0 && low.length)) { run.turns = 0; run.low = low.length; }
-    if (run.turns >= TURRET_TURNS) {
-      this.turretRun = { turns: 0, low: Infinity, restUntil: this.now() + TURRET_REST_MS };
-      await this.board.turretJob(this.agent, false);
-      await this.board.message(this.agent, 'all', `${this.agent}: I could not get the turrets loaded, somebody else please try`, null);
-      return { taken: false };
+    const run = this.turretRun, key = (t: Pos) => `${t.x},${t.y}`;
+    if (!low.length || notes.some((t) => t.ammo >= LOW_TURRET && run.was.includes(key(t)))) { run.turns = 0; run.was = []; }
+    if (!low.length && run.round) { run.off = FEED_TURNS; run.round = 0; }
+    if (run.off > 0 && run.off <= FEED_TURNS - FEED_MIN_TURNS && low.some((t) => t.ammo === 0)) run.off = 0;
+    const load = low.length > 0 && run.off === 0;
+    if (!load) {
+      if (run.off > 0) run.off--;
+      if (!feed.length) return { taken: false }; // the turn is for its own unit; the job stays its own
+    } else {
+      if (run.turns >= TURRET_TURNS) {
+        this.turretRun = { ...fresh(), restUntil: this.now() + TURRET_REST_MS };
+        await this.board.turretJob(this.agent, false);
+        await this.board.message(this.agent, 'all', `${this.agent}: I could not get the turrets loaded, somebody else please try`, null);
+        return { taken: false };
+      }
+      run.turns++;
+      run.was = low.map(key);
+      if (++run.round >= ROUND_TURNS) { run.off = FEED_TURNS; run.round = 0; }
     }
-    run.turns++;
     const places = low.slice(0, 12).map((t) => `[gps=${Math.round(t.x)},${Math.round(t.y)}] has ${t.ammo}`).join('; ');
+    const feedLine = `Make them load with nobody carrying: a machine that makes magazines from a plate belt, a belt along the turrets and an inserter into each.${feed.length ? ` Not there yet: ${feed.map((g) => g.title).join('; ')}.` : ''}`;
     const text = [await this.identityLine(),
-      low.length ? `Turrets come first: ${low.length} gun turrets are low on magazines: ${places}. You alone have this job. Fill each with 10 magazines (craft more if you run out), and look_at each one after loading it.`
-        : 'The turrets are loaded but somebody still has to carry their magazines. You alone have this job.',
-      `Then make them load with nobody carrying: a machine that makes magazines from a plate belt, a belt along the turrets and an inserter into each.${feed.length ? ` Not there yet: ${feed.map((g) => g.title).join('; ')}.` : ''}`,
+      ...(load
+        ? [`Turrets come first: ${low.length} gun turrets are empty or nearly empty: ${places}. You alone have this job. Craft enough magazines before you set out, fill each with ${TURRET_LOAD}, and look_at each one after loading it. Leave the others.`]
+        : ['You have the turret job. Do not carry magazines to turrets in this turn: work on their feed.', feedLine]),
       'Say in chat in one short line what you are doing, then call finish_task with status done and a short reason.'].join('\n');
     return { turn: { kind: 'turrets', job: { kind: 'model', job: 'turrets', text } }, taken: false };
   }
@@ -530,6 +572,8 @@ export class Team {
     const open = group((t) => t?.state === 'open');
     const lines = [`Team goals (you are ${this.agent}; the other agents work the same base): done: ${doneIds.join(', ') || 'none'}; held: ${held.join('; ') || 'none'}; open: ${open.join(', ') || 'none'}${failedIds.length ? `; failed: ${failedIds.join(', ')}` : ''}.`];
     if (!unit) return lines;
+    const left = tasks.find((t) => t.goal === unitText(unit))?.reason;
+    if (left?.includes('half built:')) lines.push(`Started before (data): ${JSON.stringify(left)}. Look at what stands and go on from it; do not build it anew.`);
     lines.push(unit.mode === 'shared'
       ? `Your part: "${unit.id}" is shared: all of you keep the machines fuelled and working and look at them, whoever placed them. The goal below counts the charter's numbers over every machine you have looked at.`
       : unit.mode === 'build'

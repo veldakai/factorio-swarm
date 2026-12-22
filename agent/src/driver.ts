@@ -681,7 +681,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /** A turn for the team, as Team.helpTurn or Team.waitTurn gave it. */
   const assist = async (kind: 'help' | 'wait_work', job: Extract<HelpTurn, { kind: 'model' }>, attributes: Attrs): Promise<void> => {
-    const r = await modelTurn(kind, [job.text, ...await openDuties()].join('\n'), {
+    const r = await modelTurn(kind, [...await firstJobs(), job.text, ...await openDuties(false)].join('\n'), { // the owner's order stands first
       attributes: { ...attributes, 'swarm.team_help_job': job.job, 'swarm.team_help_turn': ++helpTurns },
       ...(job.free ? { free: { state: kind === 'help' ? 'idle' : 'waiting', ...job.free } } : {}) });
     if (ranItsCourse(r)) try { await job.done?.({ messages: r.messages }); } catch { /* the mark lapses by itself */ }
