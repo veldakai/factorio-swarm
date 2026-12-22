@@ -750,3 +750,6 @@
 {"at":"2026-12-22T23:35:14.828Z","item":"assault-losses","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings fixed and landed (17439b9); ready for review"}
 {"at":"2026-12-22T23:35:28.482Z","item":"assault-losses","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 17439b9 before loading main"}
 {"at":"2026-12-22T23:36:02.256Z","item":"research-never-idle","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review of a350165..00d7779: shared wait, claim kept by endFuel, tile names, action techs, queue look"}
+{"at":"2026-12-22T23:37:40.056Z","item":"science-bottleneck","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes of 74dd9bd landed as cc63591; awaiting review"}
+{"at":"2026-12-22T23:37:57.080Z","item":"science-bottleneck","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of cc63591"}
+{"at":"2026-12-22T23:38:46.670Z","item":"assault-losses","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review of 17439b9: drills beside a lost turret anchor it; picked-up turret spots are forgotten"}

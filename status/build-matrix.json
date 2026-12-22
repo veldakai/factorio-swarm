@@ -277,7 +277,7 @@
           "title": "Turrets of an assault are not rebuilt as base losses",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 17439b9 before loading main"
+          "note": "review of 17439b9: drills beside a lost turret anchor it; picked-up turret spots are forgotten"
         },
         {
           "id": "research-never-idle",
@@ -291,7 +291,7 @@
           "title": "The team sees what holds science back and works on that",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fix review of 74dd9bd: power, not-made evidence, team 10-minute limit, missing pack with stock"
+          "note": "review of cc63591"
         },
         {
           "id": "nest-limit",
