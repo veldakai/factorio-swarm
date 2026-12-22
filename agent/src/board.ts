@@ -32,7 +32,11 @@ export type Claim = { id: string; rect: Rect; owner: string; purpose: string; ex
 export type Msg = { id: number; from: string; to: string; text: string; tick: number | null; at: number };
 /** What one agent last judged about one unit of a shared goal, with the time (a fresh one is the proof the part holds now). */
 export type Verdict = { agent: string; unit: string; done: boolean; at: number };
-type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[] };
+/** What one agent saw a burner machine hold after its round, with the game tick: a teammate reckons from it instead of its own older look. */
+export type FuelFact = { key: string; name: string; x: number; y: number; fuel: number; status: string; tick: number };
+type FuelNote = FuelFact & { by: string };
+export const MAX_FUEL_FACTS = 200;
+type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[] };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
@@ -478,6 +482,33 @@ export class Board {
       this.touch(s, agent);
       s.verdicts = [...(s.verdicts ?? []).filter((v) => !(v.agent === agent && v.unit === unit)), { agent, unit, done, at: this.now() }];
     });
+  }
+
+  /** Takes these machines for a fuel round of at most forMs; returns the keys that are this agent's now (a teammate holds the others). A lapsed claim is free: activity does not extend it. */
+  async claimFuel(agent: string, keys: string[], forMs: number): Promise<string[]> {
+    return this.withLock((s) => {
+      this.touch(s, agent);
+      const claims = Object.fromEntries(Object.entries(s.fuelClaims ?? {}).filter(([, c]) => c.until > this.now()));
+      const mine = keys.filter((k) => (claims[k]?.by ?? agent) === agent);
+      for (const k of mine) claims[k] = { by: agent, until: this.now() + forMs };
+      s.fuelClaims = claims;
+      return mine;
+    });
+  }
+
+  /** The round is over: this agent's machine claims go, and what it saw of the machines it visited is noted. */
+  async endFuel(agent: string, facts: FuelFact[]): Promise<void> {
+    await this.withLock((s) => {
+      this.touch(s, agent);
+      s.fuelClaims = Object.fromEntries(Object.entries(s.fuelClaims ?? {}).filter(([, c]) => c.by !== agent));
+      const told = new Set(facts.map((f) => f.key));
+      s.fuelFacts = [...(s.fuelFacts ?? []).filter((f) => !told.has(f.key)), ...facts.map((f) => ({ ...f, by: agent }))].slice(-MAX_FUEL_FACTS);
+    });
+  }
+
+  /** The machine facts teammates noted (not this agent's own). */
+  async teamFuel(agent: string): Promise<FuelFact[]> {
+    return this.withLock((s) => (s.fuelFacts ?? []).filter((f) => f.by !== agent));
   }
 
   /** When this agent last did anything on the board (ms, board clock); undefined on a board from before this was kept. */

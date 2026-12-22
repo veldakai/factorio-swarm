@@ -5,9 +5,9 @@
 // Also: watch rounds (a look-only tour of the machines of a sustained working goal, so its window is sampled), plate collection from
 // full furnaces, and supply(), the final sequence's version of the same supply. A failure is reported to the model, never thrown.
 // State lives in this object: a new process starts with fresh caps.
-import type { Memory } from '../../rig/src/memory.ts';
+import { Memory } from '../../rig/src/memory.ts';
 import { withThreatsReminder } from './threats-tool.ts';
-import type { Board } from './board.ts';
+import type { Board, FuelFact } from './board.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
@@ -178,7 +178,31 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     },
   };
 }
+/** What a team adds to the fuel round: each machine has one walker, and the others reckon from what it saw. */
+export type RoundTeam = {
+  /** Takes the machines for a round of at most this long; returns those a teammate does not hold. Atomic between agents. */
+  claim(machines: Machine[], seconds: number): Promise<Machine[]>;
+  /** The round is over (or did not happen): the claims go, and the others hear what each visited machine holds. */
+  done(rows: { name: string; position: Pos; fuel: number; status: string }[], tick: number): Promise<void>;
+  /** What teammates saw of machines. */
+  facts(): Promise<FuelFact[]>;
+};
+/** A claim outlasts the round it is for by this much; then it lapses (a dead or stuck agent). */
+export const CLAIM_SLACK_SECONDS = 30;
+const spot = (name: string, p: Pos) => `${name}@${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`;
+export function boardRoundTeam(board: Pick<Board, 'claimFuel' | 'endFuel' | 'teamFuel'>, agent: string): RoundTeam {
+  return {
+    claim: async (machines, seconds) => {
+      const mine = new Set(await board.claimFuel(agent, machines.map((m) => spot(m.name, m.position)), (seconds + CLAIM_SLACK_SECONDS) * 1000));
+      return machines.filter((m) => mine.has(spot(m.name, m.position)));
+    },
+    done: (rows, tick) => board.endFuel(agent, rows.map((r) => ({ key: spot(r.name, r.position), name: r.name, x: r.position.x, y: r.position.y, fuel: r.fuel, status: r.status, tick }))),
+    facts: () => board.teamFuel(agent),
+  };
+}
 export type UpkeepOptions = {
+  /** Several agents on one board: fuel rounds are shared. Absent (or a board that fails): this agent walks its own. */
+  roundTeam?: RoundTeam;
   memory: Memory;
   /** Several agents on one board: only one fuels a boiler. Absent: this agent alone. */
   boilerTeam?: BoilerTeam;
@@ -605,6 +629,32 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return lines.length ? { ran: false, ok: false, line: `Fuel upkeep: ${lines.join('; ')}.`, detail: { feed: true } } : undefined;
   };
 
+  /** The estimates with a teammate's newer word on a machine in place of this agent's own look. For the fuel reckoning only: Memory is not written, so no goal check reads it. */
+  const trusted = async (list: FuelEstimate[], now: { tick: number; wall: number }): Promise<FuelEstimate[]> => {
+    const facts = list.length ? await o.roundTeam?.facts().catch(() => []) : undefined;
+    if (!facts?.length) return list;
+    return list.map((e) => {
+      const f = facts.find((f) => f.name === e.name && dist(e.position, { x: f.x, y: f.y }) < 0.5);
+      if (!f || f.tick > now.tick || f.tick <= now.tick - e.ageSeconds * 60) return e;
+      const told = new Memory();
+      told.remember('at', e.name, { name: e.name, position: e.position, status: f.status, fuel: f.fuel > 0 ? [{ name: 'coal', count: f.fuel }] : [] }, { tick: f.tick, wall: 0 });
+      return estimateFuel(told, now, o.burn)[0] ?? e;
+    });
+  };
+  /** The machines that are this agent's to walk to (all of them without a team or when the board fails). The boiler has its own arrangement. */
+  const claimRound = async (machines: Machine[], seconds: number): Promise<Machine[]> => {
+    const own = machines.filter((m) => m.name !== BOILER);
+    return o.roundTeam ? await o.roundTeam.claim(own, seconds).catch(() => own) : own;
+  };
+  /** Ends a round on the board: what each visited machine holds now; with no result it only lets the claims go. */
+  const endRound = async (r?: RefuelResult): Promise<void> => {
+    if (!o.roundTeam) return;
+    try {
+      const rows = (r?.machines ?? []).flatMap((m) => (m.name !== BOILER && m.now !== undefined ? [{ name: m.name, position: { x: m.x, y: m.y }, fuel: m.now, status: m.status ?? '' }] : []));
+      await o.roundTeam.done(rows, await o.tick());
+    } catch { /* the board: a claim lapses by itself */ }
+  };
+
   const step = async (s: { boundary?: boolean; signal?: AbortSignal; watch?: WatchSpec } = {}): Promise<UpkeepReport | undefined> => {
     if (rounds >= maxRounds && !told) {
       told = true;
@@ -619,92 +669,109 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const tidy = tidyBoilers(now);
     if (tidy) return tidy;
     const fuelOpen = rounds < maxRounds && (nextAt === undefined || tick >= nextAt);
-    const all = fuelOpen || s.watch ? estimateFuel(o.memory, now, o.burn).filter((e) => e.name !== BOILER) : []; // the boiler has its own rung above
-    const reachable = all.filter((e) => !skipped(e, tick));
+    const mine = fuelOpen || s.watch ? estimateFuel(o.memory, now, o.burn).filter((e) => e.name !== BOILER) : []; // the boiler has its own rung above
+    const all = fuelOpen ? await trusted(mine, now) : mine;
+    const reachable = all.filter((_, i) => !skipped(mine[i]!, tick));
     const feed = fuelOpen ? feeders(now) : [];
-    const low = fuelOpen ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? 2 * floor : floor) || e.unknown) : [];
-    const empty = all.some((e) => e.seconds <= 0 && !e.unknown);
-    const fuelDue = low.length > 0 && !(s.boundary === false && !empty); // mid-way through a build: not now, not an attempt
+    let low = fuelOpen ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? 2 * floor : floor) || e.unknown) : [];
+    let empty = all.some((e) => e.seconds <= 0 && !e.unknown);
+    let fuelDue = low.length > 0 && !(s.boundary === false && !empty); // mid-way through a build: not now, not an attempt
     const watch = watchDue(s.watch, tick);
     if (!fuelDue && !watch.length) return undefined;
     if (await o.hands.guiOpen()) return undefined; // the model is using a window: not now, not an attempt
     const held = await o.hands.cursor();
     if (held && !(fuelDue && empty)) return undefined; // an item in the hand would be put back: only for a machine that is empty
-    const cleared = held ? `hand cleared (it held ${held})` : '';
-    const deadline = now_() + (o.maxSeconds ?? MAX_SECONDS) * 1000;
-    const left = () => deadline - now_();
     // The ones that will be low soon go with them: the walk is the cost. The routine orders them as a short tour.
-    const todo = fuelDue ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? FEEDER_VISIT_SECONDS : visit) || e.unknown) : [];
-    const names = (l: FuelEstimate[]) => l.map((e) => `${e.name} at ${at(e.position)} (${e.unknown ? `seen idle ${mins(e.ageSeconds)} ago, state unknown` : e.seconds < 1 ? 'no fuel' : `about ${mins(e.seconds)} left`})`).join('; ');
-    const coalSeconds = (e: FuelEstimate) => o.burn.joules('coal') / e.watts;
-    const need = Math.ceil(todo.reduce((s, e) => s + Math.max(0, target - e.seconds / coalSeconds(e)), 0));
-    let carried = 0;
-    let quickRetry = false;
-    let took: string[] = [];
-    if (fuelDue) {
-      const wasQuick = quickDue; quickDue = false;
-      quickRetry = wasQuick;
-      nextAt = tick + gap; // a failure waits out the gap too, unless it is one of the short retries below
-      ({ carried, took } = await takeCoal(now, need, left, s.signal, [], need)); // every machine in todo is low
+    let todo = fuelDue ? reachable.filter((e) => e.seconds < (isFeeder(feed, e) ? FEEDER_VISIT_SECONDS : visit) || e.unknown) : [];
+    let claimed = false;
+    if (fuelDue && o.roundTeam) { // what a teammate is walking to is left out; if that was all that is low, there is no round
+      const got = await claimRound(todo, o.maxSeconds ?? MAX_SECONDS);
+      const isMine = (e: FuelEstimate) => got.some((m) => m.name === e.name && dist(m.position, e.position) < 0.5);
+      claimed = true;
+      todo = todo.filter(isMine); low = low.filter(isMine);
+      empty = low.some((e) => e.seconds <= 0 && !e.unknown);
+      fuelDue = low.length > 0 && !(s.boundary === false && !empty);
+      if ((!fuelDue && !watch.length) || (held && !(fuelDue && empty))) { await endRound(); return undefined; }
+      if (!fuelDue) todo = [];
     }
-    if (watch.length) lastWatch = tick;
-    const noCoal = fuelDue && carried <= 0;
-    if (noCoal && !watch.length) {
-      if (quick < MAX_QUICK) { quick++; quickDue = true; nextAt = tick + QUICK_GAP_TICKS; } // no coal yet: look again soon, not after a whole gap
-      if (notes >= maxNotes) return undefined;
-      notes++;
-      const patch = coalPatch(now, await o.hands.position());
-      return { ran: false, ok: false, line: `Fuel upkeep: ${names(low)} runs low, but you carry no coal and no remembered chest holds any${took.length ? ` (${took.join('; ')})` : ''}. Get coal now (gather coal${patch ? `; the nearest coal patch you know is around ${at(patch)}` : '; none is charted yet, look at the map'}) and it is refuelled soon after.` };
-    }
-    const fuelRun = fuelDue && !noCoal;
-    if (fuelRun && !quickRetry) rounds++; // a short retry counts against MAX_QUICK only
-    if (watch.length) watchRuns++;
-    const machines: Machine[] = [...(fuelRun ? todo : []).map((e) => ({ name: e.name, position: e.position }))];
-    for (const m of watch) if (!machines.some((x) => x.name === m.name && dist(x.position, m.position) < 0.5)) machines.push(m);
-    const label = fuelRun && watch.length ? 'Fuel upkeep and watch round' : fuelRun ? 'Fuel upkeep' : 'Watch round';
-    let r: RefuelResult;
     try {
-      r = await o.hands.round({ machines, target, maxSeconds: Math.max(3, left() / 1000), collect: COLLECT, ...(fuelRun ? { priority: machines.filter((m) => isFeeder(feed, m)) } : { lookOnly: true }), ...(s.signal ? { signal: s.signal } : {}) });
-    } catch (e) {
-      o.hands.changed('inventory'); o.hands.changed('at');
-      return { ran: true, ok: false, watch: watch.length > 0, line: `${label} failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}. Check ${fuelDue ? names(low) : 'the machines'} yourself.` };
+      const cleared = held ? `hand cleared (it held ${held})` : '';
+      const deadline = now_() + (o.maxSeconds ?? MAX_SECONDS) * 1000;
+      const left = () => deadline - now_();
+      const names = (l: FuelEstimate[]) => l.map((e) => `${e.name} at ${at(e.position)} (${e.unknown ? `seen idle ${mins(e.ageSeconds)} ago, state unknown` : e.seconds < 1 ? 'no fuel' : `about ${mins(e.seconds)} left`})`).join('; ');
+      const coalSeconds = (e: FuelEstimate) => o.burn.joules('coal') / e.watts;
+      const need = Math.ceil(todo.reduce((s, e) => s + Math.max(0, target - e.seconds / coalSeconds(e)), 0));
+      let carried = 0;
+      let quickRetry = false;
+      let took: string[] = [];
+      if (fuelDue) {
+        const wasQuick = quickDue; quickDue = false;
+        quickRetry = wasQuick;
+        nextAt = tick + gap; // a failure waits out the gap too, unless it is one of the short retries below
+        ({ carried, took } = await takeCoal(now, need, left, s.signal, [], need)); // every machine in todo is low
+      }
+      if (watch.length) lastWatch = tick;
+      const noCoal = fuelDue && carried <= 0;
+      if (noCoal && !watch.length) {
+        if (quick < MAX_QUICK) { quick++; quickDue = true; nextAt = tick + QUICK_GAP_TICKS; } // no coal yet: look again soon, not after a whole gap
+        if (notes >= maxNotes) return undefined;
+        notes++;
+        const patch = coalPatch(now, await o.hands.position());
+        return { ran: false, ok: false, line: `Fuel upkeep: ${names(low)} runs low, but you carry no coal and no remembered chest holds any${took.length ? ` (${took.join('; ')})` : ''}. Get coal now (gather coal${patch ? `; the nearest coal patch you know is around ${at(patch)}` : '; none is charted yet, look at the map'}) and it is refuelled soon after.` };
+      }
+      const fuelRun = fuelDue && !noCoal;
+      if (fuelRun && !quickRetry) rounds++; // a short retry counts against MAX_QUICK only
+      if (watch.length) watchRuns++;
+      const machines: Machine[] = [...(fuelRun ? todo : []).map((e) => ({ name: e.name, position: e.position }))];
+      for (const m of watch) if (!machines.some((x) => x.name === m.name && dist(x.position, m.position) < 0.5)) machines.push(m);
+      const label = fuelRun && watch.length ? 'Fuel upkeep and watch round' : fuelRun ? 'Fuel upkeep' : 'Watch round';
+      let r: RefuelResult;
+      try {
+        r = await o.hands.round({ machines, target, maxSeconds: Math.max(3, left() / 1000), collect: COLLECT, ...(fuelRun ? { priority: machines.filter((m) => isFeeder(feed, m)) } : { lookOnly: true }), ...(s.signal ? { signal: s.signal } : {}) });
+      } catch (e) {
+        o.hands.changed('inventory'); o.hands.changed('at');
+        return { ran: true, ok: false, watch: watch.length > 0, line: `${label} failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}. Check ${fuelDue ? names(low) : 'the machines'} yourself.` };
+      }
+      await endRound(r); claimed = false;
+      const added = r.machines.reduce((s, m) => s + m.added, 0);
+      const fuelled = r.machines.filter((m) => m.added > 0).length;
+      // A machine reported unreachable twice in a row is skipped for 10 game minutes (or until a later look at it) and no longer brings a short retry.
+      const newlyLost: string[] = [];
+      let freshLoss = false;
+      for (const m of r.machines) lost.delete(keyOf({ name: m.name, position: { x: m.x, y: m.y } }));
+      for (const u of r.unreachable) {
+        const k = keyOf({ name: u.name, position: { x: u.x, y: u.y } });
+        const l = lost.get(k) ?? { count: 0 };
+        l.count++;
+        if (l.count === 2) { l.markedAt = tick; newlyLost.push(`cannot reach ${u.name} at ${at({ x: u.x, y: u.y })}: free a way or fuel it by hand`); }
+        if (l.count < 2) freshLoss = true;
+        lost.set(k, l);
+      }
+      // A round that was short of coal or could not reach a machine leaves machines low: try again after a short gap, not a whole one.
+      if (fuelRun && (carried < need || freshLoss || !r.ok) && quick < MAX_QUICK) { quick++; quickDue = true; nextAt = tick + QUICK_GAP_TICKS; }
+      const where = await o.hands.position().catch(() => undefined);
+      if (watch.length) {
+        const st = watchState.get(s.watch!.goal) ?? { sinceReset: 0, total: 0 };
+        st.total++;
+        st.sinceReset = r.ok && !r.unreachable.length && r.machines.length >= watch.length && r.machines.every((m) => m.status === 'working') ? st.sinceReset + 1 : 0; // a machine that is not working restarts the window
+        watchState.set(s.watch!.goal, st);
+      }
+      const seen = new Map<string, number>();
+      for (const m of r.machines) seen.set(m.status ?? 'unknown', (seen.get(m.status ?? 'unknown') ?? 0) + 1);
+      const dark = r.machines.find((m) => m.status === 'no_power');
+      const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}${dark ? ` (call fix_power on the ${dark.name} at ${dark.x}, ${dark.y})` : ''}`;
+      const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost, ...(r.feeds ?? [])];
+      const why = [...(fuelRun ? [`${names(low)} was low`] : noCoal ? [`${names(low)} runs low but you carry no coal`] : []), ...(watch.length ? [looked] : [])];
+      const handFed = estimateFuel(o.memory, { tick, wall: Date.now() }, o.burn).filter((e) => /furnace$|^burner-mining-drill$/.test(e.name)).length;
+      const beltAdvice = fuelRun && handFed >= HAND_FED_MANY && (beltAdviceAt === undefined || tick - beltAdviceAt >= ADVICE_TICKS);
+      if (beltAdvice) { beltAdviceAt = tick; bits.push(`${handFed} furnaces and burner drills live on coal that is carried to them, and these walks take a third of your time: end it with one coal belt from the coal drills past the smelters (route_belt, in stretches), then build_smelter on it and electric drills; add no more furnaces that need coal carried`); }
+      const line = r.ok
+        ? `${label} (done for you, it walked): ${[...why, ...bits].join('; ')}${fuelRun ? `; the bag now holds about ${r.left} coal` : ''}${where ? `; you stand at ${at(where)}` : ''}.`
+        : `${label} failed: ${r.reason}${added ? ` (${bits.join('; ')})` : ''}. ${fuelDue ? `Low: ${names(low)}.` : ''}`;
+      return { ran: true, ok: r.ok, ...(watch.length ? { watch: true } : {}), line, detail: { low: low.length, added, took, unreachable: r.unreachable.length, watched: watch.length } };
+    } finally {
+      if (claimed) await endRound(); // no coal, or the round failed: a teammate may go
     }
-    const added = r.machines.reduce((s, m) => s + m.added, 0);
-    const fuelled = r.machines.filter((m) => m.added > 0).length;
-    // A machine reported unreachable twice in a row is skipped for 10 game minutes (or until a later look at it) and no longer brings a short retry.
-    const newlyLost: string[] = [];
-    let freshLoss = false;
-    for (const m of r.machines) lost.delete(keyOf({ name: m.name, position: { x: m.x, y: m.y } }));
-    for (const u of r.unreachable) {
-      const k = keyOf({ name: u.name, position: { x: u.x, y: u.y } });
-      const l = lost.get(k) ?? { count: 0 };
-      l.count++;
-      if (l.count === 2) { l.markedAt = tick; newlyLost.push(`cannot reach ${u.name} at ${at({ x: u.x, y: u.y })}: free a way or fuel it by hand`); }
-      if (l.count < 2) freshLoss = true;
-      lost.set(k, l);
-    }
-    // A round that was short of coal or could not reach a machine leaves machines low: try again after a short gap, not a whole one.
-    if (fuelRun && (carried < need || freshLoss || !r.ok) && quick < MAX_QUICK) { quick++; quickDue = true; nextAt = tick + QUICK_GAP_TICKS; }
-    const where = await o.hands.position().catch(() => undefined);
-    if (watch.length) {
-      const st = watchState.get(s.watch!.goal) ?? { sinceReset: 0, total: 0 };
-      st.total++;
-      st.sinceReset = r.ok && !r.unreachable.length && r.machines.length >= watch.length && r.machines.every((m) => m.status === 'working') ? st.sinceReset + 1 : 0; // a machine that is not working restarts the window
-      watchState.set(s.watch!.goal, st);
-    }
-    const seen = new Map<string, number>();
-    for (const m of r.machines) seen.set(m.status ?? 'unknown', (seen.get(m.status ?? 'unknown') ?? 0) + 1);
-    const dark = r.machines.find((m) => m.status === 'no_power');
-    const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}${dark ? ` (call fix_power on the ${dark.name} at ${dark.x}, ${dark.y})` : ''}`;
-    const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost, ...(r.feeds ?? [])];
-    const why = [...(fuelRun ? [`${names(low)} was low`] : noCoal ? [`${names(low)} runs low but you carry no coal`] : []), ...(watch.length ? [looked] : [])];
-    const handFed = estimateFuel(o.memory, { tick, wall: Date.now() }, o.burn).filter((e) => /furnace$|^burner-mining-drill$/.test(e.name)).length;
-    const beltAdvice = fuelRun && handFed >= HAND_FED_MANY && (beltAdviceAt === undefined || tick - beltAdviceAt >= ADVICE_TICKS);
-    if (beltAdvice) { beltAdviceAt = tick; bits.push(`${handFed} furnaces and burner drills live on coal that is carried to them, and these walks take a third of your time: end it with one coal belt from the coal drills past the smelters (route_belt, in stretches), then build_smelter on it and electric drills; add no more furnaces that need coal carried`); }
-    const line = r.ok
-      ? `${label} (done for you, it walked): ${[...why, ...bits].join('; ')}${fuelRun ? `; the bag now holds about ${r.left} coal` : ''}${where ? `; you stand at ${at(where)}` : ''}.`
-      : `${label} failed: ${r.reason}${added ? ` (${bits.join('; ')})` : ''}. ${fuelDue ? `Low: ${names(low)}.` : ''}`;
-    return { ran: true, ok: r.ok, ...(watch.length ? { watch: true } : {}), line, detail: { low: low.length, added, took, unreachable: r.unreachable.length, watched: watch.length } };
   };
 
   /** The final sequence's supply: every remembered burner machine, coal from a remembered chest first (as step does), then the round that hovers them all. */
@@ -723,13 +790,17 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const dark = est.find((e) => e.name === BOILER && e.seconds < BOILER_DRY_SECONDS);
     const { carried, took, refused } = await takeCoal(now, need, left, s.signal, s.skip, urgent, dark ? Math.max(0, target - dark.items) : 0);
     const feed = feeders(now);
+    // It visits all: the looks are what this agent's own goal checks read. The claim keeps a teammate's upkeep round off them meanwhile.
+    if (o.roundTeam && carried > 0) await claimRound(machines, o.finalSeconds ?? FINAL_SECONDS);
     let r: RefuelResult;
     try {
       r = await o.hands.round({ machines, priority: machines.filter((m) => isFeeder(feed, m)), target, maxSeconds: Math.max(3, left() / 1000), collect: COLLECT, ...(carried > 0 ? {} : { lookOnly: true }), ...(s.signal ? { signal: s.signal } : {}) });
     } catch (e) {
       o.hands.changed('inventory'); o.hands.changed('at');
+      await endRound();
       return { ran: true, ok: false, line: `Final supply failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { took }, ...(refused.length ? { refused } : {}) };
     }
+    await endRound(r);
     const added = r.machines.reduce((s, m) => s + m.added, 0);
     const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`, ...after(r)] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r), ...(r.feeds ?? [])];
     return { ran: true, ok: r.ok, line: `Final supply${r.ok ? '' : ` failed: ${r.reason}`}: ${bits.join('; ')}`, detail: { took, added, carried, machines: r.machines.length, unreachable: r.unreachable.length }, ...(refused.length ? { refused } : {}) };
