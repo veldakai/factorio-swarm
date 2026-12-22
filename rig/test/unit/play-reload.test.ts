@@ -48,7 +48,10 @@ test('the new supervisor adopts only when the server and every client run; it to
   const up = { serverRunning: () => true, clientRunning: () => true };
   assert.equal(adoptRefusal(base(), up), undefined);
   assert.match(adoptRefusal(base(), { ...up, serverRunning: () => false })!, /server rl is not running/);
-  assert.match(adoptRefusal(base(), { ...up, clientRunning: (n) => n !== 'rl2' })!, /client rl2 is not running/);
+  const noRl2 = { ...up, clientRunning: (n: string) => n !== 'rl2' };
+  assert.equal(adoptRefusal(base(), noRl2), undefined); // ours: the new supervisor brings it back
+  assert.match(adoptRefusal(base({ clients: [{ name: 'rl1', startedByUs: true }, { name: 'rl2', startedByUs: false }] }), noRl2)!, /client rl2 is not running/);
+  assert.match(fs.readFileSync(new URL('../../src/play-run.ts', import.meta.url), 'utf8'), /adopting && keeper\.missing\(p\.name\)/);
   assert.match(adoptRefusal(base({ opts: undefined }), up)!, /no options/);
   assert.match(adoptRefusal(undefined, up)!, /no session/);
 });

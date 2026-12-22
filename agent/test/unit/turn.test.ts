@@ -124,6 +124,21 @@ test('outage: each failure and the recovery are reported to the supervisor on on
   assert.deepEqual(lines, [`${MODEL_DOWN_MARK}{"error":"why"}`, `${MODEL_DOWN_MARK}{"error":"why"}`, MODEL_UP_MARK]);
 });
 
+test('outage: the supervisor hears the model is up at the first answered call, while the turn still runs, and once', async () => {
+  let down = true;
+  const lines: string[] = [], during: string[][] = [];
+  const s: ReturnType<typeof setup> = setup({ report: (l) => lines.push(l), run: () => {
+    if (down) return stop('model_down');
+    for (let i = 0; i < 2; i++) { const c = s.turns.tracer.startSpan('chat m'); c.setAttributes({ 'swarm.cost_usd': 0 }); c.end(); during.push([...lines]); }
+    return DONE;
+  } });
+  await s.turns.modelTurn('work', 'go');
+  down = false;
+  await s.turns.modelTurn('work', 'go');
+  const want = [`${MODEL_DOWN_MARK}{"error":"why"}`, MODEL_UP_MARK];
+  assert.deepEqual([...during, lines], [want, want, want]);
+});
+
 test('outage with a chat line that nobody could answer: it cuts one wait short, not every one', async () => {
   const s = setup({ run: () => stop('model_down'), chat: async () => true }), slept: number[] = [];
   for (let i = 0; i < 3; i++) { const from = s.state.slept; await s.turns.modelTurn('stand_by', 'go'); slept.push(s.state.slept - from); }

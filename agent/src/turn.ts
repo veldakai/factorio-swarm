@@ -136,7 +136,7 @@ export class Turns {
   private inflight = 0;
   private death?: DeathFact;
   /** The model does not answer: how long it was waited for, the step of the back-off, and whether a waiting chat line has cut one wait short already. */
-  private down?: { ms: number; step: number; chatTried: boolean };
+  private down?: { ms: number; step: number; chatTried: boolean; /** The supervisor was told that calls work again. */ up?: boolean };
   /** The hourly budget is spent, and the players were told. */
   private spent = false;
 
@@ -146,7 +146,7 @@ export class Turns {
       const s = d.tracer.startSpan(name, { ...opts, parent: opts?.parent ?? d.parent });
       if (!name.startsWith('chat ')) return s;
       return { traceId: s.traceId, spanId: s.spanId, setStatus: (c, m) => s.setStatus(c, m), end: () => s.end(),
-        setAttributes: (a) => { if (typeof a['swarm.cost_usd'] === 'number') this.inflight += a['swarm.cost_usd']; s.setAttributes(a); } };
+        setAttributes: (a) => { if (typeof a['swarm.cost_usd'] === 'number') { this.inflight += a['swarm.cost_usd']; this.answered(); } s.setAttributes(a); } };
     }, ...(d.tracer.record ? { record: d.tracer.record } : {}) };
   }
 
@@ -199,7 +199,7 @@ export class Turns {
   private async ending(out: Outcome, lost: string | undefined, first: boolean): Promise<Ending> {
     const { d } = this;
     const limit = out.kind === 'stopped' && (out.reason === 'max_steps' || (d.stay && (out.reason === 'task_limit' || out.reason === 'tool_timeout')));
-    if ((this.down || this.spent) && (out.kind === 'done' || limit)) { if (this.down) this.report(MODEL_UP_MARK); this.down = undefined; this.spent = false; await d.say(MODEL_BACK_LINE); }
+    if ((this.down || this.spent) && (out.kind === 'done' || limit)) { this.answered(); this.down = undefined; this.spent = false; await d.say(MODEL_BACK_LINE); }
     if (out.kind === 'stopped' && out.reason === 'max_steps') this.capped++;
     const dead = await this.recover();
     if (d.killed()) return { kind: 'killed' };
@@ -220,6 +220,9 @@ export class Turns {
     return { kind: reason === 'budget' ? 'budget' : 'stopped', reason, detail };
   }
 
+  /** A model call came back: status stops saying "model failing" now, not when the turn ends. */
+  private answered(): void { if (this.down && !this.down.up) { this.down.up = true; this.report(MODEL_UP_MARK); } }
+
   private report(line: string): void { (this.d.report ?? console.log)(line); }
 
   /**
@@ -232,6 +235,7 @@ export class Turns {
     this.report(MODEL_DOWN_MARK + JSON.stringify({ error: detail.slice(0, 200) })); // each failure: the supervisor keeps when it began
     if (!this.down) { this.down = { ms: 0, step: 0, chatTried: false }; await d.say(MODEL_DOWN_LINE); }
     const { down } = this;
+    down.up = false;
     if (down.ms >= MODEL_DOWN_MAX_MS) return { kind: 'stopped', reason: 'model_down', detail };
     const deaf = down.chatTried && await d.chat?.().catch(() => false);
     const w = await d.waiter.waitFor({ reason: `the model does not answer (${detail})`, maxMs: MODEL_BACKOFF_MS[Math.min(down.step++, MODEL_BACKOFF_MS.length - 1)]!, wakeOn: deaf ? [] : ['chat'] });

@@ -165,6 +165,13 @@ export function preparePlayerData(dir: string, agent: string): void {
   if (data && typeof data === 'object' && !Array.isArray(data)) writeJson(file, unlockShortcuts(data));
 }
 
+/** Why the game gave up joining, from its log; undefined while it may still get in. */
+export function connectFailure(log: string): string | undefined {
+  const said = /MultiplayerManager failed: "([^"\n]*)"/.exec(log)?.[1];
+  // A name the server still lists (the lost player) logs no reason: "Connection refused", then Connecting to(Disconnected).
+  return said ?? /Connection refused|from\(Connecting\) to\((?:Disconnected|InitializationFailed|ConnectionFailed)\)/.exec(log)?.[0];
+}
+
 /** Starts a client. The folder carries a marker from before the game is spawned until the start ends, so a cleaning run
  *  in that time sees a client that is starting, not a stale folder. */
 export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile; bridge?: BridgeBuild; password?: string }): Promise<ClientInfo> {
@@ -208,7 +215,13 @@ async function startClientInner(agent: string, connect: string, opts: { size: st
   const info: ClientInfo = { agent, connect, pid, started: new Date().toISOString(), profile, size: opts.size, ...(build === 'exp' ? { bridge: build } : {}) };
   writeJson(path.join(dir, 'client.json'), info);
   const log = path.join(dir, 'factorio-current.log');
-  const inGame = () => fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('to(InGame)');
+  const inGame = () => {
+    const text = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+    if (text.includes('to(InGame)')) return true;
+    const why = connectFailure(text);
+    if (why) throw new Error(`connection refused: ${why}`); // at once: waiting out the time limit cannot help
+    return false;
+  };
   await waitFor('client bridge and InGame', async () => inGame() && (await bridgeReachable(agent)), 120_000, () => isRunning(pid, dir));
   // The first client of a profile makes the template the next ones clone, once its cache is whole and stable; a client
   // whose cloned cache the game rewrote marks the template suspect.

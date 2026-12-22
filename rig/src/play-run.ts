@@ -16,7 +16,7 @@ import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import { STANDING_RULE } from '../../agent/src/prompt.ts';
 import {
-  SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
+  SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, startOrClean, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, watchStep, writeSession, GRAFANA,
   type PlayOpts, type Session, type StopDeps, type Want,
   parseCaps, withCaps, type Caps, clientKeeper, modelLines,
@@ -134,8 +134,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       requireRoom(o.stream && o.streamProfile === 'stream' ? 3 : 1);
       await staggerClientStart();
       if (stopping || ceded || gate.handing) throw new Error('the session is stopping or reloading');
-      try { await startClient(n, `127.0.0.1:${s.server.port}`, { size: o.size, attached: false, profile: o.stream ? o.streamProfile : 'background', ...(clientPassword ? { password: clientPassword } : {}) }); }
-      catch (e) { await stopClient(n).catch(() => {}); throw e; } // a half-started one would count as running
+      await startOrClean(n, () => startClient(n, `127.0.0.1:${s.server.port}`, { size: o.size, attached: false, profile: o.stream ? o.streamProfile : 'background', ...(clientPassword ? { password: clientPassword } : {}) }), stopClient);
     },
     stopAgent: async (n) => { (await stopAgents({ ...s, agents: s.agents.filter((a) => a.name === n) }, realStopDeps(GRACE_MS))).forEach(say); },
     startAgent: (n) => { const p = plan.find((x) => x.name === n); if (p && mayStart(s)) startOne(p); },
@@ -281,6 +280,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     const startAgents = async (): Promise<void> => {
       if (!mayStart(s)) { for (const a of s.agents) { a.state = 'stopped'; delete a.pid; } note(s, `session cap $${s.sessionCap.toFixed(2)} was reached before the reload: no agent started (swarm play reload --session-cap raises it)`); persist(); return; }
       for (const p of plan) {
+        if (adopting && keeper.missing(p.name)) { const a = s.agents.find((x) => x.name === p.name)!; a.state = 'stopped'; delete a.pid; persist(); continue; } // its client is gone: the keeper starts both
         launch(p);
         const a = s.agents.find((x) => x.name === p.name)!;
         if (adopting && s.paused && a.pid) { try { process.kill(a.pid, 'SIGSTOP'); } catch { /* gone */ } } // the game is paused: the agents wait with it

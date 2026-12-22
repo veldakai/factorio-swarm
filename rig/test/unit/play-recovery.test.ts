@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { CLIENT_DELAYS_MS, CLIENT_SLOW_MS, CLIENT_STABLE_MS, SAME_OUTAGE_MS, clientKeeper, modelLines, statusLines, type Session, type SessionAgent } from '../../src/play.ts';
+import { CLIENT_DELAYS_MS, CLIENT_SLOW_MS, CLIENT_STABLE_MS, REFUSED_FAST_TRIES, SAME_OUTAGE_MS, clientDelay, clientKeeper, startOrClean, modelLines, statusLines, type Session, type SessionAgent } from '../../src/play.ts';
+import { connectFailure } from '../../src/client.ts';
 
 const session = (): Session => ({
   name: 'rec', supervisor: 1, startedAt: '2026-12-22T10:00:00.000Z', owners: ['Alexa'],
@@ -31,6 +32,8 @@ test('a lost client is started again after a pause, then its agent; a client som
   const t = setup();
   t.state.up.clear();
   await t.step();
+  assert.deepEqual(t.calls, []); // one miss is no loss
+  await t.step();
   assert.deepEqual(t.calls, ['stop ada', 'stop bob']);
   await t.step(CLIENT_DELAYS_MS[0]! - 1);
   assert.equal(t.calls.length, 2);
@@ -47,6 +50,7 @@ test('starts that keep failing: growing pauses, then the slow pace for good; sta
   t.s.clients = [t.s.clients[0]!];
   t.state.up.delete('ada');
   t.state.fail = 'no window server';
+  await t.step();
   await t.step();
   const gaps = [...CLIENT_DELAYS_MS, CLIENT_SLOW_MS, CLIENT_SLOW_MS];
   for (const [i, gap] of gaps.entries()) {
@@ -69,6 +73,7 @@ test('nothing is started while the session is stopping or reloading; a paused ga
   t.state.act = true;
   t.s.paused = true;
   await t.step();
+  await t.step();
   await t.step(CLIENT_DELAYS_MS[0]);
   await t.step();
   assert.deepEqual(t.calls, ['stop ada', 'start ada']);
@@ -83,7 +88,7 @@ test('nothing is started while the session is stopping or reloading; a paused ga
 test('a start that takes long does not block the watch, and settled() waits for it', async () => {
   const t = setup();
   t.state.up.delete('ada'); t.state.up.delete('bob');
-  t.k.step();
+  t.k.step(); t.k.step();
   let release!: () => void;
   t.state.hold = new Promise((r) => { release = r; });
   t.state.now += CLIENT_DELAYS_MS[0]!;
@@ -129,4 +134,44 @@ test('the supervisor steps the keeper in the watch, and a shutdown waits for a s
   assert.ok(src.indexOf('keeper.settled()') < src.indexOf('s.closed = await teardown('));
   assert.match(src, /keeper\.missing\(p\.name\)/);
   assert.match(src, /modelLines\(a, t\)/);
+});
+
+test('one miss between two good looks never stops an agent', async () => {
+  const t = setup();
+  for (let i = 0; i < 3; i++) {
+    t.state.up.delete('ada'); await t.step();
+    t.state.up.add('ada'); await t.step();
+  }
+  assert.deepEqual(t.calls, []);
+});
+
+test('a refused connection is tried again after the short pause, a limited number of times', async () => {
+  const t = setup();
+  t.s.clients = [t.s.clients[0]!];
+  t.state.up.delete('ada');
+  t.state.fail = 'connection refused: UserWithThatNameAlreadyInGame';
+  await t.step(); await t.step();
+  await t.step(CLIENT_DELAYS_MS[0]);
+  for (let i = 1; i <= REFUSED_FAST_TRIES; i++) assert.equal(t.s.clients[0]!.lost!.tries, i), await t.step(CLIENT_DELAYS_MS[0]);
+  assert.equal(t.s.clients[0]!.lost!.tries, REFUSED_FAST_TRIES + 1);
+  assert.equal(t.s.clients[0]!.lost!.nextAt - t.state.now, clientDelay(REFUSED_FAST_TRIES + 1));
+});
+
+test('the join fails at once on what the game logs for a refused connection; a join under way does not', () => {
+  const line = (x: string) => `  13.539 Info ClientMultiplayerManager.cpp:610: UpdateTick(1) changing state from(Connecting) to(${x})\n`;
+  assert.equal(connectFailure('  13.539 Error ClientMultiplayerManager.cpp:86: MultiplayerManager failed: "Could not establish network communication with server."\n' + line('InitializationFailed')), 'Could not establish network communication with server.');
+  assert.equal(connectFailure(line('InitializationFailed')), 'from(Connecting) to(InitializationFailed)');
+  assert.equal(connectFailure('   4.171 Connection refused\n' + line('Disconnected')), 'Connection refused'); // what a name still in the game gets
+  assert.equal(connectFailure(line('Disconnected')), 'from(Connecting) to(Disconnected)');
+  assert.equal(connectFailure(line('Connecting')), undefined);
+  const src = fs.readFileSync(new URL('../../src/client.ts', import.meta.url), 'utf8');
+  assert.match(src, /const why = connectFailure\(text\);\s*if \(why\) throw/);
+});
+
+test('a failed start is cleaned up; a client somebody else had just started is not stopped', async () => {
+  const stopped: string[] = [], stop = async (n: string) => { stopped.push(n); };
+  await assert.rejects(startOrClean('ada', async () => { throw new Error('client ada is already running (pid 4)'); }, stop), /already running/);
+  assert.deepEqual(stopped, []);
+  await assert.rejects(startOrClean('ada', async () => { throw new Error('connection refused: x'); }, stop), /refused/);
+  assert.deepEqual(stopped, ['ada']);
 });

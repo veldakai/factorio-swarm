@@ -204,7 +204,7 @@ the process), the process stays: it says "My AI is not answering, I keep the bas
 try again.", keeps upkeep going, and asks again after 30 s, 60 s, 120 s, then every 120 s. When it answers it says
 "My AI answers again, back to work." While it lasts, `play status` shows
 `model failing since 21:02 (4 min): connection: Connection error.` in place of `running` (the agent prints one line per
-failed call, the supervisor keeps when it began; unit-tested, not yet seen live). After 15 minutes without a successful call the process ends and the
+failed call, the supervisor keeps when it began; unit-tested, not yet seen live; "up" is printed at the first model call that answers). After 15 minutes without a successful call the process ends and the
 supervisor restarts it. These waits are not attempts. Known gap: each failed call counts as an offer of a waiting chat line, and the chat reader drops a line after 3 failed offers (about 3 minutes of downtime). If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
 40, 80 s) for the first 5 restarts in an hour, then every 2 minutes for as long as the session runs (an agent never stays
 dead for the rest of a stream), logging the exit summary line; `play status` shows
@@ -218,15 +218,27 @@ stop or when the session cap is reached.
 
 A client this session started that stops running (a crash, a macOS logout, or `swarm client stop`) is started again by the
 supervisor with the same profile, size and server. Its agent is ended when the loss is seen and started again once the
-client is in game. Status: unit-tested with fakes; not yet seen live.
+client is in game. A client counts as lost after two misses in a row, so one failed process check stops nothing.
+
+Seen live (2026-12-22, Factorio 2.1.28, one agent):
+
+| What happened | Result |
+| --- | --- |
+| Client ended with SIGTERM (it leaves the server properly) | Loss seen after 8 s, in the game after 16 s, agent running after 18 s |
+| Client killed with SIGKILL, started again at once by hand | Refused (the server still lists the name) and failed after 3 s; in the game 29 s after the kill on the next try |
+| Client killed with SIGKILL while the machine's load was far above its 18 cores | Every try was refused with "not enough room" for over 9 minutes |
+
+Not yet seen live: the supervisor's own retry after a refused connection.
 
 | What | How |
 | --- | --- |
 | Pauses before each try | 5, 15, 30, 60, 120 s, then every 5 minutes for as long as the session runs; one client at a time |
+| Connection refused | The start fails at once (no 120 s wait) and is tried again after 5 s, for the first 4 tries |
+| Not enough room (memory or load) | The try fails and counts in the pauses above |
 | What status shows | `client NAME NOT running since ..`, the tries, the last error; the agent shows `waiting for its client` |
 | Agent restart counts | The wait for a client uses none |
 | Game paused (no human online) or spend cap reached | The client is started; its agent waits for the game, or stays stopped at the cap |
-| While stopping or reloading | Nothing is started. A reload is refused while a client is missing |
+| While stopping or reloading | Nothing is started. A reload is allowed while a client the session started is missing (the new supervisor starts it again), not while one it did not start is missing, or while a client start is under way |
 | A client somebody else started | Never started by the session |
 
 **After a logout.** Seen once: the server and the supervisor lived on and the game clients were gone. A client needs a

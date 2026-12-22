@@ -296,6 +296,16 @@ export const CLIENT_SLOW_MS = 300_000;
 /** A client that stayed up this long after a restart starts from the short pause again. */
 export const CLIENT_STABLE_MS = 10 * 60_000;
 export const clientDelay = (tries: number): number => CLIENT_DELAYS_MS[tries] ?? CLIENT_SLOW_MS;
+/** A refused connection (the server still lists the lost player) is tried again after the short pause, this many tries long. */
+export const REFUSED_FAST_TRIES = 4;
+
+/** Starts a client; a failed start is stopped, so that nothing half-started counts as running. One somebody else started is left alone. */
+export async function startOrClean(name: string, start: () => Promise<unknown>, stop: (name: string) => Promise<unknown>): Promise<void> {
+  try { await start(); } catch (e) {
+    if (!(e as Error).message.startsWith(`client ${name} is already running`)) await stop(name).catch(() => {});
+    throw e;
+  }
+}
 
 export type ClientKeeperDeps = {
   now: () => number;
@@ -319,6 +329,14 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
   let starting: Promise<void> | undefined;
   const ending = new Map<string, Promise<void>>();
   const ours = (name: string) => s.clients.find((c) => c.name === name && c.startedByUs);
+  // One failed ps reads as "not running": a client is gone after two misses in a row.
+  const missed = new Set<string>();
+  const gone = (name: string): boolean => {
+    if (d.running(name)) { missed.delete(name); return false; }
+    if (missed.has(name)) return true;
+    missed.add(name);
+    return false;
+  };
   const lose = (c: Session['clients'][number]): void => {
     if (c.lost?.down) return;
     const tries = c.lost?.tries ?? 0, now = d.now();
@@ -341,8 +359,9 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
       d.note(`client ${c.name}: in game again`);
     } catch (e) {
       l.error = (e as Error).message.slice(0, 160);
-      l.nextAt = d.now() + clientDelay(l.tries);
-      d.note(`client ${c.name}: start failed, next try in ${clientDelay(l.tries) / 1000} s: ${l.error.slice(0, 80)}`);
+      const delay = l.error.startsWith('connection refused') && l.tries <= REFUSED_FAST_TRIES ? CLIENT_DELAYS_MS[0]! : clientDelay(l.tries);
+      l.nextAt = d.now() + delay;
+      d.note(`client ${c.name}: start failed, next try in ${delay / 1000} s: ${l.error.slice(0, 80)}`);
     }
     d.persist();
   };
@@ -351,7 +370,7 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
     missing(name: string): boolean {
       const c = ours(name);
       if (!c) return false;
-      if (!c.lost?.down && d.running(name)) return false;
+      if (!c.lost?.down && (d.running(name) || d.running(name))) return false; // twice: one failed ps is no loss
       lose(c);
       return true;
     },
@@ -365,7 +384,8 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
           else if (d.now() >= l.nextAt) starting = recover(c).finally(() => { starting = undefined; });
           continue;
         }
-        if (!d.running(c.name)) { lose(c); continue; }
+        if (gone(c.name)) { missed.delete(c.name); lose(c); continue; }
+        if (missed.has(c.name)) continue;
         if (!l) continue;
         const a = s.agents.find((x) => x.name === c.name);
         if (l.owed && !s.paused && !s.capReached && !ending.has(c.name)) { l.owed = false; if (a && a.state !== 'running') d.startAgent(c.name); d.persist(); }
@@ -432,12 +452,12 @@ export function reloadRefusal(s: Session | undefined, name: string): string | un
   return undefined;
 }
 
-/** Whether a new supervisor may take over: its server and every client must still run. Refusing here changes nothing. */
+/** Whether a new supervisor may take over: its server and every client it did not start itself must still run (its own it brings back). Refusing here changes nothing. */
 export function adoptRefusal(s: Session | undefined, d: { serverRunning: (name: string) => boolean; clientRunning: (name: string) => boolean }): string | undefined {
   if (!s) return 'no session file';
   if (!s.opts) return 'the session file has no options';
   if (!d.serverRunning(s.server.name)) return `server ${s.server.name} is not running: nothing to adopt`;
-  const gone = s.clients.filter((c) => !d.clientRunning(c.name)).map((c) => c.name);
+  const gone = s.clients.filter((c) => !c.startedByUs && !d.clientRunning(c.name)).map((c) => c.name);
   if (gone.length) return `client ${gone.join(', ')} is not running: nothing to adopt`;
   return undefined;
 }
