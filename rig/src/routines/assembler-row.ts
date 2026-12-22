@@ -195,7 +195,18 @@ export function poleLine(g: Ground, standingPoles: Pos[], own: Pos[]): Pos[] | n
 // ---------- the place and the ways to it ----------
 
 /** What the look at the land showed: the tiles as a belt sees them and the buildings. */
-export type RowSurvey = { ground: Ground; entities: Belt[] };
+export type RowSurvey = { ground: Ground; entities: Belt[]; /** The ore under the box, tile by tile. */ ore?: Ore[] };
+export type Ore = { name: string; position: Pos };
+/** The first ore tile under a part that must stay off ore: every part but the belts, unless it stands there already. */
+function oreUnder(parts: PlanEntry[], ore: Ore[], entities: Belt[]): { ore: string; part: string; at: Pos } | null {
+  const under = new Map(ore.map((o) => [at(centre(tileOf(o.position))), o.name]));
+  for (const e of parts) {
+    if (e.name === BELT || e.underground || entities.some((x) => x.name === e.name && same(x.position, e))) continue;
+    for (const t of tilesOf(e)) { const name = under.get(at(centre(t))); if (name) return { ore: name, part: e.name, at: centre(t) }; }
+  }
+  return null;
+}
+const oreSaid = (u: { ore: string; part: string; at: Pos }) => u.ore + ' under the ' + u.part + ' at ' + at(u.at) + ' (belts may cross ore; machines, inserters, poles and labs stay off it)';
 export type Source = BeltEnd | 'chest';
 export type RowPlace = { start: Pos; swap: boolean; /** Which source goes to which place: first lane, second lane, second belt. */ order: number[]; /** The belts from the sources to the row. */ links: PlanEntry[]; /** The poles from the network to the row. */ line: PlanEntry[]; trees: number };
 /** How far (tiles, each axis) a free place for the start is looked for when the one given does not fit. */
@@ -223,6 +234,8 @@ export function placeRow(w: RowSurvey, spec: Omit<RowSpec, 'swap'>, start: Pos, 
   }
   const judge = (l: RowLayout, s: Pos): { bad: string | null; trees: number } => {
     let trees = 0;
+    const onOre = oreUnder(placed(l, s), w.ore ?? [], w.entities);
+    if (onOre) return { bad: oreSaid(onOre), trees };
     const entry = l.feeds.flatMap((f, i) => ('belt' in f && !(sources[i] !== 'chest' && same((sources[i] as BeltEnd).position, plus(f.belt.position, s))) ? [tileOf(plus(f.belt.position, s))] : []));
     for (const t of [...placed(l, s).flatMap(tilesOf), ...l.keepFree.map((p) => tileOf(plus(p, s))), ...entry]) {
       const c = cellAt(base, t);
@@ -245,6 +258,10 @@ export function placeRow(w: RowSurvey, spec: Omit<RowSpec, 'swap'>, start: Pos, 
       const go = moves.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)).find((v) => !judge(l, plus(start, v)).bad);
       return { ok: false, reason: 'the row does not fit with its start at ' + at(start) + ': ' + j.bad + (go ? '. It fits with the start at ' + at(plus(start, go)) : '. No free place within ' + MAX_MOVE + ' tiles: choose another start or side, or fewer machines'), ...(go ? { fits: plus(start, go) } : {}) };
     }
+  }
+  if (stands) { // the row is judged part by part when it is built; the game lets an inserter stand on ore, so that is asked here
+    const onOre = oreUnder(placed(layoutRow({ ...spec, swap: stands.swap }), start), w.ore ?? [], w.entities);
+    if (onOre) return { ok: false, reason: oreSaid(onOre) };
   }
   const found: (RowPlace & { score: number })[] = [];
   let why = '';
@@ -274,7 +291,9 @@ export function placeRow(w: RowSurvey, spec: Omit<RowSpec, 'swap'>, start: Pos, 
         if (!laid) { bad = 'no way for a belt from ' + at(s.position) + ' to the start of the row at ' + at(to); break; }
       }
       if (bad) { why ||= bad; continue; }
-      const line = poleLine(g, poles, l.entries.filter((e) => e.name === POLE).map((e) => plus(e, start)));
+      const bare = copyGround(g); // for the poles: ore is as taken as a building
+      for (const x of w.ore ?? []) mark(bare, tileOf(x.position), TAKEN);
+      const line = poleLine(bare, poles, l.entries.filter((e) => e.name === POLE).map((e) => plus(e, start)));
       if (!line) { why ||= 'no way for a line of poles from the nearest pole to the row'; continue; }
       found.push({ start, swap, order, links, line: line.map((p) => ({ name: POLE, ...p })), trees, score: links.length + 15 * links.filter((e) => e.underground).length }); // undergrounds need a technology of their own
     }
@@ -393,11 +412,17 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
     let place = h.looks.memory.recall<RowPlace>('assemblers', key, { tick: 0, wall: 0 })?.value;
     const allOf = (p: RowPlace): PlanEntry[] => { const own = placed(layoutRow({ ...spec, swap: p.swap }), start), head = own.find((e) => same(e, start))!; const far = (e: PlanEntry) => (e.x - start.x) * vec(o.grows).x + (e.y - start.y) * vec(o.grows).y; return [...p.line, ...own.filter((e) => e !== head).sort((x, y) => far(x) - far(y)), ...p.links, head]; }; // the start last, so nothing moves before the lanes are right
     let stands: boolean[] = [];
+    /** The ore on the land just looked at. */
+    const oreIn = async (box: Box): Promise<Ore[]> => {
+      const mid = { x: (box.left_top.x + box.right_bottom.x) / 2, y: (box.left_top.y + box.right_bottom.y) / 2 }, r = Math.hypot(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y) / 2;
+      return (await h.nearby(r, { center: mid, types: ['resource'], limit: 5000 })).filter((e) => e.type === 'resource' && e.position.x > box.left_top.x && e.position.y > box.left_top.y && e.position.x < box.right_bottom.x && e.position.y < box.right_bottom.y);
+    };
     if (place) {
       const s = await showBox(h, boxAround(allOf(place), 2));
       if (!s.ok) return fail(s.reason);
       stands = await standing(h, allOf(place));
       if (!stands.some(Boolean)) place = undefined;
+      else if (oreUnder(allOf(place).filter((_, i) => !stands[i]), await oreIn(boxAround(allOf(place), 2)), [])) place = undefined; // a longer row would reach onto ore: judge the place anew
     }
     if (!place) {
       let survey: RowSurvey | undefined, poles: Pos[] = [];
@@ -407,7 +432,7 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
         if (!g.ok) return fail(g.reason);
         const { x, y, w, h: hh } = g.ground, mid = { x: x + w / 2, y: y + hh / 2 };
         const entities = (await h.nearby(Math.hypot(w, hh) / 2, { center: mid, limit: 5000, resources: false })).filter((e) => e.position.x > x && e.position.y > y && e.position.x < x + w && e.position.y < y + hh);
-        survey = { ground: g.ground, entities };
+        survey = { ground: g.ground, entities, ore: await oreIn({ left_top: { x, y }, right_bottom: { x: x + w, y: y + hh } }) };
         poles = entities.filter((e) => e.type === 'electric-pole').map((e) => e.position);
         if (o.pole) { poles = poles.filter((p) => dist(p, o.pole!) < 1.5); if (!poles.length) return fail('there is no electric pole at ' + at(o.pole)); }
         if (poles.length) break;

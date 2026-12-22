@@ -296,7 +296,7 @@ joined at `second_pack`, two rows of labs, one belt that carries both ingredient
 |---|---|
 | Refuse | A recipe or machine that is not researched, fluids, more than 3 ingredients, inputs that do not match the recipe |
 | Look | The ground round the row and the belt ends is opened on the map |
-| Place | Only where the caller says. Taken ground: the reason names what is in the way and the nearest start that fits (`fits_at`) |
+| Place | Only where the caller says. Taken ground: the reason names what is in the way and the nearest start that fits (`fits_at`). Ore is taken ground for every part but the belts: the reason names the ore |
 | Check | Every part against the game, the bill against the bag. A dry run ends here |
 | Build | Poles from the network on, then the row and its belts. The start tile comes last, so nothing moves before the lanes are right |
 | Watch | The first machine, the last one, two labs and the end of the output, for up to 40, 60 and 45 s. Names the first broken link: no power, no recipe, no ingredients (with the place where they stop, or the wrong item), full output |

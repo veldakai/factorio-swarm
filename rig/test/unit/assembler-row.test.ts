@@ -292,3 +292,25 @@ test('stopped by chat half way: the next call goes on; a sense that throws comes
   const dead = await buildAssemblers(d.h, { ...want(), ...d.opts });
   assert.ok(!dead.ok && /no character/.test(dead.reason) && d.st.releases > n, JSON.stringify(dead));
 });
+
+test('ore: no machine, inserter, pole or lab goes on it; the refusal names it and a free start, belts may cross it', async () => {
+  const w = world(), ore: P[] = [];
+  for (let x = 0; x < 6; x++) for (let y = 2; y < 5; y++) ore.push({ x: x + 0.5, y: y + 0.5 }); // under the first machines
+  const near = (w.h as any).nearby;
+  (w.h as any).nearby = async (r: number, o: any) => (o?.types?.includes('resource') ? ore.map((position) => ({ name: 'iron-ore', type: 'resource', position, box: { left_top: position, right_bottom: position } })) : near(r, o));
+  for (const dryRun of [true, false]) {
+    const r = await buildAssemblers(w.h, { ...want({ dryRun }), ...w.opts });
+    assert.ok(!r.ok && /iron-ore under the assembling-machine-1/.test(r.reason) && r.fits, JSON.stringify(r));
+    assert.equal(w.st.n, 0);
+  }
+  const moved = await buildAssemblers(w.h, { ...want({ start: (await buildAssemblers(w.h, { ...want(), ...w.opts })).fits! }), ...w.opts });
+  assert.ok(moved.ok, JSON.stringify(moved));
+  for (const e of w.st.ents) if (e.name !== 'transport-belt') assert.ok(!tilesOf(e).some((t) => ore.some((o) => Math.floor(o.x) === t.x && Math.floor(o.y) === t.y)), e.name + ' on ore at ' + key(e));
+});
+
+test('ore under the input belt only is no obstacle', async () => {
+  const w = world(), near = (w.h as any).nearby;
+  (w.h as any).nearby = async (r: number, o: any) => (o?.types?.includes('resource') ? [0.5, 1.5, 2.5].map((x) => ({ name: 'copper-ore', type: 'resource', position: { x, y: 0.5 }, box: {} })) : near(r, o));
+  const r = await buildAssemblers(w.h, { ...want(), ...w.opts });
+  assert.ok(r.ok && !r.next && r.row!.start.x === 0.5, JSON.stringify(r));
+});
