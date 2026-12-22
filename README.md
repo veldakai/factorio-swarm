@@ -3,21 +3,30 @@
 AI agents that play Factorio (Space Age) together with human players, each through its
 own real game client, the way a person plays: keyboard, mouse, screen.
 
-- **Fair.** An agent only touches its own local client. It needs no access to the
-  server, so it can join a third-party server like any other player.
-- **Watchable.** What the agent does is what its game window shows: it opens the map to
-  look for ore, walks, clicks, builds. The windows can be streamed.
-- **Out of your way.** Agent clients never take focus, the keyboard or the mouse of the
-  person working on this Mac.
+- **Fair.** An agent touches only its own local client and needs no access to the server.
+  Operator tools (test fixtures, scoring) use RCON; the agents never do.
+- **Teammates.** Agents cooperate with people: they help to build and take down and fix
+  each other's mistakes.
+- **Watchable.** What an agent does is what its window shows, and the windows can be
+  streamed.
+- **Out of your way.** Agent clients never take focus, keyboard or mouse from the person
+  working on this Mac.
 
 ## Status
 
+Agents play, alone and in a team. They mostly carry out a hand-written charter by hand
+labour; they do not yet build a base that runs itself ([review](docs/review.md), ratings
+in [maturity.md](docs/maturity.md)). Factorio 2.1.25, macOS arm64.
+
 | Part | State |
 | --- | --- |
-| Bridge (input, screenshots, state queries inside the client) | Working, Factorio 2.1.25, macOS arm64 |
-| `swarm` CLI (servers and agent clients) | Working |
-| Senses and motor primitives | First set working, see [environment.md](docs/environment.md) |
-| Agent harness (skills, roles, planner, dashboard) | Designed, not built: [agents.md](docs/agents.md) |
+| Bridge (input, screenshots, state queries in the client) | Working |
+| `swarm` CLI (servers, clients, play sessions) | Working |
+| Senses, hands and routines | Working on the burner and early power stages |
+| Agent loop with a model, charters, playbooks | Working; being simplified ([agent-loop.md](docs/agent-loop.md)) |
+| Team play (task board, claims, chat) | Working with a scripted stand-in human; play with a real person not verified |
+| Evaluation | Levels 1 to 3 work for one agent; team and whole-run levels not built |
+| Dashboard (Grafana) | Working |
 
 ## Quick start
 
@@ -26,7 +35,16 @@ You need macOS on Apple Silicon, Node 26+, Xcode command line tools, and the sta
 
 ```sh
 ./swarm setup --from /path/to/factorio.app   # clones the game into runtime/, builds the bridge
-./swarm server create dev --seed 1234        # a local map
+./swarm play start --owner YOUR_INGAME_NAME  # a server and two agents; see docs/play.md
+./swarm play stop
+```
+
+Game agents call a paid model API; [play.md](docs/play.md) says what to set up.
+
+Without agents:
+
+```sh
+./swarm server create dev --seed 1234
 ./swarm server start dev
 ./swarm client start a1 --server dev         # an agent's client joins as player "a1"
 ./swarm client shot a1                       # what a1 sees right now
@@ -34,27 +52,42 @@ You need macOS on Apple Silicon, Node 26+, Xcode command line tools, and the sta
 ./swarm client stop a1 && ./swarm server stop dev
 ```
 
-To play alongside: connect your own Factorio to `127.0.0.1:<port>` (see `swarm status`).
-
 ## Documentation
 
 | Read this | To learn |
 | --- | --- |
-| [docs/play.md](docs/play.md) | Play with the agents: one command starts a server and agents, how to join and what to say |
-| [docs/environment.md](docs/environment.md) | How the pieces fit, what is allowed, how to operate it |
-| [docs/bridge.md](docs/bridge.md) | The in-client library: protocol, internals, porting to a new game version |
-| [docs/observability.md](docs/observability.md) | The dashboard (Grafana) and the stack behind it in podman (Prometheus, Loki, Tempo, Postgres): `swarm obs`, the build matrix and work log |
-| [docs/agents.md](docs/agents.md) | The agent harness design: decision ladder, goals, phases, roles, improvement loop |
-| [docs/agent-runtime.md](docs/agent-runtime.md) | The model loop: `swarm agent run`, tools, spend cap, trace |
-| [docs/goals.md](docs/goals.md) | Charters: goal trees with checks evaluated from what was looked at |
-| [docs/lessons.md](docs/lessons.md) | What the previous project taught us |
+| [play.md](docs/play.md) | Play with the agents: start, join, what to say |
+| [environment.md](docs/environment.md) | How the pieces fit, what is allowed, how to operate it |
+| [bridge.md](docs/bridge.md) | The in-client library and porting to a new game version |
+| [agents.md](docs/agents.md) | The agent design: decision ladder, goals, phases, roles |
+| [agent-runtime.md](docs/agent-runtime.md) | The model loop: `swarm agent run`, tools, spend cap, trace |
+| [agent-loop.md](docs/agent-loop.md) | How one agent decides what to do next, and the steps to get there |
+| [goals.md](docs/goals.md) | Charters: goal trees with checks |
+| [team.md](docs/team.md) | Several agents on one map |
+| [routines.md](docs/routines.md) | Coded procedures the model can call |
+| [reflexes.md](docs/reflexes.md) | Typed small-model decisions |
+| [evaluation.md](docs/evaluation.md) | How agents are tested and scored |
+| [observability.md](docs/observability.md) | The Grafana dashboard, build matrix and work log |
+| [streaming.md](docs/streaming.md) | Streaming play sessions with OBS |
+| [review.md](docs/review.md) | Outside review of 22 December and what to do next |
+| [maturity.md](docs/maturity.md) | How far each component has come, with the evidence |
+| [roadmap.md](docs/roadmap.md) | The next blocks of work and their state |
+| [workforce.md](docs/workforce.md) | The Claude Code sub-agents that develop this project |
+| [lessons.md](docs/lessons.md) | What the previous project taught us |
 
 ## Layout
 
 ```
 bridge/     native library injected into the game client (Objective-C)
-rig/        TypeScript: bridge client, senses, motor primitives, the swarm CLI
-obs/        observability as code: Grafana dashboards, Postgres schema, loader
+rig/        TypeScript: bridge client, senses, motor primitives, routines, the swarm CLI
+agent/      TypeScript: agent loop, tools, charters driver, team, reflexes
+charters/   goal trees
+playbooks/  written know-how a model loads
+reflexes/   reflex definitions and labelled cases
+eval/       evaluation cases, seeds, save manifest
+obs/        observability as code: dashboards, Postgres schema, loader
+githooks/   the guard on the main checkout
+status/     build matrix and work log
 docs/       documentation
-runtime/    game copy, servers, clients, logs (not in git)
+runtime/    game copy, servers, clients, logs, results (not in git)
 ```
