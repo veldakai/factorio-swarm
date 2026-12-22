@@ -2,7 +2,7 @@
 // routine is tested in rig/test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultTools, validateInput } from '../../src/tools.ts';
+import { defaultTools, rowFlowOut, validateInput } from '../../src/tools.ts';
 import { madeAChange } from '../../src/team.ts';
 import { ASSEMBLERS_SECONDS } from '../../../rig/src/routines/assembler-row.ts';
 import { fakeHands } from './helpers.ts';
@@ -31,4 +31,15 @@ test('inputs that cannot be read are refused by name before the hands move', asy
 test('the builders count as a change of the world, a refused call does not', () => {
   const turn = (name: string, ok: boolean) => [{ role: 'assistant', content: [{ type: 'tool_use', id: 't', name, input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: JSON.stringify({ ok }) }] }] as any;
   for (const name of ['build_plan', 'route_belt', 'build_smelter', 'build_assemblers', 'build_coal_feed']) { assert.equal(madeAChange(turn(name, true)), true, name); assert.equal(madeAChange(turn(name, false)), false, name); }
+});
+
+test('running is not enough: output_seen says whether a product was seen, and next where to look when not', () => {
+  const flow = { running: true, output: false, seconds: 1 }, end = { position: { x: 0.5, y: 6.5 }, direction: 'west' as const };
+  const row = { start: { x: 0, y: 0 }, first: { x: 2, y: 3 }, last: { x: 6, y: 3 }, chests: [], labs: [], end, packs: null, trees: 0 };
+  const belt = rowFlowOut(flow, row) as any;
+  assert.ok(belt.running && belt.output_seen === false && /output_end \(0.5, 6.5\)/.test(belt.next), JSON.stringify(belt));
+  assert.match((rowFlowOut(flow, { ...row, end: null, chests: [{ x: 2.5, y: 6.5 }] }) as any).next, /chest at 2.5, 6.5/);
+  assert.match((rowFlowOut(flow, { ...row, labs: [{ x: 2, y: 9 }] }) as any).next, /lab/);
+  assert.match((rowFlowOut({ ...flow, running: false, broken: 'no ingredients: x' }, row) as any).next, /"broken"/);
+  assert.deepEqual(rowFlowOut({ ...flow, output: true }, row), { running: true, output_seen: true });
 });

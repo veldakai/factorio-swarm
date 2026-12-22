@@ -20,7 +20,7 @@ import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
-import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type Source } from '../../rig/src/routines/assembler-row.ts';
+import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type RowFlow, type RowSummary, type Source } from '../../rig/src/routines/assembler-row.ts';
 import { fixPower, FIX_POWER, FIX_POWER_SECONDS, type FixHands } from '../../rig/src/routines/fix-power.ts';
 import { buildCoalFeed, COAL_FEED, FEED_MAX_SECONDS, MAX_BOILERS, MAX_DRILLS, MIN_DRILLS } from '../../rig/src/routines/coal-feed.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
@@ -872,6 +872,16 @@ function sourceOf(s: string): Source | 'none' | null {
 }
 const ROW_INPUTS = ['input_a', 'input_b', 'input_c'] as const;
 
+/** How the row ran, as the model reads it: "running" speaks of the machines only, so whether a product was really seen is its own field. */
+export function rowFlowOut(f: RowFlow, w: RowSummary['row']): Record<string, unknown> {
+  const again = 'call build_assemblers again with the same arguments (it only looks)';
+  const hint = f.broken ? `no product seen: mend what "broken" names, then ${again}`
+    : w?.labs.length ? `no pack seen at the end of the belt: the labs may take them all. look_at a lab (labs_show); if it has no packs, look_at the last machine and the belt behind it`
+    : w?.chests.length ? `no product seen in the chest at ${w.chests[0].x}, ${w.chests[0].y} yet: in a minute look_at that chest; if it is empty, look_at the machine above it (status, ingredients)`
+    : `no product seen at output_end${w?.end ? ` (${w.end.position.x}, ${w.end.position.y})` : ''} yet: a slow recipe takes longer. In a minute ${again}; if still none, look_at the last machine and its output inserter`;
+  return { running: f.running, output_seen: f.output, ...(f.broken ? { broken: f.broken } : {}), ...(f.labs ? { labs_show: f.labs } : {}), ...(f.output ? {} : { next: hint }) };
+}
+
 /** The build_assemblers tool: a row of machines on one recipe that feeds itself. */
 export const buildAssemblersTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_assemblers',
@@ -881,7 +891,7 @@ export const buildAssemblersTool = (interrupted?: () => Promise<boolean>): Tool 
     'Recipes with three ingredients get a second belt with long-handed inserters. Fluids are refused. ' +
     `Output belt: it runs back and ends beside the start (output_end), carry it on with route_belt. chest: a chest at every machine. labs: 1 to ${MAX_LABS} labs along the belt of a science row, at most two a machine; a belt with another science pack ended at second_pack feeds the same labs. ` +
     'Ask first with dry_run true: needs, missing, per_minute (what the machines and inserters really make) and what each input must bring a minute. If the ground is taken it names the nearest start that fits (fits_at). ' +
-    'Afterwards it looks at the first and the last machine: running, or broken with the first broken link. Call it again with the same arguments to go on or repair, with more machines to lengthen the row.',
+    'Afterwards it looks at the first and the last machine: running, or broken with the first broken link; output_seen false means no product has been seen yet, so do not report it as done. Call it again with the same arguments to go on or repair, with more machines to lengthen the row.',
   input_schema: schema({
     recipe: { type: 'string', description: 'Recipe name, for example iron-gear-wheel or automation-science-pack.' },
     machines: bounded({ type: 'integer', description: 'How many machines.' }, 1, MAX_MACHINES),
@@ -923,7 +933,7 @@ export const buildAssemblersTool = (interrupted?: () => Promise<boolean>): Tool 
       ...(w ? { start: pos1(w.start), first_machine: pos1(w.first), last_machine: pos1(w.last), ...(w.end ? { output_end: end(w.end) } : {}), ...(w.chests.length ? { chests: w.chests.map(pos1) } : {}), ...(w.labs.length ? { labs: w.labs.map(pos1) } : {}), ...(w.packs ? { second_pack: end(w.packs) } : {}), ...(w.trees ? { trees: w.trees } : {}) } : {}),
       ...(r.rates ? { per_minute: r.rates.perMinute, held_back_by: r.rates.limit } : {}), ...(r.inputs ? { inputs: r.inputs.map((x) => ({ item: x.item, needs_per_minute: x.perMinute, from: x.from })) } : {}),
       ...(some(r.bill) ? { needs: r.bill } : {}), ...(some(r.missing) ? { missing: r.missing } : {}), placed: r.placed, already_there: r.already, ...failedOut(r.failed),
-      ...(r.flow ? { running: r.flow.running, ...(r.flow.broken ? { broken: r.flow.broken } : {}), ...(r.flow.labs ? { labs_show: r.flow.labs } : {}) } : {}),
+      ...(r.flow ? rowFlowOut(r.flow, w) : {}),
       ...(r.note ? { note: r.note } : {}), ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next && !r.flow ? { next: r.next } : {}), seconds: r.seconds,
     } as ToolResult;
   },

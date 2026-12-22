@@ -301,6 +301,9 @@ joined at `second_pack`, two rows of labs, one belt that carries both ingredient
 | Build | Poles from the network on, then the row and its belts. The start tile comes last, so nothing moves before the lanes are right |
 | Watch | The first machine, the last one, two labs and the end of the output, for up to 40, 60 and 45 s. Names the first broken link: no power, no recipe, no ingredients (with the place where they stop, or the wrong item), full output |
 
+The tool answers `running` (the machines work) and, apart from it, `output_seen` (a product was seen at the end of the belt or in the
+chest). When that is false, `next` says where to look. With labs it can be false although all is well: they may take every pack.
+
 - Three ingredients (inserters): a second belt beside the first, reached by long-handed inserters. They come with the same
   technology as assembling machine 1, so no other way is needed before it. With three belts the tool chooses which one becomes the
   second, so that they need not cross.
