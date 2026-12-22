@@ -154,7 +154,7 @@ function howCheck(g: Goal): string {
 }
 
 /** What the prompt adds from Memory: the known list, and the remembered ones a look_at should go to. */
-export type PromptExtras = { team?: string[]; known?: string[]; hover?: string[]; /** The goal is about burner machines: refuel_round settles it in one call. */ refuel?: boolean; /** The goal was blocked: what unblockLines says. */ blocked?: string[]; /** Goals earlier stages left open (dutyLines). */ duties?: string[] };
+export type PromptExtras = { /** Jobs that come before the goal: they stand above it. */ first?: string[]; team?: string[]; known?: string[]; hover?: string[]; /** The goal is about burner machines: refuel_round settles it in one call. */ refuel?: boolean; /** The goal was blocked: what unblockLines says. */ blocked?: string[]; /** Goals earlier stages left open (dutyLines). */ duties?: string[] };
 
 /** The goal text one task gets: the charter, the goal, what Memory holds of what the agent built, and the short last-attempt line. */
 export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefined, lastReport?: string, outline?: string[], extras: PromptExtras = {}): string {
@@ -163,7 +163,8 @@ export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefi
     `Charter ${charter.name} v${charter.version}: ${charter.text}`,
     ...(profile ? [`Profile: ${profile}`] : []),
     ...(outline?.length ? ['The charter expects these goals, in this order (x = done):', ...outline] : []),
-    `Your goal now: ${goal.title}`,
+    ...extras.first ?? [],
+    `Your goal ${extras.first?.length ? 'after that' : 'now'}: ${goal.title}`,
     `It counts as done ${howChecked(goal)}. Only what you have looked at counts, so look before you finish.`,
   ];
   if (verdict?.status === 'unknown' && verdict.look) lines.push(`Right now it is unknown (${verdict.reason}); the look ${verdict.look} would settle it.`);
@@ -491,7 +492,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const blocked = new Map<string, Blocked>();
   const setAside = (): Blocked[] => [...blocked.values()].filter((x) => !x.trying);
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
-  const openDuties = async (): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t), first = await o.orders?.().catch(() => []) ?? []; return [...(attack ? [attack] : []), ...first.map((x) => `First job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now; when it stands already, say so once in chat and go on with your goal.`), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
+  /** What the owner's side put first for this agent: in a goal's prompt it stands above the goal. */
+  const firstJobs = async (): Promise<string[]> => ((await o.orders?.().catch(() => [])) ?? []).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works; when it stands already, say so once in chat.`);
+  const openDuties = async (withFirst = true): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const tech = own<{ current: { name: string } | null; researched?: string[] }>('technologies'), hud = own<{ name: string } | null>('research');
@@ -754,7 +757,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const fails = (final ? [...new Set([...was?.goals.values() ?? []].flat())] : was?.goals.get(goal.id)) ?? [];
       const retry = fails.length ? unblockLines(memory, b.tick, final ? blocking() : [goal], b.standings(), fails, await bodyAt()) : [];
       const verdict = b.standing(goal.id);
-      const text = await identity() + (final ? [finalText(await known()), ...retry].join('\n') : goalText(charter, goal, verdict, reports.get(goal.id), outline(), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, verdict), refuel: burnerGoal(goal), blocked: retry, duties: await openDuties() })
+      const text = await identity() + (final ? [finalText(await known()), ...retry].join('\n') : goalText(charter, goal, verdict, reports.get(goal.id), outline(), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, verdict), refuel: burnerGoal(goal), blocked: retry, first: await firstJobs(), duties: await openDuties(false) })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '')) + await deathText();
       /** Whether what this turn works on holds now: the fresh verdict, so a goal that was done before and broke is not taken for repaired. */
       const holdsNow = (): boolean => (final ? !b.failing().length : b.standing(goal!.id).status === 'done');

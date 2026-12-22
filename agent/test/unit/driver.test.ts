@@ -281,5 +281,6 @@ test('what a human put first on the board stands in the prompt of the agent it n
   await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal,
     orders: async () => ['NOW a1: take the iron belt out of the coal patch'],
     runOne: async (goal) => { prompts.push(goal); ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok' } as any; } });
-  assert.match(prompts[0]!, /First job, before your goal, .*NOW a1: take the iron belt/);
+  assert.match(prompts[0]!, /Your FIRST job, before your goal, .*NOW a1: take the iron belt[^]*Your goal after that: /);
+  assert.equal(prompts[0]!.split('Your FIRST job').length, 2, 'said once');
 });
