@@ -22,11 +22,16 @@ export const MAX_KEPT = 300;
 /** The most entities one job names (one build_plan call). */
 export const MAX_JOB = 30;
 const SCAN_EVERY_MS = 5000;
+/** The timer's read: a "destroyed" alert stays in the player's list for 30 s only, whatever the agent is doing meanwhile. */
+export const WATCH_MS = 10_000;
+/** A cheap thing with nothing else of the base this near gets one job turn. */
+export const NEAR_TILES = 24;
+const CHEAP = new Set(['wall', 'gate', 'transport-belt', 'pipe', 'pipe-to-ground', 'electric-pole']);
 
 /** A group given up this often is dropped: the job's turns are capped for good. */
 export const GIVE_UPS = 2;
 
-export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number };
+export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** Something of the base that is not cheap was known near it. */ near?: boolean };
 
 const BELT = /transport-belt$/;
 const LINE_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'inserter', 'electric-pole', 'mining-drill', 'pipe', 'pipe-to-ground']);
@@ -58,10 +63,21 @@ export function lookedAt(memory: Memory, name: string, p: Pos): { direction?: nu
   return out;
 }
 
+/** The belts this agent remembers standing beside a place. */
+function lookedBeside(memory: Memory, p: Pos): Shown[] {
+  return [0, 4, 8, 12].flatMap((d) => {
+    const q = { x: p.x + STEP[d]![0], y: p.y + STEP[d]![1] };
+    return ['transport-belt', 'fast-transport-belt', 'express-transport-belt', 'turbo-transport-belt'].flatMap((name) => {
+      const { direction } = lookedAt(memory, name, q);
+      return direction === undefined ? [] : [{ name, ...q, direction }];
+    });
+  });
+}
+
 /** Where this agent knows the base to be. */
-const basePlaces = (memory: Memory): Pos[] => ['placed', 'at'].flatMap((kind) => memory.keys(kind).flatMap((k) => {
-  const p = memory.recall<{ position?: Pos }>(kind, k, { tick: 0, wall: 0 })?.value.position;
-  return p ? [p] : [];
+const basePlaces = (memory: Memory): (Pos & { name?: string })[] => ['placed', 'at'].flatMap((kind) => memory.keys(kind).flatMap((k) => {
+  const v = memory.recall<{ position?: Pos; name?: string }>(kind, k, { tick: 0, wall: 0 })?.value;
+  return v?.position ? [{ ...v.position, ...(v.name ? { name: v.name } : {}) }] : [];
 }));
 
 /** Puts one agent's read into the list: new losses, what stands again, what the team took down itself, where it is still hot. */
@@ -75,9 +91,11 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     const known = lookedAt(memory, l.name, l);
     l.direction ??= known.direction;
     l.recipe ??= known.recipe;
+    if (BELT.test(l.name) && !l.ends?.length) l.ends = lookedBeside(memory, l);
   };
   book.list = book.list.filter((l) => now - l.at < KEEP_MS && l.tick <= read.tick); // a later tick is another game's
-  const base = basePlaces(memory);
+  const base: (Pos & { name?: string })[] = basePlaces(memory);
+  const solid = base.filter((p) => p.name && !CHEAP.has(p.name.replace(/^.*(transport-belt|wall|electric-pole)$/, '$1')));
   if (!base.length) base.push(read.position);
   for (const lost of read.lost) {
     if (!BUILDINGS.has(lost.kind) || !base.some((p) => dist(p, lost) <= FAR_TILES)) continue;
@@ -90,56 +108,84 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
   }
   for (const l of book.list) {
     const seen = read.places.find((p) => p.name === l.name && same(p, l));
-    if (seen?.stands) l.done = true;
+    if (seen?.stands || seen?.taken) l.done = true; // built again, or something else stands there now
     else if (seen) l.ends = seen.ends;
     if (book.removals.some((r) => r.name === l.name && same(r, l) && r.at >= l.at)) l.done = true;
+    if (!l.done && solid.some((p) => dist(p, l) <= NEAR_TILES && !same(p, l))) l.near = true;
     if (!l.done) recall(l);
   }
   book.list = book.list.slice(-MAX_KEPT);
   book.hot = [...book.hot.filter((h) => now - h.at < QUIET_MS && !read.hot.some((p) => dist(p, h) < 4)), ...read.hot.map((p) => ({ x: p.x, y: p.y, at: now }))].slice(-100);
 }
 
-/** The belt directions: the known ones stay, the rest follow the line from the ends that stand (forwards from a feeder, else back from where it goes on). */
+/**
+ * The belt directions: the known ones stay, the rest follow the line from the ends that stand, and only where one answer fits:
+ * straight on first, a turn only into the one belt beside that can be its continuation. A belt left out is not known.
+ */
 export function beltDirections(lost: Loss[]): Map<Loss, number> {
   const belts = lost.filter((l) => BELT.test(l.name));
   const ends: Shown[] = lost.flatMap((l) => l.ends ?? []).filter((e) => e.direction !== undefined && !belts.some((b) => same(b, e)));
   const out = new Map<Loss, number>(belts.flatMap((b) => (b.direction !== undefined ? [[b, b.direction]] : [])));
   const at = (p: Pos) => belts.find((b) => same(b, p));
   const ahead = (p: Pos, d: number): Pos => ({ x: p.x + STEP[d]![0], y: p.y + STEP[d]![1] });
-  const around = (p: Pos) => [0, 4, 8, 12].map((d) => ahead(p, d));
-  /** The way items come into this tile. */
-  const feed = (p: Pos): number | undefined => {
-    for (const e of ends) if (same(ahead(e, e.direction!), p)) return e.direction;
-    for (const [b, d] of out) if (same(ahead(b, d), p)) return d;
-    return undefined;
+  const back = (d: number) => (d + 8) % 16;
+  /** The belt on the tile d from p, lost or standing, and its direction where known; not one that points back at p. */
+  const next = (p: Pos, d: number): { lost?: Loss; direction?: number } | undefined => {
+    const q = ahead(p, d), l = at(q), direction = l ? out.get(l) : ends.find((e) => same(e, q))?.direction;
+    return (l || direction !== undefined) && direction !== back(d) ? { ...(l ? { lost: l } : {}), ...(direction !== undefined ? { direction } : {}) } : undefined;
   };
-  /** A standing belt beside p that the line can go on into, straight on preferred. */
-  const exit = (p: Pos, coming: number | undefined): number | undefined => {
-    const open = ends.filter((e) => toward(p, e) !== undefined && !same(ahead(e, e.direction!), p)).map((e) => toward(p, e)!);
-    return coming !== undefined && open.includes(coming) ? coming : open[0];
+  /** The ways items come into this tile, from anything but `except`. */
+  const feeds = (p: Pos, except?: Pos): number[] => [0, 4, 8, 12].filter((d) => {
+    const q = ahead(p, back(d));
+    if (except && same(q, except)) return false;
+    const l = at(q);
+    return (l ? out.get(l) : ends.find((e) => same(e, q))?.direction) === d;
+  });
+  /** A turn from b towards d can be the line going on: a lost belt nothing else feeds, or a standing one that runs on that way. */
+  const goesOn = (b: Pos, d: number): boolean => {
+    const n = next(b, d);
+    if (!n) return false;
+    return n.lost && !out.has(n.lost) ? !feeds(n.lost, b).length : n.direction === d;
   };
-  // forwards: a fed tile points at the next lost one (straight on first), else into what stands, else on as it came
-  for (let moved = true; moved;) {
-    moved = false;
+  const straightOn = (): boolean => {
+    let moved = false;
     for (const b of belts) {
-      const coming = out.has(b) ? undefined : feed(b);
-      if (coming === undefined) continue;
-      const free = around(b).map(at).filter((n): n is Loss => !!n && !out.has(n));
-      const straight = free.find((n) => same(n, ahead(b, coming)));
-      out.set(b, straight ? coming : free[0] ? toward(b, free[0])! : exit(b, coming) ?? coming);
+      const [coming, more] = out.has(b) ? [] : feeds(b);
+      if (coming === undefined || more !== undefined) continue;
+      const n = next(b, coming);
+      if (!n) continue;
+      const sides = [(coming + 4) % 16, (coming + 12) % 16];
+      // a standing belt that leads away beside it, or a bend ahead with a free line beside: two answers
+      if (sides.some((d) => goesOn(b, d) && (!next(b, d)!.lost || (!n.lost && n.direction !== coming)))) continue;
+      out.set(b, coming);
       moved = true;
     }
-  }
-  // backwards: the line's start was taken too
-  for (let moved = true; moved;) {
-    moved = false;
-    for (const b of belts) {
-      if (out.has(b)) continue;
-      const next = around(b).map(at).find((n): n is Loss => !!n && out.has(n) && !same(ahead(n, out.get(n)!), b));
-      const d = next ? toward(b, next) : exit(b, undefined);
-      if (d !== undefined) { out.set(b, d); moved = true; }
-    }
-  }
+    return moved;
+  };
+  /** One end of a line: turn into the one belt that goes on, or (nothing beside) end as it came. */
+  const turn = (): boolean => belts.some((b) => {
+    const [coming, more] = out.has(b) ? [] : feeds(b);
+    if (coming === undefined || more !== undefined || next(b, coming)) return false;
+    const beside = [(coming + 4) % 16, (coming + 12) % 16].filter((d) => next(b, d));
+    const on = beside.filter((d) => goesOn(b, d));
+    const d = on.length === 1 ? on[0] : beside.length ? undefined : coming;
+    if (d !== undefined) out.set(b, d);
+    return d !== undefined;
+  });
+  /** The line's start was taken too: the way into what is known. */
+  const backwards = (): boolean => belts.some((b) => {
+    if (out.has(b)) return false;
+    const fed = feeds(b);
+    if (fed.length === 1) return false; // its line was followed forwards: what is left open there stays open
+    const around = [0, 4, 8, 12].filter((d) => next(b, d));
+    const straight = around.filter((d) => next(b, d)!.direction === d);
+    const only = around.length === 1 && !fed.length ? around[0]! : undefined;
+    const nd = only === undefined ? undefined : next(b, only)!.direction;
+    const d = straight.length === 1 ? straight[0] : !straight.length && nd !== undefined && !feeds(ahead(b, only!), b).length ? only : undefined;
+    if (d !== undefined) out.set(b, d);
+    return d !== undefined;
+  });
+  while (straightOn() || turn() || backwards());
   return out;
 }
 
@@ -164,7 +210,15 @@ function rank(book: LossBook, l: Loss): number {
 export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | undefined {
   const now = book.now;
   const free = (l: Loss) => !l.by || l.by === agent || book.absent(l.by);
-  const ready = groups(book.list.filter((l) => !l.done)).filter((g) => g.every((l) => free(l) && (l.restUntil ?? 0) <= now)
+  const all = groups(book.list.filter((l) => !l.done));
+  for (const g of all) { // a new loss joined two holders' groups: one of them has it all, or neither could take it
+    const n = new Map<string, number>();
+    for (const l of g) if (l.by && !book.absent(l.by)) n.set(l.by, (n.get(l.by) ?? 0) + 1);
+    if (n.size < 2) continue;
+    const winner = [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0];
+    for (const l of g) if (l.by) l.by = winner;
+  }
+  const ready = all.filter((g) => g.every((l) => free(l) && (l.restUntil ?? 0) <= now)
     && !g.some((l) => now - l.at < QUIET_MS || book.hot.some((h) => now - h.at < QUIET_MS && dist(h, l) <= HOT_TILES)));
   const near = (g: Loss[]) => Math.min(...g.map((l) => dist(l, from)));
   const best = (g: Loss[]) => Math.min(...g.map((l) => rank(book, l)));
@@ -176,31 +230,43 @@ export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | u
   return g.sort((a, b) => rank(book, a) - rank(book, b) || dist(a, from) - dist(b, from));
 }
 
+/** Only cheap things, with nothing else of the base known near: not worth more than one try. */
+const lone = (book: LossBook, g: Loss[]): boolean =>
+  g.every((l) => CHEAP.has(l.kind) && !l.near && !l.ends?.length && !book.turrets.some((t) => dist(t, l) <= NEAR_TILES));
+
+const summary = (group: Loss[]): { what: string; centre: string } => {
+  const counts = new Map<string, number>();
+  for (const l of group) counts.set(l.name, (counts.get(l.name) ?? 0) + 1);
+  return { what: [...counts].map(([n, c]) => `${c} ${n}`).join(', '), centre: `${Math.round(group.reduce((s, l) => s + l.x, 0) / group.length)}, ${Math.round(group.reduce((s, l) => s + l.y, 0) / group.length)}` };
+};
+
 /** The job as the model reads it. */
 export function rebuildText(group: Loss[]): string {
   const dirs = beltDirections(group);
   const directed = (l: Loss) => BELT.test(l.name) || ['underground-belt', 'splitter', 'inserter', 'mining-drill'].includes(l.kind);
   const entries: object[] = [], unknown: Loss[] = [];
+  const beside = (l: Loss) => {
+    const ends = (l.ends ?? []).map((e) => `${e.name} at ${e.x}, ${e.y}${e.direction === undefined ? '' : ` running ${DIRS[e.direction]}`}`);
+    return ends.length ? `standing beside it: ${ends.join(', ')}` : 'no belt seen standing beside it';
+  };
   for (const l of group.slice(0, MAX_JOB)) {
     const d = dirs.get(l) ?? l.direction;
     if (directed(l) && (d === undefined || (l.kind === 'underground-belt' && !l.underground))) { unknown.push(l); continue; }
     entries.push({ name: l.name, x: l.x, y: l.y, ...(directed(l) ? { direction: DIRS[d!] } : {}), ...(l.recipe ? { recipe: l.recipe } : {}), ...(l.underground ? { underground: l.underground } : {}) });
   }
-  const counts = new Map<string, number>();
-  for (const l of group) counts.set(l.name, (counts.get(l.name) ?? 0) + 1);
-  const what = [...counts].map(([n, c]) => `${c} ${n}`).join(', ');
-  const centre = `${Math.round(group.reduce((s, l) => s + l.x, 0) / group.length)}, ${Math.round(group.reduce((s, l) => s + l.y, 0) / group.length)}`;
+  const { what, centre } = summary(group);
   return [
     `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). Craft or fetch the parts, all at once.`,
     entries.length ? `Then call build_plan with anchor_x 0, anchor_y 0, dry_run false, partial true, entities ${JSON.stringify(entries)}` : '',
-    unknown.length ? `Which way these faced is not known: ${unknown.map((l) => `${l.name} at ${l.x}, ${l.y}`).join('; ')}. Look at what stands beside them (look_around) and build them as the line runs.` : '',
+    unknown.length ? `Which way these faced is not known: ${unknown.map((l) => `${l.name} at ${l.x}, ${l.y} (${beside(l)})`).join('; ')}. Look at what stands beside them (look_around) and build them as the line runs.` : '',
     group.some((l) => l.kind === 'ammo-turret') ? 'Load 10 magazines into each turret you build.' : '',
     group.length > MAX_JOB ? `${group.length - MAX_JOB} more follow in the next such job.` : '',
     'Then call finish_task with status done.',
   ].filter(Boolean).join('\n');
 }
 
-export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number };
+export type LossFailure = 'read' | 'board' | 'job';
+export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void };
 
 /** One agent's end of the list: scan() notes what its alerts and screen say; job() is the rebuild job when it is this agent's turn. */
 export function lossTracker(o: LossTrackerOptions) {
@@ -208,26 +274,35 @@ export function lossTracker(o: LossTrackerOptions) {
   let scannedAt = -Infinity, position: Pos = { x: 0, y: 0 }, scanning: Promise<void> | undefined;
   let held = { key: '', turns: 0, left: 0 };
   const asked = new Set<string>();
+  const told = new Set<LossFailure>();
+  const fail = (kind: LossFailure, e: unknown): undefined => {
+    if (!told.has(kind)) { told.add(kind); o.failed?.(kind, String((e as Error)?.message ?? e).slice(0, 300)); }
+    return undefined;
+  };
   const read = async () => {
-    const places = await o.board.losses(o.agent, (book) => book.list.filter((l) => !l.done));
-    const r = await o.read(places);
-    position = r.position;
-    await o.board.losses(o.agent, (book) => noteLosses(book, r, o.memory, asked));
+    let kind: LossFailure = 'board';
+    try {
+      const places = await o.board.losses(o.agent, (book) => book.list.filter((l) => !l.done));
+      kind = 'read';
+      const r = await o.read(places);
+      position = r.position;
+      kind = 'board';
+      if (places.length || r.lost.length || r.hot.length) await o.board.losses(o.agent, (book) => noteLosses(book, r, o.memory, asked));
+    } catch (e) { fail(kind, e); }
   };
   /** At most every 5 s. A failed read or a busy board is no news. */
   const scan = (): Promise<void> => {
     if (!scanning && now() - scannedAt >= SCAN_EVERY_MS) {
       scannedAt = now();
-      scanning = read().catch(() => undefined).finally(() => { scanning = undefined; });
+      scanning = read().finally(() => { scanning = undefined; });
     }
     return scanning ?? Promise.resolve();
   };
-  return {
-    scan,
-    async job(): Promise<string | undefined> {
+  const next = async (): Promise<string | undefined> => {
       if (!scanning) scannedAt = -Infinity; // a job is given on what is there now
       await scan();
-      return o.board.losses(o.agent, (book) => {
+      let left: string | undefined; // a group given up after its one try
+      const text = await o.board.losses(o.agent, (book) => {
         const g = claimGroup(book, o.agent, position);
         if (!g) return undefined;
         // the group is known by its members: progress (fewer of them) gives the turns back
@@ -235,12 +310,14 @@ export function lossTracker(o: LossTrackerOptions) {
         const again = key.some((k) => held.key.split(';').includes(k));
         if (!again || g.length < held.left) held = { key: '', turns: 0, left: g.length };
         held.key = key.join(';');
-        if (held.turns >= JOB_TURNS) {
+        const cheap = lone(book, g);
+        if (held.turns >= (cheap ? 1 : JOB_TURNS)) {
+          if (cheap) { const s = summary(g); left = `Not rebuilt after one try, far from the rest of the base: ${s.what} round ${s.centre}.`; }
           for (const l of g) {
             delete l.by;
             l.restUntil = book.now + REST_MS;
             l.gaveUp = (l.gaveUp ?? 0) + 1;
-            if (l.gaveUp >= GIVE_UPS) l.done = true;
+            if (cheap || l.gaveUp >= GIVE_UPS) l.done = true;
           }
           held = { key: '', turns: 0, left: 0 };
           return undefined;
@@ -248,6 +325,19 @@ export function lossTracker(o: LossTrackerOptions) {
         held.turns++;
         return rebuildText(g);
       });
+      if (left) await o.board.message(o.agent, 'lead', left);
+      return text;
+  };
+  return {
+    scan,
+    /** The read under way, if any. */
+    idle: (): Promise<void> => scanning ?? Promise.resolve(),
+    /** Reads on a timer of its own, so that an alert is seen inside a long tool, a walk, a wait or a fight. Returns the stop. */
+    watch(everyMs: number = WATCH_MS): () => void {
+      const timer = setInterval(() => void scan(), everyMs);
+      timer.unref();
+      return () => clearInterval(timer);
     },
+    job: (): Promise<string | undefined> => next().catch((e) => fail('job', e)),
   };
 }

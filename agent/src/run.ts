@@ -123,7 +123,9 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
   /** SIGINT or SIGTERM of the process: a charter run writes its last evaluate span and ends as stopped (interrupted). */
   signal?: AbortSignal;
   /** How often a changed memory is written to disk while resume is on (default 5 s). */
-  saveEveryMs?: number };
+  saveEveryMs?: number;
+  /** How often the destroyed-alerts are read on their own timer (default 10 s, agent/src/losses.ts). */
+  lossEveryMs?: number };
 
 /**
  * Connects, runs the task, always closes the connection. Returns the lines to print; throws one-line errors.
@@ -179,7 +181,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     void team.board.standing(a.agent, standingOf(c, fighting)).catch(() => undefined).finally(() => { noting = false; });
   };
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
-  const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses }) : undefined;
+  const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses,
+    failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined;
   const combat = read && team ? async () => { void losses?.scan(); const c = await read(); note(c, false); return c; } : read;
   // During a fight (the tool or self-defence) nothing else reads the screen: say where this agent is and that it fights.
   const duringFight = read && team ? () => {
@@ -263,6 +266,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     : undefined;
   const halt = () => conn.halt?.();
   d.signal?.addEventListener('abort', halt, { once: true }); // at once on the signal, so the abandoned tool stops as early as possible
+  // The alerts last 30 s: read them beside whatever the agent does (tools, waits, walks, fights). Reads only, ends with the run.
+  const unwatch = losses?.watch(d.lossEveryMs);
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
@@ -367,6 +372,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const ok = out.kind === 'done' && !out.problem;
     return [...describeOutcome(out, file), ...touchLine(hands), summaryLine(out.kind === 'done' ? (out.claim?.status === 'blocked' ? 'blocked' : out.problem ? 'problem' : 'done') : out.reason === 'max_steps' ? 'capped' : 'stopped', ok ? 1 : 0, 1, out.steps, out.costUsd, startedMs), ...await telemetryLine(tele)];
   } finally {
+    unwatch?.();
     // A killed run may have a primitive in flight that holds a key or has the map open: put the client back to the plain game
     // view before the connection closes. Bounded well inside the supervisor's wait (30 s) and this process's own exit timer (20 s).
     if (d.signal?.aborted) {

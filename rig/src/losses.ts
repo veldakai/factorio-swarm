@@ -12,7 +12,7 @@ export const MAX_PLACES = 200;
 export type Shown = Pos & { name: string; direction?: number; recipe?: string; underground?: 'input' | 'output' };
 export type Lost = Shown & { kind: string; tick: number };
 /** A place asked about that is on screen: whether that thing stands there, and the belts beside it. */
-export type Place = Pos & { name: string; stands: boolean; ends: Shown[] };
+export type Place = Pos & { name: string; stands: boolean; /** Another building stands there now. */ taken?: boolean; ends: Shown[] };
 export type LossRead = { tick: number; position: Pos; lost: Lost[]; /** Under attack or enemies on screen. */ hot: Pos[]; places: Place[] };
 
 const LOSSES = `local P = game.get_player(A.player)
@@ -56,9 +56,15 @@ for _, e in ipairs(surf.find_entities_filtered{area = {{o.x - hw, o.y - hh}, {o.
   local p = e.position
   if #out.hot < 80 and seen(p.x, p.y) then out.hot[#out.hot+1] = {x = p.x, y = p.y} end
 end
+local loose = {['entity-ghost'] = true, ['tile-ghost'] = true, character = true, car = true, ['spider-vehicle'] = true, ['combat-robot'] = true, ['construction-robot'] = true, ['logistic-robot'] = true, ['item-entity'] = true}
 for _, w in ipairs(A.places) do
   if seen(w.x, w.y) then
     local r = {name = w.name, x = w.x, y = w.y, stands = surf.count_entities_filtered{position = {w.x, w.y}, name = w.name, force = P.force} > 0, ends = {}}
+    if not r.stands then
+      for _, e in ipairs(surf.find_entities_filtered{position = {w.x, w.y}, force = P.force}) do
+        if not loose[e.type] then r.taken = true end
+      end
+    end
     for _, d in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}}) do
       for _, e in ipairs(surf.find_entities_filtered{position = {w.x + d[1], w.y + d[2]}, type = {'transport-belt', 'underground-belt', 'splitter'}, force = P.force}) do
         r.ends[#r.ends+1] = facts(e, {name = e.name, x = e.position.x, y = e.position.y})

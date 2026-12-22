@@ -151,14 +151,16 @@ Working in unit tests only; the sense has not run against a game.
 | Step | What happens |
 | --- | --- |
 | Notice | Each agent's "destroyed" alerts go into one list on the board: name, place, time, and the direction and recipe from a ghost or an earlier look of any agent. Losses over 150 tiles from the base are left out. |
-| Leave the list | The thing is seen standing on an agent's screen (its own, a teammate's or a human's work), or the team took it down. |
+| Leave the list | The thing, or another building on its tile, is seen on an agent's screen (its own, a teammate's or a human's work), or the team took it down. |
 | Wait | A group (losses within 8 tiles of each other) is left until 45 s after its last loss, attack alert or biter seen within 24 tiles. |
 | Job | One agent gets the nearest group as a model turn before its goal: a `build_plan` call with every entry. Lines and uncovered turrets come first, covered turrets last. |
-| Belt directions | From the earlier look; else from the belts that still stand at the ends. A direction that cannot be worked out is said, not guessed. |
-| Limits | 3 turns for a group, a 10 min rest, 3 more, then dropped. A silent holder (3 min) loses it. Entries last 1 h. |
+| Belt directions | From the earlier look; else from the belts that stand (seen now or remembered) where one answer fits. Otherwise the job says the direction is unknown and which belts stand beside it. |
+| Limits | 3 turns for a group, a 10 min rest, 3 more, then dropped. Walls, poles, pipes and belts with nothing else of the base within 24 tiles get 1 turn, then a board message to `lead`. A silent holder (3 min) loses its group. Two groups joined by a new loss go to one holder. Entries last 1 h. |
 
-It runs in stay mode with a board (`agent/src/losses.ts`, `rig/src/losses.ts`). The alerts
-are read along with the combat reads, at most every 5 s.
+It runs in stay mode with a board (`agent/src/losses.ts`, `rig/src/losses.ts`). The game keeps
+a "destroyed" alert for 30 s, so a timer in the agent process reads them every 10 s, whatever
+the agent is doing (and along with the combat reads, at most every 5 s). The timer presses
+nothing and ends with the run. Each kind of failure leaves one `losses_failed` trace span.
 
 ## Telling who built a thing
 
