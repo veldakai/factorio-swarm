@@ -362,6 +362,9 @@ export type Hovered = {
    * Nothing of the network is read: a player sees the machine's status icon and whether it is connected, not the network's production.
    */
   electric?: { connected: boolean; charge?: number };
+  fluid?: { name: string; amount: number }; // pipes, pipe-to-ground, tanks: what is in them
+  /** Machines with fluid boxes: the arrows alt mode draws. pipe_tile is the middle of the tile a pipe must stand on to join. */
+  fluid_connections?: { flow: string; fluid?: string; pipe_tile: Pos; joined?: string }[];
 };
 
 export const HOVERED = PRE + `
@@ -429,8 +432,37 @@ if t == 'assembling-machine' or t == 'furnace' then
   local r = e.get_recipe() or (t == 'furnace' and e.previous_recipe and e.previous_recipe.name)
   if r then recipe = type(r) == 'string' and r or r.name end
 end
+-- what alt mode and the hover panel show of fluids
+local fluid, ports
+if t == 'pipe' or t == 'pipe-to-ground' or t == 'storage-tank' then
+  local f = e.get_fluid(1)
+  if f then fluid = {name = f.name, amount = math.floor(f.amount)} end
+elseif e.fluids_count > 0 then
+  local of = {input = {}, output = {}} -- the recipe's fluids, in the order of the machine's boxes
+  local r = t == 'assembling-machine' and e.get_recipe()
+  if r then
+    for _, i in ipairs(r.ingredients) do if i.type == 'fluid' then table.insert(of.input, i.name) end end
+    for _, p in ipairs(r.products) do if p.type == 'fluid' then table.insert(of.output, p.name) end end
+  end
+  if t == 'mining-drill' and e.mining_target then
+    for _, p in ipairs(e.mining_target.prototype.mineable_properties.products or {}) do if p.type == 'fluid' then of.output[1] = p.name end end
+  end
+  local nth = {input = 0, output = 0}
+  for i = 1, e.fluids_count do
+    local conns, held, counted = e.get_fluid_box_pipe_connections(i), e.get_fluid(i), false
+    for _, c in ipairs(conns) do
+      local way = c.flow_direction
+      if c.connection_type == 'normal' and c.target_position then
+        if nth[way] and not counted then nth[way] = nth[way] + 1 counted = true end
+        ports = ports or {}
+        ports[#ports + 1] = {flow = way, fluid = (held and held.name) or (nth[way] and of[way][nth[way]]) or nil,
+          pipe_tile = c.target_position, joined = c.target and c.target.name or nil}
+      end
+    end
+  end
+end
 local faces = t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' or t == 'inserter'
-return J{name = e.name, type = t, position = e.position, recipe = recipe, electric = el, direction = faces and e.direction or nil,
+return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, position = e.position, recipe = recipe, electric = el, direction = faces and e.direction or nil,
   status = e.status and rev(defines.entity_status, e.status) or nil,
   marked = e.to_be_deconstructed() or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,

@@ -268,7 +268,9 @@ build and the repeat call work as in `route_belt`; the same pure router is used 
 | Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
 | Belts are passed underground; water, cliffs and buildings are gone round or under | |
 
-`from` and `to` are the free tiles beside the two fluid connections. The result gives `needs` (pipe, pipe-to-ground),
+`from` and `to` are the free tiles beside the two fluid connections (`look_at` a machine: `fluid_connections`).
+`set_recipe` works on a refinery and a chemical plant, and `build_plan` places a turned refinery
+(`rig/test/live/fluid-machines.test.ts`). The result gives `needs` (pipe, pipe-to-ground),
 `missing`, `iron_plates` (for all of it and for what is missing) and, once built, `from_end` and `to_end`: the fluid
 boxes that end really joined and the fluid in the pipe there, read from the game.
 

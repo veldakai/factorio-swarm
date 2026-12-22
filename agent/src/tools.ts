@@ -300,6 +300,8 @@ function hoveredOut(v: Hovered): Record<string, unknown> {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
   }
+  if (v.fluid) out.fluid = v.fluid;
+  if (v.fluid_connections) out.fluid_connections = v.fluid_connections.map((c) => ({ ...c, pipe_tile: pos(c.pipe_tile) }));
   return out;
 }
 
@@ -344,7 +346,7 @@ const REACH_NOTE = ' The character may have moved: when it walked, the result ha
 export const lookAt: Tool = {
   name: 'look_at',
   description:
-    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, what lies on a belt there, what a drill drops on. ' +
+    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, what lies on a belt there, what a drill drops on, the fluid in a pipe or tank, and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
     'If the thing is off screen it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
     'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do.',
