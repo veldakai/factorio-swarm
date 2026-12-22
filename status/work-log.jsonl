@@ -697,3 +697,4 @@
 {"at":"2026-12-22T21:59:54.101Z","item":"repair-duty","phase":"accepted"}
 {"at":"2026-12-22T22:01:00.536Z","item":"ammo-from-stock","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"stock choice by use, failed stocks skipped, attack-side refusal, orders first"}
 {"at":"2026-12-22T22:01:48.625Z","item":"near-coordinates","phase":"review","note":"landed effba1c, waiting for review"}
+{"at":"2026-12-22T22:06:39.027Z","item":"clear-bigger-nest","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of ccca6d7..6c03863 before loading into the running game"}
