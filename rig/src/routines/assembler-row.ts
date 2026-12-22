@@ -21,7 +21,7 @@ import { buildPlan, type PlanEntry } from './build-plan.ts';
 import { BELT, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground } from './belt-route.ts';
 import { endOf, lanesAt, nextBelt, type Belt, type BeltEnd, type SmelterHands } from './smelter.ts';
 
-export const ASSEMBLERS = { name: 'build_assemblers', version: 1 } as const;
+export const ASSEMBLERS = { name: 'build_assemblers', version: 2 } as const;
 export const MAX_MACHINES = 12;
 export const MAX_LABS = 10;
 export const MACHINES = ['assembling-machine-1', 'assembling-machine-2'] as const;
@@ -197,7 +197,7 @@ export function poleLine(g: Ground, standingPoles: Pos[], own: Pos[]): Pos[] | n
 /** What the look at the land showed: the tiles as a belt sees them and the buildings. */
 export type RowSurvey = { ground: Ground; entities: Belt[] };
 export type Source = BeltEnd | 'chest';
-export type RowPlace = { start: Pos; swap: boolean; /** The belts from the sources to the row. */ links: PlanEntry[]; /** The poles from the network to the row. */ line: PlanEntry[]; trees: number };
+export type RowPlace = { start: Pos; swap: boolean; /** Which source goes to which place: first lane, second lane, second belt. */ order: number[]; /** The belts from the sources to the row. */ links: PlanEntry[]; /** The poles from the network to the row. */ line: PlanEntry[]; trees: number };
 /** How far (tiles, each axis) a free place for the start is looked for when the one given does not fit. */
 export const MAX_MOVE = 14;
 /** Trees and rocks on the site at most: each takes a few seconds to clear. */
@@ -233,6 +233,8 @@ export function placeRow(w: RowSurvey, spec: Omit<RowSpec, 'swap'>, start: Pos, 
     return { bad: trees > MAX_TREES ? trees + ' trees and rocks on the site' : null, trees };
   };
   const swaps = stands ? [stands.swap] : spec.feeds.length > 1 && !spec.joined ? [false, true] : [false];
+  // The row does not mind which of three belts is the second one: the order that needs no crossing wins.
+  const orders = spec.feeds.length === 3 && !spec.joined && !spec.feeds.includes('chest') ? [[0, 1, 2], [0, 2, 1], [1, 2, 0]] : [spec.feeds.map((_, i) => i)];
   let trees = 0;
   if (!stands) {
     const l = layoutRow({ ...spec, swap: false }), j = judge(l, start);
@@ -248,15 +250,15 @@ export function placeRow(w: RowSurvey, spec: Omit<RowSpec, 'swap'>, start: Pos, 
   let why = '';
   // Room to make the row longer stays free when there is a way round it.
   for (const room of spec.machines + 2 <= MAX_MACHINES ? [2, 0] : [0]) {
-    for (const swap of swaps) for (const order of [[0, 1, 2], [1, 0, 2]].slice(0, spec.feeds.length > 1 && !spec.joined ? 2 : 1)) {
+    for (const order of orders) for (const swap of swaps) for (const turns of [[0, 1, 2], [1, 0, 2]].slice(0, spec.feeds.length > 1 && !spec.joined ? 2 : 1)) {
       const l = layoutRow({ ...spec, swap }), g = copyGround(base);
       const take = (list: Pos[]) => { for (const t of list) mark(g, t, TAKEN); };
       if (room) take(placed(layoutRow({ ...spec, swap, machines: spec.machines + room }), start).flatMap(tilesOf));
       take([...placed(l, start).flatMap(tilesOf), ...l.keepFree.map((p) => tileOf(plus(p, start)))]);
       const links: PlanEntry[] = [];
       let bad = '';
-      for (const i of order.filter((k) => k < spec.feeds.length && !(spec.joined && k === 1))) {
-        const s = sources[i], f = l.feeds[i];
+      for (const i of turns.filter((k) => k < spec.feeds.length && !(spec.joined && k === 1))) {
+        const s = sources[order[i]], f = l.feeds[i];
         if (s === 'chest' || !('belt' in f)) continue;
         const to = plus(f.belt.position, start), d = f.belt.direction;
         if (same(s.position, to) && s.direction === d) continue; // the belt given runs into the row already
@@ -274,7 +276,7 @@ export function placeRow(w: RowSurvey, spec: Omit<RowSpec, 'swap'>, start: Pos, 
       if (bad) { why ||= bad; continue; }
       const line = poleLine(g, poles, l.entries.filter((e) => e.name === POLE).map((e) => plus(e, start)));
       if (!line) { why ||= 'no way for a line of poles from the nearest pole to the row'; continue; }
-      found.push({ start, swap, links, line: line.map((p) => ({ name: POLE, ...p })), trees, score: links.length + 5 * links.filter((e) => e.underground).length });
+      found.push({ start, swap, order, links, line: line.map((p) => ({ name: POLE, ...p })), trees, score: links.length + 15 * links.filter((e) => e.underground).length }); // undergrounds need a technology of their own
     }
     if (found.length) break;
   }
@@ -372,9 +374,14 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
     const joined = sources.length > 1 && isEnd(s0) && isEnd(s1) && same(s0.position, s1.position);
     if (s2 && isEnd(s2) && [s0, s1].some((x) => isEnd(x) && same(x.position, s2.position))) return fail('the third ingredient (' + names[2] + ') needs a belt of its own');
     const feeds = sources.map((s): Feed => (s === 'chest' ? 'chest' : 'belt'));
-    const rates = rowRates(f, o.machines, feeds);
-    sum.rates = rates;
-    sum.inputs = names.map((item, k) => { const s = sources[k]; return { item, perMinute: rates.needs[k].perMinute, from: isEnd(s) ? 'belt ending at ' + at(s.position) : 'chest' }; });
+    const inOrder = (order: number[]): RecipeFacts => ({ ...f, ingredients: order.map((i) => f.ingredients[i]) });
+    const ratesFor = (order: number[]): RowRates => {
+      const r = rowRates(inOrder(order), o.machines, order.map((i) => feeds[i]));
+      sum.rates = r;
+      sum.inputs = names.map((item, k) => { const s = sources[k]; return { item, perMinute: r.needs.find((x) => x.name === item)!.perMinute, from: isEnd(s) ? 'belt ending at ' + at(s.position) : 'chest' }; });
+      return r;
+    };
+    const rates = ratesFor(names.map((_, i) => i));
     const spec: Omit<RowSpec, 'swap'> = { recipe: o.recipe, machine: o.machine, machines: o.machines, feeds, joined, handsIn: rates.handsIn, handsOut: rates.handsOut, output: o.output, ...(o.labs !== undefined ? { labs: o.labs } : {}), grows: o.grows, side: o.side };
     let shape: RowLayout;
     try { shape = layoutRow(spec); } catch (e) { return fail((e as Error).message); }
@@ -436,6 +443,7 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
         if (!d.ok && !Object.keys(d.missing).length) return fail(d.reason);
       }
     }
+    ratesFor(place.order);
     const all = allOf(place), l = layoutRow({ ...spec, swap: place.swap }), abs = (p: Pos) => plus(p, start), end = (e: BeltEnd | null) => e && { position: abs(e.position), direction: e.direction };
     sum.row = { start, first: abs(l.machines[0].position), last: abs(l.machines.at(-1)!.position), chests: l.chests.map(abs), labs: l.labs.map((x) => abs(x.position)), end: end(l.end), packs: end(l.packs), trees: place.trees };
     l.feeds.forEach((x, k) => { if ('chest' in x) sum.inputs![k].from = 'chest at ' + at(abs(x.chest)); });
@@ -471,7 +479,7 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
     standsAll = true;
     if (signal?.aborted) return stopped(stopReason(signal)!);
     if ((deadline - now()) / 1000 < 20) return { ok: true, next: 'everything stands, no time left to see it run: call build_assemblers again with the same arguments, it only looks', ...done() };
-    const seen = await watch(l, place, f, sources, start);
+    const seen = await watch(l, place, inOrder(place.order), place.order.map((i) => sources[i]), start);
     if (seen === 'stopped' || signal?.aborted) return stopped(stopReason(signal)!);
     sum.flow = seen;
     return { ok: true, ...(seen.broken ? { next: 'the row stands but does not run: ' + seen.broken } : {}), ...done() };
@@ -509,9 +517,10 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
     /** Why an ingredient does not reach a machine: its way from the source on, link by link. */
     const trace = async (item: string, m: MachineSpot): Promise<string> => {
       let k = names.indexOf(item);
-      const third = k === 2, other = 1 - k, carries = async (s: Source | undefined) => { if (!s || s === 'chest') return false; const on = await lanes(s.position); return [...on.left, ...on.right].includes(item); };
-      // The two belts may come the other way round than they were named: each has a lane, so that is no fault.
-      if (!third && sources[k] !== 'chest' && sources[other] && !(await carries(sources[k])) && await carries(sources[other])) k = other;
+      // The belts may bring the ingredients the other way round than they were named: each has its place in the row, so that is no fault.
+      const carries = async (s: Source) => { if (s === 'chest') return false; const on = await lanes(s.position); return [...on.left, ...on.right].includes(item); };
+      if (sources[k] !== 'chest' && !(await carries(sources[k]))) for (const [i, s] of sources.entries()) if (i !== k && await carries(s)) { k = i; break; }
+      const third = k === 2;
       const feed = l.feeds[k], source = sources[k], belt = third ? l.second : l.input, hand = abs(third ? m.inputs.at(-1)! : m.inputs[0]);
       const atMachine = third ? step(hand, dirAcross(l, m), 2) : step(hand, dirAcross(l, m)); // the belt tile the inserter takes from
       const chain: { what: string; position: Pos }[] = [];

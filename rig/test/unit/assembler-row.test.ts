@@ -140,6 +140,16 @@ test('the place: both belts reach the start, the poles reach the network, nothin
   }
 });
 
+test('three belts from one side, whatever their order: each reaches its place without undergrounds', () => {
+  const three = [END(-14.5, -14.5, 'east'), END(-14.5, -9.5, 'east'), END(-14.5, -4.5, 'east')], start = { x: 0.5, y: 0.5 }, s = spec({ feeds: ['belt', 'belt', 'belt'], machines: 2 });
+  for (const o of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+    const sources = o.map((i) => three[i]), r = placeRow(land(sources), s, start, sources, [{ x: -20.5, y: 5.5 }]);
+    assert.ok(r.ok && !r.place.links.some((e) => e.underground), JSON.stringify(r));
+    const l = layoutRow({ ...s, swap: r.place.swap }), into = [start, start, { x: l.second[0].x + 0.5, y: l.second[0].y + 0.5 }];
+    r.place.order.forEach((i, slot) => { const e = sources[i] as (typeof three)[number]; assert.equal(key(follow(r.place.links, step(e.position, e.direction))), key(into[slot]), o.join()); });
+  }
+});
+
 test('ground in the way: what it is and the nearest start that fits; land off the map is not built on', () => {
   const a = END(-20.5, 0.5, 'east'), start = { x: 0.5, y: 0.5 }, one = spec({ feeds: ['belt'] });
   const r = placeRow(land([a], [{ x: 10, y: 6 }]), one, start, [a], [{ x: -5.5, y: 3.5 }]);

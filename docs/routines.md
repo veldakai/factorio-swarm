@@ -13,7 +13,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_plan` | 2 | working; live tests pass (see below) |
 | `route_belt` | 3 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
-| `build_assemblers` | 1 | working for one and two ingredients from belts, with belt or labs as output (live tested); three ingredients, chests and longer rows unit tested only (see below) |
+| `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
@@ -266,8 +266,9 @@ a slower one stops with `next` and the same call goes on. Its single drill fed o
 
 ## build_assemblers
 
-Status: working; unit tests, and a gear row that feeds a science row that feeds labs live tested in
-`agent/test/live/assemblers-tool.test.ts`. Three ingredients, chests and longer rows: unit tested, not yet live.
+Status: working; unit tested, and live tested in `agent/test/live/assemblers-tool.test.ts`: gears that feed science that feeds
+labs, three ingredients, chests, a longer row, and an empty chest and missing power named. Not yet live: a second science pack
+joined at `second_pack`, two rows of labs, one belt that carries both ingredients.
 `buildAssemblers(hands, {recipe, machines, machine, start, grows, side, sources, output})`
 (`rig/src/routines/assembler-row.ts`, tool `build_assemblers`) builds a row of 1 to 12 assembling machines on one recipe.
 
@@ -301,7 +302,8 @@ Status: working; unit tests, and a gear row that feeds a science row that feeds 
 | Watch | The first machine, the last one, two labs and the end of the output, for up to 40, 60 and 45 s. Names the first broken link: no power, no recipe, no ingredients (with the place where they stop, or the wrong item), full output |
 
 - Three ingredients (inserters): a second belt beside the first, reached by long-handed inserters. They come with the same
-  technology as assembling machine 1, so no other way is needed before it.
+  technology as assembling machine 1, so no other way is needed before it. With three belts the tool chooses which one becomes the
+  second, so that they need not cross.
 - The rate counts what plain inserters (0.8 items a second each, two at most) and belt lanes (450 a minute) can carry, not only
   the machines. A gear machine makes 48 a minute, a circuit or inserter machine 24, one for red science 6.
 - The same call again goes on or repairs. With more machines it makes the row longer: the end of the output belt stays where it is.
@@ -312,7 +314,7 @@ A part whose click had no effect is tried once more, at most twice a call: on a 
 
 Measured (Factorio 2.1.28, background client, a loaded machine): 2 gear machines, 44 parts, in 86 s; fed by them, 10 machines for
 red science with 10 labs, 176 parts, in 194 s, the check included. Then 5 game minutes untouched: 60.0 packs a minute made, 59.8
-used in the labs.
+used in the labs. 3 machines for inserters made 79 a minute, against 72 promised.
 
 Not handled: choosing the place by itself, an existing chest as a source, faster belts and inserters, full chests.
 

@@ -101,7 +101,7 @@ test('gears feed red science, red science feeds labs: 5 game minutes untouched',
 test('three ingredients into chests; the same row one machine longer', async (t) => {
   const O = { x: 400, y: 160 };
   await ground(O, PARTS, { x: O.x - 30, y: O.y + 6 });
-  for (const [k, item] of ['electronic-circuit', 'iron-gear-wheel', 'iron-plate'].entries()) await supply(item, { x: O.x - 24.5, y: O.y - 14.5 + 5 * k }, 'east');
+  for (const [k, item] of ['iron-plate', 'iron-gear-wheel', 'electronic-circuit'].entries()) await supply(item, { x: O.x - 24.5, y: O.y - 14.5 + 5 * k }, 'east');
   await settle();
   const end = (k: number) => (O.x - 24.5) + ', ' + (O.y - 14.5 + 5 * k) + ', east';
   const row = { recipe: 'inserter', machines: 2, start_x: O.x - 10.5, start_y: O.y + 0.5, grows: 'east', side: 'right', input_a: end(0), input_b: end(1), input_c: end(2), output: 'chest' };
