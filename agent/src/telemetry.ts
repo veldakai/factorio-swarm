@@ -172,9 +172,8 @@ export class Telemetry {
       let d: Record<string, unknown> = {};
       try { d = JSON.parse(str(a['swarm.board.detail'])) as Record<string, unknown>; } catch { /* a detail cut at 500 characters */ }
       const word = (v: unknown) => (typeof v === 'string' && !v.startsWith('human:') ? cut(v, 60) : '');
-      const human = d.human === true;
       this.log(r, 'INFO', `board ${kind}`, { 'swarm.kind': 'board', 'swarm.board.kind': kind, ...(word(d.from) || word(d.owner) ? { 'swarm.board.with': word(d.from) || word(d.owner) } : {}),
-        ...(word(d.act) ? { 'swarm.board.act': word(d.act) } : {}), ...(word(d.entity) ? { 'swarm.board.entity': word(d.entity) } : {}), ...(human ? { 'swarm.board.human': true } : {}) });
+        ...(word(d.act) ? { 'swarm.board.act': word(d.act) } : {}), ...(word(d.entity) ? { 'swarm.board.entity': word(d.entity) } : {}) });
     } else if (r.name === 'evaluate') {
       const charter = this.o.charter ?? '';
       const by = new Map<string, number>();

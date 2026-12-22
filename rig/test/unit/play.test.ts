@@ -1,5 +1,8 @@
 // Unit tests for swarm play: options, the processes and environments it builds, the checks, teardown, the watcher's decisions and
 // the status text. No game and no network: the checks run on fakes. Secrets are invented.
+import { Rulebook } from '../../../agent/src/rulebook.ts';
+import { STANDING_RULE } from '../../../agent/src/prompt.ts';
+import { seedAgents } from '../../src/play-run.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -364,4 +367,17 @@ test('status shows how often an agent was restarted; every play agent is started
   assert.match(statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true }).join('\n'), /restarted 2 times/);
   s.agents[0].restarts = 1;
   assert.match(statusLines(s, { grafana: false, goals: {}, spent: 0, alive: () => true }).join('\n'), /restarted 1 time(?!s)/);
+});
+
+test('ownership open: no standing teammate rule, and one left by a saved session is withdrawn; norm adds it once', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-'));
+  const active = () => new Rulebook(path.join(dir, 'agents', 'a1', 'rulebook.json')).all().filter((r) => r.state === 'active').map((r) => r.rule);
+  seedAgents({ agents: ['a1'], ownership: 'open' }, true, dir);
+  assert.deepEqual(active(), []);
+  seedAgents({ agents: ['a1'], ownership: 'norm' }, false, dir);
+  seedAgents({ agents: ['a1'], ownership: 'norm' }, false, dir);
+  assert.deepEqual(active(), [STANDING_RULE]);
+  seedAgents({ agents: ['a1'], ownership: 'open' }, false, dir);
+  assert.deepEqual(active(), []);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -111,7 +111,7 @@ kit finished: Place 2 stone furnaces           footer: the latest team event
 | Now | the goal title of the task the agent is on | changes only after a goal held 10 s and 10 s after the last change; a goal that flips back sooner is not shown |
 | Activity | the latest tool or routine through one table (`activityOf`), for example `gather` becomes hand-mining coal | at most every 6 s; tools that say nothing new (closing a window) keep the text |
 | Progress | goals done of total, from the `swarm_agent_goals` gauge | as the agent evaluates |
-| Footer | a goal finished, a request met, help given to a partner, a human's build left alone | each stays 20 s, then the latest waiting; gone after 2 minutes |
+| Footer | a goal finished, a request met, help given to a partner | each stays 20 s, then the latest waiting; gone after 2 minutes |
 | Quiet card | stopped (run finished, or no event for 150 s), starting up (first 30 s without a goal) | dimmed |
 
 Measured on the recorded play of kit and mira (14:06 to 14:16) and of s1 and s2 (a 10 minute window, 2026-12-20): Now changed 0.1 to 0.2 times a
@@ -124,7 +124,7 @@ nothing a viewer sees. `swarm obs up` starts it (`swarm obs status` lists it, `o
 `"pages":[{"name":"team","label":"Team","url":"http://127.0.0.1:3031/","w":640,"h":360}]`.
 
 Status: working on recorded runs (headless Chrome shots at 640 x 360, 307 x 173 and 1920 x 1080). Not verified: the OBS browser source itself, the footer lines
-for a human's build and for help given (the agent emits them since this change, no run since), and the `starting` card.
+for help given (the agent emits them since this change, no run since), and the `starting` card.
 
 ## Stream Deck keys (Stream Deck XL, 8 x 4)
 

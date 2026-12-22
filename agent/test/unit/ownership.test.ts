@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { knownThings } from '../../src/known.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered } from '../../../rig/src/senses.ts';
 import { burnOf } from '../../../rig/src/routines/refuel.ts';
@@ -534,7 +535,7 @@ test('chat notice: only while a player who is not an agent is connected, at most
   await say('three'); // inside the gap
   clock += 1;
   await say('four'); // exactly the gap: allowed
-  assert.deepEqual(said, ['two', 'four']);
+  assert.deepEqual(said, ['two', 'four (and 1 more change before this)']); // the held line is counted, not dropped
   const none = chatNotice({ say: async (t) => { said.push(t); }, isAgent: () => false });
   await none('five'); // no way to read the player list: no notice
   assert.equal(said.length, 2);
@@ -581,3 +582,42 @@ test('norm: placing beside another\'s build (2 tiles) or a pole reaching its mac
   rm(r.dir);
 });
 
+
+test('chat notice: lines inside the gap go out grouped with a count on flush, and drain waits for the gap to say the last one', async () => {
+  const said: string[] = [], slept: number[] = [];
+  let clock = 0;
+  const say = chatNotice({ say: async (t) => { said.push(t); }, online: async () => ['Ana'], isAgent: () => false, now: () => clock, sleep: async (ms) => { slept.push(ms); clock += ms; } });
+  await say('one'); await say('two'); await say('three'); await say('four');
+  await say.flush();
+  assert.deepEqual(said, ['one']);
+  clock = NOTICE_GAP_MS;
+  await say.flush();
+  assert.deepEqual(said, ['one', 'four (and 2 more changes before this)']);
+  clock += 5000;
+  await say('five');
+  await say.drain();
+  assert.deepEqual(slept, [NOTICE_GAP_MS - 5000]);
+  assert.equal(said.at(-1), 'five');
+  await say.drain(); // nothing held: nothing said, no wait
+  assert.equal(said.length, 3);
+  assert.equal(slept.length, 1);
+});
+
+test('a pole placed beside a human\'s machine is said in one line in norm, with the reason; open says nothing', async () => {
+  for (const mode of ['norm', 'open'] as const) {
+    const said: string[] = [];
+    const machine = { name: 'stone-furnace', type: 'furnace', position: { x: 90, y: 10 }, box: { left_top: { x: 89, y: 9 }, right_bottom: { x: 91, y: 11 } } };
+    const r = rig({ nearby: async () => [machine] }, {}, { mode, say: async (t) => { said.push(t); } });
+    await r.h.act.run('it had no pole', () => r.h.place('small-electric-pole', { x: 92.5, y: 10.5 }));
+    if (mode === 'open') assert.deepEqual(said, []);
+    else { assert.equal(said.length, 1); assert.match(said[0], /^a1: place the .*it had no pole$/); }
+    rm(r.dir);
+  }
+});
+
+test('the known list marks what the agent did not place, without saying whose it is', () => {
+  const m = new Memory();
+  m.remember('at', 'stone-furnace@1,1', { name: 'stone-furnace', type: 'furnace', position: { x: 1, y: 1 } }, { tick: 1, wall: 0 });
+  const [line] = knownThings(m, { tick: 2, wall: 0 }, undefined, () => false).map((k) => k.line);
+  assert.ok(line.endsWith(' [not placed by you]'), line);
+});

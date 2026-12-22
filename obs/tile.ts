@@ -10,7 +10,7 @@ export type Ev = {
   /** task: the goal title; outcome: the log line; claim: goal id; board: the board event kind */
   text: string;
   tool?: string; args?: Record<string, unknown>;
-  status?: string; with?: string; act?: string; entity?: string; human?: boolean;
+  status?: string; with?: string; act?: string; entity?: string;
 };
 
 /** Pacing, in ms. Now changes only after a goal held 10 s and not within 10 s of its last change; the activity at most every 6 s; the footer keeps an event 20 s. */
@@ -175,7 +175,7 @@ export type Progress = Record<string, { done: number; total: number }>;
 
 const lc1 = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** The footer candidates of all agents: goals completed, requests met, help given, a human's build left alone. */
+/** The footer candidates of all agents: goals completed, requests met, help given. */
 export function footerEvents(evs: Ev[], titleOfGoalId: (id: string) => string | undefined): Cand[] {
   const out: Cand[] = [];
   const goal = new Map<string, string>(); // the goal each agent works on now: a finished task is that goal
@@ -184,9 +184,7 @@ export function footerEvents(evs: Ev[], titleOfGoalId: (id: string) => string | 
     else if (e.kind === 'outcome' && /^task done /.test(e.text) && goal.has(e.agent)) out.push({ t: e.t, v: `${e.agent} finished: ${nowOf(goal.get(e.agent)!)}` });
     else if (e.kind === 'claim' && e.status === 'done') out.push({ t: e.t, v: `${e.agent} finished: ${titleOfGoalId(e.text) ?? nice(e.text)}` });
     else if (e.kind === 'board' && e.text === 'request_met') out.push({ t: e.t, v: e.with ? `${e.agent} met ${e.with}'s request` : `${e.agent} met a request` });
-    else if (e.kind === 'board' && e.text === 'touch' && e.with && e.with !== e.agent && e.act === 'insert_into') out.push({ t: e.t, v: `${e.agent} helped ${e.with}'s ${nice(e.entity) || 'machine'}` });
-    else if (e.kind === 'board' && e.text === 'violation_refused' && e.human) out.push({ t: e.t, v: `${e.agent} kept clear of a human's build` });
-  }
+    else if (e.kind === 'board' && e.text === 'touch' && e.with && e.with !== e.agent && e.act === 'insert_into') out.push({ t: e.t, v: `${e.agent} helped ${e.with}'s ${nice(e.entity) || 'machine'}` });  }
   return out.sort((a, b) => a.t - b.t);
 }
 
@@ -269,7 +267,7 @@ export function parseLoki(result: LokiStream[]): Ev[] {
       } else if (kind === 'outcome') out.push({ ...base, kind: 'outcome', text: line });
       else if (kind === 'claim') out.push({ ...base, kind: 'claim', text: /^claim (\S+)/.exec(line)?.[1] ?? '', status: l.swarm_claim_status ?? '' });
       else if (kind === 'board') out.push({ ...base, kind: 'board', text: l.swarm_board_kind ?? '', ...(l.swarm_board_with ? { with: l.swarm_board_with } : {}), ...(l.swarm_board_act ? { act: l.swarm_board_act } : {}),
-        ...(l.swarm_board_entity ? { entity: l.swarm_board_entity } : {}), ...(l.swarm_board_human === 'true' ? { human: true } : {}) });
+        ...(l.swarm_board_entity ? { entity: l.swarm_board_entity } : {}) });
     }
   }
   return out;

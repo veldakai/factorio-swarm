@@ -150,7 +150,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
-  const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) }), agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
+  const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
+  const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined);
@@ -249,7 +250,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // The planner has its own hourly cap and spend file: the operator's cap does not pay for plans.
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
-      const upkeep = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick) } : {}) });
+      const made = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick) } : {}) });
+      // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
+      const upkeep: typeof made = { ...made, step: async (s) => { await notice.flush(); return made.step(s); } };
       const stageLines: string[] = []; // one line per finished stage
       let r: CharterResult, cur = charter, stageSeed = seed, stageStarted = Date.now();
       for (;;) {
@@ -290,7 +293,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const n = await Promise.race([(conn.neutral ? conn.neutral() : hands.releaseAll().then(() => undefined)).catch(() => undefined), new Promise<undefined>((r) => { bound = setTimeout(() => r(undefined), NEUTRAL_BOUND_MS); })]);
       clearTimeout(bound);
       if (n && !n.ok) warnLine(`stop: still open: ${n.open.join(', ')}`);
-    }
+    } else await notice.drain().catch(() => {}); // the last held chat notice
     await keeper?.stop(); // the last state, also after a signal (before the connection closes: the tick is read once more)
     conn.close();
     if (tele) await tele.close(discard); // already closed on the normal paths

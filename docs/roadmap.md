@@ -25,7 +25,7 @@ coal mined by fuelled drills; plates smelted; a lab researching `automation` wit
 hand-made red science) on the development and held-out seeds within the stage 1 gate.
 Every fact is read with its gesture, with no desync. The agent obeys an owner instruction
 given in chat. And one agent plays for 30 minutes on a server where the owner builds his
-own base nearby: it never touches what he built, it is never idle for long (idle share
+own base nearby: it helps and fixes without harming what he built, it is never idle for long (idle share
 is on the dashboard), and when its task is done it picks a filler task from its list.
 
 **Demo.** The first stream layout: the agent's window beside the Grafana agent view
@@ -77,7 +77,7 @@ the three milestones that decide what everything else costs.
 | 8 | Event and deadline checks (rate waits for stage 2) | | `checks` (split) | goals |
 | 9 | Reflex layer: Haiku answers, Jev in shadow beside it once its key exists | in progress | `reflex-layer` | team |
 | 10 | Chat reflex and owner rulebook | 9 | `chat-reflex`, `rulebook` | team |
-| 11 | Human-built entities are protected claims; idle share metric; first filler task | 8 | new `human-claims`, `filler-work` (split) | team |
+| 11 | Teammate norm toward humans' builds; idle share metric; first filler task | 8 | `filler-work` (split) | team |
 | 12 | Milestone saves made by builder scripts | 5 | `milestone-saves` | eval |
 | 13 | Held-out seeds wired into the stage gate | 5 | `held-out` (moved) | eval |
 | 14 | **CP** Stage 1 exit: gate run, then 30 minutes beside the owner, recorded | 7, 10, 11, 12, 13 | new `stage1-exit` | eval |
@@ -92,7 +92,7 @@ the three milestones that decide what everything else costs.
 | 18 | **CP** Ghost fill routine: walk the ghosts, fill each from the inventory, verify | 17 | new `ghost-fill` | knowhow |
 | 19 | Blueprint library as examples and constraints, and the layout checker (hard problem 2) | calculator, 18 | `blueprint-library` (split), new `layout-check` | knowhow |
 | 20 | Base registry in Postgres: every module with footprint, interface, owner | 18 | new `base-registry` | goals |
-| 21 | **CP** Task board with area claims (human claims from 11 included); variant A | 20 | `task-board`, `coordination-a` | team |
+| 21 | **CP** Task board with area claims between agents; variant A | 20 | `task-board`, `coordination-a` | team |
 | 22 | Two scripted agents on one map: conflicts counted over RCON | 21 | `multi-agent-map` (split) | eval |
 | 23 | **CP** Planner rung: Opus every 10 game minutes or on a big event, capped at 0.50 USD per hour (guess) | 21 | new `planner-rung` | play |
 | 24 | Role playbooks; roles assigned and swapped | 23 | `role-playbooks`, `roles-live` | play |
@@ -148,8 +148,8 @@ with the owner 50, reserve 20. Milestone 3 puts this on the dashboard.
 
 | | |
 | --- | --- |
-| Why hard | Agents share ore, space and chests. One agent mining another's drill, or building into a human's base, wrecks a plan silently and costs the owner's trust |
-| Approach | From stage 1, entities a human built are protected claims: no agent mines, rotates or builds into them. From stage 2, the task board holds area claims (rectangle, owner, expiry) and the base registry holds who built what; every routine refuses another's claim and asks on the board instead. The planner hands out non-overlapping tasks |
+| Why hard | Agents share ore, space and chests. One agent mining another's drill, or building over a human's machine, wrecks a plan silently and costs the owner's trust |
+| Approach | From stage 1, agents treat humans' builds as a teammate does: help and fix, say so in chat, ask before removing something large in use; touches are recorded. From stage 2, the task board holds area claims (rectangle, owner, expiry) and the base registry holds who built what; every routine refuses another's claim and asks on the board instead. The planner hands out non-overlapping tasks |
 | Cheap experiment | Two scripted agents doing burner-city on one map, starting 10 tiles apart, with and without claims; count conflicts over RCON. Pass: zero with claims |
 | Fallback | Fixed quadrants per agent from the spawn, shared only through chests at the boundary |
 
@@ -227,7 +227,6 @@ Not applied; for the lead to decide.
 | Change | Item | Stage | Why |
 | --- | --- | --- | --- |
 | Add | `operator-trial`, `credit-budget` | s1 | They decide what every later run costs; first after the gather routine |
-| Add | `human-claims` | s1 | Humans' builds are protected from stage 1 |
 | Split | `filler-work`: first filler task and idle share | s1 (rest s3) | The 30 minutes beside the owner needs it |
 | Move | `held-out` | s3 to s1 | The stage 1 gate uses held-out seeds |
 | Add | `stage1-exit`, `stage2-exit`, `stage3-exit` | s1, s2, s3 | Exits are gate runs, not a feeling |

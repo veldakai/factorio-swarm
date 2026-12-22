@@ -42,7 +42,7 @@ export function knownThings(memory: Memory, now: Clock, from?: Pos, mine?: (name
     const base = `${h.name} at ${where(h.position)}`;
     const what = describe(h);
     out.push({ name: h.name, position: h.position, looked: true, stale: f.stale, ageTicks: f.ageTicks,
-      line: `${base}${what ? `: ${what}` : ''}; looked ${age(f.ageTicks)} ago${f.stale ? ' (stale: look_at it again)' : ''}${mine && !mine(h.name, h.position) ? ' [not placed by you: the partner\'s]' : ''}` });
+      line: `${base}${what ? `: ${what}` : ''}; looked ${age(f.ageTicks)} ago${f.stale ? ' (stale: look_at it again)' : ''}${mine && !mine(h.name, h.position) ? ' [not placed by you]' : ''}` });
   }
   for (const key of memory.keys('placed')) {
     const f = memory.recall<Placed>('placed', key, now);

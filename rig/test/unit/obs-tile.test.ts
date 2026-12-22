@@ -128,12 +128,12 @@ test('footer: goals finished, requests met, help given, a human build left alone
     { t: 10 * S, agent: 'kit', run: 'r', kind: 'outcome', text: 'task done steps=3 cost=$0.01' },
     { t: 12 * S, agent: 'mira', run: 'r', kind: 'board', text: 'request_met', with: 'kit' },
     { t: 14 * S, agent: 'mira', run: 'r', kind: 'board', text: 'touch', with: 'kit', act: 'insert_into', entity: 'stone-furnace' },
-    { t: 15 * S, agent: 'kit', run: 'r', kind: 'board', text: 'violation_refused', human: true },
+    { t: 15 * S, agent: 'kit', run: 'r', kind: 'board', text: 'violation_refused' },
     { t: 16 * S, agent: 'kit', run: 'r', kind: 'board', text: 'touch', with: 'kit', act: 'insert_into' }];
-  assert.deepEqual(footerEvents(evs, () => undefined).map((x) => x.v), ['kit finished: Place 2 stone furnaces', 'mira met kit\'s request', 'mira helped kit\'s stone furnace', 'kit kept clear of a human\'s build']);
+  assert.deepEqual(footerEvents(evs, () => undefined).map((x) => x.v), ['kit finished: Place 2 stone furnaces', 'mira met kit\'s request', 'mira helped kit\'s stone furnace']);
   assert.equal(buildTile(evs, 11 * S).footer, 'kit finished: Place 2 stone furnaces');
   assert.equal(buildTile(evs, 29.9 * S).footer, 'kit finished: Place 2 stone furnaces', 'the next one is due 20 s after the first');
-  assert.equal(buildTile(evs, 30 * S).footer, "kit kept clear of a human's build", 'dwell over: the latest of those waiting is shown');
+  assert.equal(buildTile(evs, 30 * S).footer, 'mira helped kit\'s stone furnace', 'dwell over: the latest of those waiting is shown');
   assert.equal(buildTile(evs, 400 * S).footer, '');
   assert.equal(PACE.footer.minDwell, 20_000);
 });
@@ -154,14 +154,12 @@ test('parseLoki: reads task, tool, outcome, claim and board lines; drops lines o
     { stream: { swarm_agent: 'kit', swarm_kind: 'tool', gen_ai_tool_name: 'walk_to', swarm_tool_arguments: '{"x":1}' }, values: [[ns(2), 'tool walk_to ok 5ms']] },
     { stream: { swarm_agent: 'kit', swarm_kind: 'tool', gen_ai_tool_name: 'finish_task', swarm_tool_arguments: '{"reason":"cut off' }, values: [[ns(3), 'x']] },
     { stream: { swarm_agent: 'kit', swarm_kind: 'claim', swarm_claim_status: 'done' }, values: [[ns(4), 'claim iron-line done: fine (check done)']] },
-    { stream: { swarm_agent: 'kit', swarm_kind: 'board', swarm_board_kind: 'touch', swarm_board_with: 'mira', swarm_board_human: 'true' }, values: [[ns(5), 'board touch']] },
+    { stream: { swarm_agent: 'kit', swarm_kind: 'board', swarm_board_kind: 'touch', swarm_board_with: 'mira' }, values: [[ns(5), 'board touch']] },
     { stream: { swarm_kind: 'tool' }, values: [[ns(6), 'no agent']] },
   ]);
   assert.deepEqual(evs.map((e) => [e.kind, e.t / S, e.text.slice(0, 22)]), [['task', 1, 'Place 2 stone furnaces'], ['tool', 2, 'tool walk_to ok 5ms'], ['tool', 3, 'x'], ['claim', 4, 'iron-line'], ['board', 5, 'touch']]);
   assert.deepEqual(evs[1].args, { x: 1 });
-  assert.deepEqual(evs[2].args, {}, 'arguments cut at 500 characters are not JSON: no arguments');
-  assert.equal(evs[4].human, true);
-});
+  assert.deepEqual(evs[2].args, {}, 'arguments cut at 500 characters are not JSON: no arguments');});
 
 test('telemetry: a board event becomes a log line with who and what, never the text, and not a human handle', async () => {
   const sent: any[] = [];
@@ -177,7 +175,6 @@ test('telemetry: a board event becomes a log line with who and what, never the t
   assert.equal(logs.length, 2, 'request_open stays a span only');
   const val = (l: any, k: string) => { const a = l.attributes.find((x: any) => x.key === k); return a && (a.value.stringValue ?? a.value.boolValue); };
   assert.deepEqual([logs[0].body.stringValue, val(logs[0], 'swarm.kind'), val(logs[0], 'swarm.board.with')], ['board request_met', 'board', 'kit']);
-  assert.equal(val(logs[1], 'swarm.board.human'), true);
   assert.equal(val(logs[1], 'swarm.board.with'), undefined, 'a human handle is not sent');
   assert.ok(!/Alex|secret words/.test(JSON.stringify(logs)), 'neither the handle nor the message text leaves');
 });

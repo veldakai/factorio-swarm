@@ -42,18 +42,37 @@ export type TouchStats = { mode: OwnershipMode; additive: number; changing: numb
 export const actWith = <T>(h: object, reason: string, fn: () => Promise<T>): Promise<T> => ((h as { act?: Act }).act ? (h as { act: Act }).act.run(reason, fn) : fn());
 /** Minimum gap between two chat notices of one agent. */
 export const NOTICE_GAP_MS = 20_000;
-/** Says the notice in chat only when a player who is not an agent is connected, and at most once per NOTICE_GAP_MS. A skipped notice is still recorded in the touch event. */
-export function chatNotice(o: { say: (t: string) => Promise<unknown>; online?: () => Promise<string[]>; isAgent: (name: string) => boolean; now?: () => number }): (t: string) => Promise<void> {
+/** A notice line to say; flush says the held one when the gap has passed, drain waits out the gap and says it (the end of a run). */
+export type Notice = ((t: string) => Promise<void>) & { flush(): Promise<void>; drain(): Promise<void> };
+/**
+ * Says notices in chat only while a player who is not an agent is connected, at most one line per NOTICE_GAP_MS. Lines inside the gap are
+ * held: the next line said is the latest one with a count of the others. Nothing speaks on a timer (typing would collide with the input
+ * in flight): a held line goes out with the next notice or flush. Every touch is recorded whether said or not.
+ */
+export function chatNotice(o: { say: (t: string) => Promise<unknown>; online?: () => Promise<string[]>; isAgent: (name: string) => boolean; now?: () => number; sleep?: (ms: number) => Promise<unknown> }): Notice {
   const now = o.now ?? Date.now;
-  let last = -Infinity;
-  return async (t) => {
-    if (!o.online || now() - last < NOTICE_GAP_MS) return;
-    let names: string[];
-    try { names = await o.online(); } catch { return; }
-    if (!names.some((n) => !o.isAgent(n))) return;
-    last = now();
-    await o.say(t);
+  let last = -Infinity, busy = false;
+  let held: { line: string; count: number } | undefined;
+  const flush = async () => {
+    if (busy || !held || now() - last < NOTICE_GAP_MS) return;
+    const { line, count } = held;
+    held = undefined;
+    if (!o.online) return;
+    busy = true;
+    try {
+      if (!(await o.online()).some((n) => !o.isAgent(n))) return;
+      last = now();
+      const more = count > 1 ? ` (and ${count - 1} more change${count > 2 ? 's' : ''} before this)` : '';
+      await o.say(clipChat(line, 200 - more.length) + more);
+    } catch { /* chat is a courtesy */ } finally { busy = false; }
   };
+  const drain = async () => {
+    if (!held) return;
+    const wait = last + NOTICE_GAP_MS - now();
+    if (wait > 0) await (o.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(wait);
+    await flush();
+  };
+  return Object.assign(async (t: string) => { held = { line: t, count: (held?.count ?? 0) + 1 }; await flush(); }, { flush, drain });
 }
 /** The same hands for coded routines (upkeep, filler, watch rounds): their touches are recorded as coded. */
 export const codedHands = <H extends object>(h: H): H => ((h as any)[CODED] as H | undefined) ?? h;
@@ -132,6 +151,14 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     return { ok: false, refused: true, reason: c.reason, owner: c.owner as string | undefined };
   };
 
+  /** A held chat notice goes out before the next act (never with a slot window open: the slot acts do not call this). */
+  const flushNotice = async () => { await (o.say as Partial<Notice> | undefined)?.flush?.(); };
+  /** The one chat line about an act on another's build. */
+  const sayAct = async (verb: string, e: Ent, why: string) => {
+    const line = `${o.agent}: ${verb.replace(/_/g, ' ')} the ${richLine('{entity:' + e.name + '}', { known: new Set([e.name]) })} at ${gpsTag(e.position)}${why ? ', ' + tagPlaces(why) : ''}`;
+    try { await o.say?.(clipChat(line, 200)); } catch { /* chat is a courtesy */ }
+  };
+
   type Group = 'additive' | 'changing';
   /** Records one touch of another's build: an event (who, whose, what act, group, reason, where) and the counters. */
   const touch = async (verb: string, group: Group, e: Ent, owner: string | undefined, why: string, coded: boolean) => {
@@ -164,10 +191,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     // The teammate agent that placed a chest hears when the fuel upkeep takes from it, once per FUEL_TAKE_NOTE_MS (the routine puts the keep amount back).
     const fuelTake = coded && verb === 'take_from' && typeof item === 'string' && FUEL_ITEMS.includes(item) && owner !== undefined && (o.agentNames ?? []).includes(owner);
     return {
-      ...(mode === 'norm' && group === 'changing' && !TAKES.has(verb) ? { before: async () => {
-        const line = `${o.agent}: ${verb.replace(/_/g, ' ')} the ${richLine('{entity:' + e.name + '}', { known: new Set([e.name]) })} at ${gpsTag(p)}${why ? ', ' + tagPlaces(why) : ''}`;
-        try { await o.say?.(clipChat(line, 200)); } catch { /* chat is a courtesy */ }
-      } } : {}),
+      ...(mode === 'norm' && group === 'changing' && !TAKES.has(verb) ? { before: () => sayAct(verb, e, why) } : {}),
       after: async (r) => {
         await touch(verb, group, e, owner, why, coded);
         const k = key(e.name, p);
@@ -180,6 +204,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
 
   const build = (coded: boolean) => {
     const gate = (verb: string, group: Group, onOk?: (r: any, a: any[]) => void): Wrap => (f) => async (...a: any[]) => {
+      if (verb !== 'pick_from_slot' && verb !== 'put_in_slot') await flushNotice();
       const d = await decide(verb, group, a[0], coded, a[1]);
       if ('stop' in d) return d.stop;
       await d.before?.();
@@ -198,6 +223,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       stashInto: gate('stash_into', 'additive'),
       place: (f) => async (item: string, pos: Pos, ...rest: any[]) => {
         if (!pos || !isNum(pos.x) || !isNum(pos.y)) return { ok: false, refused: true, reason: 'refused: place needs a finite position' };
+        await flushNotice();
         const label = String(item);
         const stop = await early(label, pos);
         if (stop) return stop;
@@ -247,13 +273,19 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
           try { tick = await o.tick?.(); } catch { /* the stamp is a nicety */ }
           o.own.record(r.entity?.name ?? label, r.entity?.position ?? pos, tick);
           await after?.();
-          if (!after && beside) await touch(pole ? 'place_pole' : 'place_beside', 'additive', { name: beside.e.name, position: beside.e.position }, o.own.ownerOf(beside.e.name, beside.e.position), '', coded);
+          if (!after && beside) {
+            const why = coded ? '' : reason;
+            await touch(pole ? 'place_pole' : 'place_beside', 'additive', { name: beside.e.name, position: beside.e.position }, o.own.ownerOf(beside.e.name, beside.e.position), why, coded);
+            // a missing pole or part beside somebody's build is a fix worth a line: it names what was placed and where
+            if (mode === 'norm') await sayAct('place', { name: r.entity?.name ?? label, position: r.entity?.position ?? pos }, why);
+          }
         }
         return r;
       },
     };
     /** A look that finds something else (or nothing) where this agent recorded a placement: the record is dropped. */
     const lookAt: Wrap = (f) => async (...a: any[]) => {
+      await flushNotice();
       const r = await f(...a);
       const e = a[0] as Ent | undefined;
       if (e?.position && isNum(e.position.x) && isNum(e.position.y)) {

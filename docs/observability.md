@@ -130,8 +130,7 @@ What the agent emits for this (`agent/src/telemetry.ts`): a `task goal: GOAL | d
 at the first model request of each task (`swarm_kind=task`), `claim` lines (blocked or done, with
 the reason and what the check said), `heard` and `rule` lines from the chat reflexes. Board claims
 and agent-to-agent messages are not emitted yet: nothing in the agent produces them. The team tile also reads `board` lines (`swarm_kind=board`) for three board events
-(`request_met`, `touch`, `violation_refused`) with the structured metadata `swarm_board_kind`, `swarm_board_with` (the other agent), `swarm_board_act`, `swarm_board_entity` and
-`swarm_board_human`: who and what, never message text and never a human's handle.
+(`request_met`, `touch`, `violation_refused`) with the structured metadata `swarm_board_kind`, `swarm_board_with` (the other agent), `swarm_board_act` and `swarm_board_entity`: who and what, never message text and never a human's handle.
 
 ## Querying by hand
 

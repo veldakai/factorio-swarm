@@ -62,13 +62,14 @@ const players = async (name: string): Promise<string[]> => withRcon(name, async 
   }
 });
 
-/** Agent state files: the standing rule on playing as a teammate, and a new map's chat ticks start again. */
-function seedAgents(o: PlayOpts, newMap: boolean): void {
+/** Agent state files: the standing rule on playing as a teammate (none in ownership mode open), and a new map's chat ticks start again. */
+export function seedAgents(o: Pick<PlayOpts, 'agents' | 'ownership'>, newMap: boolean, runtime: string = RUNTIME): void {
   for (const n of o.agents) {
-    const book = new Rulebook(path.join(RUNTIME, 'agents', n, 'rulebook.json'));
+    const book = new Rulebook(path.join(runtime, 'agents', n, 'rulebook.json'));
+    const rule = o.ownership === 'open' ? undefined : STANDING_RULE;
     if (newMap) book.resetHeard();
-    for (const old of book.all()) if (old.speaker === 'play-session' && old.state === 'active' && old.rule !== STANDING_RULE) book.setState(old.id, 'revoked'); // an older wording
-    if (!book.all().some((r) => r.speaker === 'play-session' && r.state === 'active')) book.add({ words: 'play session standing rule', speaker: 'play-session', tick: 0, kind: 'pattern', rule: STANDING_RULE, scope: { kind: 'permanent', value: '' } });
+    for (const old of book.all()) if (old.speaker === 'play-session' && old.state === 'active' && old.rule !== rule) book.setState(old.id, 'revoked'); // an older wording, or a rule a saved session left
+    if (rule && !book.all().some((r) => r.speaker === 'play-session' && r.state === 'active')) book.add({ words: 'play session standing rule', speaker: 'play-session', tick: 0, kind: 'pattern', rule, scope: { kind: 'permanent', value: '' } });
   }
 }
 

@@ -176,7 +176,7 @@ function changing(tool: Tool, kinds: string[]): Tool {
 }
 
 /** The reason every tool that changes or takes from a build carries. Required (the API allows few optional parameters); an empty string for your own things and natural ones. */
-const reasonProp = { type: 'string', description: "Why, in one short sentence, when a human or another agent built this: it is said in chat and logged, so the others know (for example: it had no pole; the belt ran the wrong way; clearing the old smelter with you). Empty string for your own builds and for trees, rocks and ore." } as const;
+const reasonProp = { type: 'string', description: "Why, in one short sentence, when a human or another agent built this or you place a part beside it: it is logged, and a change or placement is written to chat while a person is connected (lines within 20 s are grouped), so the others know (for example: it had no pole; the belt ran the wrong way; clearing the old smelter with you). Empty string for your own builds and for trees, rocks and ore." } as const;
 /** The tool with a required reason (an empty string is a valid one), handed to the hands for the duration of the call (agent/src/hands-guard.ts decides what it is worth). */
 export function withReason(tool: Tool): Tool {
   return {
