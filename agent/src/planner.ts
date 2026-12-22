@@ -30,7 +30,6 @@ export const LOOKS = ['look_inventory', 'look_around', 'look_at', 'look_map', 'l
 
 /** What no tool does yet. Fixed text; the tools themselves come from the registry (handsSection). */
 export const NOT_POSSIBLE = [
-  'underground belts and splitters',
   'routed pipes beyond a pump to a boiler',
   'belts around obstacles beyond two L routes',
   'combat',

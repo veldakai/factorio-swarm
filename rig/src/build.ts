@@ -36,6 +36,7 @@ export type Proto = {
   item: string | null; // the item that places it
   supportsDirection: boolean;
   box: Box; // collision box facing north
+  tileWidth?: number; tileHeight?: number; // the tiles it takes facing north (always set by protos)
   fluidboxes: { production: string; conns: { positions: Pos[]; dir: Dir; flow: string }[] }[];
   supplyArea?: number; // electric poles: half side of the powered square
   wireReach?: number;
@@ -73,10 +74,10 @@ export function boxAt(proto: Proto, at: Pos, dir: Dir): Box {
 export const overlaps = (a: Box, b: Box, eps = 0.05): boolean =>
   a.left_top.x < b.right_bottom.x - eps && b.left_top.x < a.right_bottom.x - eps && a.left_top.y < b.right_bottom.y - eps && b.left_top.y < a.right_bottom.y - eps;
 
-/** Entities of even size sit on tile corners, odd on tile centres: the position the game would snap a click to. */
+/** An even side sits on a tile corner, an odd one on a tile centre: the position the game would snap a click to. */
 export function snap(proto: Proto, dir: Dir, p: Pos): Pos {
-  const b = boxAt(proto, { x: 0, y: 0 }, dir);
-  const w = Math.ceil(b.right_bottom.x - b.left_top.x - 0.3), h = Math.ceil(b.right_bottom.y - b.left_top.y - 0.3); // collision boxes are a little smaller than their tiles
+  const side = proto.supportsDirection && (dir === 'east' || dir === 'west');
+  const [w, h] = side ? [proto.tileHeight ?? 1, proto.tileWidth ?? 1] : [proto.tileWidth ?? 1, proto.tileHeight ?? 1];
   return { x: w % 2 === 1 ? Math.floor(p.x) + 0.5 : Math.round(p.x), y: h % 2 === 1 ? Math.floor(p.y) + 0.5 : Math.round(p.y) };
 }
 
@@ -121,6 +122,7 @@ for _, n in ipairs(A.names) do
     out[n] = {name = n, item = items and items[1] and (items[1].name or items[1]) or false,
       supports_direction = p.supports_direction and true or false,
       box = {left_top = {x = cb.left_top.x, y = cb.left_top.y}, right_bottom = {x = cb.right_bottom.x, y = cb.right_bottom.y}},
+      tile_width = p.tile_width, tile_height = p.tile_height,
       fluidboxes = fbs, supply_area = p.get_supply_area_distance and p.get_supply_area_distance() or nil,
       wire = p.get_max_wire_distance and p.get_max_wire_distance() or nil,
       max_underground = p.max_underground_distance or nil,
@@ -141,7 +143,7 @@ export async function protos(b: Bridge, names: string[]): Promise<Record<string,
     for (const n of missing) {
       const x = r[n];
       c.set(n, x ? {
-        name: n, item: x.item || null, supportsDirection: x.supports_direction, box: x.box,
+        name: n, item: x.item || null, supportsDirection: x.supports_direction, box: x.box, tileWidth: x.tile_width, tileHeight: x.tile_height,
         fluidboxes: ((Array.isArray(x.fluidboxes) ? x.fluidboxes : []) as { production: string; conns: { positions: Pos[]; dir: number; flow: string }[] }[])
           .map((f) => ({ production: f.production, conns: f.conns.map((k) => ({ ...k, dir: dirOf(k.dir)! })) })), supplyArea: x.supply_area, wireReach: x.wire, maxUnderground: x.max_underground,
         pickup: x.pickup, drop: x.drop,

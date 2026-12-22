@@ -110,3 +110,18 @@ test('a site off the screen is looked at on the map, walked to and built', async
   t.diagnostic(`24 belts 35 tiles away: ${r.seconds} s`);
   assert.deepEqual((await built(o)).sort(), wanted(o, row));
 });
+
+test('a big pole, splitters and a pump land where the game puts them; positions off the grid are listed in moved', async () => {
+  const plan: PlanEntry[] = [
+    { name: 'big-electric-pole', x: 3, y: -4 }, { name: 'splitter', x: 6, y: -4.5, direction: 'north' },
+    { name: 'splitter', x: 9.5, y: -4, direction: 'east' }, { name: 'pump', x: 12.5, y: -4, direction: 'north' },
+  ];
+  const o = await ground({ 'big-electric-pole': 1, splitter: 2, pump: 1 });
+  const r = await buildPlan(hands, { entities: plan.map((e, k) => (k === 0 ? { ...e, x: 2.6, y: -4.4 } : e)), anchor: o });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.placed.length, 4);
+  assert.deepEqual(r.moved, [{ name: 'big-electric-pole', asked: { x: o.x + 2.6, y: o.y - 4.4 }, at: { x: o.x + 3, y: o.y - 4 } }]);
+  assert.deepEqual((await built(o)).sort(), wanted(o, plan));
+  const again = await buildPlan(hands, { entities: plan, anchor: o });
+  assert.ok(again.ok && again.already.length === 4 && !again.started && !again.moved, JSON.stringify(again));
+});

@@ -2,8 +2,8 @@
 // builds what place is asked for, so what counts is what stands afterwards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestStand, buildPlan, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, spotOf, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
-import { boxAt, DIR_NUM, type Dir, type Proto } from '../../src/build.ts';
+import { bestStand, buildPlan, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
+import { boxAt, DIR_NUM, snap, type Dir, type Proto } from '../../src/build.ts';
 import { clickable, clickBox } from '../../src/player.ts';
 
 const P = (x: number, y: number) => ({ x, y });
@@ -24,7 +24,7 @@ function world(o: { bag?: Record<string, number>; ents?: Ent[]; over?: (h: any, 
     const A = JSON.parse(code.match(/\[==\[(.*)\]==\]/s)![1]);
     if (code.includes('fluidbox_prototypes')) return Object.fromEntries(A.names.filter((n: string) => TYPES[n] || n === 'fish').map((n: string) => {
       const [, h, turns] = TYPES[n] ?? ['', 0.4, false];
-      return [n, { name: n, item: n === 'fish' ? false : n, supports_direction: turns, box: { left_top: P(-h, -h), right_bottom: P(h, h) }, fluidboxes: {}, ...(n === 'underground-belt' ? { max_underground: 5 } : {}) }];
+      return [n, { name: n, item: n === 'fish' ? false : n, supports_direction: turns, tile_width: Math.max(1, Math.ceil(2 * h - 0.3)), tile_height: Math.max(1, Math.ceil(2 * h - 0.3)), box: { left_top: P(-h, -h), right_bottom: P(h, h) }, fluidboxes: {}, ...(n === 'underground-belt' ? { max_underground: 5 } : {}) }];
     }));
     if (code.includes('can_place_entity')) return A.list.map((c: any) => { const hit = st.ents.find((e) => cut(box(e), box({ name: c.name, ...c.position }))); return hit ? [false, hit.name] : c.position.x > 500 ? [false, false, true] : [true, false]; });
     if (code.includes('belt_to_ground_type')) return A.list.map((c: any) => {
@@ -97,9 +97,22 @@ test('overlaps: the later entry is named with the earlier one; touching bodies d
   assert.deepEqual([...planOverlaps([at(0, 0), at(2, 0), at(3, 0), at(0, 0)])], [[2, 1], [3, 0]]);
 });
 
-test('a pole and an inserter (bodies far under a tile) go to the tile centre, a furnace to the corner', () => {
-  const proto = (half: number) => ({ box: { left_top: P(-half, -half), right_bottom: P(half, half) } }) as Proto;
-  assert.deepEqual([spotOf(proto(0.1484375), 'north', P(3, 4)), spotOf(proto(0.4), 'north', P(3.5, 4.5)), spotOf(proto(0.7), 'north', P(3.2, 4))], [P(3.5, 4.5), P(3.5, 4.5), P(3, 4)]);
+test('every footprint sits where the game puts it: an even side on a whole number, an odd side on .5, swapped when turned', () => {
+  const at = (tileWidth: number, tileHeight: number, dir: Dir = 'north') => snap({ tileWidth, tileHeight, supportsDirection: true } as Proto, dir, P(3.2, 4.2));
+  const C = P(3.5, 4.5), K = P(3, 4);
+  assert.deepEqual([at(1, 1), at(2, 2), at(3, 3)], [C, K, C]);
+  assert.deepEqual([at(2, 1), at(2, 1, 'east')], [P(3, 4.5), P(3.5, 4)], 'splitter');
+  assert.deepEqual([at(3, 2), at(3, 2, 'west')], [P(3.5, 4), P(3, 4.5)], 'boiler');
+  assert.deepEqual([at(3, 5), at(3, 5, 'east')], [C, C], 'steam engine');
+  assert.deepEqual([at(1, 2), at(1, 2, 'east')], [P(3.5, 4), P(3, 4.5)], 'pump');
+});
+
+test('an entry moved to the grid is listed with where it was asked for, at most MAX_MOVED', async () => {
+  const w = world();
+  const r = await buildPlan(w.h, { entities: [{ name: 'stone-furnace', x: 2.5, y: 3 }, { name: 'transport-belt', x: 8.5, y: 0.5 }], dryRun: true });
+  assert.deepEqual(r.moved, [{ name: 'stone-furnace', asked: P(2.5, 3), at: P(3, 3) }]);
+  const many = await buildPlan(w.h, { entities: Array.from({ length: MAX_MOVED + 3 }, (_, k) => ({ name: 'transport-belt', x: k, y: 0.5 })), dryRun: true });
+  assert.equal(many.moved!.length, MAX_MOVED);
 });
 
 test('a mixed plan is built, verified by what stands; the same call again acts on nothing', async () => {

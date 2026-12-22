@@ -682,7 +682,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     `Build a list of up to ${MAX_ENTRIES} entities in one call (a row of furnaces with inserters, belts and poles): much faster than one place call each. ` +
     'Checks everything first (names, free ground, items in your bag, entries overlapping each other) and starts only when all of it can be built, unless partial is true. ' +
     `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
-    'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: 1x1 and 3x3 things at .5 (10.5), 2x2 furnaces and burner drills at whole numbers; others are moved to the nearest that fits. ' +
+    'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: an entity with an even side sits on a whole number on that axis and one with an odd side on .5 (others are moved and listed in moved), e.g. relative to the anchor: burner drill (10,0) south, inserter (10.5,2.5) north, furnace (11,4). ' +
     'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack) and move_by (a nearby shift of the whole plan that fits).',
   input_schema: schema({
     entities: loose({
@@ -725,7 +725,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), placed: names(r.placed), already_there: r.already.length,
       ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
-      ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}),
+      ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),
       ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,
     } as ToolResult;
   },

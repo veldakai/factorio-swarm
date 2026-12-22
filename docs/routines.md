@@ -158,10 +158,11 @@ call. Code calls the same function; its result lists every entry by index.
 | The right machine without its recipe | The recipe is set; a different recipe is reported, not changed |
 | Anything else | Reported as in the way, never replaced. `move_by` names a shift of the whole plan (up to 6 tiles) that fits |
 
-`x` and `y` are centres, moved to where the game snaps them. `direction` means what it means for `place`; it is ignored for
+`x` and `y` are centres. An even side of an entity sits on a whole number and an odd side on .5 (the prototype's tile size,
+swapped when turned); a position off that grid is moved and listed in `moved` (at most 12). `direction` means what it means for `place`; it is ignored for
 machines without a front (assembling machines, furnaces). An underground belt needs `underground`: input or output. The call stops
-after 5 failures in a row and when its time is up (30 s plus 2 s an entry and 4 s a recipe, at most 210 s). An area claimed by
-another agent refuses the whole call.
+after 5 failures in a row and when its time is up (30 s plus 2 s an entry and 4 s a recipe, at most 210 s). Inside another
+agent's claim each entry is judged on its own by the help rules.
 
 Not handled: blueprints and ghosts, fuel, and a machine that needs its recipe before it can be turned.
 

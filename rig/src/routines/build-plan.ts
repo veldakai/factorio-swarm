@@ -6,7 +6,7 @@
 import { clickBox, clickable, facingAccepted, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, obstacles, query, type Box, type Pos } from '../senses.ts';
-import { boxAt, canPlace, centre, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, snap, type Dir, type Proto } from '../build.ts';
+import { boxAt, canPlace, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, snap, type Dir, type Proto } from '../build.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 1 } as const;
 export const MAX_ENTRIES = 60;
@@ -14,6 +14,8 @@ export const MAX_ENTRIES = 60;
 export const MAX_CLEAR = 10;
 /** How far (tiles, each axis) a free place for the whole plan is looked for. */
 export const MAX_SHIFT = 6;
+/** Entries moved to the grid that the result names at most. */
+export const MAX_MOVED = 12;
 /** Entries failing one after another before the call gives up: something is wrong that the next entry will not fix. */
 export const MAX_FAILS_IN_A_ROW = 5;
 
@@ -52,6 +54,7 @@ export type PlanSummary = {
   /** Items the bag is short of. */ missing: Record<string, number>;
   /** Trees and rocks cleared, or to be cleared when nothing was started. */ clear: Record<string, number>;
   /** Moving the whole plan by this fits (only when places are blocked and nothing of the plan stands yet). */ shift?: Pos;
+  /** Entries whose position was moved to the tile grid. */ moved?: { name: string; asked: Pos; at: Pos }[];
   started: boolean; seconds: number;
 };
 export type PlanResult = ({ ok: true; interrupted?: 'chat'; next?: string } & PlanSummary) | ({ ok: false; reason: string } & PlanSummary);
@@ -116,12 +119,6 @@ const union = (boxes: Box[], grow = 0): Box => ({
 const inside = (a: Box, b: Box) => a.left_top.x >= b.left_top.x && a.left_top.y >= b.left_top.y && a.right_bottom.x <= b.right_bottom.x && a.right_bottom.y <= b.right_bottom.y;
 const moved = (b: Box, s: Pos): Box => ({ left_top: { x: b.left_top.x + s.x, y: b.left_top.y + s.y }, right_bottom: { x: b.right_bottom.x + s.x, y: b.right_bottom.y + s.y } });
 
-/** Where the game puts an entity asked for at p. Bodies under half a tile (poles, inserters) sit on tile centres. */
-export function spotOf(proto: Proto, dir: Dir, p: Pos): Pos {
-  const w = proto.box.right_bottom.x - proto.box.left_top.x, h = proto.box.right_bottom.y - proto.box.left_top.y;
-  return Math.max(w, h) < 1 ? centre(p) : snap(proto, dir, p);
-}
-
 /** Pairs that share ground: for each entry that overlaps an earlier one, the index of that earlier one. */
 export function planOverlaps(boxes: Box[]): Map<number, number> {
   const out = new Map<number, number>();
@@ -180,10 +177,11 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
   const now = o.now ?? Date.now, t0 = now();
   const deadline = t0 + (o.maxSeconds ?? planSeconds(o.entities)) * 1000;
   const placed: Standing[] = [], already: Standing[] = [], rotated: Standing[] = [], failed: Problem[] = [];
+  const shifted: NonNullable<PlanSummary['moved']> = [];
   let missing: Record<string, number> = {}, clear: Record<string, number> = {}, shift: Pos | undefined, started = false;
   const summary = (): PlanSummary => ({
     placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
-    missing, clear, ...(shift ? { shift } : {}), started, seconds: Math.round((now() - t0) / 100) / 10,
+    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), started, seconds: Math.round((now() - t0) / 100) / 10,
   });
   const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
   const asked = async () => { try { return (await o.interrupted?.()) === true; } catch { return false; } };
@@ -213,7 +211,8 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
       if (belt && e.underground !== 'input' && e.underground !== 'output') return bad('say underground: input or output');
       if (belt && !e.direction) return bad('an underground belt needs a direction (the way items travel)');
       const dir = e.direction ?? 'north';
-      const position = spotOf(proto, dir, p);
+      const position = snap(proto, dir, p);
+      if (dist(p, position) > 0.01 && shifted.length < MAX_MOVED) shifted.push({ name: e.name, asked: p, at: position });
       items.push({ ...e, underground: belt ? e.underground : undefined, index, proto, position, box: boxAt(proto, position, dir), turns: proto.supportsDirection });
     });
     for (const [j, i] of planOverlaps(items.map((x) => x.box))) problem(items[j], `overlaps the ${items[i].name} at ${at(items[i].position)} of this plan`);

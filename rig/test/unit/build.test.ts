@@ -9,13 +9,13 @@ const rot = (a: [number, number][]) => a.map(([x, y]) => P(x, y));
 const box = (x0: number, y0: number, x1: number, y1: number) => ({ left_top: P(x0, y0), right_bottom: P(x1, y1) });
 const pump: Proto = { name: 'offshore-pump', item: 'offshore-pump', supportsDirection: true, box: box(-0.6, -1.05, 0.6, 0.3),
   fluidboxes: [{ production: 'output', conns: [{ positions: rot([[0, 0], [0, 0], [0, 0], [0, 0]]), dir: 'south', flow: 'output' }] }] };
-const boiler: Proto = { name: 'boiler', item: 'boiler', supportsDirection: true, box: box(-1.29, -0.79, 1.29, 0.79),
+const boiler: Proto = { name: 'boiler', item: 'boiler', supportsDirection: true, tileWidth: 3, tileHeight: 2, box: box(-1.29, -0.79, 1.29, 0.79),
   fluidboxes: [
     { production: 'input', conns: [
       { positions: rot([[-1, 0.5], [-0.5, -1], [1, -0.5], [0.5, 1]]), dir: 'west', flow: 'input-output' },
       { positions: rot([[1, 0.5], [-0.5, 1], [-1, -0.5], [0.5, -1]]), dir: 'east', flow: 'input-output' }] },
     { production: 'output', conns: [{ positions: rot([[0, -0.5], [0.5, 0], [0, 0.5], [-0.5, 0]]), dir: 'north', flow: 'output' }] }] };
-const engine: Proto = { name: 'steam-engine', item: 'steam-engine', supportsDirection: true, box: box(-1.35, -2.35, 1.35, 2.35),
+const engine: Proto = { name: 'steam-engine', item: 'steam-engine', supportsDirection: true, tileWidth: 3, tileHeight: 5, box: box(-1.35, -2.35, 1.35, 2.35),
   fluidboxes: [{ production: 'input', conns: [
     { positions: rot([[0, 2], [-2, 0], [0, -2], [2, 0]]), dir: 'south', flow: 'input-output' },
     { positions: rot([[0, -2], [2, 0], [0, 2], [-2, 0]]), dir: 'north', flow: 'input-output' }] }] };

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { guardTools } from '../../src/board-tools.ts';
-import { guardHands } from '../../src/hands-guard.ts';
+import { guardHands, planHands } from '../../src/hands-guard.ts';
 import { Ownership } from '../../src/ownership.ts';
 import { buildPlanTool, defaultTools, validateInput } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
@@ -30,7 +30,7 @@ test('the deadline of the call covers the time the routine gives itself, plus th
   assert.equal(buildPlanTool().deadlineSeconds!(input(Array(60).fill(belt))), 150 + 30);
 });
 
-test('a plan reaching into another agent\'s claim is refused as a whole; beside it the routine runs', async () => {
+test('a plan reaching into another agent\'s claim is not refused as a whole: the hands the routine places with judge each entry', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plantool-'));
   try {
     const board = new Board(dir);
@@ -39,10 +39,12 @@ test('a plan reaching into another agent\'s claim is refused as a whole; beside 
     const h = guardHands(f.hands, { board, agent: 'a1', own: new Ownership(dir, 'a1'), mode: 'norm' });
     const run = (e: unknown[]) => guardTools(defaultTools(), board, 'a1').get('build_plan')!.run(h, input(e)) as Promise<any>;
     const inClaim = await run([belt, { ...belt, x: 12.5 }]); // 22.5 with the anchor
-    assert.deepEqual([inClaim.ok, inClaim.refused], [false, true]);
-    assert.match(inClaim.reason, /a2/);
-    assert.equal(f.calls.some((c) => c[0] === 'self'), false);
-    assert.equal((await run([belt])).refused, undefined, 'the claim check passes it on to the routine');
-    assert.equal(f.calls.some((c) => c[0] === 'self'), true);
+    assert.equal(inClaim.refused, undefined);
+    assert.equal(f.calls.some((c) => c[0] === 'self'), true, 'the routine runs');
+    const refused: any = await planHands(h).place('transport-belt', { x: 22.5, y: 11.5 });
+    assert.equal(refused.refused, true);
+    assert.match(refused.reason, /a2/);
+    assert.equal(f.calls.some((c) => c[0] === 'place'), false);
+    assert.equal((await planHands(h).place('transport-belt', { x: 11.5, y: 11.5 })).ok, true, 'the entry outside the claim is placed');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
