@@ -810,7 +810,7 @@
         {
           "id": "unlock-blueprints",
           "title": "Unlock blueprint shortcuts in agent clients",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "reviewing f9e3a9f..a97e916"
         },
