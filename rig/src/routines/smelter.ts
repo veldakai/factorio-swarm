@@ -16,9 +16,10 @@
 //              between them (or a belt down to row 5 when the plates go to a given point: no coal comes by a chest at its end).
 import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
-import { obstacles, query, type Box, type Entity, type Hovered, type Pos } from '../senses.ts';
-import { dirOf, dropOf, opposite, turn, turnsFor, vec, type Dir } from '../build.ts';
-import { buildPlan, MAX_ENTRIES, planSeconds, type PlanEntry, type PlanHands, type Problem, type Standing } from './build-plan.ts';
+import { query, type Box, type Entity, type Hovered, type Pos } from '../senses.ts';
+import { centre, dirOf, dropOf, opposite, tileOf, turn, turnsFor, vec, type Dir } from '../build.ts';
+import { buildPlan, type PlanEntry, type Problem } from './build-plan.ts';
+import { BELT, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground, type RouteHands } from './belt-route.ts';
 
 export const SMELTER = { name: 'build_smelter', version: 1 } as const;
 export const MIN_FURNACES = 4;
@@ -50,12 +51,6 @@ export type SmelterLayout = {
   /** The last tile of the plate belt; null when chests stand between the furnaces. */ plateEnd: { position: Pos; direction: Dir } | null;
   chests: { position: Pos; inserter: Pos }[];
   /** Tiles the dead ends of the belts point at: nothing that carries items may stand there. */ keepFree: Pos[];
-};
-
-export const billOf = (entries: { name: string }[]): Record<string, number> => {
-  const o: Record<string, number> = {};
-  for (const e of entries) o[e.name] = (o[e.name] ?? 0) + 1;
-  return o;
 };
 
 /** The column as a list for buildPlan. Pure: no game, no map. */
@@ -142,164 +137,114 @@ export function layoutSmelter(spec: SmelterSpec): SmelterLayout {
 // ---------- where it goes ----------
 
 export type BeltEnd = { position: Pos; direction: Dir };
-const tile = (p: Pos): Pos => ({ x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 });
 const step = (p: Pos, d: Dir, n = 1): Pos => ({ x: p.x + n * vec(d).x, y: p.y + n * vec(d).y });
-const key = (p: Pos) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
+const same = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const at = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
 const plus = (a: Pos, b: Pos): Pos => ({ x: a.x + b.x, y: a.y + b.y });
-const tilesOf = (e: { name: string; x: number; y: number }): Pos[] => (e.name === 'stone-furnace' ? [-0.5, 0.5].flatMap((dx) => [-0.5, 0.5].map((dy) => ({ x: e.x + dx, y: e.y + dy }))) : [{ x: e.x, y: e.y }]);
+/** The tiles (top left corners) a part of the column stands on. */
+const tilesOf = (e: { name: string; x: number; y: number }): Pos[] => (e.name === 'stone-furnace' ? [-0.5, 0.5].flatMap((dx) => [-0.5, 0.5].map((dy) => tileOf({ x: e.x + dx, y: e.y + dy }))) : [tileOf(e)]);
+const covers = (e: Pick<Entity, 'box'>, p: Pos) => p.x > e.box.left_top.x - 0.4 && p.x < e.box.right_bottom.x + 0.4 && p.y > e.box.left_top.y - 0.4 && p.y < e.box.right_bottom.y + 0.4;
 
-/**
- * The shortest belt from the end of a standing belt to a tile, or null: the first new tile is the one that belt runs into, the last one
- * faces to.direction when it is given. free says which tiles a belt may stand on.
- */
-export function routeBelt(from: BeltEnd, to: { position: Pos; direction?: Dir }, free: (p: Pos) => boolean, max = 80): PlanEntry[] | null {
-  const goal = key(to.position), a = tile(from.position);
-  if (key(a) === goal) return !to.direction || to.direction === from.direction ? [] : null;
-  type Node = { p: Pos; d: Dir; prev: Node | null; n: number }; // d: the way items enter the tile
-  const start: Node = { p: step(a, from.direction), d: from.direction, prev: null, n: 1 };
-  if (!free(start.p)) return null;
-  const seen = new Set([key(start.p) + start.d]);
-  for (const queue = [start]; queue.length;) {
-    const c = queue.shift()!;
-    if (key(c.p) === goal && to.direction !== opposite(c.d)) {
-      const path: Node[] = [];
-      for (let k: Node | null = c; k; k = k.prev) path.unshift(k);
-      if (new Set(path.map((k) => key(k.p))).size < path.length) return null; // it would cross itself
-      return path.map((k, i) => ({ name: 'transport-belt', x: k.p.x, y: k.p.y, direction: path[i + 1]?.d ?? to.direction ?? k.d }));
-    }
-    if (c.n >= max) continue;
-    for (const d of [c.d, turn(c.d, 1), turn(c.d, 3)]) { // straight on first: fewer corners at the same length
-      const p = step(c.p, d);
-      if (seen.has(key(p) + d) || !free(p)) continue;
-      seen.add(key(p) + d);
-      queue.push({ p, d, prev: c, n: c.n + 1 });
-    }
-  }
-  return null;
-}
-
-export type Standing1 = Pick<Entity, 'name' | 'type' | 'position' | 'box' | 'direction'>;
-/** What the map look showed: the entities and water inside rect, and the ore fields. */
-export type Survey = { rect: Box; entities: Standing1[]; water: [number, number][]; ore: Box[] };
-export type Site = {
-  head: Pos; runs: Dir; side: Side; inserter: InserterKind; layout: SmelterLayout;
-  /** World coordinates, in the order they are built: furnaces, the poles from the network (one by one), the rest, the head tile last. */ furnaces: PlanEntry[]; poles: PlanEntry[]; rest: PlanEntry[]; headBelt: PlanEntry;
-  /** Entries that stand already. */ standing: number;
-  trees: number;
-};
-export type SiteWish = { furnaces: number; ore: BeltEnd; coal: BeltEnd; inserter: 'auto' | InserterKind; to?: Pos; /** The ore belt is led on at least this far (a drill needs one tile of belt under its output). */ minLead?: number };
+/** What the map look showed: the tiles as a belt sees them, the buildings, and the ore fields. */
+export type Survey = { ground: Ground; entities: Pick<Entity, 'name' | 'type' | 'position' | 'box' | 'direction'>[]; ore: Box[] };
+/** World coordinates, in the order they are built: furnaces, poles (from the network on, one by one), the rest, the head tile last. */
+export type Site = { head: Pos; runs: Dir; side: Side; inserter: InserterKind; layout: SmelterLayout; furnaces: PlanEntry[]; poles: PlanEntry[]; rest: PlanEntry[]; headBelt: PlanEntry; trees: number };
+export type SiteWish = { furnaces: number; ore: BeltEnd; coal: BeltEnd; inserter: 'auto' | InserterKind; to?: Pos; /** The ore belt is led on at least this far (a drill needs a tile of belt under its output). */ minLead?: number };
 /** How far (tiles) the ore belt is led on at most to reach a place where the column fits. */
 export const MAX_LEAD = 20;
-/** Trees and rocks on the site at most: each takes a few seconds to clear. */
+/** Tiles with a tree or rock on the site at most: each takes a few seconds to clear. */
 const MAX_TREES = 20;
-/** With auto, a pole this near the ore belt's end means electric inserters. */
+/** With auto, a pole this near the end of the ore belt means electric inserters. */
 export const POLE_NEAR = 30;
 const MAX_POLES = 12;
-const LOOSE = new Set(['resource', 'item-entity', 'corpse', 'character-corpse', 'entity-ghost', 'tile-ghost', 'fish', 'character']);
+/** Tiles a basic underground pair passes under. */
+const UNDERPASS = 4;
+/** Drafts whose belts and poles are worked out; the best of them by the length of everything are kept. */
+const WORKED_OUT = 12;
+export const partsOf = (s: Site): PlanEntry[] => [...s.furnaces, ...s.poles, ...s.rest, s.headBelt];
 
 /**
  * The places where the column can stand, best first: the feed belt runs across the ore belt, at its end or up to MAX_LEAD tiles on, with
- * furnaces on one side or both. Pure. A place where part of this very column already stands comes first, so a second call goes on there.
+ * furnaces on one side or on both; the coal belt, the plate belt and the poles must find a way. Pure.
  */
-export function findSites(w: Survey, o: SiteWish, limit = 5): { sites: Site[]; why: string } {
-  const ground = new Map<string, Standing1>(), water = new Set(w.water.map(([x, y]) => `${Math.floor(x)},${Math.floor(y)}`));
-  for (const e of w.entities) if (!LOOSE.has(e.type)) for (let x = Math.floor(e.box.left_top.x + 0.05); x < e.box.right_bottom.x - 0.05; x++) for (let y = Math.floor(e.box.left_top.y + 0.05); y < e.box.right_bottom.y - 0.05; y++) ground.set(`${x},${y}`, e);
-  const natural = (e: Standing1) => e.type === 'tree' || e.type === 'simple-entity';
-  const open = (p: Pos) => p.x > w.rect.left_top.x && p.y > w.rect.left_top.y && p.x < w.rect.right_bottom.x && p.y < w.rect.right_bottom.y && !water.has(key(p));
-  const same = (e: PlanEntry, s: Standing1) => s.name === e.name && dist(s.position, e) < 0.1 && (!/belt|inserter/.test(e.name) || dirOf(s.direction) === e.direction);
-  const poles = w.entities.filter((e) => e.type === 'electric-pole');
-  const ore = { position: tile(o.ore.position), direction: o.ore.direction }, coal = { position: tile(o.coal.position), direction: o.coal.direction };
-  const near = poles.some((p) => dist(p.position, ore.position) <= POLE_NEAR);
-  const kinds: InserterKind[] = o.inserter === 'auto' ? (near ? ['electric', 'burner'] : ['burner']) : [o.inserter];
+export function findSites(w: Survey, o: SiteWish, limit = 4): { sites: Site[]; why: string } {
+  const ore = { position: centre(o.ore.position), direction: o.ore.direction }, coal = { position: centre(o.coal.position), direction: o.coal.direction };
+  const base = copyGround(w.ground);
+  // The tile in front of a belt's end counts as taken for every other belt; for the two belts that go on here it is the way.
+  for (const p of [step(ore.position, ore.direction), step(coal.position, coal.direction)]) {
+    const t = tileOf(p), i = (t.y - base.y) * base.w + t.x - base.x;
+    if (cellAt(base, t) === TAKEN && !w.entities.some((e) => covers(e, p) && e.type !== 'character')) base.cells[i] = 0;
+  }
+  const poles = w.entities.filter((e) => e.type === 'electric-pole').map((e) => centre(e.position));
+  const inserter: InserterKind = o.inserter !== 'auto' ? o.inserter : poles.some((p) => dist(p, ore.position) <= POLE_NEAR) ? 'electric' : 'burner';
   const no = new Map<string, number>(); // why places fall out, counted
   const out = (why: string) => { no.set(why, (no.get(why) ?? 0) + 1); return null; };
 
-  type Draft = { score: number; furnaces: number; make: () => Site | null };
-  const drafts: Draft[] = [];
-  for (const inserter of kinds) for (const side of ['right', 'left', 'both'] as const) for (const across of [1, 3]) for (let lead = o.minLead ?? 0; lead <= MAX_LEAD; lead++) {
-    const runs = turn(ore.direction, across), oreFrom = across === 1 ? 'right' as const : 'left' as const; // seen along runs, the side ore comes from
+  const drafts: { score: number; make: () => (Site & { score: number }) | null }[] = [];
+  for (const side of ['right', 'left', 'both'] as const) for (const across of [1, 3]) for (let lead = o.minLead ?? 0; lead <= MAX_LEAD; lead++) {
+    const runs = turn(ore.direction, across), oreFrom = across === 1 ? 'right' as const : 'left' as const; // the side ore comes from, seen along runs
     const layout = layoutSmelter({ furnaces: o.furnaces, side, inserter, runs, oreFrom, output: o.to ? 'belt' : 'chest' });
-    const head = step(ore.position, ore.direction, lead + 1);
-    const column = layout.entries.map((e) => ({ ...e, ...plus(e, head) }));
-    const leadBelts: PlanEntry[] = Array.from({ length: lead }, (_, k) => ({ name: 'transport-belt', ...step(ore.position, ore.direction, k + 1), direction: ore.direction }));
-    // Going on with a column begun earlier: only then may its own parts stand on the spots.
-    const begun = column.filter((e) => e.name === 'stone-furnace').filter((e) => tilesOf(e).some((t) => { const s = ground.get(key(t)); return s && same(e, s); })).length;
-    const trees = new Set<Standing1>(), taken = new Set<string>();
-    let standing = 0, bad: string | null = null;
-    const claim = (e: PlanEntry) => {
-      for (const t of tilesOf(e)) {
-        taken.add(key(t));
-        if (!open(t)) { bad ??= water.has(key(t)) ? 'water' : 'not on the map yet'; continue; }
-        const s = ground.get(key(t));
-        if (!s) continue;
-        if (begun && same(e, s)) { standing += 1 / tilesOf(e).length; continue; }
-        if (natural(s)) trees.add(s); else bad ??= s.name;
-      }
-    };
-    for (const e of [...column, ...leadBelts]) { claim(e); if (bad) break; }
-    if (!bad) for (const p of layout.keepFree) { const t = plus(p, head), s = ground.get(key(t)); taken.add(key(t)); if (s && !natural(s)) bad = s.name; }
-    if (bad) { out(`${bad} in the way`); continue; }
-    if (trees.size > MAX_TREES) { out('too many trees'); continue; }
+    const head = step(ore.position, ore.direction, lead + 1), abs = (p: Pos) => plus(p, head);
+    const column = layout.entries.map((e) => ({ ...e, ...abs(e) }));
+    const leadBelts: PlanEntry[] = Array.from({ length: lead }, (_, k) => ({ name: BELT, ...step(ore.position, ore.direction, k + 1), direction: ore.direction }));
+    const own = [...column, ...leadBelts].flatMap(tilesOf);
+    let trees = 0, bad: string | null = null;
+    for (const t of [...own, ...layout.keepFree.map((p) => tileOf(abs(p)))]) {
+      const c = cellAt(base, t);
+      if (c === UNKNOWN) bad = 'land that is not on the map yet';
+      else if (c & TAKEN) { const e = w.entities.find((x) => covers(x, centre(t)) && x.type !== 'character' && x.type !== 'resource'); bad = `${e?.name ?? 'water or a cliff, or the end of another belt'} in the way`; } else if (c & NATURAL) trees++;
+      if (bad) break;
+    }
+    if (bad) { out(bad); continue; }
+    if (trees > MAX_TREES) { out('too many trees'); continue; }
     const onOre = w.ore.some((b) => column.some((e) => e.x > b.left_top.x && e.x < b.right_bottom.x && e.y > b.left_top.y && e.y < b.right_bottom.y));
-    const two = o.furnaces > 8; // a long single row is a long walk for the plates
-    const base = lead + 1.5 * trees.size + ((side === 'both') === two ? 0 : 8) + (onOre ? 10 : 0) + (inserter === kinds[0] ? 0 : 1000);
-    const make = (): Site | null => {
-      const free = (p: Pos) => { const s = ground.get(key(p)); return open(p) && !taken.has(key(p)) && !s; };
-      // a belt of the first call may stand on the way: it is walked over when it runs the same way as the route, checked below
-      const passable = (p: Pos) => { const s = ground.get(key(p)); return free(p) || (begun > 0 && open(p) && !taken.has(key(p)) && s?.name === 'transport-belt'); };
-      const lay = (from: BeltEnd, to: { position: Pos; direction?: Dir }): PlanEntry[] | null => {
-        for (const ok of begun ? [passable, free] : [free]) {
-          const r = routeBelt(from, to, ok);
-          if (r?.every((e) => { const s = ground.get(key(e)); return !s || same(e, s); })) return r;
-        }
+    const score = lead + 1.5 * trees + ((side === 'both') === o.furnaces > 8 ? 0 : 8) + (onOre ? 10 : 0); // a long single row is a long way for the plates
+    const make = () => {
+      const g = copyGround(base);
+      const take = (list: Pos[]) => { for (const t of list) mark(g, t, TAKEN); };
+      take([...own, ...layout.keepFree.map((p) => tileOf(abs(p)))]);
+      /** On the surface when there is a way, else with undergrounds. */
+      const lay = (from: Pos, to: Pos, more: { arrive: Dir; endDirection?: Dir }): PlanEntry[] | null => {
+        for (const underground of [0, UNDERPASS]) { const r = routeBelt(from, to, g, { ...more, underground }); if (r.ok) { take(r.entities.map(tileOf)); return r.entities; } }
         return null;
       };
-      const coalRoute = lay(coal, { position: plus(layout.coalIn.position, head), direction: layout.coalIn.direction });
-      if (!coalRoute) return out('no way for the coal belt');
-      for (const e of coalRoute) taken.add(key(e));
-      let plateRoute: PlanEntry[] | null = [];
+      const coalTo = abs(layout.coalIn.position), joined = same(coal.position, coalTo) && coal.direction === layout.coalIn.direction;
+      const coalBelts = joined ? [] : lay(step(coal.position, coal.direction), coalTo, { arrive: coal.direction, endDirection: layout.coalIn.direction });
+      if (!coalBelts) return out('no way for the coal belt');
+      let plateBelts: PlanEntry[] | null = [];
       if (o.to) {
-        const end = layout.plateEnd!;
-        for (const p of layout.keepFree) if (key(p) === key(step(end.position, end.direction))) taken.delete(key(plus(p, head))); // the plate belt goes on there
-        plateRoute = lay({ position: plus(end.position, head), direction: end.direction }, { position: tile(o.to) });
-        if (!plateRoute) return out('no way for the plate belt');
-        for (const e of plateRoute) taken.add(key(e));
+        const end = layout.plateEnd!, from = step(abs(end.position), end.direction), t = tileOf(from);
+        g.cells[(t.y - g.y) * g.w + t.x - g.x] = 0; // the plate belt goes on there
+        plateBelts = lay(from, centre(o.to), { arrive: end.direction });
+        if (!plateBelts) return out('no way for the plate belt');
       }
       const chain: PlanEntry[] = [];
-      if (inserter === 'electric') {
-        const own = column.filter((e) => e.name === 'small-electric-pole');
-        const net = poles.filter((p) => !own.some((e) => dist(e, p.position) < 0.1)).map((p) => tile(p.position));
-        if (net.length) {
-          const pairs = net.flatMap((p) => own.map((q) => ({ p, q, d: dist(p, q) }))).sort((a, b) => a.d - b.d);
-          const goal: Pos = { x: pairs[0].q.x, y: pairs[0].q.y };
-          for (let cur = pairs[0].p; dist(cur, goal) > WIRE;) {
-            let best: Pos | null = null;
-            for (let dx = -7; dx <= 7; dx++) for (let dy = -7; dy <= 7; dy++) {
-              const p = { x: cur.x + dx, y: cur.y + dy };
-              if (dist(p, cur) <= WIRE && free(p) && dist(p, goal) < dist(best ?? cur, goal) - 0.01) best = p;
-            }
-            if (!best || chain.length >= MAX_POLES) return out('no way for the poles');
-            chain.push({ name: 'small-electric-pole', ...best });
-            taken.add(key(best));
-            cur = best;
+      if (inserter === 'electric' && poles.length) {
+        const own2 = column.filter((e) => e.name === 'small-electric-pole');
+        const [first] = poles.flatMap((p) => own2.map((q) => ({ p, q: { x: q.x, y: q.y }, d: dist(p, q) }))).sort((x, y) => x.d - y.d);
+        for (let cur = first.p; dist(cur, first.q) > WIRE;) {
+          let best: Pos | null = null;
+          for (let dx = -7; dx <= 7; dx++) for (let dy = -7; dy <= 7; dy++) {
+            const p = { x: cur.x + dx, y: cur.y + dy };
+            if (dist(p, cur) <= WIRE && cellAt(g, tileOf(p)) === 0 && dist(p, first.q) < dist(best ?? cur, first.q) - 0.01) best = p;
           }
+          if (!best || chain.length >= MAX_POLES) return out('no way for the poles');
+          chain.push({ name: 'small-electric-pole', ...best });
+          take([tileOf(best)]);
+          cur = best;
         }
       }
-      const headBelt = column.find((e) => e.name === 'transport-belt' && dist(e, head) < 0.1)!;
-      const belts = [...leadBelts, ...coalRoute, ...plateRoute];
-      for (const e of [...coalRoute, ...plateRoute]) if (ground.has(key(e))) standing++;
-      const along = (e: PlanEntry) => e.x * vec(runs).x + e.y * vec(runs).y;
-      const rest = column.filter((e) => e !== headBelt && e.name !== 'stone-furnace').sort((a, b) => along(a) - along(b));
-      return { head, runs, side, inserter, layout, furnaces: column.filter((e) => e.name === 'stone-furnace'), poles: chain, rest: [...rest, ...belts], headBelt, standing: Math.round(standing), trees: trees.size };
+      const headBelt = column.find((e) => same(e, head))!, along = (e: PlanEntry) => e.x * vec(runs).x + e.y * vec(runs).y;
+      const rest = column.filter((e) => e !== headBelt && e.name !== 'stone-furnace').sort((x, y) => along(x) - along(y));
+      return { head, runs, side, inserter, layout, furnaces: column.filter((e) => e.name === 'stone-furnace'), poles: chain, rest: [...rest, ...leadBelts, ...coalBelts, ...plateBelts], headBelt, trees,
+        score: score + 0.5 * (coalBelts.length + plateBelts.length) + chain.length };
     };
-    drafts.push({ score: base, furnaces: begun, make });
+    drafts.push({ score, make });
   }
-  drafts.sort((a, b) => b.furnaces - a.furnaces || a.score - b.score);
-  const sites: Site[] = [];
-  for (const d of drafts.slice(0, 60)) { const s = d.make(); if (s) sites.push(s); if (sites.length >= limit) break; }
-  return { sites, why: [...no].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k).join(', ') };
+  const sites: (Site & { score: number })[] = [];
+  for (const d of drafts.sort((a, b) => a.score - b.score)) { const s = d.make(); if (s) sites.push(s); if (sites.length >= WORKED_OUT) break; }
+  return { sites: sites.sort((a, b) => a.score - b.score).slice(0, limit).map(({ score: _, ...s }) => s), why: [...no].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k).join(', ') };
 }
 
 // ---------- does it run ----------
@@ -351,133 +296,138 @@ export type Flow = {
 
 // ---------- the routine ----------
 
-export type SmelterHands = PlanHands & Pick<Player, 'nearby'> & { looks: Pick<Looks, 'map' | 'setRecipe' | 'at'> };
-export type SmelterOptions = SiteWish & {
+export type SmelterHands = RouteHands & Pick<Player, 'nearby'> & { looks: Pick<Looks, 'at'> };
+export type SmelterOptions = Omit<SiteWish, 'minLead'> & {
   /** Only look, choose the place and count the items. */ dryRun?: boolean;
-  /** Default 240. */ maxSeconds?: number;
+  /** Default SMELTER_SECONDS. */ maxSeconds?: number;
   /** Asked between entities with nothing held down: true ends the call as ok with what stands so far. */ interrupted?: () => Promise<boolean>;
   now?: () => number;
   /** How the check waits between two looks (tests). */ sleep?: (ms: number) => Promise<unknown>;
 };
 export type SmelterSummary = {
-  site?: { head: Pos; runs: Dir; side: Side; inserter: InserterKind; furnaces: Pos[]; chests: Pos[]; plates_end?: Pos; trees: number };
+  site?: { head: Pos; runs: Dir; side: Side; inserter: InserterKind; furnaces: Pos[]; chests: Pos[]; trees: number };
   /** Everything the column needs, standing parts included. */ bill: Record<string, number>;
   /** What the bag is short of for the parts that do not stand yet. */ missing: Record<string, number>;
-  placed: Standing[]; already: number; failed: Problem[]; note?: string; flow?: Flow; seconds: number;
+  /** Counts by name. */ placed: Record<string, number>; already: number; failed: Problem[];
+  /** Parts that stand for sure: the steps that were finished. */ built: PlanEntry[];
+  note?: string; flow?: Flow; seconds: number;
 };
 export type SmelterResult = ({ ok: true; interrupted?: 'chat'; next?: string } & SmelterSummary) | ({ ok: false; reason: string } & SmelterSummary);
 export const SMELTER_SECONDS = 240;
-/** Seconds the check waits for ore and coal at the first furnace, at the last one, and for plates at the end of their way. */
+/** Seconds the check waits at most for ore and coal at the first furnace, at the last one, and for plates at the end of their way. */
 export const FLOW_WAITS = { first: 40, last: 60, plates: 60 } as const;
 const AGAIN = 'call build_smelter again with the same arguments: it goes on where it stopped';
+type Kept = { site: Site; wish: SiteWish };
 
 export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<SmelterResult> {
   const now = o.now ?? Date.now, sleep = o.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const t0 = now(), deadline = t0 + (o.maxSeconds ?? SMELTER_SECONDS) * 1000;
-  const left = () => (deadline - now()) / 1000;
-  const sum: Omit<SmelterSummary, 'seconds'> = { bill: {}, missing: {}, placed: [], already: 0, failed: [] };
-  const done = () => ({ ...sum, seconds: Math.round((now() - t0) / 100) / 10 });
+  const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
+  const sum: Omit<SmelterSummary, 'seconds' | 'placed' | 'already' | 'failed'> = { bill: {}, missing: {}, built: [] };
+  const done = (): SmelterSummary => ({ ...sum, placed: b.placed, already: b.already, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10 });
   const fail = (reason: string): SmelterResult => ({ ok: false, reason, ...done() });
   const asked = async () => { try { return (await o.interrupted?.()) === true; } catch { return false; } };
+
+  /** Looks at the ground on the map and chooses the place; the next one when the game says no to an entry. */
+  const choose = async (): Promise<Kept | string> => {
+    const span = 12 + (o.furnaces > 8 ? Math.ceil(o.furnaces / 2) : o.furnaces) * 3.5, ends = [o.ore.position, o.coal.position, ...(o.to ? [o.to] : [])];
+    const near = boxAround([o.ore.position], span), far = boxAround(ends, 8);
+    const area: Box = {
+      left_top: { x: Math.floor(Math.min(near.left_top.x, far.left_top.x)), y: Math.floor(Math.min(near.left_top.y, far.left_top.y)) },
+      right_bottom: { x: Math.ceil(Math.max(near.right_bottom.x, far.right_bottom.x)), y: Math.ceil(Math.max(near.right_bottom.y, far.right_bottom.y)) },
+    };
+    const m = await h.looks.map(area, { refresh: true });
+    if (!m.ok) return `could not look at the ground on the map: ${m.reason}`;
+    const g = await lookGround(h, area);
+    if (!g.ok) return g.reason;
+    const mid = { x: (area.left_top.x + area.right_bottom.x) / 2, y: (area.left_top.y + area.right_bottom.y) / 2 };
+    const all = await h.nearby(dist(area.left_top, mid), { center: mid, limit: 5000, resources: false });
+    const v = m.value.rect, entities = all.filter((e) => e.position.x > v.left_top.x && e.position.y > v.left_top.y && e.position.x < v.right_bottom.x && e.position.y < v.right_bottom.y);
+    const notes: string[] = [], wish: SiteWish = { furnaces: o.furnaces, ore: o.ore, coal: o.coal, inserter: o.inserter, ...(o.to ? { to: o.to } : {}) };
+    for (const what of ['ore', 'coal'] as const) {
+      const end = o[what], belt = entities.find((e) => e.type === 'transport-belt' && dist(e.position, centre(end.position)) < 0.1);
+      const drill = belt ? undefined : entities.find((e) => e.type === 'mining-drill' && covers(e, end.position));
+      if (drill) { // the belt starts under its output
+        const d = await dropOf(h.bridge, h.name, drill), way = dirOf(drill.direction);
+        if (!d || !way) return `the output of the ${drill.name} at ${at(drill.position)} could not be seen`;
+        wish[what] = { position: step(centre(d.drop), opposite(way)), direction: way };
+        if (what === 'ore') wish.minLead = 1;
+      } else if (!belt) notes.push(`nothing brings ${what} to ${at(centre(end.position))} yet: end the ${what} belt there, running ${end.direction}`);
+      else if (dirOf(belt.direction) !== end.direction) return `the ${what} belt at ${at(belt.position)} runs ${dirOf(belt.direction)}, not ${end.direction}: give the last tile of the belt and the way it runs`;
+    }
+    if (notes.length) sum.note = notes.join('; ');
+    const found = findSites({ ground: g.ground, entities, ore: m.value.patches.map((p) => p.box) }, wish);
+    if (!found.sites.length) return `no place for ${o.furnaces} furnaces within ${MAX_LEAD} tiles of the end of the ore belt: ${found.why || 'nothing fits'}. Clear the ground there or end the ore belt somewhere more open`;
+    let why = '';
+    for (const site of found.sites) {
+      let bad: Problem | undefined;
+      for (const part of parts(partsOf(site))) {
+        const r = await buildPlan(h, { entities: part, dryRun: true, now });
+        bad = r.failed[0];
+        if (bad) break;
+        if (!r.ok && !Object.keys(r.missing).length) return r.reason; // dead, no map: not a matter of the place
+      }
+      if (!bad) return { site, wish };
+      why = `${bad.name} at ${at(bad.position)}: ${bad.reason}`;
+    }
+    return `no place fits: ${why}`;
+  };
 
   const run = async (): Promise<SmelterResult> => {
     if (!Number.isInteger(o.furnaces) || o.furnaces < MIN_FURNACES || o.furnaces > MAX_FURNACES) return fail(`furnaces must be a whole number from ${MIN_FURNACES} to ${MAX_FURNACES}`);
     if (!(await h.self()).reach) return fail('no character');
+    const c = await h.closeGui();
+    if (!c.ok) return fail(c.reason);
 
-    // ----- 1. look at the ground on the map and choose the place -----
-    const span = 12 + (o.furnaces > 8 ? Math.ceil(o.furnaces / 2) : o.furnaces) * 3.5 + MAX_LEAD / 2;
-    const points = [o.ore.position, o.coal.position, ...(o.to ? [o.to] : [])];
-    const area: Box = {
-      left_top: { x: Math.min(o.ore.position.x - span, ...points.map((p) => p.x - 6)), y: Math.min(o.ore.position.y - span, ...points.map((p) => p.y - 6)) },
-      right_bottom: { x: Math.max(o.ore.position.x + span, ...points.map((p) => p.x + 6)), y: Math.max(o.ore.position.y + span, ...points.map((p) => p.y + 6)) },
-    };
-    const m = await h.looks.map(area, { refresh: true });
-    if (!m.ok) return fail(`could not look at the ground on the map: ${m.reason}`);
-    const rect = m.value.rect, mid = { x: (area.left_top.x + area.right_bottom.x) / 2, y: (area.left_top.y + area.right_bottom.y) / 2 };
-    const radius = Math.max(area.right_bottom.x - area.left_top.x, area.right_bottom.y - area.left_top.y) / 2;
-    const within = (p: Pos) => p.x >= rect.left_top.x && p.x <= rect.right_bottom.x && p.y >= rect.left_top.y && p.y <= rect.right_bottom.y;
-    const [all, obs] = [await h.nearby(radius * Math.SQRT2, { center: mid, limit: 5000, resources: false }), await obstacles(h.bridge, h.name, mid, radius)];
-    const survey: Survey = { rect, entities: all.filter((e) => within(e.position)), water: obs.water as [number, number][], ore: m.value.patches.map((p) => p.box) };
-    const notes: string[] = [], wish: SiteWish = { furnaces: o.furnaces, ore: o.ore, coal: o.coal, inserter: o.inserter, ...(o.to ? { to: o.to } : {}) };
-    for (const what of ['ore', 'coal'] as const) {
-      const end = o[what], s = survey.entities.find((e) => e.type === 'transport-belt' && dist(e.position, tile(end.position)) < 0.1);
-      const drill = s ? undefined : survey.entities.find((e) => e.type === 'mining-drill' && dist(e.position, end.position) < 1.6);
-      if (drill) { // the belt starts under its output
-        const d = await dropOf(h.bridge, h.name, drill), way = dirOf(drill.direction);
-        if (!d || !way) return fail(`the output of the ${drill.name} at ${at(drill.position)} could not be seen`);
-        wish[what] = { position: step(tile(d.drop), opposite(way)), direction: way };
-        if (what === 'ore') wish.minLead = 1;
-        continue;
-      }
-      if (s && dirOf(s.direction) !== end.direction) return fail(`the ${what} belt at ${at(s.position)} runs ${dirOf(s.direction)}, not ${end.direction}: give the last tile of the belt and the way it runs`);
-      if (!s) notes.push(`no belt stands at ${at(tile(end.position))} yet: end the ${what} belt there, running ${end.direction}`);
+    // ----- 1. the place: the one of an earlier call that began this column, unless nothing of it is left; else a new one -----
+    const end = (e: BeltEnd) => `${at(centre(e.position))} ${e.direction}`, key = [end(o.ore), end(o.coal), o.furnaces, o.inserter, o.to ? at(centre(o.to)) : 'chests'].join('|');
+    let kept = h.looks.memory.recall<Kept>('smelter', key, { tick: 0, wall: 0 })?.value, stands: boolean[] = [];
+    if (kept) {
+      const s = await showBox(h, boxAround(partsOf(kept.site), 2));
+      if (!s.ok) return fail(s.reason);
+      stands = await standing(h, partsOf(kept.site));
+      if (!stands.some(Boolean)) kept = undefined;
     }
-    if (notes.length) sum.note = notes.join('; ');
-    const found = findSites(survey, wish);
-    if (!found.sites.length) return fail(`no place for ${o.furnaces} furnaces within ${MAX_LEAD} tiles of the end of the ore belt: ${found.why || 'nothing fits'}. Clear the ground there or end the ore belt somewhere more open`);
-
-    // ----- 2. check the place entry by entry before anything is touched; the next one when the game says no -----
-    let site: Site | null = null, why = '';
-    for (const s of found.sites) {
-      let bad: Problem | undefined;
-      for (const part of chunks([...s.furnaces, ...s.poles, ...s.rest, s.headBelt])) {
-        const r = await buildPlan(h, { entities: part, dryRun: true, now });
-        if (r.failed.length) { bad = r.failed[0]; break; }
-        if (!r.ok && !Object.keys(r.missing).length) return fail(r.reason); // dead, no map: not a matter of the place
-      }
-      if (!bad) { site = s; break; }
-      why = `${bad.name} at ${at(bad.position)}: ${bad.reason}`;
-      if (s.standing) break; // a column begun here is finished here or not at all
+    if (!kept) {
+      const k = await choose();
+      if (typeof k === 'string') return fail(k);
+      kept = k; stands = [];
     }
-    if (!site) return fail(`no place fits: ${why}`);
-    const l = site.layout, abs = (p: Pos) => plus(p, site.head);
-    sum.site = {
-      head: site.head, runs: site.runs, side: site.side, inserter: site.inserter, furnaces: l.furnaces.map((f) => abs(f.position)), chests: l.chests.map((c) => abs(c.position)),
-      ...(o.to ? { plates_end: tile(o.to) } : {}), trees: site.trees,
-    };
-    const parts = [...site.furnaces, ...site.poles, ...site.rest, site.headBelt];
-    sum.bill = billOf(parts);
-    const there = (e: PlanEntry) => survey.entities.some((s) => s.name === e.name && dist(s.position, e) < 0.1);
-    const bag: Record<string, number> = {};
-    for (const s of (await h.self()).inventory) bag[s.name] = (bag[s.name] ?? 0) + s.count;
-    for (const [name, n] of Object.entries(billOf(parts.filter((e) => !there(e))))) if (n > (bag[name] ?? 0)) sum.missing[name] = n - (bag[name] ?? 0);
-    const short = Object.entries(sum.missing).map(([k, n]) => `${n} ${k}`).join(', ');
-    if (short && !o.dryRun) return fail(`not started: the bag is short of ${short}`);
+    const { site, wish } = kept, all = partsOf(site), abs = (p: Pos) => plus(p, site.head);
+    sum.site = { head: site.head, runs: site.runs, side: site.side, inserter: site.inserter, furnaces: site.furnaces.map(({ x, y }) => ({ x, y })), chests: site.layout.chests.map((x) => abs(x.position)), trees: site.trees };
+    sum.bill = billOf(all);
+    sum.missing = await lacking(h, billOf(all.filter((_, i) => !stands[i])));
     if (o.dryRun) return { ok: true, ...done() };
+    if (Object.keys(sum.missing).length) return fail(`not started: the bag is short of ${said(sum.missing)}`);
 
-    // ----- 3. build: furnaces first (they mark the place for a second call), the head tile last (no ore moves before the lanes are right) -----
-    const stopped = (chat: boolean): SmelterResult => ({ ok: true, ...(chat ? { interrupted: 'chat' as const } : {}), next: `${chat ? 'stopped for a chat line: answer it, then' : 'time ran out:'} ${AGAIN}`, ...done() });
-    for (const part of [site.furnaces, ...site.poles.map((p) => [p]), ...chunks(site.rest), [site.headBelt]]) {
-      if (await asked()) return stopped(true);
-      if (left() < 5) return stopped(false);
-      const r = await buildPlan(h, { entities: part, now, maxSeconds: Math.min(planSeconds(part), left()), ...(o.interrupted ? { interrupted: o.interrupted } : {}) });
-      sum.placed.push(...r.placed, ...r.rotated);
-      sum.already += r.already.length;
-      if (!r.ok) { sum.failed = r.failed; return fail(`${r.reason}. When that is solved, ${AGAIN}`); }
-      if (r.interrupted || r.next) return stopped(r.interrupted === 'chat');
+    // ----- 2. build: the head tile last, so no ore moves before the lanes are right -----
+    h.looks.memory.remember('smelter', key, kept, { tick: (await h.self()).tick, wall: now() });
+    for (const list of [site.furnaces, ...site.poles.map((p) => [p]), site.rest, [site.headBelt]]) { // poles one by one: a chain cut short still hangs on the network
+      await buildParts(h, list, { deadline, now, interrupted: o.interrupted, into: b });
+      if (b.stop?.why === 'failed') return fail(`${b.stop.reason}. When that is solved, ${AGAIN}`);
+      if (b.stop) return { ok: true, ...(b.stop.why === 'chat' ? { interrupted: 'chat' as const } : {}), next: `${b.stop.reason}: ${AGAIN}`, ...done() };
+      sum.built.push(...list);
     }
 
-    // ----- 4. does it run -----
-    if (left() < 20) return { ok: true, next: 'everything stands, no time left to see it run: call build_smelter again with the same arguments, it only looks', ...done() };
-    const seen = await watch(site, survey, parts, wish);
+    // ----- 3. does it run -----
+    if ((deadline - now()) / 1000 < 20) return { ok: true, next: 'everything stands, no time left to see it run: call build_smelter again with the same arguments, it only looks', ...done() };
+    const seen = await watch(site, wish);
     if (seen === 'chat') return { ok: true, interrupted: 'chat', next: 'everything stands. Answer the chat line, then call build_smelter again with the same arguments: it only looks whether ore, coal and plates move', ...done() };
     sum.flow = seen;
     return { ok: true, ...(seen.broken ? { next: `the column stands but does not run: ${seen.broken}` } : {}), ...done() };
   };
 
   /** Looks at the first and the last furnace and at the end of the plates' way, waiting for things to arrive. */
-  const watch = async (site: Site, survey: Survey, parts: PlanEntry[], wish: SiteWish): Promise<Flow | 'chat'> => {
+  const watch = async (site: Site, wish: SiteWish): Promise<Flow | 'chat'> => {
     const l = site.layout, abs = (p: Pos) => plus(p, site.head), start = now();
-    const no = new Set<string>(parts.flatMap(tilesOf).map(key));
-    for (const e of survey.entities) if (!LOOSE.has(e.type)) for (let x = Math.floor(e.box.left_top.x + 0.05); x < e.box.right_bottom.x - 0.05; x++) for (let y = Math.floor(e.box.left_top.y + 0.05); y < e.box.right_bottom.y - 0.05; y++) no.add(`${x},${y}`);
-    for (const [x, y] of survey.water) no.add(`${Math.floor(x)},${Math.floor(y)}`);
+    const own = new Set(partsOf(site).flatMap(tilesOf).map(at));
     /** Walks to where p is well on the screen, unless it is already. */
     const goTo = async (p: Pos) => {
       const me = (await h.self()).position;
       if (Math.abs(p.x - me.x) <= 8 && Math.abs(p.y - me.y) <= 5) return;
       const spots: Pos[] = [];
-      for (let dx = -7; dx <= 7; dx++) for (let dy = -4; dy <= 4; dy++) { const s = step(step(tile(p), 'east', dx), 'south', dy); if (!no.has(key(s))) spots.push(s); }
-      for (const s of spots.sort((a, b) => dist(a, me) - dist(b, me)).filter((_, k) => k % 7 === 0).slice(0, 3)) if ((await h.walkTo(s, 0.6, 20000)).ok) return;
+      for (let dx = -7; dx <= 7; dx++) for (let dy = -4; dy <= 4; dy++) { const s = plus(centre(p), { x: dx, y: dy }); if (!own.has(at(tileOf(s)))) spots.push(s); }
+      for (const s of spots.sort((x, y) => dist(x, me) - dist(y, me)).filter((_, k) => k % 7 === 0).slice(0, 3)) if ((await h.walkTo(s, 0.6, 20000)).ok) return; // a tree or a wall: another spot
     };
     const hover = async (name: string, p: Pos): Promise<Hovered | null> => { const r = await h.looks.at({ name, position: p }, { refresh: true }); return r.ok ? r.value : null; };
     const hand = site.inserter === 'electric' ? 'inserter' : 'burner-inserter';
@@ -496,8 +446,8 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
     const flow: Flow = { ore: false, coal: false, plates: false, seconds: 0 };
     const end = (broken?: string): Flow => ({ ...flow, ...(broken ? { broken } : {}), seconds: Math.round((now() - start) / 100) / 10 });
     const head = site.head, oreIn = abs(l.oreIn.position), coalIn = abs(l.coalIn.position);
-    /** Where the ore or coal is first seen on a belt: the last tile of the given belt, or the tile under the drill's output. */
-    const source = (need: 'ore' | 'coal') => { const b = wish[need], given = tile(o[need].position); return key(b.position) === key(given) && survey.entities.some((e) => e.type === 'transport-belt' && dist(e.position, given) < 0.1) ? given : step(tile(b.position), b.direction); };
+    /** Where ore or coal is first seen on a belt: the last tile of the given belt, or the tile under the drill's output. */
+    const source = (need: 'ore' | 'coal') => (same(wish[need].position, o[need].position) ? centre(o[need].position) : step(wish[need].position, wish[need].direction));
     /** The way of ore or coal to a furnace: each belt is looked at from nearby. */
     const trace = async (need: 'ore' | 'coal', f: FurnaceSpot): Promise<string> => {
       const has = async (p: Pos) => { await goTo(p); return onBelt((await lanesAt(h, [p]))[0]).some(need === 'ore' ? isOre : (n) => n === COAL); };
@@ -530,7 +480,7 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
     }
     flow.ore = flow.coal = true;
     // Plates: from the last furnace to the chest nearest the start of the bank, or to the end of the belt.
-    const chest = l.chests[0], f = order.at(-1)!, plateEnd = o.to ? tile(o.to) : chest ? abs(chest.position) : abs(l.plateEnd!.position);
+    const chest = l.chests[0], f = order.at(-1)!, plateEnd = o.to ? centre(o.to) : chest ? abs(chest.position) : abs(l.plateEnd!.position);
     await goTo(plateEnd);
     const arrived = await until(FLOW_WAITS.plates, async () => (chest
       ? ((await hover('wooden-chest', plateEnd))?.contents ?? []).some((c) => PRODUCT.test(c.name))
@@ -542,7 +492,7 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
     if (l.plateEnd) {
       const chain: Link[] = [];
       const has = async (p: Pos) => { await goTo(p); return onBelt((await lanesAt(h, [p]))[0]).some((n) => PRODUCT.test(n)); };
-      for (const [what, position] of [['the plate belt behind the last furnace', drop], ['the end of the plate belt', o.to ? tile(o.to) : abs(l.plateEnd.position)]] as [string, Pos][]) chain.push({ what, position, ok: await has(position) });
+      for (const [what, position] of [['the plate belt behind the last furnace', drop], ['the end of the plate belt', o.to ? centre(o.to) : abs(l.plateEnd.position)]] as [string, Pos][]) chain.push({ what, position, ok: await has(position) });
       if (!chain[0].ok) return end(brokenLink('plates', [], await handAt(abs(f.output))));
       return end(brokenLink('plates', chain, chain[1].ok && chest ? await handAt(abs(chest.inserter)) : null));
     }
@@ -558,6 +508,5 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
   return r;
 }
 
-const chunks = (list: PlanEntry[]): PlanEntry[][] => Array.from({ length: Math.ceil(list.length / MAX_ENTRIES) }, (_, k) => list.slice(k * MAX_ENTRIES, (k + 1) * MAX_ENTRIES));
 /** The way an inserter of the layout carries: it picks up on the other side. */
 const carries = (l: SmelterLayout, p: Pos): Dir => opposite(l.entries.find((e) => e.x === p.x && e.y === p.y)!.direction!);

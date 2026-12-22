@@ -8,7 +8,7 @@ import type { Hovered, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
-import { refuelRound, burnOf, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPatches, refillChests, refillNote, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
+import { refuelRound, burnOf, BURNERS as FUEL_BURNERS, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPatches, refillChests, refillNote, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
@@ -18,6 +18,7 @@ import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
+import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
@@ -26,7 +27,7 @@ import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waite
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
 import { powerLine, withPower } from './power-feedback.ts';
-import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, sizeOf } from './hands-guard.ts';
+import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, sizeOf, smelterHands } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -789,6 +790,59 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
   },
 }, ['inventory', 'around', 'at']);
 
+/** The build_smelter tool: a furnace column that feeds itself. */
+export const buildSmelterTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'build_smelter',
+  description:
+    `Build a column of ${MIN_FURNACES} to ${MAX_FURNACES} stone furnaces that feeds itself: afterwards nobody carries ore, coal or plates to or from it. ` +
+    'Give the last tile of the belt that brings ore and of the belt that brings coal (or a mining drill, by its position), and the way each runs. The tool chooses open ground beside the end of the ore belt, leads both belts to one feed belt (ore on one lane, coal on the other), and builds inserters, furnaces, and chests for the plates. ' +
+    'With auto it uses electric inserters when an electric pole is near, else burner inserters, which this column keeps fuelled by itself. One furnace makes 19 plates a minute. ' +
+    'Afterwards it looks at the first and the last furnace and at the plates. Returns needs (all parts), missing (what your bag lacks: nothing is built then), chests (where the plates are), running (ore, coal, plates: seen moving or not) and broken (the link that does not work). ' +
+    'Ask first with dry_run true: it says where the column goes and what it needs. If it stopped early, call it again with the same arguments and it goes on.',
+  input_schema: schema({
+    ore_x: { type: 'number', description: 'World x of the last tile of the ore belt, or of a drill on ore.' }, ore_y: { type: 'number', description: 'World y of it.' },
+    ore_direction: { ...direction, description: 'The way the ore belt runs there, or the side the drill drops on.' },
+    coal_x: { type: 'number', description: 'World x of the last tile of the coal belt, or of a drill on coal.' }, coal_y: { type: 'number', description: 'World y of it.' },
+    coal_direction: { ...direction, description: 'The way the coal belt runs there, or the side the drill drops on.' },
+    furnaces: bounded({ type: 'integer', description: 'How many furnaces.' }, MIN_FURNACES, MAX_FURNACES),
+    inserters: { type: 'string', description: 'auto, electric or burner.', enum: ['auto', 'electric', 'burner'] },
+    plates_to: { type: 'string', description: 'chest: plates end in chests at the column. point: the plate belt is led to the tile to_x, to_y and ends there.', enum: ['chest', 'point'] },
+    to_x: { type: 'number', description: 'Only for point: world x of the last plate belt tile. Else 0.' }, to_y: { type: 'number', description: 'Only for point: world y of it. Else 0.' },
+    dry_run: { type: 'boolean', description: 'true: only choose the place and count, build nothing.' },
+  }),
+  routine: { name: SMELTER.name, version: SMELTER.version },
+  // The place is chosen after the look: the ends of the belts are judged here, every part again by the guarded hands.
+  effect: { cells: (i) => [['ore_x', 'ore_y'], ['coal_x', 'coal_y'], ...(i.plates_to === 'point' ? [['to_x', 'to_y']] : [])].map(([a, b]) => ({ x1: Number(i[a]) - 1, y1: Number(i[b]) - 1, x2: Number(i[a]) + 1, y2: Number(i[b]) + 1 })) },
+  deadlineSeconds: () => SMELTER_SECONDS + DEADLINE_MARGIN_SECONDS,
+  async run(h, i) {
+    const hook = orDied(h, interrupted), dir = (k: string) => i[k] as (typeof DIRS)[number];
+    const r = await buildSmelter(smelterHands(h), {
+      ore: { position: { x: i.ore_x as number, y: i.ore_y as number }, direction: dir('ore_direction') }, coal: { position: { x: i.coal_x as number, y: i.coal_y as number }, direction: dir('coal_direction') },
+      furnaces: i.furnaces as number, inserter: i.inserters as 'auto' | 'electric' | 'burner', dryRun: i.dry_run === true,
+      ...(i.plates_to === 'point' ? { to: { x: i.to_x as number, y: i.to_y as number } } : {}), ...(hook ? { interrupted: hook } : {}),
+    });
+    // The agent knows what it built, but not its furnaces and burner inserters: whatever is remembered as a burner gets coal by hand
+    // (refuel_round, fuel upkeep), and these are fed by the belt. The hover facts of the check are dropped for the same reason.
+    const mem = h.looks.memory, fed = (name: string) => FUEL_BURNERS.includes(name);
+    try {
+      const clock = { tick: (await h.self()).tick, wall: Date.now() };
+      for (const e of r.built) if (!fed(e.name)) mem.remember('placed', `${e.name}@${e.x},${e.y}`, { name: e.name, position: { x: e.x, y: e.y } }, clock);
+    } catch { /* they stand; the note is only a memory */ }
+    for (const k of mem.keys('at')) {
+      const v = mem.recall<Hovered>('at', k, { tick: 0, wall: 0 })?.value;
+      if (v && fed(v.name) && r.built.some((e) => e.name === v.name && Math.hypot(e.x - v.position.x, e.y - v.position.y) < 0.5)) mem.forget('at', k);
+    }
+    const s = r.site, some = (o: Record<string, number>) => Object.keys(o).length > 0;
+    return {
+      ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}),
+      ...(s ? { feed_belt: { starts: pos1(s.head), runs: s.runs }, inserters: s.inserter, first_furnace: pos1(s.furnaces[0]), last_furnace: pos1(s.furnaces[s.furnaces.length - 1]), ...(s.chests.length ? { chests: s.chests.map(pos1) } : {}), ...(s.trees ? { trees: s.trees } : {}) } : {}),
+      ...(some(r.bill) ? { needs: r.bill } : {}), ...(some(r.missing) ? { missing: r.missing } : {}), placed: r.placed, already_there: r.already, ...failedOut(r.failed),
+      ...(r.flow ? { running: { ore: r.flow.ore, coal: r.flow.coal, plates: r.flow.plates }, ...(r.flow.broken ? { broken: r.flow.broken } : {}) } : {}),
+      ...(r.note ? { note: r.note } : {}), ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,
+    } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
+
 export const setupPower: Tool = changing({
   name: 'setup_power',
   description:
@@ -1488,7 +1542,7 @@ export const lookShore: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,

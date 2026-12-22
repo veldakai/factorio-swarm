@@ -34,6 +34,7 @@ const supply = (item: string, e: P, d: Dir) => { const b = vec(opposite(d)); ret
   s.create_entity{name = 'loader', position = {${e.x} + ${b.x} * 4.5, ${e.y} + ${b.y} * 4.5}, direction = ${DIR_NUM[d]}, type = 'output', force = f}
   s.create_entity{name = 'infinity-chest', position = {${e.x} + ${b.x} * 6, ${e.y} + ${b.y} * 6}, force = f}.set_infinity_container_filter(1, {name = '${item}', count = 200, mode = 'at-least'}) return true`); };
 const grid = (at: P) => truth(`local s = P.surface s.create_entity{name = 'electric-energy-interface', position = {${at.x}, ${at.y}}, force = P.force} s.create_entity{name = 'small-electric-pole', position = {${at.x + 2.5}, ${at.y + 0.5}}, force = P.force} return true`);
+const short = (r: object) => JSON.stringify({ ...r, built: undefined, site: undefined });
 type State = { furnaces: Record<string, number>; hands: Record<string, number>; plates: number; belts: string[] };
 const state = (o: P): Promise<State> => truth(`local box = {{${o.x - 55}, ${o.y - 55}}, {${o.x + 55}, ${o.y + 55}}} local names = {} for k, v in pairs(defines.entity_status) do names[v] = k end
   local r = {furnaces = {}, hands = {}, plates = 0}
@@ -59,10 +60,10 @@ for (const kind of ['electric', 'burner'] as const) {
     await settle();
     const want: SmelterOptions = { furnaces: 8, inserter: 'auto', ore: { position: { x: A.x - 9.5, y: A.y - 7.5 }, direction: 'south' }, coal: { position: { x: A.x - 20.5, y: A.y + 12.5 }, direction: 'east' } };
     const r = await buildSmelter(hands, want);
-    assert.ok(r.ok && !r.next, JSON.stringify({ ...r, placed: r.placed.length }));
+    assert.ok(r.ok && !r.next, short(r));
     assert.equal(r.site!.inserter, kind);
     assert.deepEqual([r.flow!.ore, r.flow!.coal, r.flow!.plates, r.flow!.broken], [true, true, true, undefined]);
-    t.diagnostic(`${r.placed.length} parts and the check in ${r.seconds} s, the check ${r.flow!.seconds} s`);
+    t.diagnostic(`${r.built.length} parts and the check in ${r.seconds} s, the check ${r.flow!.seconds} s`);
     const before = await state(A);
     await minutes(10);
     const s = await state(A);
@@ -71,6 +72,6 @@ for (const kind of ['electric', 'burner'] as const) {
     assert.ok(!s.hands.no_fuel && !s.hands.no_power, JSON.stringify(s.hands));
     assert.ok(s.plates - before.plates > 0.9 * 8 * 600 / 3.2, `${s.plates - before.plates} plates in 10 minutes`);
     const again = await buildSmelter(hands, want);
-    assert.ok(again.ok && !again.next && again.placed.length === 0 && again.already === r.placed.length, 'a second call only looks: ' + JSON.stringify({ ...again, placed: again.placed.length }));
+    assert.ok(again.ok && !again.next && Object.keys(again.placed).length === 0 && again.already === r.built.length, 'a second call only looks: ' + short(again));
   });
 }

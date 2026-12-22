@@ -5,7 +5,7 @@
 // keys, buttons and the hand are released on every exit.
 import { clickBox, clickable, facingAccepted, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
-import { CHARTED, obstacles, query, type Box, type Pos } from '../senses.ts';
+import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
 import { boxAt, canPlace, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, snap, type Dir, type Proto } from '../build.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 1 } as const;
@@ -306,7 +306,9 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
     const around = { x: (site.left_top.x + site.right_bottom.x) / 2, y: (site.left_top.y + site.right_bottom.y) / 2 };
     const radius = Math.max(site.right_bottom.x - site.left_top.x, site.right_bottom.y - site.left_top.y) / 2 + 11;
     const obs = await obstacles(h.bridge, h.name, around, radius);
-    const no = [...items.map((i) => [i.box.left_top.x, i.box.left_top.y, i.box.right_bottom.x, i.box.right_bottom.y]), ...obs.boxes, ...obs.water.map(([x, y]) => [x, y, x + 1, y + 1])];
+    // Belts can be walked on but not stood on: a running one carries the body off while it aims.
+    const belts = await nearby(h.bridge, h.name, radius, { center: around, types: ['transport-belt', 'underground-belt', 'splitter'], limit: 2000, resources: false }).catch(() => []);
+    const no = [...[...items, ...belts].map((i) => [i.box.left_top.x, i.box.left_top.y, i.box.right_bottom.x, i.box.right_bottom.y]), ...obs.boxes, ...obs.water.map(([x, y]) => [x, y, x + 1, y + 1])];
     const badSpots = new Set<string>();
     const MARGIN = 0.35; // half the character's body and a little
     const standable = (p: Pos) => !badSpots.has(at(p)) && !no.some(([ax, ay, bx, by]) => p.x > ax - MARGIN && p.x < bx + MARGIN && p.y > ay - MARGIN && p.y < by + MARGIN);
@@ -321,12 +323,16 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
       let here = body.position;
       if (spot && dist(spot, here) > 0.3) {
         const w = await h.walkTo(spot, 0.3, 20000);
-        here = (await h.self()).position;
+        here = await still(h);
         if (!w.ok) { if (gone(w)) return w.reason; badSpots.add(at(spot)); if (!standable(here)) continue; }
       }
       let group = work.filter((i) => clickable({ x: i.position.x - here.x, y: i.position.y - here.y }, box, reach));
       // No spot found, or the walk ended out of reach: the nearest entry alone, place walks by itself.
-      if (!group.length) { if (spot) badSpots.add(at(spot)); group = [work.reduce((a, b) => (dist(b.position, here) < dist(a.position, here) ? b : a))]; }
+      if (!group.length) {
+        if (spot) badSpots.add(at(spot));
+        group = [work.reduce((a, b) => (dist(b.position, here) < dist(a.position, here) ? b : a))];
+        if (dist(group[0].position, here) > reach) { await h.walkTo(group[0].position, reach - 1, 20000); here = await still(h); } // place would walk too, and click while the body still glides
+      }
       const why = new Map<number, string>();
       const tried: Item[] = [];
       let halt: string | null = null;
@@ -382,6 +388,22 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
 }
 
 const count = (list: { name: string }[]): Record<string, number> => { const o: Record<string, number> = {}; for (const i of list) o[i.name] = (o[i.name] ?? 0) + 1; return o; };
+
+/**
+ * Waits until the body stands (at most a second) and returns where. walkTo returns when the keys are released, but the body walks on for
+ * 6 to 10 ticks (measured 2.1.25, loaded machine: 0.3 to 1.1 tiles), and a click aimed meanwhile lands beside its spot.
+ */
+async function still(h: PlanHands): Promise<Pos> {
+  let a = await h.self();
+  for (let k = 0; k < 20; k++) {
+    await new Promise((r) => setTimeout(r, 50));
+    const b = await h.self();
+    if (b.tick - a.tick < 2) continue; // too soon to tell
+    if (dist(a.position, b.position) < 0.01) return b.position;
+    a = b;
+  }
+  return a.position;
+}
 
 /** Builds or turns one entry. The hand keeps the stack for the next one. */
 async function one(h: PlanHands, i: Item, there: There | undefined): Promise<{ ok: true } | { ok: false; reason: string }> {
