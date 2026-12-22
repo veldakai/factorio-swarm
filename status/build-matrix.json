@@ -1010,8 +1010,9 @@
         {
           "id": "obs-loader-fix",
           "title": "Loader: no giant delete statement; stale data is visible",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "reviewing ee76b44 loader prune and load status"
         }
       ]
     },
