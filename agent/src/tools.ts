@@ -37,6 +37,7 @@ import { lookThreats } from './threats-tool.ts';
 import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
 import { beltLine, lineText, type BeltLine } from '../../rig/src/belt-line.ts';
+import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
@@ -753,6 +754,21 @@ export const layBeltTool: Tool = changing({
     return { ok: true, tiles: r.tiles, placed: r.placed, corrected: r.corrected, seconds: r.seconds, first: r.path[0].tile, last: r.path[r.path.length - 1].tile, last_direction: r.path[r.path.length - 1].direction };
   },
 }, ['inventory', 'around', 'at']); // walks and builds; ore and map facts are unchanged
+
+/** clear_belt: what a player does with F held along a belt. */
+export const clearBeltTool: Tool = changing({
+  name: 'clear_belt',
+  description:
+    'Take everything that lies on a stretch of belt into your bag: walks along the belt with the pick-up key held, as a player does. For a belt that is choked with the wrong item (coal on an ore belt whose furnaces have fuel enough). ' +
+    'Give the first and the last tile in the direction the belt runs, at most 150 tiles. First stop what puts the wrong item on it, else it comes back. Returns what lay on it before and after, and what you gained; the good items can go back with insert_into or a chest.',
+  input_schema: schema({
+    from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
+    to_x: { type: 'number', description: 'World x of the last belt tile, further along the way the belt runs.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
+  }),
+  async run(h, i) {
+    return clearBelt(h as unknown as ClearHands, { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number }, { maxSeconds: 80 }) as Promise<ToolResult>;
+  },
+}, ['inventory', 'around', 'at']);
 
 const planEntries = (i: Record<string, unknown>): PlanEntry[] => (Array.isArray(i.entities) ? i.entities as PlanEntry[] : []);
 const MAX_LISTED = 12; // failed entries spelled out in one answer
@@ -1787,7 +1803,7 @@ export const lookShore: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted),
