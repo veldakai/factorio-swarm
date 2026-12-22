@@ -379,7 +379,7 @@ export class Looks {
     return fits(await this.p.view()) ? { ok: true } : { ok: false, reason: 'area does not fit the map window' };
   }
 
-  /** Drags the map until its centre is within a tile or two of `target` (closed loop on the sensed centre). */
+  /** Drags the map until its centre is within a tile or two of `target`, or near it after four drags (closed loop on the sensed centre). */
   private async panTo(target: Pos): Promise<Result> {
     const maxX = this.p.window.w * 0.35, maxY = this.p.window.h * 0.35;
     const clamp = (n: number, m: number) => Math.max(-m, Math.min(m, n));
@@ -388,7 +388,8 @@ export class Looks {
     for (let i = 0; i < 12 + stalls; i++) {
       const k = this.p.ptsPerTile(v);
       const dx = (target.x - v.position.x) * k, dy = (target.y - v.position.y) * k;
-      if (Math.hypot(dx, dy) < Math.max(3, k)) return { ok: true };
+      // The last few points often do not close (a short drag is taken as a click): after some drags near the middle is good enough, callers read the real view.
+      if (Math.hypot(dx, dy) < (i < 4 ? Math.max(3, k) : Math.max(this.p.window.h * 0.08, k))) return { ok: true };
       const mx = clamp(-dx, maxX), my = clamp(-dy, maxY);
       const cx = this.p.window.w / 2, cy = this.p.window.h / 2;
       const steps: Step[] = [
