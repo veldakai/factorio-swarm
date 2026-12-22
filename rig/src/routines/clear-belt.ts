@@ -1,6 +1,7 @@
 // Clears a stretch of belt as a player does: picks the pieces up (what lies on them comes along) and lays them again, a few tiles at a time.
 // Measured in a game: walking along with the pick-up key (F) held took 23 of 383 coal in 30 s, so that is not how it is done.
 import type { Bridge } from '../bridge.ts';
+import { Cancelled, type StopReason } from '../cancel.ts';
 import type { Player } from '../player.ts';
 import { CHARTED, query } from '../senses.ts';
 import { dirOf, layBelt, type BeltHands, type Dir } from '../build.ts';
@@ -8,7 +9,12 @@ import { dirOf, layBelt, type BeltHands, type Dir } from '../build.ts';
 type Pos = { x: number; y: number };
 export type ClearHands = BeltHands & Pick<Player, 'pickUpEntity' | 'place'>;
 type Load = Record<string, number>;
-export type ClearResult = { ok: true; before: Load; after: Load; gained: Load; tiles: number; seconds: number } | { ok: false; reason: string; gained?: Load };
+/** A path tile left standing because this routine cannot lay it again. */
+export type Skipped = Pos & { name: string };
+export type ClearResult = { ok: true; before: Load; after: Load; gained: Load; tiles: number; seconds: number; skipped?: Skipped[] }
+  | { ok: false; reason: string; gained?: Load; skipped?: Skipped[]; open?: Pos[]; direction?: Dir; interrupted?: StopReason };
+/** The belts this routine lifts and lays again, each with its own item. */
+const LIFTED = new Set(['transport-belt', 'fast-transport-belt', 'express-transport-belt']);
 /** The longest stretch one call clears. */
 export const MAX_TILES = 150;
 
@@ -44,15 +50,15 @@ const readPath = (b: Bridge, player: string, a: Pos, z: Pos): Promise<Path> => q
 
 /** Pieces picked up before they are laid again: what stands open when a call is stopped in the middle. */
 export const PIECE = 10;
-/** Straight runs of plain belt, at most PIECE long, all facing one way. Undergrounds and splitters are left standing. */
+/** Straight runs of one kind of belt, at most PIECE long, all facing one way. Everything else is left standing. */
 export function pieces(path: Tile[]): Tile[][] {
   const out: Tile[][] = [];
   let cur: Tile[] = [];
   const flush = () => { if (cur.length) out.push(cur); cur = []; };
   for (const t of path) {
     const p = cur[cur.length - 1];
-    if (t.name !== 'transport-belt') { flush(); continue; }
-    if (p && (p.d !== t.d || Math.abs(p.x - t.x) + Math.abs(p.y - t.y) !== 1 || cur.length >= PIECE)) flush();
+    if (!LIFTED.has(t.name)) { flush(); continue; }
+    if (p && (p.name !== t.name || p.d !== t.d || Math.abs(p.x - t.x) + Math.abs(p.y - t.y) !== 1 || cur.length >= PIECE)) flush();
     cur.push(t);
   }
   flush();
@@ -60,39 +66,77 @@ export function pieces(path: Tile[]): Tile[][] {
 }
 const bag = (inv: { name: string; count: number }[]): Load => { const m: Load = {}; for (const i of inv) m[i.name] = (m[i.name] ?? 0) + i.count; return m; };
 const at = (p: Pos) => `${p.x}, ${p.y}`;
+const why = (e: unknown): { reason: string; interrupted?: StopReason } => e instanceof Cancelled ? { reason: e.message, interrupted: e.why } : { reason: (e as Error).message };
 
+/** The tiles of a run that no longer hold their belt facing the run's way, read back; if the read fails, the ones picked up. */
+async function openTiles(h: ClearHands, run: Tile[], up: Tile[]): Promise<Tile[]> {
+  const a = run[0], z = run[run.length - 1];
+  try {
+    const found = await h.nearby(Math.hypot(z.x - a.x, z.y - a.y) / 2 + 1, { center: { x: (a.x + z.x) / 2, y: (a.y + z.y) / 2 }, names: [a.name], limit: 100 });
+    return run.filter((t) => !found.some((e) => Math.floor(e.position.x) === Math.floor(t.x) && Math.floor(e.position.y) === Math.floor(t.y) && e.direction === t.d));
+  } catch { return up; }
+}
+
+/** Never throws on game situations or a stop: ok false says what was cleared, what stands open and what was left standing. */
 export async function clearBelt(h: ClearHands, a: Pos, z: Pos, opts: { maxSeconds?: number; now?: () => number } = {}): Promise<ClearResult> {
   const now = opts.now ?? Date.now, t0 = now(), left = () => (opts.maxSeconds ?? 60) * 1000 - (now() - t0);
-  const first = await readPath(h.bridge, h.name, a, z);
-  if (first.missing) return { ok: false, reason: `no belt on the ${first.missing} tile` };
-  if (first.apart || !first.path?.length) return { ok: false, reason: 'the belt does not run from the first tile to the last: give them in the direction it runs' };
-  if (first.path.length > MAX_TILES) return { ok: false, reason: `${first.path.length} tiles is too long for one call: at most ${MAX_TILES}` };
-  await h.closeGui();
-  await h.clearCursor();
-  const had = bag((await h.self()).inventory);
-  const gained = async (): Promise<Load> => { const g: Load = {}; for (const [n, c] of Object.entries(bag((await h.self()).inventory))) if (n !== 'transport-belt' && c > (had[n] ?? 0)) g[n] = c - (had[n] ?? 0); return g; };
-  let done: Tile | undefined;
-  const stopped = async (why: string): Promise<ClearResult> => ({ ok: false, reason: `${why}; ${done ? `cleared up to ${at(done)}` : 'nothing cleared yet'}`, gained: await gained() });
-  for (const run of pieces(first.path)) { // from the first tile on: what follows from behind is the fresh load
-    if (left() < 8000) return stopped('out of time, call it again from there');
-    const mid = run[Math.floor(run.length / 2)], end = run[run.length - 1], dir = dirOf(run[0].d) as Dir;
-    const w = await h.walkTo(mid, 3, Math.max(1000, left()));
-    if (!w.ok) return stopped(`could not walk along the belt: ${w.reason}`);
-    const up: Tile[] = [];
-    let why: string | undefined;
-    for (const t of run) {
-      const r = await h.pickUpEntity({ name: t.name, position: t });
-      if (!r.ok) { why = `the belt at ${at(t)} did not come up: ${r.reason}`; break; }
-      up.push(t);
+  let done: Tile | undefined, had: Load | undefined, skipped: Skipped[] = [];
+  const rest = () => (skipped.length ? { skipped } : {});
+  const gained = async (): Promise<Load> => {
+    const g: Load = {};
+    if (had) for (const [n, c] of Object.entries(bag((await h.self().catch(() => ({ inventory: [] }))).inventory))) if (!LIFTED.has(n) && c > (had[n] ?? 0)) g[n] = c - (had[n] ?? 0);
+    return g;
+  };
+  const stopped = async (reason: string, extra: { open?: Pos[]; direction?: Dir; interrupted?: StopReason } = {}): Promise<ClearResult> =>
+    ({ ok: false, reason: `${reason}; ${done ? `cleared up to ${at(done)}` : 'nothing cleared yet'}`, gained: await gained(), ...rest(), ...extra });
+  try {
+    const first = await readPath(h.bridge, h.name, a, z);
+    if (first.missing) return { ok: false, reason: `no belt on the ${first.missing} tile` };
+    if (first.apart || !first.path?.length) return { ok: false, reason: 'the belt does not run from the first tile to the last: give them in the direction it runs' };
+    if (first.path.length > MAX_TILES) return { ok: false, reason: `${first.path.length} tiles is too long for one call: at most ${MAX_TILES}` };
+    skipped = first.path.filter((t) => !LIFTED.has(t.name)).map((t) => ({ x: t.x, y: t.y, name: t.name }));
+    const runs = pieces(first.path);
+    if (!runs.length) return { ok: false, reason: 'nothing on this stretch can be lifted: only yellow, red and blue belts are', ...rest() };
+    await h.closeGui();
+    await h.clearCursor();
+    had = bag((await h.self()).inventory);
+    for (const run of runs) { // from the first tile on: what follows from behind is the fresh load
+      if (left() < 8000) return stopped('out of time, call it again from there');
+      const item = run[0].name, mid = run[Math.floor(run.length / 2)], end = run[run.length - 1], dir = dirOf(run[0].d) as Dir;
+      const up: Tile[] = [];
+      let failed: { reason: string; interrupted?: StopReason } | undefined, relaid = true;
+      try {
+        const w = await h.walkTo(mid, 3, Math.max(1000, left()));
+        if (!w.ok) return stopped(`could not walk along the belt: ${w.reason}`, 'interrupted' in w ? { interrupted: w.interrupted as StopReason } : {});
+        for (const t of run) {
+          const r = await h.pickUpEntity({ name: t.name, position: t });
+          if (!r.ok) { failed = { reason: `the belt at ${at(t)} did not come up: ${r.reason}`, ...('interrupted' in r ? { interrupted: r.interrupted as StopReason } : {}) }; break; }
+          up.push(t);
+        }
+        if (up.length && !failed?.interrupted) {
+          const last = up[up.length - 1];
+          const back = up.length === 1 ? await h.place(item, last, { direction: dir }) : await layBelt(h, up[0], last, { item, endDirection: dir, maxSeconds: 30 });
+          if (!back.ok) { relaid = false; failed = { reason: back.reason, ...('interrupted' in back ? { interrupted: back.interrupted as StopReason } : {}) }; }
+        }
+      } catch (e) {
+        await h.releaseAll().catch(() => {});
+        relaid = false;
+        failed = why(e);
+      }
+      if (failed) {
+        const stop = failed.interrupted ? { interrupted: failed.interrupted } : {};
+        const open = relaid && !failed.interrupted ? [] : await openTiles(h, run, up);
+        if (!open.length) return stopped(failed.reason, stop);
+        const again = item === 'transport-belt' ? 'lay it again with lay_belt' : `place the ${item} there again, facing ${dir}`;
+        return stopped(`THE BELT IS OPEN from ${at(open[0])} to ${at(open[open.length - 1])}, running ${dir} (${failed.reason}): ${again}`,
+          { open: open.map((t) => ({ x: t.x, y: t.y })), direction: dir, ...stop });
+      }
+      done = end;
     }
-    if (up.length) {
-      const last = up[up.length - 1];
-      const back = up.length === 1 ? await h.place('transport-belt', last, { direction: dir }) : await layBelt(h, up[0], last, { endDirection: dir, maxSeconds: 30 });
-      if (!back.ok) return stopped(`THE BELT IS OPEN from ${at(up[0])} to ${at(last)}, running ${dir} (${back.reason}): lay it again with lay_belt`);
-    }
-    if (why) return stopped(why);
-    done = end;
+    const after = await readPath(h.bridge, h.name, a, z);
+    return { ok: true, before: loadOf(first.load), after: loadOf(after.load), gained: await gained(), tiles: first.path.length - skipped.length, seconds: Math.round((now() - t0) / 100) / 10, ...rest() };
+  } catch (e) {
+    const f = why(e);
+    return stopped(f.reason, f.interrupted ? { interrupted: f.interrupted } : {});
   }
-  const end = await readPath(h.bridge, h.name, a, z);
-  return { ok: true, before: loadOf(first.load), after: loadOf(end.load), gained: await gained(), tiles: first.path.length, seconds: Math.round((now() - t0) / 100) / 10 };
 }

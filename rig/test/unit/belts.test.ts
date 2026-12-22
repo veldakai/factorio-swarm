@@ -37,6 +37,7 @@ test('chunks: every tile of a piece is within reach of its middle, nothing lost 
 type Req = Record<string, any>;
 function world(o: { walkFailsAt?: number; belts?: number; blockAt?: string; failSeq?: boolean; drops?: number } = {}) {
   const st = { sent: [] as Req[], down: false, releases: 0, clears: 0, belts: new Map<string, number>(), placed: 0, rotated: 0, walks: 0, pos: P(0, 0) };
+  const names = new Map<string, string>(); // tiles that hold something else than a yellow belt
   const dragSeq = (steps: Req[]) => steps.some((s) => s.op === 'mouse_button' && s.down);
   const hands = {
     bridge: { raw: async (r: Req) => {
@@ -72,13 +73,14 @@ function world(o: { walkFailsAt?: number; belts?: number; blockAt?: string; fail
       st.down = false;
       return {};
     },
-    nearby: async () => [...st.belts].map(([k, d]) => { const [x, y] = k.split(',').map(Number); return { name: 'transport-belt', position: P(x + 0.5, y + 0.5), direction: d, box: null, type: 'transport-belt', minable: true, dist: 0 }; }),
+    nearby: async (radius: number, q: { center: { x: number; y: number }; names: string[] }) => [...st.belts].map(([k, d]) => { const [x, y] = k.split(',').map(Number); return { name: names.get(k) ?? 'transport-belt', position: P(x + 0.5, y + 0.5), direction: d, box: null, type: 'transport-belt', minable: true, dist: 0 }; })
+      .filter((e) => q.names.includes(e.name) && Math.hypot(e.position.x - q.center.x, e.position.y - q.center.y) <= radius + 0.5),
     place: async (_n: string, pos: any, opts: any) => { st.placed++; st.belts.set(Math.floor(pos.x) + ',' + Math.floor(pos.y), DIR_NUM[opts.direction as keyof typeof DIR_NUM]); return { ok: true, entity: {} }; },
     rotateEntity: async (e: any, dir: any) => { st.rotated++; st.belts.set(Math.floor(e.position.x) + ',' + Math.floor(e.position.y), DIR_NUM[dir as keyof typeof DIR_NUM]); return { ok: true, entity: e }; },
     releaseAll: async () => { st.releases++; st.down = false; },
     until: async (read: () => Promise<any>, pred: (v: any) => boolean) => { const v = await read(); return { held: pred(v), value: v }; },
   };
-  return { hands: hands as unknown as BeltHands, st };
+  return { hands: hands as unknown as BeltHands, st, names };
 }
 
 test('layBelt: drag, then turn the belts that came out facing wrong; every tile verified', async () => {
@@ -150,4 +152,24 @@ test('layBelt: refuses to cut a belt line that runs on beside the run, but may t
   const e = world();
   for (const x of [3, 2, 1]) e.st.belts.set(x + ',2', DIR_NUM.west); // the line ends at x 1: carrying it on north is fine
   assert.ok((await layBelt(e.hands, P(1, 2), P(1, 0))).ok);
+});
+
+test('layBelt: a line crossing at the corner of a 20 by 20 route is seen and not cut', async () => {
+  const w = world({ belts: 100 });
+  for (const y of [-1, 0, 1]) w.st.belts.set('20,' + y, DIR_NUM.north); // crosses the x-first corner (20,0)
+  for (const x of [-1, 0, 1]) w.st.belts.set(x + ',20', DIR_NUM.west); // and the y-first corner (0,20)
+  const r = await layBelt(w.hands, P(0, 0), P(20, 20));
+  assert.ok(!r.ok && /would cut that line/.test(r.reason), JSON.stringify(r));
+  assert.equal(w.st.sent.length, 0);
+});
+
+test('layBelt: a line that goes on into an underground, a splitter or a faster belt is not cut', async () => {
+  for (const next of ['underground-belt', 'splitter', 'fast-transport-belt']) {
+    const w = world();
+    for (const x of [1, 0]) w.st.belts.set(x + ',2', DIR_NUM.west); // the run crosses at x 1; the line goes on at x 0
+    w.names.set('0,2', next);
+    const r = await layBelt(w.hands, P(1, 4), P(1, 0));
+    assert.ok(!r.ok && /would cut that line/.test(r.reason), next + ': ' + JSON.stringify(r));
+    assert.equal(w.st.sent.length, 0);
+  }
 });

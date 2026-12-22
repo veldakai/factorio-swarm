@@ -760,6 +760,7 @@ export const clearBeltTool: Tool = changing({
   name: 'clear_belt',
   description:
     'Take everything that lies on a stretch of belt into your bag: picks the belts up, a few at a time, and lays them again. For a belt that is choked with the wrong item (coal on an ore belt whose furnaces have fuel enough). ' +
+    'It lifts yellow, red and blue belts; undergrounds, splitters and turbo belts stay as they are and are listed under skipped. A stopped call says which tiles are open. ' +
     'Give the first and the last tile in the direction the belt runs, at most 150 tiles. First stop what puts the wrong item on it, else it comes back. Returns what lay on it before and after, and what you gained; the good items can go back with insert_into or a chest.',
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },

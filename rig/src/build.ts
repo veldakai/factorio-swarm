@@ -1,3 +1,4 @@
+import { Cancelled, type StopReason } from './cancel.ts';
 import type { Player, Result } from './player.ts';
 // Building geometry and the read-only senses placing needs: directions, what an item places, the fluid
 // connections of pumps, boilers and engines (from the client's own prototype data, never memorised
@@ -266,10 +267,12 @@ export type BeltOptions = {
   endDirection?: Dir;
   maxSeconds?: number;
   now?: () => number;
+  /** The belt item to lay (default transport-belt). */
+  item?: string;
 };
 export type BeltTile = { tile: Pos; direction: Dir };
 export type BeltResult = Result<{ tiles: number; placed: number; corrected: number; seconds: number; tilesPerSecond: number; path: BeltTile[] }>
-  | { ok: false; reason: string; placed: number; corrected: number; seconds: number; tilesPerSecond: number; built?: BeltTile[]; blockedAt?: Pos };
+  | { ok: false; reason: string; placed: number; corrected: number; seconds: number; tilesPerSecond: number; built?: BeltTile[]; blockedAt?: Pos; interrupted?: StopReason };
 
 /** The tiles of an L-shaped run from a to b (inclusive), x first or y first, each with the direction toward the next tile. */
 export function lRoute(a: Pos, b: Pos, xFirst: boolean, endDirection?: Dir): BeltTile[] {
@@ -320,12 +323,19 @@ function cutLine(route: BeltTile[], standing: Map<string, BeltEntity>): { tile: 
  * run goes (the last faces `endDirection`). Never throws on game situations; the button is released on every exit.
  */
 type BeltEntity = Awaited<ReturnType<BeltHands['nearby']>>[number];
-/** The belts standing on the tiles of a route (by tile key "x,y"). */
-async function readBelts(h: BeltHands, r: BeltTile[]): Promise<Map<string, BeltEntity>> {
+/** Everything that carries a line on: a belt line may continue in any of these. */
+const LINE_PARTS = ['', 'fast-', 'express-', 'turbo-'].flatMap((t) => [t + 'transport-belt', t + 'underground-belt', t + 'splitter']);
+/** The named belts standing around a route (by tile key "x,y"): the whole box the route spans plus one tile, so the corner of an L is covered. A splitter is under both its tiles. */
+async function readBelts(h: BeltHands, r: BeltTile[], names: string[]): Promise<Map<string, BeltEntity>> {
   const m = new Map<string, BeltEntity>();
-  const cx = (r[0].tile.x + r[r.length - 1].tile.x) / 2 + 0.5, cy = (r[0].tile.y + r[r.length - 1].tile.y) / 2 + 0.5;
-  const rad = Math.max(Math.abs(r[0].tile.x - r[r.length - 1].tile.x), Math.abs(r[0].tile.y - r[r.length - 1].tile.y)) / 2 + 2;
-  for (const e of await h.nearby(rad, { center: { x: cx, y: cy }, names: ['transport-belt'], limit: 400 })) m.set(Math.floor(e.position.x) + ',' + Math.floor(e.position.y), e);
+  const xs = r.map((t) => t.tile.x), ys = r.map((t) => t.tile.y);
+  const x1 = Math.min(...xs) - 1, x2 = Math.max(...xs) + 2, y1 = Math.min(...ys) - 1, y2 = Math.max(...ys) + 2;
+  const rad = Math.hypot(x2 - x1, y2 - y1) / 2; // nearby reads a circle: the one around the box
+  for (const e of await h.nearby(rad, { center: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, names, limit: 2000 })) {
+    const { x, y } = e.position, runs = dirOf(e.direction);
+    const half = e.name.endsWith('splitter') ? (runs === 'north' || runs === 'south' ? { x: 0.5, y: 0 } : { x: 0, y: 0.5 }) : { x: 0, y: 0 };
+    for (const s of [-1, 1]) m.set(Math.floor(x + s * half.x) + ',' + Math.floor(y + s * half.y), e);
+  }
   return m;
 }
 
@@ -335,6 +345,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
   let placed = 0, corrected = 0;
   const stats = () => { const seconds = Math.round((now() - t0) / 100) / 10; return { placed, corrected, seconds, tilesPerSecond: seconds > 0 ? Math.round((placed / seconds) * 10) / 10 : 0 }; };
   let planned: BeltTile[] | null = null;
+  const item = opts.item ?? 'transport-belt';
   // On any failure: what really stands on the planned route (read back, with the direction each belt has), not the plan.
   const fail = async (reason: string, extra: Record<string, unknown> = {}): Promise<BeltResult> => {
     await h.releaseAll().catch(() => {});
@@ -342,7 +353,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     let built: BeltTile[] | undefined;
     if (planned) {
       try {
-        const m = await readBelts(h, planned);
+        const m = await readBelts(h, planned, [item]);
         built = planned.flatMap((t) => { const e = m.get(t.tile.x + ',' + t.tile.y); const d = e && dirOf(e.direction); return d ? [{ tile: t.tile, direction: d }] : []; });
         placed = built.length;
       } catch { /* the read failed too: report without it */ }
@@ -363,10 +374,10 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     let cut: { tile: Pos; runs: Dir } | null = null;
     for (const xFirst of [true, false]) {
       const r = lRoute(A, B, xFirst, opts.endDirection);
-      const g = await canPlace(h.bridge, h.name, r.map((t) => ({ name: 'transport-belt', position: centre(t.tile), direction: t.direction })));
-      const bad = g.findIndex((x) => !x.ok && x.blockedBy !== 'transport-belt');
+      const g = await canPlace(h.bridge, h.name, r.map((t) => ({ name: item, position: centre(t.tile), direction: t.direction })));
+      const bad = g.findIndex((x) => !x.ok && x.blockedBy !== item);
       if (bad < 0) {
-        const c = cutLine(r, await readBelts(h, r));
+        const c = cutLine(r, await readBelts(h, r, LINE_PARTS));
         if (!c) { route = r; break; }
         cut ??= c;
         continue;
@@ -376,10 +387,10 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     if (!route && cut) return fail(`not laid: at ${cut.tile.x + 0.5},${cut.tile.y + 0.5} a belt runs ${cut.runs} and goes on beside this run; laying over it would cut that line. Cross it with route_belt (undergrounds true), or stop the run beside it to join it`, { blockedAt: cut.tile });
     if (!route && firstBlocked!.uncharted) return fail(`${firstBlocked!.tile.x},${firstBlocked!.tile.y} is ${NOT_CHARTED}`, { blockedAt: firstBlocked!.tile });
     if (!route) return fail(`both routes are blocked at ${firstBlocked!.tile.x},${firstBlocked!.tile.y}${firstBlocked!.by ? ' by ' + firstBlocked!.by : ''}`, { blockedAt: firstBlocked!.tile });
-    const have = me.inventory.filter((i) => i.name === 'transport-belt').reduce((s, i) => s + i.count, 0) + (me.cursor?.name === 'transport-belt' ? me.cursor.count : 0);
-    if (have < route.length) return fail(`missing transport-belt: have ${have}, need ${route.length}`);
+    const have = me.inventory.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) + (me.cursor?.name === item ? me.cursor.count : 0);
+    if (have < route.length) return fail(`missing ${item}: have ${have}, need ${route.length}`);
 
-    const read = (r: BeltTile[]) => readBelts(h, r);
+    const read = (r: BeltTile[]) => readBelts(h, r, [item]);
     planned = route;
     const wrong = (m: Map<string, BeltEntity>, r: BeltTile[]) => r.filter((t) => m.get(t.tile.x + ',' + t.tile.y)?.direction !== DIR_NUM[t.direction]);
 
@@ -394,10 +405,11 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
       for (const s of [2.5, -2.5]) {
         const w = await h.walkTo({ x: mid.x + sideways.x * s, y: mid.y + sideways.y * s }, 1.2, 20000);
         if (w.ok) { at = true; break; }
+        if ('interrupted' in w && w.interrupted) return fail(w.reason, { interrupted: w.interrupted });
       }
       if (!at) return fail(`could not walk to the stretch near ${Math.floor(mid.x)},${Math.floor(mid.y)}`);
       await h.clearCursor();
-      const pick = await h.pickItem('transport-belt');
+      const pick = await h.pickItem(item);
       if (!pick.ok) return fail(pick.reason);
       const c = await h.closeGui();
       if (!c.ok) return fail(c.reason);
@@ -417,7 +429,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
       placed += before;
       for (const t of wrong(m, piece)) {
         const e = m.get(t.tile.x + ',' + t.tile.y);
-        const r = e ? await h.rotateEntity(e, t.direction) : await h.place('transport-belt', centre(t.tile), { direction: t.direction, keepCursor: false });
+        const r = e ? await h.rotateEntity(e, t.direction) : await h.place(item, centre(t.tile), { direction: t.direction, keepCursor: false });
         if (!r.ok) return fail(`belt at ${t.tile.x},${t.tile.y}: ${r.reason}`);
         corrected++;
       }
@@ -427,7 +439,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     }
     return { ok: true, tiles: route.length, path: route, ...stats() };
   } catch (err) {
-    return fail(`error: ${(err as Error).message}`);
+    return fail(`error: ${(err as Error).message}`, err instanceof Cancelled ? { interrupted: err.why } : {});
   }
 }
 
