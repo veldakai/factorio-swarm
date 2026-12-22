@@ -888,7 +888,7 @@
           "title": "look_threats: see nests and pollution on the map, and defend in time",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "attack alert escalation: review findings on ca55678"
+          "note": "board: answered expiry, call all on large attacks, slow-board wake"
         },
         {
           "id": "fight",
