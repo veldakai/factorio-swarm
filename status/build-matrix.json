@@ -895,7 +895,7 @@
           "title": "insert_into gives turrets and labs exactly the asked amount",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "measuring drop-cursor key, then exact insert"
+          "note": "reviewing aa3f602 insert_into exact amounts"
         }
       ]
     },
