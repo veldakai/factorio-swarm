@@ -1279,6 +1279,13 @@
           "title": "Planner writes the units of the team board",
           "state": "todo",
           "changed": "2026-12-22"
+        },
+        {
+          "id": "shared-fuel-rounds",
+          "title": "Agents share fuel rounds: one walks, the other trusts it",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "claims and fuel facts for upkeep rounds on the board"
         }
       ]
     },
