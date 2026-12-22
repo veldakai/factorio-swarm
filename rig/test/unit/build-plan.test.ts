@@ -324,3 +324,12 @@ test('a dry run and a build warn about poles that will not join; the plan is sti
     assert.equal(r.placed.length, dryRun ? 0 : 2);
   }
 });
+
+test('what a teammate built meanwhile from the same drawing counts as standing, however many in a row', async () => {
+  const w = world({ bag: { 'transport-belt': 12 }, over: (_h, st) => ({ place: async (item: string, p: any) => {
+    st.ents.push({ name: item, type: TYPES[item][0], x: p.x, y: p.y, dir: DIR_NUM.east }); // the teammate was faster
+    return { ok: false, reason: `occupied by an existing ${item}` };
+  } }) });
+  const r = await buildPlan(w.h, { entities: belts(12), anchor: P(0, 0) });
+  assert.deepEqual([r.ok, r.placed.length, r.failed.length], [true, 12, 0]);
+});

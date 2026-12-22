@@ -170,3 +170,16 @@ test('a kill during the wait for a refusal, a budget or a model error ends the t
     assert.equal(s.state.slept, 10_000, reason);
   }
 });
+
+test('a chat line that comes in during a fuel round ends it; one that waited before does not', async () => {
+  for (const waited of [false, true]) {
+    let chat = waited, sawAbort = false;
+    const s = setup({ chat: async () => chat, upkeep: { step: async (o: any) => {
+      chat = true;
+      await new Promise<void>((r) => { const t = setTimeout(r, 1500); o.signal.addEventListener('abort', () => { sawAbort = true; clearTimeout(t); r(); }); });
+      return undefined;
+    } } as any });
+    await s.turns.upkeep({ boundary: true });
+    assert.equal(sawAbort, !waited);
+  }
+});

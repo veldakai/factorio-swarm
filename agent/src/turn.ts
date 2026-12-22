@@ -36,6 +36,8 @@ export type TaskHooks = {
 /** work, look, final and unblock are about a goal; the others fill a time without one. */
 export type TurnKind = 'work' | 'look' | 'final' | 'unblock' | 'help' | 'wait_work' | 'wake' | 'stand_by' | 'stuck_chat';
 /** The span a turn is wrapped in; a goal turn has only the task span the runner opens. */
+/** How often a fuel round looks whether somebody wrote in chat. */
+const UPKEEP_CHAT_MS = 1000;
 const SPAN: Partial<Record<TurnKind, string>> = { help: 'team_help', wait_work: 'team_help', wake: 'team_wake', stand_by: 'stand_by', stuck_chat: 'stuck_chat' };
 
 /** The goal a turn is about. */
@@ -245,6 +247,10 @@ export class Turns {
   async upkeep(s: { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal; /** The caller hands the line to the model. */ read?: boolean }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
     const { d } = this;
     if (!d.upkeep || d.killed()) return undefined;
+    // A chat line that comes in during the round ends it: the person is answered first, the rest is fuelled at the next round. One that waited before the round is not counted (nothing may starve the machines).
+    const heard = new AbortController(), before = d.chat ? await d.chat().catch(() => true) : true;
+    const ear = before ? undefined : setInterval(() => { void d.chat!().then((c) => { if (c) heard.abort('chat'); }, () => {}); }, UPKEEP_CHAT_MS);
+    const signal = s.signal ? AbortSignal.any([s.signal, heard.signal]) : heard.signal;
     const span = d.tracer.startSpan('upkeep', { parent: d.parent }); // written only when there was something to say
     const written = (ran: boolean, ok: boolean, line: string, watch = false): void => {
       span.setAttributes({ 'swarm.upkeep_ran': ran, 'swarm.upkeep_ok': ok, 'swarm.upkeep_line': line.slice(0, 600), 'swarm.upkeep_round': this.upkeepRounds, 'swarm.watch': watch, 'swarm.watch_round': this.watchRounds });
@@ -252,7 +258,7 @@ export class Turns {
     };
     try {
       const watch = await s.goal?.watch();
-      const r = await d.upkeep.step({ boundary: s.boundary, ...(s.signal ? { signal: s.signal } : {}), ...(watch ? { watch } : {}) });
+      const r = await d.upkeep.step({ boundary: s.boundary, signal, ...(watch ? { watch } : {}) });
       if (!r) return undefined;
       if ('reminder' in r) { if (!s.read) this.reminder = r.line; } // advice, not a shortage: low stays, nothing wakes
       else if (r.watch) this.watchRounds++; else { this.low = r.line; if (r.ran) this.upkeepRounds++; }
@@ -264,7 +270,7 @@ export class Turns {
       const line = `Fuel upkeep failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
       written(true, false, line);
       return { line, ran: true, ok: false };
-    }
+    } finally { clearInterval(ear); }
   }
 
   /** One cheap read: whether the character is dead. Also called once at the start of a run: a run that starts dead recovers first. */

@@ -392,6 +392,7 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
           const r = await one(h, i, sites.get(i.index)!.there);
           if (r.ok) { row = 0; continue; }
           if (signal?.aborted) { halt = 'interrupted'; break; } // it failed because of the stop: the entry is left, not failed
+          if (r.reason === `occupied by an existing ${i.name}`) { row = 0; continue; } // a teammate built it meanwhile: the look below judges what stands
           why.set(i.index, r.reason);
           if (gone(r)) { halt = r.reason; break; }
           if (++row >= MAX_FAILS_IN_A_ROW) { halt = `${row} entries in a row failed, the last: ${r.reason}`; break; }
