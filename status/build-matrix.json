@@ -992,7 +992,7 @@
           "title": "Loop step 3: one model turn, one wait",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "the previous build line had the wrong agent type"
+          "note": "dress rehearsal with a stand-in human (session dress2); the review of the same item runs beside it"
         },
         {
           "id": "loop-decide",
