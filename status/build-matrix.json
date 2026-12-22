@@ -990,7 +990,7 @@
         {
           "id": "loop-turn-wait",
           "title": "Loop step 3: one model turn, one wait",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "stay mode: refusal, spent budget and model errors never end the run"
         },
