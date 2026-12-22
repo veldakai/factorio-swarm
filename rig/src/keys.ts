@@ -22,7 +22,7 @@ export const KEYS = {
   'production-statistics': 'P',
   'command': 'Left Command', // the game's "Control" in keyboard shortcuts on macOS (copy, paste, cut, undo); Left Ctrl does nothing there
   'blueprint-library': 'B',
-  'shoot-enemy': 'C',
+  'shoot-enemy': 'Space', // the nearest enemy; C is shoot-selected (measured on 2.1.28)
   'focus-search': 'F', // with Left Ctrl
   'craft-5': 'Left Shift', // modifier with a click on a recipe
 } as const;
