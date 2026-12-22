@@ -26,7 +26,7 @@ test('the electric states come from the hovered machine alone: connection, statu
 test('not connected: the first line names the nearest pole, its distance, and a free spot within reach of both', async () => {
   const { hands } = fakeHands({}, { around: around([ent('small-electric-pole', 'electric-pole', 4.5, 0.5), ent('inserter', 'inserter', 10.5, 0.5, 0.5)]) });
   const line = await powerLine(hands as any, ins({ connected: false }), true, io());
-  assert.match(line!, /^placed, but it has no power: it is outside every pole's supply area\. Nearest pole: small-electric-pole at 4\.5, 0\.5, 6 tiles away \(it supplies 2\.5 tiles around itself\)\. Place a small-electric-pole at about [\d.-]+, [\d.-]+ \(within 7\.5 tiles of that pole and within 2\.5 tiles of this machine\)\.$/);
+  assert.match(line!, /^placed, but it has no power: it is outside every pole's supply area\. Nearest pole: small-electric-pole at 4\.5, 0\.5, 6 tiles away \(it supplies 2\.5 tiles around itself\)\. Place a small-electric-pole at about [\d.-]+, [\d.-]+ \(within 7\.5 tiles of that pole and within 2\.5 tiles of this machine\)\. Call fix_power on this machine\.$/);
 });
 
 test('not connected, no pole on screen: it says so and names the remembered engine', async () => {
@@ -47,7 +47,7 @@ test('not connected, no free spot: it says what to do instead of inventing one',
 test('connected but nothing produces power: it says the network has no power and where the boiler is', async () => {
   const { hands } = fakeHands({ self: async () => ({ tick: 5000 }) }, { around: around([ent('boiler', 'boiler', 3.5, 6.5, 1.5)]) });
   const line = await powerLine(hands as any, ins({ connected: true, charge: 0 }), true, io());
-  assert.equal(line, 'placed, but it has no power: it is connected, but the network has no power: check the boiler fuel at 3.5, 6.5 and the steam engine.');
+  assert.equal(line, 'placed, but it has no power: it is connected, but the network has no power: check the boiler fuel at 3.5, 6.5 and the steam engine. Call fix_power on this machine.');
 });
 
 test(`the suggested pole spot is never in front of or behind an inserter on screen, nor a drill's output tile`, async () => {

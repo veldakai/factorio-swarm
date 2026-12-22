@@ -32,9 +32,9 @@ export function blockerOf(v: Hovered, wanting: string | undefined): Blocker | un
   if (!s || s === wanting) return undefined;
   const st = electricState(v);
   if (s === 'no_power') {
-    if (st === 'unconnected') return { why: 'has no power: it is not connected to an electric network (no pole supplies it)', electric: 'unconnected' };
-    if (st === 'dry') return { why: 'has no power: it is connected, but the network has no power: check the boiler fuel and the steam engine', electric: 'dry' };
-    if (st === 'unknown') return { why: 'shows no_power: check the poles that supply it and the boiler fuel' };
+    if (st === 'unconnected') return { why: 'has no power: it is not connected to an electric network (no pole supplies it): call fix_power on it', electric: 'unconnected' };
+    if (st === 'dry') return { why: 'has no power: it is connected, but the network has no power: call fix_power on it', electric: 'dry' };
+    if (st === 'unknown') return { why: 'shows no_power: call fix_power on it' };
     return undefined;
   }
   if (s === 'no_fuel') return { why: 'has no fuel: put coal in it (insert_into)', soft: true };
@@ -153,15 +153,18 @@ async function dryText(h: Hands, v: Hovered, first: string): Promise<string> {
   return `${head}: ${pre}you know ${rest.length} boilers and cannot tell which feeds the engine: ${rest.map((k) => `${at2(k.position)} (${lastLook(k)})`).join('; ')}. Look at each.`;
 }
 
+/** How every such line ends: the one call that finds the cause and mends it. */
+const FIX = ' Call fix_power on this machine.';
+
 /** The line for a machine that has no power, or undefined when it has some (or does not need any). first: "placed, but it has no power" after building, "no power" on a look. Never throws. */
 export async function powerLine(h: Hands, v: Hovered, placed: boolean, io?: PoleIo): Promise<string | undefined> {
   const st = electricState(v);
   if (st !== 'unconnected' && st !== 'dry') return undefined;
   const first = placed ? 'placed, but it has no power' : 'no power';
   try {
-    return st === 'dry' ? await dryText(h, v, first) : await unconnectedText(h, v, first, io ?? realIo(h));
+    return (st === 'dry' ? await dryText(h, v, first) : await unconnectedText(h, v, first, io ?? realIo(h))) + FIX;
   } catch {
-    return st === 'dry' ? `${first}: it is connected, but the network has no power: check the boiler fuel.` : `${first}: it is outside every pole's supply area: place a pole within ${SMALL_POLE.supply} tiles of it.`;
+    return (st === 'dry' ? `${first}: it is connected, but the network has no power.` : `${first}: it is outside every pole's supply area.`) + FIX;
   }
 }
 

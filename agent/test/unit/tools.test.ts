@@ -11,7 +11,7 @@ test('the default registry lists the tool set in a fixed order, with strict-read
   const specs = defaultTools().specs();
   assert.deepEqual(specs.map((s) => s.name), [
     'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research',
-    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'build_plan', 'route_belt', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'setup_power', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
+    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'build_plan', 'route_belt', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
     'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot', 'refuel_round',
     'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'look_production', 'gap_report', 'wait_until', 'finish_task', 'look_shore']);
   for (const s of specs) {
@@ -259,14 +259,14 @@ test('each changing tool marks the kinds it can change as stale, and leaves the 
     start_research: { name: 'automation' }, set_recipe: { name: 'assembling-machine-1', x: 1, y: 1, recipe: 'iron-gear-wheel' },
     feed_lab: { name: 'lab', x: 1, y: 1, pack: 'automation-science-pack' },
     rotate: { name: 'transport-belt', x: 1, y: 1, direction: 'east' }, pick_up_entity: { name: 'transport-belt', x: 1, y: 1 },
-    place_inserter: { x: 1, y: 1, carries: 'east', item: 'inserter' }, lay_belt: { from_x: 1, from_y: 1, to_x: 4, to_y: 1 }, setup_power: { name: 'lab', x: 1, y: 1 },
+    place_inserter: { x: 1, y: 1, carries: 'east', item: 'inserter' }, lay_belt: { from_x: 1, from_y: 1, to_x: 4, to_y: 1 }, setup_power: { name: 'lab', x: 1, y: 1 }, fix_power: { name: 'lab', x: 1, y: 1 },
   };
   const want: Record<string, string[]> = {
     mine: ['inventory', 'around', 'at', 'richness', 'map'], pick_item: ['inventory'], place: ['inventory', 'around', 'at'], craft: ['inventory', 'crafting'],
     open_entity: ['inventory'], insert_into: ['inventory', 'at'], take_from: ['inventory', 'at'], pick_from_slot: ['inventory', 'at'], put_in_slot: ['inventory', 'at'],
     start_research: ['research', 'technologies'], set_recipe: ['inventory', 'at'], feed_lab: ['inventory', 'at'],
     rotate: ['around', 'at'], pick_up_entity: ['inventory', 'around', 'at'], place_inserter: ['inventory', 'around', 'at'],
-    lay_belt: ['inventory', 'around', 'at'], setup_power: ['inventory', 'around', 'at', 'shore'], // the last three fail on the fake bridge: the kinds are marked anyway
+    lay_belt: ['inventory', 'around', 'at'], setup_power: ['inventory', 'around', 'at', 'shore'], fix_power: ['inventory', 'around', 'at'], // the last four fail on the fake bridge: the kinds are marked anyway
   };
   for (const [name, kinds] of Object.entries(want)) {
     const { hands, calls } = fakeHands();

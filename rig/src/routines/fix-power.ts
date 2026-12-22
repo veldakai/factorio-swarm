@@ -1,0 +1,327 @@
+// Routine fix_power (plain code, no model): finds out why a machine has no power and mends it, as a player would. It hovers the
+// machine, opens the map over the ground between machine and steam engine, follows the pole line there (senses.powerLines: poles,
+// engines and boilers on the map just shown), names the break and repairs it: poles across a gap or to an uncovered machine (made by
+// hand when the bag holds wood and copper), coal into an empty boiler. Then it hovers the machine again; one more cause found then is
+// mended in the same call. Not mended, only said: a boiler without water, a missing engine, more machines than the engines feed.
+// Expected situations come back as a result, never a throw; keys and the hand are released on every exit.
+import type { Player } from '../player.ts';
+import type { Box, Hovered, Pos, PowerLines } from '../senses.ts';
+import * as senses from '../senses.ts';
+import { Cancelled, rest, runningSignal, stopReason, type StopReason } from '../cancel.ts';
+import { canPlace, protos } from '../build.ts';
+import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
+import { polePath } from './power.ts';
+
+export const FIX_POWER = { name: 'fix_power', version: 1 } as const;
+export const FIX_POWER_SECONDS = 150;
+
+export type FixHands = Pick<Player, 'self' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'craft'>;
+export type FixOptions = {
+  machine: { name: string; position: Pos };
+  /** The map gesture (Looks.map): opens the map over the area and says which rectangle it showed. Only that rectangle is read. */
+  map: (area: Box) => Promise<{ ok: true; value: { rect: Box } } | { ok: false; reason: string }>;
+  /** Pumps, boilers and engines the agent remembers: the map is opened over the ground up to the nearest one. */
+  remembered?: { name: string; position: Pos }[];
+  maxSeconds?: number;
+  signal?: AbortSignal;
+  now?: () => number;
+};
+type Summary = { /** Why the machine had no power, in the order found. */ cause: string; /** What this call did about it. */ did: string[]; status: string | null; placed: { name: string; position: Pos }[]; missing?: Record<string, number>; seconds: number };
+export type FixResult = ({ ok: true } & Summary) | ({ ok: false; reason: string; interrupted?: StopReason } & Summary);
+
+const POLE = 'small-electric-pole';
+/** Tiles kept below the wire's reach. */
+const SLACK = 0.1;
+/** Causes one call mends one after another (a gap, a second gap, an empty boiler). */
+const MAX_ROUNDS = 6;
+const MAX_NEW_POLES = 30;
+/** Pole spots the game refused before the call gives up. */
+const MAX_FAILED_PLACES = 2;
+/** A remembered plant farther off than this is not looked for. */
+const PLANT_FAR = 250;
+/** Half sides of the map squares around the machine, tried until one shows an engine. */
+const MAP_HALVES = [64, 130];
+/** A boiler this near (tiles) to an engine is taken for its boiler. */
+const BOILER_NEAR = 14;
+const COAL = 20;
+const CRAFT_MS = 30_000;
+/** Steam needs a moment after the coal, a machine after the pole. */
+const WARM_MS = 20_000, SETTLE_MS = 5000;
+/** Engine statuses that mean it makes no power for want of steam. */
+const NO_STEAM = /no_input_fluid|no_fuel|low_temperature|fluid_ingredient_shortage/;
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const at = (p: Pos) => `${r1(p.x)}, ${r1(p.y)}`;
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const dot = (p: Pos): Box => ({ left_top: { x: p.x - 0.15, y: p.y - 0.15 }, right_bottom: { x: p.x + 0.15, y: p.y + 0.15 } });
+const tile = (p: Pos) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
+const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
+
+/** Whether the hovered machine has power: on a line, not dark and not starved. */
+export function hasPower(v: Hovered): boolean {
+  if (/^(no_power|low_power)$/.test(v.status ?? '')) return false;
+  const e = v.electric;
+  return !!e && e.connected && !(e.charge === 0 && v.status !== 'working');
+}
+
+type PolePos = { position: Pos };
+/** The nearest pair, one pole of each list. */
+export function nearestPair<T extends PolePos>(a: T[], b: T[]): { a: T; b: T; gap: number } | null {
+  let best: { a: T; b: T; gap: number } | null = null;
+  for (const p of a) for (const q of b) { const gap = dist(p.position, q.position); if (!best || gap < best.gap) best = { a: p, b: q, gap }; }
+  return best;
+}
+
+/**
+ * New poles that join two standing ones: as few as the wire allows, spread evenly over the gap, each on the free tile nearest its place.
+ * When no even spread fits, the greedy path of setup_power (polePath). null: no way.
+ */
+export async function bridgeGap(a: Pos, b: Pos, wire: number, free: (tiles: Pos[]) => Promise<boolean[]>): Promise<Pos[] | null> {
+  const need = Math.max(1, Math.ceil(dist(a, b) / wire) - 1);
+  for (let n = need; n <= Math.min(need + 1, MAX_NEW_POLES); n++) {
+    const chain: Pos[] = [];
+    for (let i = 1, prev = a; i <= n; i++) {
+      const ideal = { x: a.x + ((b.x - a.x) * i) / (n + 1), y: a.y + ((b.y - a.y) * i) / (n + 1) };
+      const cands: Pos[] = [];
+      for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) {
+        const p = { x: Math.floor(ideal.x) + dx + 0.5, y: Math.floor(ideal.y) + dy + 0.5 };
+        if (dist(prev, p) <= wire && dist(p, b) <= wire * (n - i + 1)) cands.push(p);
+      }
+      cands.sort((p, q) => dist(p, ideal) - dist(q, ideal));
+      const ok = cands.length ? await free(cands) : [];
+      const k = ok.findIndex(Boolean);
+      if (k < 0) break;
+      chain.push((prev = cands[k]));
+    }
+    if (chain.length === n) return chain;
+  }
+  // a last pole within 5 tiles on each axis is within 7.1 in a straight line: inside every pole's wire
+  return polePath({ engines: [dot(a)], consumer: dot(b), keepOut: [], supply: 5, wire, max: MAX_NEW_POLES, existing: [a] }, free);
+}
+
+export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
+  const now = o.now ?? Date.now, t0 = now();
+  const maxMs = (o.maxSeconds ?? FIX_POWER_SECONDS) * 1000;
+  const signal = o.signal ?? runningSignal();
+  const causes: string[] = [], did: string[] = [];
+  const placed: { name: string; position: Pos }[] = [];
+  let status: string | null = null, missing: Record<string, number> | undefined;
+  const summary = (): Summary => ({ cause: causes.join('; then ') || 'not found', did, status, placed, ...(missing ? { missing } : {}), seconds: Math.round((now() - t0) / 100) / 10 });
+  const tidy = async () => { await h.releaseAll().catch(() => {}); await h.clearCursor().catch(() => {}); };
+  const fail = async (reason: string): Promise<FixResult> => { await tidy(); return { ok: false, reason, ...summary() }; };
+  const because = (c: string) => { if (!causes.includes(c)) causes.push(c); };
+  class OutOfTime extends Error {}
+  /** The time left. Every step asks it, so a stopped call ends here, between two units of work. */
+  const left = () => {
+    const why = stopReason(signal);
+    if (why) throw new Cancelled(why);
+    const ms = maxMs - (now() - t0);
+    if (ms <= 0) throw new OutOfTime();
+    return ms;
+  };
+  const who = `the ${o.machine.name} at ${at(o.machine.position)}`;
+
+  const walkNear = async (p: Pos, within: number): Promise<string | null> => {
+    const me = await h.self();
+    if (!me.reach) return 'no character';
+    if (dist(me.position, p) <= within) return null;
+    const w = await h.walkTo(p, Math.max(2, within - 3), Math.min(60_000, left()));
+    return w.ok ? null : `could not walk to ${at(p)}: ${w.reason}`;
+  };
+  /** Walks into sight, hovers, reads the panel. */
+  const look = async (e: { name: string; position: Pos }): Promise<{ v: Hovered } | { why: string }> => {
+    left();
+    const g = await h.closeGui();
+    if (!g.ok) return { why: g.reason };
+    const w = await walkNear(e.position, 8);
+    if (w) return { why: w };
+    const s = await h.select(e);
+    if (!s.ok) return { why: `could not look at the ${e.name} at ${at(e.position)}: ${s.reason}` };
+    const v = await senses.hovered(h.bridge, h.name);
+    return v && v.name === e.name && dist(v.position, e.position) < 0.5 ? { v } : { why: `could not read the ${e.name} at ${at(e.position)}` };
+  };
+  /** Hovers the machine until it shows power or the time given is over. */
+  const lookUntil = async (e: { name: string; position: Pos }, ms: number) => {
+    const end = now() + ms;
+    for (;;) {
+      const r = await look(e);
+      if ('why' in r || hasPower(r.v) || now() >= end) return r;
+      await rest(Math.min(700, left()), signal);
+    }
+  };
+
+  /** Poles in the bag for this many spots, made by hand when short; the sentence about what lacks otherwise. */
+  const stock = async (n: number): Promise<string | null> => {
+    const have = async () => { const s = await h.self(); return s.inventory.concat(s.cursor ?? []).filter((i) => i.name === POLE).reduce((a, i) => a + i.count, 0); };
+    let got = await have(), why = '';
+    for (let k = 0; k < 2 && got < n; k++) { // one craft gives two poles; the second try covers a recipe that gives one
+      left();
+      const c = await h.craft(POLE, Math.ceil((n - got) / 2));
+      if (!c.ok) { why = String((c as { why?: string }).why ?? c.reason); break; }
+      const end = now() + CRAFT_MS;
+      while (now() < end && (await h.self()).crafting.length) await rest(Math.min(300, left()), signal);
+      const after = await have();
+      if (after > got) did.push(`made ${plural(after - got, POLE)} by hand`);
+      got = after;
+    }
+    if (got >= n) return null;
+    missing = { [POLE]: n - got };
+    return `missing ${plural(n - got, POLE)} (one craft of 1 wood and copper cable makes 2)${why ? `: ${why}` : ''}`;
+  };
+
+  const refused = new Set<string>(); // tiles where the game did not let a pole stand
+  /** Puts the poles down in order. undefined: all stand, or one spot was refused and another way is to be planned. */
+  const placeAll = async (spots: Pos[]): Promise<string | undefined> => {
+    const lack = await stock(spots.length);
+    if (lack) return lack;
+    for (const p of spots) {
+      const w = await walkNear(p, 7);
+      if (w) return w;
+      left();
+      const r = await h.place(POLE, p);
+      if (r.ok) { placed.push({ name: POLE, position: r.entity.position }); did.push(`placed a ${POLE} at ${at(r.entity.position)}`); continue; }
+      refused.add(tile(p));
+      if ((r as { refused?: boolean }).refused || refused.size >= MAX_FAILED_PLACES) return `could not place a ${POLE} at ${at(p)}: ${r.reason}`;
+      return undefined;
+    }
+    return undefined;
+  };
+
+  const run = async (): Promise<FixResult> => {
+    if (!(await h.self()).reach) return fail('no character');
+    const [m] = await h.nearby(1, { center: o.machine.position, names: [o.machine.name], limit: 1 });
+    if (!m) return fail(`there is no ${o.machine.name} at ${at(o.machine.position)}`);
+    const machine = { name: m.name, position: m.position };
+    let seen = await look(machine);
+    if ('why' in seen) return fail(seen.why);
+    status = seen.v.status ?? null;
+    if (!seen.v.electric) return fail(`${who} does not run on electricity`);
+    if (hasPower(seen.v)) { causes.push(`nothing is wrong: ${who} has power`); await tidy(); return { ok: true, ...summary() }; }
+
+    // ----- the map over machine and plant: every later read stays inside the rectangle it showed -----
+    const plant = (o.remembered ?? []).filter((p) => dist(p.position, m.position) <= PLANT_FAR).sort((a, b) => dist(a.position, m.position) - dist(b.position, m.position))[0];
+    const M = 12;
+    const areas: Box[] = plant ? [{ left_top: { x: Math.min(plant.position.x, m.position.x) - M, y: Math.min(plant.position.y, m.position.y) - M }, right_bottom: { x: Math.max(plant.position.x, m.position.x) + M, y: Math.max(plant.position.y, m.position.y) + M } }] : [];
+    for (const half of MAP_HALVES) areas.push({ left_top: { x: m.position.x - half, y: m.position.y - half }, right_bottom: { x: m.position.x + half, y: m.position.y + half } });
+    let rect: Box | undefined, net: PowerLines | undefined, noMap = '';
+    for (const area of areas) {
+      left();
+      const g = await o.map(area);
+      if (!g.ok) { noMap = g.reason; continue; }
+      rect = g.value.rect;
+      net = await senses.powerLines(h.bridge, h.name, rect, machine);
+      if (net.engines.length) break;
+    }
+    if (!rect || !net) return fail(`could not look at the map: ${noMap}`);
+    if (!net.engines.length) {
+      because('no steam engine is on the map around it');
+      return fail(`no steam engine on the map within ${MAP_HALVES[MAP_HALVES.length - 1]} tiles of ${who}: call setup_power for this machine`);
+    }
+
+    const kinds = await protos(h.bridge, [...new Set([POLE, ...net.poles.map((p) => p.name)])]);
+    const supply = kinds[POLE]?.supplyArea ?? 2.5, wire = kinds[POLE]?.wireReach ?? 7.5;
+    /** Which of these tiles take a pole: green for the game, not in front of a drill or inserter, not refused before. */
+    const freeNear = async (c: Pos, r: number) => {
+      const kept = new Set(reservedTiles(await h.nearby(r, { center: c, types: ['inserter', 'mining-drill'], limit: 300, resources: false })).map(tile));
+      return async (tiles: Pos[]) => {
+        left();
+        const ok = await canPlace(h.bridge, h.name, tiles.map((t) => ({ name: POLE, position: t, direction: 'north' as const })));
+        return tiles.map((t, i) => ok[i].ok && !kept.has(tile(t)) && !refused.has(tile(t)));
+      };
+    };
+
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      if (round) net = await senses.powerLines(h.bridge, h.name, rect, machine); // the same ground, after this call's own work on it
+      const engines = net.engines, poles = net.poles;
+      const box = net.machine?.box ?? m.box;
+      const lines = new Set(poles.filter((p) => covers({ position: p.position, supply: kinds[p.name]?.supplyArea ?? supply }, box)).map((p) => p.network));
+      if (net.machine?.network !== undefined) lines.add(net.machine.network);
+      const steaming = engines.filter((e) => !NO_STEAM.test(e.status ?? ''));
+      const liveOf = (list: typeof engines) => new Set(list.map((e) => e.network).filter((n) => n !== undefined));
+      const live = liveOf(steaming).size ? liveOf(steaming) : liveOf(engines);
+      const mine = engines.filter((e) => e.network !== undefined && lines.has(e.network));
+      const livePoles = poles.filter((p) => live.has(p.network));
+      let spots: Pos[] | null, wait = SETTLE_MS;
+
+      if (!lines.size) {
+        // (a) no pole covers it: from the nearest pole that has power, or from a nearer one whose own gap is then mended in the next round
+        const near = (list: typeof poles) => [...list].sort((p, q) => boxGap(p.position, box) - boxGap(q.position, box))[0];
+        const any = near(poles), hot = near(livePoles);
+        let from = hot ?? any;
+        if (hot && any && !live.has(any.network)) {
+          const detour = nearestPair(poles.filter((p) => p.network === any.network), livePoles)!.gap;
+          if (boxGap(any.position, box) + detour < boxGap(hot.position, box)) from = any;
+        }
+        because(`no pole reaches ${who}${from ? `: the nearest is at ${at(from.position)}, ${r1(boxGap(from.position, box))} tiles from it, and powers only ${kinds[from.name]?.supplyArea ?? supply} tiles around itself` : ''}`);
+        const free = await freeNear(m.position, 16);
+        spots = from
+          ? await polePath({ engines: [dot(from.position)], consumer: box, keepOut: [], supply, wire: Math.min(wire, kinds[from.name]?.wireReach ?? wire) - SLACK, max: MAX_NEW_POLES, existing: [from.position] }, free)
+          : await polePath({ engines: engines.map((e) => e.box), consumer: box, keepOut: engines.map((e) => e.box), supply, wire: wire - SLACK, max: MAX_NEW_POLES }, free);
+      } else if (!mine.length) {
+        // (b) its line holds no engine: an island
+        const island = poles.filter((p) => lines.has(p.network));
+        if (!island.length) return fail(`${who} is on a line whose poles are not on the map shown`);
+        const pair = nearestPair(livePoles, island);
+        if (pair) {
+          because(`the pole line is broken: the poles at ${at(pair.a.position)} and ${at(pair.b.position)} are ${Math.round(pair.gap * 100) / 100} tiles apart and a small pole's wire reaches ${wire}`);
+          const mid = { x: (pair.a.position.x + pair.b.position.x) / 2, y: (pair.a.position.y + pair.b.position.y) / 2 };
+          const reach = Math.min(wire, kinds[pair.a.name]?.wireReach ?? wire, kinds[pair.b.name]?.wireReach ?? wire) - SLACK;
+          spots = await bridgeGap(pair.a.position, pair.b.position, reach, await freeNear(mid, pair.gap / 2 + 8));
+        } else {
+          const e = engines[0];
+          const to = [...island].sort((p, q) => dist(p.position, e.position) - dist(q.position, e.position))[0];
+          because(`the ${e.name} at ${at(e.position)} is not joined to any pole; the line's nearest pole is at ${at(to.position)}`);
+          spots = await polePath({ engines: [e.box], consumer: dot(to.position), keepOut: engines.map((x) => x.box), supply, wire: wire - SLACK, max: MAX_NEW_POLES }, await freeNear(e.position, dist(e.position, to.position) + 8));
+        }
+      } else if (mine.every((e) => NO_STEAM.test(e.status ?? ''))) {
+        // (c) an engine without steam: its boiler
+        const boilers = net.boilers.map((b) => ({ ...b, gap: Math.min(...mine.map((e) => dist(e.position, b.position))) })).filter((b) => b.gap <= BOILER_NEAR).sort((a, b) => a.gap - b.gap).slice(0, 3);
+        const e = mine[0];
+        if (!boilers.length) { because(`the ${e.name} at ${at(e.position)} gets no steam and no boiler stands beside it`); return fail('a boiler is missing: call setup_power for this machine'); }
+        let fed = false, dry: string | undefined, no = '';
+        for (const b of boilers) {
+          const s = await look(b);
+          if ('why' in s) return fail(s.why);
+          const coal = (s.v.fuel ?? []).reduce((a, i) => a + i.count, 0);
+          if (s.v.status === 'no_input_fluid') dry ??= `the boiler at ${at(b.position)} has no water`;
+          if (coal > 0 || (s.v.status === 'no_input_fluid')) continue;
+          because(`the boiler at ${at(b.position)} has no fuel`);
+          const bag = (await h.self()).inventory.filter((i) => i.name === 'coal').reduce((a, i) => a + i.count, 0);
+          if (!bag) { missing = { coal: COAL }; no = `you carry no coal: get some (gather coal), then call fix_power again or put it in the boiler at ${at(b.position)}`; continue; }
+          left();
+          const r = await h.insertInto(b, 'coal', Math.min(COAL, bag));
+          if (!r.ok) return fail(`could not put coal in the boiler at ${at(b.position)}: ${r.reason}`);
+          did.push(`put ${r.moved} coal in the boiler at ${at(b.position)}`);
+          fed = true;
+        }
+        if (!fed) {
+          if (no) return fail(no);
+          if (!dry && did.some((d) => d.includes('coal in the boiler'))) return fail(`the boiler has coal now, but the ${e.name} at ${at(e.position)} still gets no steam: call setup_power for this machine`);
+          because(dry ?? `the ${e.name} at ${at(e.position)} gets no steam although the boiler beside it has fuel: it is not joined to it`);
+          return fail(dry ? 'the boiler needs water from an offshore pump: call setup_power for this machine' : 'the steam engine is not joined to the boiler: call setup_power for this machine');
+        }
+        spots = [];
+        wait = WARM_MS;
+      } else {
+        // (d) the line is whole and the engine has steam
+        because(`the line is whole and ${plural(mine.length, 'steam engine')} on it runs (${mine.map((e) => e.status ?? 'status unknown').join(', ')}): more machines hang on it than it can feed (one engine feeds about 10 electric mining drills)`);
+        return fail('too little power: build one more boiler and steam engine, or take machines off the line');
+      }
+
+      if (!spots) return fail(`${causes[causes.length - 1]}: no free way for poles across it (trees, water or buildings): clear the way or place poles by hand, at most ${wire} tiles apart`);
+      if (spots.length) { const why = await placeAll(spots); if (why) return fail(why); }
+      seen = await lookUntil(machine, wait);
+      if ('why' in seen) return fail(seen.why);
+      status = seen.v.status ?? null;
+      if (hasPower(seen.v)) { await tidy(); return { ok: true, ...summary() }; }
+    }
+    return fail(`${who} still has no power (${status}) after ${MAX_ROUNDS} repairs: look at the line with look_map`);
+  };
+
+  try { return await run(); } catch (e) {
+    const sofar = did.length ? `Done so far: ${did.join(', ')}. ` : '';
+    if (e instanceof Cancelled) { const r = await fail(`${e.message}. ${sofar}Call fix_power again: it goes on from what stands`); return { ...r, interrupted: e.why } as FixResult; }
+    if (e instanceof OutOfTime) return fail(`out of time after ${Math.round(maxMs / 1000)} s. ${sofar}Call fix_power again: it goes on from what stands`);
+    return fail(`error: ${(e as Error).message}`);
+  }
+}

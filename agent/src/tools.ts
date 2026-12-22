@@ -21,6 +21,7 @@ import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEn
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
 import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type Source } from '../../rig/src/routines/assembler-row.ts';
+import { fixPower, FIX_POWER, FIX_POWER_SECONDS, type FixHands } from '../../rig/src/routines/fix-power.ts';
 import { buildCoalFeed, COAL_FEED, FEED_MAX_SECONDS, MAX_BOILERS, MAX_DRILLS, MIN_DRILLS } from '../../rig/src/routines/coal-feed.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
@@ -714,7 +715,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     'Checks everything first (names, free ground, items in your bag, entries overlapping each other) and starts only when all of it can be built, unless partial is true. ' +
     `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
     'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: an entity with an even side sits on a whole number on that axis and one with an odd side on .5 (others are moved and listed in moved), e.g. relative to the anchor: burner drill (10,0) south, inserter (10.5,2.5) north, furnace (11,4). ' +
-    'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack) and move_by (a nearby shift of the whole plan that fits).',
+    'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits).',
   input_schema: schema({
     entities: loose({
       type: 'array', description: 'What to build, for example {"name": "stone-furnace", "x": 10, "y": 4} or {"name": "transport-belt", "x": 12.5, "y": 4.5, "direction": "south"}.',
@@ -756,7 +757,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), placed: names(r.placed), already_there: r.already.length,
       ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
-      ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),
+      ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),
       ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,
     } as ToolResult;
   },
@@ -992,6 +993,35 @@ export const setupPower: Tool = changing({
     return { ...r, placed: flat(r.placed), ...(r.standing ? { standing: flat(r.standing) } : {}) };
   },
 }, ['inventory', 'around', 'at', 'shore']); // walks and builds; the lab's status is an "at" fact; a pump now stands on the shore
+
+/** The fix_power tool: why a machine has no power, and the repair. */
+export const fixPowerTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'fix_power',
+  description:
+    'Find out why a machine has no power (no_power, not connected) and mend it, all in one call: use it instead of looking at poles one by one. It looks at the machine, opens the map, follows the pole line back to the steam engine and names the break. ' +
+    'It mends a gap in the pole line and a machine no pole reaches (places small poles, made by hand first when your bag holds wood and copper) and an empty boiler (coal from your bag); then it looks at the machine again. ' +
+    'Returns cause, did (what it placed or put in) and the status now. Fails with what is missing (poles, coal), or says when it is not a repair: no engine or no water (call setup_power), or more machines than the engine feeds. Stopped or out of time: call it again, it goes on.',
+  input_schema: schema({ name: { type: 'string', description: 'The machine without power, for example "electric-mining-drill".' }, x, y }),
+  routine: { name: FIX_POWER.name, version: FIX_POWER.version },
+  // Where the poles go is not known before the look: the machine is judged here, every pole and the coal again by the guarded hands.
+  effect: { cells: (i) => [{ x1: Number(i.x) - 1, y1: Number(i.y) - 1, x2: Number(i.x) + 1, y2: Number(i.y) + 1 }] },
+  deadlineSeconds: () => FIX_POWER_SECONDS + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
+    const r = await fixPower(powerHands(h) as FixHands, {
+      machine: { name: i.name as string, position: { x: i.x as number, y: i.y as number } },
+      map: (area) => h.looks.map(area, { refresh: true }), remembered: rememberedPlant(h.looks.memory), ...ctx,
+    });
+    if (r.placed.length) {
+      try { // as with place: the agent knows its own poles
+        const clock = { tick: (await h.self()).tick, wall: Date.now() };
+        for (const p of r.placed) rememberPlaced(h.looks.memory, p.name, p.position, clock);
+      } catch { /* they stand; the note is only a memory */ }
+    }
+    const { placed, ...rest } = r;
+    return { ...rest, ...(placed.length ? { placed: placed.map((p) => ({ name: p.name, at: pos1(p.position) })) } : {}) } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
 
 const TICKS_PER_S = 60;
 const secondsOld = (ticks: number) => Math.round(ticks / TICKS_PER_S);
@@ -1676,7 +1706,7 @@ export const lookShore: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,

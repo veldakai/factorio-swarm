@@ -1,0 +1,188 @@
+// Unit: fix_power on a small fake world with real wiring rules: poles within wire reach are one line, a line with a steaming engine has
+// power, a machine in a pole's square hangs on its line. The main case is the one of a live game: a gap of 7.62 tiles.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bridgeGap, fixPower, hasPower, nearestPair, type FixHands } from '../../src/routines/fix-power.ts';
+import { Cancelled } from '../../src/cancel.ts';
+
+type XY = { x: number; y: number };
+const P = (x: number, y: number): XY => ({ x, y });
+const box = (p: XY, hx: number, hy = hx) => ({ left_top: P(p.x - hx, p.y - hy), right_bottom: P(p.x + hx, p.y + hy) });
+const dist = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
+const WEST = [[-13.5, -57.5], [-13.5, -54.5], [-7.5, -51.5], [-1.5, -48.5], [4.5, -45.5]];
+const EAST = [[11.5, -42.5], [17.5, -39.5], [23.5, -36.5], [29.5, -33.5], [35.5, -30.5], [41.5, -27.5], [47.5, -24.5], [53.5, -21.5], [59.5, -18.5], [65.5, -15.5], [71.5, -12.5], [77.5, -14.5], [76.5, -13.5], [81.5, -14.5]];
+const DRILL = { name: 'electric-mining-drill', position: P(79.5, -12.5) };
+
+function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; over?: Record<string, unknown> } = {}) {
+  const st = { pos: P(70, -10), poles: (o.poles ?? [...WEST, ...EAST]).map(([x, y]) => P(x, y)), coal: o.coal ?? 5, bag: { 'small-electric-pole': 5, ...(o.bag ?? {}) } as Record<string, number>,
+    selected: null as null | { name: string; position: XY }, log: [] as string[], maps: [] as any[], boxes: [] as any[], releases: 0 };
+  const drill = { ...DRILL, position: o.drill ?? DRILL.position };
+  const engine = { name: 'steam-engine', position: P(-16.5, -61.5) }, boiler = { name: 'boiler', position: P(-16.5, -58) };
+  const lineOf = (): number[] => { // equal numbers: one line
+    const id = st.poles.map((_, i) => i + 1);
+    for (let again = true; again;) { again = false; st.poles.forEach((p, i) => st.poles.forEach((q, j) => { if (id[i] < id[j] && dist(p, q) <= 7.5) { id[j] = id[i]; again = true; } })); }
+    return id;
+  };
+  const netOf = (p: XY, hx: number, hy = hx) => { const ids = lineOf(); const k = st.poles.findIndex((q) => Math.abs(q.x - p.x) < 2.5 + hx && Math.abs(q.y - p.y) < 2.5 + hy); return k < 0 ? undefined : ids[k]; };
+  const steam = () => st.coal > 0 && o.water !== false;
+  const status = () => { const n = netOf(drill.position, 1.4); return n !== undefined && o.engine !== false && n === netOf(engine.position, 1.25, 2.35) && steam() ? (o.low ? 'low_power' : 'working') : 'no_power'; };
+  const inside = (p: XY, b: any) => p.x >= b.left_top.x && p.x <= b.right_bottom.x && p.y >= b.left_top.y && p.y <= b.right_bottom.y;
+  const answer = (code: string): unknown => {
+    const A = JSON.parse(code.match(/\[==\[(.*)\]==\]/s)![1]);
+    if (code.includes('fluidbox_prototypes')) return { 'small-electric-pole': { name: 'small-electric-pole', item: 'small-electric-pole', supports_direction: false, box: box(P(0, 0), 0.15), fluidboxes: [], supply_area: 2.5, wire: 7.5 } };
+    if (code.includes('can_place_entity')) return A.list.map((c: any) => [!(o.blocked?.(c.position) || st.poles.some((p) => dist(p, c.position) < 0.5) || inside(c.position, box(drill.position, 1.5))), false]);
+    if (code.includes('local e = P.selected')) {
+      if (!st.selected) return {};
+      if (st.selected.name === 'boiler') return { name: 'boiler', type: 'boiler', position: boiler.position, status: o.water === false ? 'no_input_fluid' : st.coal ? 'working' : 'no_fuel', ...(st.coal ? { fuel: [{ name: 'coal', count: st.coal }] } : {}) };
+      const s = status();
+      return { name: drill.name, type: 'mining-drill', position: drill.position, status: s, electric: netOf(drill.position, 1.4) === undefined ? { connected: false } : { connected: true, charge: s === 'working' ? 1 : 0 } };
+    }
+    if (code.includes("'electric-pole', 'generator', 'boiler'")) {
+      st.boxes.push(A.box);
+      const ids = lineOf();
+      const poles = st.poles.map((p, i) => ({ name: 'small-electric-pole', position: p, network: ids[i] })).filter((p) => inside(p.position, A.box));
+      const seesPlant = o.engine !== false && inside(engine.position, A.box);
+      return { poles: poles.length ? poles : {}, engines: seesPlant ? [{ ...engine, box: box(engine.position, 1.25, 2.35), network: netOf(engine.position, 1.25, 2.35), status: steam() ? 'working' : 'no_input_fluid' }] : {},
+        boilers: seesPlant ? [boiler] : {}, machine: { box: box(drill.position, 1.4), network: netOf(drill.position, 1.4) } };
+    }
+    throw new Error('unexpected lua ' + code.slice(0, 80));
+  };
+  const hands: any = {
+    name: 'a1', bridge: { raw: async (r: any) => ({ ok: true, result: JSON.stringify(answer(r.code)) }) },
+    self: async () => ({ position: st.pos, reach: { build: 10, reach: 10, resource: 2.7 }, inventory: Object.entries(st.bag).map(([name, count]) => ({ name, count })), cursor: null, crafting: [] }),
+    nearby: async (_r: number, q: any) => (q.names?.includes(drill.name) && dist(q.center, drill.position) <= 1.5 ? [{ ...drill, type: 'mining-drill', box: box(drill.position, 1.4), direction: 8, minable: true, dist: 0 }]
+      : q.types ? [{ ...drill, type: 'mining-drill', box: box(drill.position, 1.5), direction: 8, minable: true, dist: 0 }] : []),
+    walkTo: async (p: XY) => { st.log.push('walk'); st.pos = p; return { ok: true, position: p }; },
+    select: async (e: any) => { st.selected = e; return { ok: true, screen: P(0, 0) }; },
+    closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), releaseAll: async () => { st.releases++; },
+    craft: async (item: string, n: number) => { st.log.push(`craft ${n}`); if (!((st.bag.wood ?? 0) >= n)) return { ok: false, reason: 'missing ingredients', why: 'you lack 1 wood' }; st.bag.wood -= n; st.bag[item] = (st.bag[item] ?? 0) + 2 * n; return { ok: true, queued: n }; },
+    place: async (item: string, p: XY) => {
+      if (o.claimed) return { ok: false, reason: 'refused: claimed by kit', refused: true };
+      if (!st.bag[item]) return { ok: false, reason: 'not in inventory' };
+      st.bag[item]--; st.poles.push(p); st.log.push('place');
+      return { ok: true, entity: { name: item, position: p } };
+    },
+    insertInto: async (e: any, item: string, n: number) => { st.log.push(`insert ${e.name} ${n}`); st.bag[item] -= n; st.coal += n; return { ok: true, moved: n, requested: n }; },
+    ...(o.over ?? {}),
+  };
+  const map = async (a: any) => { st.maps.push(a); return { ok: true as const, value: { rect: { left_top: P(a.left_top.x - 1, a.left_top.y - 1), right_bottom: P(a.right_bottom.x + 1, a.right_bottom.y + 1) } } }; };
+  let t = 0;
+  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], now: () => (t += 20), ...more });
+  return { st, go };
+}
+
+test('the live case: a gap of 7.62 tiles is named and one pole at about 8, -44 mends it', async () => {
+  const w = world();
+  const r = await w.go();
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.placed.length, 1);
+  assert.ok(dist(r.placed[0].position, P(8, -44)) < 1, JSON.stringify(r.placed));
+  assert.match(r.cause, /^the pole line is broken: the poles at 4\.5, -45\.5 and 11\.5, -42\.5 are 7\.62 tiles apart and a small pole's wire reaches 7\.5$/);
+  assert.equal(r.status, 'working');
+  assert.deepEqual(w.st.log.filter((l) => l !== 'walk'), ['place']);
+});
+
+test('the map is opened before the line is read, and only the rectangle it showed is read', async () => {
+  const w = world();
+  assert.ok((await w.go()).ok);
+  assert.equal(w.st.maps.length, 1);
+  for (const b of w.st.boxes) assert.deepEqual(b, { left_top: P(w.st.maps[0].left_top.x - 1, w.st.maps[0].left_top.y - 1), right_bottom: P(w.st.maps[0].right_bottom.x + 1, w.st.maps[0].right_bottom.y + 1) });
+});
+
+test('a plant nobody remembers: the map is zoomed out until an engine shows', async () => {
+  const w = world();
+  const r = await w.go({ remembered: [] });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(w.st.maps.length, 2);
+});
+
+test('power already: it says so, opens no map and changes nothing', async () => {
+  const w = world({ poles: [...WEST, [8.5, -43.5], ...EAST] });
+  const r = await w.go();
+  assert.ok(r.ok && /has power/.test(r.cause), JSON.stringify(r));
+  assert.deepEqual([w.st.maps.length, w.st.log.includes('place')], [0, false]);
+});
+
+test('no pole reaches the machine: poles from the line with power to it', async () => {
+  const w = world({ poles: [...WEST, [8.5, -43.5], ...EAST.slice(0, 9)] });
+  const r = await w.go();
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.match(r.cause, /^no pole reaches the electric-mining-drill at 79\.5, -12\.5: the nearest is at 59\.5, -18\.5/);
+  assert.ok(r.placed.length >= 2 && r.placed.length <= 4, JSON.stringify(r.placed));
+});
+
+test('two causes in one call: the gap, then the empty boiler', async () => {
+  const w = world({ coal: 0, bag: { coal: 30 } });
+  const r = await w.go();
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.match(r.cause, /pole line is broken.*; then the boiler at -16\.5, -58 has no fuel/);
+  assert.ok(r.did.includes('put 20 coal in the boiler at -16.5, -58'), r.did.join());
+});
+
+test('an empty boiler and no coal in the bag: says what to bring', async () => {
+  const r = await world({ poles: [...WEST, [8.5, -43.5], ...EAST], coal: 0 }).go();
+  assert.ok(!r.ok && /you carry no coal/.test(r.reason) && r.missing?.coal, JSON.stringify(r));
+});
+
+test('no water, no engine: setup_power is named, nothing is placed', async () => {
+  const line = [...WEST, [8.5, -43.5], ...EAST];
+  const dry = await world({ poles: line, water: false }).go();
+  assert.ok(!dry.ok && /setup_power/.test(dry.reason) && /has no water/.test(dry.cause), JSON.stringify(dry));
+  const none = await world({ poles: line, engine: false }).go();
+  assert.ok(!none.ok && /no steam engine on the map .*setup_power/.test(none.reason), JSON.stringify(none));
+});
+
+test('too many machines: said, not mended', async () => {
+  const w = world({ poles: [...WEST, [8.5, -43.5], ...EAST], low: true });
+  const r = await w.go();
+  assert.ok(!r.ok && /more machines hang on it than it can feed/.test(r.cause), JSON.stringify(r));
+  assert.ok(!w.st.log.includes('place'));
+});
+
+test('no poles: made by hand with wood in the bag; without wood the missing pole and its parts are named and nothing is placed', async () => {
+  const w = world({ bag: { 'small-electric-pole': 0, wood: 1 } });
+  const r = await w.go();
+  assert.ok(r.ok && w.st.log.includes('craft 1'), JSON.stringify(r));
+  const no = await world({ bag: { 'small-electric-pole': 0 } }).go();
+  assert.ok(!no.ok, 'cannot');
+  assert.match(no.reason, /^missing 1 small-electric-pole \(one craft of 1 wood and copper cable makes 2\): you lack 1 wood$/);
+  assert.deepEqual(no.missing, { 'small-electric-pole': 1 });
+});
+
+test('a spot inside a teammate\'s claim ends the call with the reason', async () => {
+  const r = await world({ claimed: true }).go();
+  assert.ok(!r.ok && /claimed by kit/.test(r.reason), JSON.stringify(r));
+});
+
+test('stopped by a chat line, out of time, a sense that throws: a result with what was done, hands released', async () => {
+  const c = new AbortController();
+  const w = world({ over: { closeGui: async () => { c.abort(new Cancelled('chat')); return { ok: true }; } } });
+  const r = await w.go({ signal: c.signal });
+  assert.ok(!r.ok && r.interrupted === 'chat' && /Call fix_power again/.test(r.reason) && w.st.releases > 0, JSON.stringify(r));
+  const late = await world().go({ maxSeconds: 0.06 });
+  assert.ok(!late.ok && /^out of time/.test(late.reason), JSON.stringify(late));
+  const bad = world({ over: { place: async () => { throw new Error('No manual crafter'); } } });
+  const b = await bad.go();
+  assert.ok(!b.ok && /error: No manual crafter/.test(b.reason) && bad.st.releases > 0, JSON.stringify(b));
+});
+
+test('bridgeGap: as few poles as the wire allows, every step within it, blocked tiles avoided; null when nothing is free', async () => {
+  const all = async (t: XY[]) => t.map(() => true);
+  for (const [b, n] of [[P(14, 0), 1], [P(15, 0), 2], [P(40, 9), 5]] as const) {
+    const a = P(0.5, 0.5), to = P(b.x + 0.5, b.y + 0.5);
+    const chain = (await bridgeGap(a, to, 7.4, all))!;
+    assert.equal(chain.length, n, JSON.stringify(chain));
+    [a, ...chain, to].reduce((p, q) => { assert.ok(dist(p, q) <= 7.4, JSON.stringify([p, q])); return q; });
+  }
+  const wet = (await bridgeGap(P(4.5, -45.5), P(11.5, -42.5), 7.4, async (t) => t.map((p) => p.x > 9)))!;
+  assert.ok(wet.length === 1 && wet[0].x > 9);
+  assert.equal(await bridgeGap(P(0.5, 0.5), P(14.5, 0.5), 7.4, async (t) => t.map(() => false)), null);
+});
+
+test('nearestPair and hasPower', () => {
+  const p = (x: number) => ({ position: P(x, 0) });
+  assert.deepEqual(nearestPair([p(0), p(5)], [p(20), p(12)])?.gap, 7);
+  assert.equal(nearestPair([], [p(1)]), null);
+  const v = (status: string, electric?: { connected: boolean; charge?: number }) => hasPower({ name: 'd', type: 'mining-drill', position: P(0, 0), status, electric });
+  assert.deepEqual([v('working', { connected: true, charge: 1 }), v('no_power', { connected: true, charge: 0 }), v('low_power', { connected: true, charge: 0.4 }), v('waiting', { connected: false }), v('no_ingredients', { connected: true, charge: 0 })], [true, false, false, false, false]);
+});

@@ -9,7 +9,7 @@ import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { boxAt, canPlace, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, snap, type Dir, type Proto } from '../build.ts';
 
-export const BUILD_PLAN = { name: 'build_plan', version: 2 } as const;
+export const BUILD_PLAN = { name: 'build_plan', version: 3 } as const;
 export const MAX_ENTRIES = 60;
 /** Trees and rocks one call clears at most; with more in the way the entries under them are reported instead. */
 export const MAX_CLEAR = 10;
@@ -56,6 +56,7 @@ export type PlanSummary = {
   /** Trees and rocks cleared, or to be cleared when nothing was started. */ clear: Record<string, number>;
   /** Moving the whole plan by this fits (only when places are blocked and nothing of the plan stands yet). */ shift?: Pos;
   /** Entries whose position was moved to the tile grid. */ moved?: { name: string; asked: Pos; at: Pos }[];
+  /** Poles of the plan that will not join: farther apart than their wire reaches. */ warnings?: string[];
   started: boolean; seconds: number;
 };
 export type PlanResult = ({ ok: true; interrupted?: StopReason; next?: string } & PlanSummary) | ({ ok: false; reason: string } & PlanSummary);
@@ -63,6 +64,40 @@ export type PlanResult = ({ ok: true; interrupted?: StopReason; next?: string } 
 /** The time one call gives itself: measured 0.4 to 0.8 s an entry and 1 s a recipe, with room for walks and trees. */
 export function planSeconds(entities: { recipe?: string }[]): number {
   return Math.min(210, 30 + 2 * entities.length + 4 * entities.filter((e) => e.recipe).length);
+}
+
+type PolePoint = { position: Pos; wire: number; standing?: boolean };
+/**
+ * Where a plan's poles leave the line broken: two of its poles, or the plan and the nearest standing pole, with more between them than the
+ * wire of the shorter one reaches (straight line). Poles in two rows that both join a standing line are fine, whatever their order.
+ */
+export function poleGaps(poles: PolePoint[]): string[] {
+  const groups: PolePoint[][] = [];
+  const joins = (a: PolePoint, b: PolePoint) => dist(a.position, b.position) <= Math.min(a.wire, b.wire) + 1e-6;
+  for (const p of poles) {
+    const hit = groups.filter((g) => g.some((q) => joins(p, q)));
+    for (const g of hit) groups.splice(groups.indexOf(g), 1);
+    groups.push([p, ...hit.flat()]);
+  }
+  const out: string[] = [];
+  const pairs = new Set<string>();
+  for (const g of groups) {
+    const own = g.filter((p) => !p.standing);
+    if (!own.length) continue; // a standing line that is not the plan's business
+    let best: { a: PolePoint; b: PolePoint; gap: number } | undefined;
+    // the plan's own other poles first; a standing line only when the whole plan hangs on none
+    const others = groups.filter((x) => x !== g && x.some((p) => !p.standing)).flat();
+    for (const list of [others, g.some((p) => p.standing) || others.length ? [] : groups.filter((x) => x !== g).flat()]) {
+      for (const a of own) for (const b of list) { const gap = dist(a.position, b.position); if (!best || gap < best.gap) best = { a, b, gap }; }
+      if (best) break;
+    }
+    if (!best) continue;
+    const key = [at(best.a.position), at(best.b.position)].sort().join(' and ');
+    if (pairs.has(key)) continue;
+    pairs.add(key);
+    out.push(`the poles at ${key} are ${Math.round(best.gap * 100) / 100} tiles apart${best.b.standing ? ' (one stands already)' : ''}, the wire reaches ${Math.min(best.a.wire, best.b.wire)}: they will not join, put one between`);
+  }
+  return out;
 }
 
 /** The body glides on after a walk has ended (measured: up to 0.42 tiles), so an entry at the very edge of reach may be out of it when its turn comes. */
@@ -185,10 +220,11 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
   let missing: Record<string, number> = {}, clear: Record<string, number> = {}, shift: Pos | undefined, started = false;
   const summary = (): PlanSummary => ({
     placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
-    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), started, seconds: Math.round((now() - t0) / 100) / 10,
+    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), started, seconds: Math.round((now() - t0) / 100) / 10,
   });
   const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
   const signal = o.signal ?? runningSignal();
+  let warnings: string[] = [];
   const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
   const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: dirOf(t.direction) });
 
@@ -231,6 +267,15 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
       if (!m.ok) return `could not look at the site on the map: ${m.reason}`;
       view = m.value.rect;
       if (!inside(site, view)) return 'the site does not fit on the map view: split the plan';
+    }
+    const planPoles = good().filter((i) => i.proto.wireReach);
+    if (planPoles.length) { // a warning only: a failed look costs the warning, not the plan
+      const mid = { x: (view.left_top.x + view.right_bottom.x) / 2, y: (view.left_top.y + view.right_bottom.y) / 2 };
+      const there = (await nearby(h.bridge, h.name, dist(mid, view.left_top), { center: mid, types: ['electric-pole'], limit: 2000, resources: false }).catch(() => []))
+        .filter((e) => inside(e.box, view) && !planPoles.some((i) => dist(i.position, e.position) < 0.5));
+      const wires = await protos(h.bridge, [...new Set(there.map((e) => e.name))]).catch(() => ({}) as Record<string, Proto>);
+      warnings = poleGaps([...planPoles.map((i) => ({ position: i.position, wire: i.proto.wireReach! })),
+        ...there.filter((e) => wires[e.name]?.wireReach).map((e) => ({ position: e.position, wire: wires[e.name].wireReach!, standing: true }))]);
     }
     const sites = new Map<number, Site>();
     const looked = good();

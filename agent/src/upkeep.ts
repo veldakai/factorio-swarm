@@ -639,7 +639,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
     const seen = new Map<string, number>();
     for (const m of r.machines) seen.set(m.status ?? 'unknown', (seen.get(m.status ?? 'unknown') ?? 0) + 1);
-    const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}`;
+    const dark = r.machines.find((m) => m.status === 'no_power');
+    const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}${dark ? ` (call fix_power on the ${dark.name} at ${dark.x}, ${dark.y})` : ''}`;
     const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost, ...(r.feeds ?? [])];
     const why = [...(fuelRun ? [`${names(low)} was low`] : noCoal ? [`${names(low)} runs low but you carry no coal`] : []), ...(watch.length ? [looked] : [])];
     const line = r.ok

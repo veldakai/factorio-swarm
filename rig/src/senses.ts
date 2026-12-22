@@ -491,3 +491,32 @@ export async function obstacles(b: Bridge, player: string, center: Pos, radius: 
   const r = await query(b, OBSTACLES, { player, center, radius });
   return { boxes: r.boxes ?? [], water: r.water ?? [], names: r.names ?? [] };
 }
+
+/** The electric lines on a piece of the map: poles, engines and boilers of this player's force. network: which line a thing hangs on (equal numbers are one line, as the wires show); absent when no pole reaches it. */
+export type PowerLines = {
+  poles: { name: string; position: Pos; network: number }[];
+  engines: { name: string; position: Pos; box: Box; network?: number; status?: string }[];
+  boilers: { name: string; position: Pos }[];
+  machine?: { box: Box; network?: number };
+};
+const POWER_LINES = PRE + CHARTED + `
+local bx, S = A.box, P.surface
+local poles, engines, boilers, machine = {}, {}, {}, nil
+local function inside(p) return p.x >= bx.left_top.x and p.x <= bx.right_bottom.x and p.y >= bx.left_top.y and p.y <= bx.right_bottom.y end
+for _, e in ipairs(S.find_entities_filtered{area = {{bx.left_top.x, bx.left_top.y}, {bx.right_bottom.x, bx.right_bottom.y}}, type = {'electric-pole', 'generator', 'boiler'}, force = P.force}) do
+  if inside(e.position) and shown(e) then
+    if e.type == 'electric-pole' then poles[#poles+1] = {name = e.name, position = e.position, network = e.electric_network_id}
+    elseif e.type == 'boiler' then boilers[#boilers+1] = {name = e.name, position = e.position}
+    else engines[#engines+1] = {name = e.name, position = e.position, box = e.bounding_box, network = e.electric_network_id, status = e.status and rev(defines.entity_status, e.status) or nil} end
+  end
+end
+local m = A.machine and S.find_entities_filtered{name = A.machine.name, position = A.machine.position, radius = 0.5, force = P.force, limit = 1}[1]
+if m and inside(m.position) and shown(m) then machine = {box = m.bounding_box, network = m.electric_network_id} end
+return J{poles = poles, engines = engines, boilers = boilers, machine = machine}`;
+
+/** Poles, steam engines and boilers inside `box` (what the open map showed, charted land only), and the line one machine hangs on. */
+export async function powerLines(b: Bridge, player: string, box: Box, machine?: { name: string; position: Pos }): Promise<PowerLines> {
+  const r = await query(b, POWER_LINES, { player, box, machine });
+  const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table arrives as {}
+  return { poles: list(r.poles), engines: list(r.engines), boilers: list(r.boilers), ...(r.machine ? { machine: r.machine } : {}) };
+}

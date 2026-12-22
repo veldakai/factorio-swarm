@@ -2,7 +2,7 @@
 // builds what place is asked for, so what counts is what stands afterwards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestStand, buildPlan, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
+import { bestStand, buildPlan, poleGaps, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
 import { boxAt, DIR_NUM, snap, type Dir, type Proto } from '../../src/build.ts';
 import { clickable, clickBox } from '../../src/player.ts';
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
@@ -300,4 +300,27 @@ test('the site query keeps to what the map shows and writes nothing', async () =
   assert.match(lua, /if shown\(e\) and not skip/);
   assert.match(lua, /if charted\(t\.position\.x, t\.position\.y\) then o\.water/);
   assert.ok(!/create_entity|destroy|teleport|insert\(|set_recipe|storage/.test(lua));
+});
+
+test('poles too far apart: 6 over and 4 down joins, 7 over and 3 down is named; exactly the reach joins', () => {
+  const w = (x: number, y: number, standing = false) => ({ position: P(x, y), wire: 7.5, standing });
+  assert.deepEqual(poleGaps([w(0.5, 0.5), w(6.5, 4.5)]), []);
+  assert.deepEqual(poleGaps([w(4.5, -45.5), w(11.5, -42.5)]), ['the poles at 11.5, -42.5 and 4.5, -45.5 are 7.62 tiles apart, the wire reaches 7.5: they will not join, put one between']);
+  assert.deepEqual(poleGaps([w(0, 0), w(7.5, 0)]), []);
+  assert.deepEqual(poleGaps([w(0, 0), w(7, 0), w(0, 7), w(7, 7)]), [], 'two rows');
+  assert.match(poleGaps([w(11.5, -42.5), w(17.5, -39.5), w(4.5, -45.5, true)])[0], /7\.62 tiles apart \(one stands already\)/);
+  assert.deepEqual(poleGaps([w(0, 0), w(20, 0), w(7, 0, true), w(13.5, 0, true)]), [], 'both join a standing line');
+  assert.deepEqual(poleGaps([w(0, 0)]), [], 'a first pole');
+});
+
+test('a dry run and a build warn about poles that will not join; the plan is still built', async () => {
+  const poles: PlanEntry[] = [{ name: 'small-electric-pole', x: 0.5, y: 0.5 }, { name: 'small-electric-pole', x: 7.5, y: 3.5 }];
+  const raw = (h: any) => { const r = h.bridge.raw; return { nearby: async () => [], bridge: { raw: async (q: any) => { if (q.code.includes('find_entities_filtered') && !q.code.includes('belt_to_ground_type') && !q.code.includes('can_place_entity') && !q.code.includes('cm.layers.player')) return { ok: true, result: '[]' }; const a = await r(q); if (!q.code.includes('fluidbox_prototypes')) return a; const o = JSON.parse(a.result); for (const k of Object.keys(o)) if (/pole/.test(k)) o[k].wire = 7.5; return { ok: true, result: JSON.stringify(o) }; } } }; };
+  for (const dryRun of [true, false]) {
+    const w = world({ bag: { 'small-electric-pole': 2 }, over: raw });
+    const r = await buildPlan(w.h, { entities: poles, dryRun });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.match(r.warnings?.[0] ?? '', /7\.62 tiles apart/);
+    assert.equal(r.placed.length, dryRun ? 0 : 2);
+  }
 });
