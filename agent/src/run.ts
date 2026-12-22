@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Player, neutralState } from '../../rig/src/player.ts';
-import { onlinePlayers, query, chatTick, tick } from '../../rig/src/senses.ts';
+import { onlinePlayers, query, chatTick, tick, type SelfState } from '../../rig/src/senses.ts';
 import { Looks } from '../../rig/src/looks.ts';
+import type { Frame } from '../../rig/src/production.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
@@ -17,7 +18,7 @@ import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { makeDeathWatch, type DeathHands } from './death.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
-import { attackWatch, standingOf } from './fight-tool.ts';
+import { attackWatch, NEW_ALERT_TICKS, standingOf } from './fight-tool.ts';
 import { lossTracker } from './losses.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
@@ -43,7 +44,7 @@ import { gearDuty, withGear } from './gear.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
-import { LEASH_TILES, selfDefence } from './self-defence.ts';
+import { attacker, LEASH_TILES, recentTrouble, selfDefence } from './self-defence.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
@@ -180,6 +181,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     notedAt = Date.now(); noting = true;
     void team.board.standing(a.agent, standingOf(c, fighting)).catch(() => undefined).finally(() => { noting = false; });
   };
+  // Coded routines of this agent that are running now: the production window is not opened meanwhile (productionLook).
+  let routines = 0;
+  const coded = async <T>(work: () => Promise<T>): Promise<T> => { routines++; try { return await work(); } finally { routines--; } };
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
   const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses,
     failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined;
@@ -195,10 +199,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     fight: async (target, maxSeconds, signal) => {
       duringFight?.();
       const beat = duringFight && setInterval(duringFight, NOTE_POSITION_MS);
-      try { return await fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES }); }
+      try { return await coded(() => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES })); }
       finally { clearInterval(beat); }
     },
-    stepAway: (to) => hands.walkTo(to, 2, 8000),
+    stepAway: (to) => coded(() => hands.walkTo(to, 2, 8000)),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;
   // An attack on the base (an alert, wherever it is): one line before the next step, and a long tool is ended once for it. In a team one
@@ -330,7 +334,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const geared = withGear(made, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick }));
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
       // A fuel round and a stand-by wait are watched for biters like a tool is.
-      const upkeep: typeof made = { ...geared, step: async (s) => {
+      const upkeep: typeof made = { ...geared, supply: (s) => coded(() => geared.supply(s)), step: (s) => coded(async () => {
         await notice.flush();
         if (!defence) return geared.step(s);
         await defence.defend();
@@ -338,17 +342,17 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         if (c.why === 'alarm') { await defence.defend(); return c.value ?? { ran: true, ok: false, line: 'Fuel upkeep was stopped by an attack.' }; }
         if (c.error !== undefined) throw c.error;
         return c.value;
-      } };
+      }) };
       const stageLines: string[] = []; // one line per finished stage
       let r: CharterResult, cur = charter, stageSeed = seed, stageStarted = Date.now();
       for (;;) {
       const team = makeTeam(cur);
       writeStage(d.agentDir, { stage: stage + 1, of: chain.length, charter: cur.name, ...(gameId ? { game: gameId } : {}) });
       r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; }, setJobs: (f) => { focus.jobs = f; } },
-        lookProduction: async (frames) => { for (const f of frames) await hands.looks.production(f, { refresh: true }); },
+        lookProduction: productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look: async (f) => { await hands.looks.production(f, { refresh: true }); } }),
         where: async () => (await hands.self()).position,
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
-        refuelRound: () => refuelRound(hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
+        refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
         ...(attack ? { attack } : {}), ...(orders ? { orders } : {}), ...(losses ? { mend: () => losses.job() } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
@@ -386,6 +390,26 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     conn.close();
     if (tele) await tele.close(discard); // already closed on the normal paths
   }
+}
+
+/**
+ * The coded look at the production window, left out when it would disturb the agent: a coded routine of its own is running, there is a fight
+ * or an attack alert, or a window is open or something is in the cursor (the look would close and clear them). Then what is made stays unknown.
+ */
+export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened' | 'cursor' | 'cursor_ghost'>>; routine: () => boolean; trouble: () => boolean; combat?: () => Promise<Combat>; look: (frame: Frame) => Promise<void> }) {
+  const busy = async (): Promise<boolean> => {
+    if (o.routine() || o.trouble()) return true;
+    const c = await o.combat?.();
+    if (c && (attacker(c, false) || c.alerts.some((a) => a.type !== 'turret_fire' && c.tick - a.tick <= NEW_ALERT_TICKS))) return true;
+    const s = await o.self(); // last: nearest to the look itself
+    return s.opened !== 'none' || !!s.cursor || !!s.cursor_ghost || o.routine();
+  };
+  return async (frames: Frame[]): Promise<void> => {
+    for (const f of frames) {
+      if (await busy().catch(() => true)) return; // hands or screen not readable: leave it
+      await o.look(f);
+    }
+  };
 }
 
 /** Closes the telemetry (one bounded flush) and says how much of the run reached the collector. */
