@@ -351,3 +351,56 @@ test('a teammate holds part of the ground: nothing is placed or claimed, the hol
   assert.equal(claimed.length, 1);
   for (const t of r.built.flatMap(tilesOf)) assert.ok(t.x >= claimed[0].x1 && t.x < claimed[0].x2 && t.y >= claimed[0].y1 && t.y < claimed[0].y2, 'outside the claim at ' + key(t));
 });
+
+test('a belt line of somebody else across the way of a link is not taken over', () => {
+  const a = END(-20.5, 0.5, 'east'), start = { x: 0.5, y: 0.5 }, w = land([a]);
+  const line: [number, number, Dir][] = [];
+  for (let y = -6.5; y <= -0.5; y++) line.push([-12.5, y, 'south']);
+  for (let x = -12.5; x <= -6.5; x++) line.push([x, 0.5, 'east']);
+  w.entities = [[a.position.x, a.position.y, a.direction] as (typeof line)[number], ...line].map(([x, y, d]) => ({ name: 'transport-belt', type: 'transport-belt', position: { x, y }, direction: DIR_NUM[d], box: { left_top: { x: x - 0.35, y: y - 0.35 }, right_bottom: { x: x + 0.35, y: y + 0.35 } } }));
+  for (const [x, y, d] of line) for (const p of [{ x, y }, step({ x, y }, d)]) mark(w.ground, tileOf(p), TAKEN);
+  const r = placeRow(w, spec({ feeds: ['belt'], machines: 2 }), start, [a], [{ x: -5.5, y: 3.5 }]);
+  assert.ok(r.ok, JSON.stringify(r));
+  const foreign = new Set(line.map(([x, y]) => key({ x, y })));
+  assert.deepEqual(r.place.links.map(key).filter((k) => foreign.has(k) || k === key({ x: -5.5, y: 0.5 })), []);
+});
+
+/** A claim that is refused at first, so a free start is looked for; probe is called on each later one. */
+const refusing = (probe: (r: RowRect, n: number) => boolean = () => false) => {
+  const seen = { n: 0 };
+  const claim: ClaimGround = async (r) => (++seen.n > 1 && probe(r, seen.n) ? { ok: true } : { ok: false, holder: 'kit' });
+  return { seen, claim };
+};
+
+test('the search for unclaimed ground ends at a stop, also one that arrives between two candidates', async () => {
+  for (const late of [false, true]) {
+    const w = world(), ctl = new AbortController(), stop = () => ctl.abort(new Cancelled('chat'));
+    const { seen, claim } = refusing((_, n) => { if (n === 5) late ? setImmediate(stop) : stop(); return false; });
+    const r = await buildAssemblers(w.h, { ...want({ claim }), ...w.opts, signal: ctl.signal });
+    assert.ok(r.ok && r.interrupted === 'chat', JSON.stringify(r));
+    assert.equal(seen.n, 5);
+  }
+});
+
+test('the search for unclaimed ground ends at the deadline, exactly on it too', async () => {
+  const w = world();
+  let t = 0;
+  const { seen, claim } = refusing((_, n) => { if (n === 5) t = 60_000; return false; });
+  const r = await buildAssemblers(w.h, { ...want({ claim, maxSeconds: 60 }), ...w.opts, now: () => t });
+  assert.ok(!r.ok && /kit has claimed/.test(r.reason) && !r.fits, JSON.stringify(r));
+  assert.equal(seen.n, 5);
+});
+
+test('the search for unclaimed ground tries only a few starts, also when the row fits on none of them', async () => {
+  const w = world(), near = (w.h as any).nearby;
+  // Ore on every tile east of the start that the row leaves free: it fits where it was asked for and nowhere close by.
+  const used = new Set(layoutRow(spec({ machines: 4 })).entries.flatMap((e) => tilesOf({ ...e, x: e.x + 0.5, y: e.y + 0.5 })).map(key));
+  const ore: P[] = [];
+  for (let x = 0; x < 40; x++) for (let y = -20; y < 30; y++) if (!used.has(key({ x, y }))) ore.push({ x: x + 0.5, y: y + 0.5 });
+  (w.h as any).nearby = async (d: number, o: any) => (o?.types?.includes('resource') ? ore.map((position) => ({ name: 'iron-ore', type: 'resource', position, box: { left_top: position, right_bottom: position } })) : near(d, o));
+  let tried = 0;
+  const { claim } = refusing((r) => { const own = r.x1 > -7; if (own) tried++; return own; });
+  const r = await buildAssemblers(w.h, { ...want({ claim }), ...w.opts });
+  assert.ok(!r.ok && /kit has claimed/.test(r.reason) && !r.fits, JSON.stringify(r));
+  assert.equal(tried, 8);
+});

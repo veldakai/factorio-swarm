@@ -221,12 +221,14 @@ function reusable(entities: Belt[], ends: BeltEnd[], row: PlanEntry[]): Belt[] {
  */
 function relink(from: Pos, d: Dir, to: Pos, endDirection: Dir, g: Ground, candidates: Belt[], entities: Belt[], under: number, taken: Set<string>): PlanEntry[] | null {
   let free = candidates;
+  const source = step(from, d, -1), fed: Pos[] = []; // fed: tiles a belt that is not ours runs into
   for (let tries = 0; tries < 8; tries++) {
     const clean = copyGround(g);
     for (const b of free) for (const p of [b.position, step(b.position, dirOf(b.direction)!)]) {
       const t = tileOf(p), solid = entities.some((e) => covers(e, p) && !free.includes(e) && e.type !== 'character' && e.type !== 'resource');
       if (!solid && !taken.has(at(centre(t))) && cellAt(g, t) !== UNKNOWN) clean.cells[(t.y - clean.y) * clean.w + t.x - clean.x] &= ~(TAKEN | BELTS);
     }
+    for (const p of fed) mark(clean, tileOf(p), TAKEN);
     const r = routeBelt(from, to, clean, { arrive: d, endDirection, underground: under, join: true });
     if (!r.ok) return null;
     const way = new Map(r.entities.map((e) => [at(e), e]));
@@ -235,8 +237,22 @@ function relink(from: Pos, d: Dir, to: Pos, endDirection: Dir, g: Ground, candid
       if (e) return dirOf(b.direction) !== e.direction || (b.type === 'underground-belt') !== !!e.underground;
       return way.has(at(step(b.position, dirOf(b.direction)!)));
     });
-    if (!wrong.length) return r.entities;
-    free = free.filter((b) => !wrong.includes(b));
+    // Every standing belt, the dropped ones too: what runs into the route from outside it would bring its items along.
+    const into = entities.flatMap((e) => {
+      const dir = dirOf(e.direction);
+      if (!dir || way.has(at(e.position)) || same(e.position, source)) return [];
+      if (e.type === 'splitter') { // two tiles side by side, each runs on
+        const side = turn(dir, 1);
+        return [-0.5, 0.5].map((k) => step(step(e.position, side, k), dir)).filter((p) => way.has(at(p)));
+      }
+      if (!/belt$/.test(e.type)) return [];
+      const next = nextBelt(entities, e), p = next?.position ?? step(e.position, dir);
+      if (!next && entities.some((x) => /belt$/.test(x.type) && same(x.position, p))) return []; // head on
+      return way.has(at(p)) ? [p] : [];
+    });
+    if (!wrong.length && !into.length) return r.entities;
+    fed.push(...into);
+    free = free.filter((b) => !wrong.includes(b) && !into.some((p) => same(p, b.position)));
   }
   return null;
 }
@@ -370,7 +386,7 @@ export function rectOfParts(list: PlanEntry[]): RowRect {
   const t = list.flatMap(tilesOf), xs = t.map((p) => p.x), ys = t.map((p) => p.y);
   return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs) + 1, y2: Math.max(...ys) + 1 };
 }
-/** Free starts tried at most, each with its belts and poles, when a teammate holds the ground. */
+/** Starts laid out at most, fitting or not, each with its belts and poles, when a teammate holds the ground. */
 const CLAIM_TRIES = 8;
 
 export type RowOptions = {
@@ -588,14 +604,17 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
   const unclaimed = async (survey: RowSurvey, poles: Pos[], spec: Omit<RowSpec, 'swap'>, start: Pos, sources: Source[], claim: ClaimGround): Promise<Pos | undefined> => {
     const moves: Pos[] = [], body = layoutRow({ ...spec, swap: false }).entries;
     for (let x = -MAX_MOVE; x <= MAX_MOVE; x++) for (let y = -MAX_MOVE; y <= MAX_MOVE; y++) if (x || y) moves.push({ x, y });
-    let tries = 0;
+    let tries = 0; // of placeRow: each takes a good part of a second when the row does not fit
     for (const v of moves.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))) {
+      await new Promise<void>((r) => setImmediate(r)); // a stop can only arrive between candidates
+      if (signal?.aborted || now() >= deadline) break;
       const s = plus(start, v);
       if (!(await claim(rectOfParts(body.map((e) => ({ ...e, ...plus(e, s) }))), true)).ok) continue;
       const r = placeRow(survey, spec, s, sources, poles);
-      if (!r.ok) continue;
-      const own = placed(layoutRow({ ...spec, swap: r.place.swap }), s);
-      if ((await claim(rectOfParts([...own, ...r.place.links, ...r.place.line]), true)).ok) return s;
+      if (r.ok) {
+        const own = placed(layoutRow({ ...spec, swap: r.place.swap }), s);
+        if ((await claim(rectOfParts([...own, ...r.place.links, ...r.place.line]), true)).ok) return s;
+      }
       if (++tries >= CLAIM_TRIES) break;
     }
     return undefined;
