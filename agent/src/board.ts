@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { takeLock } from '../../rig/src/lock.ts';
+import type { Loss } from './losses.ts';
 
 export type Rect = { x1: number; y1: number; x2: number; y2: number };
 export type Pos = { x: number; y: number };
@@ -96,7 +97,8 @@ const attackId = (a: Attack) => `${a.x},${a.y}@${a.at}${a.help ? '+help' : ''}`;
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string };
+type State = { where?: Record<string, Standing & { at: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string };
+export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; absent: (agent: string) => boolean };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
@@ -705,6 +707,18 @@ export class Board {
   /** The machines teammates took down (not this agent's own acts). */
   async removals(agent: string): Promise<Removal[]> {
     return this.withLock((s) => (s.removals ?? []).filter((r) => r.by !== agent));
+  }
+
+  /** The list of destroyed things, read and changed under the board's lock (losses.ts holds the rules). */
+  async losses<T>(agent: string, f: (book: LossBook) => T): Promise<T> {
+    return this.withLock((s) => {
+      this.touch(s, agent);
+      const now = this.now();
+      const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], absent: (n) => isAbsent(s.seen?.[n], now) };
+      const out = f(book);
+      s.losses = book.list; s.hot = book.hot;
+      return out;
+    });
   }
 
   /** This agent's judgement of one unit of a shared goal, as of now. */

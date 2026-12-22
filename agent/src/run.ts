@@ -18,6 +18,8 @@ import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR }
 import { makeDeathWatch, type DeathHands } from './death.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
 import { attackWatch, standingOf } from './fight-tool.ts';
+import { lossTracker } from './losses.ts';
+import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
@@ -95,6 +97,8 @@ export type Connection = { hands: FullHands; close(): void;
   lifeHands?: DeathHands;
   /** What is on screen that matters in a fight: attack alerts are noticed from it. */
   combat?: () => Promise<Combat>;
+  /** What attacks destroyed, and what stands at the given places (rig/src/losses.ts): a team writes it down and builds it again. */
+  losses?: (places: { name: string; x: number; y: number }[]) => Promise<LossRead>;
   /** Back to the neutral state (keys released, map and windows closed, cursor cleared), bounded; what a stopped run does last. */
   neutral?: () => Promise<{ ok: boolean; open: string[] }>;
   /** Latch: from now on the hands send no input (an abandoned tool in flight fails at its next call), except neutral's own. Never cleared. */
@@ -174,7 +178,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     notedAt = Date.now(); noting = true;
     void team.board.standing(a.agent, standingOf(c, fighting)).catch(() => undefined).finally(() => { noting = false; });
   };
-  const combat = read && team ? async () => { const c = await read(); note(c, false); return c; } : read;
+  // Each such read also notes what was destroyed: the alerts do not stay for ever.
+  const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses }) : undefined;
+  const combat = read && team ? async () => { void losses?.scan(); const c = await read(); note(c, false); return c; } : read;
   // During a fight (the tool or self-defence) nothing else reads the screen: say where this agent is and that it fights.
   const duringFight = read && team ? () => {
     if (Date.now() - fightReadAt < NOTE_POSITION_MS) return;
@@ -339,7 +345,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => refuelRound(hands as unknown as RefuelHands, { reserve: 0 }), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders } : {}), ...(losses ? { mend: () => losses.job() } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });
@@ -423,7 +429,7 @@ export async function connectPlayer(agent: string, sock = sockPath(agent)): Prom
   if (!up.ok) { p.close(); throw new Error(up.reason); }
   const looks = new Looks(p);
   return { hands: withoutSelfPrefix(Object.assign(p, { looks }), agent), // the game prints the speaker's name: no line may start with it again
-     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, combat: () => readCombat(p.bridge, p.name), memory: looks.memory, tick: () => tick(p.bridge), chatTick: () => chatTick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, combat: () => readCombat(p.bridge, p.name), losses: (places) => readLosses(p.bridge, p.name, places), memory: looks.memory, tick: () => tick(p.bridge), chatTick: () => chatTick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
     neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }), halt: () => p.halt(),
     identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return hideSeed(`${loadClient(agent).connect}|seed ${s}`); } }; // the address and port this client was started with: always present
 }

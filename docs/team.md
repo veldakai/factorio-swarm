@@ -144,6 +144,22 @@ What went wrong in (a), with trace steps (`runtime/traces/20261220-074010/`):
 
 Not verified: touches through `refuel_round` (no position in the span), a human building, a second seed, a repeat of either game (one game each: a repeat on one seed spreads as much as seeds do, see evaluation.md).
 
+## Rebuilding after an attack
+
+Working in unit tests only; the sense has not run against a game.
+
+| Step | What happens |
+| --- | --- |
+| Notice | Each agent's "destroyed" alerts go into one list on the board: name, place, time, and the direction and recipe from a ghost or an earlier look of any agent. Losses over 150 tiles from the base are left out. |
+| Leave the list | The thing is seen standing on an agent's screen (its own, a teammate's or a human's work), or the team took it down. |
+| Wait | A group (losses within 8 tiles of each other) is left until 45 s after its last loss, attack alert or biter seen within 24 tiles. |
+| Job | One agent gets the nearest group as a model turn before its goal: a `build_plan` call with every entry. Lines and uncovered turrets come first, covered turrets last. |
+| Belt directions | From the earlier look; else from the belts that still stand at the ends. A direction that cannot be worked out is said, not guessed. |
+| Limits | 3 turns for a group, a 10 min rest, 3 more, then dropped. A silent holder (3 min) loses it. Entries last 1 h. |
+
+It runs in stay mode with a board (`agent/src/losses.ts`, `rig/src/losses.ts`). The alerts
+are read along with the combat reads, at most every 5 s.
+
 ## Telling who built a thing
 
 | Question | Answer |

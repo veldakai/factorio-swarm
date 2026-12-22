@@ -77,6 +77,8 @@ export type DriverOptions = {
   upkeep?: Upkeep;
   /** wait_until's filler (agent/src/filler.ts): told what the open goals are before every task, and cleared at the end of the run. */
   filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void; setJobs?(f: (() => Promise<Job[]>) | undefined): void };
+  /** The job of building again what an attack destroyed (agent/src/losses.ts), when it is this agent's turn. Stay mode only. */
+  mend?: () => Promise<string | undefined>;
   /** New attack alerts (agent/src/fight-tool.ts): one line in the next prompt, and it ends a wait. */
   attack?: AttackWatch;
   /** What a human put first for this agent on the board (Board.orders), as text. */
@@ -438,6 +440,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
    * slow cadence after MAX_FREE_NOEFFECT turns in a row that changed nothing, until a chat line, a board change or an upkeep warning; else a wait.
    */
   const playSlice = async (awaiting?: string): Promise<void> => {
+    if (await mendTurn()) return;
     const waits = setAside();
     if (fp.lastAt === undefined) fp.begin(); // the first turn is due one cadence after the work ran out
     await sayBlocked();
@@ -688,6 +691,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (!killed) await check();
   };
 
+  /** What biters destroyed is built again before anything else (losses.ts). */
+  const mendTurn = async (): Promise<boolean> => {
+    const text = o.stay && !killed ? await o.mend?.().catch(() => undefined) : undefined;
+    if (text) await assist('help', { kind: 'model', job: 'generic', text }, { 'swarm.team_rebuild': true });
+    return !!text;
+  };
+
   /** The goals of a unit that do not hold now. */
   const openIn = (unitId: string): string[] => { const u = o.team?.units.find((x) => x.id === unitId), view = b.standings(); return u ? tasksOf(u.goal).filter((g) => !g.later && view.get(g.id)?.status !== 'done').map((g) => g.id) : []; };
   const playOn = async (): Promise<void> => { await playSlice(); if (!killed) await check(true); };
@@ -722,6 +732,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       let unit: Unit | undefined;
       let looking = false; // a turn for a goal that is unknown: a look must settle it
       try { await closeHeld(); } catch { /* the next turn tries again */ }
+      if (await mendTurn()) continue;
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { turn = await o.team.assign(b.reached(), b.standings()); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
