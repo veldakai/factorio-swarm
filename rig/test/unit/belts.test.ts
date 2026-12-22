@@ -163,6 +163,17 @@ test('layBelt: a line crossing at the corner of a 20 by 20 route is seen and not
   assert.equal(w.st.sent.length, 0);
 });
 
+test('layBelt: a splitter that faces another way, or a belt that comes head-on, is no line to cut', async () => {
+  for (const [next, faces] of [['splitter', 'north'], ['splitter', 'east'], ['transport-belt', 'east']] as const) {
+    const w = world();
+    w.st.belts.set('1,2', DIR_NUM.west); // the last belt of its line
+    w.st.belts.set('0,2', DIR_NUM[faces]);
+    w.names.set('0,2', next);
+    const r = await layBelt(w.hands, P(1, 4), P(1, 0));
+    assert.ok(r.ok, next + ' ' + faces + ': ' + JSON.stringify(r));
+  }
+});
+
 test('layBelt: a line that goes on into an underground, a splitter or a faster belt is not cut', async () => {
   for (const next of ['underground-belt', 'splitter', 'fast-transport-belt']) {
     const w = world();

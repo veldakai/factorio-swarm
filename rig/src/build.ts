@@ -310,7 +310,11 @@ function cutLine(route: BeltTile[], standing: Map<string, BeltEntity>): { tile: 
     const e = standing.get(t.tile.x + ',' + t.tile.y), runs = e && dirOf(e.direction);
     if (!runs || runs === t.direction) continue;
     const step = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] }[runs], next = (t.tile.x + step[0]) + ',' + (t.tile.y + step[1]);
-    if (standing.has(next) && !on.has(next)) return { tile: t.tile, runs };
+    const n = standing.get(next);
+    if (!n || on.has(next)) continue;
+    // a splitter takes a belt only from behind, and nothing goes on into a belt that comes head-on
+    const way = dirOf(n.direction), headOn = !!way && Math.abs(DIR_NUM[way] - DIR_NUM[runs]) === 8;
+    if (n.name.endsWith('splitter') ? way === runs : !headOn) return { tile: t.tile, runs };
   }
   return null;
 }

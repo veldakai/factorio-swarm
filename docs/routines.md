@@ -498,7 +498,8 @@ allows 24 optional tool parameters in all and the registry is at that.
 ## Hands outside routines
 
 `clearBelt(from, to)` (`rig/src/routines/clear-belt.ts`, tool `clear_belt`) empties a belt that is choked with the wrong item: it
-picks up at most 10 pieces at a time with what lies on them and lays them again, up to 150 tiles; undergrounds and splitters stay.
+picks up at most 10 pieces at a time with what lies on them and lays them again, up to 150 tiles.
+Yellow, fast and express belts are lifted, each laid again with its own item; undergrounds, splitters and turbo belts stay and are listed in `skipped`.
 Measured in a game: 30 tiles in 76 s, the rest of 50 in 17 s. A stopped call says where the belt is open.
 
 `layBelt(from, to)` (tool `lay_belt`) and `placeInserter` (tool `place_inserter`) are single procedures in `rig/src/build.ts`.
