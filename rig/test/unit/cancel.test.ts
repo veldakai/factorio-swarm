@@ -143,6 +143,12 @@ test('neutralState: a walking key left down by a killed process is let go by the
   assert.equal(f.down.size, 0);
 });
 
+test('neutralState: a character carried by a belt (it moves, no walk) counts as ready', async () => {
+  let x = 0;
+  const p = { self: async () => ({ position: { x: x += 0.2, y: 0 }, walking: { walking: false }, render_mode: 'game', opened: 'none', cursor: null, inventory: [], crafting: [] }), closeMap: async () => ({ ok: true }), closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), releaseAll: async () => {} };
+  assert.deepEqual(await neutralState(p as any, { timeoutMs: 4000 }), { ok: true, open: [] });
+});
+
 test('mine: a stop ends the hold, the button goes up, the gain so far is reported', async () => {
   const f = client();
   const r = await stopAfter(f, 700, () => f.p.mine({ name: 'iron-ore', position: { x: 1, y: 0 } }, 20_000, 500));

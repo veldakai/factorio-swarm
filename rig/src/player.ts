@@ -2095,13 +2095,15 @@ export function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {})
 const settling = new WeakMap<object, Promise<unknown>>();
 
 async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
-  let clean = 0, walks = 0, was: string | undefined; // was: where the character was at the read before
+  let clean = 0, walks = 0, drift = 0, was: string | undefined; // was: where the character was at the read before; drift: reads in a row that moved with no walk (a belt carries it)
   await p.releaseAll().catch(() => {});
   let open: string[] = [];
   while (Date.now() < end) {
     let s: SelfState;
     try { s = await p.self(); } catch (e) { return { ok: false, open: [`unreadable: ${(e as Error).message.slice(0, 80)}`] }; }
-    const at = `${s.position?.x},${s.position?.y}`, stands = !s.walking?.walking && at === was;
+    const at = `${s.position?.x},${s.position?.y}`;
+    drift = !s.walking?.walking && was !== undefined && at !== was ? drift + 1 : 0;
+    const stands = !s.walking?.walking && (at === was || drift > 8); // a character on a running belt never holds one place
     was = at;
     open = senses.openThings(s);
     let covering: string[] = [];
