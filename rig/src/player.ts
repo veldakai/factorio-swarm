@@ -104,6 +104,9 @@ const sum = (items: { name: string; count: number }[]) => {
   for (const i of items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
   return m;
 };
+const DROP_MAX = 50; // presses of the drop-item key per insert; more goes as a whole stack
+const GUN_KEEP = 2; // magazines left in the own gun when a turret is armed from it
+
 // Cursor offsets (tiles) select() tries around an entity's position: above it first (tall sprites), then the sides.
 const SELECT_OFFSETS: [number, number][] = [[0, -0.6], [0, -1.2], [-0.4, -0.6], [0.4, -0.6], [0, -1.8], [-0.4, 0], [0.4, 0], [-0.4, -1.2], [0.4, -1.2]];
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -1280,7 +1283,8 @@ export class Player {
   }
 
   /**
-   * Fast transfer into an entity in reach: takes a stack of item into the hand, Ctrl+left-clicks
+   * Fast transfer into an entity in reach (turrets and labs with count below what is held: the drop-item key, once per item).
+   * Otherwise takes a stack of item into the hand, Ctrl+left-clicks
    * the entity (fuel goes to fuel, ingredients to input, anything into a chest). One click moves
    * what fits of the stack in hand. With count, clicks again until at least that many moved: every
    * click moves a whole stack, so moved can exceed count (see docs/environment.md). Verified by the player's item total (inventory + hand).
@@ -1302,8 +1306,8 @@ export class Player {
       // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
       // else the first empty one); a machine with a fuel inventory takes a fuel item there (a burner machine's fuel wins over
       // being an ingredient, e.g. wood or coal); a furnace takes anything else in its input slot; an assembling machine has one input
-      // slot per ingredient of its recipe, in the recipe's order. Every other target (labs: slot depends on the pack) gets the
-      // whole stack by Ctrl+click, so count is only a lower bound.
+      // slot per ingredient of its recipe, in the recipe's order. Every other target (turrets; labs: slot depends on the pack) gets
+      // the items one at a time with the drop-item key, below.
       const pr: { fuel: boolean; stack: number } = await senses.query(this.bridge, 'local p = prototypes.item[A.item] return helpers.table_to_json{fuel = p and p.fuel_value and p.fuel_value > 0 and true or false, stack = p and p.stack_size or 1}', { item });
       let moved = 0, why = 'no slot takes it';
       try {
@@ -1346,6 +1350,17 @@ export class Player {
     }
     let last = start;
     try {
+      // Arming a turret out of the own gun leaves it some rounds.
+      const keep = from && /turret/.test(e.name) && start > GUN_KEEP ? GUN_KEEP : 0;
+      const n = Math.min(count ?? start, start - keep);
+      if (n < start && n <= DROP_MAX) {
+        const d = await this.dropItems(r.entity, item, n);
+        if (d.moved > 0) {
+          const empty = from && d.moved >= start;
+          return { ok: true, moved: d.moved, requested: count ?? null, ...(empty ? { from } : {}), ...(keep ? { kept: `${start - d.moved} ${item} stay in your own gun` } : {}) };
+        }
+        // no press did anything: the whole-stack move below
+      }
       for (;;) {
         const pick = await this.pickItem(item);
         if (!pick.ok) return { ...pick, moved: start - last };
@@ -1360,10 +1375,34 @@ export class Player {
         await this.clearCursor();
         if (count === undefined || start - last >= count || last === 0) break;
       }
-      return { ok: true, moved: start - last, requested: count ?? null, ...(from ? { from } : {}) };
+      return { ok: true, moved: start - last, requested: count ?? null, ...(from && last === 0 ? { from } : {}) };
     } finally {
       await this.clearCursor().catch(() => {});
     }
+  }
+
+  /**
+   * Puts up to n of item into e one at a time: the stack in hand, the cursor on the entity, one press of the drop-item key per item
+   * (measured: one press moves one item into a gun turret and a lab). A key is pressed only while the game has exactly e selected,
+   * so nothing lands on the ground. Each press is verified by the item total; two presses in a row that change nothing stop it (full,
+   * or it does not take the item). The rest stays in the hand: the caller clears it.
+   */
+  private async dropItems(e: Entity, item: string, n: number): Promise<{ moved: number }> {
+    const start = await this.held(item);
+    let last = start;
+    for (let dud = 0; start - last < n && dud < 2;) {
+      let s = await this.self();
+      if (s.cursor?.name !== item) {
+        if (!(await this.pickItem(item)).ok || !(await this.closeGui()).ok) break;
+        s = await this.self();
+      }
+      if (!(s.selected?.name === e.name && dist(s.selected.position, e.position) < 0.01) && !(await this.select(e)).ok) break;
+      await this.tap('drop-cursor');
+      const t = await this.until(() => this.held(item), (k) => k < last, 800);
+      dud = t.held ? 0 : dud + 1;
+      last = t.value;
+    }
+    return { moved: start - last };
   }
 
   /**

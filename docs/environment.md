@@ -347,10 +347,13 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   its output only; on a chest: everything; Ctrl+right on a chest: half of each stack. With
   a chest GUI open, Ctrl+left on a slot moves every stack of that item; on an empty slot it
   moves everything, so never click an empty slot.
-- **`insertInto(entity, item, count?)`** clicks once per stack in hand and stops once at least
-  `count` moved, so `moved` can exceed `count` (coal stacks to 50: count 100 moves 100,
-  count 101 moves 150 if the inventory has it). The result has `requested` and `moved`. Exact
-  counts need `putInSlot` / `pickFromSlot`.
+- **`insertInto(entity, item, count?)`**: the result has `requested` and `moved`. A count
+  below what is held is exact: chests, fuel, furnace and assembler inputs take it by slot
+  clicks; turrets and labs by the drop-item key (Z), one item a press with the entity under
+  the cursor, up to 50 (measured on 2.1.25: one press, one item, nothing on the ground;
+  presses sent without waiting for the count were partly lost). Without a count, or above 50,
+  Ctrl+click moves whole stacks, so `moved` can exceed `count`. A turret armed from the
+  weapon's ammo slot leaves 2 magazines there.
 - **`releaseAll()`** releases every key and mouse button this Player may hold (it tracks what
   `key`, `click`, `seq` and the rest pressed). `ctrlClick` calls it when its sequence fails.
 - **Slot clicks.** Right click on a slot takes half, or with the same item in hand puts one
@@ -374,7 +377,7 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   | Fluid connections | read from prototype data: per rotation a tile inside the entity and the way it points; two entities join when each one's connection tile is the other's target tile and the directions are opposite. Verified: steam reached the engine |
   | Belt drag | hold the left button and move over the tiles: every tile is built and follows the drag; the first tile takes the held direction, so a few come out wrong and are turned with R |
   | Times | 24 belt tiles with a corner 6.6 s including walking (3.6 tiles/s); pump, boiler, engine and two poles to a lab 6.8 s; drill, 5 belts, inserter and furnace placed in 7.5 s, first plates after 15 s |
-  | `insertInto` | Ctrl+click moves the whole stack it takes: give each machine its own stack |
+  | `insertInto` | without a count, Ctrl+click moves the whole stack it takes: give a count or give each machine its own stack |
 
   Not done: underground belts, splitters, pipes laid as a route (pipes appear only as 0 to 2 straight pieces between pump and boiler), power poles around obstacles beyond a greedy path, a pump when no shore is charted in view.
 - **Hands reliability (live tests `hands-reliability`).**
