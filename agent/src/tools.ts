@@ -1237,10 +1237,10 @@ function movedNote(r: ToolResult, item: string): ToolResult {
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
-    'Put items from your inventory into a chest or machine with Ctrl+click (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). Exactly count goes into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; into a lab or gun turret too, up to 50 at a time (more: the whole stack goes). ' +
+    'Put items from your inventory into a chest or machine with Ctrl+click (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
-    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes from that slot, and says so; arming a turret this way leaves 2 in your gun.' + REACH_NOTE,
-  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Exactly this many (labs and turrets above 50: at least this many); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
+    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes from that slot, and says so; it never takes the last one from your gun (2 stay when it holds more, else 1).' + REACH_NOTE,
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Never more than this many (a lab or turret takes at most 50 per call); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
   async run(h, i) {
     const r = await h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined);
     return movedNote(await withBagReason(h, i.item as string, r), i.item as string);
@@ -1320,9 +1320,9 @@ export const setRecipe: Tool = changing({
 export const feedLab: Tool = changing({
   name: 'feed_lab',
   description:
-    'Put science packs from your inventory into a lab (Ctrl+click; walks within reach first when it is farther, up to 150 tiles; whole stacks move, so more than count can move) and read the lab: its status ' +
+    'Put science packs from your inventory into a lab (Ctrl+click; walks within reach first when it is farther, up to 150 tiles; with count never more than count goes in, at most 50 per call) and read the lab: its status ' +
     '(for example "working", "no_power", "no_research_in_progress", "missing_science_packs") and the packs inside. Returns how many moved.' + REACH_NOTE,
-  input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'At least this many; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
+  input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'Never more than this many (at most 50 per call); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
   async run(h, i) {
     const r = await h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined) as ToolResult;
     return movedNote(await withBagReason(h, i.pack as string, r), i.pack as string);

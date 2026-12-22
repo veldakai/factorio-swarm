@@ -18,7 +18,7 @@ const have = () => truth(`local a = P.get_inventory(defines.inventory.character_
 
 async function setUp(give: string) {
   await truth(`P.clear_cursor() P.get_main_inventory().clear() P.get_inventory(defines.inventory.character_ammo).clear()
-    for _, e in ipairs(P.surface.find_entities_filtered{${area}, name = {'gun-turret', 'lab', 'item-on-ground'}}) do e.destroy() end
+    for _, e in ipairs(P.surface.find_entities_filtered{${area}, name = {'gun-turret', 'lab', 'assembling-machine-1', 'item-on-ground'}}) do e.destroy() end
     P.surface.create_entity{name = 'gun-turret', position = {${x}, ${y - 3}}, force = P.force}
     P.surface.create_entity{name = 'lab', position = {${x + 0.5}, ${y + 2.5}}, force = P.force}
     ${give} return true`);
@@ -27,7 +27,7 @@ async function setUp(give: string) {
   const [lab] = await p.nearby(8, { names: ['lab'], limit: 1 });
   return { turret, lab };
 }
-after(() => truth(`for _, e in ipairs(P.surface.find_entities_filtered{${area}, name = {'gun-turret', 'lab'}}) do e.destroy() end return true`).catch(() => {}));
+after(() => truth(`for _, e in ipairs(P.surface.find_entities_filtered{${area}, name = {'gun-turret', 'lab', 'assembling-machine-1'}}) do e.destroy() end return true`).catch(() => {}));
 
 test('5 magazines from the bag into a turret and 20 packs into a lab, exactly', async () => {
   const { turret, lab } = await setUp(`P.get_main_inventory().insert{name = 'firearm-magazine', count = 20} P.get_main_inventory().insert{name = 'automation-science-pack', count = 60}`);
@@ -47,4 +47,30 @@ test('a turret armed from the own gun leaves 2 magazines in it', async () => {
   assert.deepEqual([r.ok, r.moved], [true, 8], JSON.stringify(r));
   assert.equal(await inside('gun-turret', 'firearm-magazine'), 8);
   assert.deepEqual(await have(), { gun: 2, bag: 0, packs: 0, ground: 0 });
+});
+
+test('a full turret, a full lab and an assembler that does not take the item: nothing moves, nothing on the ground', async () => {
+  const { turret, lab } = await setUp(`P.get_main_inventory().insert{name = 'firearm-magazine', count = 20} P.get_main_inventory().insert{name = 'automation-science-pack', count = 60}
+    P.surface.find_entities_filtered{${area}, name = 'gun-turret'}[1].insert{name = 'firearm-magazine', count = 1000}
+    P.surface.find_entities_filtered{${area}, name = 'lab'}[1].insert{name = 'automation-science-pack', count = 1000}
+    P.surface.create_entity{name = 'assembling-machine-1', position = {${x + 3.5}, ${y + 0.5}}, force = P.force, recipe = 'iron-gear-wheel'}`);
+  const [assembler] = await p.nearby(8, { names: ['assembling-machine-1'], limit: 1 });
+  for (const [e, item] of [[turret, 'firearm-magazine'], [lab, 'automation-science-pack'], [assembler, 'automation-science-pack']] as const) {
+    const r: any = await p.insertInto(e, item, 5);
+    console.log(e.name, JSON.stringify(r));
+    assert.deepEqual([r.ok, r.moved], [false, 0]);
+  }
+  assert.deepEqual(await have(), { gun: 0, bag: 20, packs: 60, ground: 0 });
+  assert.equal((await p.self()).cursor, null);
+});
+
+test('timing: 20 and 50 inserts', async () => {
+  const { turret, lab } = await setUp(`P.get_main_inventory().insert{name = 'firearm-magazine', count = 80} P.get_main_inventory().insert{name = 'automation-science-pack', count = 120}`);
+  for (const [e, item, n] of [[turret, 'firearm-magazine', 20], [lab, 'automation-science-pack', 20], [lab, 'automation-science-pack', 50]] as const) {
+    const t = Date.now();
+    const r: any = await p.insertInto(e, item, n);
+    console.log(e.name, n, JSON.stringify(r), `${Date.now() - t} ms`);
+    assert.deepEqual([r.ok, r.moved], [true, n]);
+  }
+  assert.equal((await have()).ground, 0);
 });
