@@ -255,7 +255,9 @@ same pass sends the metrics and the Loki feed. A wiped database is rebuilt by
 `swarm obs reset --yes && swarm obs up && swarm obs load`.
 
 **Freshness.** Each pass records per table in `swarm.load_status` when it was last loaded.
-A table that fails is rolled back and keeps its old time; the other tables still load. Home
+A table that fails is rolled back and keeps its old time; the other tables still load. The
+same holds for a table whose source is missing or unreadable (a directory, a file, git, the
+environment); the reason is recorded as its error. Home
 shows the age of every table, red above 10 minutes. `swarm obs status` prints the same, says
 `STALE` when the loader is not running or a table is over 10 minutes old, and `FAILING`
 while the latest pass had an error. The log has one line when an error first appears and one

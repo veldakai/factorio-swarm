@@ -1,12 +1,15 @@
 // Unit tests for the loader's pure parts: SQL generation and escaping, upsert keys, commit-to-item matching, trace rows, metric and feed payloads.
 import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { lit, upsertSql, pruneSql, pruneAllSql, dedupe } from '../../../obs/sqlgen.ts';
 import { TABLES, parseGitLog, commitItem, commitRows, traceRows, parseSpans, logRows, matrixRows, sessionRows, lineIds } from '../../../obs/rows.ts';
 import { devMetrics, feedEvents, unsent, histogram, finishedPhaseSeconds, deliver } from '../../../obs/events.ts';
 import { metricsPayload, logPayload } from '../../../obs/otlp.ts';
 import { loadReport, parseObsArgs } from '../../src/obs.ts';
-import { applyStatements, errorLog, loadStatusSql } from '../../../obs/loader.ts';
+import { applyStatements, changeLine, errorLog, loadStatusSql, readSources, type LoadResult } from '../../../obs/loader.ts';
 import { makeRun } from '../../src/usage.ts';
 import type { Line } from '../../src/work.ts';
 
@@ -291,6 +294,50 @@ test('a repeated error is logged once, and once more when it is gone', () => {
   assert.equal(lines.length, 2);
   assert.match(lines[0], /load failed: x$/);
   assert.match(lines[1], /no longer failing: x$/);
+});
+
+test('a source that is missing leaves only its own tables unread, with the reason', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'obs-load-'));
+  const env = { FSWARM_MATRIX: path.join(dir, 'matrix.json'), FSWARM_WORKLOG: path.join(dir, 'log.jsonl'), FSWARM_TRANSCRIPTS: path.join(dir, 'gone'), FSWARM_TRACES: dir };
+  const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  t.after(() => {
+    for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  fs.writeFileSync(env.FSWARM_MATRIX, JSON.stringify({ stages: [], tracks: [], cells: [] }));
+  fs.writeFileSync(env.FSWARM_WORKLOG, '');
+
+  const a = readSources();
+  for (const n of ['session', 'run', 'run_usage']) {
+    assert.match(a.unread[n], /ENOENT.*gone/);
+    assert.equal(n in a.rows, false);
+  }
+  for (const n of ['item', 'phase_event', 'commit', 'agent_run'] as const) assert.ok(a.rows[n] && !(n in a.unread), n);
+  const sql = loadStatusSql(['item', ...Object.keys(a.unread)], a.unread);
+  for (const line of sql.split('\n').filter((l) => l.includes("'session'"))) assert.doesNotMatch(line, /ok_at/);
+
+  fs.rmSync(env.FSWARM_WORKLOG); // the tables that need the work log are not read either; the others are
+  const b = readSources();
+  for (const n of ['phase_event', 'spend_line', 'commit', 'run']) assert.ok(n in b.unread, n);
+  assert.ok(b.rows.item && b.rows.agent_run);
+});
+
+test('a failed pass keeps the active table errors', () => {
+  const lines: string[] = [];
+  const report = errorLog((l) => lines.push(l));
+  report(['t: boom']);
+  report(['psql gone'], true);
+  report(['t: boom']);
+  assert.equal(lines.filter((l) => l.endsWith('load failed: t: boom')).length, 1);
+  assert.equal(lines.some((l) => l.endsWith('no longer failing: t: boom')), false);
+  assert.match(lines.at(-1)!, /no longer failing: psql gone$/);
+});
+
+test('a changed pass is one line naming the tables; env_status alone is quiet', () => {
+  const r = (tables: string[]): LoadResult => ({ counts: new Map(tables.map((n) => [n, { inserted: 1, updated: 0, deleted: 0 }])), rows: {}, metricsOk: true, logsSent: 0, logsFailed: 0, ms: 1, warnings: [], failed: {} });
+  assert.equal(changeLine(r(['run', 'env_status', 'run_usage'])), 'changed: run, run_usage');
+  assert.equal(changeLine(r(['env_status'])), null);
 });
 
 test('loadReport says stale over 10 minutes or without a loader, and failing', () => {
