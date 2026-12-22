@@ -30,18 +30,21 @@ export function traceFiles(target: string): string[] {
 // ---------- time ----------
 
 const ms = (n: string): number => Number(BigInt(n) / 1_000_000n);
-export type Cause = 'model' | 'wait' | 'gap';
+export type Cause = 'model' | 'wait' | 'team_wait' | 'stuck_wait' | 'gap';
 export type Kind = Cause | 'motor' | 'look' | 'routine' | 'upkeep' | 'final_sequence' | 'craft_queue' | 'filler';
-const IDLE: ReadonlySet<Kind> = new Set(['model', 'wait', 'gap']);
+const IDLE: ReadonlySet<Kind> = new Set(['model', 'wait', 'team_wait', 'stuck_wait', 'gap']);
+const WAITS: ReadonlySet<Kind> = new Set(['wait', 'team_wait', 'stuck_wait']);
+/** The driver's wait spans and the attribute that says why. */
+const WAIT_SPANS: ['team_wait' | 'stuck_wait', string][] = [['stuck_wait', 'swarm.wait_reason'], ['team_wait', 'swarm.team_wait_reason']];
 const ROUTINES = new Set(['gather', 'refuel_round', 'power']);
 const NOT_VISIBLE = new Set(['glance']); // answered from memory: no gesture
 /** The explicit wait tools: wait (older traces) and wait_until, whose filler steps are cut out of it below. */
 const isWait = (t: string): boolean => t === 'wait' || t === 'wait_until';
 const isLook = (t: string): boolean => t.startsWith('look_') || t === 'glance' || t === 'open_entity' || t === 'close_gui';
 
-type Seg = { t0: number; t1: number; kind: Kind; step?: number; task?: number; tool?: string };
+type Seg = { t0: number; t1: number; kind: Kind; step?: number; task?: number; tool?: string; why?: string };
 
-export type Stall = { start: number; seconds: number; task: number; stepFrom: number; stepTo: number; causes: Partial<Record<Cause, number>> };
+export type Stall = { start: number; seconds: number; task: number; stepFrom: number; stepTo: number; causes: Partial<Record<Cause, number>>; why?: string[] };
 export type Percentiles = { n: number; median: number; p95: number; max: number };
 
 export type RunFlow = {
@@ -51,7 +54,7 @@ export type RunFlow = {
   tickRate: number | null;
   /** Seconds per kind, summed. */
   by: Partial<Record<Kind, number>>;
-  /** Strict idle: the character does nothing visible (model, explicit wait, harness gap; a routine's own time is visible work: gather mines at hand speed, refuel_round walks), crafting queue counted as visible. */
+  /** Strict idle: the character does nothing visible (model, explicit or harness wait, gap; a routine's own time is visible work: gather mines at hand speed, refuel_round walks), crafting queue counted as visible. */
   idleSeconds: number;
   idleShare: number;
   /** Seconds of the longest stall (idle in a row); 0 when there was none. */
@@ -131,17 +134,28 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
   const leaves = spans.filter((s) => s.name.startsWith('chat ') || s.name.startsWith('tool ')).sort((a, b) => ms(a.startTimeUnixNano) - ms(b.startTimeUnixNano));
   const t0 = Math.min(...spans.map((s) => ms(s.startTimeUnixNano)));
   const t1 = Math.max(...spans.map((s) => ms(s.endTimeUnixNano)));
-  const upkeeps = spans.filter((s) => s.name === 'upkeep' && s.attributes['swarm.upkeep_ran'] === true).map((s) => ms(s.endTimeUnixNano));
-  const finals = spans.filter((s) => s.name === 'final_sequence').map((s) => [ms(s.startTimeUnixNano), ms(s.endTimeUnixNano)] as const);
+  // An upkeep span is written when its round ends and has no length: it covers the time back to the nearest earlier span border.
+  const borders = spans.flatMap((s) => [ms(s.startTimeUnixNano), ms(s.endTimeUnixNano)]).sort((a, b) => a - b);
+  const upkeeps = spans.filter((s) => s.name === 'upkeep' && s.attributes['swarm.upkeep_ran'] === true).map((s): [number, number] => {
+    const a = ms(s.startTimeUnixNano), b = ms(s.endTimeUnixNano);
+    return [b - a > 50 ? a : (borders.findLast((x) => x < b - 50) ?? b), b];
+  });
+  const covers = (name: string): [number, number][] => spans.filter((s) => s.name === name).map((s): [number, number] => [ms(s.startTimeUnixNano), ms(s.endTimeUnixNano)]).sort((a, b) => a[0] - b[0]);
+  // What covers a part of a gap, strongest first; only that part counts as it, the rest stays a gap.
+  const layers: { kind: Kind; spans: [number, number][]; why?: string }[] = [
+    { kind: 'final_sequence', spans: covers('final_sequence') },
+    { kind: 'upkeep', spans: upkeeps.sort((a, b) => a[0] - b[0]) },
+    ...WAIT_SPANS.flatMap(([kind, attr]) => spans.filter((s) => s.name === kind).map((s) => ({ kind, spans: [[ms(s.startTimeUnixNano), ms(s.endTimeUnixNano)] as [number, number]], why: String(s.attributes[attr] ?? '') }))),
+  ];
   const busy = craftBusy(spans, times);
 
   const raw: Seg[] = [];
   let cursor = t0;
   const gap = (from: number, to: number) => {
     if (to <= from) return;
-    // A gap that ends where an upkeep span ends is the coded fuel round walking; one that holds a final sequence is the coded final check.
-    const kind: Kind = upkeeps.some((u) => u >= to - 50 && u <= to + 50) ? 'upkeep' : finals.some(([a, b]) => a < to && b > from) ? 'final_sequence' : 'gap';
-    raw.push({ t0: from, t1: to, kind });
+    let parts: Seg[] = [{ t0: from, t1: to, kind: 'gap' }];
+    for (const l of layers) parts = parts.flatMap((p) => (p.kind === 'gap' ? overlay(p, l.spans, l.kind).map((q) => (q.kind === l.kind && l.why ? { ...q, why: l.why } : q)) : [p]));
+    raw.push(...parts);
   };
   for (const s of leaves) {
     const a = Math.max(ms(s.startTimeUnixNano), cursor), b = Math.max(ms(s.endTimeUnixNano), a);
@@ -159,7 +173,7 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
   gap(cursor, t1);
   // The filler steps and the condition looks inside a wait_until call are visible work: they are cut out of the wait, which keeps only the idle rest.
   const fillers = spans.filter((s) => s.name === 'filler' && s.attributes['swarm.visible'] === true).map((s) => [ms(s.startTimeUnixNano), ms(s.endTimeUnixNano)] as [number, number]).sort((a, b) => a[0] - b[0]);
-  const segs = raw.flatMap((g) => (g.kind === 'wait' && fillers.length ? overlay(g, fillers, 'filler') : [g])).flatMap((g) => (IDLE.has(g.kind) ? overlay(g, busy) : [g]));
+  const segs = raw.flatMap((g) => (WAITS.has(g.kind) && fillers.length ? overlay(g, fillers, 'filler') : [g])).flatMap((g) => (IDLE.has(g.kind) ? overlay(g, busy) : [g]));
 
   const by: Partial<Record<Kind, number>> = {};
   for (const g of segs) by[g.kind] = (by[g.kind] ?? 0) + (g.t1 - g.t0) / 1000;
@@ -179,6 +193,7 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
     }
     cur.seconds += len;
     cur.causes[g.kind as Cause] = (cur.causes[g.kind as Cause] ?? 0) + len;
+    if (g.why) { const why = g.why.replace(/^waiting, nothing else to do: /, '').slice(0, 120); if (!cur.why?.includes(why)) (cur.why ??= []).push(why); }
     if (g.step) { if (!cur.stepFrom) cur.stepFrom = g.step; cur.stepTo = g.step; }
     if (g.task && !cur.task) cur.task = g.task;
     curEnd = g.t1;
@@ -317,20 +332,20 @@ export function formatFlow(runs: RunFlow[]): string[] {
   for (const r of runs) {
     out.push(r.file + ': ' + f1(r.seconds) + ' s' + (r.tickRate ? ' (game runs ' + f1(r.tickRate / 60) + 'x real time)' : ''));
     out.push('  idle (character does nothing visible) ' + f1(r.idleSeconds) + ' s = ' + share(r.idleSeconds, r.seconds));
-    for (const k of ['model', 'wait', 'gap'] as Cause[]) out.push('    ' + k.padEnd(8) + f1(r.by[k] ?? 0).padStart(7) + ' s ' + share(r.by[k] ?? 0, r.seconds).padStart(4));
+    for (const k of ['model', 'wait', 'team_wait', 'stuck_wait', 'gap'] as Cause[]) out.push('    ' + k.padEnd(10) + f1(r.by[k] ?? 0).padStart(7) + ' s ' + share(r.by[k] ?? 0, r.seconds).padStart(4));
     out.push('  visible ' + (['motor', 'look', 'routine', 'upkeep', 'final_sequence', 'craft_queue', 'filler'] as Kind[]).map((k) => k + ' ' + share(r.by[k] ?? 0, r.seconds)).join(', '));
     out.push('  model calls ' + r.modelCalls.n + ': median ' + f1(r.modelCalls.median) + ' s, p95 ' + f1(r.modelCalls.p95) + ' s, max ' + f1(r.modelCalls.max) + ' s; one call per ' + f1(r.secondsPerCall) + ' game s; cost $' + r.costUsd.toFixed(3));
     out.push('  after a failed tool, next tool starts after: median ' + f1(r.afterFailure.median) + ' s, p95 ' + f1(r.afterFailure.p95) + ' s (' + r.afterFailure.n + ' failures)');
     out.push('  explicit waits ' + r.waits.n + ' (' + f1(r.waits.seconds) + ' s, median ' + f1(r.waits.median) + ' s); a moment picked at random is ' + f1(r.nextDecision.median) + ' s (p95 ' + f1(r.nextDecision.p95) + ' s) before the operator is next asked anything');
     out.push('  actions per minute ' + f1(r.actionsPerMinute) + ' (looks ' + f1(r.looksPerMinute) + ')');
-    out.push('  longest stalls: ' + r.stalls.slice(0, 3).map((s) => f1(s.seconds) + ' s at ' + f1(s.start) + ' s, task ' + s.task + ' step ' + s.stepFrom + (s.stepTo !== s.stepFrom ? '-' + s.stepTo : '') + ' (' + Object.entries(s.causes).map(([k, v]) => k + ' ' + f1(v)).join(', ') + ')').join('; '));
+    out.push('  longest stalls: ' + r.stalls.slice(0, 3).map((s) => f1(s.seconds) + ' s at ' + f1(s.start) + ' s, task ' + s.task + ' step ' + s.stepFrom + (s.stepTo !== s.stepFrom ? '-' + s.stepTo : '') + ' (' + Object.entries(s.causes).map(([k, v]) => k + ' ' + f1(v)).join(', ') + (s.why ? '; waiting: ' + s.why[0] + (s.why.length > 1 ? ' (+' + (s.why.length - 1) + ' more)' : '') : '') + ')').join('; '));
     const n = r.decisions.length;
     out.push('  decisions ' + n + ': ' + KINDS.map((k) => k + ' ' + r.decisions.filter((d) => d.kind === k).length).join(', '));
   }
   if (runs.length > 1) {
     const sum = (f: (r: RunFlow) => number) => runs.reduce((a, r) => a + f(r), 0);
     const all = sum((r) => r.seconds);
-    out.push('all ' + runs.length + ' runs: ' + f1(all) + ' s, idle ' + share(sum((r) => r.idleSeconds), all) + ' (model ' + share(sum((r) => r.by.model ?? 0), all) + ', wait ' + share(sum((r) => r.by.wait ?? 0), all) + ', gap ' + share(sum((r) => r.by.gap ?? 0), all) + ')');
+    out.push('all ' + runs.length + ' runs: ' + f1(all) + ' s, idle ' + share(sum((r) => r.idleSeconds), all) + ' (model ' + share(sum((r) => r.by.model ?? 0), all) + ', wait ' + share(sum((r) => (r.by.wait ?? 0) + (r.by.team_wait ?? 0) + (r.by.stuck_wait ?? 0)), all) + ', gap ' + share(sum((r) => r.by.gap ?? 0), all) + ')');
   }
   return out;
 }

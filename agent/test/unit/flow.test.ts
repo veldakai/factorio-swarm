@@ -73,6 +73,38 @@ test('flow: time splits by cause and visible work, and sums to the run', () => {
   assert.equal(Math.round(r.waits.seconds), 10);
 });
 
+const steps2: Step[] = [{ at: 0, model: 1, tools: [{ name: 'walk_to', secs: 1 }] }, { at: 0, model: 1, tools: [{ name: 'walk_to', secs: 1 }] }];
+/** Two steps with a 100 s gap from second 2 to 102, plus extra spans. */
+const gapped = (...extra: SpanRecord[]) => { const b = build(steps2, { gaps: [0, 100] }); return analyse('f', [...b.spans, ...extra], b.model); };
+
+test('flow: a final sequence counts only for the part of a gap it covers', () => {
+  const r = gapped(span('final_sequence', 1, 12));
+  assert.equal(Math.round(r.by.final_sequence ?? 0), 10);
+  assert.equal(Math.round(r.by.gap ?? 0), 90);
+  assert.equal(Math.round(r.longestStall), 91); // the gap rest and the next model call
+});
+
+test('flow: an upkeep span covers its own length, or back to the previous span border when it has none', () => {
+  const long = gapped(span('upkeep', 40, 60, { 'swarm.upkeep_ran': true }));
+  assert.equal(Math.round(long.by.upkeep ?? 0), 20);
+  assert.equal(Math.round(long.by.gap ?? 0), 80);
+  const instant = gapped(span('evaluate', 70, 70), span('upkeep', 80, 80, { 'swarm.upkeep_ran': true }));
+  assert.equal(Math.round(instant.by.upkeep ?? 0), 10);
+  assert.equal(Math.round(instant.by.gap ?? 0), 90);
+});
+
+test('flow: a trailing gap is idle, and a wait span names why', () => {
+  const b = build(steps2);
+  const r = analyse('f', [...b.spans, span('final_sequence', 4, 14), span('stuck_wait', 24, 54, { 'swarm.wait_reason': 'waiting, nothing else to do: no coal' }), span('team_wait', 60, 70, { 'swarm.team_wait_reason': 'partner holds it' }), span('charter', 0, 1004)], b.model);
+  assert.equal(Math.round(r.by.final_sequence ?? 0), 10);
+  assert.equal(Math.round(r.by.stuck_wait ?? 0), 30);
+  assert.equal(Math.round(r.by.team_wait ?? 0), 10);
+  assert.equal(Math.round(r.by.gap ?? 0), 950);
+  assert.equal(Math.round(r.longestStall), 990);
+  assert.deepEqual(r.stalls[0].why, ['no coal', 'partner holds it']);
+  assert.match(formatFlow([r]).join('\n'), /waiting: no coal \(\+1 more\)/);
+});
+
 test('flow: a gap that ends at an upkeep span is visible work, any other gap is idle', () => {
   const r = run([
     { at: 0, model: 1, tools: [{ name: 'walk_to', secs: 1 }] },
