@@ -346,14 +346,14 @@
           "title": "Chest transfers move whole stacks",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "whole-stack insert_into, take_from with count"
+          "note": "review 6c03863..87c55c5 before load"
         },
         {
           "id": "near-coordinates",
           "title": "A tool call finds the thing meant beside its coordinates",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "landed effba1c, waiting for review"
+          "note": "review f5b0592..ccca6d7 before load"
         }
       ]
     },
@@ -986,7 +986,7 @@
           "title": "Agents clear the nest that attacks the base, up to six spawners",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review of ccca6d7..6c03863 before loading into the running game"
+          "note": "review of ccca6d7..6c03863: retry gate, bring text, terrain-blocked first group, stop conditions"
         }
       ]
     },

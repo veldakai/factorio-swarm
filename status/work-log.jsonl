@@ -698,3 +698,7 @@
 {"at":"2026-12-22T22:01:00.536Z","item":"ammo-from-stock","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"stock choice by use, failed stocks skipped, attack-side refusal, orders first"}
 {"at":"2026-12-22T22:01:48.625Z","item":"near-coordinates","phase":"review","note":"landed effba1c, waiting for review"}
 {"at":"2026-12-22T22:06:39.027Z","item":"clear-bigger-nest","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of ccca6d7..6c03863 before loading into the running game"}
+{"at":"2026-12-22T22:08:30.627Z","item":"stack-transfer","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed, awaiting review"}
+{"at":"2026-12-22T22:08:48.714Z","item":"stack-transfer","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 6c03863..87c55c5 before load"}
+{"at":"2026-12-22T22:08:48.812Z","item":"near-coordinates","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review f5b0592..ccca6d7 before load"}
+{"at":"2026-12-22T22:09:26.529Z","item":"clear-bigger-nest","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review of ccca6d7..6c03863: retry gate, bring text, terrain-blocked first group, stop conditions"}
