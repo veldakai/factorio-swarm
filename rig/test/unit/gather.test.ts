@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gather, forgetNoTrees, GATHER, NO_TREES_TICKS, secondsPerItem, type GatherHands } from '../../src/routines/gather.ts';
+import { Cancelled } from '../../src/cancel.ts';
 
 type P = { x: number; y: number };
 const RECT = { left_top: { x: -13, y: -8 }, right_bottom: { x: 13, y: 8 } };
@@ -85,13 +86,15 @@ test('partial gains of a timed-out hold count and the tile is tried again', asyn
   assert.equal(r.gathered, 5);
 });
 
-test('interrupt: asked before every slice; after two slices it returns ok, partial, interrupted chat, nothing held', async () => {
-  const w = world({ perTile: 10, stepMs: 10000 });
-  let asks = 0;
-  const r = await gather(w.hands, { resource: 'iron-ore', count: 60, maxSeconds: 180, now: () => w.st.ms, interrupted: async () => ++asks > 2 });
+const stopped = (why: 'chat' | 'timeout' = 'chat') => { const c = new AbortController(); c.abort(new Cancelled(why)); return c.signal; };
+
+test('stopped in the second hold: it returns ok, partial, interrupted chat, nothing held, and starts no other hold', async () => {
+  const ctl = new AbortController();
+  const w = world({ perTile: 10, stepMs: 10000, mine: (n) => { if (n === 2) ctl.abort(new Cancelled('chat')); return undefined; } });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 60, maxSeconds: 180, now: () => w.st.ms, signal: ctl.signal });
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal((r as any).interrupted, 'chat');
-  assert.equal(r.gathered, 20); // two slices of 10 items
+  assert.equal(r.gathered, 20); // two holds of 10 items
   assert.equal((r as any).missing, 40);
   assert.match((r as any).next, /chat line/);
   assert.equal(w.st.minesCalled, 2);
@@ -99,27 +102,33 @@ test('interrupt: asked before every slice; after two slices it returns ok, parti
   assert.ok(w.st.released >= 1);
 });
 
-test('interrupt: a hold is cut into slices of at most 10 s; a slice that ends with nothing gained does not give the tile up', async () => {
-  const seen: number[] = [];
-  const w = world({ mine: (n, _t) => { return n <= 3 ? { ok: false, reason: 'timeout', gained: {} } : undefined; } });
-  const hands = { ...w.hands, mine: async (t: any, ms: number, want: number) => { seen.push(ms); return (w.hands as any).mine(t, ms, want); } } as any;
-  const r = await gather(hands, { resource: 'iron-ore', count: 3, maxSeconds: 60, now: () => w.st.ms, interrupted: async () => false });
-  assert.ok(r.ok, JSON.stringify(r));
-  assert.ok(seen.every((ms) => ms <= 10000), String(seen));
-  assert.equal(r.tiles, 1);
+test('stopped for another reason: next names it and how to go on', async () => {
+  const w = world();
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => w.st.ms, signal: stopped('timeout') });
+  assert.equal((r as any).interrupted, 'timeout');
+  assert.match((r as any).next, /time for this call ran out.*call gather again for the missing 5/);
 });
 
-test('interrupt: a check that throws does not break the routine; without the option nothing changes', async () => {
+test('a hand that throws Cancelled (the gate of the real Player) ends the call the same way, not as an error', async () => {
+  const ctl = new AbortController();
+  const w = world({ perTile: 10, mine: (n) => { if (n === 2) { ctl.abort(new Cancelled('chat')); throw new Cancelled('chat'); } return undefined; } });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 60, maxSeconds: 180, now: () => w.st.ms, signal: ctl.signal });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.gathered, 10);
+  assert.equal((r as any).interrupted, 'chat');
+});
+
+test('a signal that is never aborted changes nothing', async () => {
   const w = world();
-  const r = await gather(w.hands, { resource: 'iron-ore', count: 3, maxSeconds: 60, now: () => w.st.ms, interrupted: async () => { throw new Error('no console'); } });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 3, maxSeconds: 60, now: () => w.st.ms, signal: new AbortController().signal });
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal(r.gathered, 3);
   assert.equal((r as any).interrupted, undefined);
 });
 
-test('interrupt: asked at the very start, it still returns ok with nothing gathered and the full amount missing', async () => {
+test('stopped at the very start, it still returns ok with nothing gathered and the full amount missing', async () => {
   const w = world();
-  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => w.st.ms, interrupted: async () => true });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => w.st.ms, signal: stopped() });
   assert.ok(r.ok);
   assert.equal(r.gathered, 0);
   assert.equal((r as any).missing, 5);

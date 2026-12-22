@@ -7,8 +7,9 @@ import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
 import type { Box, Entity, Pos } from '../senses.ts';
 import { loadGameData, type GameData } from '../gamedata.ts';
+import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 
-export const GATHER = { name: 'gather', version: 3 } as const;
+export const GATHER = { name: 'gather', version: 4 } as const;
 export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'wood'] as const;
 export type GatherResource = (typeof GATHER_RESOURCES)[number];
 
@@ -24,15 +25,12 @@ export type GatherOptions = {
   now?: () => number;
   /** Resource mining times; the rig's data dump when not given. */
   data?: MiningData;
-  /**
-   * Asked between slices of at most SLICE_SECONDS of work, at a safe point (no key held, nothing open): true ends the call at once as ok with
-   * what was gathered so far and interrupted: 'chat'. Never needs to be cheap to be correct, but it is called often. A throw counts as false.
-   */
-  interrupted?: () => Promise<boolean>;
+  /** Aborted (rig/src/cancel.ts): the call ends within a moment as ok with what was gathered so far and interrupted: the reason. Default: the signal of the call it runs in. */
+  signal?: AbortSignal;
 };
 type Summary = { resource: string; gathered: number; seconds: number; tiles: number; routine: string; version: number };
 /** A call that ran out of time with part of the amount: `missing` is what is still to gather, `next` says how to go on. */
-type Partial = { missing: number; next: string; interrupted?: 'chat' };
+type Partial = { missing: number; next: string; interrupted?: StopReason };
 export type GatherResult = ({ ok: true } & Summary & Partial) | ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
 
 const VERIFY_EVERY_MS = 20000; // inventory look at this interval, besides the start and the end
@@ -46,8 +44,6 @@ export const MARGIN_SECONDS = 15;
 /** The upper limit of one call, and the default when the caller gives none. */
 export const MAX_CALL_SECONDS = 180;
 const MINE_MS = 45000; // one hold on one tile
-/** With an interrupt check the hold on one tile is cut into slices of this many seconds, so the check runs at least this often. */
-export const SLICE_SECONDS = 10;
 /** A character that cannot craft or has no body is a dead or absent player. */
 const NO_BODY = /no manual crafter|no character|character is nil|nil value/i;
 /** The character's hand mining speed in game 2.1.25 (data.raw.character.character.mining_speed). The reduced data dump in rig/src/gamedata.ts does not carry it, so it is a constant until the dump does. */
@@ -102,7 +98,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     } catch { /* the run below reads the body again and fails cleanly */ }
   }
 
-  const asked = async (): Promise<boolean> => { try { return (await o.interrupted?.()) === true; } catch { return false; } };
+  const signal = o.signal ?? runningSignal();
   const count = async () => {
     const inv = await h.looks.inventory({ refresh: true });
     return inv.ok ? inv.value.filter((i) => i.name === item).reduce((a, i) => a + i.count, 0) : null;
@@ -210,7 +206,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     let fails = 0;
     while (known < o.count) {
       if (left() <= 0) return 'timeout';
-      if (await asked()) return 'interrupted';
+      if (signal?.aborted) return 'interrupted';
       let tiles = await onScreen();
       if (!tiles.length) {
         await look(); // the visible gesture: look at the screen (refreshes the viewport extent)
@@ -222,12 +218,12 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
         continue;
       }
       const t = tiles[0];
-      const hold = Math.max(1000, Math.min(left(), o.interrupted ? SLICE_SECONDS * 1000 : MINE_MS));
+      const hold = Math.max(1000, Math.min(left(), MINE_MS));
       const r = await h.mine({ name: t.name, position: t.position }, hold, o.count - known);
       const got = Object.values((r as { gained?: Record<string, number> }).gained ?? {}).reduce((a, n) => a + n, 0);
       if (got > 0) { known += got; used.add(key(t.position)); fails = 0; }
-      const sliced = !r.ok && got === 0 && r.reason === 'timeout' && !!o.interrupted && hold < MINE_MS; // the slice ended, not the tile: hold it again
-      if (!r.ok && got === 0 && !sliced) {
+      if (signal?.aborted) return known >= o.count ? null : 'interrupted';
+      if (!r.ok && got === 0) {
         if (r.reason === 'no character') return r.reason;
         const sel = (r as { selected?: { name: string; type: string } | null }).selected;
         if (r.reason === 'not selectable' && sel && sel.type !== 'resource' && sel.type !== 'tree') blockers.add(sel.type === 'character' ? 'character' : sel.name);
@@ -249,7 +245,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     reason = await run();
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    reason = NO_BODY.test(msg) ? 'no character' : `error: ${msg}`;
+    reason = e instanceof Cancelled ? 'interrupted' : NO_BODY.test(msg) ? 'no character' : `error: ${msg}`;
   }
   try {
     await h.releaseAll();
@@ -260,15 +256,17 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   if (wood && reason === NO_TREES) {
     try { const me = await h.self(); if (typeof me.tick === 'number') lastNoTrees = { tick: me.tick, position: me.position }; } catch { /* no memory of it */ }
   }
-  // What counts is what the inventory shows now.
-  const c = await count().catch(() => null);
+  // What counts is what the inventory shows now. A stopped call opens no window any more: it reports what each hold gained.
+  const c = signal?.aborted ? null : await count().catch(() => null);
   if (c !== null && reason !== 'could not read the inventory') known = Math.max(0, c - base);
   for (const k of ['inventory', 'around', 'richness', 'map']) h.looks.changed(k); // not "at": mining ore, wood or stone changes no machine
   if (reason === null && known < o.count) reason = 'inventory shows less than was mined';
-  // A chat line is waiting: not a failure. Say what is done and what is missing; the next step of the model sees both.
+  // Stopped: not a failure. Say what is done and what is missing; the next step of the model sees both.
   if (reason === 'interrupted') {
-    const missing = Math.max(0, o.count - known);
-    return { ok: true, ...summary(), missing, interrupted: 'chat', next: `stopped for a chat line after ${known} of ${o.count} ${o.resource}: answer it, then call gather again for the missing ${missing}` };
+    const missing = Math.max(0, o.count - known), why = stopReason(signal) ?? 'takeover';
+    const next = why === 'chat' ? `stopped for a chat line after ${known} of ${o.count} ${o.resource}: answer it, then call gather again for the missing ${missing}`
+      : `stopped after ${known} of ${o.count} ${o.resource} (${STOP_WORDS[why]}): call gather again for the missing ${missing}`;
+    return { ok: true, ...summary(), missing, interrupted: why, next };
   }
   // Out of time with part of the amount in the inventory is progress, not a failure: say what is missing and how to go on.
   if (reason === 'timeout' && known > 0 && known < o.count) {

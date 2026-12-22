@@ -9,6 +9,7 @@ import type { Hovered, Item, Pos } from '../../../rig/src/senses.ts';
 import type { RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Condition, type Focus, type FillerHands, type WaiterOptions } from '../../src/filler.ts';
 import type { Check } from '../../src/goals.ts';
+import { Cancelled } from '../../../rig/src/cancel.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { analyse, emitFlow, loadSpans } from '../../src/flow.ts';
 import { defaultTools } from '../../src/tools.ts';
@@ -50,7 +51,7 @@ function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null;
   const tracer = createTracer({ sink: (r) => st.spans.push(r) });
   const focus: Focus = { checks: [], upkeep: async () => { if (st.upkeepLeft-- > 0) { st.calls.push('upkeep'); cost(3000); return { line: 'Fuel upkeep (done for you, it walked): added 20 coal to 2 machines.', ran: true, ok: true }; } return undefined; }, ...o.focus };
   const waiter = makeWaiter({ memory, hands, tick: async () => Math.round(st.t * 0.06), now: () => st.t, sleep: async (ms) => { st.t += ms; }, tracer,
-    ...(o.focus === null ? {} : { focus: () => focus }), ...(o.owned ? { owned: o.owned } : {}), ...(o.caps ? { caps: o.caps } : {}), ...(o.interrupted ? { interrupted: o.interrupted } : {}), canCraft: (i) => i === 'stone-furnace' || i === 'iron-gear-wheel', ...(o.canCraft ? { canCraft: o.canCraft } : {}) });
+    ...(o.focus === null ? {} : { focus: () => focus }), ...(o.owned ? { owned: o.owned } : {}), ...(o.caps ? { caps: o.caps } : {}), canCraft: (i) => i === 'stone-furnace' || i === 'iron-gear-wheel', ...(o.canCraft ? { canCraft: o.canCraft } : {}) });
   return { st, memory, waiter, focus };
 }
 const quiet = async () => undefined;
@@ -149,21 +150,23 @@ test('the wait ends the moment the condition holds, even in the middle of filler
   assert.ok(out.steps.length >= 1 && out.steps[0].kind === 'fuel');
 });
 
-test('interrupt: a chat line ends the wait at once, also plain seconds, between steps; a throwing check is no signal', async () => {
+test('stopped for a chat line: the wait ends at once, also plain seconds, after the step in progress', async () => {
   const m = new Memory();
   patch(m, 'coal', { x: 10, y: 0 });
-  let asks = 0;
-  const r = rig({ memory: m, focus: { checks: [need('coal', 30)] }, interrupted: async () => ++asks > 2 });
-  const out = await r.waiter.wait({ kind: 'seconds' } as Condition, 60);
+  const ctl = new AbortController();
+  const r = rig({ memory: m, focus: { checks: [need('coal', 30)] } });
+  const step = r.focus.upkeep;
+  r.focus.upkeep = async (s) => { const u = await step(s); ctl.abort(new Cancelled('chat')); return u; };
+  const out = await r.waiter.wait({ kind: 'seconds' } as Condition, 60, ctl.signal);
   assert.equal(out.interrupted, 'chat');
   assert.ok(out.waited < 30, String(out.waited));
   assert.match(out.lines[0], /stopped because a chat line is waiting/);
-  const q = rig({ interrupted: async () => { throw new Error('no console'); }, focus: null });
-  const o2 = await q.waiter.wait({ kind: 'seconds' } as Condition, 6);
+  const q = rig({ focus: null });
+  const o2 = await q.waiter.wait({ kind: 'seconds' } as Condition, 6, new AbortController().signal);
   assert.equal(o2.interrupted, undefined);
   assert.ok(o2.waited >= 6);
-  const first = rig({ interrupted: async () => true, focus: null });
-  const o3 = await first.waiter.wait({ kind: 'seconds' } as Condition, 60);
+  const first = rig({ focus: null });
+  const o3 = await first.waiter.wait({ kind: 'seconds' } as Condition, 60, AbortSignal.abort(new Cancelled('chat')));
   assert.equal(o3.interrupted, 'chat');
   assert.equal(o3.waited, 0);
 });
@@ -305,12 +308,14 @@ test('flow: filler steps and looks inside wait_until are active time, the idle r
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a death during the wait ends it within one slice (the also hook of the tool); the result says so', async () => {
+test('a death during the wait ends it with the step in progress; the result says so', async () => {
   const m = new Memory();
   patch(m, 'coal', { x: 10, y: 0 });
   const r = rig({ memory: m, focus: { checks: [need('coal', 30)] } });
-  let asks = 0;
-  const out = await r.waiter.wait({ kind: 'seconds' } as Condition, 150, async () => ++asks > 1);
+  const ctl = new AbortController();
+  const step = r.focus.upkeep;
+  r.focus.upkeep = async (s) => { const u = await step(s); ctl.abort(new Cancelled('died')); return u; };
+  const out = await r.waiter.wait({ kind: 'seconds' } as Condition, 150, ctl.signal);
   assert.equal(out.interrupted, 'died');
   assert.ok(out.waited < 20, String(out.waited));
   assert.match(out.lines[0], /you died or your body was replaced/);

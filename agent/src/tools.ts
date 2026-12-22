@@ -12,6 +12,7 @@ import { refuelRound, burnOf, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChest
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
+import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
@@ -76,8 +77,15 @@ export type Tool = {
    * (agent/src/loop.ts toolLimitMs). A tool whose routine can run past the loop's default (120 s) must declare it.
    */
   deadlineSeconds?: (input: Record<string, unknown>) => number;
-  run(hands: Hands, input: Record<string, unknown>): Promise<ToolResult>;
+  /** Set on a long tool: asked twice a second while the call runs, a reason stops the call through its signal (a chat line, the character's death). Made anew for every call. */
+  watch?: (hands: Hands) => () => Promise<StopReason | undefined>;
+  /**
+   * ctx.signal is aborted when the call must stop (rig/src/cancel.ts): the tool ends within 2 s and returns what it did so far. The hands
+   * know the signal too: after the abort every input throws Cancelled, whether the tool looks at ctx or not.
+   */
+  run(hands: Hands, input: Record<string, unknown>, ctx?: ToolContext): Promise<ToolResult>;
 };
+export type ToolContext = { signal: AbortSignal };
 
 /** Numeric bounds are not allowed in a strict schema: they are kept here, stated in the description, and checked by validateInput. */
 const bounds = new WeakMap<Prop, { min: number; max: number }>();
@@ -171,8 +179,8 @@ function seen<T>(r: Seen<T>, shape: (v: T) => Record<string, unknown>): ToolResu
 function changing(tool: Tool, kinds: string[]): Tool {
   return {
     ...tool,
-    async run(h, i) {
-      try { return await tool.run(h, i); } finally { for (const k of kinds) h.looks.changed(k); }
+    async run(h, i, ctx) {
+      try { return await tool.run(h, i, ctx); } finally { for (const k of kinds) h.looks.changed(k); }
     },
   };
 }
@@ -184,7 +192,7 @@ export function withReason(tool: Tool): Tool {
   return {
     ...tool,
     input_schema: { ...tool.input_schema, properties: { ...tool.input_schema.properties, reason: reasonProp }, required: [...tool.input_schema.required, 'reason'] },
-    run: (h, i) => actWith(h, String(i.reason ?? ''), () => tool.run(h, i)),
+    run: (h, i, ctx) => actWith(h, String(i.reason ?? ''), () => tool.run(h, i, ctx)),
   };
 }
 
@@ -270,8 +278,8 @@ export function walkingFirst(tool: Tool, why: string | string[]): Tool {
   const whys = Array.isArray(why) ? why : [why];
   return {
     ...tool,
-    async run(h, i) {
-      const first = await tool.run(h, i);
+    async run(h, i, ctx) {
+      const first = await tool.run(h, i, ctx);
       if (first.ok || !whys.some((w) => String(first.reason ?? '').includes(w))) return first;
       const to = { x: i.x as number, y: i.y as number };
       const from = (await h.self()).position;
@@ -281,7 +289,7 @@ export function walkingFirst(tool: Tool, why: string | string[]): Tool {
       const w = await h.walkTo(to, WALK_FIRST_TOLERANCE);
       const at = w.ok ? (w.position as { x: number; y: number }) : (await h.self()).position;
       if (!w.ok) return { ok: false, reason: `could not walk there first: ${w.reason}`, stopped_at: pos(at), tiles_from_target: round(Math.hypot(to.x - at.x, to.y - at.y)) };
-      const r = await tool.run(h, i);
+      const r = await tool.run(h, i, ctx);
       return { ...r, walked: { from: pos(from), to: pos(at), tiles: round(Math.hypot(at.x - from.x, at.y - from.y)) }, now_at: pos(at) };
     },
   };
@@ -465,13 +473,12 @@ const REFUEL_MAX_SECONDS = 240;
 /** The setup_power routine's own cap, passed below. Worst case: hand-crafting missing parts (40 s), two walks of 80 tiles to a shore with detours (about 40 s), up to 12 pieces at 3 s (36 s), the walk back to fuel and the status looks (25 s). */
 const POWER_MAX_SECONDS = 170;
 
-/** The hook of a long tool: true once the character is dead or was replaced by a new body (a death meanwhile), or the chat hook says so. One life read a second at most. */
-export function orDied(h: unknown, chat?: () => Promise<boolean>): (() => Promise<boolean>) | undefined {
+/** Whether the character died meanwhile: true once it is dead or was replaced by a new body. One life read a second at most. Undefined when the hands cannot tell. */
+export function hasDied(h: unknown): (() => Promise<boolean>) | undefined {
   const p = h as { life?: () => Promise<{ alive: boolean; body: number | null }> };
-  if (typeof p.life !== 'function') return chat;
+  if (typeof p.life !== 'function') return undefined;
   let body: number | null | undefined, at = 0, gone = false;
   return async () => {
-    if (chat && (await chat())) return true;
     if (gone) return true;
     if (Date.now() - at < 1000) return false;
     at = Date.now();
@@ -484,7 +491,22 @@ export function orDied(h: unknown, chat?: () => Promise<boolean>): (() => Promis
   };
 }
 
-/** The gather tool; interrupted tells it when a chat line is waiting (agent/src/ears.ts waiting()). */
+/** What stops a long tool early: a chat line is waiting (chat: agent/src/ears.ts waiting()) or the character died. */
+const chatOrDeath = (chat?: () => Promise<boolean>): NonNullable<Tool['watch']> => (h) => {
+  const died = hasDied(h);
+  return async () => {
+    if (chat && (await chat().catch(() => false))) return 'chat';
+    return (await died?.()) ? 'died' : undefined;
+  };
+};
+
+/** For the routines that ask between two pieces (build_plan, route_belt): the call was stopped, a chat line waits, or the character died. */
+const askedBetween = (chat: (() => Promise<boolean>) | undefined, h: Hands, ctx?: ToolContext): (() => Promise<boolean>) => {
+  const why = chatOrDeath(chat)(h);
+  return async () => ctx?.signal.aborted === true || (await why()) !== undefined;
+};
+
+/** The gather tool; interrupted tells when a chat line is waiting. */
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
   description:
@@ -500,7 +522,8 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },
   deadlineSeconds: (i) => Math.min((i.max_seconds as number | undefined) ?? MAX_CALL_SECONDS, MAX_CALL_SECONDS) + DEADLINE_MARGIN_SECONDS,
-  run: (h, i) => { const hook = orDied(h, interrupted); return gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...(hook ? { interrupted: hook } : {}) }); },
+  watch: chatOrDeath(interrupted),
+  run: (h, i, ctx) => gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...ctx }),
 }, ['inventory', 'around', 'richness', 'map']); // not "at": gathering changes no machine
 export const gather: Tool = gatherTool(); // mining can exhaust ore tiles and trees, and the routine walks
 
@@ -634,8 +657,8 @@ function checkingPower(tool: Tool): Tool {
   return {
     ...tool,
     description: `${tool.description} An inserter that stands where no pole reaches (it needs electricity) gets a first field "power": the nearest pole and a spot for a new one.`,
-    async run(h, i) {
-      const r = await tool.run(h, i);
+    async run(h, i, ctx) {
+      const r = await tool.run(h, i, ctx);
       if (!r.ok) return r;
       try {
         const l = await h.looks.at({ name: r.name as string, position: { x: i.x as number, y: i.y as number } }, { refresh: true });
@@ -708,11 +731,10 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     return { x1: cx - half, y1: cy - half, x2: cx + half, y2: cy + half };
   }) },
   deadlineSeconds: (i) => planSeconds(planEntries(i)) + DEADLINE_MARGIN_SECONDS,
-  async run(h, i) {
+  async run(h, i, ctx) {
     const bad = planShape(i);
     if (bad) return { ok: false, reason: bad };
-    const hook = orDied(h, interrupted);
-    const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, ...(hook ? { interrupted: hook } : {}) });
+    const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, interrupted: askedBetween(interrupted, h, ctx) });
     if (r.placed.length) {
       try { // like the place tool: the agent knows its own buildings before it has hovered them
         const clock = { tick: (await h.self()).tick, wall: Date.now() };
@@ -757,11 +779,10 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
   // The path is not known before the look: the ends are judged here, every belt on the way again by the guarded hands.
   effect: { cells: (i) => [['from_x', 'from_y'], ['to_x', 'to_y']].map(([a, b]) => ({ x1: Number(i[a]) - 1, y1: Number(i[b]) - 1, x2: Number(i[a]) + 1, y2: Number(i[b]) + 1 })) },
   deadlineSeconds: () => ROUTE_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
-  async run(h, i) {
-    const hook = orDied(h, interrupted);
+  async run(h, i, ctx) {
     const r = await layRoute(routeHands(h), {
       from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, underground: i.undergrounds === true, dryRun: i.dry_run === true,
-      ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), ...(hook ? { interrupted: hook } : {}),
+      ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), interrupted: askedBetween(interrupted, h, ctx),
     });
     const { failed, already, end, endDirection, cleared, ...rest } = r;
     return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(end ? { end: { ...end, faces: endDirection } } : {}), ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed) } as ToolResult;
@@ -783,9 +804,9 @@ export const setupPower: Tool = changing({
   }),
   routine: { name: POWER.name, version: POWER.version },
   deadlineSeconds: () => POWER_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
-  async run(h, i) {
+  async run(h, i, ctx) {
     const r = await powerRoutine(powerHands(h), {
-      consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: POWER_MAX_SECONDS,
+      consumer: { name: i.name as string, position: { x: i.x as number, y: i.y as number } }, engines: 1, maxSeconds: POWER_MAX_SECONDS, ...ctx,
       // the nearest shore the agent can walk to, nearest the lab first; a spot with no way on foot is never offered
       lookShore: async (near, maxMs) => {
         const s = await h.looks.shoreNearest({ near, maxMs });
@@ -1107,12 +1128,13 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       max_seconds: bounded({ type: 'integer', description: 'The longest this wait may take.' }, 1, MAX_WAIT_SECONDS),
     }),
     effect: 'global', // it walks, mines and crafts as the filler does
+    watch: chatOrDeath(interrupted),
     deadlineSeconds: (i) => ((i.max_seconds as number | undefined) ?? MAX_WAIT_SECONDS) + 2 * DEADLINE_MARGIN_SECONDS, // a filler step in progress ends after the wait's own limit
-    async run(h, i) {
+    async run(h, i, ctx) {
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
       if (!p.ok) return { ok: false, reason: p.reason };
-      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick, ...(interrupted ? { interrupted } : {}) }); // no focus: it only looks
-      const r = await w.wait(p.cond, i.max_seconds as number, orDied(h)); // the waiter's own hook is the chat; this one ends the wait when the character dies
+      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
+      const r = await w.wait(p.cond, i.max_seconds as number, ctx?.signal ?? runningSignal());
       let blocked: string | undefined;
       if (r.blocked) {
         blocked = `the ${r.blocked.machine.name} at ${r.blocked.machine.position.x}, ${r.blocked.machine.position.y} ${r.blocked.why}`;
@@ -1156,8 +1178,8 @@ export const finishTask: Tool = {
 export function rememberingPlace(tool: Tool): Tool {
   return {
     ...tool,
-    async run(h, i) {
-      const r = await tool.run(h, i);
+    async run(h, i, ctx) {
+      const r = await tool.run(h, i, ctx);
       const e = r.ok ? (r.entity as { name?: string; position?: { x: number; y: number } } | undefined) : undefined;
       if (e?.name && e.position) {
         try { h.looks.memory.remember('placed', `${e.name}@${e.position.x},${e.position.y}`, { name: e.name, position: e.position }, { tick: (await h.self()).tick, wall: Date.now() }); } catch { /* the placement is done; the note is only a memory */ }
@@ -1171,8 +1193,8 @@ export function rememberingPlace(tool: Tool): Tool {
 export function lookingAfterPlace(tool: Tool): Tool {
   return {
     ...tool,
-    async run(h, i) {
-      const r = await tool.run(h, i);
+    async run(h, i, ctx) {
+      const r = await tool.run(h, i, ctx);
       if (!r.ok) return r;
       const e = r.entity as { name?: string; position?: { x: number; y: number } } | undefined;
       try {
@@ -1188,8 +1210,8 @@ export function lookingAfterPlace(tool: Tool): Tool {
 export function forgettingPickUp(tool: Tool): Tool {
   return {
     ...tool,
-    async run(h, i) {
-      const r = await tool.run(h, i);
+    async run(h, i, ctx) {
+      const r = await tool.run(h, i, ctx);
       if (r.ok) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number });
       return r;
     },
@@ -1207,9 +1229,9 @@ export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
   return {
     ...tool,
     description: `${tool.description}${added}`,
-    async run(h, i) {
+    async run(h, i, ctx) {
       const before = how === 'hover' ? rememberedCounts(h, i) : undefined; // what the last look showed, to tell a read that is too early
-      const r = await tool.run(h, i);
+      const r = await tool.run(h, i, ctx);
       if (!r.ok) return r;
       try {
         const a = how === 'hover' ? await hoverAfter(h, i, before, expectedMoves(tool.name, i, r)) : { out: await windowAfter(h, i) };
@@ -1298,10 +1320,10 @@ async function windowAfter(h: Hands_, i: Record<string, unknown>): Promise<Retur
 export function keepingOtherLooks(tool: Tool): Tool {
   return {
     ...tool,
-    async run(h, i) {
+    async run(h, i, ctx) {
       const keep = await freshHovers(h);
       try {
-        return await tool.run(h, i);
+        return await tool.run(h, i, ctx);
       } finally {
         const container = isContainer(i.name as string, keep.find((k) => k.value.name === i.name && !!k.value.position && Math.hypot(k.value.position.x - (i.x as number), k.value.position.y - (i.y as number)) < 1.5)?.value.type);
         putBack(h, keep, (v) => !!v.position && ((v.name === i.name && Math.hypot(v.position.x - (i.x as number), v.position.y - (i.y as number)) < 1.5)
@@ -1345,12 +1367,12 @@ export const INFLUENCE_TILES = 6;
 export function keepingFarLooks(tool: Tool, opts: { target: boolean; forgetWhenDone?: boolean; /** Tiles around the target whose looks go stale: a number, or 'target' for the entity named in the call only. Default INFLUENCE_TILES. */ radius?: number | 'target' }): Tool {
   return {
     ...tool,
-    async run(h, i) {
+    async run(h, i, ctx) {
       const keep = await freshHovers(h);
       const at = opts.target && typeof i.x === 'number' && typeof i.y === 'number' ? { x: i.x, y: i.y } : undefined;
       let r: ToolResult;
       try {
-        r = await tool.run(h, i);
+        r = await tool.run(h, i, ctx);
       } finally {
         const radius = opts.radius ?? INFLUENCE_TILES;
         putBack(h, keep, (v) => !!at && !!v.position && (radius === 'target' ? v.name === i.name && Math.hypot(v.position.x - at.x, v.position.y - at.y) < 0.5 : Math.hypot(v.position.x - at.x, v.position.y - at.y) <= radius));
@@ -1424,16 +1446,16 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
   routine: { name: REFUEL.name, version: REFUEL.version },
   deadlineSeconds: () => REFUEL_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
   effect: 'global', // it works on every machine you know of, wherever they stand
-  async run(h, i) {
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
     const named = (i.machines as string[] | undefined)?.map((s) => ({ s, m: parseMachine(s) }));
     const bad = named?.find((n) => !n.m);
     if (bad) return { ok: false, reason: `machines: cannot read "${bad.s}", write name@x,y` };
     // A short bag is not the end: the round fetches coal from a chest this agent may take from (the guarded take_from), else hand-mines it (gather).
     const hands = upkeepHandsOf(h as unknown as GuardedHands);
-    const hook = orDied(h, interrupted);
-    const gatherCoal = (count: number, maxSeconds: number) => gatherRoutine(gatherHands(h), { resource: 'coal', count, maxSeconds, ...(hook ? { interrupted: hook } : {}) });
+    const gatherCoal = (count: number, maxSeconds: number) => gatherRoutine(gatherHands(h), { resource: 'coal', count, maxSeconds, ...ctx });
     const r = await refuelRound(h as unknown as RefuelHands, {
-      target: i.target as number, reserve: i.reserve as number, burn: burnOf(loadGameData()), ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...(hook ? { interrupted: hook } : {}),
+      target: i.target as number, reserve: i.reserve as number, burn: burnOf(loadGameData()), ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...ctx,
       maxSeconds: REFUEL_MAX_SECONDS, fetch: { hands, gather: async (count, maxSeconds) => { const g = await gatherCoal(count, maxSeconds); return { ok: g.ok, gathered: g.gathered, ...(g.ok ? {} : { reason: g.reason }) }; } },
     });
     if (!r.ok && /must stay in the bag as the reserve/.test(r.reason)) return { ...(r as ToolResult), reason: await coalNextStep(h, r.reason, i, !!named?.length) };

@@ -1,6 +1,7 @@
 // Unit: the power routine's layout and pole planning, and the routine against a fake player and fake bridge (no game).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Cancelled } from '../../src/cancel.ts';
 import { layouts, polePath, covers, power, missingLine, facingProblem, type PowerHands } from '../../src/routines/power.ts';
 import { DIR_NUM, type Proto } from '../../src/build.ts';
 
@@ -492,4 +493,29 @@ test('power: a stray piece that blocks the layout is named with its position; on
   const ok = world({ stand: [pumpAt, boilerAt, engineAt, ...polesAt, { name: 'boiler', x: 60.5, y: 31.5, dir: 0 }], have: { coal: 20 }, poweredAfter: true });
   const rk = await power(ok.hands, { consumer: lab, maxSeconds: 20 });
   assert.ok(rk.ok && ok.st.placeCalls === 0 && /unused: the boiler at 60\.5,31\.5/.test((rk.notes ?? []).join()), JSON.stringify(rk));
+});
+
+test('power: stopped while a piece goes down: nothing more is built, that piece is reported, and the next call goes on from there', async () => {
+  const w = world({ poweredAfter: true });
+  const ctl = new AbortController();
+  const place = w.hands.place;
+  const hands = { ...w.hands, place: async (...a: Parameters<typeof place>) => { const r = await place(...a); if (w.st.placeCalls === 2) { ctl.abort(new Cancelled('chat')); throw new Cancelled('chat'); } return r; } } as PowerHands; // the click was sent, the look after it was cut off
+  const r = await power(hands, { consumer: lab, maxSeconds: 20, signal: ctl.signal });
+  assert.ok(!r.ok && r.interrupted === 'chat', JSON.stringify(r));
+  assert.match(r.reason, /^stopped: a chat line is waiting\. Standing: offshore-pump at .*, boiler at .*Remaining: steam-engine at .*fuel in the boiler\. Call setup_power again/);
+  assert.deepEqual(r.placed.map((x) => x.name), ['offshore-pump', 'boiler']);
+  assert.equal(w.st.placeCalls, 2);
+  const again = await power(w.hands, { consumer: lab, maxSeconds: 20 });
+  assert.ok(again.ok, JSON.stringify(again));
+  assert.deepEqual((again.standing ?? []).map((x) => x.name), ['offshore-pump', 'boiler']);
+});
+
+test('power: stopped while it waits for power: it ends at once', async () => {
+  const w = world();
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(new Cancelled('timeout')), 300);
+  const t0 = Date.now();
+  const r = await power(w.hands, { consumer: lab, maxSeconds: 20, signal: ctl.signal });
+  assert.ok(!r.ok && r.interrupted === 'timeout', JSON.stringify(r));
+  assert.ok(Date.now() - t0 < 600, String(Date.now() - t0));
 });

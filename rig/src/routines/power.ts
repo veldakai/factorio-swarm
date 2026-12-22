@@ -12,9 +12,10 @@ import type { Box, Entity, Pos } from '../senses.ts';
 import * as senses from '../senses.ts';
 import { standCandidates } from '../shore.ts';
 import type { Memory } from '../memory.ts';
+import { Cancelled, rest, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { dirOf, boxAt, canPlace, vec, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
 
-export const POWER = { name: 'power', version: 5 } as const;
+export const POWER = { name: 'power', version: 6 } as const;
 
 export type PowerHands = Pick<Player, 'self' | 'view' | 'toWorld' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'window'> & Partial<Pick<Player, 'craft'>>;
 export type PowerOptions = {
@@ -23,6 +24,8 @@ export type PowerOptions = {
   engines?: number; // 1 or 2 steam engines
   fuel?: { item: string; count: number };
   maxSeconds: number;
+  /** Aborted (rig/src/cancel.ts): the call ends within a moment and says what stands, with interrupted: the reason. Default: the signal of the call it runs in. */
+  signal?: AbortSignal;
   now?: () => number;
   /** The shore look (what a player sees of the water near a point); used when no shore is on screen, to walk to the nearest. */
   lookShore?: (near: Pos, maxMs: number) => Promise<Result<{ spots: { position: Pos; direction: Dir; stand: Pos }[]; advice?: string; /** Pumps, boilers or engines the map view showed in the area it displayed (the same gesture). */ pumps?: { name: string; position: Pos }[] }>>;
@@ -46,7 +49,7 @@ export type Piece = { name: string; position: Pos; direction: Dir };
 export type Placed = Piece & { state?: string };
 /** `placed` is what this call put down; `standing` what was already there and is part of the plant; `crafted` what it hand-crafted; `notes` anything else worth saying. */
 type Summary = { routine: string; version: number; seconds: number; placed: Placed[]; statuses: Record<string, string | null>; standing?: Placed[]; crafted?: string[]; notes?: string[]; /** false with `next` when the plant is built but power is not running yet (no fuel): do `next`. */ powered?: false; next?: string };
-export type PowerResult = ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
+export type PowerResult = ({ ok: true } & Summary) | ({ ok: false; reason: string; interrupted?: StopReason } & Summary);
 
 /** Hover statuses that mean no usable power (a lab with power and no research reads no_research_in_progress). */
 const UNPOWERED = /no_power|low_power|no_fuel/;
@@ -205,6 +208,7 @@ export async function polePath(
 export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult> {
   const now = o.now ?? Date.now;
   const t0 = now();
+  const signal = o.signal ?? runningSignal();
   const placed: Placed[] = [];
   const stood: Placed[] = [];
   const crafted: string[] = [];
@@ -234,8 +238,9 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     const fuel = o.fuel ?? { item: 'coal', count: 10 };
     if (!(engines === 1 || engines === 2)) return fail('engines must be 1 or 2');
     if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
-    const left = () => o.maxSeconds * 1000 - (now() - t0);
-    const pause = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, Math.min(ms, left()))));
+    /** The time left. Every step asks it, so this is also where a stopped call ends (between two units of work). */
+    const left = () => { const why = stopReason(signal); if (why) throw new Cancelled(why); return o.maxSeconds * 1000 - (now() - t0); };
+    const pause = (ms: number) => rest(Math.min(ms, left()), signal);
     /** The time is up: say what stands, what is missing and what to do. A walk or a wait never runs past the time left. */
     const outOfTime = (what: string): Promise<PowerResult> => {
       const head = 'out of time after ' + Math.round((now() - t0) / 100) / 10 + ' s while ' + what;
@@ -307,7 +312,7 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       for (;;) {
         bag = await h.self();
         if (!(bag.crafting ?? []).length || now() >= until) break;
-        await new Promise((r) => setTimeout(r, 500));
+        await pause(500);
       }
     };
     /** Crafts what the plant still needs of its parts and the poles; the one-line "missing ..." when the bag cannot cover it. */
@@ -543,7 +548,13 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
       if (!e) {
         const off = await stepOff();
         if (off) return left() <= 0 ? outOfTime('stepping off the plant') : fail(off);
-        const r = await h.place(piece.name, piece.position, { direction: piece.name === 'steam-engine' ? engineFacing(piece.direction) : piece.direction });
+        let r: Awaited<ReturnType<PowerHands['place']>>;
+        try { r = await h.place(piece.name, piece.position, { direction: piece.name === 'steam-engine' ? engineFacing(piece.direction) : piece.direction }); } catch (err) {
+          // stopped while placing: the click may have been sent already, so what stands there now is reported
+          const up = err instanceof Cancelled ? (await h.nearby(0.6, { center: piece.position, names: [piece.name], limit: 1 }).catch(() => []))[0] : undefined;
+          if (up) record(up);
+          throw err;
+        }
         if (!r.ok) {
           const left = (r as { entity?: Entity }).entity; // placed, but the turn failed
           if (left) record(left, r.reason);
@@ -611,6 +622,10 @@ export async function power(h: PowerHands, o: PowerOptions): Promise<PowerResult
     if (left() <= 0) return outOfTime(`checking power (engine ${statuses.engine}, boiler ${statuses.boiler}, ${o.consumer.name} ${statuses[o.consumer.name]}); everything is built and fuelled`);
     return fail(`the ${o.consumer.name} is not powered (engine ${statuses.engine}, boiler ${statuses.boiler}, ${o.consumer.name} ${statuses[o.consumer.name]})`);
   } catch (err) {
+    if (err instanceof Cancelled) {
+      const r = await fail(err.message + (placed.length || stood.length ? '' : '. Nothing was built yet: call setup_power again'));
+      return r.ok ? r : { ...r, interrupted: err.why };
+    }
     return fail(`error: ${(err as Error).message}`);
   }
 }

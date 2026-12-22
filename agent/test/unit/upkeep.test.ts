@@ -404,7 +404,7 @@ test('loop: a slow beforeStep hook is aborted at its limit and awaited; no model
       events.push('hook start');
       await new Promise<void>((res) => signal.addEventListener('abort', () => res(), { once: true }));
       await new Promise((res) => setTimeout(res, 60)); // winding down: it is still walking
-      events.push(`hook end (model calls ${model.requests.length}, hand calls ${h.calls.length})`);
+      events.push(`hook end (model calls ${model.requests.length}, hand calls ${h.calls.filter((c) => c[0] !== 'releaseAll').length})`); // the stop itself lets go of every key
       return 'Fuel upkeep: ok';
     },
   });

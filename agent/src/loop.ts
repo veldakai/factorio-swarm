@@ -3,7 +3,8 @@
 // outcome, never a silent stop.
 import { costUsd, type Budget } from './budget.ts';
 import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelErrorKind, type ModelResponse, type ToolUseBlock } from './model.ts';
-import { FINISH_TOOL, validateInput, type Hands, type ToolRegistry, type ToolResult } from './tools.ts';
+import { FINISH_TOOL, validateInput, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
+import { Cancelled, STOP_WORDS, runningSignal, stopReason, stoppable, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
 
 /**
@@ -32,11 +33,11 @@ export type RunTaskOptions = {
   maxSteps: number;
   /** Time for the whole task, counted while the process runs: a play session that is paused stops the clock (activeClock). */
   timeoutMs: number;
-  /** Test seams: how long a beforeStep hook may run before its abort signal fires, how long it (or a tool past its limit) then has to wind down, and the period of the clock's own timer. */
+  /** Test seams: how long a beforeStep hook may run before its abort signal fires, how long it then has to wind down (default SETTLE_MS in rig/src/cancel.ts), and the period of the clock's own timer. */
   hookTimeoutMs?: number;
   hookGraceMs?: number;
   clockTickMs?: number;
-  /** One tool call. A tool still running at this limit stops the task: the abandoned routine may still be driving the one body, so the task cannot go on. Default 120 s; a tool that declares a longer duration (Tool.deadlineSeconds) gets that instead. */
+  /** One tool call. At this limit its signal is aborted: a tool that heeds it returns what it did so far and the task goes on; one that does not is given up (its hands send nothing any more) and the task stops. Default 120 s; a tool that declares a longer duration (Tool.deadlineSeconds) gets that instead. */
   toolTimeoutMs?: number;
   /** Decision rung recorded on model spans. Default "operator". */
   rung?: string;
@@ -60,8 +61,6 @@ export type RunTaskOptions = {
 const MAX_RESULT_CHARS = 12_000;
 const RELEASE_TIMEOUT_MS = 3000;
 const HOOK_TIMEOUT_MS = 90_000;
-/** After the abort signal a beforeStep hook gets this long to settle, and so does a tool past its limit; the model's step never starts while a hook is unsettled. */
-const HOOK_GRACE_MS = 30_000;
 /** Model errors that stay until somebody fixes them; every other one may pass (model_down). */
 const NO_WAIT_CURES = new Set<ModelErrorKind>(['auth', 'billing', 'bad_request', 'client', 'script']);
 const TEXT_CHARS = 1500; // the model's words kept on a chat span
@@ -103,11 +102,12 @@ async function within<T>(clock: ActiveClock, work: Promise<T>, ms: number, onTim
  */
 export async function runTask(o: RunTaskOptions): Promise<Outcome> {
   const clock = activeClock(o.clockTickMs);
+  const body = { clean: false };
   let out: Outcome | undefined;
   try {
-    return out = await runLoop(o, clock);
+    return out = await runLoop(o, clock, body);
   } finally {
-    if (out?.kind !== 'done') await release(o, clock);
+    if (out?.kind !== 'done' && !body.clean) await release(o, clock);
     clock.stop();
   }
 }
@@ -117,7 +117,12 @@ async function release(o: RunTaskOptions, clock: ActiveClock): Promise<void> {
   try { await within(clock, o.hands.releaseAll(), RELEASE_TIMEOUT_MS); } catch { /* nothing more to do */ }
 }
 
-async function runLoop(o: RunTaskOptions, clock: ActiveClock): Promise<Outcome> {
+/** A hook that may use the hands, bounded like a tool call: past its limit it is stopped and can send nothing any more. */
+const hooked = <T>(o: RunTaskOptions, clock: ActiveClock, fn: (signal: AbortSignal) => Promise<T>, limitMs: number, settleMs?: number) =>
+  stoppable(fn, { hands: o.hands as StopHands, limitMs, clock, ...(settleMs !== undefined ? { settleMs } : {}) });
+
+/** body.clean: the loop ended on a stopped tool whose cleanup already released the hands. */
+async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boolean }): Promise<Outcome> {
   const deadline = clock.now() + o.timeoutMs;
   const left = () => deadline - clock.now();
   const overTime = (during = '') => stop('task_limit', `the task reached its time limit of ${Math.round(o.timeoutMs / 1000)} s${during}`);
@@ -148,22 +153,18 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock): Promise<Outcome> 
     finish({ kind: 'stopped', reason, detail, steps, costUsd: cost, messages, resumeAtMs });
 
   for (;;) {
+    const halted = stopReason((o.hands as StopHands).stopSignal) ?? stopReason(runningSignal()); // the process is stopping, or the call this task runs in
+    if (halted) return stop('interrupted', STOP_WORDS[halted]);
     if (left() <= 0) return overTime();
     if (steps >= o.maxSteps) return stop('max_steps', `reached ${o.maxSteps} steps`);
     const b = o.budget.check();
     if (!b.ok) return stop('budget', b.reason, b.resumeAtMs);
 
     if (o.beforeStep) {
-      try {
-        const hookCtl = new AbortController();
-        const work = o.beforeStep(hookCtl.signal);
-        let t = await within(clock, work, o.hookTimeoutMs ?? HOOK_TIMEOUT_MS, () => hookCtl.abort());
-        if (t.timedOut) { // the hook may still be acting on the hands: wait for it to wind down before any model step or tool
-          t = await within(clock, work, o.hookGraceMs ?? HOOK_GRACE_MS);
-          if (t.timedOut) return stop('tool_timeout', 'a beforeStep hook did not settle after its abort signal');
-        }
-        if (t.value) messages.push({ role: 'user', content: t.value });
-      } catch { /* a failing hook must not stop the task */ }
+      const h = await hooked(o, clock, (signal) => o.beforeStep!(signal), o.hookTimeoutMs ?? HOOK_TIMEOUT_MS, o.hookGraceMs); // a failing hook does not stop the task
+      if (h.why && h.why !== 'timeout') continue; // the run is stopping: said at the top
+      if (!h.settled) return stop('tool_timeout', 'a beforeStep hook did not settle after its abort signal');
+      if (h.value) messages.push({ role: 'user', content: h.value });
     }
 
     steps++;
@@ -188,7 +189,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock): Promise<Outcome> 
         recorded = messages.length;
       } catch { /* the sidecar never breaks the run */ }
     };
-    const modelDone = async (ok: boolean, tools?: string[]) => { if (o.afterModel) { try { await within(clock, Promise.resolve(o.afterModel(ok, tools)), 10_000); } catch { /* the hook never breaks the run */ } } };
+    const modelDone = async (ok: boolean, tools?: string[]) => { if (o.afterModel) await hooked(o, clock, async () => o.afterModel!(ok, tools), 10_000); }; // it never breaks the run
     let res;
     try {
       const t = await within(clock, o.model.call({ system: o.system, tools: specs, messages }, ctl.signal), left(), () => ctl.abort());
@@ -256,14 +257,19 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock): Promise<Outcome> 
     let checked = false;
     for (const call of calls) {
       const limit = toolLimitMs(o, call, toolTimeout), rest = left();
+      if (rest <= 0) { // an earlier call of this turn used up the task: its result is kept, the next round of the loop ends the task
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify({ ok: false, reason: 'skipped: the time of this task is used up' }), is_error: true });
+        continue;
+      }
       const r = await runTool(o, clock, call, step, Math.min(limit, rest));
-      if (r === 'timeout') return ended(rest < limit ? overTime(` during the tool ${call.name}`) : stop('tool_timeout', `the tool ${call.name} did not finish within ${Math.round(limit / 1000)} s`))!;
+      if (typeof r === 'string') {
+        body.clean = true;
+        if (r === 'shutdown') return ended(stop('interrupted', STOP_WORDS.shutdown))!;
+        return ended(rest < limit ? overTime(` during the tool ${call.name}`) : stop('tool_timeout', `the tool ${call.name} did not finish within ${Math.round(limit / 1000)} s`))!;
+      }
       results.push(r);
       if (o.afterTool && call.name !== FINISH_TOOL) {
-        try {
-          const t = await within(clock, o.afterTool(call.name), HOOK_TIMEOUT_MS);
-          if (!t.timedOut && t.value === 'stop') checked = true;
-        } catch { /* a failing hook must not stop the task */ }
+        checked = (await hooked(o, clock, () => o.afterTool!(call.name), HOOK_TIMEOUT_MS)).value === 'stop'; // a failing hook does not stop the task
         if (checked) {
           for (const rest of calls.slice(results.length)) results.push({ type: 'tool_result', tool_use_id: rest.id, content: JSON.stringify({ ok: false, reason: 'skipped: the goal is already done' }), is_error: true });
           break;
@@ -301,13 +307,13 @@ async function followStep(o: RunTaskOptions, clock: ActiveClock, step: Span, lef
       o.budget.spend(usd);
       const call = toolUses(t.value.content).find((c) => c.name === 'chat');
       for (let attempt = 0; call && attempt < 2 && said === undefined; attempt++) {
-        if (attempt) await f.clear?.().catch(() => {});
+        if (attempt && f.clear) await hooked(o, clock, () => f.clear!(), 10_000);
         const r = await runTool(o, clock, call, step, Math.min(toolLimitMs(o, call, 30_000), Math.max(1, left())));
-        if (r !== 'timeout' && !r.is_error) said = String(call.input.text ?? '').slice(0, 200);
+        if (typeof r !== 'string' && !r.is_error) said = String(call.input.text ?? '').slice(0, 200);
       }
     }
   } catch { /* no answer from the model: the coded line */ }
-  try { await within(clock, f.settle(said !== undefined), 15_000); } catch { /* the hook never breaks the run */ }
+  await hooked(o, clock, () => f.settle(said !== undefined), 15_000); // it never breaks the run
   return said;
 }
 
@@ -318,7 +324,34 @@ export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUse
   return Math.max(defaultMs, Number.isFinite(declared) ? declared : 0);
 }
 
-async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock, parent: Span, limitMs: number): Promise<Block | 'timeout'> {
+export type ToolCall = {
+  result: ToolResult;
+  /** Set when the call was stopped before it ended by itself. */
+  why?: StopReason;
+  /** The tool came to its safe point and said so. False: it was given up, or it ended without heeding the stop. */
+  heeded: boolean;
+};
+/**
+ * Runs one tool call that can be stopped: at limitMs, by a signal given here, by the hands' own stop signal (the process is stopping) or by
+ * the tool's own watch (a chat line, a death). A stopped call's result says why (interrupted) and what was done; when this returns the
+ * hands are free: no key held, no window open, nothing on the cursor, and the call can send nothing any more. Throws what the tool throws.
+ */
+export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock }): Promise<ToolCall> {
+  const c = await stoppable((signal) => tool.run(hands, input, { signal }), { ...o, hands: hands as StopHands, ...(tool.watch ? { watch: tool.watch(hands) } : {}) });
+  if (!c.why) {
+    if ('error' in c) throw c.error;
+    return { result: c.value!, heeded: true };
+  }
+  if (c.settled && !c.value && c.error === undefined) return { result: { ok: false, reason: `not started: ${STOP_WORDS[c.why]}`, interrupted: c.why }, why: c.why, heeded: true };
+  const left = c.open ? { left_open: c.open } : {}, stopped = `stopped: ${STOP_WORDS[c.why]}`;
+  const v = c.value;
+  if (v?.ok || v?.interrupted) return { result: { ...v, ...(v.interrupted ? { interrupted: c.why } : {}), ...left } as ToolResult, why: c.why, heeded: !!v.interrupted };
+  const done = v ? ` (${v.reason})` : c.error !== undefined && !(c.error instanceof Cancelled) ? ` (${c.error instanceof Error ? c.error.message : String(c.error)})` : '';
+  return { result: { ...v, ok: false, reason: `${stopped}${done}. Part of it may be done: look before you call it again`, interrupted: c.why, ...left }, why: c.why, heeded: c.settled };
+}
+
+/** The answer for the model; timeout: the tool did not heed its stop at the limit; shutdown: the run is stopping. */
+async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock, parent: Span, limitMs: number): Promise<Block | 'timeout' | 'shutdown'> {
   const span = o.tracer.startSpan(`tool ${call.name}`, {
     parent,
     attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': call.name, 'gen_ai.tool.call.id': call.id, 'swarm.tool.arguments': JSON.stringify(call.input) },
@@ -332,16 +365,15 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
     if (bad) result = { ok: false, reason: `bad arguments: ${bad}` };
     else {
       try {
-        const work = tool.run(o.hands, call.input);
-        const t = await within(clock, work, limitMs);
-        if (t.timedOut) {
-          await within(clock, work.catch(() => {}), o.hookGraceMs ?? HOOK_GRACE_MS); // the routine may still drive the body: it gets time to end before the keys are released and the next attempt begins
-          span.setAttributes({ 'swarm.tool.ok': false, 'swarm.tool.reason': 'timeout' });
-          span.setStatus('ERROR', 'timeout');
+        const c = await callTool(tool, o.hands, call.input, { limitMs, clock });
+        if (c.why) span.setAttributes({ 'swarm.tool.interrupted': c.why });
+        if (c.why === 'shutdown' || (c.why === 'timeout' && !c.heeded)) {
+          span.setAttributes({ 'swarm.tool.ok': false, 'swarm.tool.reason': c.why });
+          span.setStatus('ERROR', c.why);
           span.end();
-          return 'timeout';
+          return c.why;
         }
-        result = t.value;
+        result = c.result;
       } catch (e) {
         const m = e instanceof Error ? e.message : String(e);
         result = { ok: false, reason: m.startsWith('you are dead') ? m : `tool crashed: ${m}` }; // a death is a state of the game, not a crash

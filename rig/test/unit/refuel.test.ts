@@ -6,6 +6,7 @@ import { Player } from '../../src/player.ts';
 import { refuelRound, takeCoalFromChests, rememberedBurners, shortWay, coalChests, refillChests, refillNote, COAL_CHEST_KEEP, COAL_FEED_KEEP, feedsMachine, DRILL_COAL_RATE, EMPTY_WAIT_SECONDS, type CoalHands, type FetchOptions, type RefuelHands } from '../../src/routines/refuel.ts';
 import type { Pos } from '../../src/senses.ts';
 import { loadGameData } from '../../src/gamedata.ts';
+import { Cancelled } from '../../src/cancel.ts';
 
 type M = { name: string; type: string; position: Pos; fuel: number; status: string; plates?: number };
 const drill = (x: number, y: number, fuel = 0): M => ({ name: 'burner-mining-drill', type: 'mining-drill', position: { x, y }, fuel, status: fuel ? 'working' : 'no_fuel' });
@@ -91,10 +92,12 @@ test('never spends the reserve; scarce fuel is shared over the machines still to
   assert.deepEqual((await refuelRound(wa.hands, { reserve: 10 })).machines.map((m) => m.added), [1]);
 });
 
-test('interrupt: asked between machines; the round ends ok with the rows so far, interrupted chat, the rest not visited, nothing held', async () => {
+test('stopped after the first machine; the round ends ok with the rows so far, interrupted chat, the rest not visited, nothing held', async () => {
   const w = world([drill(10, 0), drill(20, 0), drill(30, 0)]);
-  let asks = 0;
-  const r = await refuelRound(w.hands, { target: 10, reserve: 0, interrupted: async () => ++asks > 1 });
+  const ctl = new AbortController();
+  const insert = w.hands.insertInto;
+  const hands = { ...w.hands, insertInto: async (...a: Parameters<typeof insert>) => { const r = await insert(...a); ctl.abort(new Cancelled('chat')); return r; } } as RefuelHands;
+  const r = await refuelRound(hands, { target: 10, reserve: 0, signal: ctl.signal });
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal((r as any).interrupted, 'chat');
   assert.equal(r.machines.length, 1);
@@ -102,12 +105,18 @@ test('interrupt: asked between machines; the round ends ok with the rows so far,
   assert.match(r.unreachable[0].reason, /not visited: a chat line is waiting/);
 });
 
-test('interrupt: a check that throws is ignored and the round completes', async () => {
-  const w = world([drill(10, 0), drill(20, 0)]);
-  const r = await refuelRound(w.hands, { target: 10, reserve: 0, interrupted: async () => { throw new Error('no console'); } });
-  assert.ok(r.ok);
-  assert.equal(r.machines.length, 2);
-  assert.equal((r as any).interrupted, undefined);
+test('stopped inside a machine (the hands throw Cancelled): the row before stands, that machine is not finished, the rest not visited', async () => {
+  const w = world([drill(10, 0), drill(20, 0), drill(30, 0)]);
+  const ctl = new AbortController();
+  const insert = w.hands.insertInto;
+  let n = 0;
+  const hands = { ...w.hands, insertInto: async (...a: Parameters<typeof insert>) => { if (++n === 2) { ctl.abort(new Cancelled('takeover')); throw new Cancelled('takeover'); } return insert(...a); } } as RefuelHands;
+  const r = await refuelRound(hands, { target: 10, reserve: 0, signal: ctl.signal });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.interrupted, 'takeover');
+  assert.deepEqual(r.machines.map((m) => [m.x, m.added]), [[10, 10]]);
+  assert.deepEqual(r.unreachable.map((u) => [u.x, u.reason.split(':')[0]]), [[20, 'not finished'], [30, 'not visited']]);
+  assert.equal(w.memory.recall('at', 'burner-mining-drill@20,0', { tick: 1, wall: 0 })?.stale, true, 'what it holds now is not known');
 });
 
 test('a machine that cannot be reached or looked at is reported, the others are still done', async () => {
@@ -327,7 +336,7 @@ test('fetch: a chat line during the fetch ends the call ok with interrupted chat
   const w = world([drill(10, 0)], { coal: 0 });
   chestAt(w, 15, 40);
   const calls: string[] = [];
-  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, { held: 40 }, calls) }, interrupted: async () => true });
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, { held: 40 }, calls) }, signal: AbortSignal.abort(new Cancelled('chat')) });
   assert.equal(r.ok, true);
   assert.equal(r.ok && r.interrupted, 'chat');
   assert.deepEqual(calls, []);
@@ -390,15 +399,19 @@ test('fetch: the put-back throws: the coal stays in the bag, the result says how
   assert.equal(w.memory.recall('at', 'wooden-chest@15,0', { tick: 1, wall: 0 })?.stale, true);
 });
 
-test('fetch: a chat line arriving right after the take does not skip the put-back', async () => {
+test('fetch: stopped right after the take: the hands refuse the put-back, and the result says how much coal in the bag belongs in the chest', async () => {
   const w = world([drill(10, 0)], { coal: 0 });
   chestAt(w, 15, 40);
   const chest = { held: 40 };
   const calls: string[] = [];
-  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands: fetchHands(w, chest, calls) }, interrupted: async () => calls.some((c) => c.startsWith('take')) });
+  const ctl = new AbortController();
+  const f = fetchHands(w, chest, calls);
+  const no = async () => { throw new Cancelled('chat'); }; // what every input of the real Player does after the stop
+  const hands: CoalHands = { ...f, takeFrom: async (e, item) => { const t = await f.takeFrom(e, item); ctl.abort(new Cancelled('chat')); return t; }, putBack: no, putStacks: no, clearCursor: no, look: no, carried: async (item) => (ctl.signal.aborted ? no() : f.carried(item)) };
+  const r = await refuelRound(w.hands, { reserve: 0, fetch: { hands }, signal: ctl.signal });
   assert.equal(r.ok && r.interrupted, 'chat');
-  assert.equal(chest.held, 10); // under a whole stack over the need: only the keep amount goes back
-  assert.ok(calls.indexOf('putback 15 10') > calls.findIndex((c) => c.startsWith('take')));
+  assert.match(String(r.fetch), /10 coal that belongs in the chest at 15, 0 is still in the bag/);
+  assert.equal(r.machines.length, 0);
 });
 
 

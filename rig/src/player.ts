@@ -2,8 +2,8 @@
 // (keys, text, mouse via the bridge) and verifies every effect through senses. Expected game
 // situations (stuck, out of reach, nothing there) come back as {ok: false, reason}; only broken
 // plumbing (bridge gone, Lua error) throws.
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { Bridge, READ_ONLY, type Step } from './bridge.ts';
+import { Cancelled, cleanup, givenUp, inCleanup, inputStop } from './cancel.ts';
 import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
@@ -22,9 +22,6 @@ export const DEAD_PREFIX = 'you are dead';
 export function deadReason(l: Pick<senses.Life, 'respawnTicks'>): string {
   return l.respawnTicks === null ? `${DEAD_PREFIX}: waiting to respawn` : `${DEAD_PREFIX}: respawning in ${Math.ceil(l.respawnTicks / 60)} s`;
 }
-
-/** Set inside neutralState and releaseAll: the only input a halted Player still sends (an abandoned tool runs outside it). */
-const releasing = new AsyncLocalStorage<true>();
 
 export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
 export type View = { position: Pos; zoom: number; render_mode: string; density: number };
@@ -321,17 +318,30 @@ export class Player {
     }
   }
 
-  private halted = false;
+  private readonly stopCtl = new AbortController();
+  /** Aborted by halt(): every call running on this Player is stopped with it (rig/src/cancel.ts). */
+  readonly stopSignal: AbortSignal = this.stopCtl.signal;
   /**
    * Latch for a stopping run, never cleared: from now on every input call rejects with 'halted: the run is stopping', so a tool
    * that was abandoned in flight cannot press a key or reopen the map after neutralState. Senses still read. Only releaseAll and
-   * neutralState (their own async scope) still send.
+   * neutralState (a cleanup) still send.
    */
-  halt(): void { this.halted = true; }
+  halt(): void { this.stopCtl.abort(new Cancelled('shutdown')); }
+  /** The gate: input of a stopped call or a halted Player throws Cancelled; reads and a cleanup pass. */
+  private gate(op: string): void { const c = READ_ONLY.has(op) ? undefined : this.stopped(); if (c) throw c; }
+  /** Why the call this code runs in may send nothing any more; undefined while it may. For loops that wait without sending. */
+  private stopped(): Cancelled | undefined { return inputStop(this.stopSignal); }
 
   /** Releases every key and mouse button this Player may hold. Safe when nothing is held. Throws if the release fails. */
-  releaseAll(): Promise<void> { return releasing.run(true, () => this.releaseHeld()); }
+  releaseAll(): Promise<void> { return cleanup(() => this.releaseHeld()); }
+  /** neutralState within ms, after which it sends nothing more: the cleanup of a stopped call. */
+  neutral(ms: number): Promise<Neutral> { return cleanup(() => neutralState(this, { timeoutMs: ms }), ms); }
+  /** The last step of a primitive that holds something: let go of it, also when the call was stopped meanwhile. */
+  private async letGo(steps: Step[]): Promise<void> {
+    try { await this.seq(steps); } catch (e) { if (!(e instanceof Cancelled)) throw e; await this.releaseAll(); }
+  }
   private async releaseHeld(): Promise<void> {
+    if (givenUp()) return; // the cleanup released what this call held; what is held now belongs to the next one
     const steps: Step[] = [
       ...[...this.heldKeys].map((key) => ({ op: 'key', key, down: false })),
       ...[...this.heldButtons].map((button) => ({ op: 'mouse_button', button, down: false })),
@@ -341,8 +351,8 @@ export class Player {
 
   /** One bridge request with a timeout; throws on bridge errors. */
   async call(req: Step): Promise<any> {
-    if (this.halted && req.op !== 'lua' && !releasing.getStore()) throw new Error('halted: the run is stopping');
-    if (!READ_ONLY.has(req.op) && !releasing.getStore()) await this.aliveOrThrow();
+    this.gate(req.op);
+    if (!READ_ONLY.has(req.op) && !inCleanup()) { await this.aliveOrThrow(); this.gate(req.op); } // asked again: the call may have been stopped during the read
     this.track([req], 'before');
     let timer: ReturnType<typeof setTimeout> | undefined;
     const t = new Promise<never>((_, rej) => {
@@ -542,13 +552,15 @@ export class Player {
     await this.call({ op: 'text', text });
   }
 
-  /** Polls a sense until pred holds or timeout; returns the last value and whether it held. */
+  /** Polls a sense until pred holds or timeout; returns the last value and whether it held. Throws Cancelled when the call is stopped. */
   async until<T>(read: () => Promise<T>, pred: (v: T) => boolean, timeoutMs = 2000, everyMs = 50): Promise<{ held: boolean; value: T }> {
     const end = Date.now() + timeoutMs;
     for (;;) {
       const value = await read();
       if (pred(value)) return { held: true, value };
       if (Date.now() > end) return { held: false, value };
+      const c = this.stopped();
+      if (c) throw c;
       await new Promise((r) => setTimeout(r, everyMs));
     }
   }
@@ -559,7 +571,8 @@ export class Player {
    * Walks to pos with W/A/S/D held, re-steering from the sensed position every ~50 ms.
    * Walks straight first. Stuck = less than 0.3 tiles progress in 1.5 s; then it plans a path
    * around what it can see (grid A*, see planPath) and follows its waypoints, re-planning up to
-   * `detours` times before reporting stuck. Keys are always released on return.
+   * `detours` times before reporting stuck. Keys are always released on return. A stopped call ends it at once: ok false with
+   * interrupted (the reason) and where it got to.
    */
   async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4): Promise<Result<{ position: Pos; offTarget?: number }>> {
     const held = new Set<string>();
@@ -567,7 +580,7 @@ export class Player {
       const steps: Step[] = [];
       for (const k of held) if (!want.has(k)) steps.push({ op: 'key', key: k, down: false });
       for (const k of want) if (!held.has(k)) steps.push({ op: 'key', key: k, down: true });
-      if (steps.length) await this.seq(steps);
+      if (steps.length) await (want.size ? this.seq(steps) : this.letGo(steps));
       held.clear();
       for (const k of want) held.add(k);
     };
@@ -576,6 +589,8 @@ export class Player {
     let pos: Pos = (await this.view()).position;
     try {
       for (;;) {
+        const c = this.stopped();
+        if (c) throw c;
         const v = await this.view();
         pos = v.position;
         const dx = target.x - pos.x, dy = target.y - pos.y, d = Math.hypot(dx, dy);
@@ -628,6 +643,9 @@ export class Player {
         await set(want);
         await new Promise((r) => setTimeout(r, d < 2 ? 15 : 50));
       }
+    } catch (e) {
+      if (!(e instanceof Cancelled)) throw e;
+      return { ok: false, reason: e.message, interrupted: e.why, position: pos, distance: dist(target, pos) };
     } finally {
       await set(new Set());
     }
@@ -788,6 +806,7 @@ export class Player {
       for (const [n, c] of sum(inv)) if (c > (before.get(n) ?? 0)) out[n] = c - (before.get(n) ?? 0);
       return out;
     };
+    let inv = [...before].map(([name, count]) => ({ name, count })); // the bag as last read
     await this.call({ op: 'mouse_button', button: MOUSE.right, down: true });
     try {
       // The game starts mining within a moment. If the character is not mining and nothing came in after
@@ -795,7 +814,7 @@ export class Player {
       const t0 = Date.now();
       const r = await this.until(
         async () => ({
-          inv: (await this.self()).inventory,
+          inv: (inv = (await this.self()).inventory),
           mining: (await this.self()).mining.mining,
           gone: (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length === 0,
         }),
@@ -808,10 +827,13 @@ export class Player {
         return { ok: false, reason: 'not mining: the tile is out of reach, blocked or used up; walk closer or pick another tile', gained: gained(r.value.inv) };
       }
       // The entity can vanish a tick before its products land in the inventory.
-      const inv = await this.until(async () => (await this.self()).inventory, (i) => Object.keys(gained(i)).length > 0, 500);
-      return { ok: true, gained: gained(inv.value) };
+      const after = await this.until(async () => (await this.self()).inventory, (i) => Object.keys(gained(i)).length > 0, 500);
+      return { ok: true, gained: gained(after.value) };
+    } catch (e) {
+      if (!(e instanceof Cancelled)) throw e;
+      return { ok: false, reason: e.message, interrupted: e.why, gained: gained(inv) };
     } finally {
-      await this.call({ op: 'mouse_button', button: MOUSE.right, down: false });
+      await this.letGo([{ op: 'mouse_button', button: MOUSE.right, down: false }]);
     }
   }
 
@@ -820,10 +842,15 @@ export class Player {
   /** Opens the console line, types text, sends it with Return. */
   async chat(text: string): Promise<Result> {
     await this.tap('toggle-console');
-    await new Promise((r) => setTimeout(r, 150));
-    await this.type(text);
-    await new Promise((r) => setTimeout(r, 50));
-    await this.tap('Return');
+    try {
+      await new Promise((r) => setTimeout(r, 150));
+      await this.type(text);
+      await new Promise((r) => setTimeout(r, 50));
+      await this.tap('Return');
+    } catch (e) {
+      if (e instanceof Cancelled) await cleanup(() => this.tap('toggle-menu')); // the open console line would take every later key; no sense shows it
+      throw e;
+    }
     return { ok: true };
   }
 
@@ -1040,7 +1067,7 @@ export class Player {
     const o = await this.openInventory();
     if (!o.ok) return o;
     let r: Result<{ queued: number }>;
-    try { r = await this.craftOpen(recipe, count, L); } finally { await this.closeGui(); }
+    try { r = await this.craftOpen(recipe, count, L); } finally { await this.closeGui().catch((e) => { if (!(e instanceof Cancelled)) throw e; }); } // stopped: the cleanup closes it
     if (r.ok) return r;
     const bag = [...sum((await this.self().catch(() => ({ inventory: [] }))).inventory)].sort().map(([k, v]) => `${k}:${v}`).join(',');
     return { ...r, bag };
@@ -1076,8 +1103,14 @@ export class Player {
     let n = 0; // clicks that visibly queued one (the queue shrinks as items finish, so count per click)
     for (let i = 0; i < count; i++) {
       const before = await queue();
-      await this.click(cell.at);
-      const r = await this.until(queue, (q) => queuedOf(q, recipe) > queuedOf(before, recipe) || (!!allowed && wrongGain(before, q, allowed).length > 0), 800);
+      let r: { held: boolean; value: SelfState['crafting'] };
+      try {
+        await this.click(cell.at);
+        r = await this.until(queue, (q) => queuedOf(q, recipe) > queuedOf(before, recipe) || (!!allowed && wrongGain(before, q, allowed).length > 0), 800);
+      } catch (e) {
+        if (!(e instanceof Cancelled)) throw e;
+        return { ok: false, reason: `${e.message}: ${n} of ${count} queued`, interrupted: e.why, queued: n };
+      }
       const wrong = allowed ? wrongGain(before, r.value ?? before, allowed) : [];
       if (wrong.length) return { ...(await this.undoWrong(recipe, wrong)), queued: n };
       if (r.held) { n++; continue; }
@@ -1874,11 +1907,16 @@ export type Neutral = { ok: boolean; open: string[] };
  * `open` names what is still open. Not covered: a focused text box, which no sense reports.
  */
 export function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {}): Promise<Neutral> {
-  return releasing.run(true, () => neutralLoop(p, opts)); // its own input passes a halted Player
-}
-
-async function neutralLoop(p: NeutralHands, opts: { timeoutMs?: number }): Promise<Neutral> {
   const end = Date.now() + (opts.timeoutMs ?? 5000);
+  // One at a time per client (a stopped tool and a stopping run may both ask): two that see the same window would press Escape twice, and the second opens the menu.
+  const client = (p as { bridge?: object }).bridge ?? p;
+  const mine = (settling.get(client) ?? Promise.resolve()).then(() => cleanup(() => neutralLoop(p, end))); // its own input passes a halted Player
+  settling.set(client, mine.catch(() => {}));
+  return mine;
+}
+const settling = new WeakMap<object, Promise<unknown>>();
+
+async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
   let clean = 0;
   await p.releaseAll().catch(() => {});
   let open: string[] = [];
