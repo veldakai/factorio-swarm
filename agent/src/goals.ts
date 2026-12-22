@@ -57,7 +57,7 @@ export type Charter = { name: string; version: number; text: string; profile: Re
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
 /** look names the look tool that would settle an unknown. */
-export type Verdict = { status: Status; reason: string; look?: string };
+export type Verdict = { status: Status; reason: string; look?: string; /** Set when the verdict is a teammate's word (beliefs.ts), not this agent's own look. */ source?: 'told' };
 export type Results = Map<string, Verdict>;
 /** since: goal id to the tick from which its check held at every evaluation; the caller keeps it between evaluations (sustainMinutes goals). */
 export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number>; looks?: Map<string, LookSample[]>;
@@ -189,13 +189,11 @@ export function evaluate(charter: Charter, input: EvalInput): Results {
   const out: Results = new Map();
   const visit = (g: Goal): Verdict => {
     const kids = (g.children ?? []).map(visit);
-    let v = g.check ? runCheck(g.check, input) : rollUp(kids);
+    let v = g.check ? runCheck(g.check, input) : rollUp(g, kids, input.tick);
     if (g.check?.kind === 'rate' && g.sustainMinutes !== undefined) v = rateSustained(g, g.check, input.memory, { tick: input.tick, wall: 0 });
     else if (g.check?.kind === 'state' && g.check.is === 'working_count' && g.sustainMinutes !== undefined) v = windowed(g, g.check, input);
     else if (g.check && g.sustainMinutes !== undefined) v = sustained(g, v, input);
-    if (g.deadlineHours !== undefined && v.status !== 'done' && input.tick >= g.deadlineHours * TICKS_PER_HOUR) {
-      v = { status: 'late', reason: `not done after ${g.deadlineHours} game hours (${v.reason})`, ...(v.look ? { look: v.look } : {}) };
-    }
+    if (g.check) v = dated(g, v, input.tick);
     out.set(g.id, v);
     return v;
   };
@@ -277,7 +275,15 @@ function windowed(g: Goal, c: { entity: string; count: number }, input: EvalInpu
   return { status: 'not_done', reason: `${text}; ${stopped} stopped (no fuel, output full, or idle in two looks in a row: the window starts again), ${stale} with a stale look, ${seen} looked at` };
 }
 
-function rollUp(kids: Verdict[]): Verdict {
+/** A goal that is not done at its deadline is late. */
+function dated(g: Goal, v: Verdict, tick: number): Verdict {
+  if (g.deadlineHours === undefined || v.status === 'done' || tick < g.deadlineHours * TICKS_PER_HOUR) return v;
+  return { status: 'late', reason: `not done after ${g.deadlineHours} game hours (${v.reason})`, ...(v.look ? { look: v.look } : {}) };
+}
+
+/** The verdict of a goal without a check of its own, from the verdicts of its parts. */
+export function rollUp(g: Goal, kids: Verdict[], tick: number): Verdict { return dated(g, parts(kids), tick); }
+function parts(kids: Verdict[]): Verdict {
   const n = kids.length;
   const count = (s: Status) => kids.filter((k) => k.status === s).length;
   if (count('done') === n) return { status: 'done', reason: `all ${n} done` };
@@ -287,6 +293,13 @@ function rollUp(kids: Verdict[]): Verdict {
   }
   return { status: 'unknown', reason: rest };
 }
+
+/** The leaf goals of a part. */
+export const tasksOf = (g: Goal): Goal[] => (g.children?.length ? g.children.flatMap(tasksOf) : [g]);
+/** The leaf goals of a part that are unknown in these verdicts (the part is not done while there is one). */
+export const unknownIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filter((t) => !t.later && results.get(t.id)?.status === 'unknown');
+/** The leaf goals of a part whose last look says they do not hold (an old look is unknown, not broken). */
+export const brokenIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filter((t) => !t.later && ['not_done', 'late'].includes(results.get(t.id)?.status ?? ''));
 
 /** The first leaf, depth first, that is not done: what an operator would be handed. */
 export function next(charter: Charter, results: Results): Goal | undefined {

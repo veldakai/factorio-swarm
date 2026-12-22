@@ -4,17 +4,18 @@
 import type { Memory } from '../../rig/src/memory.ts';
 import { deathLine, DEATH_KIND, DEATH_SLICE_MS, type DeathFact, type DeathWatch } from './death.ts';
 import type { Pos } from '../../rig/src/senses.ts';
-import { createHash } from 'node:crypto';
+import { Beliefs, type LatchState } from './beliefs.ts';
 import { contradicted, knownLines, knownNames, knownSignature, knownThings, staleOf, toldLines } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
-import { drains, entityNames, evaluate, goalLatch, lookAgeSeconds, next, rateFrames, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
+import { entityNames, evaluate, rateFrames, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import type { Outcome, StopCause } from './loop.ts';
 import type { Span, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep, WatchSpec } from './upkeep.ts';
-import { afterDonePrompt, brokenIn, FREE_PLAY_SLOW_MS, FreePlay, tasksOf, unknownIn, type Team, type Unit } from './team.ts';
+import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, type Team, type Unit } from './team.ts';
 import type { Focus } from './filler.ts';
+export { charterSig, latchMatches, type LatchEntry, type LatchState } from './beliefs.ts';
 import { ALL_DONE_LINE, MODEL_BACK_LINE, MODEL_DOWN_LINE, WAITING_RESPAWN_LINE, plainWords, stageDoneLine, stageOpenLine, stuckLine } from './chat-words.ts';
 
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
@@ -28,16 +29,6 @@ export const WAIT_RECHECK_MS = 2 * 60_000;
 export const MAX_HELP_TURNS = 8;
 /** A stage end that has not closed this long after every goal first read done is said once on the board and in a span, with what is open. */
 export const STAGE_BOUND_MS = 6 * 60_000;
-/** What the driver keeps of one goal between evaluations: whether it latched done, why, when, and the model attempts and look turns spent on it. */
-export type LatchEntry = { done: boolean; reason: string; tick: number; attempts: number; lookTurns: number };
-/** The latched state of one charter run, saved by the resume keeper and handed back to a run of the same charter name and version. */
-export type LatchState = { charter: string; version: number; /** Hash of the charter's goal tree (charterSig): a seed with another or no sig seeds nothing. */ sig?: string; goals: Record<string, LatchEntry>; /** The 'all goals done' line was said in this game (the file belongs to one game): a restart does not say it again. */ doneSaid?: true };
-const stable = (v: unknown): unknown => Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, stable(x)])) : v;
-const sigGoal = (g: Goal): unknown => ({ id: g.id, kind: g.kind, check: g.check, sustainMinutes: g.sustainMinutes, deadlineHours: g.deadlineHours, later: g.later, ...(g.duty ? { duty: true } : {}), children: g.children?.map(sigGoal) });
-/** A short hash of the goal tree (ids, kinds, checks, sustain minutes, limits) in stable key order: an edited goal changes it, a retitled one does not. */
-export function charterSig(c: { goals: Goal[] }): string { return createHash('sha256').update(JSON.stringify(stable(c.goals.map(sigGoal)))).digest('hex').slice(0, 16); }
-/** Whether a saved latch belongs to this charter: name, version and goal sig all equal. */
-export const latchMatches = (s: LatchState | undefined, c: { name: string; version: number; goals: Goal[] }): s is LatchState => !!s && s.charter === c.name && s.version === c.version && s.sig === charterSig(c);
 
 /** A stand-by model call at least this often (stay mode). */
 export const STAND_BY_MS = 5 * 60_000;
@@ -101,9 +92,9 @@ export type DriverOptions = {
   team?: Team;
   /** Whether an entity is one this agent placed (known list: the others are marked as not yours). */
   mine?: (name: string, position: Pos) => boolean;
-  /** Called with the latched state after every evaluation (a snapshot the caller may keep). */
+  /** Called with the goal progress after every evaluation (a snapshot the caller may keep). */
   onLatch?: (s: LatchState) => void;
-  /** The state a run of the same game left: goals of the same charter name and version that were latched done stay done, attempts and look turns carry on. */
+  /** The state a run of the same game left: goals of the same charter name and version that were done stay done, attempts and look turns carry on. */
   seed?: LatchState;
   /** Death and respawn (agent/src/death.ts): after each tool a cheap read tells if the character died; the task then ends at once, the respawn is awaited without a model call, and the unit is released with the reason. */
   death?: DeathWatch;
@@ -134,7 +125,7 @@ export type CharterResult = {
   claims: Claim[];
   /** Tasks that ended at their step cap. They count as attempts, not as errors. */
   capped: number;
-  /** Blocked claims that contradicted Memory or a latched goal and were refused (an attempt, not a blocked verdict). */
+  /** Blocked claims that contradicted Memory or a goal done before and were refused (an attempt, not a blocked verdict). */
   refusedBlocked: number;
   /** Refuel rounds the upkeep rung ran by itself. */
   upkeepRounds: number;
@@ -191,11 +182,8 @@ export function goalText(charter: Charter, goal: Goal, verdict: Verdict | undefi
   return lines.join('\n');
 }
 
-const flatten = (gs: Goal[], depth = 0, later = false): { g: Goal; depth: number; later: boolean }[] =>
-  gs.flatMap((g) => { const l = later || !!g.later; return [{ g, depth, later: l }, ...flatten(g.children ?? [], depth + 1, l)]; });
-
 /** "all 6 goals done (5 tasks, 1 milestones)": counts the goals the tree lists, later ones apart. */
-function completeText(nodes: { g: Goal; later: boolean }[]): string {
+function completeText({ nodes }: Beliefs): string {
   const now = nodes.filter((n) => !n.later), later = nodes.length - now.length;
   const part = `${now.filter((n) => n.g.kind === 'task').length} tasks, ${now.filter((n) => n.g.kind === 'milestone').length} milestones`;
   return later ? `all ${now.length} goals not marked later done (${part}); ${later} later goals open` : `all ${now.length} goals done (${part})`;
@@ -230,21 +218,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const { memory, events } = o;
   let charter = o.charter; // the planner may replace the tree
   const maxAttempts = o.limits?.maxAttempts ?? MAX_ATTEMPTS, maxFinal = o.limits?.maxFinalAttempts ?? MAX_FINAL_ATTEMPTS;
-  let nodes = flatten(charter.goals);
-  const latched = new Map<string, Verdict>();
-  const since = new Map<string, number>();
-  const looks = new Map<string, LookSample[]>(); // what each sustained working check saw, look by look
+  const b = new Beliefs({ charter, memory, events, moving: !!(o.stay && charter.next), ...(o.team ? { word: (id: string) => o.team!.toldGoal(id), owns: (id: string) => o.team!.owns(id) } : {}) });
   const attempts = new Map<string, number>();
-  const latchTicks = new Map<string, number>(); // the tick each goal latched, kept for the saved state
   const reports = new Map<string, string>();
   const blockedBy = new Map<string, string>(); // the reason of the last blocked claim on a goal, cleared by any other attempt
-  const doneCount = (r: Results) => nodes.filter((n) => r.get(n.g.id)?.status === 'done').length;
-  // Checks that are true only now (fuel, working, where a drill drops) are read again, with fresh looks, before the run is complete.
-  const finalsOf = () => nodes.filter((n) => !n.later && n.g.check && goalLatch(n.g) === 'final' && (!o.team || o.team.owns(n.g.id))).map((n) => n.g);
-  let finals = finalsOf();
 
   const span = o.tracer.startSpan('charter', { attributes: {
-    'swarm.agent': o.agent, 'swarm.charter': charter.name, 'swarm.charter_version': charter.version, 'swarm.goals_total': nodes.length,
+    'swarm.agent': o.agent, 'swarm.charter': charter.name, 'swarm.charter_version': charter.version, 'swarm.goals_total': b.nodes.length,
   } });
   // Task spans the runner opens without a parent hang under the charter span.
   // The cost of the model calls of the task in flight, read off their spans: a task that is killed never returns its total.
@@ -256,153 +236,66 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       setAttributes: (a) => { if (typeof a['swarm.cost_usd'] === 'number') inflight += a['swarm.cost_usd']; s.setAttributes(a); } };
   }, ...(o.tracer.record ? { record: o.tracer.record } : {}) };
 
-  // Evaluate from Memory. A goal whose check is latched stays done once it was; final ones are also kept in live (the verdict now).
-  let live: Results = new Map();
-  let lastTick = 0; // the tick of the last evaluation, for the age of the looks in the summary
-  const check = async (quiet = false, final = false): Promise<Results> => {
+  /** Evaluates the goals from Memory, squares them with the teammates' words on the board, saves the state and, unless quiet, writes the evaluate span. */
+  const check = async (quiet = false, final = false): Promise<void> => {
     const tick = await o.clock.tick();
-    lastTick = tick;
-    const raw = evaluate(charter, { memory, events, tick, since, looks, final });
-    live = raw;
-    const out: Results = new Map();
-    // Team: a goal of a unit a teammate finished reads done by its word. This agent's own later look at such an entity that reads not_done wins:
-    // the unit stops being told and is re-opened on the board with the reason (once).
-    if (o.team) for (const n of nodes) {
-      const t = n.g.check ? o.team.toldGoal(n.g.id) : undefined;
-      if (t && o.team.contradicts(n.g, raw.get(n.g.id))) o.team.dropTold(o.team.unitOf(n.g.id)?.id ?? '', `${t.by}'s word contradicted by my own look: ${n.g.id}: ${raw.get(n.g.id)!.reason}`.slice(0, 200));
-    }
-    const settle = (g: Goal): Verdict => {
-      const kids = (g.children ?? []).map(settle);
-      let v = latched.get(g.id) ?? raw.get(g.id)!;
-      let told = false;
-      if (!latched.has(g.id) && !g.check && kids.length && kids.every((k) => k.status === 'done')) { v = { status: 'done', reason: `all ${kids.length} done` }; told = kids.some((k) => toldMark.has(k)); }
-      if (v.status !== 'done') { const t = toldVerdict(g.id); if (t) { v = t; told = true; } }
-      if (told && !latched.has(g.id)) { if (!toldMark.has(v)) { v = { ...v, reason: `${v.reason} (told)` }; toldMark.add(v); } } // by word: never latched, so it can be withdrawn
-      else if (v.status === 'done' && !latched.has(g.id)) {
-        if (g.sustainMinutes !== undefined && g.check) v = { ...v, reason: `${v.reason} (held the full window once, at tick ${tick}: kept for the final check)` };
-        latched.set(g.id, v);
-        latchTicks.set(g.id, tick);
-        events.push({ tick, name: 'goal_done', data: { id: g.id } });
+    b.evaluate(tick, final);
+    if (o.team) {
+      // This agent's own later look at an entity of a told unit that reads not_done wins: the unit stops being told and is re-opened on the board with the reason (once).
+      for (const { g } of b.nodes) {
+        const t = g.check ? o.team.toldGoal(g.id) : undefined;
+        if (t && o.team.contradicts(g, b.now(g.id))) o.team.dropTold(o.team.unitOf(g.id)?.id ?? '', `${t.by}'s word contradicted by my own look: ${g.id}: ${b.now(g.id).reason}`.slice(0, 200));
       }
-      out.set(g.id, v);
-      return v;
-    };
-    for (const g of charter.goals) settle(g);
-    if (o.team) try { const back = await o.team.reopenContradicted(); if (back.length) o.tracer.startSpan('team_reopen', { parent: span, attributes: { 'swarm.team_reopened': back.join(','), 'swarm.team_contradicted': true } }).end(); } catch { /* the next evaluation does not retry: the unit stays dropped for this process */ }
-    // Team: the word follows the teller's knowledge: a unit this agent finished whose goals read not_done now is taken back on the board.
-    if (o.team) try { const w = await o.team.withdrawFailing(stageView(out)); if (w.length) o.tracer.startSpan('team_reopen', { parent: span, attributes: { 'swarm.team_withdrawn': w.join(',') } }).end(); } catch { /* the next evaluation asks again, at most once per unit per WITHDRAW_EVERY_MS */ }
-    emitLatch();
-    if (!quiet) {
-      // Progress reads the latch; the final evaluation reads the fresh verdict of every goal whose check can become untrue again.
-      const fresh = reported(out);
-      const shown = final ? fresh : out;
-      const ev = o.tracer.startSpan('evaluate', { parent: span, attributes: {
-        'swarm.goals_done': doneCount(shown), 'swarm.goals_total': nodes.length, 'swarm.tick': tick,
-        'swarm.finals_open': finalsOpen().length, 'swarm.final': final,
-      } });
-      for (const n of nodes) { const v = shown.get(n.g.id)!; ev.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}`, ...verdictAttrs(n.g, tick, fresh) }); }
-      ev.end();
+      const note = (attributes: Record<string, string | boolean>) => o.tracer.startSpan('team_reopen', { parent: span, attributes }).end();
+      try { const back = await o.team.reopenContradicted(); if (back.length) note({ 'swarm.team_reopened': back.join(','), 'swarm.team_contradicted': true }); } catch { /* the next evaluation does not retry: the unit stays dropped for this process */ }
+      // The word follows the teller's knowledge: a unit this agent finished whose goals read not_done now is taken back on the board.
+      try { const w = await o.team.withdrawFailing(b.standings()); if (w.length) note({ 'swarm.team_withdrawn': w.join(',') }); } catch { /* the next evaluation asks again, at most once per unit per WITHDRAW_EVERY_MS */ }
     }
-    return out;
-  };
-  /** Verdicts that came from a teammate's word on the board, not from this agent's own looks. */
-  const toldMark = new WeakSet<object>();
-  const toldAge = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
-  const toldVerdict = (id: string): Verdict | undefined => {
-    const t = o.team?.toldGoal(id);
-    if (!t) return undefined;
-    const v: Verdict = { status: 'done', reason: `told by ${t.by}${t.ageMs !== undefined ? ` ${toldAge(t.ageMs)} ago` : ''}` };
-    toldMark.add(v);
-    return v;
-  };
-  const finalsOpen = () => (o.team ? finalsOf() : finals).filter((g) => live.get(g.id)?.status !== 'done');
-  // Moving to the next stage (stay mode, the charter has a next): a draining goal that latched done earlier in the stage and does not hold now
-  // does not block; it is left to upkeep (the fuel upkeep and the next stage carry it). The last stage and a charter without next stay strict.
-  const leftToUpkeep = (): Goal[] => (o.stay && charter.next ? finalsOpen().filter((g) => drains(g) && latched.get(g.id)?.status === 'done') : []);
-  /** reported() for the team's unit decisions when moving on: a draining goal that latched done counts as held (left to upkeep), not as open or unknown. */
-  const stageView = (r: Results): Results => {
-    const v = reported(r);
-    if (!(o.stay && charter.next)) return v;
-    for (const n of nodes) if (drains(n.g) && latched.get(n.g.id)?.status === 'done' && v.get(n.g.id)?.status !== 'done') v.set(n.g.id, { status: 'done', reason: `held earlier, left to upkeep (now: ${v.get(n.g.id)?.reason ?? 'not looked at'})` });
-    return v;
+    emitLatch();
+    if (quiet) return;
+    // Progress shows what was reached once; the final evaluation shows what stands now.
+    const report = b.report(), shown = final ? report : b.reached();
+    o.tracer.startSpan('evaluate', { parent: span, attributes: { 'swarm.goals_done': b.countDone(shown), 'swarm.goals_total': b.nodes.length, 'swarm.tick': b.tick,
+      'swarm.finals_open': b.failing().length, 'swarm.final': final, ...b.attributes(shown, report) } }).end();
   };
   /** Blocked goals that no longer hold the stage: they move on as open duties. */
-  const duties = (): Blocked[] => (o.stay && charter.next ? setAside().filter((b) => lastTick - b.since >= STAGE_HOLD_TICKS) : []);
-  const blocking = (): Goal[] => { const left = new Set([...leftToUpkeep().map((g) => g.id), ...duties().flatMap((b) => [...b.goals.keys()])]); return finalsOpen().filter((g) => !left.has(g.id)); };
-  /** The verdicts as they stand now: a goal whose check can become untrue again (fuel, working, output, a rate) reads its fresh verdict, never the latch. */
-  const reported = (r: Results): Results => {
-    const out: Results = new Map();
-    const visit = (g: Goal): Verdict => {
-      const kids = (g.children ?? []).map(visit);
-      let v = r.get(g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' };
-      if (g.check && goalLatch(g) === 'final') v = live.get(g.id) ?? v;
-      else if (!g.check && v.status === 'done' && kids.some((k) => k.status !== 'done')) {
-        const l = live.get(g.id);
-        v = l && l.status !== 'done' ? l : { status: 'not_done', reason: `${kids.filter((k) => k.status !== 'done').length} of ${kids.length} parts not done now` };
-      }
-      if (v.status !== 'done') v = toldVerdict(g.id) ?? v;
-      out.set(g.id, v);
-      return v;
-    };
-    for (const g of charter.goals) visit(g);
-    return out;
+  const duties = (): Blocked[] => (o.stay && charter.next ? setAside().filter((x) => b.tick - x.since >= STAGE_HOLD_TICKS) : []);
+  /** The conditions that hold up the end of the stage or run. */
+  const blocking = (): Goal[] => { const left = new Set([...b.leftToUpkeep().map((g) => g.id), ...duties().flatMap((x) => [...x.goals.keys()])]); return b.failing().filter((g) => !left.has(g.id)); };
+  const nowReads = (g: Goal): string => b.now(g.id).reason;
+  const outline = (): string[] => {
+    const reached = b.reached(), broken = new Set(o.stay ? b.broken().map((g) => g.id) : []);
+    return b.nodes.filter((n) => n.g.check && !n.later).map((n) => { const v = reached.get(n.g.id)!; return `${'  '.repeat(Math.max(0, n.depth - 1))}[${v.status === 'done' && !broken.has(n.g.id) ? 'x' : ' '}] ${n.g.title}${v.source ? ` (${v.reason})` : ''}`; });
   };
-  /** swarm.verdict.ID is done, not_done, unknown or late as of the last read; swarm.verdict_age_s.ID is how old the look behind it is. */
-  const verdictAttrs = (g: Goal, tick: number, view: Results): Record<string, string | number> => {
-    const v = view.get(g.id);
-    if (!v) return {};
-    const told = toldMark.has(v) ? o.team?.toldGoal(g.id) : undefined;
-    if (told) return { [`swarm.verdict.${g.id}`]: v.status, [`swarm.verdict_source.${g.id}`]: 'told', [`swarm.told_by.${g.id}`]: told.by, ...(told.ageMs !== undefined ? { [`swarm.told_age_s.${g.id}`]: Math.round(told.ageMs / 1000) } : {}) };
-    const age = g.check ? lookAgeSeconds(memory, { tick, wall: 0 }, g.check) : undefined;
-    return { [`swarm.verdict.${g.id}`]: v.status, ...(age !== undefined ? { [`swarm.verdict_age_s.${g.id}`]: age } : {}) };
-  };
-  const lines = (r: Results): GoalLine[] => nodes.map((n) => ({ id: n.g.id, title: n.g.title, depth: n.depth, ...(r.get(n.g.id) ?? { status: 'unknown' as const, reason: 'not evaluated' }) }));
-  const outline = (r: Results, broken: Set<string>) => nodes.filter((n) => n.g.check && !n.later).map((n) => `${'  '.repeat(Math.max(0, n.depth - 1))}[${r.get(n.g.id)?.status === 'done' && !broken.has(n.g.id) ? 'x' : ' '}] ${n.g.title}${toldMark.has(r.get(n.g.id) ?? {}) ? ` (${r.get(n.g.id)!.reason})` : ''}`);
 
   let waitSinceCheck = 0, teamWaitMs = 0, idleTurns = 0, helpTurns = 0, toldSeen = '[]'; // toldSeen: the teammates' words the verdicts above were evaluated with
   const lookTurns = new Map<string, number>(); // look turns per unknown goal id
   const lookRefunds = new Map<string, number>(); // look turns not counted because they made progress, per goal
-  /** The latched state as a snapshot, for the resume file. */
   let doneSaid = false; // the 'all goals done' line was said (this run or, by the seed, an earlier run of the same game)
-  const latchState = (): LatchState => {
-    const goals: Record<string, LatchEntry> = {};
-    for (const n of nodes) {
-      const id = n.g.id, v = latched.get(id), a = attempts.get(id) ?? 0, l = lookTurns.get(id) ?? 0;
-      if (v || a || l) goals[id] = { done: !!v, reason: v?.reason ?? '', tick: latchTicks.get(id) ?? 0, attempts: a, lookTurns: l };
-    }
-    return { charter: charter.name, version: charter.version, sig: charterSig(charter), goals, ...(doneSaid ? { doneSaid: true as const } : {}) };
-  };
-  const emitLatch = () => { try { o.onLatch?.(latchState()); } catch { /* the keeper must never stop the run */ } };
-  // A seed from the same charter name, version and goal sig (an edited goal without a version bump seeds nothing): what latched done stays done as it was (a final goal is still read fresh by reported() and the final sequence).
-  if (latchMatches(o.seed, charter)) {
-    if (o.seed.doneSaid === true) doneSaid = true;
-    for (const n of nodes) {
-      const e = o.seed.goals[n.g.id];
-      if (!e) continue;
-      if (e.done && !latched.has(n.g.id)) { latched.set(n.g.id, { status: 'done', reason: e.reason }); latchTicks.set(n.g.id, e.tick); events.push({ tick: e.tick, name: 'goal_done', data: { id: n.g.id } }); }
-      // A goal that is not done starts the new process with its look turns back (the remembered looks are stale after a restart, the old count would
-      // end the run without one look) and at least 2 attempts left.
-      if (!e.done && e.attempts > 0) attempts.set(n.g.id, Math.max(0, Math.min(e.attempts, maxAttempts - 2)));
-    }
+  const emitLatch = () => { try { o.onLatch?.(b.save((id) => ({ attempts: attempts.get(id) ?? 0, lookTurns: lookTurns.get(id) ?? 0 }), doneSaid)); } catch { /* the keeper must never stop the run */ } };
+  const seed = o.seed;
+  if (b.load(seed)) {
+    doneSaid = seed.doneSaid === true;
+    // A goal that is not done starts the new process with its look turns back (the remembered looks are stale after a restart, the old count would
+    // end the run without one look) and at least 2 attempts left.
+    for (const [id, e] of Object.entries(seed.goals)) if (e && !e.done && e.attempts > 0) attempts.set(id, Math.max(0, Math.min(e.attempts, maxAttempts - 2)));
   }
   const refusedSources: { x: number; y: number }[] = []; // coal sources the final supply was refused at (by position): later final sequences skip them, not the others
   let tasks = 0, steps = 0, costUsd = 0, capped = 0, refusedBlocked = 0, upkeepRounds = 0, watchRounds = 0;
   const refusedWith = new Map<string, string>(); // goal id to what the agent knew when its blocked claim was refused
   const claims: Claim[] = [];
-  let results: Results = new Map();
   const end = (outcome: CharterResult['outcome'], detail: string, stopReason?: StopCause | 'planner'): CharterResult => {
     const spent = costUsd + inflight; // the task that was abandoned (killed) still cost what its calls cost
-    // The summary is the fresh verdict, not the latch: a goal that can decay and does not hold now is not reported done.
-    const shown = reported(results);
-    span.setAttributes({ 'swarm.outcome': outcome, 'swarm.tasks': tasks, 'swarm.steps': steps, 'swarm.cost_usd': spent, 'swarm.upkeep_rounds': upkeepRounds, 'swarm.watch_rounds': watchRounds, 'swarm.goals_done': doneCount(shown), 'swarm.capped_tasks': capped });
-    for (const n of nodes) { const v = shown.get(n.g.id); if (v) span.setAttributes({ [`swarm.goal.${n.g.id}`]: `${v.status}: ${v.reason}`, ...verdictAttrs(n.g, lastTick, shown) }); }
+    // The summary is what stands now: a goal that can decay and does not hold now is not reported done.
+    const shown = b.report();
+    span.setAttributes({ 'swarm.outcome': outcome, 'swarm.tasks': tasks, 'swarm.steps': steps, 'swarm.cost_usd': spent, 'swarm.upkeep_rounds': upkeepRounds, 'swarm.watch_rounds': watchRounds, 'swarm.goals_done': b.countDone(shown), 'swarm.capped_tasks': capped, ...b.attributes(shown, shown) });
     for (const c of claims) span.setAttributes({ [`swarm.claim.${c.goal}`]: `${c.status}: ${c.reason} | check ${c.check}: ${c.checkReason}` });
     if (outcome === 'complete') span.setStatus('OK'); else span.setStatus('ERROR', `${outcome}: ${detail}`);
     span.end();
-    return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: lines(shown), tasks, steps, costUsd: spent, claims, capped, refusedBlocked, upkeepRounds, watchRounds };
+    return { outcome, detail, ...(stopReason ? { stopReason } : {}), goals: b.nodes.map(({ g, depth }) => ({ id: g.id, title: g.title, depth, ...shown.get(g.id)! })), tasks, steps, costUsd: spent, claims, capped, refusedBlocked, upkeepRounds, watchRounds };
   };
 
-  // What Memory holds of what the agent built, for the prompts, and the entities the latched goals already stand for.
+  // What Memory holds of what the agent built, for the prompts, and the entities the goals done so far already stand for.
   const bodyAt = async (): Promise<Pos | undefined> => { try { return await o.where?.(); } catch { return undefined; } };
   const known = async (): Promise<string[]> => [...knownLines(memory, { tick: await o.clock.tick(), wall: 0 }, await bodyAt(), undefined, o.mine), ...(o.team ? toldLines(memory, o.team.now()) : [])];
   /** The machines a sustained working goal names, from Memory (hover and placement facts), for the watch round. */
@@ -427,7 +320,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return entityNames(c).flatMap((n) => staleOf(memory, now, n, from));
   };
   const burnerGoal = (g: Goal): boolean => { const c = g.check; return c?.kind === 'state' && 'entity' in c && entityNames(c).some((n) => BURNERS.includes(n)) && ['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status', 'on_resource'].includes(c.is); };
-  const doneEntities = (): string[] => nodes.filter((n) => latched.has(n.g.id) && n.g.check?.kind === 'state' && 'entity' in n.g.check).flatMap((n) => entityNames(n.g.check as { entity: string | string[] }));
+  const doneEntities = (): string[] => b.nodes.filter((n) => b.everDone(n.g.id) && n.g.check?.kind === 'state' && 'entity' in n.g.check).flatMap((n) => entityNames(n.g.check as { entity: string | string[] }));
   const contradiction = async (reason: string): Promise<{ entity: string; list: string[] } | undefined> => {
     const now = { tick: await o.clock.tick(), wall: 0 };
     const entity = contradicted(reason, knownNames(memory, now, doneEntities()));
@@ -452,7 +345,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const finalText = (knownList: string[]) => [
     `Charter ${charter.name} v${charter.version}: ${charter.text}`,
     'Final check: every goal below was true once, but these are true only right now. Look at each one again now (hover each machine, open the chest), fix what is no longer true, and look again. The run is complete only when all of them hold at the same time.',
-    ...finalsOpen().map((g) => `- ${g.title} (it counts when ${howChecked(g)}); now: ${live.get(g.id)?.reason ?? 'not looked at'}`),
+    ...b.failing().map((g) => `- ${g.title} (it counts when ${howChecked(g)}); now: ${nowReads(g)}`),
     ...knownList,
     ...(refusedSources.length ? ['A coal source was refused earlier in this run: do not take from it again. Use another source, or finish with status blocked and say which coal source you lack.'] : []),
     ...(reports.get(FINAL) ? [`last attempt reported: ${reports.get(FINAL)}`] : []),
@@ -471,27 +364,26 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const tick = await o.clock.tick();
     if (!p.due(ev, tick)) return false;
     replans++;
-    const r = await p.plan(ev, { goals: charter.goals, results, outcomes, tick, parent: span });
+    const r = await p.plan(ev, { goals: charter.goals, results: b.reached(), outcomes, tick, parent: span });
     costUsd += r.costUsd;
     planFail = r.kind === 'plan' ? undefined : `${r.kind}: ${r.reason}`;
     if (r.kind !== 'plan' || !r.changed) return false;
     charter = { ...charter, goals: r.goals };
-    nodes = flatten(charter.goals);
-    finals = finalsOf();
+    b.setCharter(charter);
     if (goalId) attempts.delete(goalId);
-    span.setAttributes({ 'swarm.goals_total': nodes.length, 'swarm.replans': replans });
-    results = await check();
+    span.setAttributes({ 'swarm.goals_total': b.nodes.length, 'swarm.replans': replans });
+    await check();
     return true;
   };
-  const newMilestones = () => nodes.filter((n) => n.g.kind === 'milestone' && results.get(n.g.id)?.status === 'done' && !seenMilestones.has(n.g.id)).map((n) => { seenMilestones.add(n.g.id); return n.g.id; });
+  const newMilestones = () => { const r = b.reached(); return b.nodes.filter((n) => n.g.kind === 'milestone' && r.get(n.g.id)?.status === 'done' && !seenMilestones.has(n.g.id)).map((n) => { seenMilestones.add(n.g.id); return n.g.id; }); };
 
   /** The final check, in code: refuel and hover every burner machine when a final check is open, look at production for the rate frames, evaluate (a span). */
   let chatAborted = false; // a chat line has stopped a final sequence in this run
   const finalSequence = async (): Promise<void> => {
-    results = await check(true, true); // the facts may have aged since the last evaluation; a final check, so reckoned fuel keeps its margin
+    await check(true, true); // the facts may have aged since the last evaluation; a final check, so reckoned fuel keeps its margin
     let ran = false;
     let chatWatch: ReturnType<typeof setInterval> | undefined;
-    const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': finalsOpen().length } });
+    const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': b.failing().length } });
     try {
       // The upkeep's supply is the one code path: coal from a remembered chest first, then the round. Without upkeep the plain round runs.
       // A chat line that arrives during the supply stops it at its next safe point (once; a line already waiting at the start does not), so the owner is not left waiting for the round.
@@ -502,7 +394,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       chatWatch = watch && !chatAtStart ? setInterval(() => { void watch().then((w) => { if (w) chatStop.abort(); }).catch(() => {}); }, 2000) : undefined;
       const sig = o.signal ? AbortSignal.any([o.signal, chatStop.signal]) : chatStop.signal;
       const supply = o.upkeep ? () => o.upkeep!.supply({ signal: sig, ...(refusedSources.length ? { skip: [...refusedSources] } : {}) }) : o.refuelRound;
-      if (supply && finalsOpen().length && !killed) {
+      if (supply && b.failing().length && !killed) {
         ran = true;
         try {
           const res = await supply();
@@ -520,8 +412,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (o.lookProduction && frames.length && !killed) { ran = true; try { await o.lookProduction(frames); } catch (e) { seq.setAttributes({ 'swarm.production_look': `failed: ${(e as Error).message}`.slice(0, 300) }); } }
     } finally {
       if (chatWatch) clearInterval(chatWatch);
-      if (ran && !killed) results = await check(false, true); // the evaluate span, whatever happened above (a kill has written its own)
-      seq.setAttributes({ 'swarm.finals_open_after': finalsOpen().length });
+      if (ran && !killed) await check(false, true); // the evaluate span, whatever happened above (a kill has written its own)
+      seq.setAttributes({ 'swarm.finals_open_after': b.failing().length });
       seq.end();
     }
   };
@@ -602,20 +494,20 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     playSig = sig;
     if (chat && waits.length) {
       const out = await standCall('You are stuck on part of the charter. A player said something in chat (it is in this prompt): answer it, and do what it asks if you can. Then call finish_task with status done and a short reason.', 'stuck_chat');
-      if (out.steps > 1) for (const b of waits) b.tries = ASKED; // it did something besides answering (a step beyond finish_task): the blocked goals get a fresh start
+      if (out.steps > 1) for (const x of waits) x.tries = ASKED; // it did something besides answering (a step beyond finish_task): the blocked goals get a fresh start
       return;
     }
     if (chat || fp.ready(o.stay?.helpEveryMs)) {
       const fsp = o.tracer.startSpan('free_play', { parent: span, attributes: { 'swarm.free_play_state': waits.length ? 'blocked' : 'after_done', 'swarm.free_play_changed': news, 'swarm.free_play_streak': fp.streak } });
       fp.begin(); news = false;
-      const text = afterDonePrompt({ goalsDone: doneCount(reported(results)), goalsTotal: nodes.length, blocked: waits.flatMap((b) => [...b.goals].map(([id, f]) => `- ${titleOf(id)}: ${f.at(-1)}`)), standing: [...await known(), ...await openDuties()], ...(lastLow ? { low: lastLow } : {}), research: researchLine(), board: o.team ? await o.team.boardLine().catch(() => 'the board could not be read.') : 'you play alone; what humans said in chat is in this prompt.' });
+      const text = afterDonePrompt({ goalsDone: b.countDone(b.report()), goalsTotal: b.nodes.length, blocked: waits.flatMap((x) => [...x.goals].map(([id, f]) => `- ${titleOf(id)}: ${f.at(-1)}`)), standing: [...await known(), ...await openDuties()], ...(lastLow ? { low: lastLow } : {}), research: researchLine(), board: o.team ? await o.team.boardLine().catch(() => 'the board could not be read.') : 'you play alone; what humans said in chat is in this prompt.' });
       const out = await standCall((chat ? 'A player said something in chat (it is in this prompt): answer it first, and do what it asks if you can.\n' : '') + text, 'stand_by');
       fsp.end();
       if (out.kind !== 'stopped' || limited(out)) fp.record(out.messages ?? []); // a stopped or failed turn is no turn without effect
       return;
     }
     if (fp.exhausted() && !exhaustedSaid) { exhaustedSaid = true; o.tracer.startSpan('team_wait', { parent: span, attributes: { 'swarm.team_wait_reason': `${waits.length ? 'nothing open but blocked goals' : 'all goals done'}; free-play turns exhausted (${fp.streak} in a row changed nothing); one slow turn every ${FREE_PLAY_SLOW_MS / 60_000} min` } }).end(); }
-    const ws = waits.length ? o.tracer.startSpan('stuck_wait', { parent: span, attributes: { 'swarm.wait_reason': `waiting, nothing else to do:${waitNote().slice(1)}`.slice(0, 500), 'swarm.wait_for': waits.flatMap((b) => [...b.goals.keys()]).join(',') } }) : undefined;
+    const ws = waits.length ? o.tracer.startSpan('stuck_wait', { parent: span, attributes: { 'swarm.wait_reason': `waiting, nothing else to do:${waitNote().slice(1)}`.slice(0, 500), 'swarm.wait_for': waits.flatMap((x) => [...x.goals.keys()]).join(',') } }) : undefined;
     await pause(Math.min(o.stay?.waitMs ?? pauseMs, 30_000));
     ws?.end();
   };
@@ -630,8 +522,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (;;) {
       if (killed) return;
       await upkeepStep();
-      results = await check(true);
-      if (finalsOpen().length || (!o.team && next(charter, results))) { fp.reset(); news = true; return; } // a goal stopped holding: work comes first
+      await check(true);
+      if (b.failing().length || (!o.team && b.nextOpen())) { fp.reset(); news = true; return; } // a goal stopped holding: work comes first
       await playSlice();
     }
   };
@@ -641,17 +533,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
    * and the caller moves on.
    */
   const advance = async (): Promise<CharterResult> => {
-    const open = duties().flatMap((b) => [...b.goals].flatMap(([id, f]) => { const g = nodes.find((n) => n.g.id === id)?.g; return g ? [{ goal: g, stage: charter.name, why: f.at(-1)! }] : []; }));
-    for (const d of open) memory.remember<Duty>(DUTY, d.goal.id, d, { tick: lastTick, wall: Date.now() });
-    const left = leftToUpkeep().filter((g) => !open.some((d) => d.goal.id === g.id));
-    if (left.length || open.length) o.tracer.startSpan('stage_left_to_upkeep', { parent: span, attributes: { 'swarm.left_to_upkeep': left.map((g) => `${g.id}: ${live.get(g.id)?.reason ?? 'not looked at'}`).join('; ').slice(0, 1000), 'swarm.left_count': left.length + open.length,
+    const open = duties().flatMap((x) => [...x.goals].flatMap(([id, f]) => { const g = b.nodes.find((n) => n.g.id === id)?.g; return g ? [{ goal: g, stage: charter.name, why: f.at(-1)! }] : []; }));
+    for (const d of open) memory.remember<Duty>(DUTY, d.goal.id, d, { tick: b.tick, wall: Date.now() });
+    const left = b.leftToUpkeep().filter((g) => !open.some((d) => d.goal.id === g.id));
+    if (left.length || open.length) o.tracer.startSpan('stage_left_to_upkeep', { parent: span, attributes: { 'swarm.left_to_upkeep': left.map((g) => `${g.id}: ${nowReads(g)}`).join('; ').slice(0, 1000), 'swarm.left_count': left.length + open.length,
       ...(open.length ? { 'swarm.open_duties': open.map((d) => `${d.goal.id}: ${d.why}`).join('; ').slice(0, 1000) } : {}) } }).end();
-    const leftText = left.length ? `; left to upkeep: ${left.map((g) => `${g.title} (${live.get(g.id)?.reason ?? 'not looked at'})`).join('; ')}`.slice(0, 600) : '';
+    const leftText = left.length ? `; left to upkeep: ${left.map((g) => `${g.title} (${nowReads(g)})`).join('; ')}`.slice(0, 600) : '';
     if (!doneSaid) {
       doneSaid = true; emitLatch();
       if (!o.team || await o.team.speaksFirst().catch(() => false)) await sayLine(open.length ? stageOpenLine(charter.name, charter.next!, open.map((d) => d.goal.title)) : stageDoneLine(charter.name, charter.next!));
     }
-    const how = open.length ? `${doneCount(reported(results))} of ${nodes.length} goals done; open duties: ${open.map((d) => `${d.goal.title} (${d.why})`).join('; ')}`.slice(0, 600) : completeText(nodes);
+    const how = open.length ? `${b.countDone(b.report())} of ${b.nodes.length} goals done; open duties: ${open.map((d) => `${d.goal.title} (${d.why})`).join('; ')}`.slice(0, 600) : completeText(b);
     return { ...end(open.length ? 'partial' : 'complete', `${how}; next stage ${charter.next}${leftText}`), advance: charter.next! };
   };
   /** One model turn of a stay-mode wait (the chat is in the prompt). */
@@ -673,7 +565,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** tries of a goal a person spoke about: due at once, with a full set of attempts. */
   const ASKED = -1;
   const blocked = new Map<string, Blocked>();
-  const setAside = (): Blocked[] => [...blocked.values()].filter((b) => !b.trying);
+  const setAside = (): Blocked[] => [...blocked.values()].filter((x) => !x.trying);
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
   const openDuties = async (): Promise<string[]> => dutyLines(memory, await gameTick(), charter, held);
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
@@ -685,28 +577,28 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   const bagNames = (): string[] => (memory.recall<{ name: string; count: number }[]>('inventory', 'me', { tick: 0, wall: 0 })?.value ?? []).filter((s) => s.count > 0).map((s) => s.name);
   /** Whether something changed that could end this block. */
-  const changedFor = async (b: Blocked): Promise<boolean> => bagNames().some((n) => !b.bag.has(n)) || await changeSig([...b.goals.keys()]) !== b.sig;
+  const changedFor = async (x: Blocked): Promise<boolean> => bagNames().some((n) => !x.bag.has(n)) || await changeSig([...x.goals.keys()]) !== x.sig;
   /** One line for the trace: what a wait is for (the blocked units and why, the research under way). */
   const waitNote = (): string => {
-    const lines = [...blocked].filter(([, b]) => !b.trying).map(([key, b]) => `${key} (${[...b.goals].map(([id, f]) => `${id}: ${f.at(-1)!.slice(0, 80)}`).join('; ')})`);
+    const lines = [...blocked].filter(([, x]) => !x.trying).map(([key, x]) => `${key} (${[...x.goals].map(([id, f]) => `${id}: ${f.at(-1)!.slice(0, 80)}`).join('; ')})`);
     if (!lines.length) return '';
     const hud = memory.recall<{ name: string; progress?: number } | null>('research', 'me', { tick: 0, wall: 0 })?.value;
     return `; blocked: ${lines.join(', ')}${hud ? `; research ${hud.name} at ${Math.round((hud.progress ?? 0) * 100)}%` : ''}; tried again after ${RETRY_TICKS.map((t) => t / 3600).join(', ')} minutes, sooner when the board or the research changes or the bag holds a new item`;
   };
-  const gameTick = async (): Promise<number> => { try { return await o.clock.tick(); } catch { return lastTick; } };
+  const gameTick = async (): Promise<number> => { try { return await o.clock.tick(); } catch { return b.tick; } };
   /** One line in game chat (directly, no model turn, so no human line is swallowed) and on the board. */
   const sayLine = async (line: string): Promise<void> => {
     try { await o.stay?.say?.(line); } catch { /* the board line stays */ }
     try { await o.team?.tell(line); } catch { /* the log line stays */ }
   };
-  const titleOf = (id: string): string => nodes.find((n) => n.g.id === id)?.g.title ?? id;
+  const titleOf = (id: string): string => b.nodes.find((n) => n.g.id === id)?.g.title ?? id;
   /** Ids in a reason become the goal's title: what is typed in chat is for people. */
-  const idTitles = (): Map<string, string> => new Map(nodes.map((n) => [n.g.id, n.g.title]));
+  const idTitles = (): Map<string, string> => new Map(b.nodes.map((n) => [n.g.id, n.g.title]));
   /** The agent has nothing else to do because of the blocked goals: each is said once in chat and on the board. */
   const sayBlocked = async (): Promise<void> => {
-    for (const b of setAside()) if (!b.said) {
-      b.said = true;
-      const line = stuckLine([...b.goals.keys()].map(titleOf).join('; '), plainWords([...b.goals.values()][0]?.at(-1) ?? '', idTitles()));
+    for (const x of setAside()) if (!x.said) {
+      x.said = true;
+      const line = stuckLine([...x.goals.keys()].map(titleOf).join('; '), plainWords([...x.goals.values()][0]?.at(-1) ?? '', idTitles()));
       o.tracer.startSpan('stuck_said', { parent: span, attributes: { 'swarm.stuck_line': line } }).end();
       await sayLine(line);
     }
@@ -720,7 +612,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const why = [...goals].map(([id, f]) => `${id}: ${f.at(-1)}`).join('; ');
     if (o.team && unit) try { await o.team.fail(unit, why.slice(0, 200)); } catch { /* the board line stays */ }
     for (const id of [key, ...ids]) { attempts.delete(id); reports.delete(id); blockedBy.delete(id); lookTurns.delete(id); }
-    results = await check();
+    await check();
     blocked.set(key, { goals, since: old?.since ?? t, at: t, tries: old ? old.tries + 1 : 0, trying: false, sig: await changeSig(ids), bag: new Set([...old?.bag ?? [], ...bagNames()]), said: old?.said ?? !ids.length });
     o.tracer.startSpan('team_park', { parent: span, attributes: { 'swarm.park_unit': key, 'swarm.park_reason': why.slice(0, 1000), 'swarm.parked': blocked.size } }).end();
   };
@@ -728,8 +620,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const takeBack = async (key: string, ids: string[], why: string): Promise<boolean> => !o.team || (await o.team.retryFailed([key], false, `retry: ${why}`).catch(() => [])).length > 0 || (await o.team.reopen(ids).catch(() => [])).length > 0;
   /** Before every turn: a block whose goals all hold now is over. */
   const closeHeld = async (): Promise<void> => {
-    const view = stageView(results);
-    for (const [key, { goals, trying }] of [...blocked]) if (goals.size && [...goals.keys()].every((id) => !nodes.some((n) => n.g.id === id) || view.get(id)?.status === 'done')) {
+    const view = b.standings();
+    for (const [key, { goals, trying }] of [...blocked]) if (goals.size && [...goals.keys()].every((id) => !b.nodes.some((n) => n.g.id === id) || view.get(id)?.status === 'done')) {
       if (!trying) await takeBack(key, [], 'its goals hold now');
       blocked.delete(key);
     }
@@ -794,8 +686,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
 
   /** The goals of a unit that do not hold now. */
-  const openIn = (unitId: string): string[] => { const u = o.team?.units.find((x) => x.id === unitId), view = stageView(results); return u ? tasksOf(u.goal).filter((g) => !g.later && view.get(g.id)?.status !== 'done').map((g) => g.id) : []; };
-  const playOn = async (): Promise<void> => { await upkeepStep(); await playSlice(); results = await check(true); };
+  const openIn = (unitId: string): string[] => { const u = o.team?.units.find((x) => x.id === unitId), view = b.standings(); return u ? tasksOf(u.goal).filter((g) => !g.later && view.get(g.id)?.status !== 'done').map((g) => g.id) : []; };
+  const playOn = async (): Promise<void> => { await upkeepStep(); await playSlice(); await check(true); };
   /** Only blocked goals are left. While one of them still holds the stage this tries one again or plays one slice, and says true; once none does, the stage may end. */
   const holdsStage = async (): Promise<boolean> => {
     if (duties().length === setAside().length) return false;
@@ -809,30 +701,30 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   o.team?.enableIdleWork(!!o.stay); // stay mode: an absent teammate's unit is taken over and idle time is work ahead; an evaluation run does neither
   const body = async (): Promise<CharterResult> => { try {
     await deadNow(); // the first read: the body this run starts with, so a death later shows as a new one (a run that starts dead recovers first)
-    results = await check();
+    await check();
     await replan('start');
-    if (o.planner && !nodes.length) return end('stopped', `planner: the start plan gave no goals (${planFail ?? 'not asked'})`, 'planner'); // an intent charter has no tree of its own
+    if (o.planner && !b.nodes.length) return end('stopped', `planner: the start plan gave no goals (${planFail ?? 'not asked'})`, 'planner'); // an intent charter has no tree of its own
     newMilestones();
     for (;;) {
       if (killed) return await killedResult;
       if (o.planner) await replan(o.planner.ownerChanged() ? 'owner_instruction' : 'tick');
       let goal: Goal | undefined;
       let unit: Unit | undefined;
-      let lookVerdict: Verdict | undefined; // the fresh verdict of a goal the latch calls done but a look must settle
+      let looking = false; // a turn for a goal that is unknown: a look must settle it
       try { await closeHeld(); } catch { /* the next turn tries again */ }
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;
-        try { turn = await o.team.assign(results, stageView(results)); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; results = await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
+        try { turn = await o.team.assign(b.reached(), b.standings()); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();
         if ((turn.kind === 'wait' || turn.kind === 'help') && await retryNext()) continue; // a blocked goal that is due comes before helping and waiting, after open work
         if (turn.kind === 'wait') {
-          if (await wakeTurn('wait')) { results = await check(); continue; }
+          if (await wakeTurn('wait')) { await check(); continue; }
           // Stay mode, team: the unit needs time. The waited goal is re-checked every WAIT_RECHECK_MS; after WAIT_WORK_AFTER_MS of standing a teammate's request, then a free-play turn (state waiting), takes the time.
           if (o.stay && !killed) {
             waitSinceCheck += TEAM_POLL_MS;
-            if (waitSinceCheck >= WAIT_RECHECK_MS) { waitSinceCheck = 0; results = await check(true); continue; }
+            if (waitSinceCheck >= WAIT_RECHECK_MS) { waitSinceCheck = 0; await check(true); continue; }
             if (teamWaitMs >= WAIT_WORK_AFTER_MS) {
-              const wt = await o.team.waitTurn(turn.reason, stageView(results), MAX_HELP_TURNS, lastLow);
+              const wt = await o.team.waitTurn(turn.reason, b.standings(), MAX_HELP_TURNS, lastLow);
               if (wt.kind === 'model') {
                 teamWaitMs = 0; waitSinceCheck = 0; helpTurns++; lastModelAt = Date.now(); lastIdleWhy = undefined;
                 const ws = o.tracer.startSpan('team_help', { parent: span, attributes: { 'swarm.team_help_job': wt.job, 'swarm.team_help_turn': helpTurns, 'swarm.team_help_waiting': true } });
@@ -848,8 +740,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
                 try { await wt.done?.({ messages: out.messages }); } catch { /* the mark lapses by itself */ }
                 costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps;
                 if (killed) return await killedResult;
-                if (out.kind === 'stopped' && !limited(out)) { if (out.reason === 'model_down' && await modelWait()) { results = await check(); continue; } return end('stopped', `${out.reason}: ${out.detail}`, out.reason); }
-                results = await check();
+                if (out.kind === 'stopped' && !limited(out)) { if (out.reason === 'model_down' && await modelWait()) { await check(); continue; } return end('stopped', `${out.reason}: ${out.detail}`, out.reason); }
+                await check();
                 continue;
               }
             }
@@ -867,18 +759,18 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         }
         if (turn.kind === 'end' && (turn.failed.length || setAside().length)) { // nothing is open but blocked units
           if (!o.stay || killed) return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
-          for (const [id, b] of [...blocked]) if (!b.goals.size && !turn.failed.includes(id)) blocked.delete(id); // a teammate's block that is over
+          for (const [id, x] of [...blocked]) if (!x.goals.size && !turn.failed.includes(id)) blocked.delete(id); // a teammate's block that is over
           for (const id of turn.failed) if (blocked.get(id)?.trying !== false) { const why = await o.team.failReason(id).catch(() => () => undefined); await block(id, openIn(id), (g) => why(g) ?? 'it failed on the board'); } // a teammate's, or from before a restart
           if (await holdsStage()) continue;
         }
         if (turn.kind === 'help') {
           const known = blocked.get(turn.unit.id);
           if (known) { known.at = await gameTick(); await playOn(); continue; } // a teammate tries a blocked unit again: that is this round's try, and no help job
-          const ht = await o.team.helpTurn(turn.unit, turn.partner, stageView(results), MAX_HELP_TURNS, await o.clock.tick(), lastLow);
+          const ht = await o.team.helpTurn(turn.unit, turn.partner, b.standings(), MAX_HELP_TURNS, await o.clock.tick(), lastLow);
           for (const n of o.team.takeNotices()) o.tracer.startSpan('team_note', { parent: span, attributes: { 'swarm.team_note': n.slice(0, 500) } }).end();
           if (ht.kind === 'idle') { // nothing is asked and nothing to do: no model call, unless a chat line or the stay timer wakes it; the stuck clock runs only now
             await upkeepStep();
-            if (await wakeTurn('help')) { results = await check(); continue; }
+            if (await wakeTurn('help')) { await check(); continue; }
             teamWaitMs += TEAM_POLL_MS;
             await sayBlocked();
             if (teamWaitMs > MAX_TEAM_WAIT_MS && !o.stay) return end('stuck', `team: nothing to take for ${Math.round(MAX_TEAM_WAIT_MS / 60000)} minutes (helping ${turn.unit.id})`);
@@ -901,40 +793,39 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           try { await ht.done?.({ messages: out.messages }); } catch { /* the mark lapses by itself */ }
           costUsd += out.costUsd; inflight = 0; tasks++; steps += out.steps;
           if (killed) return await killedResult;
-          if (out.kind === 'stopped' && !limited(out)) { if (o.stay && out.reason === 'model_down' && await modelWait()) { results = await check(); continue; } return end('stopped', `${out.reason}: ${out.detail}`, out.reason); }
-          results = await check();
+          if (out.kind === 'stopped' && !limited(out)) { if (o.stay && out.reason === 'model_down' && await modelWait()) { await check(); continue; } return end('stopped', `${out.reason}: ${out.detail}`, out.reason); }
+          await check();
           continue;
         }
         if (turn.kind === 'work') {
           unit = turn.unit; teamWaitMs = 0;
-          const b = blocked.get(unit.id);
-          if (b) b.trying = true; // open again on the board, by whoever
-          const view = stageView(results);
-          const open = [...tasksOf(unit.goal).filter((g) => !g.later && results.get(g.id)?.status !== 'done'), ...(o.stay ? brokenIn(unit.goal, view) : [])]; // or one that was done and broke
+          const set = blocked.get(unit.id);
+          if (set) set.trying = true; // open again on the board, by whoever
+          const open = b.open(unit.goal, !!o.stay);
           const spent = (g: Goal) => !!o.stay && (attempts.get(g.id) ?? 0) >= maxAttempts; // the unit's other goals come first
           goal = open.find((g) => !spent(g));
           if (!goal) {
             // No goal left to try but the unit is not done: a goal of it is unknown (its look is stale or missing). Look, as the unknown goal names.
-            const unk = unknownIn(unit.goal, view).filter((g) => !open.includes(g));
+            const unk = b.unknown(unit.goal).filter((g) => !open.includes(g));
             const fresh = unk.find((g) => (lookTurns.get(g.id) ?? 0) < MAX_LOOK_TURNS);
-            if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; lookVerdict = view.get(goal.id); }
+            if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; looking = true; }
             else if (!open.length && !unk.length && ++idleTurns <= 3) continue;
             else if (o.stay && !killed) {
               const ranOut = open.find((g) => !blockedBy.has(g.id));
               if (ranOut && await replan('attempts_exhausted', ranOut.id)) continue;
               const ids = [...open, ...unk].map((g) => g.id);
-              await block(unit.id, ids.length ? ids : [unit.id], (id) => (open.some((g) => g.id === id) ? lastReport(id) : unk.length ? `I cannot confirm it: ${view.get(id)?.reason}` : 'nothing to do'), unit);
+              await block(unit.id, ids.length ? ids : [unit.id], (id) => (open.some((g) => g.id === id) ? lastReport(id) : unk.length ? `I cannot confirm it: ${b.standing(id).reason}` : 'nothing to do'), unit);
               idleTurns = 0;
               continue;
             }
-            else return end('stuck', `team: unit ${unit.id} has no goal left but is not done${unk.length ? ` (still unknown after ${MAX_LOOK_TURNS} look turns each: ${unk.map((g) => `${g.id}: ${view.get(g.id)?.reason}`).join('; ').slice(0, 300)})` : ''}`);
+            else return end('stuck', `team: unit ${unit.id} has no goal left but is not done${unk.length ? ` (still unknown after ${MAX_LOOK_TURNS} look turns each: ${unk.map((g) => `${g.id}: ${b.standing(g.id).reason}`).join('; ').slice(0, 300)})` : ''}`);
           } else idleTurns = 0;
         }
       } else {
-        const aside = new Set(setAside().flatMap((b) => [...b.goals.keys()]));
-        goal = next(charter, new Map([...results].map(([id, v]) => [id, aside.has(id) ? { ...v, status: 'done' as const } : v]))); // other work first
+        const aside = new Set(setAside().flatMap((x) => [...x.goals.keys()]));
+        goal = b.nextOpen(aside); // other work first
         if (!goal && aside.size) {
-          goal = brokenIn({ ...finalGoal, children: charter.goals }, stageView(results)).find((g) => !aside.has(g.id));
+          goal = b.broken().find((g) => !aside.has(g.id));
           if (!goal && await holdsStage()) continue;
         }
       }
@@ -946,25 +837,25 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         const nowMs = o.team?.now() ?? Date.now();
         allDoneAt ??= nowMs;
         const passS = Math.round((nowMs - allDoneAt) / 1000);
-        const stillOpen = blocking().map((g) => `${g.id}: ${live.get(g.id)?.reason ?? 'not looked at'}`);
+        const stillOpen = blocking().map((g) => `${g.id}: ${nowReads(g)}`);
         // A team run is complete only when its own fresh final verdicts hold and every owner of a shared unit has a fresh verdict that holds too;
         // otherwise it is partial and names what is open. The "true right now" checks were tried once above and are not looped on.
         if (o.team) {
           const c = await o.team.completion(blocking().map((g) => g.id));
-          if (o.stay && charter.next) o.tracer.startSpan('stage_final_pass', { parent: span, attributes: { 'swarm.stage_open': stillOpen.join('; ').slice(0, 1000), 'swarm.stage_waiting': c.waiting.join('; ').slice(0, 1000), 'swarm.stage_left_to_upkeep': leftToUpkeep().map((g) => g.id).join(','), 'swarm.stage_seconds': passS } }).end();
+          if (o.stay && charter.next) o.tracer.startSpan('stage_final_pass', { parent: span, attributes: { 'swarm.stage_open': stillOpen.join('; ').slice(0, 1000), 'swarm.stage_waiting': c.waiting.join('; ').slice(0, 1000), 'swarm.stage_left_to_upkeep': b.leftToUpkeep().map((g) => g.id).join(','), 'swarm.stage_seconds': passS } }).end();
           if ((c.open.length || c.waiting.length) && o.stay && passS * 1000 >= STAGE_BOUND_MS && !boundSaid) {
             boundSaid = true;
-            const openText = [...blocking().map((g) => `${g.title}: ${live.get(g.id)?.reason ?? 'not looked at'}`), ...c.waiting.map((w) => w.replace(/^[^:]+(?=: )/, titleOf))];
+            const openText = [...blocking().map((g) => `${g.title}: ${nowReads(g)}`), ...c.waiting.map((w) => w.replace(/^[^:]+(?=: )/, titleOf))];
             const line = `Stage end not closed ${Math.round(passS / 60)} min after every goal read done. Still open: ${openText.join('; ') || 'nothing listed'}.`.slice(0, 600);
             o.tracer.startSpan('stage_final_pass', { parent: span, attributes: { 'swarm.stage_bound': line, 'swarm.stage_seconds': passS } }).end();
             try { await o.team.tell(line); } catch { /* the span keeps it */ }
           }
           if (!c.open.length && !c.waiting.length) {
-            if (!o.stay) return end('complete', completeText(nodes));
+            if (!o.stay) return end('complete', completeText(b));
             if (charter.next) return await advance();
             await standBy();
             if (killed) return await killedResult;
-            results = await check();
+            await check();
             continue;
           }
           if (o.stay && !killed) { // not proven now: the units go back to open and are worked again; or the partner's verdict is awaited
@@ -972,24 +863,24 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
             reopenedAt = back.length ? tasks : -1;
             if (back.length) o.tracer.startSpan('team_reopen', { parent: span, attributes: { 'swarm.team_reopened': back.join(',') } }).end();
             else { await upkeepStep(); await playSlice(30_000); }
-            results = await check();
+            await check();
             continue;
           }
-          return end('partial', `${completeText(nodes)}; team: every unit done on the board but not proven now. Open goals: ${c.open.join(', ') || 'none'}${c.waiting.length ? `; waiting for the partner's verdict: ${c.waiting.join('; ')}` : ''}`);
+          return end('partial', `${completeText(b)}; team: every unit done on the board but not proven now. Open goals: ${c.open.join(', ') || 'none'}${c.waiting.length ? `; waiting for the partner's verdict: ${c.waiting.join('; ')}` : ''}`);
         }
-        if (o.stay && charter.next) o.tracer.startSpan('stage_final_pass', { parent: span, attributes: { 'swarm.stage_open': stillOpen.join('; ').slice(0, 1000), 'swarm.stage_left_to_upkeep': leftToUpkeep().map((g) => g.id).join(','), 'swarm.stage_seconds': passS } }).end();
+        if (o.stay && charter.next) o.tracer.startSpan('stage_final_pass', { parent: span, attributes: { 'swarm.stage_open': stillOpen.join('; ').slice(0, 1000), 'swarm.stage_left_to_upkeep': b.leftToUpkeep().map((g) => g.id).join(','), 'swarm.stage_seconds': passS } }).end();
         if (!blocking().length) {
-          if (!o.stay) return end('complete', completeText(nodes));
+          if (!o.stay) return end('complete', completeText(b));
           if (charter.next) return await advance();
           await standBy();
           if (killed) return await killedResult;
-          results = await check();
+          await check();
           continue;
         }
         goal = finalGoal;
       }
       const n = attempts.get(goal.id) ?? 0;
-      if (!lookVerdict && n >= (final ? maxFinal : maxAttempts)) {
+      if (!looking && n >= (final ? maxFinal : maxAttempts)) {
         if (goal.id !== FINAL && await replan('attempts_exhausted', goal.id)) continue;
         if (o.team && unit && !o.stay) { await o.team.fail(unit, `${goal.id}: ${blockedBy.get(goal.id) ?? reports.get(goal.id) ?? 'not done'}`.slice(0, 200)); attempts.delete(goal.id); continue; }
         if (o.stay && !killed) {
@@ -1000,24 +891,23 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (blockedBy.has(goal.id)) return end('blocked', `${goal.id}: ${blockedBy.get(goal.id)} (declared blocked in ${n} attempts)`);
         return end('stuck', `${goal.id} not done after ${n} attempts; last report: ${lastReport(goal.id)}`);
       }
-      const staleBefore = lookVerdict ? (await hoverFor(goal, lookVerdict)).length : 0; // machines this look turn is to look at
+      const staleBefore = looking ? (await hoverFor(goal, b.standing(goal.id))).length : 0; // machines this look turn is to look at
       const hint = final ? undefined : o.planner?.hint(goal.id);
       const idLine = o.team ? `${await o.team.identityLine()}\n` : ''; // every prompt of a team agent starts with who it is
-      const view = stageView(results), was = blocked.get(unit?.id ?? goal.id);
+      const was = blocked.get(unit?.id ?? goal.id);
       const fails = (final ? [...new Set([...was?.goals.values() ?? []].flat())] : was?.goals.get(goal.id)) ?? [];
-      const retry = fails.length ? unblockLines(memory, lastTick, final ? blocking() : [goal], view, fails, await bodyAt()) : [];
-      const broken = new Set(o.stay ? brokenIn({ ...finalGoal, children: charter.goals }, view).map((g) => g.id) : []);
-      const verdict = lookVerdict ?? (broken.has(goal.id) ? view : results).get(goal.id);
-      const text = idLine + (final ? [finalText(await known()), ...retry].join('\n') : goalText(charter, goal, verdict, reports.get(goal.id), outline(results, broken), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, verdict), refuel: burnerGoal(goal), blocked: retry, duties: await openDuties() })
+      const retry = fails.length ? unblockLines(memory, b.tick, final ? blocking() : [goal], b.standings(), fails, await bodyAt()) : [];
+      const verdict = b.standing(goal.id);
+      const text = idLine + (final ? [finalText(await known()), ...retry].join('\n') : goalText(charter, goal, verdict, reports.get(goal.id), outline(), { ...(o.team && unit ? { team: await o.team.promptLines(unit) } : {}), known: await known(), hover: await hoverFor(goal, verdict), refuel: burnerGoal(goal), blocked: retry, duties: await openDuties() })
         + (hint ? `\nThe planner chose this goal now because: ${hint.reason}${hint.playbooks.length ? ` (playbooks that apply: ${hint.playbooks.join(', ')})` : ''}.` : '')) + await deathText();
       /** Whether what this turn works on holds now: the fresh verdict, so a goal that was done before and broke is not taken for repaired. */
-      const holdsNow = (r: Results): boolean => (final ? finalsOpen().length === 0 : stageView(r).get(goal!.id)?.status === 'done');
+      const holdsNow = (): boolean => (final ? !b.failing().length : b.standing(goal!.id).status === 'done');
       let stepNo = 0;
       /** The upkeep rung: before a model step, and as a filler of wait_until. The line is what the model is told. */
       const upkeepNow = async (boundary: boolean, signal: AbortSignal | undefined, withWatch: boolean): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> => {
         if (!o.upkeep || killed) return undefined;
         try {
-          const watch = withWatch ? await watchSpec(final ? finalsOpen() : [goal!]) : undefined;
+          const watch = withWatch ? await watchSpec(final ? b.failing() : [goal!]) : undefined;
           const r = await o.upkeep.step({ boundary, ...(signal ? { signal } : {}), ...(watch ? { watch } : {}) });
           if (!r) return undefined;
           if (r.ran && !r.watch) upkeepRounds++;
@@ -1025,7 +915,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           o.tracer.startSpan('upkeep', { parent: span, attributes: { 'swarm.upkeep_ran': r.ran, 'swarm.upkeep_ok': r.ok, 'swarm.upkeep_line': r.line.slice(0, 600), 'swarm.upkeep_round': upkeepRounds, 'swarm.watch': !!r.watch, 'swarm.watch_round': watchRounds } }).end();
           if (!r.watch) return { line: r.line, ran: r.ran, ok: r.ok };
           // The tour made fresh facts: sample the window now, so the check reads them even when the model does not look.
-          const now = holdsNow(await check(true));
+          await check(true);
+          const now = holdsNow();
           return { line: now ? `${r.line} The check for this goal now reads done: finish_task.` : r.line, ran: r.ran, ok: r.ok };
         } catch (e) { // reported to the model, never thrown
           return { line: `Fuel upkeep failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300), ran: true, ok: false };
@@ -1033,8 +924,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       };
       // What wait_until may fill its time with: the open goals' checks, a watch round when a sustained goal is open, upkeep as the driver runs it.
       o.filler?.setFocus(async () => {
-        const watch = await watchSpec(final ? finalsOpen() : [goal!]);
-        return { checks: (final ? finalsOpen() : nodes.filter((n) => !n.later && !latched.has(n.g.id)).map((n) => n.g)).flatMap((g) => (g.check ? [g.check] : [])),
+        const watch = await watchSpec(final ? b.failing() : [goal!]);
+        return { checks: (final ? b.failing() : b.nodes.filter((n) => !n.later && !b.everDone(n.g.id)).map((n) => n.g)).flatMap((g) => (g.check ? [g.check] : [])),
           ...(watch ? { watch: { machines: watch.machines } } : {}), upkeep: (s) => upkeepNow(true, s.signal, s.watch), tracer };
       });
       const hooks: TaskHooks = { beforeStep: async (signal) => (await upkeepNow(stepNo++ === 0, signal, true))?.line, afterTool: async (tool) => {
@@ -1045,7 +936,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           if (lostLine) return 'stop';
         }
         if (!tool.startsWith('look_')) return; // only a look adds a fact
-        return holdsNow(await check(true)) ? 'stop' : undefined;
+        await check(true);
+        return holdsNow() ? 'stop' : undefined;
       } };
       inflight = 0;
       const out = await runModel(text, tracer, hooks);
@@ -1056,24 +948,24 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         o.tracer.startSpan('team_lost', { parent: span, attributes: { 'swarm.team_lost': lostLine.slice(0, 300), 'swarm.team_lost_unit': unit?.id ?? '' } }).end();
         lostLine = undefined; tasks++; steps += out.steps; lastModelAt = Date.now();
         for (const g of tasksOf(unit!.goal)) attempts.delete(g.id); // a full set if it comes back
-        results = await check();
+        await check();
         continue;
       }
       tasks++; steps += out.steps; teamWaitMs = 0; lastModelAt = Date.now();
       if (diedReason) { // the character died during the task: not an attempt; the unit is released with the reason and the agent goes on after the respawn
         const why = diedReason;
-        if (lookVerdict) lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1)); else attempts.set(goal.id, n);
-        results = await check();
+        if (looking) lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1)); else attempts.set(goal.id, n);
+        await check();
         if (o.stay && unit && openIn(unit.id).length) await block(unit.id, openIn(unit.id), () => why, unit);
         else reports.set(goal.id, why.slice(0, REPORT_CHARS));
         continue;
       }
-      if (!lookVerdict) attempts.set(goal.id, n + 1); // a look turn is bounded by MAX_LOOK_TURNS alone
+      if (!looking) attempts.set(goal.id, n + 1); // a look turn is bounded by MAX_LOOK_TURNS alone
       blockedBy.delete(goal.id);
-      results = await check(); // after every task, so a claim is recorded next to what the checks say
-      if (lookVerdict && staleBefore) {
+      await check(); // after every task, so a claim is recorded next to what the checks say
+      if (looking && staleBefore) {
         // A look turn that looked at some of the stale machines but not all is not used up: the next one names what is left.
-        const fresh = reported(results).get(goal.id), left = fresh?.status === 'unknown' ? await hoverFor(goal, fresh) : [];
+        const left = await hoverFor(goal, b.standing(goal.id));
         const refunded = lookRefunds.get(goal.id) ?? 0;
         if (left.length && left.length < staleBefore && refunded < MAX_LOOK_REFUNDS) { lookRefunds.set(goal.id, refunded + 1); lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1)); }
       }
@@ -1086,27 +978,27 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           continue;
         }
         if (o.stay && out.reason === 'model_down' && await modelWait()) { // the model does not answer: not an attempt, wait and ask again
-          if (lookVerdict) lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1)); else attempts.set(goal.id, n);
+          if (looking) lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1)); else attempts.set(goal.id, n);
           continue;
         }
         return end('stopped', `${out.reason}: ${out.detail}`, out.reason);
       }
       if (out.claim?.status === 'blocked') {
-        // A blocked claim that says something does not exist while Memory (or a latched goal) holds it is not a verdict: it is refused with the list, as one attempt.
+        // A blocked claim that says something does not exist while Memory (or a goal done before) holds it is not a verdict: it is refused with the list, as one attempt.
         // After the first refusal of a goal a repeated claim stands unless the known list changed since; at most MAX_REFUSALS per run.
         const c = refusedBlocked >= MAX_REFUSALS ? undefined : await contradiction(out.claim.reason);
         const sig = knownSignature(memory, { tick: await o.clock.tick(), wall: 0 });
         if (c && refusedWith.get(goal.id) !== sig) {
           refusedWith.set(goal.id, sig);
           refusedBlocked++;
-          claims.push({ goal: goal.id, status: 'blocked', reason: out.claim.reason, check: results.get(goal.id)?.status ?? 'unknown', checkReason: `refused: contradicts what you built (${c.entity})` });
+          claims.push({ goal: goal.id, status: 'blocked', reason: out.claim.reason, check: b.reached().get(goal.id)?.status ?? 'unknown', checkReason: `refused: contradicts what you built (${c.entity})` });
           o.tracer.startSpan('claim', { parent: span, attributes: { 'swarm.goal_id': goal.id, 'swarm.claim_status': 'blocked', 'swarm.claim_reason': out.claim.reason.slice(0, 500), 'swarm.claim_refused': c.entity } }).end();
           reports.set(goal.id, `your blocked claim was refused: you said ${c.entity} is missing, but you built or looked at it. ${c.list.join(' ')}`.slice(0, 1500));
           continue;
         }
       }
       if (out.claim) {
-        const v: Verdict = final ? (finalsOpen().length ? { status: 'not_done', reason: `still open: ${finalsOpen().map((g) => g.id).join(', ')}` } : { status: 'done', reason: 'all final checks hold' }) : (o.stay ? stageView(results) : results).get(goal.id)!;
+        const v: Verdict = final ? (b.failing().length ? { status: 'not_done', reason: `still open: ${b.failing().map((g) => g.id).join(', ')}` } : { status: 'done', reason: 'all final checks hold' }) : (o.stay ? b.standing(goal.id) : b.reached().get(goal.id)!);
         const claim: Claim = { goal: goal.id, status: out.claim.status, reason: out.claim.reason, check: v.status, checkReason: v.reason };
         claims.push(claim);
         o.tracer.startSpan('claim', { parent: span, attributes: {

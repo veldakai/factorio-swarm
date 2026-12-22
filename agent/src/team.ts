@@ -22,8 +22,8 @@
 //      MAX_FREE_NOEFFECT in a row that changed nothing, until the board changes.
 import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task } from './board.ts';
 import type { Message } from './model.ts';
-import type { Goal, Charter, Results, Verdict } from './goals.ts';
-import { entityNames } from './goals.ts';
+import { contradictsWord } from './beliefs.ts';
+import { brokenIn, entityNames, tasksOf, unknownIn, type Goal, type Charter, type Results, type Verdict } from './goals.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { OwnershipMode } from './ownership.ts';
 import type { Pos } from '../../rig/src/senses.ts';
@@ -34,7 +34,6 @@ export type Unit = { id: string; title: string; goal: Goal; mode: Mode };
 
 const PLACEMENT = new Set(['on_resource', 'seen_at_least', 'output_into']);
 const SHARED_IS = new Set(['has_fuel', 'working_count', 'holds_item']);
-export const tasksOf = (g: Goal): Goal[] => (g.children?.length ? g.children.flatMap(tasksOf) : [g]);
 const isLab = (t: Goal) => t.check?.kind === 'state' && t.check.is === 'seen_at_least' && [t.check.entity].flat().includes('lab');
 const modeOf = (g: Goal): Mode => {
   const ts = tasksOf(g);
@@ -65,12 +64,6 @@ const placedFacts = (memory: Memory) => memory.keys('placed').map((k) => memory.
 
 /** How many machines of these names this agent placed. */
 export const ownCount = (memory: Memory, names: string[]): number => placedFacts(memory).filter((p) => names.includes(p.name)).length;
-
-/** The leaf goals of a unit that are unknown in these verdicts (the unit is not done while there is one). */
-export const unknownIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filter((t) => !t.later && results.get(t.id)?.status === 'unknown');
-
-/** The leaf goals of a unit whose last look says they do not hold (an old look is unknown, not broken). */
-export const brokenIn = (g: Goal, results: Results): Goal[] => tasksOf(g).filter((t) => !t.later && ['not_done', 'late'].includes(results.get(t.id)?.status ?? ''));
 
 export type Turn =
   | { kind: 'work'; unit: Unit; /** The board line, when this unit was taken over from an absent teammate. */ tookOver?: string }
@@ -194,24 +187,10 @@ export class Team {
     return undefined;
   }
 
-  /**
-   * Whether this agent's own look, taken after the teammate's word, says otherwise: its check over its own facts reads not_done and it looked
-   * since at the reported place of an entity of the goal (within a tile): a hover of it there, or a look around that covers the place and does not show it.
-   * A machine of the same name elsewhere (its own) is no contradiction.
-   */
+  /** Whether this agent's own later look at a reported place says otherwise than the teammate's word (beliefs.ts). */
   contradicts(g: Goal, own: Verdict | undefined): boolean {
-    const t = this.toldGoal(g.id), c = g.check, m = this.memory;
-    if (!t || !m || own?.status !== 'not_done' || c?.kind !== 'state' || !('entity' in c)) return false;
-    const names = entityNames(c), since = t.at ?? 0;
-    const near = (a: Pos, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) <= 1;
-    return t.built.filter((b) => names.includes(b.name)).some((b) =>
-      m.keys('at').some((k) => { const f = m.recall<{ name?: string; position?: Pos }>('at', k, ZERO); return !!f && f.wall > since && f.value.name === b.name && !!f.value.position && near(f.value.position, b); })
-      || m.keys('around').some((k) => {
-        const f = m.recall<{ rect?: { left_top: Pos; right_bottom: Pos }; entities?: { name: string; position?: Pos }[] }>('around', k, ZERO);
-        const r = f?.value.rect;
-        if (!f || f.wall <= since || !r || b.x < r.left_top.x || b.x > r.right_bottom.x || b.y < r.left_top.y || b.y > r.right_bottom.y) return false;
-        return !(f.value.entities ?? []).some((e) => names.includes(e.name) && (!e.position || near(e.position, b)));
-      }));
+    const t = this.toldGoal(g.id);
+    return !!t && !!this.memory && contradictsWord(this.memory, g, own, t.built, t.at ?? 0);
   }
 
   private readonly withdrawnAt = new Map<string, number>(); // unit id to the time this agent last took its report back

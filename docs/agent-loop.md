@@ -29,14 +29,24 @@ chat, board, death, goals, research, fuel
 
 ## Beliefs
 
-A goal has one record: `{ now, everDone, age }`.
+A goal has one record: `{ now, everDone, age }`, written by `evaluate(tick)`, which reads Memory once.
 
 | Kind of goal | Example | Counts as done when |
 |---|---|---|
 | Milestone | a lab was built, automation researched | `everDone` |
 | Condition | the drill feeds a furnace, the boiler has fuel | `now` is done |
 
-One function, `standing(goal)`, applies this table. Nothing else reads the latch.
+One function, `standing(goal)`, applies this table. Nothing outside `beliefs.ts` reads whether a goal
+latched. Three rules complete it:
+
+| Rule | Why |
+|---|---|
+| A goal without a check derives from how its parts stand | A part and its goals can never disagree |
+| A teammate's word counts as done with source `told` and its age, and is never written into the record | It can be withdrawn |
+| When the stage can move on, a condition that drains (fuel, contents, working) and held once stands | Upkeep carries it into the next stage; the trace and the summary still say what holds now (`report()`) |
+
+The order of work goes by `reached()`, what was done at least once: goals never done come before a
+condition that broke.
 
 ## Actions
 
@@ -90,7 +100,7 @@ Each step lands by itself with all tests green.
 | # | Step | State |
 |---|---|---|
 | 1 | Fix the stand-still; blocked goals no longer hold a stage | done |
-| 2 | One belief record | todo |
+| 2 | One belief record | done |
 | 3 | One model turn, one wait | todo |
 | 4 | Pure `decide`, driver reduced to a short loop | todo |
 | 5 | Tools and routines can be cancelled ([how](routines.md#stopping-a-call)) | done |

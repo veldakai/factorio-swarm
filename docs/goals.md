@@ -233,7 +233,7 @@ failing step). A run whose finals hold is complete without a model call. What is
 again after every task. Two such tasks that fail end the run as stuck (`limits.maxFinalAttempts`); with `--stay` they are tried again like any blocked goal.
 A look inside any task (`look_*`) is evaluated at once: a goal that turns done is latched and its task ends there.
 
-**Fresh verdicts.** A latched goal serves progress during the run. A goal whose check can become untrue again (every *final* check)
+**Fresh verdicts** (`agent/src/beliefs.ts`, rules in [agent-loop.md](agent-loop.md#beliefs)). A latched goal serves progress during the run. A goal whose check can become untrue again (every *final* check)
 is never reported from the latch at the end: the final `evaluate` span (`swarm.final` true) and the `charter` span carry
 `swarm.verdict.ID` = `done`, `not_done`, `unknown` or `late` read from the fresh looks, with `swarm.verdict_age_s.ID` (age of the look behind it) when a look
 exists, and `swarm.goal.ID` and the result's `goals` show the same. Goals that are latched kinds (placed, carried, researched) stay done.
