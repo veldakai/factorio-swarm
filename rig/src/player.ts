@@ -28,6 +28,19 @@ export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [
 export type View = { position: Pos; zoom: number; render_mode: string; density: number };
 
 const TILE_PX = 32; // pixels per tile at zoom 1 and density 1
+/** How far (tiles) the world point under the mouse may be from the one meant for the game's selection to speak for it. */
+const AIM_OFF = 0.35;
+/** Entity types a belt item turns or replaces when clicked on them. */
+const BELT_TYPES = ['transport-belt', 'underground-belt', 'splitter'];
+
+/** What the click is meant for: an entity (the game must have selected it) or a tile to build on. */
+type Meant = { entity: { name: string; position: Pos } } | { tile: Pos; belt: boolean };
+
+// What has to be read right before a click: where the screen is centred now and what the game has under the cursor.
+const AIM = `local P = game.get_player(A.player)
+local s = P.selected
+return helpers.table_to_json{position = P.position, zoom = P.zoom, density = P.display_density_scale, tick = game.tick,
+  moving = P.walking_state.walking, selected = s and {name = s.name, type = s.type, position = s.position} or nil}`;
 
 const VIEW = `local P = game.get_player(A.player)
 return helpers.table_to_json{position = P.position, zoom = P.zoom,
@@ -737,12 +750,45 @@ export class Player {
   }
 
   /**
+   * The last check before a click or a key that acts under the cursor. The camera follows the character, which may have
+   * moved since the mouse was put there (a walk that has just stopped, a belt under the feet, a push), so the point to
+   * click is worked out again from where it is now. `screen` is where the mouse is, `at` the world point it is meant for.
+   * An entity must be the selected one; a tile, while the mouse is still over it, must not have another tile's belt
+   * selected when a belt is in the hand. When that does not hold the mouse is moved once more; then nothing is clicked.
+   */
+  async aim(at: Pos, screen: Pos, meant: Meant): Promise<Result<{ screen: Pos }>> {
+    type Aim = View & { tick: number; moving?: boolean; selected?: SelfState['selected'] };
+    const read = (): Promise<Aim> => senses.query(this.bridge, AIM, { player: this.name });
+    for (let attempt = 0; ; attempt++) {
+      let now = await read();
+      if (now.moving) {
+        const stopped = await this.until(read, (x) => !x.moving, 600, 20);
+        if (!stopped.held) return { ok: false, reason: 'still walking: nothing clicked' };
+        now = stopped.value;
+      }
+      const fresh = this.toScreen(at, now);
+      if (!this.onScreen(fresh)) return { ok: false, reason: 'off screen: nothing clicked' };
+      const over = dist(this.toWorld(screen, now), at) <= AIM_OFF;
+      const s = now.selected ?? null;
+      const good = 'entity' in meant
+        ? s?.name === meant.entity.name && dist(s.position, meant.entity.position) < 0.01
+        // A tile: after one correction a drift that is left (a fast belt) is covered by the fresh point.
+        : over ? !(meant.belt && s && BELT_TYPES.includes(s.type) && dist(s.position, meant.tile) > 0.75) : attempt > 0;
+      if (good) return { ok: true, screen: fresh };
+      if (attempt > 0) return { ok: false, reason: 'the cursor is not on the target: nothing clicked', selected: s };
+      screen = fresh;
+      await this.moveMouse(screen);
+      await this.until(read, (x) => x.tick >= now.tick + 6, 800, 10);
+    }
+  }
+
+  /**
    * Hovers an entity and checks the game selected exactly it (by name and position). The cursor goes on the
    * entity's position first. In a forest a neighbour's selection box (a tree's reaches about 2 tiles above its
    * position) can cover that point and win, so when another entity is selected the cursor tries points around
    * and above the target until the target itself is selected.
    */
-  async select(e: { name: string; position: Pos }, attempt = 0): Promise<Result<{ screen: Pos }>> {
+  async select(e: { name: string; position: Pos }, attempt = 0): Promise<Result<{ screen: Pos; at: Pos }>> {
     const is = (h: SelfState['selected']) => h?.name === e.name && dist(h.position, e.position) < 0.01;
     // An open GUI covers the cursor: nothing in the world can be selected through it.
     const gui = (await this.self()).opened;
@@ -750,10 +796,11 @@ export class Player {
     if (attempt > 0) { // second try: other points on the entity than the first try used (a neighbour may cover the first)
       let last: SelfState['selected'] = null;
       for (const [dx, dy] of [...SELECT_OFFSETS.slice(4), ...SELECT_OFFSETS.slice(0, 4)]) {
-        const h = await this.hover({ x: e.position.x + dx, y: e.position.y + dy });
+        const at = { x: e.position.x + dx, y: e.position.y + dy };
+        const h = await this.hover(at);
         if (!h.ok) continue;
         last = h.selected;
-        if (is(h.selected)) return { ok: true, screen: h.screen };
+        if (is(h.selected)) return { ok: true, screen: h.screen, at };
       }
       return { ok: false, reason: 'not selectable', selected: last };
     }
@@ -766,13 +813,14 @@ export class Player {
       1800,
     );
     if (!r.value.ok) return r.value;
-    if (is(r.value.selected)) return { ok: true, screen: r.value.screen };
+    if (is(r.value.selected)) return { ok: true, screen: r.value.screen, at: e.position };
     let last = r.value.selected;
     for (const [dx, dy] of SELECT_OFFSETS) {
-      const h = await this.hover({ x: e.position.x + dx, y: e.position.y + dy });
+      const at = { x: e.position.x + dx, y: e.position.y + dy };
+      const h = await this.hover(at);
       if (!h.ok) continue;
       last = h.selected;
-      if (is(h.selected)) return { ok: true, screen: h.screen };
+      if (is(h.selected)) return { ok: true, screen: h.screen, at };
     }
     return { ok: false, reason: 'not selectable', selected: last };
   }
@@ -819,17 +867,25 @@ export class Player {
       return out;
     };
     let inv = [...before].map(([name, count]) => ({ name, count })); // the bag as last read
+    const aimed = await this.aim(sel.at, sel.screen, { entity: e });
+    if (!aimed.ok) return aimed;
+    await this.moveMouse(aimed.screen);
+    const v = await this.view();
     await this.call({ op: 'mouse_button', button: MOUSE.right, down: true });
     try {
       // The game starts mining within a moment. If the character is not mining and nothing came in after
       // 2.5 s the tile is out of reach, blocked or empty: say so at once instead of waiting out the timeout.
       const t0 = Date.now();
       const r = await this.until(
-        async () => ({
-          inv: (inv = (await this.self()).inventory),
-          mining: (await this.self()).mining.mining,
-          gone: (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length === 0,
-        }),
+        async () => {
+          const s = await this.self();
+          const gone = (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 })).length === 0;
+          // Held while a belt carries the character: the cursor follows the target, or a neighbour would be mined next.
+          if (!gone && s.selected && !(s.selected.name === e.name && dist(s.selected.position, e.position) < 0.01)) {
+            await this.moveMouse(this.toScreen(sel.at, { ...v, position: s.position! }));
+          }
+          return { inv: (inv = s.inventory), mining: s.mining.mining, gone };
+        },
         (s) => s.gone || total(s.inv) >= want || (!s.mining && Date.now() - t0 > 2500 && Object.keys(gained(s.inv)).length === 0),
         timeoutMs,
         want > 1 ? 250 : 100,
@@ -980,8 +1036,8 @@ export class Player {
    * walk false: takes no step; a spot that cannot be clicked from here is 'out of reach'.
    */
   async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Dir; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Dir }>> {
-    const info: { name: string | false; rot: boolean } = await senses.query(this.bridge,
-      'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, rot = r and r.supports_direction and true or false}',
+    const info: { name: string | false; type?: string | false; rot: boolean } = await senses.query(this.bridge,
+      'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, type = r and r.type or false, rot = r and r.supports_direction and true or false}',
       { item });
     const entity = info.name || null;
     if (!entity) return { ok: false, reason: 'item cannot be placed' };
@@ -997,6 +1053,12 @@ export class Player {
     if (!inClickReach({ x: pos.x - at.x, y: pos.y - at.y }, me.reach.build)) return { ok: false, reason: 'out of reach', distance: dist(at, pos) };
     // A stack picked fresh starts facing north (measured); one already in the hand keeps what this Player turned it to.
     let known: Dir | null = !me.cursor || me.cursor.name !== item ? 'north' : this.hand?.item === item ? this.hand.dir : null;
+    const belt = BELT_TYPES.includes(info.type || '');
+    // A belt clicked onto a standing belt turns it: only a caller that names a direction may ask for that.
+    if (belt && !want) {
+      const other = (await this.nearby(0.4, { center: pos, limit: 8 })).find((e) => BELT_TYPES.includes(e.type) && (!known || e.direction !== DIR_NUM[known]));
+      if (other) return { ok: false, reason: `${other.name} facing ${dirOf(other.direction) ?? other.direction} stands there: give a direction to turn it`, entity: other };
+    }
     const pick = await this.pickItem(item);
     if (!pick.ok) return pick;
     const c = await this.closeGui();
@@ -1006,11 +1068,16 @@ export class Player {
       known = want;
     }
     this.hand = known ? { item, dir: known } : null;
-    const h = await this.hover(pos);
-    if (!h.ok) return h;
     const standing = await this.nearby(0.5, { center: pos, names: [entity], limit: 1 }); // one there already (maybe another player's)?
     const n0 = await this.held(item);
-    await this.click(h.screen);
+    const h = await this.hover(pos);
+    if (!h.ok) return h;
+    const aimed = await this.aim(pos, h.screen, { tile: pos, belt });
+    if (!aimed.ok) {
+      if (!opts.keepCursor) { await this.clearCursor(); this.hand = null; }
+      return aimed;
+    }
+    await this.click(aimed.screen);
     // Placed means the item count dropped, not that a machine of that name is there: it may have stood there before.
     const used = await this.until(() => this.held(item), (n) => n < n0, 1000);
     const r = used.held ? await this.until(() => this.nearby(0.5, { center: pos, names: [entity], limit: 1 }), (e) => e.length > 0, 1000) : { held: false, value: [] as Entity[] };
@@ -1062,6 +1129,8 @@ export class Player {
     let cur = found.entity;
     for (let i = 0; i < 3 && cur.direction !== DIR_NUM[direction]; i++) {
       const before = cur.direction;
+      const aimed = await this.aim(sel.at, sel.screen, { entity: found.entity });
+      if (!aimed.ok) return { ...aimed, entity: cur, turnsLeft: turns(cur.direction) };
       await this.tap('rotate');
       const r = await this.until(() => this.nearby(0.5, { center: e.position, names: [e.name], limit: 1 }), (x) => x.length > 0 && x[0].direction !== before, 900);
       if (!r.held) return { ok: false, reason: `${e.name} did not turn (blocked by a neighbour?)`, entity: r.value[0] ?? cur, turnsLeft: turns(cur.direction) };
@@ -1294,7 +1363,9 @@ export class Player {
     for (let attempt = 0; attempt < 2; attempt++) {
       const sel = await this.select(want, attempt);
       if (!sel.ok) return attempt === 0 ? sel : why;
-      await this.click(sel.screen);
+      const aimed = await this.aim(sel.at, sel.screen, { entity: want });
+      if (!aimed.ok) { why = aimed; continue; }
+      await this.click(aimed.screen);
       const o = await this.until(() => this.opened(), (x) => x !== null, 1500);
       if (isWant(o.value)) return { ok: true, opened: o.value! };
       if (o.value) { // another entity's window: close it and try other points on the right one
@@ -1397,7 +1468,9 @@ export class Player {
         if (!g.ok) return { ...g, moved: start - last };
         const sel = await this.select(r.entity);
         if (!sel.ok) return { ...sel, moved: start - last };
-        await this.ctrlClick(sel.screen);
+        const aimed = await this.aim(sel.at, sel.screen, { entity: r.entity });
+        if (!aimed.ok) return { ...aimed, moved: start - last };
+        await this.ctrlClick(aimed.screen);
         const t = await this.until(() => this.held(item), (n) => n < last, 800);
         if (!t.held) return { ok: false, reason: 'nothing moved (full, or it does not take this item)', moved: start - last };
         last = t.value;
@@ -1463,7 +1536,9 @@ export class Player {
       if (!g.ok) return g;
       const sel = await this.select(r.entity);
       if (!sel.ok) return sel;
-      await this.ctrlClick(sel.screen);
+      const aimed = await this.aim(sel.at, sel.screen, { entity: r.entity });
+      if (!aimed.ok) return aimed;
+      await this.ctrlClick(aimed.screen);
       const t = await wait();
       if (!t.held) return { ok: false, reason: 'nothing taken (empty, or no output)' };
       return { ok: true, taken: t.value };

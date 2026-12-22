@@ -85,7 +85,7 @@ test('place: a spot that canPlace calls uncharted is reported as not charted', a
   Object.assign(p, {
     self: async () => ({ position: P(0, 0), reach: { build: 10, reach: 10, resource: 2.7 }, cursor: null }),
     standForClick: ok, pickItem: ok, closeGui: ok, clearCursor: ok, click: ok,
-    hover: async () => ({ ok: true, screen: { x: 0, y: 0 } }), nearby: async () => [], held: async () => 1,
+    hover: async () => ({ ok: true, screen: { x: 0, y: 0 } }), aim: async () => ({ ok: true, screen: { x: 0, y: 0 } }), nearby: async () => [], held: async () => 1,
     until: async () => ({ held: false, value: 1 }),
   });
   assert.deepEqual(await p.place('wooden-chest', P(0.5, 0.5)), { ok: false, reason: `not placed (blocked or out of reach): ${NOT_CHARTED}` });
