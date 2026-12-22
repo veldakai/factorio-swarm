@@ -889,6 +889,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "reviewing self-defence and fight"
+        },
+        {
+          "id": "exact-insert",
+          "title": "insert_into gives turrets and labs exactly the asked amount",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "measuring drop-cursor key, then exact insert"
         }
       ]
     },

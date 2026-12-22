@@ -564,3 +564,4 @@
 {"at":"2026-12-22T15:27:30.436Z","item":"look-threats","phase":"blocked","note":"committed on branch, not landed: swarm land fails only on belt-route timing test under load"}
 {"at":"2026-12-22T15:29:19.123Z","item":"fight","phase":"blocked","note":"committed on branch, not landed: base holds 5 unlanded commits of others, one breaks named-question.test.ts; belt-route timing tests fail under load"}
 {"at":"2026-12-22T15:30:58.085Z","item":"fight","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing self-defence and fight"}
+{"at":"2026-12-22T15:33:50.793Z","item":"exact-insert","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"measuring drop-cursor key, then exact insert"}
