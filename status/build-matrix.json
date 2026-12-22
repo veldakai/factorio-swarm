@@ -249,7 +249,7 @@
           "title": "Agents arm themselves from the team's chests",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review of 87c55c5..1e6c2dc before load into running game"
+          "note": "fixing: chat-cut search backoff, orders/urgent tests, attack with chat"
         }
       ]
     },
@@ -346,14 +346,14 @@
           "title": "Chest transfers move whole stacks",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review 6c03863..87c55c5 before load"
+          "note": "take_from without item: output or contents only; turret test limit 20 s"
         },
         {
           "id": "near-coordinates",
           "title": "A tool call finds the thing meant beside its coordinates",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review f5b0592..ccca6d7 before load"
+          "note": "rotate and pick_up_entity no longer redirected to a neighbour"
         }
       ]
     },
@@ -986,7 +986,7 @@
           "title": "Agents clear the nest that attacks the base, up to six spawners",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review of ccca6d7..6c03863: retry gate, bring text, terrain-blocked first group, stop conditions"
+          "note": "review clear-nest changes 1e6c2dc..4c4769f"
         }
       ]
     },
