@@ -888,7 +888,7 @@
           "title": "look_threats: see nests and pollution on the map, and defend in time",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review of 104ab57 threat board fixes"
+          "note": "second wave of an attack reaches every agent needed: five review findings"
         },
         {
           "id": "fight",
@@ -1307,7 +1307,7 @@
           "title": "clear_nest: destroy a small biter nest by turret creep and come back",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "live proof"
+          "note": "record phase: safe stop, window close before zoom, playbook"
         }
       ]
     },
