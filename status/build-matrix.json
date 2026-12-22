@@ -657,7 +657,7 @@
           "title": "Agents make and wear a submachine gun and heavy armour",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "gear_up routine and tool"
+          "note": "reviewing c72310e: gear_up tool, routine and duty"
         }
       ]
     },
