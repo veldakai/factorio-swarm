@@ -852,7 +852,7 @@
           "title": "Routine: self-feeding smelting column",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "designing and building build_smelter (previous line had the wrong agent name)"
+          "note": "reviewing 9012a43..e83a952 build_smelter"
         }
       ]
     },
