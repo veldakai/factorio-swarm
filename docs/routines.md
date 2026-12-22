@@ -17,6 +17,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 | `clear_nest` | 1 | working for a nest of at most 2 spawners and 3 small worms (live tested from a cold start); refuses bigger ones, see [clear_nest](#clear_nest) |
+| `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -500,6 +501,25 @@ health 250, window 1280 x 720:
 
 A nest of 4 spawners and 4 worms was not cleared in any of 3 earlier runs (too hurt, out of magazines, out of time;
 the character lived), so it is refused. Sizes in between are not tested.
+
+## repair_area
+
+`repairArea(x, y, radius)` (`rig/src/routines/repair-area.ts`, tool `repair_area`) repairs by hand: repair pack in the hand,
+left button held on each damaged thing until its health bar is gone. Turrets first (worst first), then belts, inserters,
+drills, poles, the rest.
+
+| Point | Behaviour |
+|---|---|
+| Knowing damage | health bars on screen, plus what an earlier call left damaged |
+| Packs | crafted when none is carried, enough for the damage seen (at most 20) |
+| Stops | a moving enemy within 20 tiles, a damage alert under a minute old, a stop signal, 120 s |
+| Returns | repaired, still damaged, what is missing, packs used |
+
+Duty: between model steps and while waiting, an agent within 30 tiles of a turret below 60 percent health repairs it and
+what is damaged within 8 tiles of it. At most once in 3 game minutes, not within 30 s of a fight, one agent per turret.
+
+Measured (2.1.25): 6 turrets at 5 to 60 percent and 10 belts at 30 percent, packs crafted on the way: 47 s, 4 packs. A
+biter arriving stopped it within 1 s. Inserters, drills and poles are not live tested.
 
 ## Facing
 

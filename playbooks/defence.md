@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 9
+version: 10
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -13,7 +13,7 @@ An `ATTACK at x, y` line, or a player saying so, comes before your goal.
 - The nearest agent goes: `fight` there, and says so. The other brings magazines or loaded turrets.
 - Carry a gun with 10 or more magazines. Alone against many: stay near your turrets.
 - Once researched, wear the submachine gun and heavy armour: `gear_up` (also after you died).
-- Afterwards replace what `fight` says was destroyed, repair, and check that the magazine belt is whole.
+- Afterwards replace what `fight` says was destroyed, repair (`repair_area` there: it takes repair packs, turrets first), and check that the magazine belt is whole.
 
 ## Why attacks come
 Pollution (per minute: boiler 30, burner drill 12, electric drill 10, assembler 4, furnace 2) spreads, and a nest the

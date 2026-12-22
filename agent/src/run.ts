@@ -41,6 +41,8 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { gearDuty, withGear } from './gear.ts';
+import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
+import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
@@ -332,13 +334,16 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
       const made = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick), roundTeam: boardRoundTeam(d.board, a.agent) } : {}) });
       const geared = withGear(made, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick }));
+      const team_ = d.board && a.team ? d.board : undefined;
+      const mended = withRepair(geared, repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick,
+        ...(team_ ? { claim: async (x) => (await team_.claimFuel(a.agent, [repairKey(x)], CLAIM_MS)).length > 0 } : {}) }));
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
       // A fuel round and a stand-by wait are watched for biters like a tool is.
-      const upkeep: typeof made = { ...geared, supply: (s) => coded(() => geared.supply(s)), step: (s) => coded(async () => {
+      const upkeep: typeof made = { ...mended, supply: (s) => coded(() => mended.supply(s)), step: (s) => coded(async () => {
         await notice.flush();
-        if (!defence) return geared.step(s);
+        if (!defence) return mended.step(s);
         await defence.defend();
-        const c = await stoppable((signal) => geared.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
+        const c = await stoppable((signal) => mended.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
         if (c.why === 'alarm') { await defence.defend(); return c.value ?? { ran: true, ok: false, line: 'Fuel upkeep was stopped by an attack.' }; }
         if (c.error !== undefined) throw c.error;
         return c.value;
