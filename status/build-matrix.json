@@ -896,7 +896,7 @@
           "title": "Docs match the code; history and stale status removed",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "rewrite README, roadmap, evaluation, workforce, lessons to current facts"
+          "note": "part 1 landed: README, roadmap, evaluation, workforce, lessons"
         }
       ]
     },
