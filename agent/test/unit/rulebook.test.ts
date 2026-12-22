@@ -112,7 +112,7 @@ test('ears: an instruction for me lands in the rulebook and is acknowledged in c
     book, me: 'Ada', owners: ['miro'],
     ask: { provider: provider({ 'from now on use yellow belts only': ['pattern', 'everyone', 0.95], 'Bob go mine': ['instruction', 'another_agent', 0.9], 'Ada how much iron?': ['question', 'me', 0.9], 'maybe a bus?': ['design', 'everyone', 0.9], mumble: ['chatter', 'nobody', 0.3] }) },
   });
-  const note = await ears.poll();
+  const note = (await ears.poll())!.replace(/^Earlier chat, handled already.*\n/m, '');
   assert.equal(book.all().length, 1);
   assert.equal(book.all()[0].words, 'from now on use yellow belts only');
   assert.equal(book.all()[0].speaker, 'miro');
@@ -315,7 +315,7 @@ test('chat bridge: an owner line the reflex cannot place gets an honest reply on
   const to = await hearWith('miro', 'ada do something', low);
   assert.equal(to.book.all().length, 0);
   assert.match(to.said[0], /could not tell what you meant/);
-  assert.match(to.note!, /could not tell what this is/); // the operator still reads it
+  assert.match(to.note!, /a teammate you play with: read it with the lines before it/); // the operator still reads it
   assert.deepEqual((await hearWith('miro', 'hmm maybe', low)).said, []);
 });
 

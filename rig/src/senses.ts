@@ -43,6 +43,7 @@ export type Entity = {
   amount?: number; // resources only
   minable: boolean;
   reachable?: boolean; // only with opts.reach: the character can reach it now (the cursor would not turn red)
+  marked?: true; // marked for deconstruction: the red cross a player sees on it
   dist: number; // from the query centre to the nearest point of the bounding box (0 when inside)
 };
 
@@ -222,7 +223,7 @@ for i = 1, math.min(#out, A.limit) do
   local proto = e.prototype
   res[i] = {name = e.name, type = e.type, position = e.position, box = e.bounding_box,
     direction = e.direction, amount = e.type == 'resource' and e.amount or nil,
-    minable = e.minable, dist = math.sqrt(out[i][2]),
+    minable = e.minable, dist = math.sqrt(out[i][2]), marked = e.to_be_deconstructed() or nil,
     reachable = A.reach and P.character and P.character.can_reach_entity(e) or nil}
 end
 return #res > 0 and J(res) or '[]'`;
@@ -324,7 +325,7 @@ local res = {}
 for i = 1, math.min(#out, A.limit) do
   local e = out[i][1]
   res[i] = {name = e.name, type = e.type, position = e.position, box = e.bounding_box, direction = e.direction,
-    amount = e.type == 'resource' and e.amount or nil, minable = e.minable, dist = math.sqrt(out[i][2])}
+    amount = e.type == 'resource' and e.amount or nil, minable = e.minable, dist = math.sqrt(out[i][2]), marked = e.to_be_deconstructed() or nil}
 end
 return #res > 0 and J(res) or '[]'`;
 
@@ -339,6 +340,7 @@ export function entitiesIn(b: Bridge, player: string, box: Box,
 export type Hovered = {
   name: string; type: string; position: Pos;
   status?: string; // defines.entity_status name (the coloured line under the name)
+  marked?: true; // marked for deconstruction: the red cross on it
   direction?: number; // belts, undergrounds, splitters and inserters only: the arrows a player sees (an inserter's is the side it picks up from)
   health?: { now: number; max: number };
   amount?: number; // ore tiles
@@ -401,6 +403,7 @@ end
 local faces = t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' or t == 'inserter'
 return J{name = e.name, type = t, position = e.position, electric = el, direction = faces and e.direction or nil,
   status = e.status and rev(defines.entity_status, e.status) or nil,
+  marked = e.to_be_deconstructed() or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
   contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;

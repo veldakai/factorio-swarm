@@ -120,7 +120,7 @@ test('fresh book in a running game: only the last 2 minutes of old chat are offe
   await book.rewindFresh(async () => 60000);
   assert.equal(book.heardUntil, 52800);
   const { e } = ears(book, 60000, lines);
-  const note = (await e.poll()) ?? '';
+  const note = ((await e.poll()) ?? '').replace(/^Earlier chat, handled already.*\n/m, '');
   const heard = lines.filter((l) => note.includes(l.text + '"') || note.includes(l.text + ' '));
   assert.ok(heard.length > 0, 'the recent lines are heard');
   assert.ok(heard.every((l) => l.tick > 52800), 'nothing older than 2 minutes: ' + heard.map((l) => l.tick));

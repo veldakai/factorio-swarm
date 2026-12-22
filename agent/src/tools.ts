@@ -239,7 +239,7 @@ export const lookAround: Tool = {
   description:
     'Look at the game screen: the entities (trees, rocks, buildings, ore tiles) and ore patches inside the visible area around you, nearest first. ' +
     'Prefer it to find what to mine, walk to or build next to. Returns counts of everything seen by name, the nearest `limit` entities with positions, ' +
-    'and the age of the answer; things move, so refresh after a while.',
+    'what a player marked for deconstruction (the red cross), and the age of the answer; things move, so refresh after a while.',
   input_schema: schema({ limit: bounded({ type: 'integer', description: 'Most entities to list, nearest first. Default 20.' }, 1, 50), refresh }, []),
   async run(h, i) {
     const limit = (i.limit as number | undefined) ?? 20;
@@ -247,7 +247,9 @@ export const lookAround: Tool = {
       const sorted = [...v.entities].sort((a, b) => a.dist - b.dist);
       const list = first(sorted, limit);
       const patches = first(v.resources, 10);
+      const crossed = sorted.filter((e) => e.marked).slice(0, 10);
       return {
+        ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
         area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) },
         found: v.entities.length, ...countBy(v.entities, (e) => e.name),
         entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist) })), entities_omitted: list.omitted,
@@ -266,7 +268,7 @@ function facing(type: string, n: number | undefined): { direction?: string; carr
 }
 
 function hoveredOut(v: Hovered): Record<string, unknown> {
-  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, health: v.health, amount: v.amount };
+  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), health: v.health, amount: v.amount };
   for (const k of ['contents', 'fuel', 'ammo'] as const) {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }

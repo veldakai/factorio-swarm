@@ -136,7 +136,9 @@ test('restart: a line answered 45 s later is not replayed; a line a model call h
   const file = path.join(dir, 'ears.json');
   try {
     const first = mk('ada', lines, spec, { book, now: async () => NOW, handledTicks: [], onHandled: (t) => writeEarsState(file, t) });
-    const note = (await first.ears.poll())!;
+    const all = (await first.ears.poll())!;
+    assert.match(all, /^Earlier chat, handled already.*how much coal.*I carry 40/m); // what was said before comes along as context
+    const note = all.replace(/^Earlier chat, handled already.*\n/m, '');
     assert.ok(note.includes('and this?') && !note.includes('how much')); // answered 45 s later: not again
     first.ears.handled();
     assert.deepEqual(readEarsState(file), [NOW - 500]);

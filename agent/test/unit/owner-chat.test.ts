@@ -67,7 +67,7 @@ test('an owner line is offered unless it is chatter, to nobody or plainly for th
     line(6, 'zed', 'nice base'), // a guest's chatter
   ];
   const { ears } = mk(lines, { 'what are you two': ['question', 'everyone'], 'use my chest': ['chatter', 'nobody'], 'carry on': ['chatter', 'nobody'], 'bo, bring coal': ['instruction', 'another_agent'], 'tell ada to stop': ['instruction', 'another_agent'], 'nice base': ['chatter', 'nobody'] });
-  const note = (await ears.poll())!;
+  const note = (await ears.poll())!.replace(/^Earlier chat, handled already.*\n/m, '');
   assert.match(note, /what are you two working on/);
   assert.ok(!note.includes('use my chest') && !note.includes('carry on')); // talk to nobody is not offered (a span says so)
   assert.ok(!note.includes('bo, bring coal'));
@@ -109,7 +109,7 @@ test('restart: an owner line 60 s old that no line of mine followed is heard aga
   const book = new Rulebook();
   book.setHeardUntil(NOW); // an earlier run took everything
   const { ears } = mk(lines, { 'sixty seconds': ['question', 'me'], 'exactly two': ['question', 'me'], 'too old': ['question', 'me'], 'a guest': ['question', 'me'], 'you answered': ['question', 'me'], 'unrelated chatter': ['question', 'me'] }, { book, now: async () => NOW });
-  const note = (await ears.poll())!;
+  const note = (await ears.poll())!.replace(/^Earlier chat, handled already.*\n/m, '');
   assert.match(note, /sixty seconds ago/);
   assert.ok(!note.includes('too old') && !note.includes('a guest') && !note.includes('you answered') && !note.includes('45 s later')); // answered 45 s later: not answered twice
   ears.handled();
@@ -132,7 +132,7 @@ test('restart: an owner line 60 s old that no line of mine followed is heard aga
 test('restart: a failing clock still hears the lines after heardUntil, and a failing first read is retried at the next poll', async () => {
   const book = new Rulebook(); book.setHeardUntil(5);
   const r = mk([line(4, 'hana', 'ada, old'), line(6, 'hana', 'ada, new')], { old: ['question', 'me'], new: ['question', 'me'] }, { book, now: async () => { throw new Error('no tick'); } });
-  const note = (await r.ears.poll())!;
+  const note = (await r.ears.poll())!.replace(/^Earlier chat, handled already.*\n/m, '');
   assert.match(note, /ada, new/); assert.ok(!note.includes('ada, old'));
   let fail = true;
   const r2 = mk([line(9, 'hana', 'ada, hello')], { hello: ['question', 'me'] }, { now: async () => 9, heard: async (s) => { if (fail) { fail = false; throw new Error('console'); } return [line(9, 'hana', 'ada, hello')].filter((l) => l.tick > s); } });
