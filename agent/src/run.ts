@@ -332,7 +332,10 @@ export function hideStoredSeeds(agentDir: string): void {
       const file = path.join(agentDir, name);
       const text = fs.readFileSync(file, 'utf8');
       const next = text.replace(/("(?:identity|game)"\s*:\s*)("(?:[^"\\]|\\.)*")/g, (_, key: string, value: string) => key + hideSeed(value));
-      if (next !== text) fs.writeFileSync(file, next);
+      if (next === text) continue;
+      const tmp = `${file}.tmp`; // a kill during the write leaves the old file whole
+      fs.writeFileSync(tmp, next);
+      fs.renameSync(tmp, file);
     } catch { /* no such file, or unreadable: its reader says so */ }
   }
 }

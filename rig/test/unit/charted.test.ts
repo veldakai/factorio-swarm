@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { canPlace, layBelt, NOT_CHARTED, shoreSpots, type BeltHands } from '../../src/build.ts';
 import { nearby, obstacles } from '../../src/senses.ts';
 import { Looks } from '../../src/looks.ts';
+import { Player } from '../../src/player.ts';
 
 const P = (x: number, y: number) => ({ x, y });
 const capture = (reply: string) => {
@@ -75,4 +76,17 @@ test('richness: the map is open and on the patch before the tile is picked', asy
   const r = await looks.richness({ resource: 'iron-ore', centroid: P(10, 10) }, { refresh: true });
   assert.ok(!r.ok && r.reason === 'no such ore charted near there');
   assert.deepEqual(log, ['open map', 'pan', 'pick tile', 'close map']);
+});
+
+test('place: a spot that canPlace calls uncharted is reported as not charted', async () => {
+  const bridge = { raw: async (r: { code: string }) => ({ ok: true, result: JSON.stringify(r.code.includes('place_result') ? { name: 'wooden-chest', rot: false } : [[false, false, true]]) }) };
+  const p = new Player(bridge as any, 'a1');
+  const ok = async () => ({ ok: true }) as any;
+  Object.assign(p, {
+    self: async () => ({ position: P(0, 0), reach: { build: 10, reach: 10, resource: 2.7 }, cursor: null }),
+    standForClick: ok, pickItem: ok, closeGui: ok, clearCursor: ok, click: ok,
+    hover: async () => ({ ok: true, screen: { x: 0, y: 0 } }), nearby: async () => [], held: async () => 1,
+    until: async () => ({ held: false, value: 1 }),
+  });
+  assert.deepEqual(await p.place('wooden-chest', P(0.5, 0.5)), { ok: false, reason: `not placed (blocked or out of reach): ${NOT_CHARTED}` });
 });
