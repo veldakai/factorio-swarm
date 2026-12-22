@@ -46,6 +46,8 @@ import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
+import { researchDuty, closeAlarm } from './research-duty.ts';
+import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
@@ -305,6 +307,25 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const unwatch = losses?.watch(d.lossEveryMs);
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
+    // Research never stands still (research-duty.ts): one line of state for every task, and the job of filling the queue.
+    const research = conn.tick ? researchDuty({
+      glance: () => researchGlance(powerHands(hands) as unknown as Player),
+      view: async () => {
+        const s = await hands.self();
+        if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
+        const v = await coded(() => hands.looks.technologies({ refresh: true }));
+        return v.ok ? v.value : undefined;
+      },
+      packs: async () => {
+        const v = await coded(() => hands.looks.production('10m', { refresh: true }));
+        const made = v.ok ? v.value.rows.filter((x) => x.item.endsWith('-science-pack') && (x.produced > 0 || x.consumed > 0)).map((x) => x.item) : [];
+        return made.length ? made : undefined;
+      },
+      ...(d.board && a.team ? { claim: async (ms: number) => (await d.board!.claimFuel(a.agent, ['research-queue'], ms)).length > 0 } : {}),
+      goals: async () => [...(charter ? [charter.text] : []), ...((await orders?.().catch(() => undefined)) ?? [])],
+      trouble: () => recentTrouble(),
+    }) : undefined;
+    const near = read ? closeAlarm(read) : undefined;
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
@@ -321,13 +342,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let title: string | undefined;
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
-      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}), ...(duringFight ? { duringFight } : {}),
+      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
-      ...(ears || wired || attack || armed || hooks?.beforeStep ? { beforeStep: async (signal) => {
+      ...(ears || wired || attack || armed || research || hooks?.beforeStep ? { beforeStep: async (signal) => {
         const call = await attack?.line(), order = await newOrders(), board = await wired?.beforeStep(), heard = await ears?.poll();
-        return [call, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [call, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || heard ? undefined : await research?.job(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -336,7 +357,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (d.model instanceof TwoModels) d.model.begin(goal); // d.model: the run's own model is wrapped for telemetry
       title = goal.match(/^Your goal (?:now|after that): (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
       // Safety net: owed lines the in-task follow-up (loop.ts) did not settle (the task ended on a text reply, a timeout, an error) are settled here, also when runTask throws.
-      try { return await runTask(taskOpts(goal, t, hooks)); }
+      const state = await research?.line();
+      try { return await runTask(taskOpts(state ? `${goal}\n${state}` : goal, t, hooks)); }
       finally {
         const owed = ears?.owedText(title);
         if (ears && owed) {
@@ -393,7 +415,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders } : {}), ...(losses ? { mend: () => losses.job() } : {}), ...(science ? { science: science.job } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders } : {}), ...(losses ? { mend: () => losses.job() } : {}), ...(science ? { science: science.job } : {}), ...(research ? { research: () => research.job() } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });

@@ -343,9 +343,9 @@ export class Looks {
     return out;
   }
 
-  /** Motor, kept here so tools reach it through the looks: starts or queues a technology through the research screen. */
-  startResearch(name: string) {
-    return research.startResearch(this.p, name);
+  /** Motor, kept here so tools reach it through the looks: starts or queues technologies through the research screen. */
+  startResearch(names: string[]) {
+    return research.startResearchAll(this.p, names);
   }
 
   /** Motor: sets an assembling machine's recipe through its window and the recipe picker. */

@@ -12,7 +12,7 @@ const stale = (m: any, name: string, x: number, y: number) => m.recall('at', `${
 const off = { at: async () => ({ ok: false, reason: 'off screen' }) }; // no hover re-records anything
 
 test('craft and start_research leave the looks of machines fresh', async () => {
-  for (const [tool, input] of [['craft', { recipe: 'iron-gear-wheel' }], ['start_research', { name: 'automation' }]] as const) {
+  for (const [tool, input] of [['craft', { recipe: 'iron-gear-wheel' }], ['start_research', { names: ['automation'] }]] as const) {
     const { hands, memory } = fakeHands({}, off);
     seed(memory, fact('stone-furnace', 3, 3));
     assert.equal((await run(tool, hands, input)).ok, true);

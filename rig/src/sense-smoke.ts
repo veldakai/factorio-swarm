@@ -11,7 +11,7 @@ import { readOpened } from './machines.ts';
 import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SLOTS } from './player.ts';
 import { readWindow } from './production.ts';
 import { INFO } from './recipes.ts';
-import { readView, searchText, techState } from './research.ts';
+import { readView, researchGlance, searchText, techState } from './research.ts';
 import { nearestUncharted, readShore, readShoreAvoiding } from './shore.ts';
 import { SHOWN_NAMES, shownName } from './shown-names.ts';
 import { readThreats } from './threats.ts';
@@ -88,6 +88,7 @@ export const READS: SenseRead[] = [
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
   read('research.ts', 'readView', (s) => readView(hands(s))),
+  read('research.ts', 'researchGlance', (s) => researchGlance(hands(s))),
   read('research.ts', 'techState', (s) => techState(hands(s), 'automation', searchText('automation'))),
   read('threats.ts', 'readThreats', (s) => readThreats(s.b, s.player, s.box)),
   read('shore.ts', 'readShore', (s) => readShore(hands(s), s.box, s.pos)),

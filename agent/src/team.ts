@@ -852,7 +852,7 @@ export const STAY_NEAR_BASE = 'Stay near the base: within about 100 tiles of the
 export function researchLine(memory: Memory): string {
   const t = memory.recall<{ current: { name: string; progress?: number } | null; queue: string[]; available?: { name: string }[]; researched?: string[] }>('technologies', 'me', { tick: 0, wall: 0 })?.value;
   if (!t) return 'not looked at yet: open the research screen (look_technologies) first.';
-  return `${t.researched?.length ?? 0} researched; now ${t.current ? `${t.current.name}${t.current.progress !== undefined ? ` at ${Math.round(t.current.progress * 100)}%` : ''}` : 'nothing (the lab is idle: start the next one)'}; queued ${t.queue.slice(0, 4).join(', ') || 'none'}; available to research: ${(t.available ?? []).slice(0, 8).map((x) => x.name).join(', ') || 'none known'}.`;
+  return `${t.researched?.length ?? 0} researched; now ${t.current ? `${t.current.name}${t.current.progress !== undefined ? ` at ${Math.round(t.current.progress * 100)}%` : ''}` : 'LABS IDLE (nothing is being researched: start the next one)'}; ${Math.max(0, t.queue.length - 1)} queued behind it (${t.queue.slice(1, 4).join(', ') || 'none'}); available to research: ${(t.available ?? []).slice(0, 8).map((x) => x.name).join(', ') || 'none known'}.`;
 }
 /** What a free-play turn after the charter is done knows, all of it facts the agent holds. */
 export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string; /** Goals that are blocked now, one line each: the turn is free because nothing else is open. */ blocked?: string[] };

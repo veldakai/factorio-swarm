@@ -259,7 +259,7 @@ test('each changing tool marks the kinds it can change as stale, and leaves the 
     mine: { name: 'iron-ore', x: 1, y: 1 }, pick_item: { item: 'wood' }, place: { item: 'i', x: 1, y: 1 }, craft: { recipe: 'r' },
     open_entity: { name: 'c', x: 1, y: 1 }, insert_into: { name: 'c', x: 1, y: 1, item: 'wood' }, take_from: { name: 'c', x: 1, y: 1 },
     pick_from_slot: { name: 'c', x: 1, y: 1, role: 'contents', slot: 1 }, put_in_slot: { name: 'c', x: 1, y: 1, role: 'contents', slot: 1 },
-    start_research: { name: 'automation' }, set_recipe: { name: 'assembling-machine-1', x: 1, y: 1, recipe: 'iron-gear-wheel' },
+    start_research: { names: ['automation'] }, set_recipe: { name: 'assembling-machine-1', x: 1, y: 1, recipe: 'iron-gear-wheel' },
     feed_lab: { name: 'lab', x: 1, y: 1, pack: 'automation-science-pack' },
     rotate: { name: 'transport-belt', x: 1, y: 1, direction: 'east' }, pick_up_entity: { name: 'transport-belt', x: 1, y: 1 },
     place_inserter: { x: 1, y: 1, carries: 'east', item: 'inserter' }, lay_belt: { from_x: 1, from_y: 1, to_x: 4, to_y: 1 }, setup_power: { name: 'lab', x: 1, y: 1 }, fix_power: { name: 'lab', x: 1, y: 1 },
@@ -374,9 +374,9 @@ test('research tools: look_technologies lists the queue and what can be started;
   assert.deepEqual([t.current.name, t.queue, t.available[0].name, t.available[0].packs, t.by_action], ['automation', ['automation'], 'lamp', { 'automation-science-pack': 1 }, []]);
   assert.equal(t.remembered, false);
   assert.equal((await run('look_technologies', hands)).remembered, true);
-  await run('start_research', hands, { name: 'lamp' });
+  await run('start_research', hands, { names: ['lamp', 'automation-2'] });
   assert.equal((await run('look_technologies', hands)).remembered, false); // starting research makes the screen stale
-  assert.deepEqual(calls.find((c) => c[0] === 'looks.startResearch')!.slice(1), ['lamp']);
+  assert.deepEqual(calls.find((c) => c[0] === 'looks.startResearch')!.slice(1), [['lamp', 'automation-2']]);
   const r = await run('set_recipe', hands, { name: 'assembling-machine-1', x: 3, y: 4, recipe: 'iron-gear-wheel' });
   assert.deepEqual(calls.find((c) => c[0] === 'looks.setRecipe')!.slice(1), [{ name: 'assembling-machine-1', position: { x: 3, y: 4 } }, 'iron-gear-wheel']);
   assert.equal(r.recipe, 'iron-gear-wheel');
@@ -384,7 +384,7 @@ test('research tools: look_technologies lists the queue and what can be started;
   assert.deepEqual(calls.find((c) => c[0] === 'looks.feedLab')!.slice(1), [{ name: 'lab', position: { x: 5, y: 6 } }, 'automation-science-pack', 10]);
   assert.equal(l.lab.status, 'working');
   const bad = fakeHands({}, { startResearch: async () => ({ ok: false, reason: 'already researched' }) });
-  assert.deepEqual(await run('start_research', bad.hands, { name: 'x' }), { ok: false, reason: 'already researched' });
+  assert.deepEqual(await run('start_research', bad.hands, { names: ['x'] }), { ok: false, reason: 'already researched' });
 });
 
 test('gather: arguments are checked (resource list, bounds at the edges) and the result is the routine result', async () => {

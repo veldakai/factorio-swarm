@@ -100,6 +100,8 @@ export type Tool = {
   deadlineSeconds?: (input: Record<string, unknown>) => number;
   /** Set on a long tool: asked twice a second while the call runs, a reason stops the call through its signal (a chat line, the character's death). Made anew for every call. */
   watch?: (hands: Hands) => () => Promise<StopReason | undefined>;
+  /** A short call that only an enemy close by or a hit on the body ends (RunTaskOptions.near), not a call for an attack elsewhere. */
+  nearOnly?: boolean;
   /**
    * ctx.signal is aborted when the call must stop (rig/src/cancel.ts): the tool ends within 2 s and returns what it did so far. The hands
    * know the signal too: after the abort every input throws Cancelled, whether the tool looks at ctx or not.
@@ -1420,11 +1422,13 @@ export const lookTechnologies: Tool = {
 export const startResearch: Tool = changing({
   name: 'start_research',
   description:
-    'Start researching a technology, or add it to the end of the research queue when one is already running: opens the research screen (T), searches the name, ' +
-    'clicks the technology and Start research, closes it. Research only advances while a powered lab holds the packs it needs (see feed_lab). ' +
-    'Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." or "technology was not queued".',
-  input_schema: schema({ name: { type: 'string', description: 'Technology name, for example "automation".' } }),
-  run: (h, i) => h.looks.startResearch(i.name as string),
+    'Start researching technologies, or add them to the end of the research queue when one is already running: opens the research screen (T) once, and for each ' +
+    'name in the order given searches it, clicks it and Start research, then closes the screen. Queue several at once (up to 4) so that the labs never stand still. Research only advances while a powered lab holds the packs it needs (see feed_lab). ' +
+    'Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." or "technology was not queued"; the other names are still queued, and the answer says what the queue holds.',
+  input_schema: schema({ names: { type: 'array', items: { type: 'string' }, description: 'Technology names in the order to research them, for example ["automation", "lamp"].' } }),
+  nearOnly: true, // a call for an attack far away does not end it: it takes seconds and the labs wait for it
+  deadlineSeconds: () => 90,
+  run: (h, i) => h.looks.startResearch(i.names as string[]),
 }, ['research', 'technologies']); // the queue and the HUD progress; inventory, entities and the map do not change
 
 export const setRecipe: Tool = changing({

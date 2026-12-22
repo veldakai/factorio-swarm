@@ -48,6 +48,8 @@ export type RunTaskOptions = {
   playbooks?: string[];
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
   beforeStep?: (signal: AbortSignal) => Promise<string | undefined>;
+  /** For tools marked nearOnly: made anew for each call, true when an enemy is close or the body was hit. Absent: such a tool is stopped like any other. */
+  near?: () => () => Promise<boolean>;
   /** Called after every tool call that ran, with its name. Returning 'stop' ends the task at once as done with no claim (the goal check turned done). Never throws into the run. */
   afterTool?: (tool: string) => Promise<'stop' | void>;
   /** Called once after every model call that the beforeStep text went into: ok is true when the call completed, false when it failed or ran out of time. Never throws into the run. */
@@ -350,9 +352,10 @@ export type ToolCall = {
  * the tool's own watch (a chat line, a death). A stopped call's result says why (interrupted) and what was done; when this returns the
  * hands are free: no key held, no window open, nothing on the cursor, and the call can send nothing any more. Throws what the tool throws.
  */
-export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void }): Promise<ToolCall> {
-  const { defence, meanwhile, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) ? defence : undefined;
-  const watch = own || guard || during ? async (): Promise<StopReason | undefined> => { during?.(); return (await own?.()) ?? ((await guard?.alarm()) ? 'alarm' : undefined); } : undefined;
+export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void; near?: RunTaskOptions['near'] }): Promise<ToolCall> {
+  const { defence, meanwhile, near, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) ? defence : undefined;
+  const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
+  const watch = own || alarm || during ? async (): Promise<StopReason | undefined> => { during?.(); return (await own?.()) ?? ((await alarm?.()) ? 'alarm' : undefined); } : undefined;
   const c = await stoppable((signal) => tool.run(hands, input, { signal }), { ...rest, hands: hands as StopHands, ...(watch ? { watch } : {}) });
   if (!c.why) {
     if ('error' in c) throw c.error;
@@ -381,7 +384,7 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
     if (bad) result = { ok: false, reason: `bad arguments: ${bad}` };
     else {
       try {
-        const c = await callTool(tool, o.hands, call.input, { limitMs, clock, ...(o.defence ? { defence: o.defence } : {}), ...(o.duringFight ? { meanwhile: o.duringFight } : {}) });
+        const c = await callTool(tool, o.hands, call.input, { limitMs, clock, ...(o.defence ? { defence: o.defence } : {}), ...(o.duringFight ? { meanwhile: o.duringFight } : {}), ...(o.near ? { near: o.near } : {}) });
         if (c.why === 'alarm') await o.defence?.defend();
         if (c.why) span.setAttributes({ 'swarm.tool.interrupted': c.why });
         if (c.why === 'shutdown' || (c.why === 'timeout' && !c.heeded)) {

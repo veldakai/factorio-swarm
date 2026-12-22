@@ -14,7 +14,7 @@ import type { Player, Result } from './player.ts';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A technology the labs can research now (what the research screen shows in yellow). */
-export type Tech = { name: string; units: number; seconds: number; packs: Record<string, number>; progress: number };
+export type Tech = { name: string; units: number; seconds: number; packs: Record<string, number>; progress: number; /** Recipes it unlocks, else the kind of bonus. */ unlocks?: string[] };
 /** What the research screen shows: the queue (first is current), what can be started, what completes by a game action. */
 export type ResearchView = {
   current: { name: string; progress: number } | null;
@@ -84,7 +84,9 @@ for n, t in pairs(f.technologies) do
       local packs = {}
       for _, i in ipairs(t.research_unit_ingredients) do packs[i.name] = i.amount end
       local ok, pr = pcall(function() return f.get_saved_technology_progress(n) end)
-      av[#av+1] = {name = n, units = t.research_unit_count, seconds = t.research_unit_energy / 60, packs = packs, progress = ok and pr or 0}
+      local un = {}
+      for _, fx in ipairs(t.prototype.effects) do un[#un+1] = fx.type == 'unlock-recipe' and fx.recipe or fx.type end
+      av[#av+1] = {name = n, unlocks = un, units = t.research_unit_count, seconds = t.research_unit_energy / 60, packs = packs, progress = ok and pr or 0}
     end
   end
 end
@@ -118,8 +120,16 @@ const nul = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
 /** The force's research as the screen shows it (read-only). */
 export async function readView(p: Player): Promise<ResearchView> {
   const r = await query(p.bridge, VIEW, { player: p.name });
-  const available = arr<Tech>(r.available).map((t) => ({ ...t, packs: t.packs ?? {} }));
+  const available = arr<Tech>(r.available).map((t) => ({ ...t, packs: t.packs ?? {}, unlocks: arr<string>(t.unlocks) }));
   return { current: nul(r.current), queue: arr<string>(r.queue), available, by_action: arr(r.by_action), researched: arr<string>(r.researched) };
+}
+
+const GLANCE = PRE + `return J{current = current(), queue = queue()}`;
+/** The current research, its progress and the queue's names (read-only): the research box on screen and the technology screen. */
+export type ResearchGlance = { current: ResearchView['current']; queue: string[] };
+export async function researchGlance(p: Pick<Player, 'bridge' | 'name'>): Promise<ResearchGlance> {
+  const r = await query(p.bridge, GLANCE, { player: p.name });
+  return { current: nul(r.current), queue: arr<string>(r.queue) };
 }
 
 type TechState = { known: boolean; researched?: boolean; enabled?: boolean; missing?: string[]; trigger?: string; queue: string[]; current: ResearchView['current']; candidates?: number };
@@ -251,72 +261,112 @@ export function queueCross(l: ResearchLayout, k: number): Pos {
   return { x: k === 0 ? l.queueRemove.x : l.queueRemove.x + l.queueGap + l.queuePitch * (k - 1), y: l.queueRemove.y };
 }
 
+/** What one visit to the screen shares between the technologies it queues. */
+type Visit = { l: ResearchLayout | null; widgets: boolean; fallback?: string; /** Set while the search box is open. */ searchAt: Pos | null };
+
+/** Queues one technology with the research screen open. */
+async function queueOne(p: Player, name: string, text: string, ctx: Visit): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number; layout?: 'widget' | 'table' }>> {
+  const { l } = ctx;
+  let { widgets } = ctx;
+  const s = await techState(p, name, text);
+  if (!s.known) return { ok: false, reason: 'unknown technology', queue: s.queue };
+  if (s.researched) return { ok: false, reason: 'already researched' };
+  if (s.trigger) return { ok: false, reason: `researched by an action, not by labs: ${s.trigger}` };
+  if (!s.enabled) return { ok: false, reason: 'technology is not available in this game' };
+  if (s.missing!.length) return { ok: false, reason: `prerequisites not researched: ${s.missing!.join(', ')}` };
+  if (s.queue.includes(name)) return { ok: true, current: s.current, queue: s.queue, already: true };
+  if (s.queue.length >= QUEUE_MAX) return { ok: false, reason: `research queue is full (${QUEUE_MAX})`, queue: s.queue };
+  const method = widgets ? 'widget' as const : 'table' as const; // decided once the screen was seen
+  const scr0 = widgets ? await onScreen(p) : null;
+  const search = scr0 ? centre(scr0.search) : l!.search;
+  await p.click(search); ctx.searchAt = search; await sleep(250);
+  await p.type(text); await sleep(450);
+  const tries = Math.min(Math.max(s.candidates ?? 1, 1), 4); // available technologies whose name contains this one: the first may be another
+  for (let k = 0; k < tries; k++) {
+    const scr = widgets ? await onScreen(p) : null;
+    if (widgets && !scr?.results[k]) break; // the screen shows no further result
+    await p.click(scr ? centre(scr.results[k]) : resultPoint(l!, k)); await sleep(300);
+    const sel = widgets ? await onScreen(p) : null; // the start button moves with the selected technology's text
+    if (widgets && !sel?.start && l) { ctx.fallback = 'start button not found on screen'; noteFallback('research', ctx.fallback!); }
+    const start = sel?.start ? centre(sel.start) : l?.start;
+    if (!start) return { ok: false, reason: 'start research button not found on screen' };
+    await p.click(start);
+    const r = await p.until(() => techState(p, name, text), (x) => x.queue.includes(name), 1500, 100);
+    if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1, layout: method };
+    // Another technology may have been queued by mistake: take it out again with its cross, and check it by name.
+    for (const wrong of r.value.queue.filter((n) => !s.queue.includes(n))) {
+      const idx = r.value.queue.indexOf(wrong);
+      const cell = widgets ? (await onScreen(p))?.queue[idx] : undefined;
+      const cross = cell ? queueCrossOf(cell) : l ? queueCross(l, idx) : null;
+      if (!cross) return { ok: false, reason: `could not find the queue cell of ${wrong} to take it out again`, queue: r.value.queue };
+      await p.moveMouse({ x: cross.x - 20, y: cross.y - 10 }); await sleep(200); // the cross shows on hover
+      await p.click(cross);
+      const gone = await p.until(() => techState(p, name, text), (x) => !x.queue.includes(wrong), 1500, 100);
+      if (!gone.held) return { ok: false, reason: `could not take ${wrong} out of the queue again`, queue: gone.value.queue };
+    }
+  }
+  return { ok: false, reason: 'technology was not queued (the search found no startable match)', queue: (await techState(p, name, text)).queue };
+}
+
+export type Queued = {
+  current: ResearchView['current']; queue: string[];
+  /** Names this call added to the queue, and those that stood in it already. */
+  queued: string[]; already: string[];
+  attempts?: number; layout?: 'widget' | 'table'; fallback?: string;
+};
+
 /**
- * Starts a technology, or adds it to the end of the queue when something is being researched:
- * T, search for the name, click the first result, click Start research. Everything is read with
- * the screen open, so it answers only for technologies the screen shows. Verified by the force's
- * research queue containing it. Fails with a reason for an unknown technology, one already
- * researched, one researched by an action (craft, build) instead of labs, one whose
- * prerequisites are not researched, and a full queue. opts.search is what to type when the name
- * is not what the screen shows (default: the name with spaces for dashes).
+ * Starts technologies, or adds them to the end of the queue, in one visit to the screen: T, then for each
+ * one search its name, click the result, click Start research. Everything is read with the screen open and
+ * verified by the force's research queue containing it. A name fails with a reason when it is unknown,
+ * researched, researched by an action (craft, build) instead of labs, when its prerequisites are not
+ * researched, and when the queue is full; the others are still queued. The answer always says what is
+ * queued, also when the call was stopped part way. opts.search is what to type for a single name
+ * that is not what the screen shows (default: the name with spaces for dashes).
  */
-export async function startResearch(p: Player, name: string, opts: { search?: string } = {}): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number; layout?: 'widget' | 'table'; fallback?: string }>> {
+export async function startResearchAll(p: Player, names: string[], opts: { search?: string } = {}): Promise<Result<Queued>> {
+  if (!names.length) return { ok: false, reason: 'no technology named' };
   const { key, layout: l } = await layoutOf(p);
-  let widgets = (await readTree(p.bridge, p.window.pxPerPt)) !== null; // the bridge can list the screen's widgets
-  let fallback: string | undefined = widgets ? undefined : lastTreeError() || 'no gui op';
-  if (!l && !widgets) return { ok: false, reason: `no research screen layout for ${key}` };
-  if (fallback) noteFallback('research', fallback);
-  const text = opts.search ?? searchText(name);
+  const ctx: Visit = { l, widgets: (await readTree(p.bridge, p.window.pxPerPt)) !== null, searchAt: null }; // widgets: the bridge can list the screen's widgets
+  if (!ctx.widgets) ctx.fallback = lastTreeError() || 'no gui op';
+  if (!l && !ctx.widgets) return { ok: false, reason: `no research screen layout for ${key}` };
+  if (ctx.fallback) noteFallback('research', ctx.fallback);
   const o = await openScreen(p);
   if (!o.ok) return o;
-  let searchAt: Pos | null = null; // set while the search box is open
+  const out: Queued = { current: null, queue: [], queued: [], already: [] };
+  const failed: string[] = [];
   try {
     // Every control is looked up on screen right before its click; the measured table only without the gui op.
-    const scr0 = widgets ? await onScreen(p) : null;
-    if (widgets && !scr0) { // the screen does not show what layout.ts looks for (a class renamed by an update): use the table
+    if (ctx.widgets && !(await onScreen(p))) { // the screen does not show what layout.ts looks for (a class renamed by an update): use the table
       if (!l) return { ok: false, reason: 'research screen not found on screen' };
-      widgets = false; fallback = 'research screen not found on screen'; noteFallback('research', fallback);
+      ctx.widgets = false; ctx.fallback = 'research screen not found on screen'; noteFallback('research', ctx.fallback);
     }
-    const s = await techState(p, name, text);
-    if (!s.known) return { ok: false, reason: 'unknown technology', queue: s.queue };
-    if (s.researched) return { ok: false, reason: 'already researched' };
-    if (s.trigger) return { ok: false, reason: `researched by an action, not by labs: ${s.trigger}` };
-    if (!s.enabled) return { ok: false, reason: 'technology is not available in this game' };
-    if (s.missing!.length) return { ok: false, reason: `prerequisites not researched: ${s.missing!.join(', ')}` };
-    if (s.queue.includes(name)) return { ok: true, current: s.current, queue: s.queue, already: true };
-    if (s.queue.length >= QUEUE_MAX) return { ok: false, reason: `research queue is full (${QUEUE_MAX})`, queue: s.queue };
-    const method = widgets ? 'widget' as const : 'table' as const; // decided once the screen was seen
-    const search = scr0 ? centre(scr0.search) : l!.search;
-    await p.click(search); searchAt = search; await sleep(250);
-    await p.type(text); await sleep(450);
-    const tries = Math.min(Math.max(s.candidates ?? 1, 1), 4); // available technologies whose name contains this one: the first may be another
-    for (let k = 0; k < tries; k++) {
-      const scr = widgets ? await onScreen(p) : null;
-      if (widgets && !scr?.results[k]) break; // the screen shows no further result
-      await p.click(scr ? centre(scr.results[k]) : resultPoint(l!, k)); await sleep(300);
-      const sel = widgets ? await onScreen(p) : null; // the start button moves with the selected technology's text
-      if (widgets && !sel?.start && l) { fallback = 'start button not found on screen'; noteFallback('research', fallback); }
-      const start = sel?.start ? centre(sel.start) : l?.start;
-      if (!start) return { ok: false, reason: 'start research button not found on screen' };
-      await p.click(start);
-      const r = await p.until(() => techState(p, name, text), (x) => x.queue.includes(name), 1500, 100);
-      if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1, layout: method, ...(fallback ? { fallback } : {}) };
-      // Another technology may have been queued by mistake: take it out again with its cross, and check it by name.
-      for (const wrong of r.value.queue.filter((n) => !s.queue.includes(n))) {
-        const idx = r.value.queue.indexOf(wrong);
-        const cell = widgets ? (await onScreen(p))?.queue[idx] : undefined;
-        const cross = cell ? queueCrossOf(cell) : l ? queueCross(l, idx) : null;
-        if (!cross) return { ok: false, reason: `could not find the queue cell of ${wrong} to take it out again`, queue: r.value.queue };
-        await p.moveMouse({ x: cross.x - 20, y: cross.y - 10 }); await sleep(200); // the cross shows on hover
-        await p.click(cross);
-        const gone = await p.until(() => techState(p, name, text), (x) => !x.queue.includes(wrong), 1500, 100);
-        if (!gone.held) return { ok: false, reason: `could not take ${wrong} out of the queue again`, queue: gone.value.queue };
-      }
+    for (const name of [...new Set(names)]) {
+      if (ctx.searchAt) { await p.click(ctx.searchAt); ctx.searchAt = null; await sleep(250); } // closing the box clears the filter
+      const r = await queueOne(p, name, opts.search ?? searchText(name), ctx);
+      if (!r.ok) { failed.push(names.length > 1 ? `${name}: ${r.reason}` : r.reason); continue; }
+      (r.already ? out.already : out.queued).push(name);
+      out.current = r.current; out.queue = r.queue;
+      out.attempts = r.attempts ?? out.attempts; out.layout = r.layout ?? out.layout;
     }
-    return { ok: false, reason: 'technology was not queued (the search found no startable match)', queue: (await techState(p, name, text)).queue };
+    const g = await researchGlance(p);
+    Object.assign(out, g, ctx.fallback ? { fallback: ctx.fallback } : {});
+    return failed.length ? { ok: false, reason: failed.join('; '), ...out } : { ok: true, ...out };
+  } catch (e) {
+    const g = await researchGlance(p).catch(() => undefined);
+    const why = e instanceof Error ? e.message : String(e);
+    return { ok: false, ...out, ...g, reason: `${g ? `queued by then: ${g.queue.join(', ') || 'nothing'}` : 'the queue could not be read'} (${why})` };
   } finally {
-    await closeScreen(p, searchAt);
+    await closeScreen(p, ctx.searchAt).catch(() => {}); // a stopped call: its input is refused, and the stop cleans up
   }
+}
+
+/** startResearchAll for one technology. already: it stood in the queue before the call. */
+export async function startResearch(p: Player, name: string, opts: { search?: string } = {}): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number; layout?: 'widget' | 'table'; fallback?: string }>> {
+  const r = await startResearchAll(p, [name], opts);
+  if (!r.ok) return r;
+  const { queued: _, already, ...rest } = r;
+  return { ...rest, ...(already.length ? { already: true as const } : {}) };
 }
 
 /** What a lab reports: its status and the packs inside. */

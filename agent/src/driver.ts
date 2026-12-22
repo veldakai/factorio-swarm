@@ -82,6 +82,8 @@ export type DriverOptions = {
   mend?: () => Promise<string | undefined>;
   /** The team's job for the step that holds science back (agent/src/science.ts), when it is this agent's. Stay mode only. */
   science?: () => Promise<ScienceJob | undefined>;
+  /** The job of filling the research queue (agent/src/research-duty.ts), when it is this agent's turn. Stay mode only. */
+  research?: () => Promise<string | undefined>;
   /** New attack alerts (agent/src/fight-tool.ts): one line in the next prompt, and it ends a wait. */
   attack?: AttackWatch;
   /** What a human put first for this agent on the board (Board.orders), as text. */
@@ -712,8 +714,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** What biters destroyed is built again before anything else (losses.ts). */
   const mendTurn = async (): Promise<boolean> => {
     const text = o.stay && !killed ? await o.mend?.().catch(() => undefined) : undefined;
-    if (text) await assist('help', { kind: 'model', job: 'generic', text }, { 'swarm.team_rebuild': true });
-    return !!text;
+    if (text) { await assist('help', { kind: 'model', job: 'generic', text }, { 'swarm.team_rebuild': true }); return true; }
+    const research = o.stay && !killed ? await o.research?.().catch(() => undefined) : undefined;
+    if (research) await assist('help', { kind: 'model', job: 'generic', text: research }, { 'swarm.team_research_queue': true });
+    return !!research;
   };
 
   /** One agent at a time works on what holds science back (science.ts); asked only in a quiet moment. */
