@@ -240,7 +240,7 @@
         {
           "id": "session-spend",
           "title": "The session cap counts all money spent since the start",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "reload at or over the session cap must not start agents"
         }
