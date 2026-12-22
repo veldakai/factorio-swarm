@@ -270,7 +270,7 @@
           "title": "Self defence leaves worm range and falls back when hurt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "worm memory forgetting, fight path past worms, self-defence step, retreat past biters"
+          "note": "review of bf0adba before loading main"
         },
         {
           "id": "assault-losses",
@@ -285,6 +285,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "queue duty, start_research list, state line"
+        },
+        {
+          "id": "science-bottleneck",
+          "title": "The team sees what holds science back and works on that",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "science chain line and team job"
         }
       ]
     },
@@ -395,7 +402,7 @@
           "title": "A turret is loaded in one click",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 42c294f..e01ed1b before loading main"
+          "note": "fix review findings on turret burst: destroyed turret, missing first, distance guard, stop, count"
         }
       ]
     },

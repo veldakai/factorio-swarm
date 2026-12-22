@@ -731,3 +731,7 @@
 {"at":"2026-12-22T23:09:27.950Z","item":"clear-bigger-nest","phase":"accepted"}
 {"at":"2026-12-22T23:09:28.118Z","item":"attack-call-size","phase":"accepted"}
 {"at":"2026-12-22T23:09:30.495Z","item":"research-never-idle","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"queue duty, start_research list, state line"}
+{"at":"2026-12-22T23:09:59.876Z","item":"defence-worms","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"findings fixes landed in ebf9392, awaiting review"}
+{"at":"2026-12-22T23:10:14.684Z","item":"defence-worms","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of bf0adba before loading main"}
+{"at":"2026-12-22T23:11:30.557Z","item":"turret-loading","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix review findings on turret burst: destroyed turret, missing first, distance guard, stop, count"}
+{"at":"2026-12-22T23:17:48.336Z","item":"science-bottleneck","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"science chain line and team job"}
