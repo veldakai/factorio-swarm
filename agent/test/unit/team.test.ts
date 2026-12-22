@@ -680,3 +680,19 @@ test('board_request: numbers count in the key; a met request may be asked again;
   assert.equal((await ask('need 50 plates')).ok, true); // its earlier copy is met
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('board_request: what the agent itself saw lying is offered first, once; an old or unseen item is asked for', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lie-')); const board = new Board(dir);
+  const f = fakeHands(); const m = f.hands.looks.memory;
+  const furnace = (x: number, count: number, wall: number) => m.remember('at', `stone-furnace@${x},-8`, { name: 'stone-furnace', type: 'furnace', position: { x, y: -8 }, contents: [{ name: 'iron-plate', count }] }, { tick: 1, wall });
+  furnace(80, 20, Date.now() - 30_000); furnace(82, 55, Date.now() - 60_000); furnace(84, 99, Date.now() - 11 * 60_000);
+  const req = boardTools(board, 'kit').find((t) => t.name === 'board_request')!;
+  const ask = async (text: string) => (await req.run(f.hands, { text })) as { ok: boolean; reason?: string };
+  assert.equal((await ask('need: 10 copper plates at me')).ok, true);
+  const first = await ask('need: 30 iron plates handed to kit');
+  assert.equal(first.ok, false);
+  assert.match(first.reason!, /not sent yet: you saw 55 iron-plate in the stone-furnace at 82, -8 \(60 s ago\); 20 iron-plate in the stone-furnace at 80, -8/);
+  assert.doesNotMatch(first.reason!, /84, -8/);
+  assert.equal((await ask('need: 30 iron plates handed to kit')).ok, true, 'asked again: sent');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

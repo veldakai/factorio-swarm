@@ -51,6 +51,8 @@ export const isAbsent = (seen: number | undefined, now: number, absentMs = ABSEN
 export const LONG_HOLD_MS = 5 * 60_000;
 export const MAX_OPEN_REQUESTS = 5;
 const REQUEST_CHARS = 160;
+/** An open request is dropped after this long: the one who asked has gone on. */
+export const REQUEST_TTL_MS = 10 * 60_000;
 /** What an act inside a teammate's claim may count as: additive help, gathering a natural thing by hand, or a thing the holder asked for (item). */
 export type Help = { additive?: boolean; natural?: boolean; item?: string };
 const spaced = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -344,7 +346,7 @@ export class Board {
   async request(from: string, text: string): Promise<Res<{ request: Request }>> {
     return this.withLock((s, emit) => {
       this.touch(s, from);
-      if (s.requests.filter((r) => r.from === from && r.state === 'open').length >= MAX_OPEN_REQUESTS) return { ok: false, reason: `you have ${MAX_OPEN_REQUESTS} open requests: close one first` };
+      if (s.requests.filter((r) => r.from === from && r.state === 'open' && this.now() - r.at < REQUEST_TTL_MS).length >= MAX_OPEN_REQUESTS) return { ok: false, reason: `you have ${MAX_OPEN_REQUESTS} open requests: close one first` };
       const r: Request = { id: 'r' + ++s.seq, from, text: String(text).slice(0, REQUEST_CHARS), state: 'open', at: this.now() };
       s.requests.push(r);
       if (s.requests.length > MAX_MESSAGES) s.requests.splice(0, s.requests.length - MAX_MESSAGES);
@@ -389,7 +391,7 @@ export class Board {
       return {
         tasks: s.tasks.filter((t) => t.state === 'open' || t.agent === agent),
         claims: s.claims,
-        requests: s.requests.filter((r) => r.state === 'open'),
+        requests: s.requests.filter((r) => r.state === 'open' && this.now() - r.at < REQUEST_TTL_MS),
         messages: s.messages.filter((m) => m.id > since && m.from !== agent && (m.to === 'all' || m.to === agent)),
       };
     });
@@ -406,7 +408,7 @@ export class Board {
         for (const c of s.claims.filter((c) => c.owner !== agent && overlaps(c.rect, r))) {
           // Cooperation: a teammate's claim lets additive help, hand gathering and a thing its holder asked for through.
           const h = !o.help ? undefined : o.help.additive ? { help: 'additive' } : o.help.natural ? { help: 'gather' }
-            : o.help.item ? s.requests.filter((q) => q.state === 'open' && q.from === c.owner && asks(q.text, o.help!.item!)).map((q) => ({ help: 'request', request: q.id }))[0] : undefined;
+            : o.help.item ? s.requests.filter((q) => q.state === 'open' && this.now() - q.at < REQUEST_TTL_MS && q.from === c.owner && asks(q.text, o.help!.item!)).map((q) => ({ help: 'request', request: q.id }))[0] : undefined;
           if (h) { if (!o.probe) emit({ kind: 'claim_help', agent, action, rect: r, owner: c.owner, ...h }); continue; }
           hit ??= c;
         }
