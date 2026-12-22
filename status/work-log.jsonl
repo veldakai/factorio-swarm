@@ -609,3 +609,5 @@
 {"at":"2026-12-22T19:06:31.530Z","item":"runs-by-itself","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review b4d20b2..a320604 look_by_hand"}
 {"at":"2026-12-22T19:07:53.292Z","item":"automation-taught","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"charter v13: mall, runs_itself goals, chest stops, order, numbers"}
 {"at":"2026-12-22T19:09:08.583Z","item":"live-test-guard","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"guard: live tests run only with FSWARM_LIVE=1"}
+{"at":"2026-12-22T19:16:28.870Z","item":"automation-taught","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"record review of 0521ed3..5b9f720 starter base v14"}
+{"at":"2026-12-22T19:16:39.531Z","item":"lead-night-fixes","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"record phase review: lead-review-fixes small commits"}

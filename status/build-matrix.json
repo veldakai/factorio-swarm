@@ -229,6 +229,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "Reviewed; fixes landed. Smoke-tested with two agents; a real human join is untested"
+        },
+        {
+          "id": "lead-night-fixes",
+          "title": "Small live fixes of the night",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "record phase review: lead-review-fixes small commits"
         }
       ]
     },
@@ -960,7 +967,7 @@
           "title": "Playbooks and charter make automation the measure of done",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "charter v13: mall, runs_itself goals, chest stops, order, numbers"
+          "note": "record review of 0521ed3..5b9f720 starter base v14"
         }
       ]
     },
