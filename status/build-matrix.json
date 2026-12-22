@@ -284,7 +284,7 @@
           "title": "Labs never stand still for want of research",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "queue duty, start_research list, state line"
+          "note": "reviewing a350165..00d7779 before load into running game"
         },
         {
           "id": "science-bottleneck",
@@ -299,6 +299,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "raise clear_nest worm limit to 5 (sum 8) and measure on nl1"
+        },
+        {
+          "id": "route-pipe",
+          "title": "An agent lays a long pipeline and joins oil machines with it",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "route_pipe routine and tool, fluid connections in looks, live on rp1"
         }
       ]
     },
