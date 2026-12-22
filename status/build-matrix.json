@@ -868,6 +868,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "layout and routine for a row of assemblers"
+        },
+        {
+          "id": "fix-power",
+          "title": "fix_power: trace a dead power line to its break and repair it",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "fix_power: trace a no_power machine to the plant and mend the pole line"
         }
       ]
     },
@@ -1075,7 +1082,7 @@
         {
           "id": "stream-code",
           "title": "Code scene: VS Code with this repository on stream",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "closing remaining ways the Code scene could show private content"
         }
