@@ -14,7 +14,7 @@ import { BELT, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookG
   type Built, type Ground, type RouteHands } from './belt-route.ts';
 import { coalPatches } from './refuel.ts';
 
-export const COAL_FEED = { name: 'coal_feed', version: 1 } as const;
+export const COAL_FEED = { name: 'coal_feed', version: 2 } as const;
 export const DRILL = 'burner-mining-drill', ARM = 'burner-inserter';
 export const FEED_MAX_SECONDS = 360;
 export const MIN_DRILLS = 2, MAX_DRILLS = 8;
@@ -23,8 +23,10 @@ export const MAX_BOILERS = 4;
 /** A boiler at full load burns 27 coal a minute (1.8 MW, 4 MJ a coal); a burner drill digs 15 and burns 2.25 of them. */
 const BOILER_COAL = 27, DRILL_COAL = 12.5;
 export const drillsFor = (boilers: number): number => Math.min(MAX_DRILLS, Math.max(MIN_DRILLS, Math.ceil((BOILER_COAL * boilers) / DRILL_COAL)));
-/** The first coal by hand, for the drills only: a drill runs 80 s on it, its inserter brings the next long before. A newly placed burner inserter starts by itself on the first coal in its reach; one that ran completely dry does not (both seen on 2.1.25), and nothing here fuels it yet. */
+/** The first coal by hand, for the drills only: a drill runs 80 s on it, its inserter brings the next long before. A newly placed burner inserter starts by itself on the first coal in its reach; one that ran completely dry does not (both seen on 2.1.25). */
 const FIRST_COAL = 3;
+/** For every empty burner inserter of a feed seen dry: 4 MJ, it moves coal far longer than the next coal takes to arrive. */
+const ARM_COAL = 1;
 /** Tiles round the middle of the patch where drills are looked for. */
 const PATCH_HALF = 28;
 /** Farthest patch taken without being named (tiles). */
@@ -250,8 +252,8 @@ export type FeedOptions = {
 type FeedSummary = { drills?: number; boilers?: Pos[]; coalAt?: Pos; beltTiles?: number; undergrounds?: number; needs?: Record<string, number>; missing?: Record<string, number>;
   placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; fuelled?: Record<string, number>; broken?: string; seconds: number };
 export type FeedResult = ({ ok: true; interrupted?: StopReason; next?: string } & FeedSummary) | ({ ok: false; reason: string } & FeedSummary);
-/** What is remembered of a feed: its plan, and whether its drills have had their first coal. */
-type Known = { plan: FeedPlan; started: boolean };
+/** What is remembered of a feed: its plan, whether its drills have had their first coal, and whether it was seen out of fuel (its inserters then need coal too). */
+type Known = { plan: FeedPlan; started: boolean; dry?: boolean };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 /** The time of the call is up. */
@@ -294,13 +296,13 @@ export async function buildCoalFeed(h: FeedHands, o: FeedOptions): Promise<FeedR
     if (dist((await h.self()).position, p) > 5) { const w = await h.walkTo(p, 4, 30000); if (!w.ok && dist((await h.self()).position, p) > 7) throw new Fail(`could not walk to ${spot(p)}: ${w.reason}`); }
   };
   const seen = async (name: string, position: Pos) => { await near(position); return h.looks.at({ name, position }, { refresh: true }); };
-  /** A little coal by hand into every drill that holds none. */
-  const firstCoal = async (list: PlanEntry[]) => {
+  /** A little coal by hand into every drill or inserter of the list that holds none. */
+  const firstCoal = async (list: PlanEntry[], count: number) => {
     for (const e of list) {
       pause();
       const l = await seen(e.name, e);
       if (l.ok && (l.value.fuel ?? []).some((f) => f.count > 0)) continue;
-      const r = await h.insertInto({ name: e.name, position: { x: e.x, y: e.y } }, 'coal', FIRST_COAL);
+      const r = await h.insertInto({ name: e.name, position: { x: e.x, y: e.y } }, 'coal', count);
       h.looks.changed('inventory');
       if (!r.ok) throw new Fail(`no coal went into the ${e.name} at ${spot(e)}: ${r.reason}`);
       fuelled[e.name] = (fuelled[e.name] ?? 0) + r.moved;
@@ -363,7 +365,8 @@ export async function buildCoalFeed(h: FeedHands, o: FeedOptions): Promise<FeedR
     }
     const feed = known, plan = feed.plan;
     const drills = plan.row.filter((e) => e.name === DRILL);
-    const coal = feed.started ? 0 : FIRST_COAL * drills.length;
+    const inserters = [...plan.row.filter((e) => e.name === ARM), ...plan.arms];
+    const coal = feed.started ? 0 : FIRST_COAL * drills.length + (feed.dry ? ARM_COAL * inserters.length : 0);
     needs = { ...billOf(pieces(plan)), ...(coal ? { coal } : {}) };
     missing = await lacking(h, { ...billOf(pieces(plan).filter((_, i) => !stands[i])), ...(coal ? { coal } : {}) });
     if (o.dryRun) return { ok: true, ...summary() };
@@ -373,9 +376,10 @@ export async function buildCoalFeed(h: FeedHands, o: FeedOptions): Promise<FeedR
 
     // ----- 3. the drills, the belt, the inserters -----
     await build(plan.row);
-    if (!feed.started) { await firstCoal(drills); feed.started = true; await save(); }
+    if (!feed.started) { await firstCoal(drills, FIRST_COAL); feed.started = true; await save(); }
     await build(plan.line);
     await build(plan.arms);
+    if (feed.dry) { await firstCoal(inserters, ARM_COAL); feed.dry = false; await save(); }
 
     // ----- 4. does coal arrive? -----
     const lastSlot = plan.slots[plan.slots.length - 1];
@@ -414,8 +418,10 @@ export async function buildCoalFeed(h: FeedHands, o: FeedOptions): Promise<FeedR
     }
     const seenDrills: { at: Pos; status?: string }[] = [];
     for (const d of drills) { const l = await seen(d.name, d); seenDrills.push({ at: { x: d.x, y: d.y }, status: l.ok ? l.value.status : 'not seen' }); }
-    // Drills without fuel get their first coal again from the next call.
-    if (seenDrills.some((d) => /no_fuel/.test(d.status ?? ''))) feed.started = false;
+    // Drills without fuel get their first coal again from the next call, and every empty inserter gets one.
+    const dryDrill = seenDrills.some((d) => /no_fuel/.test(d.status ?? ''));
+    if (dryDrill) feed.started = false;
+    if (dryDrill || arms.some((a) => /no_fuel/.test(a.status ?? ''))) feed.dry = true;
     await save();
     broken = brokenLink({ drills: seenDrills, belt: line.flatMap((e) => belt.get(e) ?? []), arms }) ?? 'no broken link seen: look again in a minute';
     throw new Fail(`built, but no coal reached the boiler in time: ${broken}`);

@@ -110,4 +110,5 @@ test('all coal gone from drills, belts and boilers: the answer names the drills 
   const back = await buildCoalFeed(hands, { boiler: B[0], drills: 5 });
   assert.ok(back.ok && !back.next, JSON.stringify(back));
   t.diagnostic(`started again in ${back.seconds} s, by hand ${JSON.stringify(back.fuelled)}`);
+  assert.deepEqual(back.fuelled, { 'burner-mining-drill': 15, 'burner-inserter': 7 });
 });

@@ -13,7 +13,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_plan` | 2 | working; live tests pass (see below) |
 | `route_belt` | 2 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
-| `coal_feed` | 1 | working; 30 game minutes untouched, live; the live test of restarting a feed that ran completely dry fails (see below) |
+| `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
 ## gather
@@ -294,9 +294,9 @@ keep each other fuelled, but nothing leaves such a pair for a belt. Everything b
 | A burner drill | digs 15 coal a minute and burns 2.25 |
 | Drills by default | 3 for one boiler, 5 for two, 7 for three; fewer when the bag holds fewer, at least 2 |
 
-The plan is remembered by the boiler's position (also in the resume file): the same call again finishes the feed, puts back what
-is gone, and gives coal to drills found without fuel by the call before. It does not fuel inserters: after a feed ran completely dry, put a
-coal into each burner inserter by hand.
+The plan is remembered by the boiler's position (also in the resume file): the same call again finishes the feed and puts back what
+is gone. A feed that ran dry needs two calls: the first names the drills or inserters without fuel, the second puts 3 coal in every
+empty drill and 1 in every empty burner inserter (from the bag, after the build step) and watches the coal arrive.
 
 Measured (Factorio 2.1.25, background client; coal 62 tiles from the boilers behind a lake and a standing belt, 5 drills, two
 boilers with an engine each under a steady 1.5 MW):
