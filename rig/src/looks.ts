@@ -391,7 +391,9 @@ export class Looks {
       // The last few points often do not close (a short drag is taken as a click): after some drags near the middle is good enough, callers read the real view.
       if (Math.hypot(dx, dy) < (i < 4 ? Math.max(3, k) : Math.max(this.p.window.h * 0.08, k))) return { ok: true };
       const mx = clamp(-dx, maxX), my = clamp(-dy, maxY);
-      const cx = this.p.window.w / 2, cy = this.p.window.h / 2;
+      // After a lost drag the next one starts elsewhere (against its direction, so it stays in the window): something clickable may lie under the middle.
+      const back = 0.12 * stalls;
+      const cx = this.p.window.w * (0.5 - back * (mx < 0 ? -1 : 1)), cy = this.p.window.h * (0.5 - back * (my < 0 ? -1 : 1));
       const steps: Step[] = [
         { op: 'mouse_move', x: cx, y: cy }, { op: 'wait', ms: 50 },
         { op: 'mouse_button', button: MOUSE.left, down: true }, { op: 'wait', ms: 50 },
@@ -409,6 +411,7 @@ export class Looks {
       await sleep(150); // let the map settle
       v = await this.p.view();
       if (!r.held) {
+        if (Math.hypot(dx, dy) < Math.max(this.p.window.h * 0.08, k)) return { ok: true }; // too short a drag for the game, and near enough
         if (++stalls > 2) return { ok: false, reason: 'map did not pan' };
         await sleep(300 * stalls); // give the freshly opened map a moment, then drag again
       }
