@@ -691,3 +691,5 @@
 {"at":"2026-12-22T21:50:11.558Z","item":"repair-duty","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"closing reviewer findings: live duty observation, keepReserve test, backoff end, merged ran"}
 {"at":"2026-12-22T21:52:09.299Z","item":"stack-transfer","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"whole-stack insert_into, take_from with count"}
 {"at":"2026-12-22T21:54:27.966Z","item":"near-coordinates","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"resolve name plus x,y to the near entity in hand tools"}
+{"at":"2026-12-22T21:56:44.804Z","item":"ammo-from-stock","phase":"review","note":"landed 7ba7ae1..2c44d11; live check 200 magazines in 7 s"}
+{"at":"2026-12-22T21:57:07.181Z","item":"ammo-from-stock","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"pre-load check of 7ba7ae1..2c44d11"}

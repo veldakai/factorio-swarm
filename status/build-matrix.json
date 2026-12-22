@@ -249,7 +249,7 @@
           "title": "Agents arm themselves from the team's chests",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "board stocks and arming from the team's chests"
+          "note": "pre-load check of 7ba7ae1..2c44d11"
         }
       ]
     },
