@@ -867,21 +867,21 @@
           "title": "build_assemblers: a row of machines on one recipe, fed and emptied by belts",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "fix: honest answer, ore, resume, claim in build_assemblers"
+          "note": "review fixes: foreign belt in relink, stop/deadline/cap in unclaimed"
         },
         {
           "id": "fix-power",
           "title": "fix_power: trace a dead power line to its break and repair it",
-          "state": "blocked",
+          "state": "doing",
           "changed": "2026-12-22",
-          "note": "tool is on main (8373bbf); map fix, live test, docs and playbooks (a3eea3b) wait on the branch: swarm land refused 4 times on belt-route timing tests under machine load"
+          "note": "reviewing fix-power: code, unit tests, types, live traces (read only)"
         },
         {
           "id": "look-threats",
           "title": "look_threats: see nests and pollution on the map, and defend in time",
-          "state": "blocked",
+          "state": "doing",
           "changed": "2026-12-22",
-          "note": "committed on branch, not landed: swarm land fails only on belt-route timing test under load"
+          "note": "reviewing look-threats: code, unit tests, types, live traces (read only)"
         },
         {
           "id": "fight",
@@ -895,7 +895,7 @@
           "title": "insert_into gives turrets and labs exactly the asked amount",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing aa3f602 insert_into exact amounts"
+          "note": "fix review findings: insert_into never over count, never empties gun"
         }
       ]
     },
