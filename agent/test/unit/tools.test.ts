@@ -673,3 +673,19 @@ test('look_inventory shows the weapon slots apart from the bag, and nothing else
   const none = fakeHands({}, { weapons: async () => null });
   assert.equal((await run('look_inventory', none.hands)).ammo_slot, undefined); // nothing remembered: no field
 });
+
+test('look_at and look_around say which way belts and splitters run and inserters carry, and nothing for other things', async () => {
+  const things = [['transport-belt', 'transport-belt', 4, { direction: 'east' }], ['underground-belt', 'underground-belt', 8, { direction: 'south' }], ['splitter', 'splitter', 12, { direction: 'west' }], ['inserter', 'inserter', 0, { carries: 'south' }], ['stone-furnace', 'furnace', 0, {}]] as const;
+  const entities = things.map(([name, type, direction], i) => ({ name, type, position: { x: i, y: 0 }, box: {}, direction, minable: true, dist: i }));
+  const { hands } = fakeHands({}, { around: async () => ({ ok: true, value: { rect: { left_top: { x: 0, y: 0 }, right_bottom: { x: 9, y: 9 } }, entities, resources: [] }, tick: 1, ageTicks: 0, remembered: false }) });
+  const a = await run('look_around', hands, {});
+  things.forEach(([name, , , want], i) => {
+    const { name: _n, type: _t, position: _p, distance: _d, ...rest } = a.entities[i];
+    assert.deepEqual(rest, want, name);
+  });
+  for (const [name, type, direction, want] of things) {
+    const f = fakeHands({}, { at: async () => ({ ok: true, value: { name, type, position: { x: 3, y: 3 }, ...(type === 'furnace' ? {} : { direction }) }, tick: 1, ageTicks: 0, remembered: false }) });
+    const r = await run('look_at', f.hands, { x: 3, y: 3 });
+    assert.deepEqual({ direction: r.direction, carries: r.carries }, { direction: undefined, carries: undefined, ...want }, name);
+  }
+});

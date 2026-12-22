@@ -12,6 +12,9 @@ import { Ownership } from '../../src/ownership.ts';
 import { defaultTools, validateInput } from '../../src/tools.ts';
 import { SMELTER_SECONDS } from '../../../rig/src/routines/smelter.ts';
 import { fakeHands } from './helpers.ts';
+import { evaluate } from '../../src/goals.ts';
+import { brokenFeeds, fedState, markFed } from '../../../rig/src/fed.ts';
+import { refuelRound, rememberedBurners } from '../../../rig/src/routines/refuel.ts';
 
 const input = (more: object = {}) => ({
   ore_x: 1, ore_y: 1, ore_direction: 'south', coal_x: 30, coal_y: 1, coal_direction: 'south', furnaces: 8, inserters: 'auto', plates_to: 'chest', to_x: 0, to_y: 0, dry_run: false, reason: '', ...more,
@@ -43,4 +46,25 @@ test('a belt end or a target point inside another agent\'s claim is refused befo
     assert.equal(free.refused, undefined);
     assert.equal(f.calls.some((c) => c[0] === 'closeGui'), true);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('after a build every part is remembered; the fed furnace is hovered, skipped by refuel_round, counted by goals, and reported when dry', async () => {
+  const f = fakeHands();
+  const m = f.memory;
+  const furnace = { name: 'stone-furnace', position: { x: 10, y: 10 } };
+  m.remember('placed', 'stone-furnace@10,10', furnace, { tick: 1, wall: 0 });
+  markFed(m, furnace, { tick: 1, wall: 0 });
+  const hover = (tick: number, status: string) => m.remember('at', 'stone-furnace@10,10', { ...furnace, type: 'furnace', status, fuel: status === 'no_fuel' ? [] : [{ name: 'coal', count: 1 }] }, { tick, wall: 0 });
+  hover(500, 'working');
+  const run = () => refuelRound({ ...f.hands, self: async () => ({ tick: 20_000, position: { x: 10, y: 10 } }) } as any, { target: 5, reserve: 0 });
+  const skipped = await run();
+  assert.ok(!skipped.ok && /no burner machine remembered/.test(skipped.reason), JSON.stringify(skipped));
+  const v = evaluate({ name: 'c', goals: [{ id: 'g', title: 'g', check: { kind: 'state', is: 'seen_at_least', entity: 'stone-furnace', count: 1 } }] } as any, { memory: m, events: [], tick: 600 }).get('g')!;
+  assert.equal(v.status, 'done', JSON.stringify(v));
+  hover(1000, 'no_fuel');
+  hover(20_000, 'no_fuel');
+  assert.equal(fedState(m, furnace, { tick: 20_000, wall: 0 }), 'fed'); // first seen dry just now
+  hover(30_000, 'no_fuel');
+  assert.equal(brokenFeeds(m, { tick: 30_000, wall: 0 }).length, 1);
+  assert.equal(rememberedBurners(m, { tick: 30_000, wall: 0 }).length, 1);
 });

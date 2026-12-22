@@ -83,7 +83,7 @@ export function knownSignature(memory: Memory, now: Clock): string {
 /** The agent took this entity back (pick up): it is no longer known, however it was remembered. */
 export function forgetEntity(memory: Memory, name: string, position: Pos): void {
   const now = { tick: 0, wall: 0 };
-  for (const kind of ['at', 'placed']) {
+  for (const kind of ['at', 'placed', 'fed']) {
     for (const key of memory.keys(kind)) {
       const v = memory.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
       if (v?.name === name && v.position && dist(v.position, position) < 0.5) memory.forget(kind, key);

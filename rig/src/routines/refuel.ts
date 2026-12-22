@@ -8,6 +8,7 @@ import type { Looks } from '../looks.ts';
 import type { Hovered, Pos } from '../senses.ts';
 import type { GameData } from '../gamedata.ts';
 import type { Clock, Memory } from '../memory.ts';
+import { brokenFeeds, fedState, unfed } from '../fed.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 
 export const REFUEL = { name: 'refuel_round', version: 7 } as const;
@@ -104,7 +105,7 @@ export type FetchOptions = {
   keep?: number;
 };
 export type Row = { name: string; x: number; y: number; had?: number; added: number; now?: number; status?: string; note?: string; /** A boiler: minutes its fuel lasts at the reckoned rate. */ lastsMinutes?: number; /** Items taken out of the machine (collect). */ took?: Record<string, number> };
-type Summary = { item: string; /** The boiler, when the round did one: fuel held and how long it lasts. */ boiler?: string; /** What the fetch did or looked for, when it ran. */ fetch?: string[]; target: number; reserve: number; carried: number; left: number; machines: Row[]; unreachable: { name: string; x: number; y: number; reason: string }[]; seconds: number; routine: string; version: number };
+type Summary = { item: string; /** The boiler, when the round did one: fuel held and how long it lasts. */ boiler?: string; /** What the fetch did or looked for, when it ran. */ fetch?: string[]; target: number; reserve: number; carried: number; left: number; machines: Row[]; unreachable: { name: string; x: number; y: number; reason: string }[]; seconds: number; routine: string; version: number; /** Belt feeds found broken (rig/src/fed.ts), each said once. */ feeds?: string[] };
 export type RefuelResult = ({ ok: true; interrupted?: StopReason } & Summary) | ({ ok: false; reason: string } & Summary);
 
 /** Fuel items the last look of a machine showed (0 when it was never looked at). */
@@ -122,6 +123,7 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 /** A machine that is gone is no longer known: every placement and hover fact of that name at that spot is dropped (as pick_up_entity does). */
 function forgetMachine(mem: Looks['memory'], m: Machine): void {
   const now = { tick: 0, wall: 0 };
+  unfed(mem, m);
   for (const kind of ['at', 'placed']) {
     for (const key of mem.keys(kind)) {
       const v = mem.recall<{ name?: string; position?: Pos }>(kind, key, now)?.value;
@@ -139,7 +141,7 @@ function staleMachine(mem: Looks['memory'] | Memory, m: { name: string; position
   }
 }
 
-/** The burner machines Memory knows, once each (a hover fact wins over a placement). */
+/** The burner machines Memory knows that are fuelled by hand, once each (a hover fact wins over a placement). */
 export function rememberedBurners(memory: Looks['memory'], now = { tick: 0, wall: 0 }): Machine[] {
   const out: Machine[] = [];
   const add = (name: string, position: Pos) => { if (!out.some((m) => m.name === name && dist(m.position, position) < 0.5)) out.push({ name, position }); };
@@ -151,7 +153,7 @@ export function rememberedBurners(memory: Looks['memory'], now = { tick: 0, wall
     const f = memory.recall<Machine>('placed', key, now);
     if (f && BURNERS.includes(f.value.name)) add(f.value.name, f.value.position);
   }
-  return out;
+  return out.filter((m) => fedState(memory, m, now) !== 'fed');
 }
 
 /** What a machine burns and what its fuel holds, from the game data (data/gamedata.json). */
@@ -203,8 +205,8 @@ export function estimateFuel(memory: Looks['memory'] | Memory, now: Clock, burn:
   for (const key of memory.keys('at')) {
     const f = memory.recall<Hovered>('at', key, now);
     if (!f || NON_BURNER_TYPES.has(f.value.type) || !(BURNERS.includes(f.value.name) || (f.value.fuel?.length ?? 0) > 0)) continue;
-    const watts = burn.watts(f.value.name);
-    if (!watts) continue;
+    const watts = burn.watts(f.value.name), fed = fedState(memory, f.value, now);
+    if (!watts || fed === 'fed' || fed === 'check') continue; // a belt feeds it (rig/src/fed.ts)
     const have = (f.value.fuel ?? []).reduce((s, i) => s + i.count * burn.joules(i.name), 0);
     const idle = !!f.value.status && IDLE.test(f.value.status);
     const ageSeconds = f.ageTicks / 60;
@@ -436,7 +438,11 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
   const isBoiler = (m: Machine) => m.name === BOILER;
   const rate = o.boilerRate ?? boilerRate(h.looks.memory, { tick: 0, wall: 0 }, o.burn ?? { watts: () => undefined, joules: () => 4e6 });
   const tgt = (m: Machine) => (isBoiler(m) && item === 'coal' ? boilerTarget(rate, Math.max(target, DEFAULT_TARGET)) : target);
-  const summary = (): Summary => ({ item, ...(boilerLine ? { boiler: boilerLine } : {}), ...(fetchOut.length ? { fetch: fetchOut } : {}), target, reserve, carried, left, machines: rows, unreachable, seconds: r1((now() - t0) / 1000), routine: REFUEL.name, version: REFUEL.version });
+  let tickNow = 0;
+  const feeds: string[] = [];
+  const feedsFound = () => { feeds.push(...brokenFeeds(h.looks.memory, { tick: tickNow, wall: 0 })); return feeds.length ? { feeds } : {}; };
+  const byBelt = (m: Machine) => { const s = fedState(h.looks.memory, m, { tick: tickNow, wall: 0 }); return s === 'fed' || s === 'check'; };
+  const summary = (): Summary => ({ ...feedsFound(), item, ...(boilerLine ? { boiler: boilerLine } : {}), ...(fetchOut.length ? { fetch: fetchOut } : {}), target, reserve, carried, left, machines: rows, unreachable, seconds: r1((now() - t0) / 1000), routine: REFUEL.name, version: REFUEL.version });
   const fail = (reason: string): RefuelResult => ({ ok: false, reason, ...summary() });
   if (!Number.isInteger(target) || target < 1) return fail('target must be a whole number of at least 1');
   if (!Number.isInteger(reserve) || reserve < 0) return fail('reserve must be a whole number, 0 or more');
@@ -450,19 +456,20 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
     return { ok: true, interrupted: why, ...summary() };
   };
   try {
-    todo = o.machines ?? rememberedBurners(mem);
+    const self0 = await h.self() as { position: Pos; tick?: number };
+    tickNow = self0.tick ?? 0;
+    todo = o.machines ?? rememberedBurners(mem, { tick: tickNow, wall: 0 });
     if (!todo.length) return fail('no burner machine remembered: look_at your drills and furnaces first, or name them');
     if (!o.lookOnly) {
       const inv = await h.looks.inventory({ refresh: true });
       if (!inv.ok) return fail(`inventory: ${inv.reason}`);
       carried = left = inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0);
     }
-    const self0 = await h.self() as { position: Pos; tick?: number };
     let me = self0.position;
     const tick0 = self0.tick ?? 0; // the age of a look: a drill-fed chest seen empty is reckoned to refill
     const fetchLog = fetchOut;
     // A short bag: do what a player does, fetch what the round needs from a coal source this agent may use (shared with fuel upkeep).
-    const wanted = o.lookOnly ? 0 : todo.reduce((s, m) => s + Math.max(0, tgt(m) - heldBefore(mem, m)), 0);
+    const wanted = o.lookOnly ? 0 : todo.filter((m) => !byBelt(m)).reduce((s, m) => s + Math.max(0, tgt(m) - heldBefore(mem, m)), 0);
     if (!o.lookOnly && o.fetch && item === 'coal' && left - reserve < wanted) {
       const f = o.fetch;
       const nowC = { tick: tick0, wall: 0 };
@@ -540,6 +547,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
         }
       }
       const had = fuelOf(look.value);
+      if (!o.lookOnly && byBelt(m)) { rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}), note: 'a belt feeds it: not fuelled by hand' })); continue; }
       if (o.lookOnly) { rows.push(row({ had, now: had, status: look.value.status, ...(took ? { took } : {}) })); continue; }
       // Scarce fuel is shared out over the machines still to visit (nearest-first would give all of it to the first ones and leave the last dry).
       const add = Math.min(tgt(m) - had, left - reserve, isPri(m) ? Infinity : Math.ceil((left - reserve) / (todo.length - k)));

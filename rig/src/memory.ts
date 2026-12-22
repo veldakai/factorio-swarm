@@ -25,6 +25,7 @@ export const WINDOWS: Record<string, number> = {
   crafting: 60, // the queue drains quickly
   research: 600, // the HUD glance: progress moves with the labs
   technologies: 1800, // the research screen: changes when research starts or finishes
+  fed: Infinity, // a machine a belt feeds (rig/src/fed.ts): a mark, not a sight; it ends when the machine is removed or placed anew
   // The production window, one kind per time frame: a rate averaged over a frame moves by about its own length, so half of it is fresh.
   production_1m: 1800,
   production_10m: 18000,

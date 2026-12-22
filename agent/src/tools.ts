@@ -12,9 +12,10 @@ import { refuelRound, burnOf, BURNERS as FUEL_BURNERS, REFUEL, DEFAULT_TARGET, D
 import type { ResearchView } from '../../rig/src/research.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
+import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
-import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
+import { layBelt, placeInserter, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
@@ -247,15 +248,23 @@ export const lookAround: Tool = {
       return {
         area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) },
         found: v.entities.length, ...countBy(v.entities, (e) => e.name),
-        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), distance: round(e.dist) })), entities_omitted: list.omitted,
+        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist) })), entities_omitted: list.omitted,
         patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
       };
     });
   },
 };
 
+/** The way a belt, underground or splitter runs, or an inserter carries (the game counts an inserter's direction as the side it picks up from). */
+function facing(type: string, n: number | undefined): { direction?: string; carries?: string } {
+  const d = n === undefined ? null : dirOf(n);
+  if (!d) return {};
+  if (type === 'inserter') return { carries: opposite(d) };
+  return ['transport-belt', 'underground-belt', 'splitter'].includes(type) ? { direction: d } : {};
+}
+
 function hoveredOut(v: Hovered): Record<string, unknown> {
-  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), status: v.status, health: v.health, amount: v.amount };
+  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, health: v.health, amount: v.amount };
   for (const k of ['contents', 'fuel', 'ammo'] as const) {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
@@ -644,6 +653,7 @@ export const placeInserterTool: Tool = checkingPower(changing({
   async run(h, i) {
     const r = await placeInserter(buildHands(h) as unknown as InserterHands, { at: { x: i.x as number, y: i.y as number }, carries: i.carries as (typeof DIRS)[number], item: i.item as string });
     if (!r.ok) return r;
+    unfed(h.looks.memory, r.entity); // placed anew
     return { ok: true, name: r.entity.name, pickup_tile: r.pickupTile, drop_tile: r.dropTile, pickup_from: r.pickupFrom ?? null, drop_into: r.dropInto ?? null };
   },
 }, ['inventory', 'around', 'at']));
@@ -735,7 +745,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     if (r.placed.length) {
       try { // like the place tool: the agent knows its own buildings before it has hovered them
         const clock = { tick: (await h.self()).tick, wall: Date.now() };
-        for (const e of r.placed) h.looks.memory.remember('placed', `${e.name}@${e.position.x},${e.position.y}`, { name: e.name, position: e.position }, clock);
+        for (const e of r.placed) rememberPlaced(h.looks.memory, e.name, e.position, clock);
       } catch { /* they stand; the note is only a memory */ }
     }
     const names = (l: Standing[]) => countBy(l, (e) => e.name).counts;
@@ -819,17 +829,16 @@ export const buildSmelterTool = (interrupted?: () => Promise<boolean>): Tool => 
       furnaces: i.furnaces as number, inserter: i.inserters as 'auto' | 'electric' | 'burner', dryRun: i.dry_run === true,
       ...(i.plates_to === 'point' ? { to: { x: i.to_x as number, y: i.to_y as number } } : {}), ...ctx,
     });
-    // The agent knows what it built, but not its furnaces and burner inserters: whatever is remembered as a burner gets coal by hand
-    // (refuel_round, fuel upkeep), and these are fed by the belt. The hover facts of the check are dropped for the same reason.
-    const mem = h.looks.memory, fed = (name: string) => FUEL_BURNERS.includes(name);
+    // Everything built is remembered; furnaces and burner inserters are marked as fed by the belt, so nobody hand-fuels them.
+    const mem = h.looks.memory;
     try {
       const clock = { tick: (await h.self()).tick, wall: Date.now() };
-      for (const e of r.built) if (!fed(e.name)) mem.remember('placed', `${e.name}@${e.x},${e.y}`, { name: e.name, position: { x: e.x, y: e.y } }, clock);
+      for (const e of r.built) {
+        const position = { x: e.x, y: e.y };
+        mem.remember('placed', `${e.name}@${e.x},${e.y}`, { name: e.name, position }, clock);
+        if (FUEL_BURNERS.includes(e.name)) markFed(mem, { name: e.name, position }, clock);
+      }
     } catch { /* they stand; the note is only a memory */ }
-    for (const k of mem.keys('at')) {
-      const v = mem.recall<Hovered>('at', k, { tick: 0, wall: 0 })?.value;
-      if (v && fed(v.name) && r.built.some((e) => e.name === v.name && Math.hypot(e.x - v.position.x, e.y - v.position.y) < 0.5)) mem.forget('at', k);
-    }
     const s = r.site, some = (o: Record<string, number>) => Object.keys(o).length > 0;
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}),
@@ -908,7 +917,8 @@ export const setupPower: Tool = changing({
     // what it put down or continued is now known to it, as with place: the next call (also after a restart) finds the plant from here
     try {
       const tick = (await h.self()).tick;
-      for (const p of [...r.placed, ...(r.standing ?? [])]) h.looks.memory.remember('placed', `${p.name}@${p.position.x},${p.position.y}`, { name: p.name, position: p.position }, { tick, wall: Date.now() });
+      for (const p of r.placed) rememberPlaced(h.looks.memory, p.name, p.position, { tick, wall: Date.now() });
+      for (const p of r.standing ?? []) h.looks.memory.remember('placed', `${p.name}@${p.position.x},${p.position.y}`, { name: p.name, position: p.position }, { tick, wall: Date.now() });
     } catch { /* the routine is done; the note is only a memory */ }
     const flat = (l: typeof r.placed) => l.map((p) => ({ name: p.name, x: p.position.x, y: p.position.y, direction: p.direction }));
     return { ...r, placed: flat(r.placed), ...(r.standing ? { standing: flat(r.standing) } : {}) };
@@ -1262,6 +1272,12 @@ export const finishTask: Tool = {
 
 // ---------- what the agent built, and fuel rounds ----------
 
+/** Something was placed here: it is remembered, and a feed mark of what stood here before is over. */
+function rememberPlaced(memory: Looks['memory'] | Memory, name: string, position: { x: number; y: number }, clock: { tick: number; wall: number }): void {
+  unfed(memory as Memory, { name, position });
+  memory.remember('placed', `${name}@${position.x},${position.y}`, { name, position }, clock);
+}
+
 /** place: also remembers what it put down (kind "placed"), so the agent knows its own buildings before it has hovered them. */
 export function rememberingPlace(tool: Tool): Tool {
   return {
@@ -1270,7 +1286,7 @@ export function rememberingPlace(tool: Tool): Tool {
       const r = await tool.run(h, i, ctx);
       const e = r.ok ? (r.entity as { name?: string; position?: { x: number; y: number } } | undefined) : undefined;
       if (e?.name && e.position) {
-        try { h.looks.memory.remember('placed', `${e.name}@${e.position.x},${e.position.y}`, { name: e.name, position: e.position }, { tick: (await h.self()).tick, wall: Date.now() }); } catch { /* the placement is done; the note is only a memory */ }
+        try { rememberPlaced(h.looks.memory, e.name, e.position, { tick: (await h.self()).tick, wall: Date.now() }); } catch { /* the placement is done; the note is only a memory */ }
       }
       return r;
     },

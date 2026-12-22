@@ -19,6 +19,7 @@ import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
 import { query, type Box, type Entity, type Hovered, type Pos } from '../senses.ts';
 import { centre, dirOf, dropOf, opposite, tileOf, turn, turnsFor, vec, type Dir } from '../build.ts';
+import { viewRect } from '../looks.ts';
 import { buildPlan, type PlanEntry, type Problem } from './build-plan.ts';
 import { BELT, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground, type RouteHands } from './belt-route.ts';
 
@@ -248,6 +249,33 @@ export function findSites(w: Survey, o: SiteWish, limit = 4): { sites: Site[]; w
   return { sites: sites.sort((a, b) => a.score - b.score).slice(0, limit).map(({ score: _, ...s }) => s), why: [...no].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k).join(', ') };
 }
 
+// ---------- the belts that lead to it ----------
+
+type Belt = Survey['entities'][number];
+const BELTS = ['transport-belt', 'underground-belt'];
+/** What a belt tile runs into: a belt ahead that does not face it, or the other end of an underground pair. */
+function nextBelt(entities: Belt[], b: Belt): Belt | undefined {
+  const d = dirOf(b.direction);
+  if (!d) return undefined;
+  for (let n = 1; n <= (b.type === 'underground-belt' ? UNDERPASS + 1 : 1); n++) {
+    const p = step(b.position, d, n), e = entities.find((x) => BELTS.includes(x.type) && dist(x.position, p) < 0.1);
+    if (e && (n === 1 || (e.type === 'underground-belt' && e.direction === b.direction))) return dirOf(e.direction) === opposite(d) ? undefined : e;
+  }
+  return undefined;
+}
+function endOf(entities: Belt[], from: Belt): Belt {
+  const seen = new Set<Belt>();
+  let b = from;
+  for (let next = nextBelt(entities, b); next && !seen.has(next); next = nextBelt(entities, b)) { seen.add(b); b = next; }
+  return b;
+}
+/** The belt tile at end and those that lead into it, nearest first. */
+function upstream(entities: Belt[], end: Pos): Pos[] {
+  const out = entities.filter((e) => e.type === 'transport-belt' && dist(e.position, end) < 0.1);
+  for (let k = 0; k < out.length && out.length < 40; k++) out.push(...entities.filter((e) => BELTS.includes(e.type) && !out.includes(e) && nextBelt(entities, e) === out[k]));
+  return out.filter((e) => e.type === 'transport-belt').map((e) => e.position);
+}
+
 // ---------- does it run ----------
 
 export type Lanes = { left: string[]; right: string[] };
@@ -297,7 +325,7 @@ export type Flow = {
 
 // ---------- the routine ----------
 
-export type SmelterHands = RouteHands & Pick<Player, 'nearby'> & { looks: Pick<Looks, 'at'> };
+export type SmelterHands = RouteHands & Pick<Player, 'nearby' | 'view'> & { looks: Pick<Looks, 'at'> };
 export type SmelterOptions = Omit<SiteWish, 'minLead'> & {
   /** Only look, choose the place and count the items. */ dryRun?: boolean;
   /** Default SMELTER_SECONDS. */ maxSeconds?: number;
@@ -335,6 +363,22 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
   // A look or a click that ran into a stop is no failure of its own.
   const fail = (reason: string): SmelterResult => (signal?.aborted ? stopped(stopReason(signal)!) : { ok: false, reason, ...done() });
 
+  /** Walks near the end of a source belt and looks at what lies on the part of it that is on the screen. */
+  const wrongLoad = async (entities: Survey['entities'], what: 'ore' | 'coal', end: Pos): Promise<string | null> => {
+    const tiles = upstream(entities, centre(end));
+    if (!tiles.length) return null;
+    const me = (await h.self()).position, p = tiles[0];
+    if (Math.abs(p.x - me.x) > 8 || Math.abs(p.y - me.y) > 5) await h.walkTo({ x: p.x + 2, y: p.y }, 2, 20000); // not there: what is on screen is still looked at
+    const v = viewRect(h as unknown as Player, await h.view());
+    const seen = tiles.filter((t) => t.x > v.left_top.x && t.x < v.right_bottom.x && t.y > v.left_top.y && t.y < v.right_bottom.y);
+    const lanes = await lanesAt(h, seen);
+    for (const [k, t] of seen.entries()) {
+      const item = onBelt(lanes[k]).find((n) => (what === 'ore' ? n === COAL || PRODUCT.test(n) : n !== COAL));
+      if (item) return `the ${what} belt carries ${item} at ${at(t)}: ${what === 'ore' ? 'the ore belt must bring only ore' : 'the coal belt must bring only coal'}. Are the two belt ends swapped or wrong? Give the belt with ore as ore and the belt with coal as coal`;
+    }
+    return null;
+  };
+
   /** Looks at the ground on the map and chooses the place; the next one when the game says no to an entry. */
   const choose = async (): Promise<Kept | string> => {
     const span = 12 + (o.furnaces > 8 ? Math.ceil(o.furnaces / 2) : o.furnaces) * 3.5, ends = [o.ore.position, o.coal.position, ...(o.to ? [o.to] : [])];
@@ -354,13 +398,24 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
     for (const what of ['ore', 'coal'] as const) {
       const end = o[what], belt = entities.find((e) => e.type === 'transport-belt' && dist(e.position, centre(end.position)) < 0.1);
       const drill = belt ? undefined : entities.find((e) => e.type === 'mining-drill' && covers(e, end.position));
+      const give = (b: Belt) => { const last = endOf(entities, b); return `it ends at ${at(last.position)} running ${dirOf(last.direction)}: give that tile and direction`; };
       if (drill) { // the belt starts under its output
         const d = await dropOf(h.bridge, h.name, drill), way = dirOf(drill.direction);
         if (!d || !way) return `the output of the ${drill.name} at ${at(drill.position)} could not be seen`;
         wish[what] = { position: step(centre(d.drop), opposite(way)), direction: way };
         if (what === 'ore') wish.minLead = 1;
-      } else if (!belt) notes.push(`nothing brings ${what} to ${at(centre(end.position))} yet: end the ${what} belt there, running ${end.direction}`);
-      else if (dirOf(belt.direction) !== end.direction) return `the ${what} belt at ${at(belt.position)} runs ${dirOf(belt.direction)}, not ${end.direction}: give the last tile of the belt and the way it runs`;
+      } else if (!belt) {
+        const tile = centre(end.position), off = (e: Belt) => Math.max(Math.abs(e.position.x - tile.x), Math.abs(e.position.y - tile.y));
+        const [near] = entities.filter((e) => BELTS.includes(e.type) && off(e) <= 2)
+          .sort((a, b) => Number(dirOf(b.direction) === end.direction) - Number(dirOf(a.direction) === end.direction) || dist(a.position, tile) - dist(b.position, tile));
+        if (near) return `there is no ${what} belt at ${at(tile)}, but one near it: ${give(near)}`;
+        notes.push(`nothing brings ${what} to ${at(tile)} yet: end the ${what} belt there, running ${end.direction}`);
+      } else if (dirOf(belt.direction) !== end.direction) return `the ${what} belt at ${at(belt.position)} runs ${dirOf(belt.direction)}, not ${end.direction}: give the last tile of the belt and the way it runs`;
+      else if (nextBelt(entities, belt)) return `the ${what} belt goes on past ${at(belt.position)}: ${give(belt)}`;
+    }
+    for (const what of ['ore', 'coal'] as const) {
+      const wrong = await wrongLoad(entities, what, wish[what].position);
+      if (wrong) return wrong;
     }
     if (notes.length) sum.note = notes.join('; ');
     const found = findSites({ ground: g.ground, entities, ore: m.value.patches.map((p) => p.box) }, wish);

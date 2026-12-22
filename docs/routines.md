@@ -241,7 +241,13 @@ one side, coal from the other, and an empty belt behind that tile keeps it strai
 furnace it empties: without the second inserter that brings it coal, it stops after 7 plates.
 
 The place is remembered by the two belt ends, so the same call again goes on where it stopped, or only looks when all of it stands.
-The tool does not note the furnaces and burner inserters as machines to fuel by hand, so `refuel_round` and the fuel upkeep leave them alone.
+The tool remembers every part it built and marks the furnaces and burner inserters as fed by the belt (`rig/src/fed.ts`), so
+`refuel_round` and the fuel upkeep leave them alone and goals still count them. One seen without fuel for more than 2 game
+minutes is reported once as a broken feed and may be fuelled by hand; the mark ends when the machine is removed or placed anew.
+
+Before building it refuses, and names the right tile and direction, when the given tile has no belt but one lies within 2 tiles, or
+the belt goes on past it. It walks to the ends and refuses coal or plates seen on the ore belt, and anything but coal on the coal
+belt.
 
 Not handled: chests that are full (the column stops), steel furnaces, faster belts, joining a belt that already feeds something. The ore a
 drill or belt brings is not measured: 24 furnaces need a full lane (7.5 a second).

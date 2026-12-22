@@ -317,3 +317,26 @@ test('a belt that runs another way is refused; no belt yet is a note; a sense th
   assert.ok(!r.ok && r.reason === 'no character' && r.built.length > 0 && dead.st.releases > 0, JSON.stringify(r));
   assert.match((await buildSmelter(w.h, { ...wish({ furnaces: 25 }), ...w.opts }) as any).reason, /from 4 to 24/);
 });
+
+test('a belt end given one ahead, one short or one aside is refused with the right tile and direction, and nothing is built', async () => {
+  const w = world({ bag: BAG });
+  (w.st.ents as Ent[]).push({ name: 'transport-belt', type: 'transport-belt', x: 0.5, y: -0.5, dir: DIR_NUM.south });
+  for (const [ore, why] of [
+    [END(0.5, 1.5, 'south'), /no ore belt at 0\.5, 1\.5, but one near it: it ends at 0\.5, 0\.5 running south/],
+    [END(0.5, -0.5, 'south'), /ore belt goes on past 0\.5, -0\.5: it ends at 0\.5, 0\.5 running south/],
+    [END(1.5, 0.5, 'south'), /no ore belt at 1\.5, 0\.5, but one near it: it ends at 0\.5, 0\.5 running south/],
+  ] as const) {
+    const r = await buildSmelter(w.h, { ...wish({ ore }), ...w.opts });
+    assert.ok(!r.ok && why.test(r.reason), JSON.stringify(r));
+  }
+  assert.deepEqual(w.st.placed, []);
+});
+
+test('swapped belts: coal seen on the ore belt, or anything but coal on the coal belt, is refused before building', async () => {
+  const w = world({ bag: BAG });
+  const swapped = await buildSmelter(w.h, { ...wish({ ore: END(20.5, 0.5, 'south'), coal: END(0.5, 0.5, 'south') }), ...w.opts });
+  assert.ok(!swapped.ok && /the ore belt carries coal at 20\.5, 0\.5/.test(swapped.reason), JSON.stringify(swapped));
+  const two = await buildSmelter(w.h, { ...wish({ coal: END(0.5, 0.5, 'south'), ore: END(25.5, 0.5, 'south') }), ...w.opts });
+  assert.ok(!two.ok && /the coal belt carries iron-ore at 0\.5, 0\.5/.test(two.reason), JSON.stringify(two));
+  assert.deepEqual(w.st.placed, []);
+});

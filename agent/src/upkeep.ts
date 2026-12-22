@@ -10,6 +10,7 @@ import type { Board } from './board.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
+import { brokenFeeds, fedToCheck } from '../../rig/src/fed.ts';
 import { estimateFuel, rememberedBurners, coalPatches, takeCoalFromChests, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
 /** A round starts when a machine is estimated to have under this many seconds of fuel. */
@@ -536,6 +537,19 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return w.machines;
   };
 
+  /** Belt-fed machines (rig/src/fed.ts): one seen dry two minutes ago is looked at again; a feed found broken is told once. */
+  const fedStep = async (now: { tick: number; wall: number }, s: { boundary?: boolean; signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
+    let lines = brokenFeeds(o.memory, now);
+    if (!lines.length && s.boundary !== false && !(await o.hands.guiOpen()) && !(await o.hands.cursor())) {
+      const machines = fedToCheck(o.memory, now);
+      if (machines.length) {
+        const r = await o.hands.round({ machines, target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) });
+        lines = [...(r.feeds ?? []), ...brokenFeeds(o.memory, now)];
+      }
+    }
+    return lines.length ? { ran: false, ok: false, line: `Fuel upkeep: ${lines.join('; ')}.`, detail: { feed: true } } : undefined;
+  };
+
   const step = async (s: { boundary?: boolean; signal?: AbortSignal; watch?: WatchSpec } = {}): Promise<UpkeepReport | undefined> => {
     if (rounds >= maxRounds && !told) {
       told = true;
@@ -545,6 +559,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const now = { tick, wall: 0 };
     const boilerReport = await boilerStep(tick, now, s);
     if (boilerReport) return boilerReport;
+    const fed = await fedStep(now, s);
+    if (fed) return fed;
     const tidy = tidyBoilers(now);
     if (tidy) return tidy;
     const fuelOpen = rounds < maxRounds && (nextAt === undefined || tick >= nextAt);
@@ -624,7 +640,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const seen = new Map<string, number>();
     for (const m of r.machines) seen.set(m.status ?? 'unknown', (seen.get(m.status ?? 'unknown') ?? 0) + 1);
     const looked = `looked at ${r.machines.length} ${s.watch?.entity ?? 'machines'}: ${[...seen].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}`;
-    const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost];
+    const bits = [...took, ...(cleared ? [cleared] : []), ...(fuelRun ? [`added ${added} coal to ${fuelled} machine${fuelled === 1 ? '' : 's'}`, ...after(r)] : []), ...collected(r), ...unreach(r).filter(() => !newlyLost.length), ...newlyLost, ...(r.feeds ?? [])];
     const why = [...(fuelRun ? [`${names(low)} was low`] : noCoal ? [`${names(low)} runs low but you carry no coal`] : []), ...(watch.length ? [looked] : [])];
     const line = r.ok
       ? `${label} (done for you, it walked): ${[...why, ...bits].join('; ')}${fuelRun ? `; the bag now holds about ${r.left} coal` : ''}${where ? `; you stand at ${at(where)}` : ''}.`
@@ -656,7 +672,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       return { ran: true, ok: false, line: `Final supply failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { took }, ...(refused.length ? { refused } : {}) };
     }
     const added = r.machines.reduce((s, m) => s + m.added, 0);
-    const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`, ...after(r)] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r)];
+    const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`, ...after(r)] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r), ...(r.feeds ?? [])];
     return { ran: true, ok: r.ok, line: `Final supply${r.ok ? '' : ` failed: ${r.reason}`}: ${bits.join('; ')}`, detail: { took, added, carried, machines: r.machines.length, unreachable: r.unreachable.length }, ...(refused.length ? { refused } : {}) };
   };
   return { step, supply, rounds: () => rounds, notes: () => notes, watches: () => watchRuns };

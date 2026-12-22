@@ -71,6 +71,12 @@ for (const kind of ['electric', 'burner'] as const) {
     assert.deepEqual(s.furnaces, { working: 8 });
     assert.ok(!s.hands.no_fuel && !s.hands.no_power, JSON.stringify(s.hands));
     assert.ok(s.plates - before.plates > 0.9 * 8 * 600 / 3.2, `${s.plates - before.plates} plates in 10 minutes`);
+    const hand = r.built.find((e) => /inserter/.test(e.name))!, feed = r.built.find((e) => e.name === 'transport-belt')!;
+    for (const e of [hand, feed]) {
+      await hands.walkTo({ x: e.x, y: e.y }, 4, 20000);
+      const seen = await hands.looks.at({ name: e.name, position: { x: e.x, y: e.y } }, { refresh: true });
+      assert.ok(seen.ok && seen.value.direction === DIR_NUM[e.direction!], e.name + ' direction: ' + JSON.stringify(seen));
+    }
     const again = await buildSmelter(hands, want);
     assert.ok(again.ok && !again.next && Object.keys(again.placed).length === 0 && again.already === r.built.length, 'a second call only looks: ' + short(again));
   });

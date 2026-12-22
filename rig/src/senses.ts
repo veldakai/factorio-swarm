@@ -339,6 +339,7 @@ export function entitiesIn(b: Bridge, player: string, box: Box,
 export type Hovered = {
   name: string; type: string; position: Pos;
   status?: string; // defines.entity_status name (the coloured line under the name)
+  direction?: number; // belts, undergrounds, splitters and inserters only: the arrows a player sees (an inserter's is the side it picks up from)
   health?: { now: number; max: number };
   amount?: number; // ore tiles
   contents?: Item[]; // chests: their items; crafting machines: "Contents" = ingredients and products together
@@ -397,7 +398,8 @@ if es and (es.usage_priority == 'primary-input' or es.usage_priority == 'seconda
     if buf and buf > 0 then el.charge = math.floor(e.energy / buf * 100 + 0.5) / 100 end
   end
 end
-return J{name = e.name, type = t, position = e.position, electric = el,
+local faces = t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' or t == 'inserter'
+return J{name = e.name, type = t, position = e.position, electric = el, direction = faces and e.direction or nil,
   status = e.status and rev(defines.entity_status, e.status) or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
