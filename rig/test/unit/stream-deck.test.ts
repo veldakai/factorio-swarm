@@ -101,7 +101,8 @@ test('plugin end to end: registers, draws keys from the pushed state, sends one 
     // the first state arrives with the event stream: overview is on air, so its key is green
     const face = (ctx: string) => decodeURIComponent(images(ctx).at(-1).payload.image);
     await until(() => /#1b7f46/.test(face('k1')));
-    assert.match(face('k2'), />mira</);
+    // the plugin redraws key by key, each its own message: k1's new picture can arrive before k2's, so wait for k2's too
+    await until(() => />mira</.test(face('k2')));
     // a state push changes the keys: Grid goes on air, the Overview key is no longer green
     state = { ...(state as object), obs: { connected: true, onAir: 'Grid' } };
     for (const l of listeners) l(state);
