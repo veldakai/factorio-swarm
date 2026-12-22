@@ -114,7 +114,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   const walk = async (to: Pos, shootWithin: number, end: number) => {
     const stop = new AbortController();
     let done = false;
-    const walking = stoppable(() => h.walkTo(to, 1, HOP_MS), { hands: {}, limitMs: MAX_FIGHT_SECONDS * 1000, signals: o.signal ? [stop.signal, o.signal] : [stop.signal] })
+    const walking = stoppable(() => h.walkTo(to, 1, HOP_MS), { hands: { releaseAll: () => h.releaseAll() }, limitMs: MAX_FIGHT_SECONDS * 1000, signals: o.signal ? [stop.signal, o.signal] : [stop.signal] })
       .then((r) => { done = true; return r; });
     try {
       for (;;) {
@@ -149,7 +149,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
       for (;;) {
-        if (o.signal?.aborted) { reason = `stopped: ${(o.signal.reason as Error | undefined)?.message ?? 'interrupted'}`; break; }
+        if (o.signal?.aborted) { const s = o.signal.reason as Error | undefined; reason = s instanceof Cancelled ? s.message : `stopped: ${s?.message ?? 'interrupted'}`; break; }
         c = await look();
         if (c.health === null) { reason = 'you died'; break; }
         if (c.loadedSlot === null && !fell) { reason = `out of ammunition: ${MAGAZINE_HINT}`; break; }

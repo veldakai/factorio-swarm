@@ -2,7 +2,7 @@
 // the fight decides by.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Cancelled, rest, runningSignal } from '../../src/cancel.ts';
+import { Cancelled, givenUp, rest, runningSignal } from '../../src/cancel.ts';
 import type { Combat } from '../../src/combat.ts';
 import { closeCount, crowdLimit, fallBackText, giveUpBelow, noteSeen, pickRefuge, retreatBelow, strength } from '../../src/refuge.ts';
 import { fight, type FightHands } from '../../src/routines/fight.ts';
@@ -218,7 +218,41 @@ for (const why of ['died', 'chat'] as const) {
     };
     const t0 = Date.now();
     const r = await fight(w.hands, { target: { x: 14, y: 0 }, maxSeconds: 30, read, signal: stop.signal, sleep: async () => {} });
-    assert.match(r.reason, why === 'chat' ? /a chat line is waiting/ : /^you died$/);
+    assert.equal(r.reason, why === 'chat' ? 'stopped: a chat line is waiting' : 'you died');
     assert.ok(over && Date.now() - t0 < 4000, `${Date.now() - t0} ms`);
+  });
+}
+
+for (const why of ['died', 'chat'] as const) {
+  test(`a walk back that ends long after its stop leaves no key down: ${why}`, async () => {
+    const w = world(30, BEHIND), stop = new AbortController(), pressed = new Set<string>();
+    let walking = false, ended = false, reads = 0, shooting = false, shootingAtStop: boolean | undefined;
+    w.hands.key = async (_c, down) => { shooting = down; };
+    w.hands.releaseAll = async () => { if (!givenUp()) { pressed.clear(); shooting = false; } };
+    // Like Player.walkTo: its own release is refused once the call was given up.
+    w.hands.walkTo = async () => {
+      walking = true; pressed.add('move-left');
+      const signal = runningSignal()!;
+      await new Promise((r) => signal.addEventListener('abort', r, { once: true }));
+      await new Promise((r) => setTimeout(r, 2500)); // longer than the settle time after the stop
+      await w.hands.releaseAll(); ended = true;
+      return { ok: false };
+    };
+    const read = async () => {
+      let c = await w.read();
+      if (!walking) return c;
+      c = { ...c, enemies: c.enemies.map((e) => ({ ...e, distance: 1 })) }; // the crowd is at its heels on the way
+      if (++reads < 3) return c;
+      shootingAtStop ??= shooting;
+      if (why === 'chat') { stop.abort(new Cancelled('chat')); return c; }
+      return { ...c, health: null };
+    };
+    await fight(w.hands, { target: { x: 14, y: 0 }, maxSeconds: 30, read, signal: stop.signal, sleep: async () => {} });
+    assert.equal(shootingAtStop, true, 'still shooting on the way');
+    assert.deepEqual([...pressed], []);
+    assert.equal(shooting, false);
+    await rest(700);
+    assert.ok(ended);
+    assert.deepEqual([...pressed], []);
   });
 }
