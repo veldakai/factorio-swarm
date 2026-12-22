@@ -1,0 +1,72 @@
+// The clear_nest tool: reads the nest off the map as a player would, then runs the turret creep (rig/src/routines/clear-nest.ts).
+import type { Looks } from '../../rig/src/looks.ts';
+import { readCombat } from '../../rig/src/combat.ts';
+import type { StopReason } from '../../rig/src/cancel.ts';
+import { readThreats } from '../../rig/src/threats.ts';
+import { clearNest, lacking, readScreen, tooBig, CLEAR_NEST, MAX_CLEAR_SECONDS, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { powerHands } from './hands-guard.ts';
+import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
+
+/** Open the map on the nest, read its worms and spawners, close it. */
+async function charted(h: Hands, x: number, y: number): Promise<Nest[]> {
+  const looks = h.looks as unknown as Looks; // the sense needs the bridge; it only reads
+  const r = NEST_RADIUS;
+  try {
+    const shown = await looks.map({ left_top: { x: x - r, y: y - r }, right_bottom: { x: x + r, y: y + r } }, { refresh: true, keepOpen: true });
+    if (!shown.ok) throw new Error(`could not look at the map there: ${shown.reason}`);
+    const t = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
+    return t.nests.filter((n) => Math.hypot(n.x - x, n.y - y) <= r);
+  } finally {
+    await h.closeMap().catch(() => {});
+  }
+}
+
+/** The tool; interrupted tells when a chat line is waiting. */
+export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
+  name: 'clear_nest',
+  description:
+    'Destroy a small biter nest (at most 5 spawners, small worms only) by turret creep and come back: puts gun turrets in range of one worm or spawner at a time, loads them, shoots what charges, moves the turrets forward and picks them up after. ' +
+    'Carry at least 4 gun-turret, 80 firearm-magazine and a gun with ammunition (submachine gun is best); take 6 turrets and 120 magazines when you can. x, y: the nest, from look_threats. Say in chat that you go. ' +
+    'First call it with dry_run true: it says what you lack and how big the nest is. Breaks off when too hurt or out of parts; a chat line stops it (turrets then stay out there).',
+  input_schema: {
+    type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds', 'dry_run'],
+    properties: {
+      x: { type: 'number', description: 'World x of the nest.' }, y: { type: 'number', description: 'World y of it.' },
+      max_seconds: { type: 'integer', description: `Upper limit in seconds, 60 to ${MAX_CLEAR_SECONDS}; 240 is usual.` },
+      dry_run: { type: 'boolean', description: 'true: only look and report, do not go.' },
+    },
+  },
+  routine: { name: CLEAR_NEST.name, version: CLEAR_NEST.version },
+  effect: 'global', // turrets go down far from the base and come back
+  deadlineSeconds: (i) => (i.dry_run ? 60 : Math.min(Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), MAX_CLEAR_SECONDS) + 45),
+  watch: (h) => {
+    const died = hasDied(h);
+    return async (): Promise<StopReason | undefined> => {
+      if (interrupted && (await interrupted().catch(() => false))) return 'chat';
+      return (await died?.()) ? 'died' : undefined;
+    };
+  },
+  async run(h, i, ctx) {
+    const target = { x: Number(i.x), y: Number(i.y) };
+    const hands = powerHands(h) as unknown as NestHands;
+    let nests: Nest[];
+    try { nests = await charted(h, target.x, target.y); } catch (e) { return { ok: false, reason: (e as Error).message }; }
+    if (!nests.length) return { ok: false, reason: `no worm or spawner is charted within ${NEST_RADIUS} tiles of there` };
+    const spawners = nests.filter((n) => !n.worm).length, worms = nests.length - spawners;
+    if (i.dry_run) {
+      try {
+        const c = await readCombat(hands.bridge, hands.name);
+        const near = (await readScreen(hands.bridge, hands.name)).nests; // worm sizes show only when on screen
+        const lack = lacking(c, (await h.self()).inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), 0));
+        const big = tooBig([...nests, ...near.filter((n) => n.name && !n.name.startsWith('small') && Math.hypot(n.x - target.x, n.y - target.y) <= NEST_RADIUS)]);
+        return {
+          ok: true, dry_run: true, spawners, worms, distance: Math.round(Math.hypot(c.position.x - target.x, c.position.y - target.y)),
+          lacking: lack, advice: big ? `do not: ${big}` : lack.length ? 'get what is lacking first' : 'go: worm sizes are checked again on arrival',
+        };
+      } catch (e) { return { ok: false, reason: (e as Error).message }; }
+    }
+    const r = await clearNest(hands, { target, charted: nests, maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(ctx ? { signal: ctx.signal } : {}) });
+    try { for (const k of ['around', 'at', 'inventory', 'map', 'threats']) h.looks.changed(k); h.looks.memory.invalidate('threats', 'me'); } catch { /* only notes */ }
+    return r as unknown as ToolResult;
+  },
+});

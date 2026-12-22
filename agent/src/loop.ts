@@ -332,7 +332,7 @@ export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUse
 }
 
 /** An attack does not end these: the fight itself, one short line, and a claim that moves nothing. */
-const NOT_INTERRUPTED = new Set(['fight', 'chat', FINISH_TOOL]);
+const NOT_INTERRUPTED = new Set(['fight', 'clear_nest', 'chat', FINISH_TOOL]);
 
 export type ToolCall = {
   result: ToolResult;
