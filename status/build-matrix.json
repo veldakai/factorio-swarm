@@ -648,14 +648,14 @@
         {
           "id": "play-recovery",
           "title": "A play session recovers lost clients and tells when the model is unreachable",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "review recovery follow-up"
         },
         {
           "id": "gear-up",
           "title": "Agents make and wear a submachine gun and heavy armour",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "pre-night check"
         }
@@ -935,7 +935,7 @@
         {
           "id": "belt-neighbours",
           "title": "Laying and removing belts leaves standing belts working",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "review belt guard follow-up"
         },
@@ -944,7 +944,7 @@
           "title": "A belt that enters an underground from the side is noticed and avoided",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "side-entry rule, route planner and looks"
+          "note": "reviewing 2efd3fe..d4c2e4f"
         }
       ]
     },
@@ -1221,6 +1221,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "guard: live tests run only with FSWARM_LIVE=1"
+        },
+        {
+          "id": "sense-smoke",
+          "title": "Every new read is tried on a real client before it counts as done",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "swarm sense smoke command and skill lines"
         }
       ]
     },
@@ -1361,7 +1368,7 @@
         {
           "id": "crowd-fallback",
           "title": "An agent alone against a crowd falls back to turrets",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "keys released after a stopped walk back; doubled stopped prefix"
         },
@@ -1370,12 +1377,12 @@
           "title": "An agent does not wait while there is open work",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "pre-night check"
+          "note": "window look for missing science skips when hands busy, fighting or routine running"
         },
         {
           "id": "turret-feeding",
           "title": "Keeping turrets loaded is a job somebody always holds",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "pre-night check"
         },
@@ -1384,7 +1391,7 @@
           "title": "What biters destroy is noticed and built again",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "fixing review findings: read during long calls, directions, claims, tile changes, failures, job turns"
+          "note": "reviewing 8ae2c36..2efd3fe"
         }
       ]
     },
