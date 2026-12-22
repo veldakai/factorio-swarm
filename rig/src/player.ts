@@ -1287,8 +1287,9 @@ export class Player {
       // Ctrl+click moves a whole stack. For an exact count the target decides where the item goes, and the count is split off
       // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
       // else the first empty one); a machine with a fuel inventory takes a fuel item there (a burner machine's fuel wins over
-      // being an ingredient, e.g. wood or coal); a furnace takes anything else in its input slot. Every other target (labs,
-      // assemblers: slot depends on the recipe or pack) gets the whole stack by Ctrl+click, so count is only a lower bound.
+      // being an ingredient, e.g. wood or coal); a furnace takes anything else in its input slot; an assembling machine has one input
+      // slot per ingredient of its recipe, in the recipe's order. Every other target (labs: slot depends on the pack) gets the
+      // whole stack by Ctrl+click, so count is only a lower bound.
       const pr: { fuel: boolean; stack: number } = await senses.query(this.bridge, 'local p = prototypes.item[A.item] return helpers.table_to_json{fuel = p and p.fuel_value and p.fuel_value > 0 and true or false, stack = p and p.stack_size or 1}', { item });
       let moved = 0, why = 'no slot takes it';
       try {
@@ -1305,6 +1306,11 @@ export class Player {
             where = { role: 'contents', slots: [...same, ...empty.slice(0, 1)] };
           } else if (inv.fuel && pr.fuel) where = { role: 'fuel', slots: [1] };
           else if (inv.input && /furnace/.test(e.name)) where = { role: 'input', slots: [1] };
+          else if (inv.input && o.opened.type === 'assembling-machine' && o.opened.recipe) {
+            const solid: { names: string[] } = await senses.query(this.bridge, 'local r, n = prototypes.recipe[A.recipe], {} for _, i in ipairs(r and r.ingredients or {}) do if i.type ~= "fluid" then n[#n+1] = i.name end end return helpers.table_to_json{names = n}', { recipe: o.opened.recipe });
+            const at = Array.isArray(solid.names) ? solid.names.indexOf(item) + 1 : 0;
+            if (at > 0) where = { role: 'input', slots: [at] };
+          }
           if (!where) { if (moved === 0) { await this.closeGui(); where = null; } break; }
           again = false;
           for (const slot of where.slots) {
@@ -1321,8 +1327,8 @@ export class Player {
         throw err;
       }
       if (moved > 0) return { ok: true, moved, requested: count };
-      if (why !== 'no slot takes it') return { ok: false, reason: why, moved: 0 };
-      // no known slot for this target: fall through to the whole-stack move below
+      if (why !== 'no slot takes it' && !/^assembling-machine/.test(e.name)) return { ok: false, reason: why, moved: 0 };
+      // no known slot for this target (or an assembling machine's slot refused the split): fall through to the whole-stack move below
     }
     let last = start;
     try {

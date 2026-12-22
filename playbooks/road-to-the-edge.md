@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 5
+version: 6
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -46,6 +46,9 @@ The goal you were given is the next step on that road, not the end. The human's 
 | Labs | uses 60 of each | 10 for technologies of 10 s a unit, 30 for 30 s |
 | Power | about 5 MW | 3 boilers, 6 steam engines, 80 coal a minute |
 
+One boiler (60 steam a second) feeds two steam engines (30 each): place a boiler for every two engines, joined to the same pump.
+One gear machine makes 60 gears a minute, enough for 10 red science machines. Build the gear machine first and hand its gears on
+by inserter or belt; more science machines without gears only stand idle. Never carry gears by hand as the lasting answer.
 Counts are for assembling machine 1 and stone furnaces. A yellow belt carries 900 items a minute.
 Get there by halves: 30 a minute first, with half of each row, then lengthen the rows.
 Order that works: power with a coal feed, iron smelting, copper smelting, gears and circuits, red, labs, green.

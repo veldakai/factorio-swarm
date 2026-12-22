@@ -1206,10 +1206,10 @@ function movedNote(r: ToolResult, item: string): ToolResult {
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
-    'Put items from your inventory into a chest or machine with Ctrl+click (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). For fuel (coal, wood) exactly count goes into the fuel slot; for anything else whole stacks move, so more than count can move. ' +
+    'Put items from your inventory into a chest or machine with Ctrl+click (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). Exactly count goes into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; into a lab or turret whole stacks move. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
     'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): the whole stack goes in, so craft only what that turret needs before each insert. Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes that stack from the slot, and says so.' + REACH_NOTE,
-  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Exactly this many for fuel; at least this many for other items; omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Exactly this many (labs and turrets: at least this many); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
   async run(h, i) {
     const r = await h.insertInto({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string, i.count as number | undefined);
     return movedNote(await withBagReason(h, i.item as string, r), i.item as string);
