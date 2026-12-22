@@ -832,7 +832,7 @@
           "title": "build_plan: place a checked list of entities in one call",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "build_plan routine: checked, resumable placing of an entity list"
+          "note": "reviewing build-plan landing"
         },
         {
           "id": "routed-belts",
@@ -843,14 +843,16 @@
         {
           "id": "coal-feed",
           "title": "Routine: coal belt to the boiler",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "router first (routed-belts), then the coal feed"
         },
         {
           "id": "smelting-column",
           "title": "Routine: self-feeding smelting column",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "designing and building build_smelter (previous line had the wrong agent name)"
         }
       ]
     },
@@ -1217,7 +1219,7 @@
           "title": "Loop step 1: no stand-still, blocked goals do not hold a stage",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing ada7ded..58fea9f"
+          "note": "blocked goal: record whole unit, no free-turn reset by partner, no verdict in change signature"
         },
         {
           "id": "planner-team",
