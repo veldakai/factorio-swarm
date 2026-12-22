@@ -116,7 +116,7 @@ export type BoardEvent = { at: number; agent: string; run: string; kind: string;
 function boardText(kind: string, d: any): string {
   const rect = (r: any) => (r ? '(' + r.x1 + ',' + r.y1 + ')-(' + r.x2 + ',' + r.y2 + ')' : '');
   switch (kind) {
-    case 'claim_area': return (d.claim ?? '') + ' ' + rect(d.rect) + ' ' + (d.purpose ?? '') + (d.human ? ' (human)' : '');
+    case 'claim_area': return (d.claim ?? '') + ' ' + rect(d.rect) + ' ' + (d.purpose ?? '');
     case 'claim_released': return String(d.claim ?? '');
     case 'request_open': return (d.request ?? '') + ' ' + (d.text ?? '');
     case 'request_met': return (d.request ?? '') + ' from ' + (d.from ?? '?');

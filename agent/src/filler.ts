@@ -138,7 +138,7 @@ export type WaiterOptions = {
   focus?: () => Promise<Focus | undefined> | Focus | undefined;
   /** Machines the filler may work on (a team game: only what this agent placed). Without it every remembered machine. */
   owned?: (m: Machine) => boolean;
-  /** Places the filler must not work at (refused earlier, or inside a human's area): a patch there is not gathered from. */
+  /** Places the filler must not work at (refused earlier): a patch there is not gathered from. */
   blocked?: (p: Pos) => boolean;
   /** Whether hand-crafting can make this item. Default: the game data says so. */
   canCraft?: (item: string) => boolean;
@@ -428,7 +428,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
 
 /** The filler's hands over a real Player with its looks: the same primitives and looks the tools use. Only guarded hands (agent/src/hands-guard.ts) are accepted, so every step is checked one by one. */
 export function fillerHandsOf(hIn: GuardedHands): FillerHands {
-  const h = codedHands(hIn); // a coded routine cannot give a reason: in norm mode it only does additive acts on others' builds
+  const h = codedHands(hIn); // what it does to others' builds is recorded as coded
   const p = h as unknown as GuardedHands & RefuelHands;
   return {
     guiOpen: async () => (await h.self()).opened !== 'none',
@@ -436,7 +436,7 @@ export function fillerHandsOf(hIn: GuardedHands): FillerHands {
     carried: async (item) => { const inv = await h.looks.inventory({ refresh: true }); return inv.ok ? count(inv.value, item) : null; },
     cursor: async () => (await h.self()).cursor?.name ?? null,
     walkTo: (pos, reach, ms) => h.walkTo(pos, reach, ms),
-    takeFrom: async (e, item) => (offLimits(h, e.position) ? { ok: false as const, reason: 'off limits to you (refused before, or inside a human area): skipped' } : h.takeFrom(e, item)),
+    takeFrom: async (e, item) => (offLimits(h, e.position) ? { ok: false as const, reason: 'off limits to you (refused before): skipped' } : h.takeFrom(e, item)),
     round: (r) => refuelRound(p, { reserve: 0, ...r, machines: r.machines.filter((m) => !offLimits(h, m.position)) }),
     changed: (k) => h.looks.changed(k),
     hover: async (m) => { const r = await h.looks.at({ name: m.name, position: m.position }, { refresh: true }); return r.ok ? { ok: true, hovered: r.value } : { ok: false, reason: r.reason }; },

@@ -115,7 +115,7 @@ test('nothing claimable: one free-play turn per 90 s, none after 5 in a row that
   assert.equal(first.kind === 'model' && first.job, 'generic');
   const text = first.kind === 'model' ? first.text : '';
   assert.match(text, /Work ahead/); assert.match(text, /wood-part \(held by juno/); assert.match(text, /Two parts: wood, then stone\./);
-  assert.match(text, /Low now: the coal chest is empty/); assert.match(text, /without touching what juno holds/); assert.match(text, /board_message/);
+  assert.match(text, /Low now: the coal chest is empty/); assert.match(text, /without doing juno's unit a second time/); assert.match(text, /board_message/);
   if (first.kind === 'model') await first.done?.({ messages: [] }); // 1 in a row without effect
   clock.t += FREE_PLAY_EVERY_MS - 1;
   const wait = await turn();
@@ -282,11 +282,13 @@ test('driver: a takeover mid-turn ends the turn after the next tool, with no fin
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('the free-play prompt tells the agent never to take from a human player', async () => {
+test('the free-play prompt asks for help to anyone, human or agent, and forbids nothing for whose it is', async () => {
   const { dir, mk } = setup();
   const juno = mk('juno'), pax = mk('pax');
   await juno.assign(new Map());
   const h = await pax.helpTurn(pax.units[0]!, 'juno', allDone);
-  assert.match(h.kind === 'model' ? h.text : '', /Never take from a human player's chests, machines or things, and do not build on what a human is building: ask in chat instead\./);
+  const text = h.kind === 'model' ? h.text : '';
+  assert.match(text, /It does not matter who built a thing, human or agent: help where someone is building or taking down/);
+  assert.doesNotMatch(text, /never take|taking things out|is theirs/i);
   fs.rmSync(dir, { recursive: true, force: true });
 });

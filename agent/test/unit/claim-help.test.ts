@@ -1,5 +1,5 @@
 // Unit: cooperation inside a teammate's claim. What the holder asked for, additive help, building beside and gathering by hand
-// pass; the rest is refused once with a way forward, and not tried again. A human's protected area and strict mode stay as before.
+// pass; the rest is refused once with a way forward, and not tried again.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -93,29 +93,6 @@ test("gathering by hand inside the claim passes unless the holder's drill stands
   r.done();
 });
 
-test('a human protected area refuses exactly as before, in every mode, whatever is asked or added', async () => {
-  for (const mode of ['open', 'norm', 'strict'] as const) {
-    const r = await rig(mode);
-    await r.board.protect('ana', { x1: 100, y1: 100, x2: 120, y2: 120 }, 'house');
-    await r.board.request('a1', 'need: a stone furnace');
-    const p = await r.h.place('stone-furnace', { x: 110, y: 110 });
-    assert.equal(p.refused, true, mode);
-    assert.match(p.reason, /a human; protected/);
-    assert.match(p.reason, /Work in your own claimed area or claim another one/);
-    assert.equal((await r.h.insertInto(at('stone-furnace', 110, 110), 'coal', 1)).refused, true, mode);
-    assert.equal((await r.h.mine(at('iron-ore', 110, 111))).refused, true, mode);
-    assert.equal(r.ran('place') || r.ran('insertInto') || r.ran('mine'), false, mode);
-    r.done();
-  }
-});
-
-test("strict mode keeps today's refusal inside a teammate's claim, requests or not", async () => {
-  const r = await rig('strict');
-  await r.board.request('a2', 'need: a stone furnace');
-  assert.equal((await r.h.place('stone-furnace', { x: 10, y: 10 })).refused, true);
-  r.done();
-});
-
 test('the tool guard without guarded hands under it refuses as before and remembers the spot: the second try is a short line, no new event', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claimhelp-'));
   const board = new Board(dir);
@@ -193,7 +170,7 @@ test("JUDGED_BELOW gather: the hands its routine mines with refuse ore under the
   r.done();
 });
 
-test('JUDGED_BELOW insert_into, put_in_slot, feed_lab: additive help passes in a teammate claim (logged), a human area refuses and nothing runs', async () => {
+test('JUDGED_BELOW insert_into, put_in_slot, feed_lab: additive help passes in a teammate claim (logged), a human\'s machine outside it too', async () => {
   const cases: [string, Record<string, unknown>, string][] = [
     ['insert_into', { name: 'stone-furnace', x: 10, y: 10, item: 'coal', count: 2 }, 'insertInto'],
     ['put_in_slot', { name: 'stone-furnace', x: 10, y: 10, role: 'fuel', slot: 0, item: 'coal', n: 2 }, 'putInSlot'],
@@ -204,25 +181,20 @@ test('JUDGED_BELOW insert_into, put_in_slot, feed_lab: additive help passes in a
     assert.equal((await viaTool(r, tool, input)).ok, true, tool);
     assert.equal(r.ran(method), true, tool);
     assert.equal(r.board.events('claim_help')[0].help, 'additive', tool);
-    await r.board.protect('ana', { x1: 100, y1: 100, x2: 120, y2: 120 }, 'house');
     r.f.calls.length = 0;
-    assert.equal((await viaTool(r, tool, { ...input, x: 110, y: 110 })).refused, true, tool);
-    assert.equal(r.ran(method), false, tool);
+    assert.equal((await viaTool(r, tool, { ...input, x: 110, y: 110 })).ok, true, tool);
+    assert.equal(r.ran(method), true, tool);
     r.done();
   }
 });
 
-test('stashInto is gated like putInSlot: additive help in a teammate claim passes and is logged, a human area refuses and nothing runs', async () => {
+test('stashInto is gated like putInSlot: additive help in a teammate claim passes and is logged', async () => {
   const r = await rig();
   const chest = { name: 'wooden-chest', position: { x: 10, y: 10 } };
   assert.equal((await r.h.stashInto(chest, 'coal', 50)).ok, true);
   assert.equal(r.ran('stashInto'), true);
   assert.equal(r.board.events('claim_help')[0].help, 'additive');
   assert.equal(r.board.events('claim_help')[0].owner, 'a2');
-  await r.board.protect('ana', { x1: 100, y1: 100, x2: 120, y2: 120 }, 'house');
-  r.f.calls.length = 0;
-  assert.equal((await r.h.stashInto({ ...chest, position: { x: 110, y: 110 } }, 'coal', 50)).refused, true);
-  assert.equal(r.ran('stashInto'), false);
   r.done();
 });
 

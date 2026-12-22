@@ -106,7 +106,7 @@ test('only the first-named agent says the done line', async () => {
 
 test('the after-done prompt carries the facts and the rules; chat text reaches it only as the model turn adds it', () => {
   const p = afterDonePrompt({ goalsDone: 51, goalsTotal: 51, standing: ['- burner drill at 1,2'], low: 'the iron chest is low', research: '3 researched; now nothing', board: 'units: part done by pax' });
-  for (const re of [/Every goal of the charter holds: all goals are done \(51 of 51\)/, /burner drill at 1,2/, /the iron chest is low/, /3 researched/, /units: part done by pax/, /start the next research when the lab is idle/, /within about 100 tiles of the base's machines/, /Do not walk toward enemy bases/, /never undo, take from or build over what a human or a teammate built/i, /at most one such line per 3 minutes/]) assert.match(p, re);
+  for (const re of [/Every goal of the charter holds: all goals are done \(51 of 51\)/, /burner drill at 1,2/, /the iron chest is low/, /3 researched/, /units: part done by pax/, /start the next research when the lab is idle/, /within about 100 tiles of the base's machines/, /Do not walk toward enemy bases/, /help where someone is building or taking down/, /at most one such line per 3 minutes/]) assert.match(p, re);
 });
 
 test('slow resume: after the stop, one free-play turn every 10 minutes even when nothing changed', async () => {

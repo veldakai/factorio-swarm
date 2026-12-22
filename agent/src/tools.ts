@@ -176,7 +176,7 @@ function changing(tool: Tool, kinds: string[]): Tool {
 }
 
 /** The reason every tool that changes or takes from a build carries. Required (the API allows few optional parameters); an empty string for your own things and natural ones. */
-const reasonProp = { type: 'string', description: "Why, in one short sentence, when this is not your own build: what it seems to be for and why changing it improves things. Players usually leave others' builds alone, but fix a missing pole or remove an obsolete or blocking build when that clearly helps. Empty string for your own builds and for trees, rocks and ore." } as const;
+const reasonProp = { type: 'string', description: "Why, in one short sentence, when a human or another agent built this: it is said in chat and logged, so the others know (for example: it had no pole; the belt ran the wrong way; clearing the old smelter with you). Empty string for your own builds and for trees, rocks and ore." } as const;
 /** The tool with a required reason (an empty string is a valid one), handed to the hands for the duration of the call (agent/src/hands-guard.ts decides what it is worth). */
 export function withReason(tool: Tool): Tool {
   return {
@@ -604,7 +604,7 @@ export const rotate: Tool = changing({
 export const pickUpEntity: Tool = changing({
   name: 'pick_up_entity',
   description:
-    'Pick up a building you placed (hold the mining button on it): it goes back to your inventory with everything inside it. Use it to undo a misplaced belt, inserter or machine. ' +
+    'Pick up a building (hold the mining button on it): it goes back to your inventory with everything inside it. Use it to undo a misplaced belt, inserter or machine, or to help take a build down. ' +
     'Fails with "not found" or "cannot be picked up".',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y }),
   run: (h, i) => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }),

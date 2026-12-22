@@ -101,14 +101,14 @@ export type UpkeepHands = {
 };
 /** Upkeep's hands over the Player and its looks. Only guarded hands (agent/src/hands-guard.ts) are accepted: every fuel, collect and take is checked. */
 export function upkeepHandsOf(hIn: GuardedHands): UpkeepHands {
-  const h = codedHands(hIn); // a coded routine cannot give a reason: in norm mode it only does additive acts on others' builds
+  const h = codedHands(hIn); // what it does to others' builds is recorded as coded
   return {
     guiOpen: async () => (await h.self()).opened !== 'none',
     position: async () => (await h.self()).position,
     carried: async (item) => { const inv = await h.looks.inventory({ refresh: true }); return inv.ok ? inv.value.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) : null; },
     cursor: async () => (await h.self()).cursor?.name ?? null,
     walkTo: (p, reach, ms) => h.walkTo(p, reach, ms),
-    takeFrom: async (e, item) => (offLimits(h, e.position) ? { ok: false as const, reason: 'off limits to you (refused before, or inside a human area): skipped' } : h.takeFrom(e, item)),
+    takeFrom: async (e, item) => (offLimits(h, e.position) ? { ok: false as const, reason: 'off limits to you (refused before): skipped' } : h.takeFrom(e, item)),
     // putInSlot with an item takes the whole stack into the hand and puts n: the rest goes back to the bag with the hand cleared.
     putBack: async (e, item, n) => { const r = await h.putInSlot(e, 'contents', 1, { item, n }); await h.clearCursor().catch(() => {}); return r; },
     putStacks: (e, item, n) => h.stashInto(e, item, n),
@@ -151,11 +151,11 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
       const r = await board.claimArea(agent, { x1: b.position.x - 2, y1: b.position.y - 2, x2: b.position.x + 2, y2: b.position.y + 2 }, BOILER_CLAIM);
       if (r.ok) { held.set(key(b), r.claim.id); return true; }
       // Refused: a teammate goes only when it holds a fuelling claim here or posted that it fuelled lately. A refusal for any other reason
-      // (this agent holds its maximum, a build claim or a human's area overlaps) must not leave the boiler dry: go without the claim.
+      // (this agent holds its maximum, or a build claim overlaps) must not leave the boiler dry: go without the claim.
       await read();
       if (!p.chest && (fresh.get(key(b)) ?? 0) > (await tick()) + BOILER_SOON_SECONDS * 60) return false;
       const l = await board.list(agent);
-      return !l.claims.some((c) => !c.human && c.owner !== agent && c.purpose === BOILER_CLAIM && b.position.x >= c.rect.x1 && b.position.x <= c.rect.x2 && b.position.y >= c.rect.y1 && b.position.y <= c.rect.y2);
+      return !l.claims.some((c) => c.owner !== agent && c.purpose === BOILER_CLAIM && b.position.x >= c.rect.x1 && b.position.x <= c.rect.x2 && b.position.y >= c.rect.y1 && b.position.y <= c.rect.y2);
     },
     release: async (b) => { const id = held.get(key(b)); if (id) { held.delete(key(b)); await board.release(agent, id); } },
     advise: async (b, text) => { const t = await tick(), last = advised.get(key(b)); if (last === undefined || t - last >= ADVICE_TICKS) { advised.set(key(b), t); await board.message(agent, 'all', `boiler-feed ${key(b)}: ${text}`, t); } },

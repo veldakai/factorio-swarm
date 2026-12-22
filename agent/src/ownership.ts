@@ -1,11 +1,12 @@
 // Who owns what on the map, for one agent: the entities it placed itself (recorded by every hand that places, saved next to the board
 // so a restart does not forget), the containers it marked shared, and the natural things nobody owns (ore, trees, rocks, fish, the
-// crash site). Everything else belongs to someone else: a human, or another agent, whose own record names it.
+// crash site). Everything else was built by someone else: another agent, whose own record names it, or a player on nobody's record.
+// The records say whose a thing is, for the log and for this agent's own upkeep; they never forbid touching it.
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** open: no checks, touches recorded. norm: the norm of players (think first, say why), the default. strict: only your own things. */
-export const OWNERSHIP_MODES = ['open', 'norm', 'strict'] as const;
+/** open: touches of others' builds are recorded. norm (the default): also the teammate norm in the prompts, and one chat line when a build is changed. */
+export const OWNERSHIP_MODES = ['open', 'norm'] as const;
 export type OwnershipMode = (typeof OWNERSHIP_MODES)[number];
 export const DEFAULT_OWNERSHIP: OwnershipMode = 'norm';
 
@@ -13,7 +14,7 @@ export type Pos = { x: number; y: number };
 type Row = { name: string; x: number; y: number; /** The game tick it was placed at (absent in records written before ticks were kept). */ tick?: number };
 type Saved = { placed: Row[]; shared: Pos[] };
 
-/** Ore, trees, rocks, fish, cliffs and the wreckage of the crash site: nobody's, anyone may mine them (outside a protected area). */
+/** Ore, trees, rocks, fish, cliffs and the wreckage of the crash site: nobody's. */
 const NATURAL_NAME = /^(crash-site|big-rock|huge-rock|fish$|cliff|iron-ore$|copper-ore$|coal$|stone$|uranium-ore$|crude-oil$|scrap$|dead-|dry-|green-coral|garballo|yumako|jellystem|ruined-)|(^|-)(tree|rock|trunk)(-|$)/;
 const NATURAL_TYPE = new Set(['resource', 'tree', 'simple-entity', 'fish', 'cliff']);
 export const isNatural = (name: string, type?: string): boolean => NATURAL_NAME.test(name) || (type !== undefined && NATURAL_TYPE.has(type));
@@ -106,10 +107,5 @@ export class Ownership {
   /** The agent whose mining drill stands over this ore spot (a drill covers up to 1.5 tiles around its centre), if any. */
   drillOver(p: Pos): string | undefined {
     return this.others().find((o) => o.saved.placed.some((r) => /mining-drill$/.test(r.name) && Math.abs(r.x - p.x) <= 1.5 && Math.abs(r.y - p.y) <= 1.5))?.agent;
-  }
-  /** The agent that marked the container here as shared, if any. */
-  sharedBy(name: string, p: Pos): string | undefined {
-    if (!isContainer(name)) return undefined;
-    return this.others().find((o) => o.saved.shared.some((q) => near(q, p)) && o.saved.placed.some((r) => r.name === name && near(r, p)))?.agent;
   }
 }

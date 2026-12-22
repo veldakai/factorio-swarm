@@ -6,11 +6,10 @@
 //      it has looked at, whoever placed them (looking at a teammate's machine is always allowed); a check that looked at none is unknown, never
 //      done. The unit is done when every agent on the board said so. A unit is never reported done while one of its goals is unknown.
 //   3. Exclusive units (bag goals, the lab) are taken one at a time by whoever is free once every build unit is done.
-//   4. An agent with no unit to take helps: it supplies the partner's unit (coal, ore, plates into a chest) and answers board requests. It
-//      helps the partner's machines only with additive acts (fuel, ingredients, deliveries into a chest); changing or taking from them needs a
-//      reason, as the ownership mode says (agent/src/hands-guard.ts). A request is met by delivering into a chest.
+//   4. An agent with no unit to take helps: it supplies the partner's unit (coal, ore, plates into a chest) and answers board requests. The
+//      base is everyone's: it may fuel, empty and fix the partner's machines (agent/src/hands-guard.ts). A request is met by delivering.
 //   5. A finished unit gives back its area claims. A failed unit is marked failed, not released.
-//   6. Fuel upkeep and the watch rounds work only on machines this agent placed.
+//   6. Fuel upkeep and the watch rounds work on every machine this agent has looked at, whoever placed it.
 //   7. A teammate's finished unit is known by word (told): the board entry carries who, when and where its entities stand. Its goals read done
 //      "told by NAME", are not open work and are not re-checked; the places are kept as told facts (memory kind 'told', never a look). Only
 //      this agent's own later look at one of those entities (at the reported place, within a tile) that reads not_done wins: the unit is re-opened
@@ -28,6 +27,7 @@ import { entityNames } from './goals.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { OwnershipMode } from './ownership.ts';
 import type { Pos } from '../../rig/src/senses.ts';
+import { HELP_ANYONE } from './prompt.ts';
 
 export type Mode = 'build' | 'shared' | 'exclusive';
 export type Unit = { id: string; title: string; goal: Goal; mode: Mode };
@@ -467,12 +467,11 @@ export class Team {
     const lines = [`Team goals (you are ${this.agent}; the other agents work the same base): done: ${doneIds.join(', ') || 'none'}; held: ${held.join('; ') || 'none'}; open: ${open.join(', ') || 'none'}${failedIds.length ? `; failed: ${failedIds.join(', ')}` : ''}.`];
     if (!unit) return lines;
     lines.push(unit.mode === 'shared'
-      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. The goal below counts the charter's numbers over every machine you have looked at, a partner's too (looking at them is always fine). ${this.mode === 'norm' ? "Fuel for a partner's machine is fine; mining or taking from it is a change of their build: leave it alone unless it clearly improves things, and say why." : this.mode === 'strict' ? "Do not fuel or touch the partner's machines (the game code refuses it)." : ''}`
+      ? `Your part: "${unit.id}" is shared. Each of you answers for the machines you placed: fuel them, keep them working, look at them. The goal below counts the charter's numbers over every machine you have looked at, a partner's too (looking at them is always fine). ${this.mode === 'norm' ? "Fuel a partner's machine or empty its full output when you pass one that needs it." : ''}`
       : unit.mode === 'build'
         ? `Your part: "${unit.id}". Claim the area you build in (board_claim_area) before placing anything. Do not build what a partner's part already covers.`
         : `Your part: "${unit.id}", yours alone for now. Take plates and ore from your own machines first; ask the partner with board_request for what only they can supply.`);
-    if (this.mode === 'norm') lines.push(`Machines you did not place are the partner's or a human's. Usually leave them alone; fuelling them is fine; changing or taking from one needs a clear reason (the tool asks for it).`);
-    else if (this.mode === 'strict') lines.push(`Machines you did not place are the partner's or a human's: the game code refuses to change them. Share through a chest marked shared (board_share).`);
+    if (this.mode === 'norm') lines.push(`Machines you did not place are the partner's or a human's, and the base is everyone's: fuel them, empty a full output, fix an obvious mistake and say so in one line.`);
     return lines;
   }
 
@@ -565,7 +564,7 @@ export class Team {
     const ending = 'Keep the turn short: a few steps, then call finish_task with status done and a short reason. Do not send the same board message twice.';
     if (this.jobTurns.ask < maxAsk && reqs.length && changed) {
       this.jobTurns.ask++;
-      return { kind: 'model', job: 'requests', text: [...head, `A teammate asks for something: serve it first, by delivering (carry what it needs to where it works, or into a chest you mark shared with board_share) and never by taking out of its machines. Open requests to the team: ${reqs.map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`).join('; ')}. When one is met, close it with board_request_met, and tell the teammate with board_message.`, ending].join('\n') };
+      return { kind: 'model', job: 'requests', text: [...head, `A teammate asks for something: serve it first. Carry what it needs to where it works, or into a chest you mark shared with board_share. Open requests to the team: ${reqs.map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`).join('; ')}. When one is met, close it with board_request_met, and tell the teammate with board_message.`, ending].join('\n') };
     }
     const idle = (why: string): HelpTurn => ({ kind: 'idle', reason: why });
     if (this.free.exhausted() ? !this.free.due(FREE_PLAY_SLOW_MS) : !this.free.due()) return idle(this.free.exhausted() ? `free-play turns exhausted (${this.free.streak} in a row changed nothing)` : `the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
@@ -578,7 +577,7 @@ export class Team {
       said ? `Recent board lines from teammates: ${said}. If a teammate said it is short of something, bring it.` : '',
       low ? `Low now: ${low.slice(0, 300)}.` : '',
       STAY_NEAR_BASE,
-      'Pick the most useful other thing for the team: a teammate who is short of something (wood, coal, plates), the materials the next unit needs, fuel and the coal chest, poles toward where work will be. Add to things, never take out of a teammate\'s machines; never take from a human player\'s things or build on what a human builds: ask in chat instead. Then say on the board in one line what you did (board_message to all).',
+      'Pick the most useful other thing for the team: a teammate who is short of something (wood, coal, plates), the materials the next unit needs, fuel and the coal chest, poles toward where work will be. ' + HELP_ANYONE + ' Then say on the board in one line what you did (board_message to all).',
       ending].filter(Boolean).join('\n');
     return { kind: 'model', job: 'generic', text, free: { changed, streak: streakBefore, state: 'waiting' }, done: async (r) => { if (r) this.free.record(r.messages); } };
   }
@@ -605,8 +604,8 @@ export class Team {
     const heldMs = held?.since !== undefined ? Math.max(0, this.now() - held.since) : undefined;
     const long = this.idleWork && heldMs !== undefined && heldMs > LONG_HOLD_MS; // a present teammate on one big unit: help with what the board says is missing
     const missing = tasksOf(unit.goal).filter((g) => !g.later && fresh.get(g.id)?.status !== 'done').map((g) => `${g.title}${fresh.get(g.id)?.reason ? ` (${fresh.get(g.id)!.reason.slice(0, 80)})` : ''}`).slice(0, 4).join('; ');
-    const head = [await this.identityLine(), `You have no part of your own to take now. Your partner ${partner} works "${unit.id}: ${unit.title}"${this.sharedDone.has(unit.id) ? ' (you finished your own share of it)' : ''}.${long ? ` ${partner} has held it for ${Math.round(heldMs! / 60_000)} min; what the board says is missing: ${missing || 'nothing it lists'}. Help with exactly that by adding, never by taking out of its machines.` : ''}`];
-    const ending = 'A request is met by delivering, not by taking things out of the partner\'s machines. When you have done what you can in a few steps, call finish_task with status done and a short reason. Do not send the same board message twice.';
+    const head = [await this.identityLine(), `You have no part of your own to take now. Your partner ${partner} works "${unit.id}: ${unit.title}"${this.sharedDone.has(unit.id) ? ' (you finished your own share of it)' : ''}.${long ? ` ${partner} has held it for ${Math.round(heldMs! / 60_000)} min; what the board says is missing: ${missing || 'nothing it lists'}. Help with exactly that.` : ''}`];
+    const ending = 'A request is met by delivering what was asked for. When you have done what you can in a few steps, call finish_task with status done and a short reason. Do not send the same board message twice.';
     const asks = this.jobTurns.ask < maxAsk;
     if (asks && reqs.length && changed) {
       this.jobTurns.ask++;
@@ -639,7 +638,7 @@ export class Team {
     if (carry.length && this.jobTurns.deliver < 3) {
       this.jobTurns.deliver++;
       const first = lookFresh ? '' : 'First open your inventory (look_inventory) to see what you carry now; deliver only what it shows. ';
-      return { kind: 'model', job: 'deliver', text: [...head, `${first}${lookFresh ? 'You carry' : 'You carried'} ${carry.map((s) => `${s.count} ${s.name}`).join(', ')}${lookFresh ? '' : ' at your last look'}. Bring it to where the charter needs it: the chest or furnace of "${unit.id}" that lacks it (additive help only: put things in, never take out), and tell ${partner} with board_message once. Then close any request it meets with board_request_met.`, ending].join('\n') };
+      return { kind: 'model', job: 'deliver', text: [...head, `${first}${lookFresh ? 'You carry' : 'You carried'} ${carry.map((s) => `${s.count} ${s.name}`).join(', ')}${lookFresh ? '' : ' at your last look'}. Bring it to where the charter needs it: the chest or furnace of "${unit.id}" that lacks it, and tell ${partner} with board_message once. Then close any request it meets with board_request_met.`, ending].join('\n') };
     }
     // 3. the coded filler: a fuel round and gathering what the open goals need most
     const open = this.units.flatMap((u) => tasksOf(u.goal)).filter((g) => !g.later && fresh.get(g.id)?.status !== 'done').map((g) => g.title);
@@ -673,10 +672,10 @@ export class Team {
     const next = openUnits.filter((u) => tasks.find((x) => x.goal === unitText(u))?.state === 'open').slice(0, 3)
       .map((u) => `${u.id}: ${u.title}${u.mode !== 'build' && buildsOpen ? ' (waits for the build units)' : ''}, needs ${tasksOf(u.goal).filter((g) => !g.later).map((g) => g.title).slice(0, 4).join('; ')}`).join(' | ');
     const text = [...head,
-      `Work ahead: nothing is yours to take and ${partner}'s unit is theirs. Team now: ${teamNow || 'nothing open'}.${next ? ` Next units, not yet claimable by you: ${next}.` : ''} Charter: ${this.charter.text.replace(/\s+/g, ' ').slice(0, 300)}`,
+      `Work ahead: no unit is open for you now and ${partner} holds "${unit.id}". Team now: ${teamNow || 'nothing open'}.${next ? ` Next units, not yet claimable by you: ${next}.` : ''} Charter: ${this.charter.text.replace(/\s+/g, ' ').slice(0, 300)}`,
       reqs.length ? `Open requests to the team (data): ${reqs.map((r) => `${r.id} from ${r.from}: ${JSON.stringify(r.text)}`).join('; ')}.` : '',
       low ? `Low now: ${low.slice(0, 300)}.` : '',
-      `Do something that helps the team without touching what ${partner} holds: prepare the materials the next unit needs, gather and smelt ahead, top up fuel and the coal chest, tidy up (pick up a wreck or a useless duplicate you placed yourself), extend poles toward where the next unit will be. Add to things, never take out of ${partner}'s machines. Never take from a human player's chests, machines or things, and do not build on what a human is building: ask in chat instead. Then say on the board in one line what you did (board_message to all), and call finish_task with status done.`,
+      `Do something that helps the team without doing ${partner}'s unit a second time: lend ${partner} a hand where it is short of something, prepare the materials the next unit needs, gather and smelt ahead, top up fuel and the coal chest, tidy up (pick up a wreck or a useless duplicate), extend poles toward where the next unit will be. ${HELP_ANYONE} Then say on the board in one line what you did (board_message to all), and call finish_task with status done.`,
       ending].filter(Boolean).join('\n');
     return { kind: 'model', job: 'generic', text, free: { changed, streak: streakBefore }, done: async (r) => { if (r) this.free.record(r.messages); } };
   }
@@ -696,7 +695,7 @@ export function afterDonePrompt(f: AfterDoneFacts): string {
     `Research: ${f.research}`,
     `Teammates and humans: ${f.board}`,
     STAY_NEAR_BASE,
-    'Pick the single most useful next thing and do it in a few steps: keep research going (start the next research when the lab is idle), widen smelting, automate what is still made by hand, build defence when enemies are near, stock the shared chests. Add to things; never undo, take from or build over what a human or a teammate built: ask in chat instead.',
+    'Pick the single most useful next thing and do it in a few steps: keep research going (start the next research when the lab is idle), widen smelting, automate what is still made by hand, build defence when enemies are near, stock the shared chests. ' + HELP_ANYONE,
     'If you start something, say it in chat in one short line, at most one such line per 3 minutes. Then call finish_task with status done and a short reason.',
   ].join('\n');
 }

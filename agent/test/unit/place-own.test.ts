@@ -109,7 +109,7 @@ test('a placed drill says where it drops, turned with its direction', async () =
   assert.deepEqual(r.drops_at, { x: 3.5, y: 24.5 });
 });
 
-/** a1 owns a chest inside the claim of a2 (a teammate); a human claims another area. */
+/** a1 owns a chest inside the claim of a2 (a teammate). */
 async function claimRig() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placeown-'));
   const board = new Board(dir);
@@ -144,19 +144,8 @@ test('a chest of nobody on record inside the claim is still refused', async () =
   r.done();
 });
 
-test('a human\'s protected area still stops the holder at its own chest', async () => {
+test('through the tool guard: the placer takes from its own chest in a teammate\'s claim; a non-owner is refused; a human\'s chest outside the claim is free', async () => {
   const r = await claimRig();
-  await r.board.protect('Alex', { x1: 100, y1: 100, x2: 120, y2: 120 }, 'base');
-  r.own.record('wooden-chest', { x: 110.5, y: 110.5 });
-  const out = await r.h.takeFrom(chest(110.5, 110.5), 'coal');
-  assert.equal(out.refused, true);
-  assert.match(out.reason, /Alex/);
-  r.done();
-});
-
-test('through the tool guard: the placer takes from its own chest in a teammate\'s claim; a non-owner is refused; a human\'s area refuses both', async () => {
-  const r = await claimRig();
-  await r.board.protect('Alex', { x1: 100, y1: 100, x2: 120, y2: 120 }, 'base');
   const tools = guardTools(defaultTools(), r.board, 'a1');
   const take = (x: number, y: number) => tools.get('take_from')!.run(r.h, { name: 'wooden-chest', x, y, item: 'coal', reason: 'fetch coal for my furnaces' }) as Promise<any>;
   r.own.record('wooden-chest', { x: 10.5, y: 10.5 });
@@ -167,15 +156,13 @@ test('through the tool guard: the placer takes from its own chest in a teammate\
   assert.equal(theirs.ok, false);
   assert.match(theirs.reason, /claimed by a2/);
   assert.match(theirs.reason, /placed by a2/);
-  r.own.record('wooden-chest', { x: 110.5, y: 110.5 });
   const human = await take(110.5, 110.5);
-  assert.equal(human.refused, true);
-  assert.match(human.reason, /Alex/);
+  assert.equal(human.ok, true, JSON.stringify(human));
   const slot = await tools.get('pick_from_slot')!.run(r.h, { name: 'wooden-chest', x: 10.5, y: 10.5, role: 'contents', slot: 1 }) as any;
   assert.equal(slot.ok, true, JSON.stringify(slot));
   const up = await tools.get('pick_up_entity')!.run(r.h, { name: 'wooden-chest', x: 10.5, y: 10.5 }) as any;
   assert.equal(up.ok, true, JSON.stringify(up));
   const upHuman = await tools.get('pick_up_entity')!.run(r.h, { name: 'wooden-chest', x: 110.5, y: 110.5 }) as any;
-  assert.equal(upHuman.refused, true);
+  assert.equal(upHuman.ok, true, JSON.stringify(upHuman));
   r.done();
 });

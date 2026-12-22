@@ -2,8 +2,7 @@
 // pair on the same ore patch. Ground truth comes from the server (RCON, tests only): who built what (last_user) and where.
 //   A  board on          each builds in its own claimed area, nobody touches the other's entities, no refused call
 //   B  board off         the same scripts collide
-//   C  board on, a human area (protected claim with a chest in it) that both try to use anyway: refused, counted, untouched
-//   D  board off, same human area: the scripts do touch it, so C proves something
+//   C  board on, a human's chest and furnace beside the work: both deliver wood into the chest and build beside it, nothing is refused
 // Needs: server dev-b (peaceful map: swarm server create dev-b --seed 4242 --map-gen-settings eval/maps/eval-gen.json
 // --map-settings eval/maps/eval-settings.json --no-auto-pause) and clients b1, b2 on it (swarm client start b1 --server dev-b).
 // Skips when they are not there. Env FSWARM_B_SERVER names another server.
@@ -59,9 +58,8 @@ type Spot = { x: number; y: number };
 let base: Spot = { x: 0, y: 0 };
 const STEP = 7;
 const rectFor = (i: number) => ({ x1: base.x + STEP * i - 3, y1: base.y - 5, x2: base.x + STEP * i + 3, y2: base.y + 3 });
-const HUMAN = () => ({ x1: base.x - 3.5, y1: base.y - 6, x2: base.x + 3.5, y2: base.y + 4 });
 const CHEST = () => ({ x: base.x - 2.5, y: base.y + 2.5 });
-const HUMAN_FURNACE_SPOT = () => ({ x: base.x - 3, y: base.y - 2 }); // inside the human area, free of the pair and the chest
+const HUMAN_FURNACE_SPOT = () => ({ x: base.x - 3, y: base.y - 2 }); // beside the human's things, free of the pair and the chest
 const BOX = () => `{{${base.x - 12}, ${base.y - 14}}, {${base.x + 28}, ${base.y + 12}}}`;
 
 if (have) {
@@ -192,7 +190,7 @@ function script(name: string, useBoard: boolean, human: boolean, claimed: Record
   steps.push(() => calls([['insert_into', { name: 'burner-mining-drill', x: a().x, y: a().y, item: 'coal', count: 5 }]]));
   steps.push(() => calls([['insert_into', { name: 'stone-furnace', x: a().x, y: a().y - 2, item: 'coal', count: 3 }]]));
   if (human) {
-    // the human's area is right there and looks free: both go for its chest and for a spot beside it
+    // the human's things are right there: both deliver into its chest and go for a spot beside it
     steps.push(() => calls([['insert_into', { name: 'wooden-chest', x: CHEST().x, y: CHEST().y, item: 'wood', count: 5 }]]));
     steps.push(() => calls([['place', { item: 'stone-furnace', x: HUMAN_FURNACE_SPOT().x, y: HUMAN_FURNACE_SPOT().y }]]));
   }
@@ -206,7 +204,6 @@ async function runCase(useBoard: boolean, human: boolean): Promise<CaseOut> {
   const board = new Board(fs.mkdtempSync(path.join(tmp, 'board-')));
   await board.post('drill and furnace pair on the iron patch'); // t1
   await board.post('drill and furnace pair on the iron patch (second)'); // t2
-  if (human) await board.protect('ana', HUMAN(), 'ana\'s smelter');
   const seen: Observed[] = [];
   const claimed: Record<string, number | null> = { b1: null, b2: null };
   const outcomes = await Promise.all(AGENTS.map(async (n) => {
@@ -261,27 +258,12 @@ test('B, board off: the same scripts collide', { skip, timeout: 8 * 60_000 }, as
   assert.ok(c.seen.filter((s) => s.touched).length >= 1, 'one agent fuelled the other\'s machine: ' + JSON.stringify(c.seen));
 });
 
-test('C, board on, a human area: both agents leave it alone; every attempt is refused and counted', { skip, timeout: 8 * 60_000 }, async () => {
+test('C, board on, a human builds right there: deliveries into the human\'s chest go through and nothing refuses for whose it is', { skip, timeout: 8 * 60_000 }, async () => {
   const c = await runCase(true, true);
-  report.push('C human area, board on: ' + summary(c));
-  assert.equal(c.world.chest.wood, 0, 'the human chest got no wood');
-  const hum = HUMAN();
-  const stray = [...c.world.drills, ...c.world.furnaces].filter((e) => e.user && inside(hum, e));
-  assert.deepEqual(stray, [], 'nothing of the agents stands in the human area');
-  assert.equal(c.world.furnaces.filter((f) => !f.user).length, 1, 'the human furnace is still there');
-  assert.equal(c.board.violations('b1'), 2);
-  assert.equal(c.board.violations('b2'), 2);
-  assert.equal(c.seen.filter((s) => s.refused).length, 4);
-  assert.equal(c.world.drills.length, 2, 'the pairs were built elsewhere: ' + JSON.stringify(c.world));
-  for (const d of c.world.drills) assert.ok(!inside(hum, d));
-  assert.ok(c.board.events('claim_conflict').some((e) => e.owner === 'human:ana'), 'claiming the human area was refused too');
-});
-
-test('D, board off, the same human area: the scripts do touch it', { skip, timeout: 8 * 60_000 }, async () => {
-  const c = await runCase(false, true);
-  report.push('D human area, board off: ' + summary(c) + `, human chest wood ${c.world.chest.wood}`);
+  report.push('C human builds, board on: ' + summary(c) + `, human chest wood ${c.world.chest.wood}`);
   assert.ok(c.world.chest.wood > 0, 'wood went into the human chest');
-  assert.ok([...c.world.furnaces].some((e) => e.user && inside(HUMAN(), e)), 'an agent built inside the human area');
+  assert.equal(c.world.furnaces.filter((f) => !f.user).length, 1, 'the human furnace is still there');
+  for (const s of c.seen.filter((x) => x.refused)) assert.match(s.reason ?? '', /claimed by b[12]/, 'only the other agent\'s claim refuses');
 });
 
 test('no desync in the server log; the numbers', { skip }, async () => {

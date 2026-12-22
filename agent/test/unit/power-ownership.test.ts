@@ -1,5 +1,5 @@
-// Unit: what setup_power builds goes through the guarded hands, so it is recorded as placed by the agent (fuel upkeep and the
-// hands guard work by who placed an entity) and a human's protected area refuses the pump like it does for the place tool.
+// Unit: what setup_power builds goes through the guarded hands, so it is recorded as placed by the agent, and another
+// agent's claim refuses the pump like it does for the place tool.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,13 +32,13 @@ test('setup_power hands: what the routine places is recorded as the agent\'s own
   r.done();
 });
 
-test('setup_power hands: a pump spot inside a human\'s protected area is refused with the usual reason, nothing is placed', async () => {
+test('setup_power hands: a pump spot inside another agent\'s claim is refused with the usual reason, nothing is placed', async () => {
   const r = rig();
-  await r.board.protect('ana', { x1: 50, y1: 20, x2: 70, y2: 40 }, 'my house');
+  await r.board.claimArea('a2', { x1: 50, y1: 20, x2: 70, y2: 40 }, 'my power plant');
   const out: any = await powerHands(r.h).place('offshore-pump', { x: 57.5, y: 29.5 }, { direction: 'south' });
   assert.equal(out.ok, false);
   assert.equal(out.refused, true);
-  assert.match(out.reason, /ana/);
+  assert.match(out.reason, /claimed by a2/);
   assert.equal(r.f.calls.some((c) => c[0] === 'place'), false);
   assert.equal(r.own.owns('offshore-pump', { x: 57.5, y: 29.5 }), false);
   r.done();

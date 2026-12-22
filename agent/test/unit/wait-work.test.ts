@@ -148,12 +148,12 @@ test('a returning teammate: goals hold, nothing happens; goals do not hold, the 
   fs.rmSync(p.dir, { recursive: true, force: true });
 });
 
-test('a human never counts: a human claim on the board does not hold a shared unit and is never asked to say done', async () => {
+test('a human never counts: a plan a human posted on the board does not make them hold a shared unit, they are never asked to say done', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wait-human-'));
   const clock = { t: 5_000_000 }, board = new Board(dir, { now: () => clock.t });
   const juno = new Team({ board, agent: 'juno', charter, now: () => clock.t });
   assert.equal((await juno.assign(new Map())).kind, 'work');
-  assert.ok((await board.protect('olga', { x1: 0, y1: 0, x2: 4, y2: 4 }, 'my house')).ok);
+  assert.ok((await board.addPlan('human:olga', 'my house here', { x1: 0, y1: 0, x2: 4, y2: 4 })).ok);
     const hold: Results = new Map([['part', { status: 'done', reason: 'x' }], ['fuelled', { status: 'done', reason: 'x' }], ['root', { status: 'done', reason: 'x' }]]);
   assert.equal((await juno.assign(hold)).kind, 'end');
   fs.rmSync(dir, { recursive: true, force: true });

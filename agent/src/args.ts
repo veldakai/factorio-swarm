@@ -9,13 +9,13 @@ export type RunArgs = { agent: string; goal?: string; charter?: string; model: s
   /** Team play (--team): take one part of the charter at a time from the board (FSWARM_BOARD=SERVER); needs --charter, not --planner. */ team?: boolean;
   /** Play-session mode (--stay): the run does not end while goals are open, and stands by when all hold (agent/src/driver.ts). */ stay?: boolean;
   /** Carry the memory of the world over a restart in the same game (--resume; --no-resume turns it off). On for --stay runs, off elsewhere: evaluation episodes start clean. */ resume?: boolean;
-  /** Whose builds an agent may touch: open, norm (default) or strict (--ownership MODE); see agent/src/hands-guard.ts. */ ownership?: OwnershipMode;
+  /** Whose builds an agent may touch: open or norm, the default (--ownership MODE); see agent/src/hands-guard.ts. */ ownership?: OwnershipMode;
   /** Ask Jev beside the reflex provider and log it (--shadow-jev). Sends real chat lines to an outside vendor, so only on request. */ shadowJev?: boolean };
 
 export const DEFAULT_CAP_USD_PER_HOUR = 1;
 export const DEFAULT_MAX_STEPS = 50;
 
-const USAGE = 'usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--planner] [--shadow-jev] [--team] [--stay] [--resume|--no-resume] [--ownership open|norm|strict]';
+const USAGE = 'usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--planner] [--shadow-jev] [--team] [--stay] [--resume|--no-resume] [--ownership open|norm]';
 
 export function parseRunArgs(argv: string[]): RunArgs {
   // parseArgs keeps one value per flag; --playbook may repeat, so take those out first.
@@ -52,7 +52,7 @@ export function parseRunArgs(argv: string[]): RunArgs {
   if (team && (!charter || planner)) throw new Error('--team needs --charter and cannot be combined with --planner');
   const resume = resumeFlag ?? stay;
   const ownership = flag(a, 'ownership');
-  if (ownership !== undefined && !(OWNERSHIP_MODES as readonly string[]).includes(ownership)) throw new Error('--ownership must be open, norm or strict');
+  if (ownership !== undefined && !(OWNERSHIP_MODES as readonly string[]).includes(ownership)) throw new Error('--ownership must be open or norm');
   const cap = Number(flag(a, 'cap') ?? DEFAULT_CAP_USD_PER_HOUR);
   const maxSteps = Number(flag(a, 'max-steps') ?? DEFAULT_MAX_STEPS);
   if (!Number.isFinite(cap) || cap < 0) throw new Error('--cap must be dollars per hour, 0 or more');
