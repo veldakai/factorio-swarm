@@ -1,8 +1,9 @@
-// Defend a place: walk there, hold the game's shoot-enemy control (it aims at the nearest enemy) while enemies are on screen,
+// Defend a place: walk there, hold the game's shoot-enemy control (with the mouse by the body, see aim.ts) while enemies are on screen,
 // step back when hurt. The key is released on every exit.
 import type { Bridge } from '../bridge.ts';
 import { readCombat, type Combat, type Enemy } from '../combat.ts';
 import type { Pos } from '../senses.ts';
+import { aimNear, type AimHands } from './aim.ts';
 
 export const FIGHT = { name: 'fight', version: 1 };
 export const MAX_FIGHT_SECONDS = 150;
@@ -20,7 +21,7 @@ export const FOLLOW_TILES = 15;
 export const SHOOT_KEY = 'Space';
 export const MAGAZINE_HINT = 'firearm-magazine is 4 iron plates, crafted by hand (craft)';
 
-export type FightHands = {
+export type FightHands = AimHands & {
   bridge: Bridge; name: string;
   key(control: string, down: boolean): Promise<void>;
   tap(key: string): Promise<void>;
@@ -73,6 +74,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   let last: Combat | undefined, startTick = 0, held = false, reason = '', ok = false;
   const hold = async (down: boolean) => {
     if (down === held) return;
+    if (down) await aimNear(h);
     held = true; // until the release has gone through
     await h.key(SHOOT_KEY, down);
     held = down;

@@ -411,7 +411,9 @@ running out.
 
 Defends a place against biters (`rig/src/routines/fight.ts`, tool `fight {x, y, max_seconds}`).
 It walks to within 15 tiles, holds the game's shoot-enemy key (Space) while enemies are on
-screen (the game aims at the nearest one), and lets go when the screen is quiet.
+screen, and lets go when the screen is quiet. The key fires at the enemy nearest to the
+mouse and stays silent when that one is out of gun range, so the mouse is put beside the
+body first (`rig/src/routines/aim.ts`): the enemy nearest to the body is the one shot.
 
 | When | It does |
 | --- | --- |

@@ -12,7 +12,7 @@ const state = (o: Partial<Combat> = {}): Combat => ({
   selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: [], ...o,
 });
 function setup(reads: (Combat | Error)[]) {
-  const log: string[] = [];
+  const log: string[] = [], mouse: string[] = [];
   let t = 0, i = 0;
   const hands = {
     bridge: undefined as never, name: 'x',
@@ -20,9 +20,12 @@ function setup(reads: (Combat | Error)[]) {
     tap: async (k: string) => { log.push(`tap ${k}`); },
     walkTo: async (to: { x: number; y: number }) => { log.push(`walk ${to.x},${to.y}`); t += 1000; return { ok: false }; },
     closeMap: async () => {}, closeGui: async () => {}, releaseAll: async () => { log.push('release'); },
+    view: async () => ({ position: { x: 3, y: 4 }, zoom: 1, density: 1, render_mode: 'game' }),
+    toScreen: (w: { x: number; y: number }) => ({ x: w.x * 10, y: w.y * 10 }),
+    moveMouse: async (p: { x: number; y: number }) => { mouse.push(`${log.length} ${p.x},${p.y}`); },
   } satisfies FightHands;
   const read = async () => { const r = reads[Math.min(i++, reads.length - 1)]!; if (r instanceof Error) throw r; return r; };
-  return { hands, log, opts: { target: { x: 0, y: 0 }, maxSeconds: 60, read, now: () => t, sleep: async (ms: number) => { t += ms; } } };
+  return { hands, log, mouse, opts: { target: { x: 0, y: 0 }, maxSeconds: 60, read, now: () => t, sleep: async (ms: number) => { t += ms; } } };
 }
 const held = (log: string[]) => log.filter((l) => l.startsWith('C ')).at(-1);
 
@@ -33,6 +36,13 @@ test('shoots while enemies are near, stops 3 s after the last one, releases the 
   assert.deepEqual(r.enemies_seen, { 'small-biter': 3 });
   assert.equal(r.magazines_left, 5);
   assert.deepEqual(s.log, ['C down', 'C up']);
+});
+
+test('the mouse is put next to the body before the shoot key goes down', async () => {
+  const s = setup([state({ enemies: [biter(8)] }), state({ enemies: [biter(8)] }), state()]);
+  await fight(s.hands, s.opts);
+  assert.deepEqual(s.log, ['C down', 'C up']);
+  assert.deepEqual(s.mouse, ['0 42,41', '0 40,40']); // one tile east of the body; nothing in the log yet, so before the key
 });
 
 test('a sense that throws mid-fight: ok false, the key is released', async () => {

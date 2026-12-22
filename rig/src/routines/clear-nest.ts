@@ -3,7 +3,7 @@
 import type { Bridge } from '../bridge.ts';
 import { readCombat, MAX_HALF, type Combat } from '../combat.ts';
 import { query, type Entity, type Pos } from '../senses.ts';
-import type { View } from '../player.ts';
+import { aimNear } from './aim.ts';
 import { unarmed, SHOOT_KEY, type FightHands } from './fight.ts';
 
 export const CLEAR_NEST = { name: 'clear_nest', version: 1 };
@@ -86,9 +86,6 @@ export type NestHands = FightHands & {
   clearCursor(): Promise<unknown>;
   /** Mouse wheel: negative zooms out, as a player does to watch a fight. */
   wheel(notches: number): Promise<unknown>;
-  view(): Promise<View>;
-  toScreen(world: Pos, v: View): Pos;
-  moveMouse(screen: Pos): Promise<unknown>;
 };
 export type ClearOptions = {
   target: Pos; maxSeconds: number; signal?: AbortSignal;
@@ -140,19 +137,9 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   let nests: Nest[] = o.charted.filter((n) => dist(n, o.target) <= NEST_RADIUS);
   let mine: Pos[] = []; // turrets put down by this call and still standing
   let back = 0, lost = 0, held = false, cleared = false, reason = '', last: Combat | undefined, s: Screen | undefined;
-  /**
-   * The mouse goes next to the own body before shooting. The game's shoot key fires at the enemy nearest to the mouse, and when that one is a
-   * worm or spawner out of the gun's range it does not fire at all, not even at biters that bite (measured on 2.1.25). The body is
-   * the middle of the screen, so the mouse stays next to it while walking.
-   */
-  const aimNear = async () => {
-    const v = await h.view(), at = h.toScreen({ x: v.position.x + 1, y: v.position.y }, v);
-    await h.moveMouse({ x: at.x + 2, y: at.y + 1 }); // a client that has just joined ignores the first move
-    await h.moveMouse(at);
-  };
   const hold = async (down: boolean) => {
     if (down === held) return;
-    if (down) await aimNear();
+    if (down) await aimNear(h);
     held = true;
     await h.key(SHOOT_KEY, down);
     held = down;
