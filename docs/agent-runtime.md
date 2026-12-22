@@ -56,12 +56,13 @@ unit-tested on a simulated clock; not yet confirmed in a live game.
 | Blocked | After 3 failed attempts, or in a team after one `blocked` claim, a goal is out for this round. The agent works the other open goals of the unit |
 | Set aside | When no goal of the unit is left to try, the unit is failed on the board with every goal of it that does not hold and why, and its area claims go back. Alone, each goal is set aside by itself. Span `team_park` |
 | Go on | Every other open unit or goal comes first |
-| Try again | When nothing else is open, the goal that has waited longest of those due, one unit at a time: 2, 5, then every 10 game minutes after its last failure, or after a quarter of that when the research, the item names in the bag or the other units done on the board changed. A message, or a look that got old, is no change. It is never given up. Span `team_retry` with `swarm.retry_reason` |
+| Try again | When nothing else is open, the goal that has waited longest of those due, one unit at a time: 2, 5, then every 10 game minutes after its last failure, or after a quarter of that when the research or the other units done on the board changed, or the bag holds an item that was in it at none of the goal's earlier failures. A bag that rotates, a message, or a look that got old, is no change. It is never given up. Span `team_retry` with `swarm.retry_reason` |
 | Attempts | One per goal for a retry by the clock, 3 after a change or after a chat turn that did more than answer |
 | Prompt of a retry | The failing check as it reads now, the entities it names with their places, the last three failures, and that any sensible fix is allowed |
+| Reason | The one of the agent that failed the unit: a teammate reads it from the board and uses it in its own stuck line, retry prompt and duty |
 | Teammate | One that tries the blocked unit again counts as this round's try: the clock of the other starts anew, and it plays on instead of helping |
 | Nothing due | One line in chat and on the board per blocked unit, then free-play turns that name the blocked goals. A wait in between is a `stuck_wait` span with `swarm.wait_reason` |
-| Stage | In a charter with a `next`, a goal blocked for 5 game minutes no longer holds the stage. Once only such goals are left the run ends `partial` with `advance`, and they go on as open duties: every prompt of the next stage lists them with the check as it reads now, until they hold |
+| Stage | In a charter with a `next`, a goal blocked for 5 game minutes no longer holds the stage. Once only such goals are left the run ends `partial` with `advance`, and they go on as open duties: every goal, free-play, wait and help prompt of the next stage lists them with the check as it reads now, until they hold |
 
 Measured on the simulated clock, 30 s per turn, one goal that never holds: 9 goal turns in the
 first hour alone (18 model calls with the free-play turns); two agents make 17 calls each.

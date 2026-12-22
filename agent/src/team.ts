@@ -437,6 +437,16 @@ export class Team {
     return this.units.filter((u) => !ids.some((id) => containsId(u.goal, id)) && tasks.some((t) => t.goal === unitText(u) && t.state === 'done')).map((u) => u.id);
   }
 
+  /** Why a unit is failed on the board, per goal of it: that goal's part of the reason (fail writes "ID: why; ID: why"), a reason that names no goal whole; undefined when it says nothing about the goal or the unit is not failed. */
+  async failReason(unitId: string): Promise<(goalId: string) => string | undefined> {
+    const u = this.units.find((x) => x.id === unitId), t = u && (await this.board.allTasks(this.agent)).find((x) => x.goal === unitText(u) && x.state === 'failed');
+    if (!u || !t?.reason) return () => undefined;
+    const text = `; ${t.reason}`;
+    const parts = [u.id, ...tasksOf(u.goal).map((g) => g.id)].map((id) => ({ id, at: text.indexOf(`; ${id}: `) })).filter((p) => p.at >= 0).sort((a, b) => a.at - b.at);
+    if (!parts.length) return () => t.reason;
+    return (goalId) => { const i = parts.findIndex((p) => p.id === goalId); return i < 0 ? undefined : text.slice(parts[i]!.at + goalId.length + 4, parts[i + 1]?.at) || undefined; };
+  }
+
   /** The unit failed for this agent: marked failed (the partner does not repeat it) and its claims are given back. */
   async fail(unit: Unit, reason: string): Promise<void> {
     const t = (await this.board.allTasks(this.agent)).find((x) => x.goal === unitText(unit) && x.state === 'claimed' && (x.agent === this.agent || x.also?.includes(this.agent)));

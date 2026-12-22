@@ -669,27 +669,29 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   // Blocked goals (stay mode): a goal that ran out of attempts is set aside with its reason, the agent does other work, and it is tried again when due.
   // In a team the key is the unit: its other goals are worked first, then it is failed on the board with every goal of it that does not hold, so a teammate
   // may help; alone the key is the goal. Kept for this process only: after a restart a failed unit is met again on the board and its clock starts anew.
-  type Blocked = { /** The goals that do not hold, each with why its last three rounds failed, newest last. None when a teammate failed a unit that holds for this agent: it is taken back at the same pace, so the two cannot spin. */ goals: Map<string, string[]>; /** Tick it was first set aside: it has not held since. */ since: number; /** Tick of the last failure. */ at: number; /** Rounds that failed before the last, or ASKED. */ tries: number; /** A new round is under way. */ trying: boolean; /** changeSig at the last failure. */ sig: string; said: boolean };
+  type Blocked = { /** The goals that do not hold, each with why its last three rounds failed, newest last. None when a teammate failed a unit that holds for this agent: it is taken back at the same pace, so the two cannot spin. */ goals: Map<string, string[]>; /** Tick it was first set aside: it has not held since. */ since: number; /** Tick of the last failure. */ at: number; /** Rounds that failed before the last, or ASKED. */ tries: number; /** A new round is under way. */ trying: boolean; /** changeSig at the last failure. */ sig: string; /** Every item name the bag held at one of its failures: only a name not in here is a change (a bag that rotates is none). */ bag: Set<string>; said: boolean };
   /** tries of a goal a person spoke about: due at once, with a full set of attempts. */
   const ASKED = -1;
   const blocked = new Map<string, Blocked>();
   const setAside = (): Blocked[] => [...blocked.values()].filter((b) => !b.trying);
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
   const openDuties = async (): Promise<string[]> => dutyLines(memory, await gameTick(), charter, held);
-  /** What could end a block, as one string: the research on the screen or the HUD, the item names in the bag, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
+  /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const now = { tick: 0, wall: 0 };
-    const inv = memory.recall<{ name: string; count: number }[]>('inventory', 'me', now)?.value ?? [];
     const tech = memory.recall<{ current: { name: string } | null; researched?: string[] }>('technologies', 'me', now)?.value;
     const hud = memory.recall<{ name: string } | null>('research', 'me', now)?.value;
-    return JSON.stringify([inv.filter((s) => s.count > 0).map((s) => s.name).sort(), tech?.researched?.length ?? 0, tech?.current?.name ?? '', hud?.name ?? '', await o.team?.doneElsewhere(ids).catch(() => [])]);
+    return JSON.stringify([tech?.researched?.length ?? 0, tech?.current?.name ?? '', hud?.name ?? '', await o.team?.doneElsewhere(ids).catch(() => [])]);
   };
+  const bagNames = (): string[] => (memory.recall<{ name: string; count: number }[]>('inventory', 'me', { tick: 0, wall: 0 })?.value ?? []).filter((s) => s.count > 0).map((s) => s.name);
+  /** Whether something changed that could end this block. */
+  const changedFor = async (b: Blocked): Promise<boolean> => bagNames().some((n) => !b.bag.has(n)) || await changeSig([...b.goals.keys()]) !== b.sig;
   /** One line for the trace: what a wait is for (the blocked units and why, the research under way). */
   const waitNote = (): string => {
     const lines = [...blocked].filter(([, b]) => !b.trying).map(([key, b]) => `${key} (${[...b.goals].map(([id, f]) => `${id}: ${f.at(-1)!.slice(0, 80)}`).join('; ')})`);
     if (!lines.length) return '';
     const hud = memory.recall<{ name: string; progress?: number } | null>('research', 'me', { tick: 0, wall: 0 })?.value;
-    return `; blocked: ${lines.join(', ')}${hud ? `; research ${hud.name} at ${Math.round((hud.progress ?? 0) * 100)}%` : ''}; tried again after ${RETRY_TICKS.map((t) => t / 3600).join(', ')} minutes, sooner when the board, the research or the bag changes`;
+    return `; blocked: ${lines.join(', ')}${hud ? `; research ${hud.name} at ${Math.round((hud.progress ?? 0) * 100)}%` : ''}; tried again after ${RETRY_TICKS.map((t) => t / 3600).join(', ')} minutes, sooner when the board or the research changes or the bag holds a new item`;
   };
   const gameTick = async (): Promise<number> => { try { return await o.clock.tick(); } catch { return lastTick; } };
   /** One line in game chat (directly, no model turn, so no human line is swallowed) and on the board. */
@@ -719,7 +721,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (o.team && unit) try { await o.team.fail(unit, why.slice(0, 200)); } catch { /* the board line stays */ }
     for (const id of [key, ...ids]) { attempts.delete(id); reports.delete(id); blockedBy.delete(id); lookTurns.delete(id); }
     results = await check();
-    blocked.set(key, { goals, since: old?.since ?? t, at: t, tries: old ? old.tries + 1 : 0, trying: false, sig: await changeSig(ids), said: old?.said ?? !ids.length });
+    blocked.set(key, { goals, since: old?.since ?? t, at: t, tries: old ? old.tries + 1 : 0, trying: false, sig: await changeSig(ids), bag: new Set([...old?.bag ?? [], ...bagNames()]), said: old?.said ?? !ids.length });
     o.tracer.startSpan('team_park', { parent: span, attributes: { 'swarm.park_unit': key, 'swarm.park_reason': why.slice(0, 1000), 'swarm.parked': blocked.size } }).end();
   };
   /** Takes a blocked unit back on the board, also one a teammate failed or whose own look held; false when a teammate works it now. Alone there is nothing to take. */
@@ -740,7 +742,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const t = await gameTick();
     for (const [key, b] of [...blocked].filter(([, x]) => !x.trying).sort(([, x], [, y]) => x.at - y.at)) {
       const ids = [...b.goals.keys()], wait = RETRY_TICKS[Math.min(b.tries, RETRY_TICKS.length - 1)] ?? 0, age = t - b.at, byClock = age >= wait && b.tries !== ASKED;
-      const why = b.tries === ASKED ? 'a player asked' : byClock ? `${wait / 3600} minutes passed` : age >= wait / 4 && await changeSig(ids) !== b.sig ? 'the research, the bag or the board changed' : '';
+      const why = b.tries === ASKED ? 'a player asked' : byClock ? `${wait / 3600} minutes passed` : age >= wait / 4 && await changedFor(b) ? 'the research, the bag or the board changed' : '';
       if (!why) continue;
       if (!await takeBack(key, ids, why)) { b.at = t; continue; } // a teammate works it now
       b.trying = true;
@@ -838,7 +840,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
                 let stepW = 0;
                 inflight = 0;
                 o.filler?.setFocus(undefined);
-                const out = await runModel(wt.text, tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
+                const out = await runModel([wt.text, ...await openDuties()].join('\n'), tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
                   if (!o.upkeep || killed) return;
                   try { const line = (await o.upkeep.step({ boundary: stepW++ === 0, ...(signal ? { signal } : {}) }))?.line; if (line) lastLow = line; return line; } catch { return undefined; }
                 } });
@@ -866,7 +868,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (turn.kind === 'end' && (turn.failed.length || setAside().length)) { // nothing is open but blocked units
           if (!o.stay || killed) return end('stuck', `team: unit(s) failed: ${turn.failed.join(', ')}`);
           for (const [id, b] of [...blocked]) if (!b.goals.size && !turn.failed.includes(id)) blocked.delete(id); // a teammate's block that is over
-          for (const id of turn.failed) if (blocked.get(id)?.trying !== false) await block(id, openIn(id), () => 'it failed on the board'); // a teammate's, or from before a restart
+          for (const id of turn.failed) if (blocked.get(id)?.trying !== false) { const why = await o.team.failReason(id).catch(() => () => undefined); await block(id, openIn(id), (g) => why(g) ?? 'it failed on the board'); } // a teammate's, or from before a restart
           if (await holdsStage()) continue;
         }
         if (turn.kind === 'help') {
@@ -891,7 +893,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           let stepH = 0;
           inflight = 0;
           o.filler?.setFocus(undefined); // helping the partner: no goal of mine to fill a wait with
-          const out = await runModel(ht.text, tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
+          const out = await runModel([ht.text, ...await openDuties()].join('\n'), tracer, { afterTool: async () => (killed ? 'stop' : undefined), beforeStep: async (signal) => {
             if (!o.upkeep || killed) return;
             try { const line = (await o.upkeep.step({ boundary: stepH++ === 0, ...(signal ? { signal } : {}) }))?.line; if (line) lastLow = line; return line; } catch { return undefined; }
           } });

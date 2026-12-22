@@ -56,6 +56,12 @@ test('a unit that only waits: no turn before 30 s, then free-play turns in state
   assert.ok(afterDonePrompt({ goalsDone: 1, goalsTotal: 1, standing: [], research: 'none', board: 'none' }).includes(STAY_NEAR_BASE));
 });
 
+test('the wait turn lists the open duties of earlier stages', async () => {
+  const duty = { goal: { id: 'wood', title: 'Carry 2 wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } }, stage: 'zero', why: 'no trees here' };
+  const r = await run({ maxSleeps: 20, hook: (n, w) => { if (n === 1) w.memory.remember('duty', 'wood', duty, { tick: 100, wall: 0 }); } });
+  assert.match(r.prompts.filter(isWaiting)[0]!, /Open duties from earlier stages[\s\S]*- Carry 2 wood: counts as done .*Last failure: "no trees here"/);
+});
+
 test('the wait span is written only while standing: no more waits than polls without a turn', async () => {
   const r = await run({ maxSleeps: 100 });
   const turns = r.prompts.filter(isWaiting).length;

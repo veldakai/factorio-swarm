@@ -19,7 +19,7 @@ type Agent = { calls: Call[]; out?: CharterResult; memory: Memory; spans: any[];
 type Turn = (goal: string | undefined, a: { name: string; memory: Memory; tick: number; board: Board }) => any;
 
 /** Plays the charter with these agents for some minutes of simulated time. A model turn takes turnS seconds; the clock moves when every agent waits. */
-async function sim(t: { mock: { timers: any; method: any } }, charter: Charter, names: string[], minutes: number, turn: Turn, o: { turnS?: number; at?: { min: number; run: (board: Board) => Promise<unknown> } } = {}): Promise<Record<string, Agent>> {
+async function sim(t: { mock: { timers: any; method: any } }, charter: Charter, names: string[], minutes: number, turn: Turn, o: { turnS?: number; /** What each agent knows at the start. */ knows?: (memory: Memory) => void; at?: { min: number; run: (board: Board) => Promise<unknown> } } = {}): Promise<Record<string, Agent>> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'standstill-team-')), start = Date.now();
   let ms = 0, live = names.length, due = o.at;
   const clock = t.mock.method(Date, 'now', () => start + ms);
@@ -39,6 +39,7 @@ async function sim(t: { mock: { timers: any; method: any } }, charter: Charter, 
   const agents: Record<string, Agent> = {};
   await Promise.all(names.map(async (name) => {
     const memory = new Memory(), a: Agent = agents[name] = { calls: [], memory, spans: [], said: [] };
+    o.knows?.(memory);
     a.out = await runCharter({ agent: name, charter, memory, events: [], tracer: createTracer({ sink: (s) => a.spans.push(s) }), clock: { tick: async () => tick() }, signal: ac.signal, sleep,
       team: new Team({ board, agent: name, charter, memory }),
       stay: { chatWaiting: async () => false, say: async (l) => { a.said.push(l); } },
@@ -142,4 +143,63 @@ test('two agents, one impossible goal: under 20 model calls an hour each, the fr
     assert.ok(late.length >= 2, 'free turns go on');
     late.slice(1).forEach((m, i) => assert.ok(m - late[i]! > 9.9, `free turns at ${late.map((x) => x.toFixed(1)).join(', ')}`));
   }
+});
+
+/** A free turn that crafted something: it had an effect, so the free turns never slow down. */
+const CRAFTED = { ...OK, messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'craft', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: '{"ok":true}' }] }] } as any;
+const bag = (memory: Memory, tick: number, ...names: string[]) => memory.remember('inventory', 'me', names.map((name) => ({ name, count: 1 })), { tick, wall: 0 });
+const wood = part('timber', [task('wood', 'Carry 2 wood', { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 })]);
+
+test('a bag that rotates does not speed up the retries: at most 12 goal turns in minutes 50 to 110', async (t) => {
+  let n = 0;
+  const r = await sim(t, stage([wood]), ['a1'], 110, (goal, a) => { if (goal) return OK; bag(a.memory, a.tick, ['iron-plate', 'copper-cable', 'stone-furnace', 'iron-gear-wheel'][n++ % 4]!); return CRAFTED; }, { turnS: 20 });
+  t.diagnostic(summary(r));
+  const late = goalCalls(r.a1!).filter((c) => c.min >= 50 && c.min <= 110);
+  assert.ok(n > 40, `the free turns go on: ${n}`);
+  assert.ok(late.length >= 5 && late.length <= 12, `${late.length} goal turns: ${late.map((c) => c.min.toFixed(1)).join(', ')}`);
+});
+
+test('an item seen for the first time still brings the retry forward, one seen at an earlier failure does not', async (t) => {
+  const r = await sim(t, stage([wood]), ['a1'], 60, (goal, a) => {
+    if (!goal) { const min = (a.tick - 100_000) / MIN; bag(a.memory, a.tick, ...(min < 22 ? ['iron-plate'] : min < 40 ? ['iron-plate', 'iron-axe'] : ['iron-axe'])); return CRAFTED; }
+    return OK;
+  }, { turnS: 20 });
+  const early = r.a1!.spans.filter((s) => s.name === 'team_retry' && /changed/.test(s.attributes['swarm.retry_reason']));
+  assert.equal(early.length, 2, 'the plate and the axe, once each: ' + goalCalls(r.a1!).map((c) => c.min.toFixed(1)).join(', '));
+});
+
+test('the reason a teammate failed a unit with reaches the stuck line, the retry prompt and the duty', async (t) => {
+  const turn: Turn = (goal, a) => (goal ? BLOCKED(`${a.name} finds no trees`) : OK);
+  const r = await sim(t, stage([wood]), ['a1', 'a2'], 30, turn);
+  t.diagnostic(summary(r));
+  const [first, second] = goalCalls(r.a1!)[0]?.min === 0 ? [r.a1!, r.a2!] : [r.a2!, r.a1!], word = `${first === r.a1! ? 'a1' : 'a2'} finds no trees`;
+  assert.match(second.said.join(' | '), new RegExp(`Stuck: "Carry 2 wood" does not hold \\(${word}\\)`));
+  assert.match(goalCalls(second)[0]!.prompt, new RegExp(`What the last tries reported: .*"${word}"`));
+  const s = await sim(t, stage([wood], { next: 'stage-two' }), ['a1', 'a2'], 30, turn);
+  const why = Object.values(s).map((a) => a.memory.recall<{ why: string }>('duty', 'wood', { tick: 0, wall: 0 })!.value.why);
+  for (const w of why) assert.match(w, /^a[12] finds no trees$/);
+  assert.doesNotMatch(JSON.stringify([r, s].map((x) => Object.values(x).map((a) => [a.said, a.calls]))), /it failed on the board/);
+});
+
+test('failReason: the part of the board reason that is about the goal, a reason without ids whole, else nothing', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'standstill-reason-')), board = new Board(dir), c = stage([three]);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const mate = new Team({ board, agent: 'a2', charter: c }), me = new Team({ board, agent: 'a1', charter: c });
+  const turn = await mate.assign(new Map());
+  assert.ok(turn.kind === 'work');
+  assert.equal((await me.failReason('steam'))('pump'), undefined, 'claimed, not failed');
+  await mate.fail(turn.unit, 'pump: no water; none in sight; engine: no pipes');
+  const why = await me.failReason('steam');
+  assert.deepEqual(['pump', 'engine', 'pole'].map(why), ['no water; none in sight', 'no pipes', undefined]);
+  await mate.retryFailed(['steam'], true);
+  await mate.fail(turn.unit, 'biters everywhere');
+  assert.equal((await me.failReason('steam'))('pole'), 'biters everywhere');
+  assert.equal((await me.failReason('nothing'))('pole'), undefined);
+});
+
+test('the help prompt lists the open duties of earlier stages', async (t) => {
+  const r = await sim(t, stage([three]), ['a1', 'a2'], 5, () => OK, { knows: (m) => m.remember('duty', 'wood', { goal: wood.children![0], stage: 'stage-zero', why: 'no trees here' }, { tick: 0, wall: 0 }) });
+  const help = Object.values(r).flatMap((a) => a.calls.filter((c) => /You have no part of your own to take now\. Your partner/.test(c.prompt)));
+  assert.ok(help.length > 0, summary(r));
+  for (const c of help) assert.match(c.prompt, /Open duties from earlier stages[\s\S]*- Carry 2 wood: counts as done .*Last failure: "no trees here"/);
 });

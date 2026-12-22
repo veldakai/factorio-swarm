@@ -185,8 +185,8 @@ holding is worked first. Worst case per agent and hour: 40 turns, about 600 mode
 The hourly cap (`--agent-cap`) is checked in the agent loop before each model step; the session cap is enforced by the play supervisor (`rig/src/play-run.ts`), which stops the agents. Both apply to these turns.
 
 A goal that cannot be done does not stop an agent. It works everything else that is open first, then
-tries the blocked goal again after 2, 5, then every 10 game minutes, sooner when the research, the bag
-or the finished units changed, and never gives it up. Once nothing else is left it says so in chat
+tries the blocked goal again after 2, 5, then every 10 game minutes, sooner when the research or the
+finished units changed or the bag holds something new for that goal, and never gives it up. Once nothing else is left it says so in chat
 (typed directly, no model turn), for example "Stuck: "Drills with 8 coal each" does not hold (0 of 1). I
 will look again in a few minutes; tell me if you see why.", and improves the base meanwhile. A chat line
 gets its own model turn at once; when the agent did more than answer it, the blocked goals are tried
