@@ -314,3 +314,22 @@ test('ore under the input belt only is no obstacle', async () => {
   const r = await buildAssemblers(w.h, { ...want(), ...w.opts });
   assert.ok(r.ok && !r.next && r.row!.start.x === 0.5, JSON.stringify(r));
 });
+
+test('stopped in the middle of an input link and called again with the memory gone: the pieces are used and the row completes', async () => {
+  const sources: Source[] = [END(-9.5, -5.5, 'east'), END(-9.5, 9.5, 'east')];
+  const whole = world(), full = await buildAssemblers(whole.h, { ...want({ sources }), ...whole.opts });
+  assert.ok(full.ok && !full.next, JSON.stringify(full));
+  const linkAt = full.built.filter((e) => e.name === 'transport-belt' && e.x < -0.5); // west of the row: the links
+  assert.ok(linkAt.length > 6, 'links ' + linkAt.length);
+  for (const cut of [1, 4, linkAt.length - 2]) {
+    const w = world(), ctl = new AbortController(), place = (w.h as any).place;
+    let seen = 0;
+    (w.h as any).place = async (item: string, p: P, q: any) => { const x = await place(item, p, q); if (item === 'transport-belt' && p.x < -0.5 && ++seen === cut) ctl.abort(new Cancelled('chat')); return x; };
+    const stopped = await buildAssemblers(w.h, { ...want({ sources }), ...w.opts, signal: ctl.signal });
+    assert.equal(stopped.ok && stopped.interrupted, 'chat', JSON.stringify(stopped));
+    (w.h as any).place = place; (w.h as any).looks.memory = new Memory();
+    const r = await buildAssemblers(w.h, { ...want({ sources }), ...w.opts });
+    assert.ok(r.ok && !r.next, 'cut ' + cut + ': ' + JSON.stringify(r));
+    assert.deepEqual(w.st.ents.map((e) => e.name + key(e) + e.dir).sort(), whole.st.ents.map((e) => e.name + key(e) + e.dir).sort(), 'cut ' + cut);
+  }
+});

@@ -309,7 +309,9 @@ chest). When that is false, `next` says where to look. With labs it can be false
   second, so that they need not cross.
 - The rate counts what plain inserters (0.8 items a second each, two at most) and belt lanes (450 a minute) can carry, not only
   the machines. A gear machine makes 48 a minute, a circuit or inserter machine 24, one for red science 6.
-- The same call again goes on or repairs. With more machines it makes the row longer: the end of the output belt stays where it is.
+- The same call again goes on or repairs, also in a new run that remembers nothing: a belt that was only partly laid to the row is
+  taken up again. The row is built before those belts.
+- With more machines it makes the row longer: the end of the output belt stays where it is.
 - With labs, a belt with another science pack ended at `second_pack` runs past the same labs on the free lane. After that the row
   can no longer be made longer.
 

@@ -18,7 +18,7 @@ import type { Player } from '../player.ts';
 import { query, type Box, type Hovered, type Pos } from '../senses.ts';
 import { centre, dirOf, opposite, tileOf, turn, turnsFor, vec, type Dir } from '../build.ts';
 import { buildPlan, type PlanEntry } from './build-plan.ts';
-import { BELT, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground } from './belt-route.ts';
+import { BELT, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground } from './belt-route.ts';
 import { endOf, lanesAt, nextBelt, type Belt, type BeltEnd, type SmelterHands } from './smelter.ts';
 
 export const ASSEMBLERS = { name: 'build_assemblers', version: 2 } as const;
@@ -208,6 +208,48 @@ function oreUnder(parts: PlanEntry[], ore: Ore[], entities: Belt[]): { ore: stri
 }
 const oreSaid = (u: { ore: string; part: string; at: Pos }) => u.ore + ' under the ' + u.part + ' at ' + at(u.at) + ' (belts may cross ore; machines, inserters, poles and labs stay off it)';
 export type Source = BeltEnd | 'chest';
+/** Belts and undergrounds a route may reuse: every one but the belt that brings an ingredient and what leads into it, and the row's own. */
+function reusable(entities: Belt[], ends: BeltEnd[], row: PlanEntry[]): Belt[] {
+  const mine = new Set(row.map((e) => at(e)));
+  const source = entities.filter((e) => ends.some((s) => same(s.position, e.position)));
+  for (let k = 0; k < source.length && k < 200; k++) source.push(...entities.filter((e) => !source.includes(e) && nextBelt(entities, e) === source[k]));
+  return entities.filter((e) => (e.type === 'transport-belt' || e.type === 'underground-belt') && !source.includes(e) && !mine.has(at(e.position)));
+}
+/**
+ * A belt from one tile to the start of the row over ground where the pieces of an earlier try count as free: they are taken back into the
+ * route when the same piece is asked for there. A standing belt that does not fit, or that would feed the route from outside, is another's.
+ */
+function relink(from: Pos, d: Dir, to: Pos, endDirection: Dir, g: Ground, candidates: Belt[], entities: Belt[], under: number, taken: Set<string>): PlanEntry[] | null {
+  let free = candidates;
+  for (let tries = 0; tries < 8; tries++) {
+    const clean = copyGround(g);
+    for (const b of free) for (const p of [b.position, step(b.position, dirOf(b.direction)!)]) {
+      const t = tileOf(p), solid = entities.some((e) => covers(e, p) && !free.includes(e) && e.type !== 'character' && e.type !== 'resource');
+      if (!solid && !taken.has(at(centre(t))) && cellAt(g, t) !== UNKNOWN) clean.cells[(t.y - clean.y) * clean.w + t.x - clean.x] &= ~(TAKEN | BELTS);
+    }
+    const r = routeBelt(from, to, clean, { arrive: d, endDirection, underground: under, join: true });
+    if (!r.ok) return null;
+    const way = new Map(r.entities.map((e) => [at(e), e]));
+    const wrong = free.filter((b) => {
+      const e = way.get(at(b.position));
+      if (e) return dirOf(b.direction) !== e.direction || (b.type === 'underground-belt') !== !!e.underground;
+      return way.has(at(step(b.position, dirOf(b.direction)!)));
+    });
+    if (!wrong.length) return r.entities;
+    free = free.filter((b) => !wrong.includes(b));
+  }
+  return null;
+}
+/** Whether standing belts already lead from this tile to that one. */
+function led(entities: Belt[], from: Pos, to: Pos, d: Dir): boolean {
+  const seen = new Set<Belt>();
+  for (let b = entities.find((e) => /belt$/.test(e.type) && same(e.position, from)); b && !seen.has(b); b = nextBelt(entities, b)) {
+    if (same(b.position, to)) return dirOf(b.direction) === d;
+    seen.add(b);
+  }
+  return false;
+}
+
 export type RowPlace = { start: Pos; swap: boolean; /** Which source goes to which place: first lane, second lane, second belt. */ order: number[]; /** The belts from the sources to the row. */ links: PlanEntry[]; /** The poles from the network to the row. */ line: PlanEntry[]; trees: number };
 /** How far (tiles, each axis) a free place for the start is looked for when the one given does not fit. */
 export const MAX_MOVE = 14;
@@ -269,7 +311,8 @@ export function placeRow(w: RowSurvey, spec: Omit<RowSpec, 'swap'>, start: Pos, 
   for (const room of spec.machines + 2 <= MAX_MACHINES ? [2, 0] : [0]) {
     for (const order of orders) for (const swap of swaps) for (const turns of [[0, 1, 2], [1, 0, 2]].slice(0, spec.feeds.length > 1 && !spec.joined ? 2 : 1)) {
       const l = layoutRow({ ...spec, swap }), g = copyGround(base);
-      const take = (list: Pos[]) => { for (const t of list) mark(g, t, TAKEN); };
+      const taken = new Set<string>();
+      const take = (list: Pos[]) => { for (const t of list) { mark(g, t, TAKEN); taken.add(at(centre(t))); } };
       if (room) take(placed(layoutRow({ ...spec, swap, machines: spec.machines + room }), start).flatMap(tilesOf));
       take([...placed(l, start).flatMap(tilesOf), ...l.keepFree.map((p) => tileOf(plus(p, start)))]);
       const links: PlanEntry[] = [];
@@ -279,13 +322,16 @@ export function placeRow(w: RowSurvey, spec: Omit<RowSpec, 'swap'>, start: Pos, 
         if (s === 'chest' || !('belt' in f)) continue;
         const to = plus(f.belt.position, start), d = f.belt.direction;
         if (same(s.position, to) && s.direction === d) continue; // the belt given runs into the row already
-        if (stands && w.entities.some((e) => e.type === 'transport-belt' && same(e.position, to) && dirOf(e.direction) === d)) continue; // led there by an earlier call
         const from = step(s.position, s.direction);
+        if (led(w.entities, from, to, d)) continue; // led there by an earlier call
         let laid = false;
+        const old = reusable(w.entities, ends, placed(l, start));
         for (const underground of [0, UNDERPASS]) {
-          const r = routeBelt(from, to, g, { arrive: s.direction, endDirection: d, underground, join: true });
-          if (!r.ok) continue;
-          links.push(...r.entities); take(r.entities.map(tileOf)); laid = true;
+          // A half-laid link is in the way of a second one: first the way it would have had without its pieces.
+          let way = old.length ? relink(from, s.direction, to, d, g, old, w.entities, underground, taken) : null;
+          if (!way) { const r = routeBelt(from, to, g, { arrive: s.direction, endDirection: d, underground, join: true }); way = r.ok ? r.entities : null; }
+          if (!way) continue;
+          links.push(...way); take(way.map(tileOf)); laid = true;
           break;
         }
         if (!laid) { bad = 'no way for a belt from ' + at(s.position) + ' to the start of the row at ' + at(to); break; }
@@ -481,7 +527,9 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
     h.looks.memory.remember('assemblers', key, place, { tick: (await h.self()).tick, wall: now() });
     // Poles one by one: a line cut short still hangs on the network.
     let repeats = 0;
-    for (const step of [...place.line.map((p) => [p]), all.slice(place.line.length, -1), all.slice(-1)]) {
+    // The row before its belts: a call stopped in a link leaves a row the next call knows, also without the memory.
+    const belts = all.length - 1 - place.links.length;
+    for (const step of [...place.line.map((p) => [p]), all.slice(place.line.length, belts), all.slice(belts, -1), all.slice(-1)].filter((x) => x.length)) {
       const placedBefore = { ...b.placed }, alreadyBefore = b.already;
       await buildParts(h, step, { deadline, now, signal, into: b });
       // On a loaded machine the game loses some clicks (measured: up to half of them in a bad minute, none in a good one). What was only
