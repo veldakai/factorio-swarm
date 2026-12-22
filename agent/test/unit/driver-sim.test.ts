@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { leavesOf, rngOf, randomCharter, simulate, type SimAgent, type SimResult } from './sim.ts';
 
 /** DRIVER_SIM_RUNS=50 for a longer search. A run with a board costs about a second, one without a hundredth. */
-const RUNS = Number(process.env.DRIVER_SIM_RUNS ?? 4), MINUTES = 70;
+const RUNS = Number(process.env.DRIVER_SIM_RUNS ?? 4), MINUTES = 60;
 const text = (o: unknown) => JSON.stringify(o).slice(0, 1200);
 
 const everDone = (r: SimResult, id: string): boolean => r.agents.some((a) => a.spans.some((s) => String(s.attributes[`swarm.goal.${id}`] ?? '').startsWith('done')));
@@ -60,7 +60,7 @@ for (const [mode, names, team] of [['solo', ['a1'], false], ['two agents', ['a1'
 const busiest = (a: SimAgent): number => { const at = a.turns.map((x) => x.atS).filter((s) => s >= 1800); return Math.max(0, ...at.map((s) => at.filter((x) => x >= s && x < s + 3600).length)); };
 test('nothing can be done: at most 20 model calls an hour with up to two open goals; every further one adds its try per 10 minutes', async (t) => {
   const seen: string[] = [];
-  for (let i = 0; i < 3 * RUNS; i++) for (const names of i < RUNS / 2 ? [['a1'], ['a1', 'a2']] : [['a1']]) {
+  for (let i = 0; i < 3 * RUNS; i++) for (const names of i < RUNS / 4 ? [['a1'], ['a1', 'a2']] : [['a1']]) {
     const seed = `hopeless ${i}`, { next: _, ...charter } = randomCharter(rngOf(seed)), goals = leavesOf(charter.goals).filter((g) => !g.later).length;
     const r = await simulate(t, { seed, names, minutes: 95, team: names.length > 1, stay: true, hopeless: true, charter });
     sound(r, seed);

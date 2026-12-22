@@ -124,7 +124,7 @@ function taskIndex(spans: SpanRecord[]): Map<string, number> {
   return new Map([...first.entries()].sort((a, b) => a[1] - b[1]).map(([id], i) => [id, i + 1]));
 }
 
-/** Longest time one upkeep span without a length is taken to cover. */
+/** Traces from before December 22, 2026: the longest time one upkeep span, then written without a length, is taken to cover. */
 const UPKEEP_BACK_MS = 90_000;
 
 export function analyse(file: string, spans: SpanRecord[], model: Map<string, any>, times: RecipeTimes = {}): RunFlow {
@@ -137,12 +137,12 @@ export function analyse(file: string, spans: SpanRecord[], model: Map<string, an
   const leaves = spans.filter((s) => s.name.startsWith('chat ') || s.name.startsWith('tool ')).sort((a, b) => ms(a.startTimeUnixNano) - ms(b.startTimeUnixNano));
   const t0 = Math.min(...spans.map((s) => ms(s.startTimeUnixNano)));
   const t1 = Math.max(...spans.map((s) => ms(s.endTimeUnixNano)));
-  // An upkeep span is written when its round ends and has no length: it covers the time back to the nearest earlier span border, at most
-  // UPKEEP_BACK_MS, so a long sleep that ends in a round stays idle.
+  // An upkeep span covers its own length. In old traces it was written when its round ended and has none (up to a millisecond or so): it then
+  // covers the time back to the nearest earlier span border, at most UPKEEP_BACK_MS, so a long sleep that ends in a round stays idle.
   const borders = spans.flatMap((s) => [ms(s.startTimeUnixNano), ms(s.endTimeUnixNano)]).sort((a, b) => a - b);
   const upkeeps = spans.filter((s) => s.name === 'upkeep' && s.attributes['swarm.upkeep_ran'] === true).map((s): [number, number] => {
     const a = ms(s.startTimeUnixNano), b = ms(s.endTimeUnixNano);
-    return [b - a > 50 ? a : Math.max(b - UPKEEP_BACK_MS, borders.findLast((x) => x < b - 50) ?? b), b];
+    return [b - a > 2 ? a : Math.max(b - UPKEEP_BACK_MS, borders.findLast((x) => x < b - 50) ?? b), b];
   });
   const covers = (name: string): [number, number][] => spans.filter((s) => s.name === name).map((s): [number, number] => [ms(s.startTimeUnixNano), ms(s.endTimeUnixNano)]).sort((a, b) => a[0] - b[0]);
   // What covers a part of a gap, strongest first; only that part counts as it, the rest stays a gap.

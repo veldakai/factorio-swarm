@@ -1,0 +1,115 @@
+// Unit: the one model turn (turn.ts): the word it returns for each way a task can end, its span, the counts, the upkeep and the outage.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Outcome } from '../../src/loop.ts';
+import { MODEL_BACK_LINE, MODEL_DOWN_LINE } from '../../src/chat-words.ts';
+import { createTracer, type SpanRecord } from '../../src/trace.ts';
+import { MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, Turns, type TaskHooks, type TurnDeps, type TurnGoal } from '../../src/turn.ts';
+import { Waiter } from '../../src/wait.ts';
+
+const DONE = { kind: 'done', text: 'ok', problem: false, steps: 2, costUsd: 0.25, messages: [] } as Outcome;
+const stop = (reason: string): Outcome => ({ kind: 'stopped', reason, detail: 'why', steps: 2, costUsd: 0.25, messages: [] }) as Outcome;
+function setup(d: Partial<TurnDeps> & { run?: (hooks: TaskHooks) => Promise<Outcome> | Outcome } = {}) {
+  const spans: SpanRecord[] = [], said: string[] = [], state = { killed: false, slept: 0 };
+  const tracer = createTracer({ sink: (s) => spans.push(s) }), parent = tracer.startSpan('charter'), killed = () => state.killed;
+  const waiter = new Waiter({ tracer, parent, killed, upkeep: async () => {}, chat: d.chat, sleep: async (ms) => { state.slept += ms; } });
+  const turns = new Turns({ agent: 'juno', tracer, parent, stay: true, killed, waiter, say: async (l) => { said.push(l); }, runOne: async (_p, _t, hooks) => d.run?.(hooks) ?? DONE, ...d });
+  return { turns, spans, said, state, waiter };
+}
+const fact = { at: { x: 1, y: 2 }, tick: 5, cause: 'biters' } as any;
+const deathOf = (ok: boolean) => ({ probe: async () => fact, recover: async () => ({ ok, reason: ok ? 'killed by biters' : 'no respawn', respawnS: 10 }) }) as any;
+
+test('every way a task can end has one word, the same for every kind of turn', async () => {
+  const claim = { status: 'done', reason: 'x' } as const;
+  const cases: [string, Parameters<typeof setup>[0], object][] = [
+    ['done', {}, { kind: 'done', text: 'ok' }],
+    ['claim', { run: () => ({ ...DONE, claim }) as Outcome }, { kind: 'claim', claim }],
+    ['step cap', { run: () => stop('max_steps') }, { kind: 'capped', reason: 'max_steps', detail: 'why' }],
+    ['time limit', { run: () => stop('task_limit') }, { kind: 'capped', reason: 'task_limit', detail: 'why' }],
+    ['time limit without stay', { stay: false, run: () => stop('task_limit') }, { kind: 'stopped', reason: 'task_limit', detail: 'why' }],
+    ['slow tool', { run: () => stop('tool_timeout') }, { kind: 'tool_timeout', reason: 'tool_timeout', detail: 'why' }],
+    ['spend cap', { run: () => stop('budget') }, { kind: 'budget', reason: 'budget', detail: 'why' }],
+    ['refusal', { run: () => stop('refusal') }, { kind: 'stopped', reason: 'refusal', detail: 'why' }],
+    ['model down', { run: () => stop('model_down') }, { kind: 'model_down' }],
+    ['model down without stay', { stay: false, run: () => stop('model_down') }, { kind: 'stopped', reason: 'model_down', detail: 'why' }],
+    ['death', { death: deathOf(true) }, { kind: 'died', why: 'killed by biters' }],
+    ['death without a respawn', { stay: false, death: deathOf(false) }, { kind: 'stopped', reason: 'interrupted', detail: 'no respawn' }],
+  ];
+  for (const [name, d, want] of cases) for (const kind of ['work', 'help', 'stand_by', 'stuck_chat', 'wake'] as const) {
+    const s = setup(d), r = await s.turns.modelTurn(kind, 'go');
+    assert.deepEqual(r, { steps: 2, messages: [], ...want }, `${name}, ${kind}`);
+    assert.deepEqual([s.turns.tasks, s.turns.steps, s.turns.costUsd, s.turns.capped], [1, 2, 0.25, name === 'step cap' ? 1 : 0], name);
+  }
+});
+
+test('killed and lost: the task is stopped after the next tool; a killed task still counts its cost', async () => {
+  const stops: (string | void)[] = [];
+  const k = setup({ run: async (h) => { k.state.killed = true; stops.push(await h.afterTool('craft')); return DONE; } });
+  assert.equal((await k.turns.modelTurn('work', 'go')).kind, 'killed');
+  assert.equal(k.turns.costUsd, 0.25);
+  const l = setup({ run: async (h) => { stops.push(await h.afterTool('craft')); return DONE; } });
+  assert.deepEqual(await l.turns.modelTurn('work', 'go', { lost: async () => 'pax has it' }), { steps: 2, messages: [], kind: 'lost', why: 'pax has it' });
+  assert.deepEqual(stops, ['stop', 'stop']);
+});
+
+test('a look that makes the goal hold stops the task, another tool does not', async () => {
+  const goal: TurnGoal = { holds: async () => true, watch: async () => undefined, checks: () => [] }, stops: (string | void)[] = [];
+  const s = setup({ run: async (h) => { stops.push(await h.afterTool('craft'), await h.afterTool('look_at')); return DONE; } });
+  await s.turns.modelTurn('work', 'go', { goal });
+  assert.deepEqual(stops, [undefined, 'stop']);
+});
+
+test('spans: a goal turn has none of its own, the others one of their kind with the free_play span inside', async () => {
+  const s = setup();
+  await s.turns.modelTurn('work', 'go');
+  assert.equal(s.spans.length, 0);
+  await s.turns.modelTurn('help', 'go', { attributes: { 'swarm.team_help_job': 'generic' }, free: { state: 'idle', changed: true, streak: 2 } });
+  const [free, help] = s.spans;
+  assert.deepEqual([free!.name, help!.name, free!.parentSpanId], ['free_play', 'team_help', help!.spanId]);
+  assert.equal(help!.attributes['swarm.team_help_job'], 'generic');
+  assert.deepEqual([free!.attributes['swarm.free_play_state'], free!.attributes['swarm.free_play_changed'], free!.attributes['swarm.free_play_streak']], ['idle', true, 2]);
+});
+
+test('upkeep runs before a step in every kind of turn; its span begins when the round begins, and a round with nothing to say writes none', async () => {
+  for (const kind of ['work', 'wake', 'stand_by'] as const) {
+    let n = 0;
+    const s = setup({ run: async (h) => { lines.push(await h.beforeStep!(), await h.beforeStep!()); return DONE; }, upkeep: { step: async () => {
+      if (n++) return undefined;
+      await new Promise((r) => setTimeout(r, 60));
+      return { line: 'fuel low at a drill', ran: true, ok: true };
+    } } as any }), lines: (string | undefined)[] = [];
+    await s.turns.modelTurn(kind, 'go');
+    const up = s.spans.filter((x) => x.name === 'upkeep');
+    assert.deepEqual(lines, ['fuel low at a drill', undefined]);
+    assert.deepEqual([up.length, s.turns.upkeepRounds, s.turns.low], [1, 1, 'fuel low at a drill'], kind);
+    assert.ok((Number(up[0]!.endTimeUnixNano) - Number(up[0]!.startTimeUnixNano)) / 1e6 >= 50, 'the length of the round');
+  }
+});
+
+test('the filler has the goal of the turn as its focus, and none in a turn without a goal', async () => {
+  const set: boolean[] = [], goal: TurnGoal = { holds: async () => false, watch: async () => undefined, checks: () => [] };
+  const s = setup({ filler: { setFocus: (f) => { set.push(!!f); } } });
+  await s.turns.modelTurn('work', 'go', { goal });
+  await s.turns.modelTurn('wake', 'go');
+  assert.deepEqual(set, [true, false]);
+});
+
+test('outage: one line, waits of 30, 60, then 120 s, one line when it answers; after 15 minutes the run is over', async () => {
+  let down = true;
+  const s = setup({ run: () => (down ? stop('model_down') : DONE) }), slept: number[] = [];
+  const next = async () => { const from = s.state.slept, r = await s.turns.modelTurn('stand_by', 'go'); slept.push(s.state.slept - from); return r.kind; };
+  for (let i = 0; i < 4; i++) assert.equal(await next(), 'model_down');
+  assert.deepEqual(slept, [...MODEL_BACKOFF_MS, MODEL_BACKOFF_MS.at(-1)]);
+  down = false;
+  assert.equal(await next(), 'done');
+  assert.deepEqual(s.said, [MODEL_DOWN_LINE, MODEL_BACK_LINE]);
+  down = true; s.state.slept = 0;
+  while (await next() === 'model_down') assert.ok(s.state.slept < 2 * MODEL_DOWN_MAX_MS);
+  assert.ok(s.state.slept >= MODEL_DOWN_MAX_MS);
+});
+
+test('outage with a chat line that nobody could answer: it cuts one wait short, not every one', async () => {
+  const s = setup({ run: () => stop('model_down'), chat: async () => true }), slept: number[] = [];
+  for (let i = 0; i < 3; i++) { const from = s.state.slept; await s.turns.modelTurn('stand_by', 'go'); slept.push(s.state.slept - from); }
+  assert.deepEqual(slept, [0, MODEL_BACKOFF_MS[1], MODEL_BACKOFF_MS[2]]);
+});

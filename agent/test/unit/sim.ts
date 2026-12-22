@@ -59,12 +59,17 @@ export type SimAgent = {
 };
 export type SimResult = { charter: Charter; agents: SimAgent[]; /** What the clock saw: too many reads of it without time passing. */ spin?: string };
 
+// Removed when the process ends, not after each run: what a killed run had in flight may still write.
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'driver-sim-'));
+process.once('exit', () => fs.rmSync(ROOT, { recursive: true, force: true }));
+let runs = 0;
+
 /** No loop of the driver reads the clock this often while no time passes. */
 const SPIN_READS = 1500;
 
 export async function simulate(t: { mock: { method: any } }, o: SimOptions): Promise<SimResult> {
   const r = rngOf(o.seed), charter = o.charter ?? randomCharter(r), leaves = leavesOf(charter.goals), units = unitsOf(charter);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'driver-sim-')), start = 1_800_000_000_000, ac = new AbortController();
+  const dir = path.join(ROOT, String(++runs)), start = 1_800_000_000_000, ac = new AbortController();
   let ms = 0, reads = 0, live = o.names.length, order = 0, spin: string | undefined, waiting: { at: number; n: number; wake: () => void }[] = [];
   const clock = t.mock.method(Date, 'now', () => start + ms), tickNow = () => 100_000 + Math.round((ms * 60) / 1000);
   const board = new Board(dir);
@@ -164,6 +169,5 @@ export async function simulate(t: { mock: { method: any } }, o: SimOptions): Pro
     live--; advance();
   }));
   clock.mock.restore();
-  fs.rmSync(dir, { recursive: true, force: true });
   return { charter, agents, ...(spin ? { spin } : {}) };
 }

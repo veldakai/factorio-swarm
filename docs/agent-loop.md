@@ -65,6 +65,28 @@ condition that broke.
 | 9 | play on | nothing above: improve the base |
 | 10 | wait | a named condition will come true by itself soon |
 
+## Turns and waits
+
+Every model turn, whatever it is for, goes through `modelTurn` (`turn.ts`) and ends in one word. Each
+word means the same for every kind of turn:
+
+| Result | Then |
+|---|---|
+| `done`, `claim` | checks are read again; a claim is recorded next to them |
+| `capped`, `tool_timeout` | a failed attempt like any other |
+| `died`, `lost`, `model_down` | no attempt; the respawn or the back-off is already over |
+| `budget`, `stopped` | the run ends |
+| `killed` | the run is over already |
+
+Every pause goes through `waitFor` (`wait.ts`). It looks every 5 s, lets the upkeep work, and says what
+ended it: `killed`, `chat`, `board`, `world` (a goal reads otherwise, something runs low), `due` or `time`
+(30 s at most, but for the model back-off). A cause that is there before the wait may end it at once
+3 times in a row; the next wait stands for 5 s, so no rule can make the agent spin.
+
+`agent/test/unit/driver-sim.test.ts` plays random charters on a simulated clock and checks this: no
+spin, every goal tried, chat answered in the next turn, no waiting beside open work.
+`DRIVER_SIM_RUNS=50` searches longer.
+
 ## Blocked goals
 
 Goals are evidence of progress, not gates.
@@ -101,7 +123,7 @@ Each step lands by itself with all tests green.
 |---|---|---|
 | 1 | Fix the stand-still; blocked goals no longer hold a stage | done |
 | 2 | One belief record | done |
-| 3 | One model turn, one wait | todo |
+| 3 | One model turn, one wait | done |
 | 4 | Pure `decide`, driver reduced to a short loop | todo |
 | 5 | Tools and routines can be cancelled ([how](routines.md#stopping-a-call)) | done |
 | 6 | Body with an intent queue | todo |

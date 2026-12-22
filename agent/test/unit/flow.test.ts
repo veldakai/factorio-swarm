@@ -88,6 +88,8 @@ test('flow: an upkeep span covers its own length, or back to the previous span b
   const long = gapped(span('upkeep', 40, 60, { 'swarm.upkeep_ran': true }));
   assert.equal(Math.round(long.by.upkeep ?? 0), 20);
   assert.equal(Math.round(long.by.gap ?? 0), 80);
+  const short = gapped(span('evaluate', 70, 70), span('upkeep', 79.98, 80, { 'swarm.upkeep_ran': true }));
+  assert.ok((short.by.upkeep ?? 0) < 0.1, 'a round that failed at once is no work of 10 s: ' + short.by.upkeep);
   const instant = gapped(span('evaluate', 70, 70), span('upkeep', 80, 80, { 'swarm.upkeep_ran': true }));
   assert.equal(Math.round(instant.by.upkeep ?? 0), 10);
   assert.equal(Math.round(instant.by.gap ?? 0), 90);
