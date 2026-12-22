@@ -16,7 +16,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 3 | working for a nest of at most 5 spawners and 3 small worms (measured: the biggest is cleared about 3 times in 5); refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 3 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -474,14 +474,14 @@ screen, health, gun; reads only).
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
 `x`, `y`, `max_seconds` (60 to 420), `dry_run`. It refuses without a loaded gun and the parts below,
-and on more than 5 spawners, more than 3 worms or a medium or bigger worm. These count
+and on more than 5 spawners, more than 5 worms, more than 8 of both together or a medium or bigger worm. These count
 the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps of up to 40. Worm sizes show
 only on screen, so they are checked on the way in, before anything is built. A first group of turrets goes down
 outside worm range, then one turret at a time inside range of the outermost worm or spawner.
 
 | | Small: up to 2 spawners and 3 worms | Large |
 | --- | --- | --- |
-| Least to carry | 4 turrets, 80 magazines | turrets: spawners + worms + 4, at least 8; magazines: 40 a spawner + 20 a worm, at least 300. 5 spawners: 12, 400 and a submachine gun (as measured). `dry_run` says it as `bring` |
+| Least to carry | 4 turrets, 80 magazines | turrets: spawners + worms + 4, at least 8; magazines: 40 a spawner + 20 a worm, at least 300. 5 spawners or 4 or more worms: 12, 400 and a submachine gun. `dry_run` says it as `bring` |
 | First group | up to 3 turrets, 31 tiles out | up to 6 turrets loaded with 15, 52 tiles out |
 | Drawing the crowd | waits for what charges | steps forward up to 7 times, never nearer than 30 tiles, and back behind the group when biters come |
 | Going forward | one turret 18 tiles from the target | at most 8 tiles past the foremost turret, so the others cover it; 4 on a target |
@@ -543,7 +543,14 @@ turrets, physical damage 1 and 2 and shooting speed 1, evolution 0.15, submachin
 | 12 turrets, 400 magazines | cleared 3 of 3, 229 to 305 s, 2 or 3 turrets lost, 131 to 147 magazines used, health never under 214 |
 | 10 turrets, 300 magazines | cleared 3 of 5, 229 to 239 s, 3 or 4 lost, health never under 214; the other 2 gave up with 5 lost, 2 to 3 spawners left, unhurt |
 
-6 spawners or 4 worms are not measured and are refused.
+2 spawners and 4 small worms (three in a row on the side of approach), 20 biters (3 medium), evolution 0.21, gun turrets,
+physical damage 1 and 2, shooting speed 1 and 2, 12 turrets, 500 magazines, submachine gun, no armour:
+
+| Result | Time | Turrets lost | Lowest health | Magazines used |
+| --- | --- | --- | --- | --- |
+| cleared 3 of 3 | 159 to 190 s | 2 or 3 | 140 (the other two runs 239 and 250) | 75 to 83 |
+
+Other mixes of 4 or 5 worms, 6 spawners, 6 worms and more than 8 together are not measured; the last three are refused.
 
 ## Arming from the team's stocks
 

@@ -23,10 +23,13 @@ function hands(turrets = 6, log: string[] = []): NestHands {
   };
 }
 
-test('too big: more than 5 spawners, more than 3 worms, or a worm bigger than small', () => {
+test('too big: more than 5 spawners, more than 5 worms or 8 together, or a worm bigger than small', () => {
   assert.equal(tooBig([...nest(5), ...nest(3, true)]), undefined);
   assert.match(tooBig([...nest(6), ...nest(3, true)])!, /6 spawners/);
-  assert.match(tooBig([...nest(2), ...nest(4, true)])!, /4 worms/);
+  assert.equal(tooBig([...nest(2), ...nest(4, true)]), undefined);
+  assert.equal(tooBig([...nest(3), ...nest(5, true)]), undefined);
+  assert.match(tooBig([...nest(2), ...nest(6, true)])!, /6 worms/);
+  assert.match(tooBig([...nest(4), ...nest(5, true)])!, /8 together/);
   assert.match(tooBig(nest(1, true, 'medium-worm-turret'))!, /medium-worm/);
   assert.equal(tooBig(nest(3, true, 'small-worm-turret')), undefined);
 });
@@ -47,6 +50,7 @@ test('a nest over 2 spawners or 3 worms is large and asks for turrets and magazi
   const five = [...nest(5), ...nest(3, true)];
   assert.deepEqual(needs(five), { turrets: 12, magazines: 400, gun: 'submachine-gun' });
   assert.deepEqual(needs(nest(3)), { turrets: 8, magazines: 300 });
+  assert.deepEqual(needs([...nest(2), ...nest(4, true)]), { turrets: 12, magazines: 400, gun: 'submachine-gun' });
   assert.equal(isLarge(nest(2)), false);
   assert.deepEqual(lacking(combat({ magazines: 400 }), 12, five), []);
   assert.match(lacking(combat({ magazines: 399 }), 11, five).join(' '), /1 more gun-turret.*1 more firearm-magazine/);

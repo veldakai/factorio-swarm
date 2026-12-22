@@ -18,12 +18,13 @@ export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
 export const PER_WORM = 6;
 export const MIN_AMMO = MIN_TURRETS * PER_TURRET + SPARE_AMMO;
 /** The biggest nest it cleared and came back from in every live run; bigger ones ate the turrets and the time. */
-export const MAX_SPAWNERS = 5, MAX_WORMS = 3;
+export const MAX_SPAWNERS = 5, MAX_WORMS = 5, MAX_NEST = 8;
 /** More than this and the crowd round the nest is met differently: a larger first group further out, lured, and more turrets a target. */
 export const SMALL_SPAWNERS = 2, SMALL_WORMS = 3;
 /** Turrets and magazines for a large nest, by what is in it. */
 const LARGE_AMMO_MIN = 300, AMMO_PER_SPAWNER = 40, AMMO_PER_WORM = 20;
-/** What cleared 5 spawners and 3 worms 3 times of 3 (10 turrets and 300 magazines: 3 of 5), with a submachine gun. */
+/** What cleared 5 spawners and 3 worms 3 times of 3 (10 turrets and 300 magazines: 3 of 5), with a submachine gun; also asked
+ *  for with 4 or 5 worms (2 spawners and 4 small worms: cleared 3 of 3 with 12 turrets). */
 const FULL_TURRETS = 12, FULL_AMMO = 400;
 /** Ways round the first target tried for the first group, in degrees from the home side, when the ground takes no turret. */
 const SIDES = [0, 60, -60];
@@ -175,7 +176,7 @@ const towards = (from: Pos, to: Pos, d: number, turn = 0): Pos => {
 /** Why this nest should be left alone; undefined when it is small enough. */
 export function tooBig(nests: Nest[]): string | undefined {
   const spawners = nests.filter((n) => !n.worm).length, worms = nests.length - spawners, big = nests.find(bigWorm);
-  if (spawners > MAX_SPAWNERS || worms > MAX_WORMS) return `too big: ${spawners} spawners and ${worms} worms there, this method takes at most ${MAX_SPAWNERS} and ${MAX_WORMS}`;
+  if (spawners > MAX_SPAWNERS || worms > MAX_WORMS || nests.length > MAX_NEST) return `too big: ${spawners} spawners and ${worms} worms there, this method takes at most ${MAX_SPAWNERS} and ${MAX_WORMS}, ${MAX_NEST} together`;
   if (big) return `too big: it has a ${big.name}, which outranges this method`;
   return undefined;
 }
@@ -202,7 +203,7 @@ export function needs(nests: Nest[], again = false): { turrets: number; magazine
   if (!isLarge(nests)) return { turrets: MIN_TURRETS, magazines: MIN_AMMO };
   const n = counted(nests);
   if (again) return { turrets: Math.max(6, n.spawners + n.worms + 2), magazines: Math.max(MIN_AMMO, AMMO_PER_SPAWNER * n.spawners + AMMO_PER_WORM * n.worms) };
-  if (n.spawners >= MAX_SPAWNERS) return { turrets: FULL_TURRETS, magazines: FULL_AMMO, gun: 'submachine-gun' };
+  if (n.spawners >= MAX_SPAWNERS || n.worms > SMALL_WORMS) return { turrets: FULL_TURRETS, magazines: FULL_AMMO, gun: 'submachine-gun' };
   return { turrets: Math.max(8, n.spawners + n.worms + 4), magazines: Math.max(LARGE_AMMO_MIN, AMMO_PER_SPAWNER * n.spawners + AMMO_PER_WORM * n.worms) };
 }
 

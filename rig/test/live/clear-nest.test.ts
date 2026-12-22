@@ -44,7 +44,7 @@ test('clear_nest: too few parts, nothing is done', when('few'), async () => {
   assert.equal(nestsLeft, 5);
 });
 test('clear_nest: a nest that is too big is left alone', when('big'), async () => {
-  for (const [spawners, worms] of [[6, 3], [2, 4]] as const) {
+  for (const [spawners, worms] of [[6, 3], [4, 5]] as const) {
     const { r, nestsLeft, health } = await run(spawners, worms);
     assert.match(r.reason, /too big/);
     assert.deepEqual([nestsLeft, health], [spawners + worms, 250]);

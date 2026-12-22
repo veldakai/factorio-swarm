@@ -3,7 +3,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import { readCombat } from '../../rig/src/combat.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
-import { clearNest, needs, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { clearNest, needs, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
 import { powerHands } from './hands-guard.ts';
 import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
@@ -66,9 +66,9 @@ const goingOn = (key: object, base: Nest[], standing: Charted['standing']) => {
 export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'clear_nest',
   description:
-    `Destroy a biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms; counting all linked to the one aimed at; bigger ones it refuses) by turret creep and come back: puts gun turrets in range, loads them, shoots what charges, moves the turrets forward and picks them up after. On a nest of more than 2 spawners or 3 worms it first stands a group of turrets far out and draws the biters onto it. ` +
+    `Destroy a biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms, ${MAX_NEST} of both together; counting all linked to the one aimed at; bigger ones it refuses) by turret creep and come back: puts gun turrets in range, loads them, shoots what charges, moves the turrets forward and picks them up after. On a nest of more than 2 spawners or 3 worms it first stands a group of turrets far out and draws the biters onto it. ` +
     'With about 10 biters or more on the way it stands a group of turrets where it is and goes on group by group; above 45 it first draws them back to turrets (at most 4 times): bring 14 gun-turret and 500 firearm-magazine then. ' +
-    'Bring a gun with ammunition (submachine gun is best). Up to 2 spawners and 3 worms: at least 4 gun-turret and 80 firearm-magazine. Bigger: 8 to 12 gun-turret and 300 to 400 firearm-magazine (dry_run says; for 5 spawners 12 turrets, 400 magazines and a submachine gun, as measured), and teammates hold the base turrets meanwhile. x, y: the nest, from look_threats. Say in chat that you go. ' +
+    'Bring a gun with ammunition (submachine gun is best). Up to 2 spawners and 3 worms: at least 4 gun-turret and 80 firearm-magazine. Bigger: 8 to 12 gun-turret and 300 to 400 firearm-magazine (dry_run says; for 5 spawners or more than 3 worms 12 turrets, 400 magazines and a submachine gun, as measured), and teammates hold the base turrets meanwhile. x, y: the nest, from look_threats. Say in chat that you go. ' +
     'First call it with dry_run true: it says what you lack, what this nest needs (bring) and how big it is. If it breaks off or the time runs out, call it again to go on: less is asked for then. It ends when the nest is gone, when you are too hurt, half the turrets are lost, parts or time run out, no ground takes a turret, you die, or a person writes in chat (you then step back out of reach and it says where turrets were left, fetch those later). A NOW order on the team board and an attack on the base do not end it: you see them when it returns.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds', 'dry_run'],
