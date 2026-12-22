@@ -805,7 +805,7 @@
           "title": "Placement check only on charted land",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing 0eb9459 charted-only queries"
+          "note": "atomic seed rewrite, tests for not-charted and runLocked seed hiding"
         },
         {
           "id": "unlock-blueprints",
@@ -1003,7 +1003,7 @@
         {
           "id": "idle-metric",
           "title": "Idle metric counts every stretch without visible action",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "reviewing idle share accounting"
         },
@@ -1012,7 +1012,7 @@
           "title": "Loader: no giant delete statement; stale data is visible",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "reviewing ee76b44 loader prune and load status"
+          "note": "load health never fresh on unread source; pass errors; watch log"
         }
       ]
     },
