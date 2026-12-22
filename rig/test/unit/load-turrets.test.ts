@@ -5,12 +5,12 @@ import { Player } from '../../src/player.ts';
 
 const spots = [{ x: 0, y: 0 }, { x: 3, y: 0 }];
 
-function fake(enemyAt: number | 'unreadable' | null, held = 100) {
+function fake(enemy: number | 'unreadable', held = 100) {
   const w = { held, at: 0, got: [0, 0] };
   const p: any = Object.create(Player.prototype);
   Object.assign(p, {
     name: 'a1',
-    bridge: { raw: async () => { if (enemyAt === 'unreadable') throw new Error('dead'); return { ok: true, result: JSON.stringify({ enemies: enemyAt === null ? [] : [{ name: 'small-biter', distance: enemyAt }], turrets: [], alerts: [] }) }; } },
+    bridge: { raw: async () => { if (enemy === 'unreadable') throw new Error('dead'); return { ok: true, result: JSON.stringify({ close: enemy }) }; } },
     have: async () => w.held,
     held: async () => w.held,
     inReach: async (e: any) => ({ ok: true, entity: { ...e, type: 'ammo-turret' } }),
@@ -21,15 +21,13 @@ function fake(enemyAt: number | 'unreadable' | null, held = 100) {
 }
 
 test('every turret gets the count when no enemy is near', async () => {
-  for (const enemy of [null, 40.1]) {
-    const f = fake(enemy);
-    const r = await f.run();
-    assert.deepEqual([r.ok, r.moved, r.requested, f.w.got], [true, 50, 50, [25, 25]]);
-  }
+  const f = fake(0);
+  const r = await f.run();
+  assert.deepEqual([r.ok, r.moved, r.requested, f.w.got], [true, 50, 50, [25, 25]]);
 });
 
-test('an enemy at 40 tiles, or a screen that cannot be read: 10 each and it says so', async () => {
-  for (const enemy of [40, 'unreadable'] as const) {
+test('an enemy within 40 tiles, or a screen that cannot be read: 10 each and it says so', async () => {
+  for (const enemy of [1, 'unreadable'] as const) {
     const f = fake(enemy);
     const r = await f.run();
     assert.deepEqual([r.moved, f.w.got], [20, [10, 10]]);
@@ -38,7 +36,7 @@ test('an enemy at 40 tiles, or a screen that cannot be read: 10 each and it says
 });
 
 test('too few magazines: the first turret is not given more before the second has any', async () => {
-  const f = fake(null, 14);
+  const f = fake(0, 14);
   assert.equal((await f.run()).moved, 14);
   assert.deepEqual(f.w.got, [10, 4]);
 });

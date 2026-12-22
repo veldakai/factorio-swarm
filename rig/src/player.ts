@@ -11,7 +11,6 @@ import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
 import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
-import { readCombat } from './combat.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from './build.ts';
 
@@ -50,6 +49,14 @@ return helpers.table_to_json{position = P.position, zoom = P.zoom,
 
 // Main inventory by slot: [[index, name, count], ...] (what the character screen shows).
 export const MAIN_SIZE = `return tostring(#game.get_player(A.player).get_main_inventory())`;
+// Enemies within A.tiles of the player on ground the force sees right now: the red dots on the minimap, which is always on screen.
+export const ENEMY_CLOSE = `local P = game.get_player(A.player)
+local n, o = 0, P.position
+for _, e in ipairs(P.surface.find_entities_filtered{position = o, radius = A.tiles, force = 'enemy', type = {'unit', 'turret', 'unit-spawner', 'spider-unit', 'segmented-unit'}}) do
+  if P.force.is_chunk_visible(P.surface, {math.floor(e.position.x / 32), math.floor(e.position.y / 32)}) then n = n + 1 end
+end
+return helpers.table_to_json{close = n}`;
+
 export const AMMO_SLOTS = `local c = game.get_player(A.player).character
 local inv = c and c.get_inventory(defines.inventory.character_ammo)
 local o = {}
@@ -1409,7 +1416,7 @@ export class Player {
   }
 
   /**
-   * Arms turrets with count of item each: first every one gets TURRET_FIRST, then, with no enemy on screen within TURRET_CLEAR_TILES,
+   * Arms turrets with count of item each: first every one gets TURRET_FIRST, then, with no enemy on the minimap within TURRET_CLEAR_TILES,
    * the rest. One stack stays in the hand from turret to turret; items go in by bursts of the drop-item key, so no window opens on a
    * turret and never more than count goes in. Turrets after the first are walked to when out of reach. From the own gun, GUN_KEEP stay.
    */
@@ -1474,11 +1481,11 @@ export class Player {
     };
   }
 
-  /** Why more than the first magazines should wait, or '' when the screen shows no enemy within TURRET_CLEAR_TILES. */
+  /** Why more than the first magazines should wait, or '' when the minimap shows no enemy within TURRET_CLEAR_TILES. */
   private async enemyNear(): Promise<string> {
     try {
-      const c = await readCombat(this.bridge, this.name);
-      return c.enemies.some((x) => x.distance <= TURRET_CLEAR_TILES) ? `an enemy is within ${TURRET_CLEAR_TILES} tiles` : '';
+      const c: { close: number } = await senses.query(this.bridge, ENEMY_CLOSE, { player: this.name, tiles: TURRET_CLEAR_TILES });
+      return c.close > 0 ? `an enemy is within ${TURRET_CLEAR_TILES} tiles` : '';
     } catch (err) {
       if (err instanceof Cancelled) throw err;
       return `could not look for enemies (${(err as Error).message.slice(0, 60)})`;
