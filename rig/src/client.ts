@@ -136,6 +136,35 @@ export async function clientUsage(clients: { agent: string; pid?: number }[], sa
 
 const templateOf = (profile: Profile): string => path.join(templatesRoot(), templateKey(PROFILES[profile].graphics, BIN));
 
+/** The blueprint tools of the shortcut bar, locked until construction robotics. Every agent client has them unlocked
+ *  (operator setup, approved by the owner); no other shortcut is touched. */
+export const BLUEPRINT_SHORTCUTS = [
+  'undo', 'redo', 'copy', 'cut', 'paste', 'import-string', 'give-blueprint', 'give-blueprint-book',
+  'give-deconstruction-planner', 'give-upgrade-planner',
+];
+
+type Shortcut = { name: string; docked?: boolean; enabled?: boolean };
+
+/** player-data.json with BLUEPRINT_SHORTCUTS enabled, everything else as it was; a missing list or entry is added. */
+export function unlockShortcuts(data: Record<string, unknown>): Record<string, unknown> {
+  const bar = Array.isArray(data['shortcut-bar']) ? (data['shortcut-bar'] as Shortcut[]) : [];
+  const listed = new Set(bar.map((e) => e.name));
+  return {
+    ...data,
+    'shortcut-bar': [
+      ...bar.map((e) => (BLUEPRINT_SHORTCUTS.includes(e.name) ? { ...e, enabled: true } : e)),
+      ...BLUEPRINT_SHORTCUTS.filter((n) => !listed.has(n)).map((name) => ({ name, docked: false, enabled: true })),
+    ],
+  };
+}
+
+/** Writes the client's player-data.json before the game reads it. A file that is not a JSON object is left alone. */
+export function preparePlayerData(dir: string, agent: string): void {
+  const file = path.join(dir, 'player-data.json');
+  const data = fs.existsSync(file) ? readJson<Record<string, unknown>>(file) : { 'service-username': agent, 'service-token': '' };
+  if (data && typeof data === 'object' && !Array.isArray(data)) writeJson(file, unlockShortcuts(data));
+}
+
 /** Starts a client. The folder carries a marker from before the game is spawned until the start ends, so a cleaning run
  *  in that time sees a client that is starting, not a stale folder. */
 export async function startClient(agent: string, connect: string, opts: { size: string; attached: boolean; profile?: Profile; bridge?: BridgeBuild; password?: string }): Promise<ClientInfo> {
@@ -161,8 +190,7 @@ async function startClientInner(agent: string, connect: string, opts: { size: st
   fs.writeFileSync(path.join(dir, 'config/config.ini'), profileIni(dir, profile));
   const template = templateOf(profile);
   seedFromTemplate(dir, template); // an APFS clone of the profile's atlas cache: no disk, no cache build
-  const player = path.join(dir, 'player-data.json');
-  if (!fs.existsSync(player)) writeJson(player, { 'service-username': agent, 'service-token': '' });
+  preparePlayerData(dir, agent);
   fs.rmSync(sock, { force: true });
   fs.rmSync(path.join(dir, 'factorio-current.log'), { force: true });
   const env: Record<string, string> = { DYLD_INSERT_LIBRARIES: dylib, FSWARM_SOCK: sock, FSWARM_LOG: path.join(dir, 'bridge.log') };
