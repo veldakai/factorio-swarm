@@ -669,3 +669,4 @@
 {"at":"2026-12-22T20:56:36.386Z","item":"turret-feeding","phase":"accepted"}
 {"at":"2026-12-22T20:56:36.535Z","item":"crowd-fallback","phase":"accepted"}
 {"at":"2026-12-22T20:57:01.212Z","item":"sense-smoke","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"swarm sense smoke command and skill lines"}
+{"at":"2026-12-22T20:59:50.806Z","item":"clear-bigger-nest","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"bigger nests: stronger first group, refill, give up; measuring on server cn"}
