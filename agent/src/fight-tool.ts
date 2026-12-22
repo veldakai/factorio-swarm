@@ -23,9 +23,11 @@ const told = (m: Memory, tick: number): Told[] => (m.recall<Told[]>(KIND, 'told'
 const tell = (m: Memory, x: number, y: number, tick: number, called = true): void => m.remember(KIND, 'told', [...told(m, tick), { x, y, tick, called }], { tick, wall: Date.now() });
 /** Calls to everybody already told, by attack: a call that stands on the board is said once. */
 const heard = (m: Memory, tick: number): string[] => m.recall<string[]>(KIND, 'calls', { tick, wall: 0 })?.value ?? [];
+/** The enemies that move: not nests and worms. */
+const biters = (e: Combat['enemies']) => e.filter((x) => x.kind !== 'unit-spawner' && x.kind !== 'turret');
 /** What this agent's screen says of it, for the board. */
 export const standingOf = (c: Combat, fighting = false): Standing =>
-  ({ x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting });
+  ({ x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting, enemies: biters(c.enemies).reduce((n, e) => n + e.count, 0) });
 
 /** The newest attack alert that is new and not told yet. */
 const WHY: Record<CallAll, (by: string) => string> = {
@@ -33,6 +35,12 @@ const WHY: Record<CallAll, (by: string) => string> = {
   died: (by) => `${by} was answering and died`,
   'no answer': (by) => `${by} was to answer and has not got there`,
   'asked for help': (by) => `${by} asked for help`,
+  large: () => 'The attack is large, so everyone is called',
+};
+/** How much is known of a large attack, so that an agent brings enough. */
+const sizeText = ({ enemies, buildings }: { enemies: number; buildings: number }) => {
+  const known = [enemies ? `${enemies} enemies seen there` : '', buildings ? `${buildings} building${buildings === 1 ? '' : 's'} hit` : ''].filter(Boolean).join(', ');
+  return ` Large attack: ${known}. Bring ammunition and turrets.`;
 };
 
 /** me and v: with a board and teammates; without them the line is the one for a player alone. */
@@ -40,11 +48,11 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   const at = `${Math.round(a.x)}, ${Math.round(a.y)}`;
   if (v && !v.call) return `Attack at ${at}: ${v.by} answers it. Keep on with your work; you are called if it needs you, and no chat line is wanted.`;
   const what = a.type === 'turret_fire' ? `${a.name} firing` : a.type === 'entity_destroyed' ? `${a.name} destroyed` : `${a.name} hit`;
-  const seen = c.enemies.filter((e) => e.kind !== 'unit-spawner' && e.kind !== 'turret').map((e) => `${e.count} ${e.name}`).join(', ');
+  const seen = biters(c.enemies).map((e) => `${e.count} ${e.name}`).join(', ');
   const todo = !v || !v.others ? 'Go and fight (fight tool), or say who does.'
-    : v.all && (v.all === 'destroyed' || v.by !== me) ? `${WHY[v.all](v.by)}: go and fight (fight tool).`
+    : v.all && (v.all === 'destroyed' || v.all === 'large' || v.by !== me) ? `${WHY[v.all](v.by)}: go and fight (fight tool).`
     : 'You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.';
-  return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}`;
+  return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${v?.large ? sizeText(v.large) : ''}`;
 }
 
 export type AttackWatch = {
@@ -69,6 +77,7 @@ const within = <T>(p: Promise<T>, ms: number): Promise<T> => new Promise((res, r
 export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: () => number = Date.now, team?: AttackTeam): AttackWatch {
   let at = -Infinity, c: Combat | undefined, woken = -1, verdicts = new Map<Alert, AttackVerdict>(), stored: StoredCall[] = [];
   const wokenStored = new Set<string>();
+  let reading: Promise<void> | undefined; // the read under way: callers that overlap wait for it, none sees half of it
   const open = (a: Alert, before: Told[]) => !before.some((t) => t.called !== false && Math.hypot(t.x - a.x, t.y - a.y) <= SAME_TILES);
   const ask = async (now: Combat, t: AttackTeam): Promise<Map<Alert, AttackVerdict>> => {
     const out = new Map<Alert, AttackVerdict>(), before = told(memory, now.tick);
@@ -83,11 +92,15 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     return out;
   };
   const news = async (): Promise<News | undefined> => {
-    if (now() - at >= READ_EVERY_MS) {
+    if (!reading && now() - at >= READ_EVERY_MS) {
       at = now();
-      c = await read().catch(() => undefined);
-      verdicts = c && team ? await ask(c, team) : new Map();
+      reading = (async () => {
+        const next = await read().catch(() => undefined);
+        const v = next && team ? await ask(next, team) : new Map<Alert, AttackVerdict>();
+        c = next; verdicts = v; // together: a new screen never stands beside old verdicts
+      })().finally(() => { reading = undefined; });
     }
+    await reading;
     if (!c) return undefined;
     const before = told(memory, c.tick);
     let quiet: News | undefined;

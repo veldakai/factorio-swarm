@@ -170,7 +170,13 @@ going by name. The others are not interrupted and get one line naming who answer
 called too when a building was destroyed, or the one answering died, wrote "help" or "backup" on
 the board, or had not answered 20 s after the first damage (turrets firing alone do not count).
 Answering means: armed and fighting with enemies on screen within 40 tiles of the place, or
-within 15 tiles of it with no enemy on screen. The call stays on the board until answered or 3
+within 15 tiles of it with no enemy on screen. The answer holds 10 s after the last such
+moment; a hit after that is a new wave: the answerer is picked anew and has 20 s again.
+
+A large attack calls everybody at once: 3 or more different buildings hit, or 8 or more
+enemies on one agent's screen there (both numbers unmeasured, in `agent/src/board.ts`). The
+line says how many are known and to bring ammunition and turrets. One agent fighting does
+not settle it; an agent seeing the place quiet does. The call stays on the board until answered or 3
 minutes old, also after the alert is gone. During a fight the position is written every few
 seconds. Board writes and reads never hold up self-defence. Biters at an agent's own body are
 still fought at once (self-defence).
