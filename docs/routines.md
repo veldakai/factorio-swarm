@@ -16,6 +16,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
+| `clear_nest` | 1 | not reliable yet: see [clear_nest](#clear_nest) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -423,6 +424,19 @@ screen (the game aims at the nearest one), and lets go when the screen is quiet.
 It needs a gun with magazines in the ammunition slot. It does not pick up armour, throw
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on
 screen, health, gun; reads only).
+
+## clear_nest
+
+Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
+`x`, `y`, `max_seconds` (60 to 240), `dry_run`. It refuses without a loaded gun, 4 gun turrets and
+80 firearm magazines, and on more than 5 spawners or a medium or bigger worm. A first group of
+turrets goes down outside worm range, then one turret at a time inside range of the outermost worm
+or spawner. A chat line or death stops it; turrets then stay out.
+
+Live (2.1.25, submachine gun, 6 turrets, 120 magazines, health 250): 2 spawners and 3 small worms,
+and 4 and 4, were cleared on a warm client in 38 to 76 s with 5 to 7 turrets picked up. On a freshly
+started client it mostly failed at the second creep turret (broke off at health 48, or died). The
+cause is not yet measured. Refusals and stopping pass.
 
 ## Facing
 

@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 3
+version: 4
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -40,18 +40,11 @@ every 10 minutes, and after adding boilers or drills. Tell the human what it fou
   free for drills.
 - Keep them loaded: look at them now and then and after every attack, top up to 10, carry spares.
 
-## Clearing a small nest early (turret creep)
-Worms outrange turrets: small worm 25 tiles, medium 30, big 38. So place a group at once and keep it fed.
+## Clearing a small nest (`clear_nest`)
+`clear_nest` destroys a nest of at most 5 spawners and small worms by turret creep. Call it with
+`dry_run` first: it names what you lack. Carry 6 gun turrets, 120 firearm magazines and a submachine
+gun (at least 4 turrets and 80 magazines). Say in chat that you go.
 
-1. Only a small nest (about 3 spawners, 2 small worms at most). Tell the human or a teammate in chat
-   first and go together when you can.
-2. Carry 4 or more turrets, 10 magazines for each and 40 spare, and a weapon with ammunition.
-3. Place 4 turrets just outside worm range, load every one before moving on.
-4. Move forward: place the next turrets a few tiles closer, load them, then pick up the ones behind
-   (`pick_up_entity`) and leapfrog. Repeat until the spawners and worms are inside turret range.
-5. Hurt, or turrets dying faster than you place them: walk back behind the first turrets. Come again
-   with more.
-
-## Not tested with our agents
-Turret creep has not been tried in a game; fighting by hand only against 3 small biters.
-The numbers above are the game's usual values, not measured here.
+Not reliable yet: in tests it cleared such nests on a client that had been running a while, and often
+failed (broke off hurt, or died) on a freshly started one. Go only when losing the trip is acceptable.
+Worms outrange turrets (small worm 25 tiles, gun turret 18), so do not build inside worm range by hand.

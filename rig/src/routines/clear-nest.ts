@@ -16,10 +16,10 @@ export const NEST_RADIUS = 40;
 export const RETREAT_BELOW = 0.4, GIVE_UP_BELOW = 0.25;
 /** A turret this near a nest covers it (gun turret range 18). */
 export const COVER = 17;
-/** Turrets wanted on one target before waiting. */
-export const WANT = 2;
-// STAND_AT - PLACE_AT stays under the build reach of 10, else place() walks closer, into the worm's range of 25.
-const PLACE_AT = 18.4, STAND_AT = 26.6, WORM_REACH = 26;
+/** Turrets put on one target before waiting to see it die; one more for each wait that does not. */
+export const WANT = 1;
+// The body stands STAND_BACK behind the turret: more than 9 (build reach 10 less the margin) and place() walks closer, into the worm's range of 25.
+const PLACE_AT = 18.4, STAND_BACK = 8, WORM_REACH = 26;
 /** The first group goes down this far from the outermost worm, out of its reach, and takes what charges. */
 const STAGE_AT = 31, STAGE_WAIT_MS = 20_000;
 /** The screen is zoomed out until it shows this far up and down: the body works 27 tiles from the worm and has to see it die. */
@@ -28,7 +28,7 @@ const SEE_HALF = 28, MAX_NOTCHES = 8;
 const GUN_RESERVE = 10;
 /** Seconds kept back for picking the turrets up again. */
 const PACK_SECONDS = 35;
-const WAIT_MS = 300, REFILL_MS = 10_000, QUIET_MS = 2000;
+const WAIT_MS = 300, REFILL_MS = 5000, QUIET_MS = 2000;
 
 export type Nest = { x: number; y: number; worm: boolean; name?: string };
 export type Screen = {
@@ -164,17 +164,20 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   };
   /** Stand back from the target on the home side and put one loaded turret inside its range of the target. */
   const putDown = async (target: Nest, home: Pos): Promise<boolean> => {
-    for (const [turn, d] of [[0, PLACE_AT], [12, PLACE_AT], [-12, PLACE_AT], [24, PLACE_AT], [-24, PLACE_AT], [40, PLACE_AT], [-40, PLACE_AT], [0, 17], [55, 17.5], [-55, 17.5]] as const) {
+    for (const [turn, d] of [[0, PLACE_AT], [12, PLACE_AT], [-12, PLACE_AT], [24, PLACE_AT], [-24, PLACE_AT], [40, PLACE_AT], [-40, PLACE_AT], [0, 19.2], [55, 18.4], [-55, 18.4]] as const) {
       stopped();
       const p = towards(target, home, d, turn), spot = { x: Math.round(p.x), y: Math.round(p.y) };
       if (mine.some((t) => dist(t, spot) < 2.5) || nests.some((n) => dist(n, spot) < 11)) continue;
       await hold(false);
       // Behind the spot, on the far side from the target: the body stays outside worm range while it builds and loads.
-      const stand = towards(target, spot, Math.max(STAND_AT, d + 8.2));
+      const stand = towards(target, spot, d + STAND_BACK);
       if (nests.some((n) => n.worm && dist(n, stand) < WORM_REACH)) continue;
       const me = (await read()).position;
       await hold(true); // on the way the own gun keeps the biters off
       if (dist(me, stand) > 1) await h.walkTo(stand, 0.4, 10_000);
+      // A walk can end short or long: never build from inside a worm's range.
+      const at0 = (await read()).position, worm = nests.find((n) => n.worm && dist(n, at0) < WORM_REACH - 0.5);
+      if (worm) await h.walkTo(towards(worm, stand, WORM_REACH + 0.5), 0.3, 4000);
       await fend(8, 600);
       await hold(false);
       note(`at stand, really ${JSON.stringify((await read()).position)}`);
