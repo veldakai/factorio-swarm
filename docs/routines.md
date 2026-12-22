@@ -435,10 +435,16 @@ Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). 
 the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps of up to 40. Worm sizes show
 only on screen, so they are checked on the way in, before anything is built. A first group of turrets goes down
 outside worm range, then one turret at a time inside range of the outermost worm or spawner. Afterwards, cleared or
-not, it walks back to where it started, shooting what follows. A chat line or death stops it; turrets then stay out.
+not, it walks back to where it started, shooting what follows, and keeps shooting there until no biter is within 24
+tiles (at most 12 s). A chat line or death stops it; turrets then stay out.
 
-The size check on the way in and the walk home are unit tested only; the live figures below are from before them.
+To see worms in time it zooms out until the screen shows 33 tiles up and down (15 wheel notches from the client's
+usual zoom at 1280 x 720, still the game view, not the map) and zooms back afterwards. A screen that cannot show
+that much is refused.
+
 A behemoth worm (range 48), or a big one (38) straight above or below, can reach the body before it is on screen.
+A medium worm that only comes into view on the way there is unit tested only: at 33 tiles it was on screen from the start
+in the live case.
 
 | Rule | Why |
 | --- | --- |
@@ -446,11 +452,19 @@ A behemoth worm (range 48), or a big one (38) straight above or below, can reach
 | It builds and loads only from 25.6 tiles or more from every worm | A small worm reaches 25; a turret is put down from at most 8.5 tiles |
 | It does not stand in acid | A puddle takes about 20 health a second and outlasts the worm |
 
-Live, each run on a freshly started server and client, no research bonuses, submachine gun, 6 turrets,
-120 magazines, health 250: 2 spawners and 3 small worms cleared in 4 of 4 runs, 92 to 115 s, 4 turrets
-back, health never under 243. A later run through the agent tool on the warm client cleared it too, with
-3 turrets back. A nest of 4 spawners and 4 worms was not cleared in any of 3 runs (too hurt, out of
-magazines, out of time; the character lived), so it is refused. Sizes in between are not tested.
+Live on 2.1.25, client freshly started for each run, no research bonuses, submachine gun, 6 turrets, 120 magazines,
+health 250, window 1280 x 720:
+
+| Case | Result |
+| --- | --- |
+| 2 spawners and 3 small worms | cleared 3 of 3, 109 to 117 s, 4 or 5 turrets back, health never under 215, walked home |
+| The same through the agent tool | cleared, 4 turrets back, health never under 173 |
+| A medium worm 30 tiles north of the nest | refused at the start, nothing built |
+| 3 spawners in a line, 35 tiles apart, aimed at the end one | refused at the start, no step taken |
+| 8 small biters set on the body as it walks home | all shot; health down to 152 |
+
+A nest of 4 spawners and 4 worms was not cleared in any of 3 earlier runs (too hurt, out of magazines, out of time;
+the character lived), so it is refused. Sizes in between are not tested.
 
 ## Facing
 

@@ -39,8 +39,10 @@ export const WORM_SAFE = 25.6;
 const SPEED = 8.9;
 /** The first group goes down this far from the outermost worm, out of its reach, and takes what charges. */
 const STAGE_AT = 31, STAGE_WAIT_MS = 20_000;
-/** The screen is zoomed out until it shows this far up and down: a medium worm (range 30) is then seen before the body is in its reach. */
-const SEE_HALF = 33, MAX_NOTCHES = 9;
+/** The screen is zoomed out (about 15 notches at 1280 x 720, measured) until it shows this far up and down: a medium worm (range 30) is then seen before the body is in its reach. */
+export const SEE_HALF = 33, MAX_NOTCHES = 24;
+/** At home it shoots until no biter is this near: the ones that follow arrive after the body does. */
+const HOME_CLEAR = 24, HOME_CALM_MS = 1500;
 /** The body does not stand this near to acid on the ground: a worm's puddle took 20 health a second (measured) and stays after the worm is dead. */
 export const ACID_CLEAR = 3;
 /** Magazines that stay in the own gun. */
@@ -281,12 +283,12 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   };
 
   /** Shoots what charges until nothing that moves is within `tiles` for `calmMs`, at most 12 s: nothing is built under teeth. */
-  const fend = async (tiles: number, calmMs: number) => {
+  const fend = async (tiles: number, calmMs: number, floor = GIVE_UP_BELOW) => {
     await hold(true);
     const until = now() + 12_000;
     for (let calm = 0; calm < calmMs && now() < until; ) {
       const c = await look();
-      if (c.health! / c.maxHealth < GIVE_UP_BELOW) break;
+      if (c.health! / c.maxHealth < floor) break;
       calm = c.enemies.some((e) => e.kind === 'unit' && e.distance <= tiles) ? 0 : calm + WAIT_MS;
       await sleep(WAIT_MS);
     }
@@ -349,6 +351,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     else {
       for (let i = 0; i < 2 && c.selectedSlot !== c.loadedSlot && !(c.gun && c.magazines); i++) { await h.tap('Tab'); await sleep(200); c = await look(); }
       while (zoomed < MAX_NOTCHES && (s!.box.y2 - s!.box.y1) / 2 < SEE_HALF) { await h.wheel(-1); zoomed++; await sleep(150); c = await look(); }
+      const half = (s!.box.y2 - s!.box.y1) / 2;
+      if (half < SEE_HALF) throw new Error(`not started: the screen shows only ${Math.round(half)} tiles up and down zoomed out, a medium worm would be seen too late`);
       await approach(start);
       if (nests.length && !tooBig(nests)) {
         const first = outermost(start);
@@ -429,6 +433,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
         const r = await h.walkTo(start, 3, HOME_MS);
         if (!r.ok) reason += `; could not walk back: ${(r as { reason?: string }).reason ?? 'no way'}`;
       }
+      await fend(HOME_CLEAR, HOME_CALM_MS, 0); // whatever the health: letting go of the gun saves nothing
     }
   } catch (e) {
     reason = (e as Error).message;

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inCleanup, Cancelled } from '../../src/cancel.ts';
-import { ACID_CLEAR, clearNest, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, type Nest, type NestHands, type Screen } from '../../src/routines/clear-nest.ts';
+import { ACID_CLEAR, clearNest, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
 import type { Combat } from '../../src/combat.ts';
 import { Player } from '../../src/player.ts';
 
@@ -10,7 +10,7 @@ const combat = (o: Partial<Combat> = {}): Combat => ({
   tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100, loadedSlot: 1, selectedSlot: 1,
   spare: 0, armour: null, enemies: [], turrets: [], alerts: [], ...o,
 });
-const screen: Screen = { box: { x1: -40, y1: -30, x2: 40, y2: 30 }, nests: [], turrets: [], acid: [] };
+const screen: Screen = { box: { x1: -40, y1: -33, x2: 40, y2: 33 }, nests: [], turrets: [], acid: [] };
 const nest = (n: number, worm = false, name?: string): Nest[] => Array.from({ length: n }, (_, i) => ({ x: 100 + i, y: 0, worm, ...(name ? { name } : {}) }));
 
 function hands(turrets = 6, log: string[] = []): NestHands {
@@ -52,7 +52,7 @@ test('a sense that throws mid-run releases the shoot key and zooms back', async 
   const log: string[] = [];
   let reads = 0, t = 0;
   const r = await clearNest(hands(6, log), {
-    target: { x: 100, y: 0 }, maxSeconds: 60, charted: nest(1), screen: async () => ({ ...screen, box: { x1: -20, y1: -10, x2: 20, y2: 10 } }),
+    target: { x: 100, y: 0 }, maxSeconds: 60, charted: nest(1), screen: async () => (log.includes('wheel -1') ? screen : { ...screen, box: { x1: -20, y1: -10, x2: 20, y2: 10 } }),
     read: async () => { if (log.includes('Space down')) throw new Error('bridge gone'); if (++reads > 200) throw new Error('loop'); return combat(); },
     now: () => (t += 500), sleep: async () => {},
   });
@@ -170,4 +170,46 @@ test('place with walk false takes no step: a spot too far is out of reach', asyn
   });
   const r = await p.place('gun-turret', { x: 8.6, y: 0 }, { walk: false });
   assert.deepEqual([r.ok, (r as { reason?: string }).reason, walked], [false, 'out of reach', 0]);
+});
+
+/** A screen zoomed in at first, showing `per` tiles more up and down with every notch out. */
+const zooming = (w: ReturnType<typeof world>, per: number) => async () => {
+  const s = await w.screen(), out = -w.log.filter((l) => l.startsWith('wheel')).reduce((n, l) => n + Number(l.slice(6)), 0);
+  const y = Math.min(33, 7.5 + out * per);
+  return { ...s, box: { ...s.box, y1: w.me.y - y, y2: w.me.y + y } };
+};
+
+test('it zooms out past nine notches when that is what it takes, and back the same number', async () => {
+  const w = world([worm(100, 0, 'medium-worm-turret')]);
+  w.h.wheel = async (n) => { w.log.push(`wheel ${n}`); };
+  const r = await w.run({ screen: zooming(w, 1.7) }); // 15 notches to 33 tiles
+  assert.match(r.reason, /medium-worm-turret/);
+  assert.equal(w.log.filter((l) => l === 'wheel -1').length, 15);
+  assert.equal(w.log.at(-1), 'wheel 15');
+});
+
+test('a screen that cannot show 33 tiles up and down is not good enough to go', async () => {
+  const w = world([spawner(100)]);
+  const r = await w.run({ screen: async () => ({ ...(await w.screen()), box: { x1: -40, y1: -32.4, x2: 40, y2: 32.4 } }) });
+  assert.equal(r.cleared, false);
+  assert.match(r.reason, /not started: the screen shows only 32 tiles/);
+  assert.deepEqual([w.walks, w.placed, w.log.filter((l) => l.startsWith('Space'))], [[], [], []]);
+  assert.equal(w.log.at(-1), `wheel ${MAX_NOTCHES}`);
+});
+
+test('biters that arrive at home after the body are shot before the key comes up', async () => {
+  const real = [spawner(100)];
+  const w = world(real);
+  let atHome = 0;
+  const r = await w.run({
+    screen: async () => { if (w.placed.length) real.length = 0; return w.screen(); },
+    read: async () => {
+      const home = !real.length && w.me.x === 0;
+      const biter = home && atHome++ < 6 ? [{ kind: 'unit', distance: 20 }] : [];
+      return combat({ position: { ...w.me }, magazines: 120, enemies: biter as never });
+    },
+  });
+  assert.equal(r.cleared, true, r.reason);
+  assert.ok(atHome > 6, `looked ${atHome} times at home`);
+  assert.equal(w.log.filter((l) => l.startsWith('Space')).at(-1), 'Space up');
 });

@@ -3,7 +3,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from './fixture.ts';
 import { clean, setup } from './nest-fixture.ts';
-import { clearNest, type Nest } from '../../src/routines/clear-nest.ts';
+import { clearNest, readScreen, type Nest } from '../../src/routines/clear-nest.ts';
 import { readThreats } from '../../src/threats.ts';
 
 const { p, rcon, truth } = await connect();
@@ -49,6 +49,81 @@ test('clear_nest: a nest that is too big is left alone', when('big'), async () =
     assert.deepEqual([nestsLeft, health], [spawners + worms, 250]);
   }
 });
+/** Ground for an enemy put outside the fixture's own patch, then the enemy. */
+const putFar = (name: string, x: number, y: number) => truth(`local s = P.surface local x, y = ${x}, ${y}
+  s.request_to_generate_chunks({x, y}, 2) s.force_generate_chunk_requests()
+  for _, e in ipairs(s.find_entities_filtered{area = {{x - 8, y - 8}, {x + 8, y + 8}}, type = {'tree', 'simple-entity', 'cliff'}}) do e.destroy() end
+  local tiles = {} for dx = -5, 5 do for dy = -5, 5 do tiles[#tiles+1] = {name = 'grass-1', position = {x + dx, y + dy}} end end
+  s.set_tiles(tiles)
+  P.force.chart(s, {{x - 40, y - 40}, {x + 40, y + 40}})
+  local e = s.create_entity{name = '${name}', position = {x, y}, force = 'enemy'}
+  return {x = e.position.x, y = e.position.y}`);
+const me = () => truth(`return {x = P.position.x, y = P.position.y, hp = P.character and P.character.health or 0}`);
+const apart = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+test('clear_nest: a medium worm north of the approach is kept clear of and refused', when('medium'), async () => {
+  const at = await setup(truth, 2, 1);
+  const worm = await putFar('medium-worm-turret', at.x - 5, at.y - 30);
+  const nests = await charted(at);
+  assert.equal(nests.length, 4, 'the chart shows all four');
+  const start = await me();
+  let nearest = 999, nearestTurret = 999, minHealth = 999, view: { half: number; mode: string } | undefined, sampling = true;
+  const sampling_ = (async () => {
+    while (sampling) {
+      const v = await truth(`local t = 999 for _, e in ipairs(P.surface.find_entities_filtered{name = 'gun-turret', position = P.position, radius = 200}) do t = math.min(t, ((e.position.x - ${worm.x})^2 + (e.position.y - ${worm.y})^2)^0.5) end
+        return {P.position.x, P.position.y, P.character and P.character.health or 0, t, P.render_mode == defines.render_mode.game}`);
+      nearest = Math.min(nearest, apart({ x: v[0], y: v[1] }, worm));
+      minHealth = Math.min(minHealth, v[2]);
+      nearestTurret = Math.min(nearestTurret, v[3]);
+      await new Promise((z) => setTimeout(z, 150));
+    }
+  })();
+  const r = await clearNest(p, { target: at, charted: nests, maxSeconds: 240, screen: async () => {
+    const s = await readScreen(p.bridge, p.name);
+    const half = (s.box.y2 - s.box.y1) / 2;
+    if (!view || half > view.half) view = { half, mode: (await p.view()).render_mode };
+    return s;
+  } });
+  sampling = false;
+  await sampling_;
+  const end = await me();
+  console.log('run medium', JSON.stringify({ reason: r.reason, nearestToWorm: nearest, nearestTurret, minHealth, fromStart: apart(end, start), view }));
+  assert.equal(r.cleared, false);
+  assert.match(r.reason, /too big.*medium-worm/);
+  assert.ok(nearest > 30, `came within ${nearest} of the medium worm`);
+  assert.ok(nearestTurret > 30, `built ${nearestTurret} from the medium worm`);
+  assert.ok(end.hp > 0 && apart(end, start) <= 4, 'alive and home');
+  assert.ok(view && view.half >= 32.5 && view.mode === 'game', JSON.stringify(view));
+});
+
+test('clear_nest: biters that follow home are shot', when('follow'), async () => {
+  const at = await setup(truth, 2, 3);
+  const start = await me();
+  let spawned = 0, watching = true;
+  const watcher = (async () => {
+    while (watching && !spawned) {
+      // Every nest dead and the body on its last stretch west: biters appear behind it and attack.
+      spawned = await truth(`if P.surface.count_entities_filtered{position = P.position, radius = 160, force = 'enemy', type = {'unit-spawner', 'turret'}} > 0 then return 0 end
+        if P.position.x > ${at.x - 40} or not P.walking_state.walking or P.walking_state.direction ~= defines.direction.west and P.walking_state.direction ~= defines.direction.northwest and P.walking_state.direction ~= defines.direction.southwest then return 0 end
+        local n = 0 for i = -3, 4 do local e = P.surface.create_entity{name = 'small-biter', position = {P.position.x + 16, P.position.y + i}, force = 'enemy'}
+          if e then e.commandable.set_command{type = defines.command.attack, target = P.character} n = n + 1 end end
+        return n`);
+      await new Promise((z) => setTimeout(z, 100));
+    }
+  })();
+  const r = await clearNest(p, { target: at, charted: await charted(at), maxSeconds: 240 });
+  watching = false;
+  await watcher;
+  const end = await me();
+  const alive = await truth(`return P.surface.count_entities_filtered{position = P.position, radius = 80, force = 'enemy', type = 'unit'}`);
+  console.log('run follow', JSON.stringify({ reason: r.reason, spawned, alive, health: end.hp, fromStart: apart(end, start) }));
+  assert.ok(spawned >= 4, `only ${spawned} followed`);
+  assert.equal(r.cleared, true, r.reason);
+  assert.equal(alive, 0, 'biters left alive');
+  assert.ok(end.hp > 0 && apart(end, start) <= 6, 'alive and home');
+  assert.equal(await truth(`return P.shooting_state.state == defines.shooting.not_shooting`), true);
+});
+
 test('clear_nest: a stop in the middle leaves no key held', when('stop'), async () => {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(new Error('chat')), 15_000);
