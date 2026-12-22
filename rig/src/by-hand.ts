@@ -40,7 +40,7 @@ for _, e in ipairs(surf.find_entities_filtered{area = {{box.left_top.x, box.left
 end
 local function item(n)
   local pr = prototypes.item[n]
-  if pr and pr.fuel_category then fuels[n] = true end
+  if pr and pr.fuel_value > 0 then fuels[n] = true end
   if pr and pr.type == 'ammo' then ammo[n] = true end
   return n
 end
