@@ -988,7 +988,7 @@
           "title": "Playbooks and charter make automation the measure of done",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "playbooks: feeding science without chests; driver goal names packs"
+          "note": "re-review mall/road/science playbooks and driver 1d1ce40..94ec8fd"
         }
       ]
     },
@@ -1356,14 +1356,14 @@
           "title": "An agent alone against a crowd falls back to turrets",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "truthful refuge memory and crowd simulation"
+          "note": "re-review of fallback fixes 6c319f8"
         },
         {
           "id": "wait-with-work",
           "title": "An agent does not wait while there is open work",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review fixes: research wait must not advance stages or draw other agents; starved research; cap waits"
+          "note": "re-review of d7ba057: research wait fixes"
         },
         {
           "id": "turret-feeding",
