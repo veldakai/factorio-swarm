@@ -77,8 +77,8 @@ export const asksAll = (text: string, to: string): boolean => {
 };
 const GREETING = /^\s*(hi|hello|hey|hallo|yo)\b/i;
 const RECENT = 5;
-/** An order of the moment ("remove that chest") stops being a rule after this long: 5 minutes. Read for ever, it would be carried out again and again. A stop or a ban repeats nothing and stays. */
-export const ORDER_TICKS = 5 * 3600;
+/** An order of the moment ("remove that chest") stops being a rule after this long: 15 minutes, time to finish a longer one; until then the rulebook says it is done once. Read for ever, it would be carried out again and again. A stop or a ban repeats nothing and stays. */
+export const ORDER_TICKS = 15 * 3600;
 const HOLDS_ON = /\b(stop|wait|pause|halt|stay|keep|leave|always|never|don'?t|do not|no more|from now on|until)\b/i;
 const MAX_PLACES = 3;
 const MAX_NOTE_LINES = 6;
@@ -365,7 +365,7 @@ export class Ears {
     }
     const scope = i.answer.scope as ScopeKind;
     const rule = this.d.book.add({ words: text, speaker: from, tick, kind: kind as 'instruction' | 'pattern', rule: oneLine(i.answer.rule), scope: { kind: scope, value: oneLine(i.answer.scope_value) } });
-    const where = scope === 'permanent' ? '' : ` (${scope}${rule.scope.value ? ': ' + rule.scope.value : ''})`;
+    const where = scope === 'permanent' || !rule.scope.value ? '' : ` (${scope}${rule.scope.value ? ': ' + rule.scope.value : ''})`;
     await this.reply(`Understood, ${from}: ${rule.rule}${where}`);
     const made = `new rule [${rule.id}] from owner ${from}: ${rule.rule}${where}${named}`;
     // An instruction is a task now, ahead of the goal in hand; a pattern is only a standing rule.
