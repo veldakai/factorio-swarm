@@ -73,6 +73,8 @@ export function seedSpend(s: Session, root?: string, now = Date.now()): void {
 
 /** A reload of a session whose spend cap was reached starts no agent: nothing would stop it again. */
 export const mayStart = (s: Pick<Session, 'capReached'>): boolean => !s.capReached;
+/** Money already at the cap latches it before any agent starts: the first watch tick would be too late. */
+export function capIfSpent(s: Pick<Session, 'capReached' | 'sessionCap'>, spent: number): void { if (spent >= s.sessionCap) s.capReached = true; }
 
 export function seedAgents(o: Pick<PlayOpts, 'agents' | 'ownership'>, newMap: boolean, runtime: string = RUNTIME): void {
   for (const n of o.agents) {
@@ -289,6 +291,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     };
     startOne = (p) => launch(p, true);
     const startAgents = async (): Promise<void> => {
+      capIfSpent(s, sessionSpend(o.agents, Date.parse(s.startedAt), s.spendSeed));
       if (!mayStart(s)) { for (const a of s.agents) { a.state = 'stopped'; delete a.pid; } note(s, `session cap $${s.sessionCap.toFixed(2)} was reached before the reload: no agent started (swarm play reload --session-cap raises it)`); persist(); return; }
       for (const p of plan) {
         if (adopting && keeper.missing(p.name)) { const a = s.agents.find((x) => x.name === p.name)!; a.state = 'stopped'; delete a.pid; persist(); continue; } // its client is gone: the keeper starts both

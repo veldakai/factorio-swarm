@@ -192,7 +192,8 @@ The hourly cap (`--agent-cap`) is checked in the agent loop before each model st
 The session cap counts all money spent since the start, also over reloads, agent restarts and
 crashes: the sum of each agent's `runtime/agents/NAME/spend.ledger.jsonl` (never pruned;
 `spend.json` keeps only the hour the agent cap needs). `play status` shows the total, the last
-hour, and when the cap is reached at that rate. A session started by older code is seeded once,
+hour, and when the cap is reached at that rate. A reload with the total at or over the cap starts
+no agent. A session started by older code is seeded once,
 at its next reload, from the model calls in its agents' traces, and a note line says with what
 sum; until then `play status` reads the traces, and the running supervisor still enforces the
 old count.

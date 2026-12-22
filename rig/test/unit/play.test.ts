@@ -2,7 +2,7 @@
 // the status text. No game and no network: the checks run on fakes. Secrets are invented.
 import { Rulebook } from '../../../agent/src/rulebook.ts';
 import { STANDING_RULE } from '../../../agent/src/prompt.ts';
-import { mayStart, seedAgents, seedSpend } from '../../src/play-run.ts';
+import { capIfSpent, mayStart, seedAgents, seedSpend } from '../../src/play-run.ts';
 import { Budget } from '../../../agent/src/budget.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -447,6 +447,14 @@ test('a new map forgets the stage of the old one; a saved game keeps it; a sessi
   fs.rmSync(dir, { recursive: true, force: true });
   assert.equal(mayStart({ capReached: true }), false);
   assert.equal(mayStart({ capReached: false }), true);
+});
+
+test('spend at or over the session cap latches it before the agents start', () => {
+  for (const [spent, start] of [[2.99, true], [3, false], [3.01, false]] as const) {
+    const s = { capReached: false, sessionCap: 3 };
+    capIfSpent(s, spent);
+    assert.equal(mayStart(s), start, `spent ${spent}`);
+  }
 });
 
 test('ownership open: no standing teammate rule, and one left by a saved session is withdrawn; norm adds it once', () => {
