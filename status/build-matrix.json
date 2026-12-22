@@ -1005,7 +1005,7 @@
           "title": "Idle metric counts every stretch without visible action",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "cut gaps at span borders in analyse()"
+          "note": "reviewing idle share accounting"
         },
         {
           "id": "obs-loader-fix",
