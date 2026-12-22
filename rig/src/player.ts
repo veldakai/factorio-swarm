@@ -1725,10 +1725,11 @@ export class Player {
       else if (fit.length) await this.modClicks('Left Shift', points as Pos[]);
       else if (half <= left && half <= room) await this.modClicks('Left Shift', points as Pos[], MOUSE.right);
       else {
-        const dest = to.find((x) => x.count + left <= stack) ?? (empty.length ? { role: toRole, slot: empty[0] } : to.find((x) => x.count < stack)!);
-        const q = point(dest);
-        if (!q) { why = `cannot find the slot to put ${item} in: clicked nothing more`; break; }
-        await this.splitByHand(points[0]!, q, small.count, Math.min(left, room), dir === 'out');
+        const slotFor = (role: string) => async () => {
+          const q = await this.slotWithRoom(role, item, stack);
+          return q === null ? null : at(role, q);
+        };
+        await this.splitByHand(points[0]!, small.count, Math.min(left, room), dir === 'out', slotFor(toRole), dir === 'out' ? async () => points[0] : slotFor('character'));
       }
       const goal = done + (total <= left ? Math.min(total, room) : fit.length ? Math.min(sum, room) : 1);
       const t = await this.until(moved, (m) => m >= goal, 800);
@@ -1738,20 +1739,54 @@ export class Player {
     return { moved: await moved(), why };
   }
 
-  /** Exactly n (less than the stack of have at from) to the slot at to, by the hand: all or half of the stack, then single clicks. */
-  private async splitByHand(from: Pos, to: Pos, have: number, n: number, out: boolean): Promise<void> {
+  /**
+   * A slot of role that takes another item now: one holding it with room, else an empty one. Read afresh before every click, because
+   * the bag sorts itself and a stack moves to another slot.
+   */
+  private async slotWithRoom(role: string, item: string, stack: number): Promise<number | null> {
+    let size: number, items: { slot: number; name: string; count: number }[];
+    if (role === 'character') {
+      size = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
+      items = (await this.bagSlots()).map(([slot, name, count]) => ({ slot, name, count }));
+    } else {
+      const inv = (await this.opened())?.inventories[role];
+      size = inv?.size ?? 0;
+      items = inv?.items ?? [];
+    }
+    const partial = items.find((i) => i.name === item && i.count < stack);
+    if (partial) return partial.slot;
+    return Array.from({ length: size }, (_, i) => i + 1).find((s) => !items.some((i) => i.slot === s)) ?? null;
+  }
+
+  /**
+   * Exactly n (less than the stack of have at from) out of that stack by the hand: all or half of it is taken up, then single clicks
+   * either put the surplus back (back) or n into the other side (to).
+   */
+  private async splitByHand(from: Pos, have: number, n: number, out: boolean, to: () => Promise<Pos | null>, back: () => Promise<Pos | null>): Promise<void> {
     const hand = async () => (await this.self()).cursor?.count ?? 0;
+    const singles = async (k: number, where: () => Promise<Pos | null>) => {
+      for (let i = 0; i < k; i++) {
+        const q = await where();
+        const was = await hand();
+        if (!q || !was) return;
+        await this.rightClicks(q, 1, async () => was - (await hand()));
+        if ((await hand()) === was) return;
+      }
+    };
     const plan = clickPlan(have, n, n);
     if (out) this.owed = from;
     await this.click(from, plan.half ? MOUSE.right : MOUSE.left);
     const got = (await this.until(hand, (c) => c > 0, 800)).value;
     if (got) {
-      if (plan.back && got > n) await this.rightClicks(from, got - n, async () => got - (await hand()));
-      const keep = await hand();
-      if (plan.singles) await this.rightClicks(to, plan.singles, async () => keep - (await hand()), n);
-      else if (keep <= n) {
-        await this.click(to);
-        await this.until(hand, (c) => c < keep, 800);
+      if (plan.singles) await singles(plan.singles, to);
+      else {
+        if (plan.back && got > n) await singles(got - n, back);
+        const keep = await hand();
+        const q = keep <= n ? await to() : null;
+        if (q) {
+          await this.click(q);
+          await this.until(hand, (c) => c < keep, 800);
+        }
       }
     }
     await this.emptyHand();
