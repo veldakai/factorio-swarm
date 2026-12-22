@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 9
+version: 10
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -16,8 +16,9 @@ Inputs by belt, fuel by belt (electric needs none), ammunition by belt or from a
 away. `look_by_hand` lists what still depends on hands: call it before you say done. A chest you fill by hand is a
 bridge for one trip; the belt that replaces it is your next job. Automate in this order, each pays for the next:
 1. Coal by belt to boilers and furnaces (`build_coal_feed`, `build_smelter`).
-2. The mall (playbook mall): the part of the factory that makes the belts, inserters, machines and magazines.
-3. Science. 4. Labs fed by a pack belt.
+2. Iron and copper plates by machine, then the first turrets.
+3. The mall (playbook mall): the part of the factory that makes the belts, inserters, machines and magazines.
+4. Science. 5. Labs fed by a pack belt.
 
 ## Keep it running
 - One drill more than the furnaces need, so a spent ore tile stops nothing. Power poles in a loop.
