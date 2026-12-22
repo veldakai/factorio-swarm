@@ -347,7 +347,7 @@ export async function shoreSpots(b: Bridge, player: string, box: Box, near: Pos,
 // ---------- belts ----------
 
 export type BeltHands = Pick<Player, 'self' | 'view' | 'toScreen' | 'hover' | 'walkTo' | 'pickItem' | 'closeGui' | 'clearCursor' | 'tap' | 'seq' | 'nearby'
-  | 'place' | 'rotateEntity' | 'releaseAll' | 'bridge' | 'name' | 'until'>;
+  | 'place' | 'rotateEntity' | 'releaseAll' | 'bridge' | 'name' | 'until' | 'aim' | 'toWorld' | 'onScreen'>;
 export type BeltOptions = {
   /** Direction of the last belt (default: the way the run was going), for a belt that feeds something. */
   endDirection?: Dir;
@@ -405,10 +405,65 @@ function cutLine(route: BeltTile[], standing: Map<string, BeltEntity>): { tile: 
   return null;
 }
 
+/** How far (tiles) the cursor may have slid off the point it was put on, with the button held, before the drag is ended. */
+const SLID = 0.6;
+/** How often one stretch's drag is started again; what is still missing after that is placed tile by tile. */
+const RESTARTS = 3;
+
+/**
+ * Drags one stretch. The camera follows the body, so the screen points are worked out only just before the button goes down
+ * (h.aim: the walk has stopped, the cursor is on the first tile and not on another standing belt). A body that still moves
+ * then (a belt under the feet) gets one view read per mouse move, and a cursor that slid off ends the drag, which starts again
+ * at the next tile. Where no drag can be made nothing is clicked: the read-back places those tiles one by one.
+ */
+async function drag(h: BeltHands, piece: BeltTile[]): Promise<void> {
+  const points = (from: number) => piece.slice(from).flatMap((t, i) => {
+    const c = centre(t.tile);
+    if (i === 0) return [{ at: c, tile: from }];
+    const back = vec(piece[from + i - 1].direction);
+    return [{ at: { x: c.x - back.x * 0.5, y: c.y - back.y * 0.5 }, tile: from + i }, { at: c, tile: from + i }];
+  });
+  let next = 0;
+  for (let go = 0; go <= RESTARTS && next < piece.length; go++) {
+    const pts = points(next);
+    const first = pts[0].at;
+    const aimed = await h.aim(first, h.toScreen(first, await h.view()), { tile: first, belt: true });
+    if (!aimed.ok) return;
+    const v = await h.view();
+    const moving = (await h.until(() => h.view(), (x) => Math.hypot(x.position.x - v.position.x, x.position.y - v.position.y) > 0.02, 80, 20)).held;
+    const now = moving ? await h.view() : v;
+    let screen = h.toScreen(first, now);
+    const press = [{ op: 'mouse_move', ...screen }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: 1, down: true }, { op: 'wait', ms: 60 }];
+    const release = [{ op: 'wait', ms: 80 }, { op: 'mouse_button', button: 1, down: false }];
+    try {
+      if (!moving) {
+        await h.seq([...press, ...pts.slice(1).flatMap((p) => [{ op: 'mouse_move', ...h.toScreen(p.at, v) }, { op: 'wait', ms: 45 }]), ...release]);
+        return;
+      }
+      await h.seq(press);
+      let last = pts[0];
+      for (const p of pts.slice(1)) {
+        const fresh = await h.view();
+        const under = h.toWorld(screen, fresh);
+        const to = h.toScreen(p.at, fresh);
+        if (Math.hypot(under.x - last.at.x, under.y - last.at.y) > SLID || !h.onScreen(to)) break;
+        await h.seq([{ op: 'mouse_move', ...to }, { op: 'wait', ms: 30 }]);
+        screen = to;
+        last = p;
+      }
+      await h.seq(release);
+      next = last.tile + 1;
+    } catch (err) {
+      await h.releaseAll().catch(() => {});
+      throw err;
+    }
+  }
+}
+
 /**
  * Lays a belt run from tile a to tile b by dragging with the left button held, as a player does: the belt follows the drag
  * and turns the corners. Takes the L-shaped route (x first, or y first) whose tiles show green; walks to a spot beside each
- * stretch that is within reach. Then reads every tile back: a missing one is placed, a wrong-facing one turned with R.
+ * stretch that is within reach (halved while its ends do not fit the screen). The drag is drag() above. Then reads every tile back: a missing one is placed, a wrong-facing one turned with R.
  * Pre: transport-belt in the bag (one per tile), a character. Post: every tile of the run holds a belt facing the way the
  * run goes (the last faces `endDirection`). Never throws on game situations; the button is released on every exit.
  */
@@ -499,7 +554,8 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     stood = await beltsStood(h, route.map((t) => centre(t.tile)));
     const wrong = (m: Map<string, BeltEntity>, r: BeltTile[]) => r.filter((t) => m.get(t.tile.x + ',' + t.tile.y)?.direction !== DIR_NUM[t.direction]);
 
-    for (const piece of chunks(route, Math.max(3, me.reach.build - 3))) {
+    const pieces = chunks(route, Math.max(3, me.reach.build - 3));
+    for (const piece of pieces) { // a piece that does not fit the screen is replaced by its halves, further on in the list
       if (now() > deadline) return fail('timeout');
       const have0 = await read(piece);
       if (wrong(have0, piece).length === 0) continue; // already built
@@ -519,14 +575,20 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
       const c = await h.closeGui();
       if (!c.ok) return fail(c.reason);
       for (let i = turnsFor('north', piece[0].direction); i > 0; i--) await h.tap('rotate');
-      const first = await h.hover(centre(piece[0].tile)); // lets the view settle after the walk
-      if (!first.ok) return fail(`first tile of the stretch: ${first.reason}`);
-      const v = await h.view();
-      const pts = piece.flatMap((t, i) => (i === 0 ? [centre(t.tile)] : [{ x: centre(t.tile).x - vec(piece[i - 1].direction).x * 0.5, y: centre(t.tile).y - vec(piece[i - 1].direction).y * 0.5 }, centre(t.tile)]));
-      const steps: { op: string; [k: string]: unknown }[] = [{ op: 'mouse_move', ...h.toScreen(pts[0], v) }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: 1, down: true }, { op: 'wait', ms: 60 }];
-      for (const p of pts.slice(1)) steps.push({ op: 'mouse_move', ...h.toScreen(p, v) }, { op: 'wait', ms: 45 });
-      steps.push({ op: 'wait', ms: 80 }, { op: 'mouse_button', button: 1, down: false });
-      try { await h.seq(steps); } catch (err) { await h.releaseAll().catch(() => {}); throw err; }
+      // both ends must be on screen (a run up or down reaches the hotbar); the first is hovered last, which lets the view settle
+      const ends = piece[0].tile.y === piece[piece.length - 1].tile.y ? [piece[0]] : [piece[piece.length - 1], piece[0]];
+      let hidden: string | null = null;
+      for (const t of ends) {
+        const r = await h.hover(centre(t.tile));
+        if (!r.ok) { hidden = r.reason; break; }
+      }
+      if (hidden) {
+        if (!hidden.startsWith('off screen') || piece.length < 3) return fail(`end of the stretch: ${hidden}`);
+        const half = Math.ceil(piece.length / 2);
+        pieces.splice(pieces.indexOf(piece) + 1, 0, piece.slice(0, half), piece.slice(half));
+        continue;
+      }
+      await drag(h, piece);
       await h.clearCursor();
       // read back; fix what is missing or faces wrong
       let m = (await h.until(() => read(piece), (x) => wrong(x, piece).length === 0 || x.size >= piece.length, 1200, 100)).value;

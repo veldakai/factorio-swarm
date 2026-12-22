@@ -22,6 +22,9 @@ function world(path: unknown, o: { stuckAt?: number; layFails?: boolean; cancelP
     view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, render_mode: 'game', density: 2 }),
     toScreen: (p: { x: number; y: number }) => ({ x: 640 + p.x * 16, y: 360 + p.y * 16 }),
     hover: async () => ({ ok: true, screen: { x: 640, y: 360 }, selected: null }),
+    aim: async (at: { x: number; y: number }) => ({ ok: true, screen: { x: 640 + at.x * 16, y: 360 + at.y * 16 } }),
+    onScreen: () => true,
+    toWorld: (p: { x: number; y: number }) => ({ x: (p.x - 640) / 16, y: (p.y - 360) / 16 }),
     walkTo: async (p: unknown) => ({ ok: true, position: p }),
     pickItem: async (name: string) => { inHand = name; return { ok: true, count: 50 }; }, closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), tap: async () => {}, releaseAll: async () => {},
     pickUpEntity: async (e: { position: { x: number; y: number } }) => {

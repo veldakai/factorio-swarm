@@ -329,7 +329,14 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   clicks a belt onto a standing belt facing another way unless a direction is given. Measured
   on 2.1.25 (100 placements each): riding a yellow belt 100 wrong before, 0 after; just after
   a walk 15 wrong before, 0 after; riding an express belt 0 of 50 after. Not covered: `rotate`
-  and picking up while riding an express belt fail (they did before too), and belt drags.
+  and picking up while riding an express belt fail (they did before too).
+- **Belt drags** (`layBelt`) go through the same check before the button goes down. While the
+  body is carried, the view is read before every mouse move, and a cursor that slid more than
+  0.6 tile ends the drag, which starts again at the next tile. A stretch whose ends do not fit
+  the screen is halved. Measured on 2.1.25 (lines of 10 to 20 belts): just after a walk, 20
+  lines, 1 tile corrected and 4 lines not laid before, 0 and 0 after; riding a yellow belt, 5
+  lines, 8 belts beside the plan and 1 line not laid before, 0 and 0 after. A 20-tile line
+  takes 4.7 s (4.5 s before). Not measured: riding a fast or express belt.
 - **Hover panel** (right side of the screen), measured on 2.1.25 with five entity kinds. `hovered()`
   returns only these fields:
 

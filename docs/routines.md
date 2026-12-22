@@ -585,7 +585,8 @@ who has walked away, or who works from the map view, is not recognised and is pu
 A `clear_belt` that leaves the belt open is ok false and names the `lay_belt` or `place` call that closes it.
 
 `layBelt(from, to)` (tool `lay_belt`) and `placeInserter` (tool `place_inserter`) are single procedures in `rig/src/build.ts`.
-`layBelt` refuses a run that would turn a standing belt out of a line that goes on beside it. It takes the L-shaped route that is green, walks beside each stretch within reach, drags with the left button held and reads
+`layBelt` refuses a run that would turn a standing belt out of a line that goes on beside it. It takes the L-shaped route that is green, walks beside each stretch within reach (halved while its ends do not fit the screen), reads where the body
+is just before the button goes down, drags with the left button held and reads
 every tile back (a missing tile is placed, a wrong-facing one turned). Reasons: `missing transport-belt: have N, need M`,
 `both routes are blocked at X,Y by NAME`, `belt at X,Y: ...`, `timeout`.
 `placeInserter({at, carries})` builds an inserter so it carries toward a direction, hovers it, reads its pickup and drop tile and what
