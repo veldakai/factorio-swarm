@@ -272,6 +272,7 @@ test('clicks the game lost are made good twice in one call, not a third time; an
   const two = await lossy(MAX_REPEATS, 'not placed (blocked or out of reach)');
   assert.ok(two.r.ok && !two.r.next && two.r.failed.length === 0 && two.r.already === 0, JSON.stringify(two.r));
   assert.equal(Object.values(two.r.placed).reduce((a, b) => a + b, 0), two.w.st.n);
+  for (const reason of ['your own character stands on the spot', 'stands, but faces south']) assert.ok((await lossy(1, reason)).r.ok, reason);
   const three = await lossy(MAX_REPEATS + 1, 'not placed (blocked or out of reach)');
   assert.ok(!three.r.ok && three.r.failed.length === 1 && /same arguments/.test(three.r.reason), JSON.stringify(three.r));
   const blocked = await lossy(1, 'not placed (blocked or out of reach): stone-furnace in the way');

@@ -78,7 +78,7 @@ test('gears feed red science, red science feeds labs: 5 game minutes untouched',
   const short = await build(gears);
   assert.ok(!short.ok && /short of/.test(short.reason), JSON.stringify(short));
   await truth(`${Object.entries(PARTS).map(([n, c]) => `P.insert{name = '${n}', count = ${c}}`).join(' ')} return true`);
-  await truth("P.force.research_queue = {} P.force.add_research('steel-processing') return true");
+  await truth("P.force.research_queue = {} P.force.technologies['steel-processing'].researched = false P.force.add_research('steel-processing') return true");
   await settle();
   const g = await build(gears);
   t.diagnostic('gears ' + JSON.stringify(g));
