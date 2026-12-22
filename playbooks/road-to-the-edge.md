@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 11
+version: 12
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -46,8 +46,8 @@ bridge for one trip; the belt that replaces it is your next job. Automate in thi
 | Iron plates | 450 | 24 stone furnaces, 15 electric drills on iron |
 | Copper plates | 150 | 8 stone furnaces, 5 electric drills on copper |
 | Gears | 150 | 3 assembling machines |
-| Copper cable, circuits | 180, 60 | 2 and 1 |
-| Inserters, transport belts (science, not the mall) | 60, 60 | 1 and 1 |
+| Copper cable, circuits | 180, 60 | 2 and 3 |
+| Inserters, transport belts (science, not the mall) | 60, 60 | 3 and 1 |
 | Red science (1 copper plate, 1 gear) | 60 | 10 |
 | Green science (1 inserter, 1 belt) | 60 | 12 |
 | Labs | uses 60 of each | 10 for technologies of 10 s a unit, 30 for 30 s |

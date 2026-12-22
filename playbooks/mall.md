@@ -1,6 +1,6 @@
 ---
 name: mall
-version: 4
+version: 5
 description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand.
 applies: starter-base-60, builder
 ---
@@ -42,8 +42,10 @@ inserters 3200, of belts 2400, of pipes 1600. So products with iron get **no che
 machine holds one stack and stops; take it with `take_from` and it fills again.
 
 What feeds something is not taken by hand. Green science gets its belts and inserters by inserter only: machine to
-machine, or onto a belt that ends at the green row (`build_assemblers` with `output: belt`, then `route_belt` from
-`output_end`). Never through a chest. A second machine of the product then holds your building stock.
+machine, or onto a belt that ends at the green row. Never through a chest. A second machine of the product then holds
+your building stock. For that belt: `build_assemblers` with `output: belt`, then `route_belt` from the free tile after
+`output_end` (one tile on, the way it runs; `output_end` itself holds a belt). To feed a standing belt, end on the free
+tile just before it, with `join` true and `end_direction` towards it.
 A chest that something takes from (science, turrets, another machine) stays; remove a chest only when nothing does.
 
 | Product | Stop | Iron plates held, at most |
