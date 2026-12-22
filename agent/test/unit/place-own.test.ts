@@ -63,6 +63,14 @@ test('blocked by another entity: the failure names it and where', async () => {
   assert.equal(r0.walks.length, 0, 'it did not move for something else');
 });
 
+test('rubble of a destroyed building is not blamed for a failed placement', async () => {
+  const rubble = { name: 'small-electric-pole-remnants', type: 'corpse', position: SPOT, box: box(10.5, 10.5), direction: 0, minable: false, dist: 0 };
+  const r = await placeTool().run(rig([me(30, 30), rubble], () => false).h, { item: 'wooden-chest', x: SPOT.x, y: SPOT.y }) as any;
+  assert.equal(r.ok, false);
+  assert.equal(r.blocked_by, undefined);
+  assert.match(r.reason, /rubble there does not block a build/);
+});
+
 test("another player's character on the spot is named as such and not walked around", async () => {
   const r0 = rig([me(SPOT.x + 0.1, SPOT.y)], () => false, { x: 20, y: 20 });
   const r = await placeTool().run(r0.h, { item: 'wooden-chest', x: SPOT.x, y: SPOT.y }) as any;
