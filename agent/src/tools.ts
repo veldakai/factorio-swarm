@@ -18,6 +18,7 @@ import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts
 import { layBelt, placeInserter, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildGhostsTool, rememberGhosts } from './ghosts-tool.ts';
+import { fightTool } from './fight-tool.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
@@ -1731,6 +1732,6 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
-    lookShore, lookThreats,
+    lookShore, lookThreats, fightTool(opts.interrupted),
   );
 }

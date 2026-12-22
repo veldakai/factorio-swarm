@@ -373,6 +373,24 @@ boilers with an engine each under a steady 1.5 MW):
 Not handled: electric drills, joining a coal belt that stands already, steel furnaces or other users on the line, a patch that is
 running out.
 
+## fight
+
+Defends a place against biters (`rig/src/routines/fight.ts`, tool `fight {x, y, max_seconds}`).
+It walks to within 15 tiles, holds the game's shoot-enemy key (C) while enemies are on
+screen (the game aims at the nearest one), and lets go when the screen is quiet.
+
+| When | It does |
+| --- | --- |
+| Enemy further than 13 tiles | walks closer (worms and nests are not walked up to) |
+| Health under 40 % | steps back, towards own turrets if some are on screen, still shooting |
+| Health under 25 % | steps back further and gives up |
+| No enemy on screen for 3 s | ends, ok true |
+| Time over, out of ammunition, chat, death | ends, ok false with the reason |
+
+It needs a gun with magazines in the ammunition slot. It does not pick up armour, throw
+grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on
+screen, health, gun; reads only).
+
 ## Facing
 
 `place` with a direction turns the cursor with R first and reads the built entity back. Two entities ignore it: an offshore pump takes its

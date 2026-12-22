@@ -1,0 +1,143 @@
+// Defend a place: walk there, hold the game's shoot-enemy control (it aims at the nearest enemy) while enemies are on screen,
+// step back when hurt. The key is released on every exit.
+import type { Bridge } from '../bridge.ts';
+import { readCombat, type Combat, type Enemy } from '../combat.ts';
+import type { Pos } from '../senses.ts';
+
+export const FIGHT = { name: 'fight', version: 1 };
+export const MAX_FIGHT_SECONDS = 150;
+export const ARRIVE_TILES = 15;
+export const CLOSE_TILES = 13; // a pistol reaches 15
+export const RETREAT_BELOW = 0.4;
+export const GIVE_UP_BELOW = 0.25;
+export const QUIET_MS = 3000;
+/** Worms and nests nearer than this keep the fight going; further ones are left alone. */
+export const NEST_TILES = 18;
+const HOP_MS = 1500;
+export const MAGAZINE_HINT = 'firearm-magazine is 4 iron plates, crafted by hand (craft)';
+
+export type FightHands = {
+  bridge: Bridge; name: string;
+  key(control: 'shoot-enemy', down: boolean): Promise<void>;
+  tap(key: string): Promise<void>;
+  walkTo(target: Pos, tolerance?: number, timeoutMs?: number): Promise<{ ok: boolean; interrupted?: string }>;
+  closeMap(): Promise<unknown>;
+  closeGui(): Promise<unknown>;
+  releaseAll(): Promise<void>;
+};
+export type FightOptions = {
+  target: Pos; maxSeconds: number; signal?: AbortSignal;
+  read?: () => Promise<Combat>; now?: () => number; sleep?: (ms: number) => Promise<void>;
+};
+export type FightResult = {
+  ok: boolean; reason: string;
+  /** Most of each kind on screen at once. */
+  enemies_seen: Record<string, number>;
+  enemies_left: number; health: number | null; max_health: number; magazines_left: number;
+  /** From the alerts since a minute before the start. */
+  destroyed: { name: string; x: number; y: number }[];
+};
+
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const round = (n: number) => Math.round(n * 10) / 10;
+/** What counts as an enemy to fight: anything that moves, and worms or nests close enough to hit. */
+export const threatening = (e: Enemy[]): Enemy[] => e.filter((x) => (x.kind !== 'turret' && x.kind !== 'unit-spawner') || x.distance <= NEST_TILES);
+
+/** Where to step when hurt: to an own turret that lies away from the enemy, else straight away from it. */
+export function retreatPoint(at: Pos, enemy: Pos, turrets: Pos[], step = 6): Pos {
+  const safe = turrets.filter((t) => dist(t, enemy) > dist(at, enemy) + 1 && dist(t, at) > 2).sort((a, b) => dist(a, at) - dist(b, at))[0];
+  const to = safe ?? { x: 2 * at.x - enemy.x, y: 2 * at.y - enemy.y };
+  const d = dist(at, to) || 1;
+  return { x: round(at.x + (to.x - at.x) / d * step), y: round(at.y + (to.y - at.y) / d * step) };
+}
+
+/** Why the character cannot shoot; undefined when it can. */
+export function unarmed(c: Combat): string | undefined {
+  if (c.health === null) return 'you have no character (dead or not in the game yet)';
+  if (c.loadedSlot !== null) return undefined;
+  if (!c.gun) return `no gun in your weapon slot: you need a gun (a pistol or submachine gun) with magazines; ${MAGAZINE_HINT}`;
+  return `your ${c.gun} has no ammunition${c.spare ? ` (${c.spare} magazines are in your bag, not in the ammunition slot: one crafted now lands in the slot)` : ''}: ${MAGAZINE_HINT}`;
+}
+
+export async function fight(h: FightHands, o: FightOptions): Promise<FightResult> {
+  const read = o.read ?? (() => readCombat(h.bridge, h.name));
+  const now = o.now ?? Date.now;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const seen: Record<string, number> = {};
+  let last: Combat | undefined, startTick = 0, held = false, reason = '', ok = false;
+  const hold = async (down: boolean) => {
+    if (down === held) return;
+    held = true; // until the release has gone through
+    await h.key('shoot-enemy', down);
+    held = down;
+  };
+  const look = async () => {
+    last = await read();
+    for (const e of last.enemies) seen[e.name] = Math.max(seen[e.name] ?? 0, e.count);
+    return last;
+  };
+  try {
+    let c = await look();
+    startTick = c.tick;
+    const why = unarmed(c);
+    if (why) reason = why;
+    else {
+      await h.closeMap();
+      await h.closeGui();
+      for (let i = 0; i < 2 && c.selectedSlot !== c.loadedSlot && !(c.gun && c.magazines); i++) { await h.tap('Tab'); await sleep(200); c = await look(); }
+      const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
+      let quiet: number | undefined, stuck = 0, from: Pos | undefined;
+      for (;;) {
+        if (o.signal?.aborted) { reason = `stopped: ${(o.signal.reason as Error | undefined)?.message ?? 'interrupted'}`; break; }
+        c = await look();
+        if (c.health === null) { reason = 'you died'; break; }
+        if (c.loadedSlot === null) { reason = `out of ammunition: ${MAGAZINE_HINT}`; break; }
+        if (now() >= end) { reason = 'the time is over'; break; }
+        const foes = threatening(c.enemies), near = foes[0], hurt = c.health / c.maxHealth;
+        if (hurt < GIVE_UP_BELOW) {
+          if (near) { await hold(true); await h.walkTo(retreatPoint(c.position, near.nearest, c.turrets, 14), 1, 3000); }
+          reason = 'too hurt: gave up and stepped back; health comes back by itself, or come again with turrets or help';
+          break;
+        }
+        if (near) {
+          quiet = undefined; stuck = 0; from = undefined;
+          await hold(true);
+          if (hurt < RETREAT_BELOW) await h.walkTo(retreatPoint(c.position, near.nearest, c.turrets), 1, HOP_MS);
+          else if (near.distance > CLOSE_TILES) await h.walkTo(near.nearest, CLOSE_TILES - 1, HOP_MS);
+          else await sleep(250);
+          continue;
+        }
+        await hold(false);
+        if (dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
+          stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
+          from = c.position;
+          await h.walkTo(o.target, ARRIVE_TILES - 1, HOP_MS);
+          continue;
+        }
+        quiet ??= now();
+        if (now() - quiet >= QUIET_MS) {
+          ok = stuck < 3;
+          reason = ok ? 'no enemy on screen any more' : 'could not walk to the place; no enemy on screen from here';
+          break;
+        }
+        await sleep(250);
+      }
+    }
+  } catch (e) {
+    reason = (e as Error).message;
+  } finally {
+    if (held) {
+      try { await h.key('shoot-enemy', false); } catch { await h.releaseAll().catch(() => {}); }
+    }
+  }
+  try { await look(); } catch { /* keep the last read */ }
+  const c = last;
+  return {
+    ok, reason, enemies_seen: seen,
+    enemies_left: c ? threatening(c.enemies).reduce((n, e) => n + e.count, 0) : 0,
+    health: c?.health == null ? null : Math.round(c.health), max_health: c?.maxHealth ?? 250,
+    magazines_left: c ? c.magazines + c.spare : 0,
+    destroyed: (c?.alerts ?? []).filter((a) => a.type === 'entity_destroyed' && a.tick >= startTick - 3600)
+      .map((a) => ({ name: a.name, x: round(a.x), y: round(a.y) })),
+  };
+}

@@ -1,0 +1,94 @@
+// Combat senses, read only: the alerts this player sees (the icons at the bottom of the screen), the enemies on screen right now
+// and the own state (health, gun, ammunition, armour).
+import type { Bridge } from './bridge.ts';
+import { query, type Pos } from './senses.ts';
+
+export const MAX_ALERTS = 30;
+/** Widest half screen looked at, in tiles: with the map open the zoom says nothing about the screen. */
+export const MAX_HALF = { x: 64, y: 40 };
+
+export type AlertType = 'entity_under_attack' | 'entity_destroyed' | 'turret_fire';
+export type Alert = { type: AlertType; name: string; x: number; y: number; tick: number };
+export type Enemy = { name: string; kind: string; count: number; nearest: Pos; distance: number };
+export type Combat = {
+  tick: number; position: Pos;
+  health: number | null; maxHealth: number; // health null: no character (dead)
+  /** The selected weapon slot: its gun and the magazines in the slot beside it. */
+  gun: string | null; ammo: string | null; magazines: number;
+  /** A slot (1..3) that holds both a gun and ammunition; null when none does. */
+  loadedSlot: number | null; selectedSlot: number;
+  /** Magazines in the main inventory (not in the gun). */
+  spare: number;
+  armour: string | null;
+  enemies: Enemy[]; turrets: Pos[];
+  alerts: Alert[]; // newest first
+};
+
+const COMBAT = `local P = game.get_player(A.player)
+local surf, c = P.surface, P.character
+local out = {tick = game.tick, position = P.position, enemies = {}, turrets = {}, alerts = {}}
+local types = {entity_under_attack = defines.alert_type.entity_under_attack, entity_destroyed = defines.alert_type.entity_destroyed, turret_fire = defines.alert_type.turret_fire}
+local mine = P.get_alerts{}[surf.index] or {}
+local all = {}
+for kind, t in pairs(types) do
+  for _, a in pairs(mine[t] or {}) do
+    local okp, p = pcall(function() return a.position or a.target.position end)
+    local okn, n = pcall(function() return a.prototype and a.prototype.name or a.target.name end)
+    if okp and p then all[#all+1] = {type = kind, tick = a.tick, x = p.x or p[1], y = p.y or p[2], name = okn and n or 'something'} end
+  end
+end
+table.sort(all, function(x, y) return x.tick > y.tick end)
+for i = 1, math.min(#all, A.maxAlerts) do out.alerts[i] = all[i] end
+local ppt = 32 * P.zoom * P.display_density_scale
+local hw = math.min(P.display_resolution.width / ppt / 2, A.half.x)
+local hh = math.min(P.display_resolution.height / ppt / 2, A.half.y)
+local o = P.position
+local area = {{o.x - hw, o.y - hh}, {o.x + hw, o.y + hh}}
+local function seen(p) return p.x >= o.x - hw and p.x <= o.x + hw and p.y >= o.y - hh and p.y <= o.y + hh
+  and P.force.is_chunk_visible(surf, {math.floor(p.x / 32), math.floor(p.y / 32)}) end
+local by = {}
+for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', type = {'unit', 'turret', 'unit-spawner', 'spider-unit', 'segmented-unit'}}) do
+  local p = e.position
+  if seen(p) then
+    local d = math.sqrt((p.x - o.x) ^ 2 + (p.y - o.y) ^ 2)
+    local g = by[e.name]
+    if not g then g = {name = e.name, kind = e.type, count = 0, distance = d, nearest = p}; by[e.name] = g; out.enemies[#out.enemies+1] = g end
+    g.count = g.count + 1
+    if d < g.distance then g.distance, g.nearest = d, p end
+  end
+end
+table.sort(out.enemies, function(x, y) return x.distance < y.distance end)
+for _, e in ipairs(surf.find_entities_filtered{area = area, force = P.force, type = {'ammo-turret', 'electric-turret', 'fluid-turret'}}) do
+  if #out.turrets < 8 and seen(e.position) then out.turrets[#out.turrets+1] = e.position end
+end
+out.magazines, out.spare, out.selectedSlot = 0, 0, 1
+if c then
+  out.health = c.health
+  local ok, m = pcall(function() return c.max_health end)
+  out.maxHealth = ok and m or 250
+  local guns, ammo = c.get_inventory(defines.inventory.character_guns), c.get_inventory(defines.inventory.character_ammo)
+  local i = c.selected_gun_index or 1
+  out.selectedSlot = i
+  if guns[i].valid_for_read then out.gun = guns[i].name end
+  if ammo[i].valid_for_read then out.ammo, out.magazines = ammo[i].name, ammo[i].count end
+  for k = 1, #guns do
+    if not out.loadedSlot and guns[k].valid_for_read and ammo[k].valid_for_read then out.loadedSlot = k end
+  end
+  for _, it in ipairs(P.get_main_inventory().get_contents()) do
+    if string.sub(it.name, -8) == 'magazine' then out.spare = out.spare + it.count end
+  end
+  local armour = c.get_inventory(defines.inventory.character_armor)
+  if armour and armour[1].valid_for_read then out.armour = armour[1].name end
+end
+return helpers.table_to_json(out)`;
+
+/** What is on this player's screen that matters in a fight. Reads only. */
+export async function readCombat(b: Bridge, player: string): Promise<Combat> {
+  const r = await query(b, COMBAT, { player, maxAlerts: MAX_ALERTS, half: MAX_HALF });
+  const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
+  return {
+    ...r, health: typeof r.health === 'number' ? r.health : null, maxHealth: r.maxHealth ?? 250,
+    gun: r.gun ?? null, ammo: r.ammo ?? null, loadedSlot: r.loadedSlot ?? null, armour: r.armour ?? null,
+    enemies: list<Enemy>(r.enemies), turrets: list<Pos>(r.turrets), alerts: list<Alert>(r.alerts),
+  };
+}
