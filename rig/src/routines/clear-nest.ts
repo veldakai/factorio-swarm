@@ -21,6 +21,10 @@ export const MAX_SPAWNERS = 5, MAX_WORMS = 3;
 export const SMALL_SPAWNERS = 2, SMALL_WORMS = 3;
 /** Turrets and magazines for a large nest, by what is in it. */
 const LARGE_AMMO_MIN = 300, AMMO_PER_SPAWNER = 40, AMMO_PER_WORM = 20;
+/** What cleared 5 spawners and 3 worms 3 times of 3 (10 turrets and 300 magazines: 3 of 5), with a submachine gun. */
+const FULL_TURRETS = 12, FULL_AMMO = 400;
+/** Ways round the first target tried for the first group, in degrees from the home side, when the ground takes no turret. */
+const SIDES = [0, 60, -60];
 /** The first group of a large nest: at most this many turrets, loaded this much, this far from the outermost target. */
 const LARGE_GROUP = 6, GROUP_LOAD = 15, LARGE_STAGE_AT = 52;
 /** The bait never stands nearer than this to a worm or spawner; biters this near are coming for it. */
@@ -119,6 +123,8 @@ export type ClearOptions = {
   chat?: () => Promise<boolean>;
   /** Worms and spawners round the target as the map shows them. */
   charted: Nest[];
+  /** Set when an earlier call began on this nest and broke off: less is asked for, and `left` are the turrets it left out there. */
+  again?: { left: Pos[] };
   /** For tests: one line per step. */
   note?: (line: string) => void;
   read?: () => Promise<Combat>; screen?: () => Promise<Screen>; now?: () => number; sleep?: (ms: number) => Promise<void>;
@@ -166,16 +172,18 @@ export function linkedBase(all: Nest[], target: Pos, before: Nest[] = []): Nest[
 const counted = (nests: Nest[]) => ({ spawners: nests.filter((n) => !n.worm).length, worms: nests.filter((n) => n.worm).length });
 export const isLarge = (nests: Nest[]): boolean => { const n = counted(nests); return n.spawners > SMALL_SPAWNERS || n.worms > SMALL_WORMS; };
 
-/** The least to bring for this nest. */
-export function needs(nests: Nest[]): { turrets: number; magazines: number } {
+/** The least to bring for this nest; less to go on with one already begun (measured: about 30 magazines a spawner). */
+export function needs(nests: Nest[], again = false): { turrets: number; magazines: number; gun?: string } {
   if (!isLarge(nests)) return { turrets: MIN_TURRETS, magazines: MIN_AMMO };
   const n = counted(nests);
+  if (again) return { turrets: Math.max(6, n.spawners + n.worms + 2), magazines: Math.max(MIN_AMMO, AMMO_PER_SPAWNER * n.spawners + AMMO_PER_WORM * n.worms) };
+  if (n.spawners >= MAX_SPAWNERS) return { turrets: FULL_TURRETS, magazines: FULL_AMMO, gun: 'submachine-gun' };
   return { turrets: Math.max(8, n.spawners + n.worms + 4), magazines: Math.max(LARGE_AMMO_MIN, AMMO_PER_SPAWNER * n.spawners + AMMO_PER_WORM * n.worms) };
 }
 
 /** What the bag and the gun lack for the job; empty when everything is there. */
-export function lacking(c: Combat, turrets: number, nests: Nest[] = []): string[] {
-  const out: string[] = [], why = unarmed(c), want = needs(nests);
+export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = false): string[] {
+  const out: string[] = [], why = unarmed(c), want = needs(nests, again);
   if (why) out.push(why);
   if (turrets < want.turrets) out.push(`${want.turrets - turrets} more gun-turret (you carry ${turrets}, need ${want.turrets})`);
   const ammo = c.magazines + c.spare;
@@ -190,7 +198,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let known: Nest[] = o.charted; // every worm and spawner seen or charted: all worms are kept clear of
   let nests = linkedBase(known, o.target); // the base to clear
-  let mine: Pos[] = []; // turrets put down by this call and still standing
+  let mine: Pos[] = [...(o.again?.left ?? [])]; // own turrets put down for this nest and still standing
   let back = 0, lost = 0, held = false, cleared = false, reason = '', last: Combat | undefined, s: Screen | undefined;
   const hold = async (down: boolean) => {
     if (down === held) return;
@@ -404,15 +412,16 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     await h.walkTo(post, 1, 6000);
     await calm(12);
   };
-  /** The first group: loaded turrets out of worm reach, to take what charges and to fall back on. */
-  const stage = async (at: Pos, ahead: Nest, home: Pos) => {
+  /** The first group: loaded turrets out of worm reach, to take what charges and to fall back on. False when the ground takes none. */
+  const stage = async (at: Pos, ahead: Nest, home: Pos): Promise<boolean> => {
     await h.walkTo(at, 1, 15_000);
     await fend(12, 3000);
     const k = large ? Math.min(LARGE_GROUP, await bag(TURRET) - 3) : Math.min(3, await bag(TURRET) - 2), a = Math.atan2(ahead.y - at.y, ahead.x - at.x);
+    const before = mine.length;
     for (let i = 0; i < k; i++) {
       stopped();
       await guard();
-      if (tooBig(nests)) return;
+      if (tooBig(nests)) return true;
       const side = [0, 3, -3, 6, -6, 9][i], forward = i ? 2 : 3;
       const spot = { x: Math.round(at.x + Math.cos(a) * forward - Math.sin(a) * side), y: Math.round(at.y + Math.sin(a) * forward + Math.cos(a) * side) };
       await hold(false);
@@ -422,12 +431,14 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       mine.push(r.entity?.position ?? spot);
       await load(mine[mine.length - 1], large ? GROUP_LOAD : PER_TURRET);
     }
+    if (k > 0 && mine.length === before) return false;
     if (large) {
       note('group stands');
       await bait(at, ahead, home);
-      for (const t of [...mine]) { if ((await ammo()) <= LARGE_AMMO_MIN / 2) break; await hold(false); await load(t, 5); }
+      for (const t of mine.slice(before)) { if ((await ammo()) <= LARGE_AMMO_MIN / 2) break; await hold(false); await load(t, 5); }
     } else await calm(Infinity);
     note('staged');
+    return true;
   };
 
   let zoomed = 0, home: Pos = o.target, began: Pos | undefined, large = false, brought = 0;
@@ -439,8 +450,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     const start = home = began = c.position;
     let refill = now() + REFILL_MS, quiet: number | undefined, extra = 0, targetKey = '', resting = false;
     const big = tooBig(nests);
-    brought = await bag(TURRET);
-    const lack = lacking(c, brought, nests);
+    brought = await bag(TURRET) + mine.length;
+    const lack = lacking(c, brought, nests, !!o.again);
     large = isLarge(nests);
     if (big) reason = big;
     else if (lack.length) reason = `not started, you lack: ${lack.join('; ')}`;
@@ -452,9 +463,13 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       await approach(start, large ? LARGE_STAGE_AT : STAGE_AT);
       if (nests.length && !tooBig(nests)) {
         const first = outermost(start);
-        await stage(towards(first, start, large ? LARGE_STAGE_AT : STAGE_AT), first, start);
+        let stood = false;
+        for (const turn of SIDES) {
+          if ((stood = await stage(towards(first, start, large ? LARGE_STAGE_AT : STAGE_AT, turn), first, start))) break;
+        }
+        if (!stood) reason = 'broke off: the ground takes no turret on any of three sides of the nest (water, cliffs, trees or rocks in the way): it needs clear ground, or go at it from another place';
       }
-      for (;;) {
+      for (; !reason;) {
         c = await look();
         const me = c.position, hurt = c.health! / c.maxHealth;
         const bigNow = tooBig(nests);

@@ -25,13 +25,20 @@ async function charted(h: Hands, x: number, y: number): Promise<Nest[]> {
   }
 }
 
+/** Nests a call began on and did not clear, per player: the next call there goes on with less. Lost with the process. */
+export const begun = new WeakMap<object, { at: { x: number; y: number }; left: { x: number; y: number }[] }>();
+const goingOn = (key: object, base: Nest[]) => {
+  const b = begun.get(key);
+  return b && base.some((n) => Math.hypot(n.x - b.at.x, n.y - b.at.y) <= NEST_RADIUS) ? { left: b.left } : undefined;
+};
+
 /** The tool; interrupted tells when a chat line is waiting. */
 export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'clear_nest',
   description:
     `Destroy a biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms; counting all linked to the one aimed at; bigger ones it refuses) by turret creep and come back: puts gun turrets in range, loads them, shoots what charges, moves the turrets forward and picks them up after. On a nest of more than 2 spawners or 3 worms it first stands a group of turrets far out and draws the biters onto it. ` +
-    'Bring a gun with ammunition (submachine gun is best). Up to 2 spawners and 3 worms: at least 4 gun-turret and 80 firearm-magazine. Bigger: 8 to 12 gun-turret and 300 to 400 firearm-magazine (dry_run says; 12 and 400 for 5 spawners), and teammates hold the base turrets meanwhile. x, y: the nest, from look_threats. Say in chat that you go. ' +
-    'First call it with dry_run true: it says what you lack, what this nest needs (bring) and how big it is. Breaks off when too hurt, out of parts or half the turrets are lost; if the time runs out, call it again to go on. A chat line stops it: you then step back out of reach and it says where turrets were left, fetch those later.',
+    'Bring a gun with ammunition (submachine gun is best). Up to 2 spawners and 3 worms: at least 4 gun-turret and 80 firearm-magazine. Bigger: 8 to 12 gun-turret and 300 to 400 firearm-magazine (dry_run says; for 5 spawners 12 turrets, 400 magazines and a submachine gun, as measured), and teammates hold the base turrets meanwhile. x, y: the nest, from look_threats. Say in chat that you go. ' +
+    'First call it with dry_run true: it says what you lack, what this nest needs (bring) and how big it is. If it breaks off or the time runs out, call it again to go on: less is asked for then. It ends when the nest is gone, when you are too hurt, half the turrets are lost, parts or time run out, no ground takes a turret, you die, or a person writes in chat (you then step back out of reach and it says where turrets were left, fetch those later). A NOW order on the team board and an attack on the base do not end it: you see them when it returns.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds', 'dry_run'],
     properties: {
@@ -60,16 +67,20 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
         const c = await readCombat(hands.bridge, hands.name);
         const near = (await readScreen(hands.bridge, hands.name)).nests; // worm sizes show only when on screen
         base = linkedBase(mergeNests(nests, near), target);
-        const lack = lacking(c, (await h.self()).inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), 0), base);
+        const again = goingOn((h.looks as unknown as Looks).p, base);
+        const lack = lacking(c, (await h.self()).inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), again?.left.length ?? 0), base, !!again);
         const big = tooBig(base);
         const spawners = base.filter((n) => !n.worm).length, worms = base.length - spawners;
         return {
           ok: true, dry_run: true, spawners, worms, distance: Math.round(Math.hypot(c.position.x - target.x, c.position.y - target.y)),
-          bring: needs(base), lacking: lack, advice: big ? `do not: ${big}` : lack.length ? 'get what is lacking first' : 'go: worm sizes are checked again on arrival',
+          bring: needs(base, !!again), lacking: lack, advice: big ? `do not: ${big}` : lack.length ? 'get what is lacking first' : 'go: worm sizes are checked again on arrival',
         };
       } catch (e) { return { ok: false, reason: (e as Error).message }; }
     }
-    const r = await clearNest(hands, { target, charted: nests, maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(interrupted ? { chat: interrupted } : {}), ...(ctx ? { signal: ctx.signal } : {}) });
+    const key = (h.looks as unknown as Looks).p, again = goingOn(key, base);
+    const r = await clearNest(hands, { target, charted: nests, ...(again ? { again } : {}), maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(interrupted ? { chat: interrupted } : {}), ...(ctx ? { signal: ctx.signal } : {}) });
+    if (r.cleared) begun.delete(key);
+    else if (r.turrets_back + r.turrets_lost + r.left_standing.length) begun.set(key, { at: target, left: r.left_standing });
     try { for (const k of ['around', 'at', 'inventory', 'map', 'threats']) h.looks.changed(k); h.looks.memory.invalidate('threats', 'me'); } catch { /* only notes */ }
     return r as unknown as ToolResult;
   },

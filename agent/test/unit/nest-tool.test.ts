@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Player } from '../../../rig/src/player.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
-import { nestTool } from '../../src/nest-tool.ts';
+import { begun, nestTool } from '../../src/nest-tool.ts';
 
 /** The real Player over a bridge that answers the three senses: the map (no names), the screen (entity names) and combat. */
 function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: number; y: number; worm: boolean; name: string }[]) {
@@ -43,4 +43,19 @@ test('dry run: aiming at the edge of a base counts all of it, and a medium worm 
   assert.match(r.advice, /do not: too big: 6 spawners/);
   const m = await dry(hands([{ x: 30, y: 0, worm: true }], [{ x: 30, y: 0, worm: true, name: 'medium-worm-turret' }]), 30);
   assert.deepEqual([m.worms, /medium-worm/.test(m.advice)], [1, true]);
+});
+
+test('after a call that began and broke off, the next one there asks for less', async () => {
+  const h = hands([30, 36, 42].map((x) => ({ x, y: 0, worm: false })), []);
+  assert.deepEqual((await dry(h, 30)).bring, { turrets: 8, magazines: 300 });
+  begun.set((h.looks as any).p, { at: { x: 30, y: 0 }, left: [{ x: 10, y: 0 }, { x: 12, y: 0 }] });
+  const next = await dry(h, 30);
+  assert.deepEqual([next.bring, next.lacking], [{ turrets: 6, magazines: 120 }, []]);
+});
+
+test('the tool text says what ends the routine, what does not, and what 5 spawners need', () => {
+  const d = nestTool().description;
+  assert.match(d, /person writes in chat/);
+  assert.match(d, /NOW order on the team board and an attack on the base do not end it/);
+  assert.match(d, /12 turrets, 400 magazines and a submachine gun/);
 });

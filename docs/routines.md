@@ -474,14 +474,20 @@ outside worm range, then one turret at a time inside range of the outermost worm
 
 | | Small: up to 2 spawners and 3 worms | Large |
 | --- | --- | --- |
-| Least to carry | 4 turrets, 80 magazines | turrets: spawners + worms + 4, at least 8; magazines: 40 a spawner + 20 a worm, at least 300. `dry_run` says both as `bring` |
+| Least to carry | 4 turrets, 80 magazines | turrets: spawners + worms + 4, at least 8; magazines: 40 a spawner + 20 a worm, at least 300. 5 spawners: 12, 400 and a submachine gun (as measured). `dry_run` says it as `bring` |
 | First group | up to 3 turrets, 31 tiles out | up to 6 turrets loaded with 15, 52 tiles out |
 | Drawing the crowd | waits for what charges | steps forward up to 7 times, never nearer than 30 tiles, and back behind the group when biters come |
 | Going forward | one turret 18 tiles from the target | at most 8 tiles past the foremost turret, so the others cover it; 4 on a target |
 | Steps back | below 40% health | below 60% health, behind the rearmost turret |
 | Gives up | too hurt, out of parts, out of time | the same, or half the turrets brought are lost |
 
-A call that runs out of time picks up what it can, walks home and says so; calling it again goes on with what is left. Afterwards, cleared or
+A call that runs out of time picks up what it can, walks home and says so; calling it again goes on with what is left.
+The tool remembers a nest it began and did not clear (lost when the agent restarts). There a large nest then asks
+for spawners + worms + 2 turrets (at least 6) and 40 magazines a spawner + 20 a worm (at least 80), and turrets
+left standing count and are fetched. Unit tested only.
+
+If the ground takes no turret for the first group, it tries 60 degrees to either side, then comes back and says so
+(unit tested only). A NOW order on the team board and an attack on the base do not end a call. Afterwards, cleared or
 not, it walks back to where it started, shooting what follows, and keeps shooting there until no biter is within 24
 tiles (at most 12 s). A chat line or low health makes it retreat; death stops it and the turrets stay out.
 

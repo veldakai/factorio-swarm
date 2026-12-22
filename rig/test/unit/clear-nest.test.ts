@@ -45,11 +45,11 @@ test('a nest over 2 spawners or 3 worms is large and asks for turrets and magazi
   assert.equal(isLarge(nest(4, true)), true);
   assert.deepEqual(needs([...nest(2), ...nest(3, true)]), { turrets: MIN_TURRETS, magazines: MIN_AMMO });
   const five = [...nest(5), ...nest(3, true)];
-  assert.deepEqual(needs(five), { turrets: 12, magazines: 300 });
+  assert.deepEqual(needs(five), { turrets: 12, magazines: 400, gun: 'submachine-gun' });
   assert.deepEqual(needs(nest(3)), { turrets: 8, magazines: 300 });
   assert.equal(isLarge(nest(2)), false);
-  assert.deepEqual(lacking(combat({ magazines: 300 }), 12, five), []);
-  assert.match(lacking(combat({ magazines: 299 }), 11, five).join(' '), /1 more gun-turret.*1 more firearm-magazine/);
+  assert.deepEqual(lacking(combat({ magazines: 400 }), 12, five), []);
+  assert.match(lacking(combat({ magazines: 399 }), 11, five).join(' '), /1 more gun-turret.*1 more firearm-magazine/);
 });
 
 test('without the parts nothing is touched', async () => {
@@ -301,4 +301,50 @@ test('when the time is over the result says that the same call goes on', async (
   let t = 0;
   const r = await large().run({ now: () => (t += 1000), maxSeconds: 90 });
   assert.match(r.reason, /time is over; call clear_nest again to go on/);
+});
+
+test('going on with a nest already begun asks for what the spawners left take, and 253 magazines are enough', () => {
+  const three = nest(3);
+  assert.deepEqual(needs(three, true), { turrets: 6, magazines: 120 });
+  assert.deepEqual(needs([...nest(5), ...nest(3, true)], true), { turrets: 10, magazines: 260 });
+  assert.match(lacking(combat({ magazines: 253 }), 9, three).join(), /47 more firearm-magazine/);
+  assert.deepEqual(lacking(combat({ magazines: 253 }), 9, three, true), []);
+  assert.deepEqual(lacking(combat({ magazines: 120 }), 6, three, true), []);
+  assert.equal(lacking(combat({ magazines: 119 }), 6, three, true).length, 1);
+});
+
+test('going on: turrets left out there count, and are fetched', async () => {
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  const left = [{ x: 60, y: 0 }];
+  w.placed.push(...left);
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 5 }] });
+  const fetched: number[] = [];
+  w.h.pickUpEntity = async (e) => { fetched.push(e.position.x); const i = w.placed.indexOf(e.position); if (i >= 0) w.placed.splice(i, 1); return { ok: true }; };
+  let t = 0;
+  const r = await w.run({ again: { left }, maxSeconds: 90, now: () => (t += 1000) });
+  assert.doesNotMatch(r.reason, /not started/);
+  assert.ok(fetched.includes(60), r.reason);
+});
+
+test('ground that takes no turret: other sides are tried, then it comes back and says so, without baiting', async () => {
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 10 }] });
+  const tried: { x: number; y: number }[] = [], notes: string[] = [];
+  w.h.place = async (_i, at) => { tried.push(at); return { ok: false, reason: 'cannot build there' }; };
+  const r = await w.run({ read: async () => combat({ position: { ...w.me }, magazines: 300 }), note: (l) => notes.push(l) });
+  assert.equal(r.cleared, false);
+  assert.match(r.reason, /ground takes no turret on any of three sides/);
+  assert.ok(tried.some((p) => p.y > 30) && tried.some((p) => p.y < -30), JSON.stringify(tried));
+  assert.ok(!notes.some((l) => /^bait|group stands/.test(l)));
+  assert.deepEqual([w.me.x, w.log.filter((l) => l.startsWith('Space')).at(-1)], [0, 'Space up']);
+});
+
+test('ground that takes turrets from another side: it goes on there', async () => {
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 10 - w.placed.length }] });
+  w.h.place = async (_i, at) => { if (at.y < 30) return { ok: false }; w.placed.push(at); return { ok: true }; };
+  const notes: string[] = [];
+  let t = 0;
+  await w.run({ read: async () => combat({ position: { ...w.me }, magazines: 300 }), note: (l) => notes.push(l), now: () => (t += 500), maxSeconds: 90 });
+  assert.ok(notes.some((l) => l.startsWith('group stands')), notes.slice(0, 20).join('\n'));
 });

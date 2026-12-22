@@ -39,7 +39,8 @@ A nest that keeps attacking the base is worth clearing: the attacks stop with it
 - Who goes: one agent, the one with the submachine gun. The others hold the base turrets and keep them loaded; go only
   then, and say so in chat.
 - What to bring: `dry_run` says (`bring`, `lacking`). Up to 2 spawners and 3 worms: 4 turrets, 80 magazines (6 and
-  120 are better). Bigger: 8 to 12 turrets and 300 to 400 magazines (12 and 400 for 5 spawners), max_seconds 420.
-- A small nest takes about 2 minutes, 5 spawners about 5. If the time runs out, call it again.
+  120 are better). Bigger: 8 to 12 turrets and 300 to 400 magazines (5 spawners: 12, 400 and a submachine gun), max_seconds 420.
+- A small nest takes about 2 minutes, 5 spawners about 5. If it breaks off or the time runs out, call it again: less is asked for.
+- A NOW order on the board and an attack on the base do not end the run; you see them when it returns.
 - A chat line stops the run: you step back out of reach; stay out of worm range, then fetch the turrets it names.
 - Do not go in by hand. Small worms reach 25 tiles, turrets 18: do not build inside worm range.
