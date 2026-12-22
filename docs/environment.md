@@ -117,6 +117,23 @@ All three turn on the game's sprite atlas cache (`atlas-cache.dat` in the client
 about 0.9 GB), so a restart joins in 3 to 12 s instead of 20 to 90 s. The first start
 after a change of graphics settings rebuilds it.
 
+### Joining and ready
+
+`swarm client start` returns when the client is in the game. For about 7 s after that the game applies every input some
+35 ticks (0.55 s) late: a walk overruns and a click lands late. The client's game tick is not behind (0 to 2 ticks under the
+server's). Call `Player.ready()` before the first step. It:
+
+1. waits for the character, and closes a map or window left open (research screen, Import string, ...);
+2. taps the alt-mode key until three taps in a row show within 12 ticks, then leaves alt mode on;
+3. gives up after 20 s of slow input: `ok: false`, with the lag of the last tap.
+
+| `ready()` right after `client start` | on a client already in game |
+| --- | --- |
+| 9 to 10 s | about 1 s |
+
+Measured on 2.1.25, background profile, local server. A server far away, with more than 12 ticks (0.2 s) of input lag,
+would not pass step 2; not tested.
+
 ### Disk
 
 A client folder holds about 0.9 GB, nearly all of it the atlas cache (871 MB) and the crop cache

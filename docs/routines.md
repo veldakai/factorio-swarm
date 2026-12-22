@@ -178,8 +178,8 @@ Measured (Factorio 2.1.25, background client, three runs, the last on a client t
 
 ## route_belt
 
-Status: working, unit and live tested (`rig/test/live/belt-route.test.ts`; as the first action on a client that had just
-started, that test fails with a few tiles "not placed (blocked or out of reach)"; it passes on a warm one). `layRoute(hands, {from, to, underground})`
+Status: working, unit and live tested (`rig/test/live/belt-route.test.ts`, also as the first action after a client
+start, on three starts). `layRoute(hands, {from, to, underground})`
 (`rig/src/routines/belt-route.ts`, tool `route_belt`) lays a belt that finds its own way, up to 300 tiles. `lay_belt` stays for
 short straight runs. The pure part, `routeBelt(from, to, ground, options)`, is used by other routines too.
 
@@ -506,13 +506,13 @@ says so.
 A stopped walk returns when the character stands (waited for at most 1 s), and says that position.
 `neutralState` waits for it too, and reports `still walking` if it never stands.
 
-Measured (Factorio 2.1.25, background client, times after the stop). Cold is the first action after a client start, on three
-starts.
+Measured (Factorio 2.1.25, background client, local server, times after the stop). Cold is the first action after a client
+start, on three starts; `ready()` runs before it (see [environment.md](environment.md#joining-and-ready)).
 
 | Stopped | Cold | Warm |
 |---|---|---|
-| Walking character last moved (`walk_to`) | 0.51 to 0.57 s, **over the 0.5 s bound of the live test** | 0.07 s |
-| `walk_to` returned | 1.02 to 1.04 s | 0.57 s |
+| Walking character last moved (`walk_to`) | 0.07 s | 0.07 s |
+| `walk_to` returned | 0.52 to 0.56 s | 0.57 s |
 
 `gather` and `setup_power` returned after 0.4 to 0.6 s, a routine that ignores its signal was given up after 2.4 s, and nothing
 changed in the 5 s after each.
