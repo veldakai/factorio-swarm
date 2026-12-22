@@ -150,11 +150,12 @@ test('JUDGED_BELOW setup_power: the hands its routine builds with refuse place i
   r.done();
 });
 
-test('JUDGED_BELOW route_belt, build_coal_feed, build_smelter: a plan touching a claim reaches the routine, whose hands refuse piece by piece', async () => {
+test('JUDGED_BELOW route_belt, build_coal_feed, build_smelter, build_assemblers: a plan touching a claim reaches the routine, whose hands refuse piece by piece', async () => {
   const cases: [string, Record<string, unknown>, (h: any) => any][] = [
     ['route_belt', { from_x: 10, from_y: 10, to_x: 60, to_y: 10, end_direction: 'any', undergrounds: false, dry_run: false }, routeHands],
     ['build_coal_feed', { x: 10, y: 10, patch: 'nearest', drills: 0, dry_run: false }, feedHands],
     ['build_smelter', { ore_x: 10, ore_y: 10, ore_direction: 'east', coal_x: 60, coal_y: 10, coal_direction: 'east', furnaces: 4, inserters: 'auto', plates_to: 'chest', to_x: 0, to_y: 0, dry_run: false }, smelterHands],
+    ['build_assemblers', { recipe: 'iron-gear-wheel', machines: 2, machine: 'assembling-machine-1', start_x: 10, start_y: 10, grows: 'east', side: 'right', input_a: '60, 10, east', input_b: 'none', input_c: 'none', output: 'belt', labs: 0, power_from: 'nearest', dry_run: false }, smelterHands],
   ];
   for (const [tool, input, handsOf] of cases) {
     const r = await rig();

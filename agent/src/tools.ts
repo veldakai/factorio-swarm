@@ -20,6 +20,7 @@ import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
+import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type Source } from '../../rig/src/routines/assembler-row.ts';
 import { buildCoalFeed, COAL_FEED, FEED_MAX_SECONDS, MAX_BOILERS, MAX_DRILLS, MIN_DRILLS } from '../../rig/src/routines/coal-feed.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
@@ -858,6 +859,72 @@ function placeOf(s: string): { x: number; y: number } | undefined | null {
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 }
 
+/** An input of build_assemblers: "x, y, direction", "chest" or "none"; null when it is none of these. */
+function sourceOf(s: string): Source | 'none' | null {
+  const t = s.trim();
+  if (t === 'chest' || t === 'none') return t;
+  const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(north|east|south|west)$/.exec(t);
+  return m ? { position: { x: Number(m[1]), y: Number(m[2]) }, direction: m[3] as (typeof DIRS)[number] } : null;
+}
+const ROW_INPUTS = ['input_a', 'input_b', 'input_c'] as const;
+
+/** The build_assemblers tool: a row of machines on one recipe that feeds itself. */
+export const buildAssemblersTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'build_assemblers',
+  description:
+    `Build a row of 1 to ${MAX_MACHINES} assembling machines on one recipe in one call, fed by belts and emptied by a belt, chests or labs, with inserters, poles and recipes set: gears, circuits, inserters, belts, science. ` +
+    'Give the start tile (the row grows from it, one input belt beside the machines, 7 tiles for every two machines) and for each ingredient the last tile of the belt that brings it and the way it runs, "x, y, direction"; the tool leads the belts to the start, a lane each. The same tile for input_a and input_b means one belt that has both. "chest" builds a chest at the start that you fill by hand: a beginning, 48 items a minute. ' +
+    'Recipes with three ingredients get a second belt with long-handed inserters. Fluids are refused. ' +
+    `Output belt: it runs back and ends beside the start (output_end), carry it on with route_belt. chest: a chest at every machine. labs: 1 to ${MAX_LABS} labs along the belt of a science row, at most two a machine; a belt with another science pack ended at second_pack feeds the same labs. ` +
+    'Ask first with dry_run true: needs, missing, per_minute (what the machines and inserters really make) and what each input must bring a minute. If the ground is taken it names the nearest start that fits (fits_at). ' +
+    'Afterwards it looks at the first and the last machine: running, or broken with the first broken link. Call it again with the same arguments to go on or repair, with more machines to lengthen the row.',
+  input_schema: schema({
+    recipe: { type: 'string', description: 'Recipe name, for example iron-gear-wheel or automation-science-pack.' },
+    machines: bounded({ type: 'integer', description: 'How many machines.' }, 1, MAX_MACHINES),
+    machine: { type: 'string', description: 'Which machine.', enum: [...MACHINES] },
+    start_x: { type: 'number', description: 'World x of the first tile of the input belt.' }, start_y: { type: 'number', description: 'World y of it.' },
+    grows: { ...direction, description: 'The way the row grows from the start.' },
+    side: { type: 'string', description: 'Where the machines stand, looking the way the row grows. The output (and labs) lies behind them.', enum: ['left', 'right'] },
+    input_a: { type: 'string', description: 'The first ingredient: "x, y, direction" of the last belt tile, for example "10.5, -3.5, south", or "chest".' },
+    input_b: { type: 'string', description: 'The second ingredient, the same way; "none" when the recipe has one.' },
+    input_c: { type: 'string', description: 'The third ingredient, the same way; "none" when the recipe has fewer.' },
+    output: { type: 'string', description: 'belt, chest or labs.', enum: ['belt', 'chest', 'labs'] },
+    labs: bounded({ type: 'integer', description: 'Only for labs: how many. Else 0.' }, 0, MAX_LABS),
+    power_from: { type: 'string', description: '"nearest", or "x, y" of a standing electric pole.' },
+    dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
+  }),
+  routine: { name: ASSEMBLERS.name, version: ASSEMBLERS.version },
+  // Start and belt ends are judged here, every part again by the guarded hands.
+  effect: { cells: (i) => [{ x: Number(i.start_x), y: Number(i.start_y) }, ...ROW_INPUTS.flatMap((k) => { const s = sourceOf(String(i[k])); return s && typeof s === 'object' ? [s.position] : []; })].map((p) => ({ x1: p.x - 1, y1: p.y - 1, x2: p.x + 1, y2: p.y + 1 })) },
+  deadlineSeconds: () => ASSEMBLERS_SECONDS + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
+    const read = ROW_INPUTS.map((k) => sourceOf(String(i[k]))), bad = read.indexOf(null);
+    if (bad >= 0) return { ok: false, reason: `${ROW_INPUTS[bad]} must be "x, y, direction", "chest" or "none"` };
+    const sources = read.filter((s): s is Source => s !== null && s !== 'none');
+    if (read.some((s, k) => s !== 'none' && read.slice(0, k).includes('none'))) return { ok: false, reason: 'give the inputs in order: input_a first, "none" only after the last one' };
+    const pole = placeOf(String(i.power_from));
+    if (pole === null) return { ok: false, reason: 'power_from must be "nearest" or "x, y"' };
+    const r = await buildAssemblers(smelterHands(h), {
+      recipe: i.recipe as string, machines: i.machines as number, machine: i.machine as (typeof MACHINES)[number], start: { x: i.start_x as number, y: i.start_y as number }, grows: i.grows as (typeof DIRS)[number], side: i.side as 'left' | 'right',
+      sources, output: i.output as 'belt' | 'chest' | 'labs', ...(i.output === 'labs' ? { labs: i.labs as number } : {}), ...(pole ? { pole } : {}), dryRun: i.dry_run === true, ...ctx,
+    });
+    try {
+      const clock = { tick: (await h.self()).tick, wall: Date.now() };
+      for (const e of r.built) rememberPlaced(h.looks.memory, e.name, { x: e.x, y: e.y }, clock);
+    } catch { /* they stand; the note is only a memory */ }
+    const w = r.row, some = (o: Record<string, number>) => Object.keys(o).length > 0, end = (e: { position: { x: number; y: number }; direction: string }) => ({ at: pos1(e.position), runs: e.direction });
+    return {
+      ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), ...(r.fits ? { fits_at: pos1(r.fits) } : {}),
+      ...(w ? { start: pos1(w.start), first_machine: pos1(w.first), last_machine: pos1(w.last), ...(w.end ? { output_end: end(w.end) } : {}), ...(w.chests.length ? { chests: w.chests.map(pos1) } : {}), ...(w.labs.length ? { labs: w.labs.map(pos1) } : {}), ...(w.packs ? { second_pack: end(w.packs) } : {}), ...(w.trees ? { trees: w.trees } : {}) } : {}),
+      ...(r.rates ? { per_minute: r.rates.perMinute, held_back_by: r.rates.limit } : {}), ...(r.inputs ? { inputs: r.inputs.map((x) => ({ item: x.item, needs_per_minute: x.perMinute, from: x.from })) } : {}),
+      ...(some(r.bill) ? { needs: r.bill } : {}), ...(some(r.missing) ? { missing: r.missing } : {}), placed: r.placed, already_there: r.already, ...failedOut(r.failed),
+      ...(r.flow ? { running: r.flow.running, ...(r.flow.broken ? { broken: r.flow.broken } : {}), ...(r.flow.labs ? { labs_show: r.flow.labs } : {}) } : {}),
+      ...(r.note ? { note: r.note } : {}), ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next && !r.flow ? { next: r.next } : {}), seconds: r.seconds,
+    } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
+
 /** The build_coal_feed tool: a boiler that needs no hand again. */
 export const buildCoalFeedTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_coal_feed',
@@ -1596,7 +1663,7 @@ export const lookShore: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,

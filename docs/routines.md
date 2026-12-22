@@ -13,6 +13,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_plan` | 2 | working; live tests pass (see below) |
 | `route_belt` | 3 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
+| `build_assemblers` | 1 | unit tested; live test written, not yet run (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
@@ -263,6 +264,51 @@ Measured (Factorio 2.1.25, background client, a loaded machine), 8 furnaces, the
 One run with 24 electric furnaces, ore from a mining drill and plates led to a point: 342 parts in 232 s, close to the limit of 240 s;
 a slower one stops with `next` and the same call goes on. Its single drill fed only 2 of the 24 furnaces.
 
+## build_assemblers
+
+Status: unit tested; live test in `agent/test/live/assemblers-tool.test.ts`, not yet run.
+`buildAssemblers(hands, {recipe, machines, machine, start, grows, side, sources, output})`
+(`rig/src/routines/assembler-row.ts`, tool `build_assemblers`) builds a row of 1 to 12 assembling machines on one recipe.
+
+```
+ v            ingredient A, on its lane
+.>>>>>>>>>>   input belt: the start is the tile where A and B meet
+ ^  ii ii     input inserters, one or two a machine     (B comes from the other side)
+   MMMpMMM    machines in pairs, one pole (p) for the inserters on both sides
+   MMM MMM
+   MMM MMM
+    ii ii     output inserters
+ <<<<<<<<<    output belt, runs back to the start
+    i   i     only with labs: inserters and a lab for each machine;
+   LLLpLLL    more labs behind these, fed by inserters from lab to lab
+```
+
+| Input | Meaning |
+|---|---|
+| `start`, `grows`, `side` | the first tile of the input belt, the way the row grows, and the side of the belt the machines stand on |
+| `sources` | for each ingredient the last belt tile and the way it runs, or `chest`: a new chest at the start, filled by hand. The same tile for the first two: one belt that carries both |
+| `output` | `belt` (ends beside the start, carry it on with `route_belt`), `chest` (one at every output inserter) or `labs` (1 to 10, at most two a machine) |
+| `pole` | a standing pole to take the power from; default the nearest by the way |
+
+| Step | What happens |
+|---|---|
+| Refuse | A recipe or machine that is not researched, fluids, more than 3 ingredients, inputs that do not match the recipe |
+| Look | The ground round the row and the belt ends is opened on the map |
+| Place | Only where the caller says. Taken ground: the reason names what is in the way and the nearest start that fits (`fits_at`) |
+| Check | Every part against the game, the bill against the bag. A dry run ends here |
+| Build | Poles from the network on, then the row and its belts. The start tile comes last, so nothing moves before the lanes are right |
+| Watch | The first machine, the last one, two labs and the end of the output, for up to 40, 60 and 45 s. Names the first broken link: no power, no recipe, no ingredients (with the place where they stop, or the wrong item), full output |
+
+- Three ingredients (inserters): a second belt beside the first, reached by long-handed inserters. They come with the same
+  technology as assembling machine 1, so no other way is needed before it.
+- The rate counts what plain inserters (0.8 items a second each, two at most) and belt lanes (450 a minute) can carry, not only
+  the machines. A gear machine makes 48 a minute, a circuit or inserter machine 24, one for red science 6.
+- The same call again goes on or repairs. With more machines it makes the row longer: the end of the output belt stays where it is.
+- With labs, a belt with another science pack ended at `second_pack` runs past the same labs on the free lane. After that the row
+  can no longer be made longer.
+
+Not handled: choosing the place by itself, an existing chest as a source, faster belts and inserters, full chests.
+
 ## coal_feed
 
 Status: working, unit and live tested (`rig/test/live/coal-feed.test.ts`, `agent/test/live/coal-feed-tool.test.ts`).
@@ -491,7 +537,7 @@ stopped it sends no input again. The code is `rig/src/cancel.ts`; the loop start
 
 | Reason | Raised by |
 |---|---|
-| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`, `build_plan`, `route_belt`, `build_coal_feed`) |
+| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`, `build_plan`, `route_belt`, `build_assemblers`, `build_coal_feed`) |
 | `timeout` | the deadline of the tool, or the end of the task's time |
 | `shutdown` | SIGINT or SIGTERM of the process |
 | `alarm`, `takeover` | nothing yet: they are for the intent queue ([agent-loop.md](agent-loop.md#intents)) |
@@ -537,6 +583,7 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `build_plan` | every half second; acted on at the next input, and before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
 | `route_belt` | as `build_plan` | the same; the same call continues it |
 | `build_smelter` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
+| `build_assemblers` | as `build_smelter` | the same; the same call continues it |
 | `coal_feed` | as `build_plan`, and between two machines it fuels and two looks at the belt's end | the same; the same call continues it |
 | `setup_power`, `lay_belt`, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
 
@@ -567,6 +614,7 @@ task's own time limit).
 | `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
 | `route_belt` | 240 s + 30 s |
 | `build_smelter` | 240 s + 30 s |
+| `build_assemblers` | 330 s + 30 s |
 | `build_coal_feed` | 360 s + 30 s |
 | `wait_until` | its `max_seconds` (at most 150) + 60 s |
 

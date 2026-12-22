@@ -251,10 +251,10 @@ export function findSites(w: Survey, o: SiteWish, limit = 4): { sites: Site[]; w
 
 // ---------- the belts that lead to it ----------
 
-type Belt = Survey['entities'][number];
+export type Belt = Survey['entities'][number];
 const BELTS = ['transport-belt', 'underground-belt'];
 /** What a belt tile runs into: a belt ahead that does not face it, or the other end of an underground pair. */
-function nextBelt(entities: Belt[], b: Belt): Belt | undefined {
+export function nextBelt(entities: Belt[], b: Belt): Belt | undefined {
   const d = dirOf(b.direction);
   if (!d) return undefined;
   for (let n = 1; n <= (b.type === 'underground-belt' ? UNDERPASS + 1 : 1); n++) {
@@ -263,7 +263,7 @@ function nextBelt(entities: Belt[], b: Belt): Belt | undefined {
   }
   return undefined;
 }
-function endOf(entities: Belt[], from: Belt): Belt {
+export function endOf(entities: Belt[], from: Belt): Belt {
   const seen = new Set<Belt>();
   let b = from;
   for (let next = nextBelt(entities, b); next && !seen.has(next); next = nextBelt(entities, b)) { seen.add(b); b = next; }
@@ -293,7 +293,7 @@ for i, p in ipairs(A.list) do
   out[i] = o
 end
 return helpers.table_to_json(out)`;
-async function lanesAt(h: SmelterHands, list: Pos[]): Promise<Lanes[]> {
+export async function lanesAt(h: SmelterHands, list: Pos[]): Promise<Lanes[]> {
   const r = await query(h.bridge, LANES, { player: h.name, list });
   return list.map((_, i) => ({ left: r[i]?.left ?? [], right: r[i]?.right ?? [] }));
 }
