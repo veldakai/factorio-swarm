@@ -15,6 +15,7 @@ import { forgetEntity } from './known.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
+import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts';
 import { layBelt, placeInserter, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildGhostsTool, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
@@ -646,6 +647,12 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
   return { ...r, reason: `not placed: blocked by ${named.join(', ')}${lying}`, blocked_by: named };
 }
 
+/** Belts, underground belts and splitters: a click or R meant for one can change a standing one. */
+const BELTLIKE = /(belt|splitter)$/;
+/** The tiles a click at pos is meant to change: a splitter takes two, to either side. */
+const ownTiles = (name: string, p: { x: number; y: number }) =>
+  (name.endsWith('splitter') ? [[-0.5, 0], [0.5, 0], [0, -0.5], [0, 0.5]] : [[0, 0]]).map(([dx, dy]) => ({ x: p.x + dx, y: p.y + dy }));
+
 export const place: Tool = changing({
   name: 'place',
   description:
@@ -658,7 +665,10 @@ export const place: Tool = changing({
   input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction }, ['item', 'x', 'y']),
   run: async (h, i) => {
     const off = /furnace$/.test(String(i.item)) ? await offTheDrawing(h, [{ x: i.x as number, y: i.y as number }]) : undefined;
-    return off ? { ok: false, reason: off } : placeMakingRoom(h, i.item as string, { x: i.x as number, y: i.y as number }, i.direction as (typeof DIRS)[number] | undefined);
+    if (off) return { ok: false, reason: off };
+    const pos = { x: i.x as number, y: i.y as number };
+    const act = () => placeMakingRoom(h, i.item as string, pos, i.direction as (typeof DIRS)[number] | undefined);
+    return BELTLIKE.test(String(i.item)) ? guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.item), pos), act) : act();
   },
 }, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
 
@@ -670,7 +680,9 @@ export const rotate: Tool = changing({
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y, direction }),
   run: async (h, i) => {
     const d = i.direction as (typeof DIRS)[number];
-    const r = await h.rotateEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, d);
+    const pos = { x: i.x as number, y: i.y as number };
+    const act = () => h.rotateEntity({ name: i.name as string, position: pos }, d);
+    const r = BELTLIKE.test(String(i.name)) ? await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos), act) : await act();
     // agents turned a whole row the wrong way twice: say in words what the direction means for an inserter
     return r.ok && /inserter$/.test(i.name as string) ? { ...r, carries: opposite(d), note: `it picks up from the ${d} side and drops on the ${opposite(d)} side; wrong way round? rotate it to ${opposite(d)}` } : r;
   },

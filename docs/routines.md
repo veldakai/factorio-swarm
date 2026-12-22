@@ -543,6 +543,19 @@ picks up at most 10 pieces at a time with what lies on them and lays them again,
 Yellow, fast and express belts are lifted, each laid again with its own item; undergrounds, splitters and turbo belts stay and are listed in `skipped`.
 Measured in a game: 30 tiles in 76 s, the rest of 50 in 17 s. A stopped call says where the belt is open.
 
+**Standing belts are left as they were** (`rig/src/routines/belt-guard.ts`; unit-tested, not tried in a game). A belt clicked
+onto a standing one turns it and takes no item, so a click that lands a tile off leaves no other trace. `route_belt`,
+`build_plan` and the builders that use it, `lay_belt`, `clear_belt`, and `place` and `rotate` of a belt read the belts within 2
+tiles of their own tiles before and after.
+
+| A standing belt afterwards | What happens |
+|---|---|
+| Faces another way | turned back; listed in `belts_repaired` |
+| Plain, fast or express belt is gone | laid again; listed in `belts_repaired` |
+| Cannot be put right, or an underground belt or splitter is gone, or it no longer leads into the next one | ok false, `belts_broken` with the tile and the direction it must have |
+
+A `clear_belt` that leaves the belt open is ok false and names the `lay_belt` or `place` call that closes it.
+
 `layBelt(from, to)` (tool `lay_belt`) and `placeInserter` (tool `place_inserter`) are single procedures in `rig/src/build.ts`.
 `layBelt` refuses a run that would turn a standing belt out of a line that goes on beside it. It takes the L-shaped route that is green, walks beside each stretch within reach, drags with the left button held and reads
 every tile back (a missing tile is placed, a wrong-facing one turned). Reasons: `missing transport-belt: have N, need M`,

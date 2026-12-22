@@ -5,6 +5,7 @@ import type { Player, Result } from './player.ts';
 // offsets), what the build cursor would show (green or red), and where an inserter picks up and drops.
 // Pure functions first, then the senses (every Lua chunk only reads).
 import type { Bridge } from './bridge.ts';
+import { beltsStood, mendBelts, withMend, type Stood } from './routines/belt-guard.ts';
 import { query, CHARTED } from './senses.ts';
 import type { Pos, Box } from './senses.ts';
 
@@ -349,6 +350,11 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
   let placed = 0, corrected = 0;
   const stats = () => { const seconds = Math.round((now() - t0) / 100) / 10; return { placed, corrected, seconds, tilesPerSecond: seconds > 0 ? Math.round((placed / seconds) * 10) / 10 : 0 }; };
   let planned: BeltTile[] | null = null;
+  let stood: Stood[] | null = null;
+  const mended = async (r: BeltResult): Promise<BeltResult> => {
+    const own = planned?.map((t) => centre(t.tile)) ?? [];
+    return withMend(r, await mendBelts(h, stood, own, own));
+  };
   const item = opts.item ?? 'transport-belt';
   // On any failure: what really stands on the planned route (read back, with the direction each belt has), not the plan.
   const fail = async (reason: string, extra: Record<string, unknown> = {}): Promise<BeltResult> => {
@@ -362,7 +368,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
         placed = built.length;
       } catch { /* the read failed too: report without it */ }
     }
-    return { ok: false, reason, ...stats(), ...(built ? { built } : {}), ...extra } as BeltResult;
+    return mended({ ok: false, reason, ...stats(), ...(built ? { built } : {}), ...extra } as BeltResult);
   };
   try {
     const A = tileOf(a), B = tileOf(b);
@@ -396,6 +402,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
 
     const read = (r: BeltTile[]) => readBelts(h, r, [item]);
     planned = route;
+    stood = await beltsStood(h, route.map((t) => centre(t.tile)));
     const wrong = (m: Map<string, BeltEntity>, r: BeltTile[]) => r.filter((t) => m.get(t.tile.x + ',' + t.tile.y)?.direction !== DIR_NUM[t.direction]);
 
     for (const piece of chunks(route, Math.max(3, me.reach.build - 3))) {
@@ -441,7 +448,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
       const still = wrong(m, piece);
       if (still.length) return fail(`belt at ${still[0].tile.x},${still[0].tile.y} does not face ${still[0].direction}`);
     }
-    return { ok: true, tiles: route.length, path: route, ...stats() };
+    return await mended({ ok: true, tiles: route.length, path: route, ...stats() });
   } catch (err) {
     return fail(`error: ${(err as Error).message}`, err instanceof Cancelled ? { interrupted: err.why } : {});
   }

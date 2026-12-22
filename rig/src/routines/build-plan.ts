@@ -7,6 +7,7 @@ import { clickBox, clickable, facingAccepted, DEAD_PREFIX, type ClickBox, type P
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
+import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
 import { boxAt, canPlace, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, snap, type Dir, type Proto } from '../build.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 3 } as const;
@@ -46,7 +47,7 @@ export type PlanHands = Pick<Player, 'self' | 'view' | 'walkTo' | 'mine' | 'plac
 /** An entry that cannot be built or was not: index in the list given, the world position it stands for, and why. */
 export type Problem = { index: number; name: string; position: Pos; reason: string };
 export type Standing = { index: number; name: string; position: Pos; direction: Dir | null };
-export type PlanSummary = {
+export type PlanSummary = Mend & {
   /** Built by this call. */ placed: Standing[];
   /** Stood already, right name and direction. */ already: Standing[];
   /** Stood already and was turned by this call. */ rotated: Standing[];
@@ -149,6 +150,11 @@ async function readSite(h: PlanHands, items: Item[]): Promise<Site[]> {
   return (r as (Site & { hits: unknown })[]).map((s) => ({ ...s, hits: Array.isArray(s.hits) ? s.hits as Hit[] : [] })); // an empty Lua table arrives as {}
 }
 
+const tilesUnder = (b: Box): Pos[] => {
+  const out: Pos[] = [];
+  for (let x = Math.floor(b.left_top.x); x < b.right_bottom.x; x++) for (let y = Math.floor(b.left_top.y); y < b.right_bottom.y; y++) out.push({ x: x + 0.5, y: y + 0.5 });
+  return out;
+};
 const at = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const union = (boxes: Box[], grow = 0): Box => ({
@@ -220,11 +226,12 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
   let missing: Record<string, number> = {}, clear: Record<string, number> = {}, shift: Pos | undefined, started = false;
   const summary = (): PlanSummary => ({
     placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
-    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), started, seconds: Math.round((now() - t0) / 100) / 10,
+    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), started, seconds: Math.round((now() - t0) / 100) / 10, ...mend,
   });
   const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
   const signal = o.signal ?? runningSignal();
   let warnings: string[] = [];
+  let stood: Stood[] | null = null, mine: Pos[] = [], mend: Mend = {};
   const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
   const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: dirOf(t.direction) });
 
@@ -337,6 +344,8 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
     if (!work.length) return null;
     started = true;
     clear = {};
+    mine = items.flatMap((i) => tilesUnder(i.box));
+    stood = await beltsStood(h, mine);
     const stop = () => (signal?.aborted ? 'interrupted' : now() > deadline ? 'time' : null);
     const gone = (r: { reason: string }) => r.reason.startsWith(DEAD_PREFIX) || r.reason === 'no character';
     for (let left = [...trees.values()]; left.length;) {
@@ -431,6 +440,8 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
   if (signal?.aborted && (end !== null || (!o.dryRun && summary().left > 0))) end = 'interrupted';
   try { await h.releaseAll(); } catch (e) { end = `could not release the keys: ${(e as Error).message}`; }
   await h.clearCursor().catch(() => {});
+  mend = await mendBelts(h, stood, mine, mine);
+  if (mend.belts_broken) return fail([brokenSaid(mend.belts_broken), end === 'interrupted' || end === 'time' ? '' : end].filter(Boolean).join('. '));
   if (end === 'interrupted' || end === 'time') {
     const s = summary(), why = end === 'time' ? undefined : stopReason(signal) ?? cut ?? 'takeover';
     const lead = why === undefined ? 'time ran out:' : why === 'chat' ? 'stopped for a chat line: answer it, then' : `stopped (${STOP_WORDS[why]}):`;

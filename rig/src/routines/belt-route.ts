@@ -8,6 +8,7 @@ import type { Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { centre, DIR_NUM, DIRS, dirOf, NOT_CHARTED, opposite, protos, tileOf, vec, type Dir } from '../build.ts';
+import type { Mend } from './belt-guard.ts';
 import { buildPlan, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
 export const ROUTE_BELT = { name: 'route_belt', version: 3 } as const;
@@ -348,7 +349,7 @@ export function parts(list: PlanEntry[], size = MAX_ENTRIES): PlanEntry[][] {
   return out;
 }
 
-export type Built = {
+export type Built = Mend & {
   placed: Record<string, number>; already: number; turned: number; failed: Problem[]; cleared: Record<string, number>;
   /** Why it stopped before the end; null when all of it stands. */
   /** interrupted: the call was stopped, and why. */
@@ -368,6 +369,8 @@ export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline:
     const r: PlanResult = await buildPlan(h, { entities: part, maxSeconds: Math.min(left, 30 + 2 * part.length), now: o.now, ...(signal ? { signal } : {}) });
     add(b.placed, billOf(r.placed)); add(b.cleared, r.started ? r.clear : {});
     b.already += r.already.length; b.turned += r.rotated.length; b.failed.push(...r.failed);
+    if (r.belts_repaired) (b.belts_repaired ??= []).push(...r.belts_repaired);
+    if (r.belts_broken) (b.belts_broken ??= []).push(...r.belts_broken);
     if (r.ok && r.interrupted) return stopped(r.interrupted);
     if (!r.ok) { b.stop = { why: /^timeout/.test(r.reason) ? 'time' : 'failed', reason: r.reason }; return b; }
     if (r.next) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }
@@ -407,7 +410,7 @@ export type LayOptions = {
   signal?: AbortSignal;
   now?: () => number;
 };
-type LaySummary = { tiles?: number; turns?: number; undergrounds?: number; needs?: Record<string, number>; missing?: Record<string, number>; end?: Pos; endDirection?: Dir;
+type LaySummary = Mend & { tiles?: number; turns?: number; undergrounds?: number; needs?: Record<string, number>; missing?: Record<string, number>; end?: Pos; endDirection?: Dir;
   joined?: Joined; placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number };
 /** The standing belt a run feeds: what it is, its tile, and the side it is fed from. */
 export type Joined = { name: string; x: number; y: number; from: 'behind' | 'side' };
@@ -427,6 +430,7 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
     ...(route ? { tiles: route.length, turns: route.turns, undergrounds: route.undergrounds, needs: route.bill, end: tileOf(route.entities[route.entities.length - 1]), endDirection: route.entities[route.entities.length - 1].direction } : {}),
     ...(joined ? { joined } : {}),
     ...(Object.keys(missing).length ? { missing } : {}), placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
+    ...(b.belts_repaired ? { belts_repaired: b.belts_repaired } : {}), ...(b.belts_broken ? { belts_broken: b.belts_broken } : {}),
   });
   const signal = o.signal ?? runningSignal();
   const stopped = (why: StopReason): LayResult => ({
@@ -478,6 +482,7 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
     if (Object.keys(missing).length) return fail(`not started: the bag is short of ${said(missing)}`);
     h.looks.memory.remember('route', key, route, { tick: (await h.self()).tick, wall: now() });
     await buildParts(h, route.entities, { deadline, now, signal, into: b });
+    if (b.belts_broken) return { ok: false, reason: b.stop?.reason ?? 'a standing belt is broken', ...summary() }; // a stop does not make this ok
     if (!b.stop) return { ok: true, ...summary() };
     if (b.stop.interrupted) return stopped(b.stop.interrupted);
     if (b.stop.why === 'failed') return fail(b.stop.reason);
