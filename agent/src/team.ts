@@ -669,6 +669,12 @@ export class Team {
 const RECHECK_MS = 5 * 60_000;
 /** In every free-play prompt (after the charter, and while waiting for the team). */
 export const STAY_NEAR_BASE = 'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away.';
+/** What the agent knows of the research: the technologies look, as one short line. */
+export function researchLine(memory: Memory): string {
+  const t = memory.recall<{ current: { name: string; progress?: number } | null; queue: string[]; available?: { name: string }[]; researched?: string[] }>('technologies', 'me', { tick: 0, wall: 0 })?.value;
+  if (!t) return 'not looked at yet: open the research screen (look_technologies) first.';
+  return `${t.researched?.length ?? 0} researched; now ${t.current ? `${t.current.name}${t.current.progress !== undefined ? ` at ${Math.round(t.current.progress * 100)}%` : ''}` : 'nothing (the lab is idle: start the next one)'}; queued ${t.queue.slice(0, 4).join(', ') || 'none'}; available to research: ${(t.available ?? []).slice(0, 8).map((x) => x.name).join(', ') || 'none known'}.`;
+}
 /** What a free-play turn after the charter is done knows, all of it facts the agent holds. */
 export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string; /** Goals that are blocked now, one line each: the turn is free because nothing else is open. */ blocked?: string[] };
 /** The prompt of a free-play turn once every goal holds or the rest is blocked: say so, give the facts, ask for the most useful next thing. */

@@ -4,7 +4,9 @@
 import type { FinishClaim, Outcome, StopCause } from './loop.ts';
 import type { Message } from './model.ts';
 import type { Attrs, Span, Tracer } from './trace.ts';
-import type { Check } from './goals.ts';
+import type { Memory } from '../../rig/src/memory.ts';
+import type { Pos } from '../../rig/src/senses.ts';
+import type { Check, Goal } from './goals.ts';
 import type { Focus } from './filler.ts';
 import type { Upkeep, WatchSpec } from './upkeep.ts';
 import type { Waiter } from './wait.ts';
@@ -40,6 +42,18 @@ export type TurnGoal = {
   /** The checks of the open goals, for what a wait_until may be filled with. */
   checks(): Check[];
 };
+/** The machines a sustained working goal names, from Memory (hover and placement facts), for the watch round. */
+export function watchSpec(memory: Memory, goals: Goal[], tick: number): WatchSpec | undefined {
+  const g = goals.find((x) => x.sustainMinutes && x.check?.kind === 'state' && x.check.is === 'working_count');
+  const c = g?.check;
+  if (!g || c?.kind !== 'state' || c.is !== 'working_count') return undefined;
+  const machines: { name: string; position: Pos }[] = [];
+  for (const kind of ['at', 'placed']) for (const key of memory.keys(kind)) {
+    const v = memory.recall<{ name?: string; position?: Pos }>(kind, key, { tick, wall: 0 })?.value;
+    if (v?.name === c.entity && v.position && !machines.some((m) => Math.hypot(m.position.x - v.position!.x, m.position.y - v.position!.y) < 0.5)) machines.push({ name: v.name, position: v.position });
+  }
+  return { goal: g.id, entity: c.entity, sustainMinutes: g.sustainMinutes!, machines };
+}
 export type TurnOptions = {
   goal?: TurnGoal;
   /** Attributes of the turn's own span. */
