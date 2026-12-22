@@ -242,7 +242,7 @@
           "title": "The session cap counts all money spent since the start",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "pre-load review of 9fbe8cd..196dc82"
+          "note": "reload at or over the session cap must not start agents"
         }
       ]
     },
@@ -297,7 +297,7 @@
           "title": "Hand defects found by the seed study",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review of refused placements and belt drag before loading main"
+          "note": "close belt drag review gaps: cancel test, lay_belt next step, live walk-and-retry"
         },
         {
           "id": "build-hands",
@@ -949,7 +949,7 @@
         {
           "id": "one-lane-underground",
           "title": "A belt that enters an underground from the side is noticed and avoided",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "reviewing 2efd3fe..d4c2e4f"
         },
@@ -1239,7 +1239,7 @@
         {
           "id": "sense-smoke",
           "title": "Every new read is tried on a real client before it counts as done",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "review 64df709..a6185f8 before load"
         }
@@ -1389,7 +1389,7 @@
         {
           "id": "wait-with-work",
           "title": "An agent does not wait while there is open work",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "review 8f36845..64df709 before load"
         },
@@ -1403,7 +1403,7 @@
         {
           "id": "rebuild-losses",
           "title": "What biters destroy is noticed and built again",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "reviewing 8ae2c36..2efd3fe"
         }
