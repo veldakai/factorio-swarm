@@ -620,3 +620,9 @@
 {"at":"2026-12-22T19:55:30.300Z","item":"crowd-fallback","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c6659bc fall back from a crowd"}
 {"at":"2026-12-22T19:56:18.642Z","item":"belt-neighbours","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"finding which belt step turns a standing tile"}
 {"at":"2026-12-22T19:56:18.693Z","item":"automation-taught","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"playbooks: feeding science without chests; driver goal names packs"}
+{"at":"2026-12-22T19:57:33.391Z","item":"wait-with-work","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing wait-with-work commits"}
+{"at":"2026-12-22T19:59:33.642Z","item":"turret-feeding","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"turret job and one unit per agent; unit tests green"}
+{"at":"2026-12-22T20:00:07.234Z","item":"crowd-fallback","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"truthful refuge memory and crowd simulation"}
+{"at":"2026-12-22T20:01:10.430Z","item":"play-recovery","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"client loss: fail refused start fast, safe restart, two-miss liveness, model up"}
+{"at":"2026-12-22T20:01:12.782Z","item":"gear-up","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"gear_up routine and tool"}
+{"at":"2026-12-22T20:01:13.202Z","item":"wait-with-work","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: research wait must not advance stages or draw other agents; starved research; cap waits"}
