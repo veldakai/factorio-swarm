@@ -263,7 +263,14 @@
           "title": "An attack calls as many agents as it needs",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "call size from known biters, losses and turrets"
+          "note": "fix review findings: old destroyed call, turret exemption, nearest and dead helpers"
+        },
+        {
+          "id": "defence-worms",
+          "title": "Self defence leaves worm range and falls back when hurt",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "worm reach, acid and hurt fall back; live check"
         }
       ]
     },

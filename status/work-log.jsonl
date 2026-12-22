@@ -712,3 +712,7 @@
 {"at":"2026-12-22T22:20:52.023Z","item":"stack-transfer","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed 1d050be, ready for review"}
 {"at":"2026-12-22T22:28:52.105Z","item":"nest-crowd","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"clear_nest: crowd met behind turrets, lure, dry run, remains"}
 {"at":"2026-12-22T22:30:34.735Z","item":"attack-call-size","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"call size from known biters, losses and turrets"}
+{"at":"2026-12-22T22:38:27.875Z","item":"attack-call-size","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed; awaiting review"}
+{"at":"2026-12-22T22:39:06.948Z","item":"attack-call-size","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"checking 43a6d7c..e0ea35a before load"}
+{"at":"2026-12-22T22:43:36.747Z","item":"attack-call-size","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix review findings: old destroyed call, turret exemption, nearest and dead helpers"}
+{"at":"2026-12-22T22:47:07.347Z","item":"defence-worms","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"worm reach, acid and hurt fall back; live check"}
