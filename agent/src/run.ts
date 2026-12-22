@@ -37,6 +37,8 @@ import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
+import { gearDuty, withGear } from './gear.ts';
+import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
 import { LEASH_TILES, selfDefence } from './self-defence.ts';
@@ -314,13 +316,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
       const made = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick), roundTeam: boardRoundTeam(d.board, a.agent) } : {}) });
+      const geared = withGear(made, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick }));
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
       // A fuel round and a stand-by wait are watched for biters like a tool is.
-      const upkeep: typeof made = { ...made, step: async (s) => {
+      const upkeep: typeof made = { ...geared, step: async (s) => {
         await notice.flush();
-        if (!defence) return made.step(s);
+        if (!defence) return geared.step(s);
         await defence.defend();
-        const c = await stoppable((signal) => made.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
+        const c = await stoppable((signal) => geared.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
         if (c.why === 'alarm') { await defence.defend(); return c.value ?? { ran: true, ok: false, line: 'Fuel upkeep was stopped by an attack.' }; }
         if (c.error !== undefined) throw c.error;
         return c.value;

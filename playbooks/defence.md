@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 7
+version: 8
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -12,6 +12,7 @@ Goal: turrets on the threatened side, fed by belt, before the first attack.
 An `ATTACK at x, y` line, or a player saying so, comes before your goal.
 - The nearest agent goes: `fight` there, and says so. The other brings magazines or loaded turrets.
 - Carry a gun with 10 or more magazines. Alone against many: stay near your turrets.
+- Once researched, wear the submachine gun and heavy armour: `gear_up` (also after you died).
 - Afterwards replace what `fight` says was destroyed, repair, and check that the magazine belt is whole.
 
 ## Why attacks come

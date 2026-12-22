@@ -880,6 +880,18 @@ filler empties those) end after one round of the wait's own filler steps (refuel
 when no step is left that could fix it. The result has `blocked` and `ended_early`. A wait that runs out names the machine's status at the end. A network that stops producing shows on its machines when their status turns `no_power` (the game's delay: with the boiler and engines emptied, an inserter on the network read `no_power` after 21.8 s in two runs, game 2.1.25, background client; that is the time the energy left in the engine and the buffers lasts, not a read delay). Not done: "nothing to
 pick up" for an inserter (it flips between working and waiting for items while the source makes things).
 
+## gear_up: submachine gun and heavy armour
+
+Working (live, game 2.1.25, background client: from a pistol to both worn in 26 s; a second call changes nothing). Tool
+`gear_up {}` (`rig/src/routines/gear-up.ts`), for what is researched: it crafts the submachine gun and heavy armour when the
+bag holds the material, puts the gun into the selected weapon slot (no weapon key), fills its ammunition slot, puts the pistol
+into the bag, and answers with one line: what is worn and what material is missing. The game wears a freshly crafted gun or
+armour by itself when a slot is free. All slots are the ones at the bottom left of the screen, clicked with the mouse.
+
+It also runs without the model (`agent/src/gear.ts`): on an upkeep boundary with nothing else to do, at most once per 3 game
+minutes, never while a window is open or the hand is full, and stopped by an attack like a fuel round. Missing material is said
+once per run. It stops after 5 failures; the tool stays.
+
 ## craft: hand crafting says why
 
 Working (live: 3 inserters from 20 iron and 20 copper plates in about 8 s; 1 each of pipe, transport belt, inserter, small

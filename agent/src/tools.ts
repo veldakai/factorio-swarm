@@ -20,6 +20,8 @@ import { layBelt, placeInserter, DIRS, dirOf, opposite, type BeltHands, type Ins
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildGhostsTool, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
 import { fightTool } from './fight-tool.ts';
+import { gearUp, gearHandsOf, CRAFT_WAIT_MS } from '../../rig/src/routines/gear-up.ts';
+import type { Player as GearPlayer } from '../../rig/src/player.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
@@ -1827,12 +1829,26 @@ export const lookShore: Tool = {
 };
 
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
+export const gearUpTool: Tool = changing({
+  name: 'gear_up',
+  description:
+    'Make and wear the submachine gun and heavy armour once researched, all in one call: it crafts what your bag has material for, puts it on, moves the magazines over, ' +
+    'puts the pistol into the bag and says what you wear and what material is missing. Nothing to do: it changes nothing. It also runs by itself between your steps. Not during a fight.',
+  input_schema: NONE,
+  routine: { name: 'gear_up', version: 1 },
+  deadlineSeconds: () => (2 * CRAFT_WAIT_MS) / 1000 + DEADLINE_MARGIN_SECONDS,
+  async run(h, _i, ctx) {
+    const r = await gearUp(gearHandsOf(powerHands(h) as unknown as GearPlayer), { signal: ctx?.signal });
+    return (r.ok ? { ok: true, line: r.line, did: r.did, missing: r.missing } : { ok: false, reason: r.reason!, line: r.line, did: r.did }) as ToolResult;
+  },
+}, ['inventory', 'weapons']);
+
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
-    lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand,
+    lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool,
   );
 }
