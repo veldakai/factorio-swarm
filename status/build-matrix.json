@@ -986,7 +986,7 @@
           "title": "Agents clear the nest that attacks the base, up to six spawners",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review clear-nest changes 1e6c2dc..4c4769f"
+          "note": "re-review 1e6c2dc..4c4769f: double-counted left turrets, bait without group, nest-tool test"
         }
       ]
     },

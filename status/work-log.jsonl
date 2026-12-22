@@ -707,3 +707,4 @@
 {"at":"2026-12-22T22:15:33.801Z","item":"clear-bigger-nest","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review clear-nest changes 1e6c2dc..4c4769f"}
 {"at":"2026-12-22T22:15:44.481Z","item":"near-coordinates","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rotate and pick_up_entity no longer redirected to a neighbour"}
 {"at":"2026-12-22T22:15:44.577Z","item":"stack-transfer","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"take_from without item: output or contents only; turret test limit 20 s"}
+{"at":"2026-12-22T22:18:56.422Z","item":"clear-bigger-nest","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"re-review 1e6c2dc..4c4769f: double-counted left turrets, bait without group, nest-tool test"}
