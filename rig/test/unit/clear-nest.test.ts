@@ -8,7 +8,7 @@ const combat = (o: Partial<Combat> = {}): Combat => ({
   tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100, loadedSlot: 1, selectedSlot: 1,
   spare: 0, armour: null, enemies: [], turrets: [], alerts: [], ...o,
 });
-const screen: Screen = { box: { x1: -40, y1: -30, x2: 40, y2: 30 }, nests: [], turrets: [] };
+const screen: Screen = { box: { x1: -40, y1: -30, x2: 40, y2: 30 }, nests: [], turrets: [], acid: [] };
 const nest = (n: number, worm = false, name?: string): Nest[] => Array.from({ length: n }, (_, i) => ({ x: 100 + i, y: 0, worm, ...(name ? { name } : {}) }));
 
 function hands(turrets = 6, log: string[] = []): NestHands {
@@ -16,7 +16,8 @@ function hands(turrets = 6, log: string[] = []): NestHands {
   return {
     bridge: undefined as never, name: 'a', key: async (k, down) => { log.push(`${k} ${down ? 'down' : 'up'}`); }, tap: async () => {}, walkTo: ok, closeMap: ok, closeGui: ok,
     releaseAll: async () => {}, self: async () => ({ inventory: [{ name: 'gun-turret', count: turrets }] }), place: ok, insertInto: ok, pickUpEntity: ok,
-    clearCursor: ok, wheel: async (n) => { log.push(`wheel ${n}`); },
+    clearCursor: ok, view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, render_mode: 'game', density: 1 }), toScreen: (p) => p,
+    moveMouse: async (p) => { log.push(`mouse ${p.x},${p.y}`); }, wheel: async (n) => { log.push(`wheel ${n}`); },
   };
 }
 

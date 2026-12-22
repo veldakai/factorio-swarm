@@ -692,11 +692,12 @@ export class Player {
    * the screen (see clickBox), trying other sides when the nearest spot is water or blocked (see standOff). Fails with
    * 'cannot stand anywhere to click X, Y: ...'.
    */
-  async standForClick(target: Pos, reach: number): Promise<Result<{ moved: boolean }>> {
+  async standForClick(target: Pos, reach: number, walk = true): Promise<Result<{ moved: boolean }>> {
     const [v, me] = await Promise.all([this.view(), this.self()]);
     if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view' };
     const box = clickBox(this.window, this.ptsPerTile(v), await this.guiRects(me.scale));
     if (clickable({ x: target.x - v.position.x, y: target.y - v.position.y }, box, reach)) return { ok: true, moved: false };
+    if (!walk) return { ok: false, reason: 'out of reach', distance: dist(v.position, target) };
     // One read of what is around the target tells which spots are water or inside something.
     const obs = await senses.obstacles(this.bridge, this.name, target, 12).catch(() => null);
     return standOff({
@@ -973,8 +974,9 @@ export class Player {
    * entity appearing there and (for a rotatable entity) facing the wanted direction. When it faces another way
    * (the held direction was not what was assumed) the placed entity is turned with R, as a player would.
    * Without a direction the cursor keeps whatever it holds. A red spot comes back with what is in the way.
+   * walk false: takes no step; a spot that cannot be clicked from here is 'out of reach'.
    */
-  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Dir } = {}): Promise<Result<{ entity: Entity; direction?: Dir }>> {
+  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Dir; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Dir }>> {
     const info: { name: string | false; rot: boolean } = await senses.query(this.bridge,
       'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, rot = r and r.supports_direction and true or false}',
       { item });
@@ -985,8 +987,8 @@ export class Player {
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: await this.noCharacter() };
     // A far target is walked toward first; a walk that fails there is not final: standForClick decides from where we stand.
-    if (!inClickReach({ x: pos.x - me.position.x, y: pos.y - me.position.y }, me.reach.build)) await this.walkTo(pos, me.reach.build - 2);
-    const st = await this.standForClick(pos, me.reach.build);
+    if (opts.walk !== false && !inClickReach({ x: pos.x - me.position.x, y: pos.y - me.position.y }, me.reach.build)) await this.walkTo(pos, me.reach.build - 2);
+    const st = await this.standForClick(pos, me.reach.build, opts.walk !== false);
     if (!st.ok) return st;
     const at = (await this.self()).position; // reach is checked again after the move
     if (!inClickReach({ x: pos.x - at.x, y: pos.y - at.y }, me.reach.build)) return { ok: false, reason: 'out of reach', distance: dist(at, pos) };

@@ -11,7 +11,7 @@ export const clean = (truth: Truth) => truth(`for _, e in ipairs(P.surface.find_
 export async function setup(truth: Truth, spawners: number, worms: number, turrets = 6, ammo = 120): Promise<{ x: number; y: number }> {
   await arena(truth);
   await clean(truth);
-  return truth(`P.force.reset_technology_effects() P.force.character_health_bonus = 0 P.character_health_bonus = 0
+  return truth(`for _, t in pairs(P.force.technologies) do t.researched = false end P.force.reset_technology_effects() P.force.character_health_bonus = 0 P.character_health_bonus = 0
     game.forces.enemy.set_evolution_factor(0.04, P.surface)
     local s, c = P.surface, P.character
     c.health = c.max_health
