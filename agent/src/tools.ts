@@ -1305,12 +1305,13 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       if (!p.ok) return { ok: false, reason: p.reason };
       const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
       // An item for the own bag comes from a craft in the queue or from somebody's hand: with no craft running it is a wait for a delivery, and that stays short.
-      // A craft goes on while the player walks, builds and mines: the first wait for it is short and says so; asked again at once, it is somewhat longer.
+      // A craft or a research goes on while the player walks, builds and mines: the first wait for it is short and says so; asked again at once, it is somewhat longer.
       const forBag = i.until === 'items' && i.where === 'inventory';
       const queue = forBag ? (await h.self().catch(() => undefined))?.crafting : undefined;
       const forDelivery = !!queue && !queue.length;
-      const again = !!queue?.length && !!craftWait && craftWait.item === i.what && Date.now() - craftWait.at < 30_000;
-      const forCraft = !!queue?.length && !again && (i.max_seconds as number) > CRAFT_WAIT_S;
+      const byItself = !!queue?.length || i.until === 'research';
+      const again = byItself && !!craftWait && craftWait.item === i.what && Date.now() - craftWait.at < 30_000;
+      const forCraft = byItself && !again && (i.max_seconds as number) > CRAFT_WAIT_S;
       const r = await w.wait(p.cond, forDelivery ? Math.min(DELIVERY_WAIT_S, i.max_seconds as number) : forCraft ? CRAFT_WAIT_S : again ? Math.min(CRAFT_WAIT_AGAIN_S, i.max_seconds as number) : i.max_seconds as number, ctx?.signal ?? runningSignal());
       craftWait = forCraft && !r.held ? { item: i.what as string, at: Date.now() } : undefined;
       let blocked: string | undefined;
@@ -1325,7 +1326,9 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
         }
       }
       return { ok: true, held: r.held, ...(blocked ? { blocked, ended_early: true } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1], ...(forDelivery && !r.held ? { hint: `nothing you started brings ${i.what}: get it yourself now (gather, take_from, craft) or do other work; a teammate's delivery finds you wherever you are` } : {}),
-        ...(forCraft && !r.held ? { hint: `your crafts go on by themselves while you walk, build, mine, fuel and empty furnaces: do the next useful thing now (fetch the plates or coal the next step needs, put what is ready to use, place the next machine) and come back for the ${i.what}. Wait again only when there is nothing else to do` } : {}) };
+        ...(forCraft && !r.held ? { hint: i.until === 'research'
+          ? `the lab works by itself while you play: use the time now (collect plates, craft the packs for the next technology, bring coal, help your teammate build, prepare the next stage: more drills and furnaces) and look at the research again when it is due. Wait again only when there is nothing else to do`
+          : `your crafts go on by themselves while you walk, build, mine, fuel and empty furnaces: do the next useful thing now (fetch the plates or coal the next step needs, put what is ready to use, place the next machine) and come back for the ${i.what}. Wait again only when there is nothing else to do` } : {}) };
     },
   };
 }

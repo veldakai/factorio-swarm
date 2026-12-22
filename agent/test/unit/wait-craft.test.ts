@@ -18,6 +18,13 @@ test('a wait for an own craft is cut short once with what to do instead, and is 
   assert.deepEqual(r.waits, [10, 25]);
 });
 
+test('a wait for research is cut short the same way: the lab works by itself', async () => {
+  const r = rig([]);
+  assert.match((await r.ask({ until: 'research', what: 'logistics', where: '', count: 0, max_seconds: 150 })).hint, /the lab works by itself/);
+  await r.ask({ until: 'research', what: 'logistics', where: '', count: 0, max_seconds: 150 });
+  assert.deepEqual(r.waits, [10, 25]);
+});
+
 test('with nothing in the crafting queue it is a wait for a delivery: short, with a hint', async () => {
   const r = rig([]);
   assert.match((await r.ask()).hint, /nothing you started brings lab/);
