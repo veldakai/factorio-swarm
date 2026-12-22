@@ -1300,7 +1300,7 @@
           "title": "clear_nest: destroy a small biter nest by turret creep and come back",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "tracing a cold run of clear_nest to find why the agent dies at the second creep turret"
+          "note": "self-defence silent gun: reproduce and fix fight.ts"
         }
       ]
     },
