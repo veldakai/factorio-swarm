@@ -165,7 +165,7 @@ const runSlow = (tool: Tool, toolTimeoutMs: number) => runTask({
 });
 
 test('loop: a tool that declares a longer duration than the default is not cut at the default; one that does not is', async () => {
-  assert.equal((await runSlow(slowTool(120), 40)).kind, 'stopped'); // no declaration: cut at the default
+  assert.equal((await runSlow(slowTool(3000), 40)).kind, 'stopped'); // no declaration: cut at the default, and it does not end in the settle time
   assert.equal((await runSlow(slowTool(120, 0.4), 40)).kind, 'done'); // declared 400 ms
   assert.equal((await runSlow(slowTool(30, 0.01), 60)).kind, 'done'); // a declaration never shortens the default
 });

@@ -10,12 +10,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ESC = KEYS['toggle-menu'], Q = KEYS['clear-cursor'], RIGHT = KEYS['move-right'];
 
 /** A client: D walks right at 7 tiles a second, Escape closes the window, Q clears the cursor, the right button mines one ore every 50 ms. */
-function client(start: { opened?: string; cursor?: string } = {}, o: { stuckWindow?: boolean; lifeMs?: number } = {}) {
+function client(start: { opened?: string; cursor?: string } = {}, o: { stuckWindow?: boolean; lifeMs?: number; coastMs?: number } = {}) {
   const st = { x: 0, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null, ore: 0 };
   const sent: { at: number; step: Req }[] = [];
   const down = new Set<string>();
-  let last = Date.now(), lifeReads = 0;
-  const advance = () => { const t = Date.now(); if (down.has(RIGHT)) st.x += ((t - last) / 1000) * 7; if (down.has('mouse3')) st.ore += (t - last) / 50; last = t; };
+  let last = Date.now(), lifeReads = 0, coast = 0; // coast: until when it still walks after D went up
+  const walking = () => down.has(RIGHT) || Date.now() < coast;
+  const advance = () => { const t = Date.now(); if (walking()) st.x += ((Math.min(t, down.has(RIGHT) ? t : coast) - last) / 1000) * 7; if (down.has('mouse3')) st.ore += (t - last) / 50; last = t; };
   const ore = { name: 'iron-ore', type: 'resource', position: { x: 1, y: 0 }, box: { left_top: { x: 0.5, y: -0.5 }, right_bottom: { x: 1.5, y: 0.5 } }, direction: 0, minable: true, reachable: true, dist: 1 };
   const bridge = { raw: async (r: Req) => {
     advance();
@@ -25,14 +26,14 @@ function client(start: { opened?: string; cursor?: string } = {}, o: { stuckWind
       if (/respawn/.test(code)) { lifeReads++; if (o.lifeMs) await sleep(o.lifeMs); }
       if (/find_entities_filtered/.test(code)) return { ok: true, result: JSON.stringify([ore]) };
       return { ok: true, result: JSON.stringify({ alive: true, name: 't', position: { x: st.x, y: 0 }, zoom: 1, density: 2, tick: Math.floor(Date.now() / 16), health: 250, scale: 1.25, reach: { build: 10, reach: 10, resource: 2.7 }, render_mode: 'game', opened: st.opened,
-        cursor: st.cursor ? { name: st.cursor, count: 1 } : '\0', selected: { name: 'iron-ore', type: 'resource', position: { x: 1, y: 0 } }, mining: { mining: down.has('mouse3'), progress: 0 }, walking: { walking: false, direction: 0 },
+        cursor: st.cursor ? { name: st.cursor, count: 1 } : '\0', selected: { name: 'iron-ore', type: 'resource', position: { x: 1, y: 0 } }, mining: { mining: down.has('mouse3'), progress: 0 }, walking: { walking: walking(), direction: 0 },
         inventory: st.ore >= 1 ? [{ name: 'iron-ore', count: Math.floor(st.ore) }] : [], crafting: [] }) };
     }
     for (const s of r.op === 'seq' ? r.steps : [r]) {
       if (s.op === 'wait') continue;
       sent.push({ at: Date.now(), step: s });
       const id = s.op === 'key' ? s.key : s.op === 'mouse_button' ? 'mouse' + s.button : undefined;
-      if (id) { if (s.down) down.add(id); else down.delete(id); }
+      if (id) { if (s.down) down.add(id); else { if (id === RIGHT && down.has(id)) coast = Date.now() + (o.coastMs ?? 0); down.delete(id); } }
       if (s.op === 'key' && s.down && s.key === ESC && !o.stuckWindow) st.opened = 'none';
       if (s.op === 'key' && s.down && s.key === Q) st.cursor = null;
     }
@@ -113,6 +114,25 @@ test('walkTo: a stop ends it within 0.5 s, keys released, and says where it got 
   assert.ok(lastKey.at - r.stop < 500, `last key ${lastKey.at - r.stop} ms after the stop`);
   const x = f.st.x; await sleep(100); f.advance();
   assert.equal(f.st.x, x, 'it stands still');
+});
+
+test('walkTo: stopped while the character still moves after the key went up, it returns once it stands, with that position', async () => {
+  const f = client({}, { coastMs: 500 });
+  const r = await stopAfter(f, 200, () => f.p.walkTo({ x: 500, y: 0 }));
+  const v = r.value as any;
+  assert.equal(v.interrupted, 'takeover');
+  assert.ok(r.tookMs >= 500, `returned after ${r.tookMs} ms`);
+  f.advance();
+  const x = f.st.x;
+  assert.equal(v.position.x, x, 'the position it stands on');
+  await sleep(100); f.advance();
+  assert.equal(f.st.x, x);
+});
+
+test('neutralState: a character that never stands is reported as still walking', async () => {
+  const f = client({}, { coastMs: 5000 });
+  await f.p.key(RIGHT, true);
+  assert.deepEqual(await neutralState(f.p, { timeoutMs: 600 }), { ok: false, open: ['still walking'] });
 });
 
 test('mine: a stop ends the hold, the button goes up, the gain so far is reported', async () => {

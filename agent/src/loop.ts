@@ -328,7 +328,7 @@ export type ToolCall = {
   result: ToolResult;
   /** Set when the call was stopped before it ended by itself. */
   why?: StopReason;
-  /** The tool came to its safe point and said so. False: it was given up, or it ended without heeding the stop. */
+  /** The tool ended by itself, at its safe point or with its job done. False: it was given up. */
   heeded: boolean;
 };
 /**
@@ -345,7 +345,7 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   if (c.settled && !c.value && c.error === undefined) return { result: { ok: false, reason: `not started: ${STOP_WORDS[c.why]}`, interrupted: c.why }, why: c.why, heeded: true };
   const left = c.open ? { left_open: c.open } : {}, stopped = `stopped: ${STOP_WORDS[c.why]}`;
   const v = c.value;
-  if (v?.ok || v?.interrupted) return { result: { ...v, ...(v.interrupted ? { interrupted: c.why } : {}), ...left } as ToolResult, why: c.why, heeded: !!v.interrupted };
+  if (v?.ok || v?.interrupted) return { result: { ...v, ...(v.interrupted ? { interrupted: c.why } : {}), ...left } as ToolResult, why: c.why, heeded: true };
   const done = v ? ` (${v.reason})` : c.error !== undefined && !(c.error instanceof Cancelled) ? ` (${c.error instanceof Error ? c.error.message : String(c.error)})` : '';
   return { result: { ...v, ok: false, reason: `${stopped}${done}. Part of it may be done: look before you call it again`, interrupted: c.why, ...left }, why: c.why, heeded: c.settled };
 }

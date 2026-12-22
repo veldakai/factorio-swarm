@@ -65,6 +65,19 @@ test('a tool cut at its limit that heeds the stop: the model reads the partial r
   assert.equal(t.spans.find((s) => s.name === 'tool slow')!.attributes['swarm.tool.interrupted'], 'timeout');
 });
 
+test('a success that lands after the limit, without naming the stop, is kept and the task goes on', async () => {
+  const model = new ScriptedModel([calls([['slow', {}]]), say('ok')]);
+  const t = task(model, tool(async () => { await sleep(150); return { ok: true, made: 5 }; }), fakeHands().hands, { toolTimeoutMs: 50 });
+  assert.equal((await t.run()).kind, 'done');
+  assert.deepEqual(lastResult(model, 1), { ok: true, made: 5 });
+});
+
+test('a tool that never settles still stops the task with tool_timeout', async () => {
+  const model = new ScriptedModel([calls([['slow', {}]]), say('never')]);
+  const out = await task(model, tool(() => new Promise(() => {})), fakeHands().hands, { toolTimeoutMs: 50 }).run();
+  assert.equal(out.kind === 'stopped' && out.reason, 'tool_timeout');
+});
+
 test('a primitive cut off by the gate becomes a result that says it was stopped and may be half done', async () => {
   const f = realPlayer();
   const model = new ScriptedModel([calls([['slow', {}]]), say('ok')]);

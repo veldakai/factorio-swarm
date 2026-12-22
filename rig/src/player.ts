@@ -567,12 +567,25 @@ export class Player {
 
   // ---------- movement ----------
 
+  /** Where the character came to stand after the walk keys went up: read until it neither walks nor moves, at most 1 s. Reads only, so it works in a stopped call. */
+  private async standing(from: Pos): Promise<Pos> {
+    let at = from, was: Pos | undefined;
+    for (const end = Date.now() + 1000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
+      let s: SelfState;
+      try { s = await this.self(); } catch { break; } // a dead character: the last place read
+      at = s.position;
+      if (!s.walking?.walking && was && was.x === at.x && was.y === at.y) break;
+      was = at;
+    }
+    return at;
+  }
+
   /**
    * Walks to pos with W/A/S/D held, re-steering from the sensed position every ~50 ms.
    * Walks straight first. Stuck = less than 0.3 tiles progress in 1.5 s; then it plans a path
    * around what it can see (grid A*, see planPath) and follows its waypoints, re-planning up to
    * `detours` times before reporting stuck. Keys are always released on return. A stopped call ends it at once: ok false with
-   * interrupted (the reason) and where it got to.
+   * interrupted (the reason) and where it came to stand.
    */
   async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4): Promise<Result<{ position: Pos; offTarget?: number }>> {
     const held = new Set<string>();
@@ -645,6 +658,8 @@ export class Player {
       }
     } catch (e) {
       if (!(e instanceof Cancelled)) throw e;
+      await set(new Set());
+      pos = await this.standing(pos);
       return { ok: false, reason: e.message, interrupted: e.why, position: pos, distance: dist(target, pos) };
     } finally {
       await set(new Set());
@@ -1903,8 +1918,8 @@ export type Neutral = { ok: boolean; open: string[] };
  * closed (Escape), the cursor cleared (Q). What is open is read through the senses; closing is real input. A window that has
  * no gui_type (research screen, recipe picker, game menu) is read from the widget tree and closed with Escape only while it is
  * seen, as with no window open Escape would open the game menu. Done when two reads
- * 300 ms apart find nothing open (a tool that was abandoned may still be moving), or at timeoutMs: then ok is false and
- * `open` names what is still open. Not covered: a focused text box, which no sense reports.
+ * 300 ms apart find nothing open and the character standing: not walking, and where it was at the read before (a tool that was
+ * abandoned may still be moving). At timeoutMs ok is false and `open` names what is still open, or says `still walking`. Not covered: a focused text box, which no sense reports.
  */
 export function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {}): Promise<Neutral> {
   const end = Date.now() + (opts.timeoutMs ?? 5000);
@@ -1917,12 +1932,14 @@ export function neutralState(p: NeutralHands, opts: { timeoutMs?: number } = {})
 const settling = new WeakMap<object, Promise<unknown>>();
 
 async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
-  let clean = 0;
+  let clean = 0, was: string | undefined; // was: where the character was at the read before
   await p.releaseAll().catch(() => {});
   let open: string[] = [];
   while (Date.now() < end) {
     let s: SelfState;
     try { s = await p.self(); } catch (e) { return { ok: false, open: [`unreadable: ${(e as Error).message.slice(0, 80)}`] }; }
+    const at = `${s.position?.x},${s.position?.y}`, stands = !s.walking?.walking && at === was;
+    was = at;
     open = senses.openThings(s);
     let covering: string[] = [];
     if (open.length === 0 && p.coveringWindows) {
@@ -1930,6 +1947,12 @@ async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
       open = covering.map((c) => `a covering window (${c})`);
     }
     if (open.length === 0) {
+      if (!stands) { // the first read, or the character still moves: nothing to press, look again
+        clean = 0;
+        open = ['still walking'];
+        await new Promise((r) => setTimeout(r, 100));
+        continue;
+      }
       if (++clean >= 2) return { ok: true, open };
       await new Promise((r) => setTimeout(r, 300)); // the settle: input already queued in the bridge shows by now
       continue;
