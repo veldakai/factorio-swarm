@@ -263,7 +263,7 @@
           "title": "An attack calls as many agents as it needs",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "fix review findings: old destroyed call, turret exemption, nearest and dead helpers"
+          "note": "pre-load check of attack-call changes e0ea35a..af2e07c"
         },
         {
           "id": "defence-worms",
