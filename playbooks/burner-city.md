@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 10
+version: 11
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -40,7 +40,8 @@ something else, fed with coal you planned for, and the first technologies starte
 4. Iron ore by hand only until the first drill exists (about 10 to 20 ore, smelted in a furnace).
 5. First on coal: a self-feeding pair of drills (Patterns). It never runs dry, and you take your coal from it.
    A single drill into a chest needs coal carried to it: turn it into a pair as soon as you have the second drill.
-6. Then drills on iron, each into its own furnace. Add a second coal drill at about three pairs.
+6. Then drills on iron, each into its own furnace: 8 pairs before steam power (about 100 plates a minute). Spend the first
+   plates on the next pair, not on parts for later; a small burner city makes every later step slow. Second coal pair at about four.
 7. Copper and stone drills into furnaces once iron flows (copper for circuits, stone for bricks).
 
 Stop hand-mining iron once a drill runs on it (half your speed, but it never stops).

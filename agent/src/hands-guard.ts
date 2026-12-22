@@ -7,7 +7,7 @@
 // agent built. What the hands do about it depends on the mode (agent/src/ownership.ts):
 //   open    every touch of another's build is recorded on the board.
 //   norm    (default) the same, and changing one (mine, pick up, rotate, set a recipe, build over) is also said in chat in one line.
-// Only the area claim of another agent stops an act, so two agents do not build on the same spot. Inside it additive help, gathering by
+// Only the area claim of another agent stops an act, so two agents do not build on the same spot. Inside it poles, what a player drew as ghosts, additive help, gathering by
 // hand and what the holder asked for still pass, and what this agent placed itself is always its own to use.
 //
 // The hands carry no raw input operations (seq, call, tap, hover, select, bridge, until): the few routines that need some get a named
@@ -242,7 +242,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
         if (!c.ok && typeof raw.nearby !== 'function') return refuseClaim(label, pos, c, async () => !(await o.board.check(o.agent, [box], 'place', { ...copts, probe: true })).ok);
         let after: (() => Promise<void>) | undefined, before: (() => Promise<void>) | undefined;
         let beside: { e: any; gap: number } | undefined;
-        let pole = false;
+        let pole = false, drawn = false; // drawn: a player planned this very thing here as a ghost
         // Building over something someone else placed is a change of it (the game may "place" onto a machine of the same name that already stands).
         if (typeof raw.nearby === 'function') {
           let list;
@@ -251,6 +251,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
           }
           const mine = around(pos, size / 2 - 0.05);
           pole = /pole|substation/.test(label);
+          drawn = list.some((e: any) => e.ghost === label && Math.hypot(e.position.x - pos.x, e.position.y - pos.y) < 0.6);
           for (const e of list) {
             if (isNatural(e.name, e.type) || SKIP_TYPES.has(e.type) || !e.box) continue;
             const b = e.box;
@@ -268,8 +269,8 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
             break;
           }
         }
-        if (!c.ok) { // inside a teammate's claim, nothing asked for: allowed only beside the holder's work
-          if (!beside || after) return refuseClaim(label, pos, c, async () => !(await o.board.check(o.agent, [box], 'place', { ...copts, probe: true })).ok);
+        if (!c.ok) { // inside a teammate's claim, nothing asked for: allowed beside the holder's work, for a pole (it takes one tile and everybody needs the line) and for what a player drew there
+          if ((!beside && !pole && !drawn) || after) return refuseClaim(label, pos, c, async () => !(await o.board.check(o.agent, [box], 'place', { ...copts, probe: true })).ok);
           const c2 = await o.board.check(o.agent, [box], 'place', { help: { additive: true } });
           if (!c2.ok) return refuseClaim(label, pos, c2, async () => !(await o.board.check(o.agent, [box], 'place', { ...copts, probe: true })).ok);
         }

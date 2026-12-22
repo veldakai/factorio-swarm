@@ -225,3 +225,11 @@ test('lay_belt is not judged below (it drags with the mouse): the tool guard ref
   assert.equal(r.ran('seq'), false);
   r.done();
 });
+
+test('a pole passes inside a teammate claim on free ground, and so does what a player drew there as a ghost', async () => {
+  const r = await rig('norm', { nearby: async () => [{ name: 'entity-ghost', type: 'entity-ghost', ghost: 'transport-belt', position: { x: 20.5, y: 20.5 }, box: { left_top: { x: 20.1, y: 20.1 }, right_bottom: { x: 20.9, y: 20.9 } } }] } as any);
+  assert.equal((await r.h.place('small-electric-pole', { x: 10.5, y: 10.5 })).ok, true);
+  assert.equal((await r.h.place('transport-belt', { x: 20.5, y: 20.5 })).ok, true);
+  assert.equal((await r.h.place('stone-furnace', { x: 30, y: 30 })).refused, true);
+  r.done();
+});
