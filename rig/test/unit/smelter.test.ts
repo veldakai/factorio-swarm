@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brokenLink, buildSmelter, findSites, layoutSmelter, MAX_FURNACES, MIN_FURNACES, partsOf, PLATES_PER_SECOND, POLE_NEAR, type SiteWish, type SmelterHands, type SmelterLayout, type SmelterSpec, type Survey } from '../../src/routines/smelter.ts';
+import { Cancelled, STOP_WORDS } from '../../src/cancel.ts';
 import { DIR_NUM, DIRS, dirOf, opposite, turn, vec, type Dir } from '../../src/build.ts';
 import { groundOf, mark, NATURAL, TAKEN, UNKNOWN } from '../../src/routines/belt-route.ts';
 import { Memory } from '../../src/memory.ts';
@@ -265,7 +266,10 @@ test('dry run and a short bag: the bill and what is missing, nothing is touched'
 
 test('stopped by a chat line or by a failed part: the next call goes on at the same place and finishes', async () => {
   const w = world({ bag: BAG });
-  const cut = await buildSmelter(w.h, { ...wish(), ...w.opts, interrupted: async () => w.st.placed.length >= 20 });
+  const ctl = new AbortController(), place = (w.h as any).place;
+  (w.h as any).place = async (...a: any[]) => { const x = await place(...a); if (w.st.placed.length === 20) ctl.abort(new Cancelled('chat')); return x; };
+  const cut = await buildSmelter(w.h, { ...wish(), ...w.opts, signal: ctl.signal });
+  (w.h as any).place = place;
   assert.ok(cut.ok && cut.interrupted === 'chat' && /same arguments/.test(cut.next!), JSON.stringify(cut));
   assert.equal(w.st.placed.length, 20);
   const r = await buildSmelter(w.h, { ...wish(), ...w.opts });
@@ -278,6 +282,19 @@ test('stopped by a chat line or by a failed part: the next call goes on at the s
   const fin = await buildSmelter(f.h, { ...wish(), ...f.opts });
   assert.ok(fin.ok && !fin.next, JSON.stringify(fin));
   assert.deepEqual(built(f), built(w));
+});
+
+test('stopped with timeout or died, during a placement or while the finished column is watched: named, no chat answer asked', async () => {
+  for (const why of ['timeout', 'died'] as const) for (const during of ['placement', 'watch'] as const) {
+    const w = world({ bag: BAG, ...(during === 'watch' ? { ore: false } : {}) }), ctl = new AbortController(), h = w.h as any;
+    const place = h.place, at = h.looks.at;
+    if (during === 'placement') h.place = async (...a: any[]) => { if (w.st.placed.length === 20) { ctl.abort(new Cancelled(why)); throw new Cancelled(why); } return place(...a); };
+    else h.looks.at = async (e: any) => { ctl.abort(new Cancelled(why)); return at(e); };
+    const r = await buildSmelter(w.h, { ...wish(), ...w.opts, signal: ctl.signal });
+    assert.ok(r.ok && r.interrupted === why, during + JSON.stringify(r));
+    assert.ok(r.next!.includes(STOP_WORDS[why]) && /same arguments/.test(r.next!), r.next);
+    assert.doesNotMatch(r.next!, /chat|answer/);
+  }
 });
 
 test('it stands but does not run: the broken link is named', async () => {

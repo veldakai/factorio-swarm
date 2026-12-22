@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { bestStand, buildPlan, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
 import { boxAt, DIR_NUM, snap, type Dir, type Proto } from '../../src/build.ts';
 import { clickable, clickBox } from '../../src/player.ts';
+import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
 
 const P = (x: number, y: number) => ({ x, y });
 type Ent = { name: string; type: string; x: number; y: number; dir: number; end?: 'input' | 'output'; recipe?: string };
@@ -205,8 +206,11 @@ test('uncharted ground is said, a site off the screen is looked at on the map fi
 
 test('a waiting chat line stops between two entities; the call after it builds only the rest', async () => {
   const w = world({ bag: { 'transport-belt': 5 } });
-  let n = 0;
-  const r = await buildPlan(w.h, { entities: belts(5), interrupted: async () => { n++; return w.did('place').length >= 2; } });
+  const ctl = new AbortController();
+  const place = w.h.place;
+  w.h.place = async (...a) => { const r = await place(...a); if (w.did('place').length >= 2) ctl.abort(new Cancelled('chat')); return r; };
+  const r = await buildPlan(w.h, { entities: belts(5), signal: ctl.signal });
+  w.h.place = place;
   assert.ok(r.ok && r.interrupted === 'chat', JSON.stringify(r));
   assert.deepEqual([r.placed.length, r.left, w.did('place').length], [2, 3, 2]);
   assert.match(r.next!, /the same list for the 3 not built/);
@@ -223,6 +227,27 @@ test('out of time: what stands is a success with how to go on, nothing built is 
   assert.deepEqual([none.ok, (none as any).reason], [false, 'timeout: nothing was built']);
 });
 
+for (const why of ['chat', 'timeout', 'died'] as StopReason[]) for (const during of [false, true]) {
+  test(`stopped with ${why} ${during ? 'during a placement' : 'between two entities'}: ok with what stands, the reason named; the same call again finishes`, async () => {
+    const ctl = new AbortController();
+    const w = world({ bag: { 'transport-belt': 5 }, over: (h) => { const place = h.place; return { place: async (...a: any[]) => {
+      const n = w.did('place').length;
+      if (during && n === 2 && !ctl.signal.aborted) { ctl.abort(new Cancelled(why)); throw new Cancelled(why); } // the gate refuses the input
+      const r = await place(...a);
+      if (!during && n === 1) ctl.abort(new Cancelled(why));
+      return r;
+    } }; } });
+    const r = await buildPlan(w.h, { entities: belts(5), signal: ctl.signal });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual([r.interrupted, r.placed.length, r.left, r.failed.length], [why, 2, 3, 0]);
+    assert.match(r.next!, /the same list for the 3 not built/);
+    if (why === 'chat') assert.match(r.next!, /answer it/);
+    else { assert.ok(r.next!.includes(STOP_WORDS[why])); assert.doesNotMatch(r.next!, /chat|answer/); }
+    const rest = await buildPlan(w.h, { entities: belts(5) });
+    assert.deepEqual([rest.ok, rest.placed.length, rest.already.length], [true, 3, 2]);
+  });
+}
+
 test('a sense that throws in the middle (a dead character does this) ends as a result with what stands; input is released', async () => {
   const w = world({ bag: { 'transport-belt': 5 }, over: (h, st) => { const place = h.place; return { place: async (...a: any[]) => { if (st.log.filter((l: any) => l[0] === 'place').length >= 2) throw new Error('senses: lua: character is nil'); return place(...a); } }; } });
   const r = await buildPlan(w.h, { entities: belts(5) });
@@ -233,7 +258,11 @@ test('a sense that throws in the middle (a dead character does this) ends as a r
 test('a chat line between building and the recipes: the machine is named as standing without one, the next call sets it', async () => {
   const w = world({ bag: { 'assembling-machine-1': 1 } });
   const plan: PlanEntry[] = [{ name: 'assembling-machine-1', x: 2.5, y: 4.5, recipe: 'iron-gear-wheel' }];
-  const r = await buildPlan(w.h, { entities: plan, interrupted: async () => w.did('place').length > 0 });
+  const ctl = new AbortController();
+  const place = w.h.place;
+  w.h.place = async (...a) => { const x = await place(...a); ctl.abort(new Cancelled('chat')); return x; };
+  const r = await buildPlan(w.h, { entities: plan, signal: ctl.signal });
+  w.h.place = place;
   assert.deepEqual([r.ok, (r as any).interrupted, r.failed[0]?.reason], [true, 'chat', 'stands, but its recipe is not set']);
   assert.equal((await buildPlan(w.h, { entities: plan })).ok, true);
   assert.deepEqual([w.did('place').length, w.did('recipe').length], [1, 1]);

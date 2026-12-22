@@ -10,9 +10,9 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | Routine | Version | Status |
 |---|---|---|
 | `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
-| `build_plan` | 1 | working; live tests pass (see below) |
-| `route_belt` | 1 | working; unit and live tests pass (see below) |
-| `build_smelter` | 1 | working; unit and live tests pass (see below) |
+| `build_plan` | 2 | working; live tests pass (see below) |
+| `route_belt` | 2 | working; unit and live tests pass (see below) |
+| `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 
 ## gather
@@ -432,7 +432,7 @@ stopped it sends no input again. The code is `rig/src/cancel.ts`; the loop start
 
 | Reason | Raised by |
 |---|---|
-| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`) |
+| `chat`, `died` | the tool's own `watch`, asked every half second (`gather`, `refuel_round`, `wait_until`, `build_plan`, `route_belt`) |
 | `timeout` | the deadline of the tool, or the end of the task's time |
 | `shutdown` | SIGINT or SIGTERM of the process |
 | `alarm`, `takeover` | nothing yet: they are for the intent queue ([agent-loop.md](agent-loop.md#intents)) |
@@ -475,13 +475,14 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `gather` | every half second, also in a walk or a hold | ok, `interrupted: "chat"`, `gathered`, `missing` |
 | `refuel_round` | every half second | ok, `interrupted: "chat"`, rows so far, a machine cut in the middle "not finished", the rest "not visited" |
 | `wait_until`, filler | every half second, also in a filler step or an idle sleep | the wait ends, result says "stopped because a chat line is waiting" |
-| `build_plan` | before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
+| `build_plan` | every half second; acted on at the next input, and before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
 | `route_belt` | as `build_plan` | the same; the same call continues it |
 | `build_smelter` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
 | `setup_power`, `lay_belt`, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
 
-The question is `Ears.waiting()` (`agent/src/ears.ts`). For the first three it is the tool's `watch`, which stops the call with
-reason `chat` ([Stopping a call](#stopping-a-call)); the three builders ask it themselves between pieces. It is only a pre-filter: any chat
+The question is `Ears.waiting()` (`agent/src/ears.ts`). For all but the filler it is the tool's `watch`, which stops the call with
+reason `chat` ([Stopping a call](#stopping-a-call)). The three builders end the same way for every other reason
+(`timeout`, `died`, ...): ok, `interrupted` names it and `next` says to call again; only `chat` asks for an answer. It is only a pre-filter: any chat
 line by someone who is neither this agent nor another agent counts; the model step that follows decides what it means.
 A line that begins with, or directly addresses ("hey kit, ..."), another agent's name and neither names this agent nor says
 all, both, everyone, team or agents does not interrupt; the next normal poll still hears it. The cached answer is cleared

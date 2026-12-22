@@ -10,6 +10,7 @@ import { Looks } from '../../../rig/src/looks.ts';
 import { Board } from '../../src/board.ts';
 import { guardTools } from '../../src/board-tools.ts';
 import { guardHands } from '../../src/hands-guard.ts';
+import { callTool } from '../../src/loop.ts';
 import { Ownership } from '../../src/ownership.ts';
 import { defaultTools } from '../../src/tools.ts';
 
@@ -22,7 +23,7 @@ const hands = guardHands(Object.assign(p, { looks }), { board: new Board(dir), a
 let chat = false;
 const tool = guardTools(defaultTools({ interrupted: async () => chat }), new Board(dir), 'a1').get('build_plan')!;
 const run = (entities: unknown[], at: { x: number; y: number }, more: object = {}) =>
-  tool.run(hands, { entities, anchor_x: at.x, anchor_y: at.y, dry_run: false, partial: false, reason: '', ...more }) as Promise<any>;
+  callTool(tool, hands, { entities, anchor_x: at.x, anchor_y: at.y, dry_run: false, partial: false, reason: '', ...more }, { limitMs: 120_000 }).then((c) => c.result as any); // the tool's watch runs as in the loop
 const count = () => truth("return P.surface.count_entities_filtered{name = {'stone-furnace', 'inserter', 'small-electric-pole'}, position = P.position, radius = 30}");
 
 const home = await arena(truth);
@@ -53,4 +54,27 @@ test('a furnace someone else built in the way stays, and the answer says so', as
   assert.equal(r.ok, false);
   assert.match(r.failed[0].reason, /stone-furnace at .* in the way/);
   assert.equal(await count(), 7);
+});
+
+test('stopped after three of twelve chests: the count in the answer is the count that stands; the same call finishes', async () => {
+  const chests = () => truth("return P.surface.count_entities_filtered{name = 'wooden-chest', position = P.position, radius = 30}");
+  await truth("P.insert{name = 'wooden-chest', count = 12} return true");
+  await new Promise((r) => setTimeout(r, 600));
+  const list = Array.from({ length: 12 }, (_, k) => ({ name: 'wooden-chest', x: 0.5 + k, y: 8.5 }));
+  chat = false;
+  let done = false;
+  const call = run(list, o).finally(() => { done = true; });
+  for (const end = Date.now() + 60_000; !done && Date.now() < end && (await chests()) < 3; ) await new Promise((r) => setTimeout(r, 30));
+  chat = true;
+  const cut = await call;
+  chat = false;
+  const stand = await chests();
+  console.log(`# stopped with ${stand} of 12 chests standing: ${JSON.stringify(cut)}`);
+  assert.deepEqual([cut.ok, cut.interrupted], [true, 'chat'], JSON.stringify(cut));
+  assert.ok(stand >= 3 && stand < 12, `${stand} stand`);
+  assert.equal(cut.placed['wooden-chest'], stand);
+  assert.equal(cut.not_built, 12 - stand);
+  const rest = await run(list, o);
+  assert.equal(rest.ok, true, JSON.stringify(rest));
+  assert.deepEqual([rest.placed['wooden-chest'], rest.already_there, await chests()], [12 - stand, stand, 12]);
 });

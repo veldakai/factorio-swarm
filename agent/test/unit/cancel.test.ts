@@ -122,11 +122,11 @@ test('a hook past its limit can send nothing any more', async () => {
   on = false;
 });
 
-test('chat stops gather, wait_until and refuel_round through the same signal, also behind the board guard; no other tool watches the chat', async () => {
+test('chat stops gather, build_plan, route_belt, build_smelter, refuel_round and wait_until through the same signal, also behind the board guard; no other tool watches the chat', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cancel-'));
   try {
     const reg = guardTools(defaultTools({ interrupted: async () => true }), new Board(dir), 'a1');
-    assert.deepEqual(reg.specs().map((s) => s.name).filter((n) => reg.get(n)!.watch), ['gather', 'refuel_round', 'wait_until']);
+    assert.deepEqual(reg.specs().map((s) => s.name).filter((n) => reg.get(n)!.watch), ['gather', 'build_plan', 'route_belt', 'build_smelter', 'refuel_round', 'wait_until']);
     const slowMine = fakeHands({ mine: async () => { await sleep(700); return { ok: true, gained: { 'iron-ore': 1 } }; }, nearby: async () => [{ name: 'iron-ore', type: 'resource', position: { x: 2, y: 2 }, minable: true, dist: 1 }] });
     const g = await callTool(reg.get('gather')!, slowMine.hands, { resource: 'iron-ore', count: 50 }, { limitMs: 60_000 });
     assert.equal(g.result.interrupted, 'chat', JSON.stringify(g));
@@ -147,7 +147,7 @@ test('every wrapper passes the context on to the tool it wraps', async () => {
   }
 });
 
-test('callTool: a tool that names another reason than the one it was stopped for is corrected (build_plan says chat for every stop)', async () => {
+test('callTool: a tool that names another reason than the one it was stopped for is corrected', async () => {
   const c = await callTool(tool(async (_h, _i, ctx) => { while (!ctx!.signal.aborted) await sleep(5); return { ok: true, interrupted: 'chat', placed: 2 }; }), fakeHands().hands, {}, { limitMs: 30 });
   assert.deepEqual(c.result, { ok: true, interrupted: 'timeout', placed: 2 });
 });

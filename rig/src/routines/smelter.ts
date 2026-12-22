@@ -14,6 +14,7 @@
 //   burner     a burner inserter refuels only from coal it carries, never from the furnace it empties. So the output inserter stands
 //              beside the furnace in row 2, where a second inserter brings it coal from the feed belt; two furnaces share the chest
 //              between them (or a belt down to row 5 when the plates go to a given point: no coal comes by a chest at its end).
+import { Cancelled, STOP_WORDS, rest, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
 import { query, type Box, type Entity, type Hovered, type Pos } from '../senses.ts';
@@ -21,7 +22,7 @@ import { centre, dirOf, dropOf, opposite, tileOf, turn, turnsFor, vec, type Dir 
 import { buildPlan, type PlanEntry, type Problem } from './build-plan.ts';
 import { BELT, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground, type RouteHands } from './belt-route.ts';
 
-export const SMELTER = { name: 'build_smelter', version: 1 } as const;
+export const SMELTER = { name: 'build_smelter', version: 2 } as const;
 export const MIN_FURNACES = 4;
 export const MAX_FURNACES = 24;
 /** One stone furnace: a plate (or a brick) every 3.2 s. */
@@ -300,7 +301,7 @@ export type SmelterHands = RouteHands & Pick<Player, 'nearby'> & { looks: Pick<L
 export type SmelterOptions = Omit<SiteWish, 'minLead'> & {
   /** Only look, choose the place and count the items. */ dryRun?: boolean;
   /** Default SMELTER_SECONDS. */ maxSeconds?: number;
-  /** Asked between entities with nothing held down: true ends the call as ok with what stands so far. */ interrupted?: () => Promise<boolean>;
+  /** Aborted (rig/src/cancel.ts): the call ends within a moment as ok with what stands so far and interrupted: the reason. Default: the signal of the call it runs in. */ signal?: AbortSignal;
   now?: () => number;
   /** How the check waits between two looks (tests). */ sleep?: (ms: number) => Promise<unknown>;
 };
@@ -312,7 +313,7 @@ export type SmelterSummary = {
   /** Parts that stand for sure: the steps that were finished. */ built: PlanEntry[];
   note?: string; flow?: Flow; seconds: number;
 };
-export type SmelterResult = ({ ok: true; interrupted?: 'chat'; next?: string } & SmelterSummary) | ({ ok: false; reason: string } & SmelterSummary);
+export type SmelterResult = ({ ok: true; interrupted?: StopReason; next?: string } & SmelterSummary) | ({ ok: false; reason: string } & SmelterSummary);
 export const SMELTER_SECONDS = 240;
 /** Seconds the check waits at most for ore and coal at the first furnace, at the last one, and for plates at the end of their way. */
 export const FLOW_WAITS = { first: 40, last: 60, plates: 60 } as const;
@@ -325,8 +326,14 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
   const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
   const sum: Omit<SmelterSummary, 'seconds' | 'placed' | 'already' | 'failed'> = { bill: {}, missing: {}, built: [] };
   const done = (): SmelterSummary => ({ ...sum, placed: b.placed, already: b.already, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10 });
-  const fail = (reason: string): SmelterResult => ({ ok: false, reason, ...done() });
-  const asked = async () => { try { return (await o.interrupted?.()) === true; } catch { return false; } };
+  const signal = o.signal ?? runningSignal();
+  let standsAll = false;
+  const stopped = (why: StopReason): SmelterResult => ({
+    ok: true, interrupted: why, ...done(),
+    next: `${standsAll ? 'everything stands. ' : ''}${why === 'chat' ? 'Stopped for a chat line: answer it, then' : `Stopped (${STOP_WORDS[why]}):`} ${standsAll ? 'call build_smelter again with the same arguments: it only looks whether ore, coal and plates move' : AGAIN}`,
+  });
+  // A look or a click that ran into a stop is no failure of its own.
+  const fail = (reason: string): SmelterResult => (signal?.aborted ? stopped(stopReason(signal)!) : { ok: false, reason, ...done() });
 
   /** Looks at the ground on the map and chooses the place; the next one when the game says no to an entry. */
   const choose = async (): Promise<Kept | string> => {
@@ -362,7 +369,7 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
     for (const site of found.sites) {
       let bad: Problem | undefined;
       for (const part of parts(partsOf(site))) {
-        const r = await buildPlan(h, { entities: part, dryRun: true, now });
+        const r = await buildPlan(h, { entities: part, dryRun: true, now, ...(signal ? { signal } : {}) });
         bad = r.failed[0];
         if (bad) break;
         if (!r.ok && !Object.keys(r.missing).length) return r.reason; // dead, no map: not a matter of the place
@@ -403,22 +410,25 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
     // ----- 2. build: the head tile last, so no ore moves before the lanes are right -----
     h.looks.memory.remember('smelter', key, kept, { tick: (await h.self()).tick, wall: now() });
     for (const list of [site.furnaces, ...site.poles.map((p) => [p]), site.rest, [site.headBelt]]) { // poles one by one: a chain cut short still hangs on the network
-      await buildParts(h, list, { deadline, now, interrupted: o.interrupted, into: b });
+      await buildParts(h, list, { deadline, now, signal, into: b });
+      if (b.stop?.interrupted) return stopped(b.stop.interrupted);
       if (b.stop?.why === 'failed') return fail(`${b.stop.reason}. When that is solved, ${AGAIN}`);
-      if (b.stop) return { ok: true, ...(b.stop.why === 'chat' ? { interrupted: 'chat' as const } : {}), next: `${b.stop.reason}: ${AGAIN}`, ...done() };
+      if (b.stop) return { ok: true, next: `${b.stop.reason}: ${AGAIN}`, ...done() };
       sum.built.push(...list);
     }
 
     // ----- 3. does it run -----
+    standsAll = true;
+    if (signal?.aborted) return stopped(stopReason(signal)!);
     if ((deadline - now()) / 1000 < 20) return { ok: true, next: 'everything stands, no time left to see it run: call build_smelter again with the same arguments, it only looks', ...done() };
     const seen = await watch(site, wish);
-    if (seen === 'chat') return { ok: true, interrupted: 'chat', next: 'everything stands. Answer the chat line, then call build_smelter again with the same arguments: it only looks whether ore, coal and plates move', ...done() };
+    if (seen === 'stopped' || signal?.aborted) return stopped(stopReason(signal)!);
     sum.flow = seen;
     return { ok: true, ...(seen.broken ? { next: `the column stands but does not run: ${seen.broken}` } : {}), ...done() };
   };
 
   /** Looks at the first and the last furnace and at the end of the plates' way, waiting for things to arrive. */
-  const watch = async (site: Site, wish: SiteWish): Promise<Flow | 'chat'> => {
+  const watch = async (site: Site, wish: SiteWish): Promise<Flow | 'stopped'> => {
     const l = site.layout, abs = (p: Pos) => plus(p, site.head), start = now();
     const own = new Set(partsOf(site).flatMap(tilesOf).map(at));
     /** Walks to where p is well on the screen, unless it is already. */
@@ -432,13 +442,13 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
     const hover = async (name: string, p: Pos): Promise<Hovered | null> => { const r = await h.looks.at({ name, position: p }, { refresh: true }); return r.ok ? r.value : null; };
     const hand = site.inserter === 'electric' ? 'inserter' : 'burner-inserter';
     const handAt = async (p: Pos) => { await goTo(p); const v = await hover(hand, p); return { position: p, ...(v?.status ? { status: v.status } : {}) }; };
-    /** Asks until yes, at most this long; chat ends it. */
-    const until = async (seconds: number, f: () => Promise<boolean>): Promise<boolean | 'chat'> => {
+    /** Asks until yes, at most this long; a stop ends it. */
+    const until = async (seconds: number, f: () => Promise<boolean>): Promise<boolean | 'stopped'> => {
       for (const end = Math.min(now() + seconds * 1000, deadline - 10_000);;) {
         if (await f()) return true;
-        if (await asked()) return 'chat';
+        if (signal?.aborted) return 'stopped';
         if (now() >= end) return false;
-        await sleep(1500);
+        await Promise.race([sleep(1500), ...(signal ? [rest(1500, signal)] : [])]);
       }
     };
     const along = (p: Pos) => p.x * vec(site.runs).x + p.y * vec(site.runs).y;
@@ -470,7 +480,7 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
         coal ||= v?.status === 'working' || (v?.fuel ?? []).length > 0;
         return ore && coal;
       });
-      if (ok === 'chat') return 'chat';
+      if (ok === 'stopped') return 'stopped';
       if (!ok) {
         flow.ore = ore; flow.coal = coal;
         if (!v) return end(`the ${which} furnace at ${at(p)} could not be looked at`);
@@ -485,7 +495,7 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
     const arrived = await until(FLOW_WAITS.plates, async () => (chest
       ? ((await hover('wooden-chest', plateEnd))?.contents ?? []).some((c) => PRODUCT.test(c.name))
       : onBelt((await lanesAt(h, [plateEnd]))[0]).some((n) => PRODUCT.test(n))));
-    if (arrived === 'chat') return 'chat';
+    if (arrived === 'stopped') return 'stopped';
     flow.plates = arrived;
     if (arrived) return end();
     const drop = abs(step(f.output, carries(l, f.output)));
@@ -502,7 +512,7 @@ export async function buildSmelter(h: SmelterHands, o: SmelterOptions): Promise<
   let r: SmelterResult;
   try { r = await run(); } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    r = fail(/no character|character is nil|nil value/i.test(m) ? 'no character' : `error: ${m}`);
+    r = e instanceof Cancelled ? stopped(stopReason(signal) ?? e.why) : fail(/no character|character is nil|nil value/i.test(m) ? 'no character' : `error: ${m}`);
   }
   try { await h.releaseAll(); } catch (e) { r = fail(`could not release the keys: ${(e as Error).message}`); }
   return r;

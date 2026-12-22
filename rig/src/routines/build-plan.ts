@@ -6,9 +6,10 @@
 import { clickBox, clickable, facingAccepted, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
+import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { boxAt, canPlace, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, snap, type Dir, type Proto } from '../build.ts';
 
-export const BUILD_PLAN = { name: 'build_plan', version: 1 } as const;
+export const BUILD_PLAN = { name: 'build_plan', version: 2 } as const;
 export const MAX_ENTRIES = 60;
 /** Trees and rocks one call clears at most; with more in the way the entries under them are reported instead. */
 export const MAX_CLEAR = 10;
@@ -36,8 +37,8 @@ export type PlanOptions = {
   partial?: boolean;
   /** Default planSeconds(entities). */
   maxSeconds?: number;
-  /** Asked between entities with nothing held down: true ends the call as ok with what stands so far. A throw counts as false. */
-  interrupted?: () => Promise<boolean>;
+  /** Aborted (rig/src/cancel.ts): the call ends within a moment as ok with what stands so far and interrupted: the reason. Default: the signal of the call it runs in. */
+  signal?: AbortSignal;
   now?: () => number;
 };
 export type PlanHands = Pick<Player, 'self' | 'view' | 'walkTo' | 'mine' | 'place' | 'rotateEntity' | 'closeGui' | 'closeMap' | 'clearCursor' | 'releaseAll' | 'bridge' | 'name'
@@ -57,7 +58,7 @@ export type PlanSummary = {
   /** Entries whose position was moved to the tile grid. */ moved?: { name: string; asked: Pos; at: Pos }[];
   started: boolean; seconds: number;
 };
-export type PlanResult = ({ ok: true; interrupted?: 'chat'; next?: string } & PlanSummary) | ({ ok: false; reason: string } & PlanSummary);
+export type PlanResult = ({ ok: true; interrupted?: StopReason; next?: string } & PlanSummary) | ({ ok: false; reason: string } & PlanSummary);
 
 /** The time one call gives itself: measured 0.4 to 0.8 s an entry and 1 s a recipe, with room for walks and trees. */
 export function planSeconds(entities: { recipe?: string }[]): number {
@@ -187,11 +188,11 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
     missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), started, seconds: Math.round((now() - t0) / 100) / 10,
   });
   const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
-  const asked = async () => { try { return (await o.interrupted?.()) === true; } catch { return false; } };
+  const signal = o.signal ?? runningSignal();
   const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
   const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: dirOf(t.direction) });
 
-  const run = async (): Promise<string | 'chat' | 'time' | null> => {
+  const run = async (): Promise<string | 'interrupted' | 'time' | null> => {
     if (!o.entities.length) return 'the plan is empty';
     if (o.entities.length > MAX_ENTRIES) return `the plan has ${o.entities.length} entries: at most ${MAX_ENTRIES} in one call`;
     let me = await h.self();
@@ -291,10 +292,10 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
     if (!work.length) return null;
     started = true;
     clear = {};
-    const stop = async () => (now() > deadline ? 'time' : (await asked()) ? 'chat' : null);
+    const stop = () => (signal?.aborted ? 'interrupted' : now() > deadline ? 'time' : null);
     const gone = (r: { reason: string }) => r.reason.startsWith(DEAD_PREFIX) || r.reason === 'no character';
     for (let left = [...trees.values()]; left.length;) {
-      const s = await stop();
+      const s = stop();
       if (s) return s;
       const from = (await h.self()).position;
       left.sort((a, b) => dist(a.position, from) - dist(b.position, from));
@@ -314,7 +315,7 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
     const standable = (p: Pos) => !badSpots.has(at(p)) && !no.some(([ax, ay, bx, by]) => p.x > ax - MARGIN && p.x < bx + MARGIN && p.y > ay - MARGIN && p.y < by + MARGIN);
     let row = 0; // failures one after another
     while (work.length) {
-      const s0 = await stop();
+      const s0 = stop();
       if (s0) return s0;
       const [v, body] = await Promise.all([h.view(), h.self()]);
       if (!body.reach) return 'no character';
@@ -340,18 +341,19 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
       const turned = group.filter((i) => sites.get(i.index)!.there);
       try {
         for (const i of [...turned, ...workOrder(group.filter((x) => !turned.includes(x)))]) {
-          halt = await stop();
+          halt = stop();
           if (halt) break;
           tried.push(i);
           const r = await one(h, i, sites.get(i.index)!.there);
           if (r.ok) { row = 0; continue; }
+          if (signal?.aborted) { halt = 'interrupted'; break; } // it failed because of the stop: the entry is left, not failed
           why.set(i.index, r.reason);
           if (gone(r)) { halt = r.reason; break; }
           if (++row >= MAX_FAILS_IN_A_ROW) { halt = `${row} entries in a row failed, the last: ${r.reason}`; break; }
         }
         const c = await h.clearCursor(); // the windows of the recipes need an empty hand
         for (const i of tried) if (i.recipe && !why.has(i.index)) {
-          if (!c.ok || (halt ??= await stop())) { bare = true; break; }
+          if (!c.ok || (halt ??= stop())) { bare = true; break; }
           const r = await h.looks.setRecipe({ name: i.name, position: i.position }, i.recipe);
           if (!r.ok) why.set(i.index, `stands, but its recipe was not set: ${r.reason}`);
         }
@@ -361,7 +363,7 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
       tried.forEach((i, k) => {
         const s = after[k], wrong = s.there ? mismatch(i, s.there) : null;
         if (s.there && !wrong) (sites.get(i.index)!.there ? rotated : placed).push(standing(i, s.there));
-        else problem(i, s.there ? why.get(i.index) ?? `stands, but ${wrong === 'turn' || wrong === 'end' ? `faces ${dirOf(s.there.direction)}${s.there.end ? ` as the ${s.there.end}` : ''}` : 'its recipe is not set'}`
+        else if (s.there || why.has(i.index) || !signal?.aborted) problem(i, s.there ? why.get(i.index) ?? `stands, but ${wrong === 'turn' || wrong === 'end' ? `faces ${dirOf(s.there.direction)}${s.there.end ? ` as the ${s.there.end}` : ''}` : 'its recipe is not set'}`
           : s.person ? `${s.person === 'you' ? 'your own character' : s.person} stands on the spot` : why.get(i.index) ?? 'it is not there after building');
       });
       work = work.filter((i) => !tried.includes(i));
@@ -371,17 +373,21 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
     return null;
   };
 
-  let end: string | null;
+  let end: string | null, cut: StopReason | undefined; // cut: an input was refused because the call is stopped
   try { end = await run(); } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    end = /no character|character is nil|nil value/i.test(m) ? 'no character' : `error: ${m}`;
+    if (e instanceof Cancelled) cut = e.why;
+    end = e instanceof Cancelled ? 'interrupted' : /no character|character is nil|nil value/i.test(m) ? 'no character' : `error: ${m}`;
   }
+  // A stop wins over whatever ran into it, unless the job got done all the same.
+  if (signal?.aborted && (end !== null || (!o.dryRun && summary().left > 0))) end = 'interrupted';
   try { await h.releaseAll(); } catch (e) { end = `could not release the keys: ${(e as Error).message}`; }
   await h.clearCursor().catch(() => {});
-  if (end === 'chat' || end === 'time') {
-    const s = summary();
-    const next = `${end === 'chat' ? 'stopped for a chat line: answer it, then' : 'time ran out:'} call build_plan again with the same list for the ${s.left + s.failed.length} not built`;
-    return end === 'chat' || s.placed.length ? { ok: true, ...(end === 'chat' ? { interrupted: 'chat' as const } : {}), next, ...s } : fail('timeout: nothing was built');
+  if (end === 'interrupted' || end === 'time') {
+    const s = summary(), why = end === 'time' ? undefined : stopReason(signal) ?? cut ?? 'takeover';
+    const lead = why === undefined ? 'time ran out:' : why === 'chat' ? 'stopped for a chat line: answer it, then' : `stopped (${STOP_WORDS[why]}):`;
+    const next = `${lead} call build_plan again with the same list for the ${s.left + s.failed.length} not built`;
+    return why || s.placed.length ? { ok: true, ...(why ? { interrupted: why } : {}), next, ...s } : fail('timeout: nothing was built');
   }
   if (end !== null) return fail(end);
   return started && failed.length ? fail(`${failed.length} of ${o.entities.length} entries were not built`) : failed.length ? fail(`${failed.length} of ${o.entities.length} entries cannot be built`) : { ok: true, ...summary() };

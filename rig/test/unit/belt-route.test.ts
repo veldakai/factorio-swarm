@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Ground, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
+import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
 import { dirBetween, opposite, vec, type Dir } from '../../src/build.ts';
 import { Memory } from '../../src/memory.ts';
 import type { PlanEntry } from '../../src/routines/build-plan.ts';
@@ -196,4 +197,63 @@ test('layRoute: a sense that throws ends as a reason with the keys released', as
   const r = await layRoute(h, { from: P(0, 0), to: P(9, 0), underground: false });
   assert.ok(!r.ok && r.reason === 'no character', JSON.stringify(r));
   assert.ok(st.released > 0);
+});
+
+/** hands() that really builds: what place is asked for stands afterwards. */
+function building() {
+  const stands = new Set<string>();
+  const key = (p: { x: number; y: number }) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
+  let pos = P(0, 0), places = 0;
+  const belt = { name: 'transport-belt', item: 'transport-belt', supports_direction: true, tile_width: 1, tile_height: 1, box: { left_top: P(-0.4, -0.4), right_bottom: P(0.4, 0.4) }, fluidboxes: {} };
+  const { h } = hands({ bag: { 'transport-belt': 8 } });
+  const w: any = h;
+  Object.assign(w, {
+    window: { w: 1280, h: 720, pxPerPt: 2 }, view: async () => ({ position: pos, zoom: 1.5, render_mode: 'game', density: 2 }),
+    self: async () => ({ tick: 5, position: pos, render_mode: 'game', cursor: null, reach: { build: 10, reach: 10 }, scale: 1, inventory: [{ name: 'transport-belt', count: 8 - stands.size }] }),
+    walkTo: async (p: any) => { pos = p; return { ok: true, position: p }; },
+    place: async (_item: string, p: any) => { places++; stands.add(key(p)); return { ok: true, entity: {} }; },
+    bridge: { raw: async (r: any) => {
+      const A = JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]), code: string = r.code;
+      const answer = code.includes('string.format') ? Array.from({ length: A.h }, () => '0'.repeat(A.w))
+        : code.includes('fluidbox_prototypes') ? { 'transport-belt': belt }
+        : code.includes('radius = 0.3') ? A.list.map((c: any) => stands.has(key(c)))
+        : code.includes('can_place_entity') ? A.list.map(() => [true, false])
+        : code.includes('belt_to_ground_type') ? A.list.map((c: any) => ({ type: 'transport-belt', water: false, hits: {}, ...(stands.has(key(c.position)) ? { there: { name: c.name, direction: 4 } } : {}) }))
+        : {};
+      return { ok: true, result: JSON.stringify(answer) };
+    } },
+  });
+  return { h, stands, places: () => places };
+}
+
+const RUN = { from: P(0, 0), to: P(7, 0), underground: false };
+for (const why of ['chat', 'timeout', 'died'] as StopReason[]) for (const during of [false, true]) {
+  test(`layRoute stopped with ${why} ${during ? 'during a placement' : 'between two pieces'}: ok with what stands; the same call finishes the run`, async () => {
+    const w = building(), ctl = new AbortController(), place = (w.h as any).place;
+    (w.h as any).place = async (...a: any[]) => {
+      if (during && w.stands.size === 3 && !ctl.signal.aborted) { ctl.abort(new Cancelled(why)); throw new Cancelled(why); }
+      const r = await place(...a);
+      if (!during && w.stands.size === 3) ctl.abort(new Cancelled(why));
+      return r;
+    };
+    const r = await layRoute(w.h, { ...RUN, signal: ctl.signal });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual([r.interrupted, r.placed, r.failed, w.stands.size], [why, { 'transport-belt': 3 }, [], 3]);
+    assert.match(r.next!, /route_belt again with the same ends/);
+    if (why === 'chat') assert.match(r.next!, /answer it/);
+    else { assert.ok(r.next!.includes(STOP_WORDS[why])); assert.doesNotMatch(r.next!, /chat|answer/); }
+    (w.h as any).place = place;
+    const rest = await layRoute(w.h, RUN);
+    assert.ok(rest.ok && !rest.interrupted, JSON.stringify(rest));
+    assert.deepEqual([rest.already, rest.placed, w.stands.size], [3, { 'transport-belt': 5 }, 8]);
+  });
+}
+
+test('layRoute: a stop before anything is built (the first input is refused) is a stop, not an error', async () => {
+  const ctl = new AbortController();
+  ctl.abort(new Cancelled('timeout'));
+  const { h, st } = hands({ over: { closeGui: async () => { throw new Error('nil value'); } } });
+  const r = await layRoute(h, { ...RUN, signal: ctl.signal });
+  assert.ok(r.ok && r.interrupted === 'timeout', JSON.stringify(r));
+  assert.equal(st.placed.length, 0);
 });

@@ -501,12 +501,6 @@ const chatOrDeath = (chat?: () => Promise<boolean>): NonNullable<Tool['watch']> 
   };
 };
 
-/** For the routines that ask between two pieces (build_plan, route_belt, build_smelter): the call was stopped, a chat line waits, or the character died. */
-const askedBetween = (chat: (() => Promise<boolean>) | undefined, h: Hands, ctx?: ToolContext): (() => Promise<boolean>) => {
-  const why = chatOrDeath(chat)(h);
-  return async () => ctx?.signal.aborted === true || (await why()) !== undefined;
-};
-
 /** The gather tool; interrupted tells when a chat line is waiting. */
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
@@ -732,10 +726,11 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     return { x1: cx - half, y1: cy - half, x2: cx + half, y2: cy + half };
   }) },
   deadlineSeconds: (i) => planSeconds(planEntries(i)) + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
     const bad = planShape(i);
     if (bad) return { ok: false, reason: bad };
-    const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, interrupted: askedBetween(interrupted, h, ctx) });
+    const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, ...ctx });
     if (r.placed.length) {
       try { // like the place tool: the agent knows its own buildings before it has hovered them
         const clock = { tick: (await h.self()).tick, wall: Date.now() };
@@ -780,10 +775,11 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
   // The path is not known before the look: the ends are judged here, every belt on the way again by the guarded hands.
   effect: { cells: (i) => [['from_x', 'from_y'], ['to_x', 'to_y']].map(([a, b]) => ({ x1: Number(i[a]) - 1, y1: Number(i[b]) - 1, x2: Number(i[a]) + 1, y2: Number(i[b]) + 1 })) },
   deadlineSeconds: () => ROUTE_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
     const r = await layRoute(routeHands(h), {
       from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, underground: i.undergrounds === true, dryRun: i.dry_run === true,
-      ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), interrupted: askedBetween(interrupted, h, ctx),
+      ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), ...ctx,
     });
     const { failed, already, end, endDirection, cleared, ...rest } = r;
     return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(end ? { end: { ...end, faces: endDirection } } : {}), ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed) } as ToolResult;
@@ -814,12 +810,13 @@ export const buildSmelterTool = (interrupted?: () => Promise<boolean>): Tool => 
   // The place is chosen after the look: the ends of the belts are judged here, every part again by the guarded hands.
   effect: { cells: (i) => [['ore_x', 'ore_y'], ['coal_x', 'coal_y'], ...(i.plates_to === 'point' ? [['to_x', 'to_y']] : [])].map(([a, b]) => ({ x1: Number(i[a]) - 1, y1: Number(i[b]) - 1, x2: Number(i[a]) + 1, y2: Number(i[b]) + 1 })) },
   deadlineSeconds: () => SMELTER_SECONDS + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
     const dir = (k: string) => i[k] as (typeof DIRS)[number];
     const r = await buildSmelter(smelterHands(h), {
       ore: { position: { x: i.ore_x as number, y: i.ore_y as number }, direction: dir('ore_direction') }, coal: { position: { x: i.coal_x as number, y: i.coal_y as number }, direction: dir('coal_direction') },
       furnaces: i.furnaces as number, inserter: i.inserters as 'auto' | 'electric' | 'burner', dryRun: i.dry_run === true,
-      ...(i.plates_to === 'point' ? { to: { x: i.to_x as number, y: i.to_y as number } } : {}), interrupted: askedBetween(interrupted, h, ctx),
+      ...(i.plates_to === 'point' ? { to: { x: i.to_x as number, y: i.to_y as number } } : {}), ...ctx,
     });
     // The agent knows what it built, but not its furnaces and burner inserters: whatever is remembered as a burner gets coal by hand
     // (refuel_round, fuel upkeep), and these are fed by the belt. The hover facts of the check are dropped for the same reason.

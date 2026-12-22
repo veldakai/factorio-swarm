@@ -3,13 +3,14 @@
 // is allowed. lookGround reads the grid (charted land only, after the map was opened there), layRoute builds the path with buildPlan.
 // Pre: the belts in the bag, a character. Post (ok): every tile of the path holds its belt, read back. The path is remembered by its two
 // ends, so the same call again finishes or repairs it. Expected situations come back as a result, never a throw.
+import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import type { Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { centre, DIR_NUM, DIRS, dirOf, NOT_CHARTED, opposite, protos, tileOf, vec, type Dir } from '../build.ts';
 import { buildPlan, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
-export const ROUTE_BELT = { name: 'route_belt', version: 1 } as const;
+export const ROUTE_BELT = { name: 'route_belt', version: 2 } as const;
 export const BELT = 'transport-belt', UNDER = 'underground-belt';
 
 // ---------- the grid ----------
@@ -286,21 +287,25 @@ export function parts(list: PlanEntry[], size = MAX_ENTRIES): PlanEntry[][] {
 export type Built = {
   placed: Record<string, number>; already: number; turned: number; failed: Problem[]; cleared: Record<string, number>;
   /** Why it stopped before the end; null when all of it stands. */
-  stop: { why: 'chat' | 'time' | 'failed'; reason: string } | null;
+  /** interrupted: the call was stopped, and why. */
+  stop: { why: 'interrupted' | 'time' | 'failed'; reason: string; interrupted?: StopReason } | null;
 };
 const add = (to: Record<string, number>, from: Record<string, number>) => { for (const [k, n] of Object.entries(from)) to[k] = (to[k] ?? 0) + n; };
 
 /** Builds a list of any length in order, part by part, with buildPlan. Stops at the first part that does not stand in full. */
-export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline: number; now: () => number; interrupted?: () => Promise<boolean>; into?: Built }): Promise<Built> {
+export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline: number; now: () => number; signal?: AbortSignal; into?: Built }): Promise<Built> {
   const b: Built = o.into ?? { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
+  const signal = o.signal ?? runningSignal();
+  const stopped = (why: StopReason) => { b.stop = { why: 'interrupted', reason: STOP_WORDS[why], interrupted: why }; return b; };
   for (const part of parts(list)) {
+    if (signal?.aborted) return stopped(stopReason(signal)!);
     const left = (o.deadline - o.now()) / 1000;
     if (left < 5) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }
-    const r: PlanResult = await buildPlan(h, { entities: part, maxSeconds: Math.min(left, 30 + 2 * part.length), now: o.now, ...(o.interrupted ? { interrupted: o.interrupted } : {}) });
+    const r: PlanResult = await buildPlan(h, { entities: part, maxSeconds: Math.min(left, 30 + 2 * part.length), now: o.now, ...(signal ? { signal } : {}) });
     add(b.placed, billOf(r.placed)); add(b.cleared, r.started ? r.clear : {});
     b.already += r.already.length; b.turned += r.rotated.length; b.failed.push(...r.failed);
+    if (r.ok && r.interrupted) return stopped(r.interrupted);
     if (!r.ok) { b.stop = { why: /^timeout/.test(r.reason) ? 'time' : 'failed', reason: r.reason }; return b; }
-    if (r.interrupted) { b.stop = { why: 'chat', reason: 'a chat line is waiting' }; return b; }
     if (r.next) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }
   }
   return b;
@@ -332,12 +337,13 @@ export type LayOptions = {
   underground: boolean;
   dryRun?: boolean;
   maxSeconds?: number;
-  interrupted?: () => Promise<boolean>;
+  /** Aborted (rig/src/cancel.ts): the call ends within a moment as ok with what stands so far and interrupted: the reason. Default: the signal of the call it runs in. */
+  signal?: AbortSignal;
   now?: () => number;
 };
 type LaySummary = { tiles?: number; turns?: number; undergrounds?: number; needs?: Record<string, number>; missing?: Record<string, number>; end?: Pos; endDirection?: Dir;
   placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number };
-export type LayResult = ({ ok: true; interrupted?: 'chat'; next?: string } & LaySummary) | ({ ok: false; reason: string } & LaySummary);
+export type LayResult = ({ ok: true; interrupted?: StopReason; next?: string } & LaySummary) | ({ ok: false; reason: string } & LaySummary);
 export const ROUTE_MAX_SECONDS = 240;
 /** Longest run asked for, as tiles straight across and down. */
 export const MAX_RUN = 300;
@@ -350,7 +356,13 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
     ...(route ? { tiles: route.length, turns: route.turns, undergrounds: route.undergrounds, needs: route.bill, end: tileOf(route.entities[route.entities.length - 1]), endDirection: route.entities[route.entities.length - 1].direction } : {}),
     ...(Object.keys(missing).length ? { missing } : {}), placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
   });
-  const fail = (reason: string): LayResult => ({ ok: false, reason, ...summary() });
+  const signal = o.signal ?? runningSignal();
+  const stopped = (why: StopReason): LayResult => ({
+    ok: true, interrupted: why, ...summary(),
+    next: `${why === 'chat' ? 'stopped for a chat line: answer it, then' : `stopped (${STOP_WORDS[why]}):`} call route_belt again with the same ends, it continues`,
+  });
+  // A look or a click that ran into a stop is no failure of its own.
+  const fail = (reason: string): LayResult => (signal?.aborted ? stopped(stopReason(signal)!) : { ok: false, reason, ...summary() });
   try {
     const A = tileOf(o.from), B = tileOf(o.to);
     if (![A.x, A.y, B.x, B.y].every(Number.isFinite)) return fail('from and to need finite coordinates');
@@ -386,13 +398,15 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
     if (o.dryRun) return { ok: true, ...summary() };
     if (Object.keys(missing).length) return fail(`not started: the bag is short of ${said(missing)}`);
     h.looks.memory.remember('route', key, route, { tick: (await h.self()).tick, wall: now() });
-    await buildParts(h, route.entities, { deadline, now, interrupted: o.interrupted, into: b });
+    await buildParts(h, route.entities, { deadline, now, signal, into: b });
     if (!b.stop) return { ok: true, ...summary() };
+    if (b.stop.interrupted) return stopped(b.stop.interrupted);
     if (b.stop.why === 'failed') return fail(b.stop.reason);
-    return { ok: true, ...(b.stop.why === 'chat' ? { interrupted: 'chat' as const } : {}), next: `${b.stop.reason}: call route_belt again with the same ends, it continues`, ...summary() };
+    return { ok: true, next: `${b.stop.reason}: call route_belt again with the same ends, it continues`, ...summary() };
   } catch (e) {
     await h.releaseAll().catch(() => {});
     await h.clearCursor().catch(() => {});
+    if (e instanceof Cancelled) return stopped(stopReason(signal) ?? e.why);
     const m = e instanceof Error ? e.message : String(e);
     return fail(/no character|character is nil|nil value/i.test(m) ? 'no character' : `error: ${m}`);
   }

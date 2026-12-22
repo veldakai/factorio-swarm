@@ -10,6 +10,7 @@ import { Looks } from '../../../rig/src/looks.ts';
 import { Board } from '../../src/board.ts';
 import { guardTools } from '../../src/board-tools.ts';
 import { guardHands } from '../../src/hands-guard.ts';
+import { callTool } from '../../src/loop.ts';
 import { Ownership } from '../../src/ownership.ts';
 import { defaultTools } from '../../src/tools.ts';
 
@@ -33,7 +34,7 @@ await new Promise((r) => setTimeout(r, 1000));
 test('through both guards: stopped by a chat line, then built round the chests and owned', async () => {
   const input = { from_x: o.x + 3, from_y: o.y, to_x: o.x + 18, to_y: o.y, end_direction: 'south', undergrounds: false, dry_run: false, reason: '' };
   chat = true;
-  const cut = await tool.run(hands, input) as any;
+  const cut = (await callTool(tool, hands, input, { limitMs: 120_000 })).result as any; // the tool's watch runs as in the loop
   assert.deepEqual([cut.ok, cut.interrupted, cut.placed], [true, 'chat', {}], JSON.stringify(cut));
   chat = false;
   const r = await tool.run(hands, input) as any;
