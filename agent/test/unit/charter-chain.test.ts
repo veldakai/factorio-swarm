@@ -45,7 +45,7 @@ test('the loader follows next: an unknown name and a cycle fail at load with a c
 test('the shipped chain: electric-start-1 has next starter-base-60, the burner charters have none, and the signature is unchanged', () => {
   assert.equal(loadCharter('electric-start-1').next, 'starter-base-60');
   assert.deepEqual(charterChain(loadCharter('electric-start-1')).map((c) => c.name), ['electric-start-1', 'starter-base-60']);
-  assert.deepEqual(loadCharter('electric-start-1').playbooks, ['electric-start', 'burner-power', 'burner-city']);
+  assert.deepEqual(loadCharter('electric-start-1').playbooks, ['electric-start', 'burner-power', 'burner-city', 'road-to-the-edge']);
   assert.deepEqual(loadCharter('science-line-1').playbooks, ['science-line']);
   for (const n of ['electric-start-1', 'science-line-1', 'starter-base-60']) for (const p of loadCharter(n).playbooks ?? []) assert.ok(fs.existsSync(path.join(PLAYBOOKS_DIR, p + '.md')), n + ': playbook file ' + p);
   for (const n of ['burner-city-2', 'burner-city-3', 'science-line-1', 'starter-base-60']) assert.equal(loadCharter(n).next, undefined, n);
