@@ -50,7 +50,7 @@ export function runCases(file: string): { d: Decision; input: Record<string, str
     if (d.task !== taskKey) {
       taskKey = d.task; bag = 'not looked at yet'; known = 'none yet'; prev = [];
       const first = String(rec.request.messages[0]?.content ?? '');
-      const at = first.indexOf('Your goal now:');
+      const at = first.search(/Your goal (?:now|after that):/);
       goal = at >= 0 ? clip(first.slice(at, first.indexOf('When you are done')).replace(/\s+/g, ' ').trim(), 520) : clip(first, 300);
     }
     const note = (rec.request.messages as any[]).filter((m) => typeof m.content === 'string' && m.content.startsWith('Fuel upkeep')).map((m) => clip(m.content.replace(/\s+/g, ' '), 260)).join(' ') || 'none';

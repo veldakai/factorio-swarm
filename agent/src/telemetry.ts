@@ -86,7 +86,7 @@ export class Telemetry {
   /** The first request of a task: the goal it works on and what counts as done, for the live view (a task span only ends with the task). */
   noteTaskStart(prompt: string): void {
     try {
-      const goal = /^Your goal now: (.+)$/m.exec(prompt)?.[1] ?? cut(prompt.replace(/\s+/g, ' '), 200);
+      const goal = /^Your goal (?:now|after that): (.+)$/m.exec(prompt)?.[1] ?? cut(prompt.replace(/\s+/g, ' '), 200);
       const check = (/^It counts as done when (.+)$/m.exec(prompt)?.[1] ?? '').replace(/\s*Only what you have looked at counts.*$/, '');
       this.queue(this.logs, { atMs: Date.now(), severity: 'INFO', body: `task goal: ${cut(goal, 300)}${check ? ` | done when ${cut(check, 300)}` : ''}`, traceId: this.traceIds[0] ?? '', spanId: '',
         attrs: { 'swarm.agent': this.o.agent, 'swarm.run': this.o.run, 'swarm.kind': 'task', 'swarm.goal': cut(goal, 300), 'swarm.check': cut(check, 300) } });

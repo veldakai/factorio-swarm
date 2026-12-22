@@ -19,6 +19,8 @@ export const PRICES: Record<string, Price> = {
   'jev-1.13.0': { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0, fallback: false },
   'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, fallback: false },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, fallback: true },
+  'claude-sonnet-5-6': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, fallback: true },
+  'claude-opus-5-6': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, fallback: true },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, fallback: true },
   'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, fallback: true },
 };

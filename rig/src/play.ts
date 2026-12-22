@@ -664,7 +664,7 @@ export function currentGoal(agent: string, sinceMs: number, root: string = RUNTI
     fs.readSync(fd, buf, 0, len, size - len);
     for (const l of buf.toString('utf8').split('\n').reverse()) {
       if (!/"from":0\b/.test(l)) continue;
-      const m = /Your goal now: ([^\\\n]{1,160})/.exec(l);
+      const m = /Your goal (?:now|after that): ([^\\\n]{1,160})/.exec(l);
       if (m) return m[1].trim();
     }
   } finally { fs.closeSync(fd); }

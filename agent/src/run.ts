@@ -11,6 +11,8 @@ import { parseRunArgs, type RunArgs } from './args.ts';
 import { Budget, costUsd } from './budget.ts';
 import { runTask, type Outcome, type RunTaskOptions } from './loop.ts';
 import { AnthropicModel, type Model } from './model.ts';
+import { TwoModels } from './two-models.ts';
+import { STRONG_CAP_USD_PER_HOUR, STRONG_MODEL } from './defaults.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { makeDeathWatch, type DeathHands } from './death.ts';
@@ -244,7 +246,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
     // follow-up step follows the task, with only the chat tool; when that yields nothing too, the agent types a coded line (Ears.settle, span chat_fallback).
     const task = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
-      title = goal.match(/^Your goal now: (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
+      if (model instanceof TwoModels) model.begin(goal);
+      title = goal.match(/^Your goal (?:now|after that): (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
       // Safety net: owed lines the in-task follow-up (loop.ts) did not settle (the task ended on a text reply, a timeout, an error) are settled here, also when runTask throws.
       try { return await runTask(taskOpts(goal, t, hooks)); }
       finally {
@@ -400,6 +403,9 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   let model: Model;
   try {
     model = new AnthropicModel({ model: a.model });
+    if (a.stay && /haiku/.test(model.id)) {
+      model = new TwoModels({ every: model, strong: new AnthropicModel({ model: STRONG_MODEL, effort: 'low' }), budget: new Budget({ capUsdPerHour: STRONG_CAP_USD_PER_HOUR, file: path.join(RUNTIME, 'agents', a.agent, 'strong-spend.json') }) });
+    }
   } catch (e) {
     throw new Error(`cannot set up the model (${(e as Error).message.replace(/\s+/g, ' ').slice(0, 160)}): set ANTHROPIC_API_KEY or run \`ant auth login\``);
   }
