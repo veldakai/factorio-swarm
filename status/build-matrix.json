@@ -650,7 +650,7 @@
           "title": "A play session recovers lost clients and tells when the model is unreachable",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "re-review of 7a3baf7..8511565"
+          "note": "recovery under CPU load, refusal pause, failed ps"
         },
         {
           "id": "gear-up",
@@ -1377,7 +1377,7 @@
           "title": "What biters destroy is noticed and built again",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "Team notes destroyed entities and one agent rebuilds them"
+          "note": "review of 8511565..08e2ef8"
         }
       ]
     },
