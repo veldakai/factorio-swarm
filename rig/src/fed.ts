@@ -2,7 +2,7 @@
 // A marked machine is left out of hand-fuelling until looks show it without fuel for more than two game minutes: then the feed is
 // broken, that is said once, and the machine may be fuelled by hand. Kept in Memory (kind 'fed'), so it survives a restart.
 import type { Clock, Memory } from './memory.ts';
-import type { Hovered, Pos } from './senses.ts';
+import type { Box, Hovered, Pos } from './senses.ts';
 
 export const FED_DRY_TICKS = 7200;
 export type FedMachine = { name: string; position: Pos };
@@ -74,4 +74,36 @@ export function brokenFeeds(memory: Memory, now: Clock): string[] {
     out.push(`broken feed: the ${m.name} at ${m.position.x}, ${m.position.y} has had no fuel for over 2 minutes although a belt should feed it; check the belt and its inserter, fuel it by hand until then`);
   }
   return out;
+}
+
+const INSERTER = /^(burner-|fast-|bulk-|stack-|long-handed-)?inserter$/;
+const SOURCE = /(transport-belt|underground-belt|splitter|chest|furnace|assembling-machine-\d|mining-drill)$/;
+/** The side an inserter picks up from, by its direction (16 directions, north is up). */
+const SIDE: Record<number, Pos> = { 0: { x: 0, y: -1 }, 4: { x: 1, y: 0 }, 8: { x: 0, y: 1 }, 12: { x: -1, y: 0 } };
+type Thing = { name: string; position: Pos; direction?: number; box?: Box };
+
+/**
+ * Whether the screens and looks this agent remembers show an inserter that puts into this machine from a belt, a machine or a
+ * chest: its fuel arrives by itself. The one check of this kind, so that a sense of what runs by itself can replace it.
+ */
+export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
+  const screens = memory.keys('around').map((k) => memory.recall<{ rect?: { left_top: Pos; right_bottom: Pos }; entities?: Thing[] }>('around', k, ZERO)!);
+  const things: (Thing & { tick: number })[] = screens.flatMap((s) => (s.value.entities ?? []).map((e) => ({ ...e, tick: s.tick })));
+  for (const kind of ['at', 'placed']) for (const k of memory.keys(kind)) { const f = memory.recall<Partial<Thing>>(kind, k, ZERO)!; if (f.value?.name && f.value.position) things.push({ ...(f.value as Thing), tick: f.tick }); }
+  const covers = (t: Thing, p: Pos) => (t.box
+    ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
+    : Math.max(Math.abs(p.x - t.position.x), Math.abs(p.y - t.position.y)) < (/furnace$|drill$/.test(t.name) ? 1 : 0.6));
+  const machine: Thing = things.find((t) => t.box && same(t, m)) ?? m;
+  /** A later screen that shows the spot without this inserter: it was taken away. */
+  const gone = (i: Thing & { tick: number }) => screens.some((s) => {
+    const r = s.value.rect, p = i.position;
+    return s.tick > i.tick && !!r && p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y && !(s.value.entities ?? []).some((e) => same(e, i));
+  });
+  return things.some((i) => {
+    const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
+    if (!v) return false;
+    const reach = i.name.startsWith('long-handed') ? 2 : 1, p = i.position;
+    const pickup = { x: p.x + v.x * reach, y: p.y + v.y * reach };
+    return covers(machine, { x: p.x - v.x * reach * 1.2, y: p.y - v.y * reach * 1.2 }) && things.some((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, pickup)) && !gone(i);
+  });
 }

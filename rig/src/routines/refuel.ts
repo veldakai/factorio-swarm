@@ -77,6 +77,8 @@ export type RefuelOptions = {
   lookOnly?: boolean;
   /** Takes these items out of every visited machine that holds more than `above` of one (a furnace with a full output slot). Needs takeFrom in the hands. */
   collect?: { items: string[]; above: number };
+  /** Machines the caller knows get their fuel by themselves: visited if listed, never fuelled. */
+  leave?: (m: Machine) => boolean;
   /** Aborted (rig/src/cancel.ts): the round ends as ok with the rows so far and interrupted: the reason; the rest is listed as not visited. Default: the signal of the call it runs in. */
   signal?: AbortSignal;
   now?: () => number;
@@ -461,7 +463,7 @@ export async function refuelRound(h: RefuelHands, o: RefuelOptions = {}): Promis
   let tickNow = 0;
   const feeds: string[] = [];
   const feedsFound = () => { feeds.push(...brokenFeeds(h.looks.memory, { tick: tickNow, wall: 0 })); return feeds.length ? { feeds } : {}; };
-  const byBelt = (m: Machine) => { const s = fedState(h.looks.memory, m, { tick: tickNow, wall: 0 }); return s === 'fed' || s === 'check'; };
+  const byBelt = (m: Machine) => { const s = fedState(h.looks.memory, m, { tick: tickNow, wall: 0 }); return s === 'fed' || s === 'check' || !!o.leave?.(m); };
   const summary = (): Summary => ({ ...feedsFound(), item, ...(boilerLine ? { boiler: boilerLine } : {}), ...(fetchOut.length ? { fetch: fetchOut } : {}), target, reserve, carried, left, machines: rows, unreachable, seconds: r1((now() - t0) / 1000), routine: REFUEL.name, version: REFUEL.version });
   const fail = (reason: string): RefuelResult => ({ ok: false, reason, ...summary() });
   if (!Number.isInteger(target) || target < 1) return fail('target must be a whole number of at least 1');

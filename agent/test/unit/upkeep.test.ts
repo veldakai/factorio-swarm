@@ -358,15 +358,14 @@ test('when the run-wide cap is reached the model is told once that upkeep has st
   assert.equal(await r.up.step(), undefined);
 });
 
-test('an idle observation is believed for 300 s; older than that the machine is unknown and is visited', async () => {
+test('an idle observation is believed for 300 s; older than that the machine is unknown but that alone is no trip', async () => {
   const r = rig();
   see(r.memory, hover({ status: 'waiting_for_source_items', fuel: [{ name: 'coal', count: 50 }] }), 0);
   r.st.tick = 60 * 300; // exactly 300 s old: still believed full
   assert.equal(await r.up.step(), undefined);
   r.st.tick = 60 * 300 + 1;
-  const rep = (await r.up.step())!;
-  assert.ok(rep.ran);
-  assert.match(rep.line, /seen idle 5 min ago, state unknown/);
+  assert.equal(await r.up.step(), undefined);
+  assert.deepEqual(r.st.calls, []);
   const e = estimateFuel(r.memory, { tick: 60 * 300, wall: 0 }, burn)[0];
   assert.equal(e.unknown, false);
   assert.equal(estimateFuel(r.memory, { tick: 60 * 300 + 1, wall: 0 }, burn)[0].unknown, true);

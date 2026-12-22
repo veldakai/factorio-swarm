@@ -583,8 +583,14 @@ driver runs the same routine in its final sequence and, as fuel upkeep, between 
 
 **Fuel estimate.** `estimateFuel` gives, per burner machine the agent looked at, the seconds of burning left: the fuel the
 look showed (items times their energy from `data/gamedata.json`) divided by the machine's power, less the time since the look.
-A machine seen idle (waiting for items, no ore, output full) burns nothing, so its estimate does not fall for 300 s; an older idle look is unknown and the machine is visited. A stale look
-still counts; the next look replaces the estimate. A machine that was only placed has no estimate.
+A machine seen idle (waiting for items, no ore, output full) burns nothing, so its estimate does not fall. That it is idle is no reason for a trip: upkeep walks to a
+machine seen low, or one that was working and whose burn time says it must be low now.
+
+Upkeep also leaves a machine alone when a screen or look it remembers shows an inserter putting into it from a belt, a machine or a chest (`suppliedByInserter` in
+`rig/src/fed.ts`; the boiler keeps its own rule). Such a machine seen with no fuel is not walked to; the model is told once
+(`coal does not reach N furnaces near X,Y: look at the belt`). What the belt carries is not checked, and an inserter the agent never saw is not known (not verified in a game).
+
+A stale look still counts; the next look replaces the estimate. A machine that was only placed has no estimate.
 
 **Upkeep thresholds** (`agent/src/upkeep.ts`, game time):
 
