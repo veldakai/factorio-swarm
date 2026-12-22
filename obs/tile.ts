@@ -98,7 +98,7 @@ export function activityOf(tool: string, a: Record<string, unknown>, ctx: Ctx): 
     case 'look_patch_richness': return 'checking how rich the ore is';
     case 'look_inventory': case 'look_crafting': return 'checking the bag';
     case 'look_research': case 'look_technologies': return 'reading the tech tree';
-    case 'start_research': return `starting research${name ? ' on ' + name : ''}`;
+    case 'start_research': { const list = Array.isArray(a.names) ? a.names.map(nice).filter(Boolean).join(', ') : name; return `starting research${list ? ' on ' + list : ''}`; } // name: old records
     case 'wait': { const g = ctx.goal.toLowerCase(); return /plate/.test(g) ? 'waiting for plates' : /furnace/.test(g) ? 'waiting for the furnaces' : /drill/.test(g) ? 'waiting for the drills' : 'waiting for the machines'; }
     case 'finish_task': return 'reporting back';
     case 'board_message': return 'talking with the team';

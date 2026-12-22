@@ -93,10 +93,13 @@ the board and its clock starts anew. Duties are kept in the saved Memory.
 The CLI prints the outcome line (`complete`, `partial`, `stuck`, `blocked` or `stopped (reason)`), one line per finished stage with its outcome (`stage 1 of 2: NAME partial after 900 s`), one line per goal with state and reason, one per claim, tasks, steps and cost, the trace path, and `summary outcome=… goals=DONE/TOTAL steps=N cost=USD seconds=S` for scripts. Exit code 1 for `stuck`, `blocked` and any `stopped` except the step cap (`capped`), 0 otherwise. The complete line counts the goals the tree lists (`all 6 goals done (5 tasks, 1 milestones)`), later goals apart. Code: `agent/src/driver.ts`.
 **Labs do not stand still** (`agent/src/research-duty.ts`; unit-tested, the whole duty not yet seen live with a
 model). Each task's prompt ends with a state line: `Research: automation-2 40%, 2 queued behind it.` or
-`Research: LABS IDLE`. When nothing is researched, or nothing is queued behind the current one, one agent (a
-board claim) opens the technology screen and the production window and gets a job: queue up to 4 of the
-technologies startable with the science packs being made. It comes between model steps, or as a turn of its
-own in stay mode; again after 90 s if still open, after 5 minutes when nothing can be started.
+`Research: LABS IDLE`. Current research and percent are what the top right of the screen shows; the queue is
+what this agent saw at its last look at the technology screen (left out of the line when not known). When
+nothing is researched, or nothing is queued behind the current one, one agent (a board claim of its own, which
+fuel rounds leave alone) opens the technology screen and the production window and gets a job: queue up to 4 of
+the technologies startable with the science packs being made. Technologies finished by an action are always
+named with what they need. The job comes between model steps, or as a turn of its own in stay mode; again
+after 90 s if still open. When nothing can be started, the whole team waits 5 minutes.
 
 **Fuel rounds are shared (team; unit-tested, not yet seen live).** Before an upkeep round an agent claims its machines on the board for the round's time plus 30 s, and a teammate leaves those out of its own. Afterwards it notes what each holds; a teammate reckons the fuel from that when it is newer than its own look, never for a goal check. The final supply still visits all. Without a board, or when it fails, each agent walks its own round.
 

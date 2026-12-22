@@ -51,6 +51,8 @@ test('activityOf: phrases for the tools, and nothing for tools that say nothing 
   assert.equal(activityOf('walk_to', {}, { goal: 'x', others: [] }), 'walking across the map');
   assert.equal(activityOf('gather', { resource: 'stone', count: 5 }, ctx), 'hand-mining stone');
   assert.equal(activityOf('gather', { resource: 'wood' }, ctx), 'chopping trees');
+  assert.equal(activityOf('start_research', { names: ['automation-2', 'lamp'] }, ctx), 'starting research on automation 2, lamp');
+  assert.equal(activityOf('start_research', { name: 'lamp' }, ctx), 'starting research on lamp'); // old records
   assert.equal(activityOf('craft', { recipe: 'stone-furnace', count: 2 }, ctx), 'crafting 2 stone furnaces');
   assert.equal(activityOf('craft', { recipe: 'wooden-chest', count: 1 }, ctx), 'crafting a wooden chest');
   assert.equal(activityOf('place', { item: 'iron-chest' }, ctx), 'placing an iron chest');

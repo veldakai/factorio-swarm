@@ -7,6 +7,10 @@ import { startResearch } from '../../src/tools.ts';
 import type { ResearchView } from '../../../rig/src/research.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 import { fakeHands } from './helpers.ts';
+import { Board } from '../../src/board.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const RED = 'automation-science-pack', GREEN = 'logistic-science-pack';
 const tech = (name: string, packs: string[], unlocks: string[] = []) => ({ name, units: 40, seconds: 30, packs: Object.fromEntries(packs.map((p) => [p, 1])), progress: 0, unlocks });
@@ -16,7 +20,7 @@ const view = (queue: string[], available = [tech('automation-2', [RED, GREEN], [
 const duty = (o: { queue: string[]; seen?: ResearchView } & Partial<Pick<DutyOptions, 'claim' | 'trouble'>>) => {
   let t = 0, looks = 0;
   const d = researchDuty({
-    glance: async () => ({ current: view(o.queue).current, queue: o.queue }),
+    glance: async () => view(o.queue).current,
     view: async () => { looks++; return o.seen ?? view(o.queue); },
     packs: async () => [RED, GREEN], goals: async () => ['green science at 60 a minute'], now: () => t,
     ...(o.claim ? { claim: o.claim } : {}), ...(o.trouble ? { trouble: o.trouble } : {}),
@@ -25,8 +29,9 @@ const duty = (o: { queue: string[]; seen?: ResearchView } & Partial<Pick<DutyOpt
 };
 
 test('the state line says name, percent and how many wait, or LABS IDLE', () => {
-  assert.equal(researchState({ current: { name: 'lamp', progress: 0.404 }, queue: ['lamp', 'radar'] }), 'Research: lamp 40%, 1 queued behind it.');
-  assert.match(researchState({ current: null, queue: [] }), /LABS IDLE/);
+  assert.equal(researchState({ name: 'lamp', progress: 0.404 }, undefined), 'Research: lamp 40%.');
+  assert.equal(researchState({ name: 'lamp', progress: 0.404 }, ['lamp', 'radar']), 'Research: lamp 40%, 1 queued behind it.');
+  assert.match(researchState(null, []), /LABS IDLE/);
 });
 
 test('idle labs and a queue about to end give the job, with what can be started with the packs made; two queued give none', async () => {
@@ -39,7 +44,10 @@ test('idle labs and a queue about to end give the job, with what can be started 
   }
   const full = duty({ queue: ['lamp', 'radar'] });
   assert.equal(await full.d.job(), undefined);
-  assert.equal(full.looks(), 0, 'no look at the screen');
+  full.wait(AGAIN_MS);
+  assert.equal(await full.d.job(), undefined);
+  assert.equal(full.looks(), 1, 'the queue is remembered from the one look');
+  assert.equal(await full.d.line(), 'Research: lamp 40%, 1 queued behind it.');
 });
 
 test('one agent of the team: a taken claim means no look and no job', async () => {
@@ -61,7 +69,7 @@ test('the job comes again after AGAIN_MS, and only after STUCK_MS when nothing c
 
 test('no job in a fight or when the screen cannot be looked at or read', async () => {
   assert.equal(await duty({ queue: [], trouble: () => true }).d.job(), undefined);
-  const busy = researchDuty({ glance: async () => ({ current: null, queue: [] }), view: async () => undefined, packs: async () => undefined, goals: async () => [] });
+  const busy = researchDuty({ glance: async () => null, view: async () => undefined, packs: async () => undefined, goals: async () => [] });
   assert.equal(await busy.job(), undefined);
   const broken = researchDuty({ glance: async () => { throw new Error('dead'); }, view: async () => view([]), packs: async () => undefined, goals: async () => [] });
   assert.equal(await broken.job(), undefined);
@@ -88,4 +96,42 @@ test('start_research is not ended by the defence alarm (a call far away) when ne
   assert.equal(far.why, undefined);
   const near = await callTool(startResearch, fakeHands({}, slow).hands, { names: ['lamp'] }, { limitMs: 5000, defence, near: () => async () => true });
   assert.equal(near.why, 'alarm');
+});
+
+/** Three agents over one board for an hour, a step every 10 s, each on a fuel round between its steps. */
+async function teamHour(seen: ResearchView) {
+  let t = 0;
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'research-board-')), { now: () => t });
+  const jobs: { agent: string; at: number }[] = [];
+  const team = ['ada', 'bo', 'cy'].map((agent) => ({ agent, duty: researchDuty({
+    glance: async () => seen.current, view: async () => seen, packs: async () => [RED, GREEN], goals: async () => [],
+    claim: (ms) => board.claimResearch(agent, ms), now: () => t,
+  }) }));
+  for (; t < 60 * 60_000; t += 10_000) {
+    for (const a of team) {
+      await board.claimFuel(a.agent, [`drill-${a.agent}`], 60_000);
+      if (await a.duty.job()) jobs.push({ agent: a.agent, at: t });
+      await board.endFuel(a.agent, []);
+    }
+  }
+  return jobs;
+}
+const gaps = (jobs: { at: number }[]) => jobs.slice(1).map((j, i) => j.at - jobs[i].at);
+
+test('a simulated hour, three agents with fuel rounds: one agent holds the job, a fuel round does not free it', async () => {
+  const jobs = await teamHour(view([]));
+  assert.equal(jobs.length, 60 * 60_000 / AGAIN_MS);
+  assert.ok(gaps(jobs).every((g) => g >= AGAIN_MS));
+});
+
+test('a simulated hour, three agents, nothing to start: the team gets the job every 5 minutes, not each agent', async () => {
+  const jobs = await teamHour(view([], []));
+  assert.equal(jobs.length, 12);
+  assert.ok(gaps(jobs).every((g) => g >= STUCK_MS));
+});
+
+test('technologies finished by an action are named also when something can be started', async () => {
+  const text = await duty({ queue: [], seen: { ...view([]), by_action: [{ name: 'oil-processing', trigger: 'mine-entity crude-oil' }] } }).d.job();
+  assert.match(text!, /automation-2/);
+  assert.match(text!, /oil-processing \(mine-entity crude-oil\)/);
 });

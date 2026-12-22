@@ -116,7 +116,7 @@ test('two technologies in one visit; then the duty on an empty queue offers what
   await resetResearch(); await sleep(500);
   const looks = new Looks(p, new Memory());
   const duty = researchDuty({
-    glance: () => researchGlance(p), goals: async () => ['launch a rocket'],
+    glance: async () => (await researchGlance(p)).current, goals: async () => ['launch a rocket'],
     view: async () => { const v = await looks.technologies({ refresh: true }); return v.ok ? v.value : undefined; },
     packs: async () => ['automation-science-pack'],
   });

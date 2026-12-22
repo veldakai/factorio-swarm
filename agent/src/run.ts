@@ -309,7 +309,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // Research never stands still (research-duty.ts): one line of state for every task, and the job of filling the queue.
     const research = conn.tick ? researchDuty({
-      glance: () => researchGlance(powerHands(hands) as unknown as Player),
+      glance: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, // the queue is not on screen: not used
       view: async () => {
         const s = await hands.self();
         if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
@@ -321,7 +321,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const made = v.ok ? v.value.rows.filter((x) => x.item.endsWith('-science-pack') && (x.produced > 0 || x.consumed > 0)).map((x) => x.item) : [];
         return made.length ? made : undefined;
       },
-      ...(d.board && a.team ? { claim: async (ms: number) => (await d.board!.claimFuel(a.agent, ['research-queue'], ms)).length > 0 } : {}),
+      ...(d.board && a.team ? { claim: async (ms: number) => d.board!.claimResearch(a.agent, ms) } : {}),
       goals: async () => [...(charter ? [charter.text] : []), ...((await orders?.().catch(() => undefined)) ?? [])],
       trouble: () => recentTrouble(),
     }) : undefined;
