@@ -81,5 +81,7 @@ export function readJson<T>(file: string): T | undefined {
 }
 
 export function writeJson(file: string, value: unknown): void {
-  fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+  const tmp = `${file}.${process.pid}.tmp`; // a kill during the write leaves the old file whole
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
+  fs.renameSync(tmp, file);
 }
