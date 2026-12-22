@@ -240,13 +240,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (combat && conn.memory && conn.tick) {
     stocks = new Stocks({ agent: a.agent, memory: conn.memory, tick: conn.tick, opened: () => hands.opened(), ...(d.board && a.team ? { board: d.board } : {}) });
     armed = armer({ stocks, hands: armHandsOf(powerHands(hands) as unknown as Player), combat, tick: conn.tick, agent: a.agent, memory: conn.memory, ...(d.board && a.team ? { board: d.board } : {}),
-      look: (chest) => hands.looks.at(chest, { refresh: true }) });
+      look: (chest) => hands.looks.at(chest, { refresh: true }), stop: hands as StopHands,
+      // ears and ordersTold are set before anything here can run
+      interrupt: async () => !!(await ears?.waiting()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
   }
   // Said before each model step: own magazines and where the stocks are; on a call to an attack, what was fetched for it first.
-  const armLines = async (called: string | undefined, signal?: AbortSignal): Promise<string | undefined> => {
+  const armLines = async (called: string | undefined, signal?: AbortSignal, first?: boolean): Promise<string | undefined> => {
     if (!armed || !stocks || !combat) return undefined;
     try {
-      const got = called && !/answers it\. Keep on/.test(called) ? await coded(() => armed!.urgent(signal)) : undefined;
+      const got = !first && called && !/answers it\. Keep on/.test(called) ? await coded(() => armed!.urgent(signal, attack?.place?.())) : undefined;
       const c = await combat();
       return [got, c.health === null ? undefined : await stocks.line(c.magazines + c.spare)].filter(Boolean).join('\n') || undefined;
     } catch { return undefined; }
@@ -315,7 +317,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
-      ...(ears || wired || attack || armed || hooks?.beforeStep ? { beforeStep: async (signal) => { const call = await attack?.line(); return [call, await armLines(call, signal), await newOrders(), await wired?.beforeStep(), await ears?.poll(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; } } : {}),
+      ...(ears || wired || attack || armed || hooks?.beforeStep ? { beforeStep: async (signal) => {
+        const call = await attack?.line(), order = await newOrders(), board = await wired?.beforeStep(), heard = await ears?.poll();
+        return [call, await armLines(call, signal, !!(order || heard)), order, board, heard, await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+      } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
     // follow-up step follows the task, with only the chat tool; when that yields nothing too, the agent types a coded line (Ears.settle, span chat_fallback).

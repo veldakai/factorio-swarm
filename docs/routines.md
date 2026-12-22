@@ -524,7 +524,8 @@ turrets, physical damage 1 and 2 and shooting speed 1, evolution 0.15, submachin
 
 A duty with no model call (`agent/src/stocks.ts`; taking: `rig/src/routines/arm.ts`). Live
 tested peaceful: 500 magazines in a chest 60 tiles away, 200 taken in 7 s (Factorio 2.1.25,
-background profile). Not tested in an attack or with three agents in a game.
+background profile). Not tested in an attack or with three agents in a game; three agents, two
+stocks and attacks are simulated in `agent/test/unit/stocks.test.ts`.
 
 A stock is a chest an agent saw inside (hover, open window): firearm and piercing magazines,
 gun turrets, repair packs, walls. Team agents keep the list on the board. The newest look
@@ -532,10 +533,12 @@ wins; an emptied chest goes off. Machines' own inventories are not stocks.
 
 | When | Rule |
 | --- | --- |
-| Quiet, under 60 magazines | walks to the nearest stock and takes 200, or half of a stock under 200; a try per 2 game minutes, doubling after failures |
-| Call to an attack or self-defence, under 20 | fetches first if a stock is within 80 tiles, at most 15 s; not with a biter within 8 tiles or while being bitten |
-| Biters seen in the last minute | no walk to a stock at them or with them on the way |
-| No stock known | hovers up to 3 chests it knows, those beside assembling machines first |
+| Quiet, under 60 magazines | walks to the nearest stock that holds enough to reach 60 (else the nearest with any) and takes 200, or half of a smaller stock but at least what reaches 60; a try per 2 game minutes; a walk of at most 30 s |
+| A stock that failed (no way there, gone window) | this agent skips it for 10 minutes; the board line says who could not get it. The skip does not survive a restart |
+| A new order or a chat line | handled first: no walk starts, one under way ends |
+| Call to an attack or self-defence, under 20 | fetches first if a stock is within 80 tiles, at most 15 s; not with a biter within 8 tiles or while being bitten; no stock toward or beyond the attack; 2 minutes' wait after a fetch that got nothing |
+| Biters seen, an alert or a loss in the last minute | no walk to a stock at them or with them on the way |
+| No stock known | hovers up to 3 chests it knows, those beside assembling machines first; a search that finds nothing doubles its wait |
 | Rebuilding turrets | fetches the job's turrets and 10 magazines each before the model gets the job |
 | Every model step | one line: own magazines, stocks with place and count |
 

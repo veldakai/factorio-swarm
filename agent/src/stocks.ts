@@ -2,6 +2,8 @@
 // at (the looks write them to Memory); it goes on the team board, newest look wins, an emptied chest leaves the list. An agent
 // low on magazines walks to the nearest one and takes its share by itself (no model call), before a call to an attack as well,
 // and the rebuilding of turrets is supplied the same way. With no stock known it hovers the chests it knows, a few per try.
+// A stock that can bring the agent to ARM_BELOW goes before a nearer one that cannot; one that failed is left alone for a while;
+// a new order or a chat line ends a walk. What this agent skips is kept in the process only (the mark for the team is on the board).
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Combat } from '../../rig/src/combat.ts';
@@ -9,6 +11,7 @@ import { takeStock, type ArmHands } from '../../rig/src/routines/arm.ts';
 import { recentTrouble } from './self-defence.ts';
 import type { Board, StockBook } from './board.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
+import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 
 export const MAGAZINES = ['piercing-rounds-magazine', 'firearm-magazine'];
 export const STOCK_ITEMS = [...MAGAZINES, 'gun-turret', 'repair-pack', 'stone-wall'];
@@ -24,13 +27,18 @@ export const DANGER_MS = 60_000;
 export const DANGER_TILES = 20;
 export const URGENT_TILES = 80;
 export const URGENT_MS = 15_000;
+export const QUIET_WALK_MS = 30_000;
+export const SKIP_MS = 10 * 60_000;
+export const URGENT_GAP_MS = 2 * 60_000;
+/** An attack this old no longer counts. */
+const ALERT_TICKS = 60 * 60;
 /** A foe nearer than this is a fight at close range: it is not left to fetch. */
 export const CLOSE_TILES = 8;
 export const LOOKS_PER_TRY = 3;
 const LOOK_AGAIN_TICKS = 10 * 3600;
 const CLAIM_MS = 90_000;
 
-export type Stock = { key: string; name: string; x: number; y: number; items: Record<string, number>; tick: number };
+export type Stock = { key: string; name: string; x: number; y: number; items: Record<string, number>; tick: number; failed?: { by: string; at: number } };
 export type Danger = { x: number; y: number; at: number };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -67,6 +75,14 @@ export function amongBiters(dangers: Danger[], from: Pos, to: Pos, now: number):
   });
 }
 
+/** Whether the stock is at the attack, or lies from here in its direction (short of it or beyond). */
+export function towardAttack(attack: Pos, from: Pos, to: Pos): boolean {
+  if (dist(to, attack) <= DANGER_TILES) return true;
+  const a = dist(from, attack), s = dist(from, to);
+  if (a <= DANGER_TILES || !s) return false;
+  return ((to.x - from.x) * (attack.x - from.x) + (to.y - from.y) * (attack.y - from.y)) / (a * s) > 0.5;
+}
+
 export type StocksOptions = {
   agent: string; memory: Memory; board?: Board; tick: () => Promise<number>;
   /** The window open now, if any: what an agent opened itself counts as seen. */
@@ -77,13 +93,18 @@ export type StocksOptions = {
 export class Stocks {
   private list: Stock[] = [];
   private dangers: Danger[] = [];
+  private readonly skip = new Map<string, number>();
   private readonly o: StocksOptions;
   readonly now: () => number;
   constructor(o: StocksOptions) { this.o = o; this.now = o.now ?? Date.now; }
 
-  /** Biters this agent's own combat read showed. */
-  note(c: Pick<Combat, 'enemies'>): void {
+  /** Biters this agent's own combat read showed, and where its attack alerts of the last minute are. */
+  note(c: Pick<Combat, 'enemies'> & Partial<Pick<Combat, 'alerts' | 'tick'>>): void {
     const at = this.now();
+    for (const a of c.alerts ?? []) {
+      const age = ((c.tick ?? 0) - a.tick) * 1000 / 60;
+      if (age < DANGER_MS && !this.dangers.some((d) => d.x === a.x && d.y === a.y && d.at >= at - age)) this.dangers.push({ x: a.x, y: a.y, at: at - Math.max(0, age) });
+    }
     this.dangers = [...this.dangers.filter((d) => at - d.at < DANGER_MS),
       ...c.enemies.filter((e) => e.kind !== 'unit-spawner' && e.kind !== 'turret').map((e) => ({ x: e.nearest.x, y: e.nearest.y, at }))].slice(-100);
   }
@@ -115,11 +136,28 @@ export class Stocks {
 
   safe(from: Pos, to: Pos): boolean { return !amongBiters(this.dangers, from, to, this.now()); }
 
-  /** The nearest safe stock of one of these items. */
-  nearest(list: Stock[], items: string[], from: Pos, within = Infinity): { stock: Stock; item: string } | undefined {
-    const found = list.filter((s) => items.some((i) => s.items[i]) && dist(from, s) <= within && this.safe(from, s))
-      .sort((a, b) => dist(from, a) - dist(from, b))[0];
-    return found && { stock: found, item: items.find((i) => found.items[i])! };
+  /** Leaves the stock alone for SKIP_MS, and says on the board that it failed. */
+  async fail(key: string): Promise<void> {
+    const at = this.now(), failed = { by: this.o.agent, at };
+    this.skip.set(key, at + SKIP_MS);
+    const mark = (list: Stock[]) => list.map((s) => (s.key === key ? { ...s, failed } : s));
+    this.list = mark(this.list);
+    await this.o.board?.stocks(this.o.agent, (b: StockBook) => { b.list = mark(b.list); }).catch(() => {});
+  }
+
+  /**
+   * The safe stock to go to for one of these items: the nearest that holds at least `need`, else the nearest with any. attack: where
+   * the called attack is, no stock that way.
+   */
+  nearest(list: Stock[], items: string[], from: Pos, o: { need?: number; within?: number; attacks?: Pos[] } = {}): { stock: Stock; item: string } | undefined {
+    const need = o.need ?? 1;
+    return list.flatMap((stock) => {
+      const held = items.filter((i) => stock.items[i]);
+      if (!held.length || dist(from, stock) > (o.within ?? Infinity) || (this.skip.get(stock.key) ?? -Infinity) > this.now() || !this.safe(from, stock)) return [];
+      if (o.attacks?.some((a) => towardAttack(a, from, stock))) return [];
+      const enough = held.find((i) => stock.items[i]! >= need);
+      return [{ stock, item: enough ?? held.sort((a, b) => stock.items[b]! - stock.items[a]!)[0]!, full: !!enough }];
+    }).sort((a, b) => Number(b.full) - Number(a.full) || dist(from, a.stock) - dist(from, b.stock))[0];
   }
 
   /** The line the model reads: its own magazines and where the team's stocks are. */
@@ -127,7 +165,7 @@ export class Stocks {
     const list = await this.sync();
     const parts = STOCK_ITEMS.flatMap((item) => {
       const at = list.filter((s) => s.items[item]).sort((a, b) => b.items[item]! - a.items[item]!);
-      return at.length ? [`${item} ${at.slice(0, 2).map((s) => `${s.items[item]} at ${Math.round(s.x)},${Math.round(s.y)}`).join(' and ')}${at.length > 2 ? ` (+${at.length - 2} more)` : ''}`] : [];
+      return at.length ? [`${item} ${at.slice(0, 2).map((s) => `${s.items[item]} at ${Math.round(s.x)},${Math.round(s.y)}${s.failed && this.now() - s.failed.at < SKIP_MS ? ` (${s.failed.by} could not get it)` : ''}`).join(' and ')}${at.length > 2 ? ` (+${at.length - 2} more)` : ''}`] : [];
     });
     return `You carry ${magazines} magazines. Team stocks: ${parts.length ? `${parts.join('; ')}. Take from these before crafting by hand.` : 'none seen yet.'}`;
   }
@@ -138,27 +176,43 @@ export type ArmOptions = {
   agent: string; memory: Memory; board?: Board;
   /** Hovers a chest on screen, as the model's look does (the fact lands in Memory). */
   look: (chest: { name: string; position: Pos }) => Promise<unknown>;
+  /** A new order or a line of the owner waits: no walk starts, and one under way ends. */
+  interrupt?: () => Promise<boolean>;
+  /** What lets a walk under way be ended. */
+  stop?: StopHands;
 };
 
-/** The share taken of a stock of n: all TAKE when there is that much, else half is left for the others. */
-export const share = (n: number) => (n >= TAKE ? TAKE : Math.floor(n / 2));
+/** The share taken of a stock of n: all TAKE when there is that much, else half is left for the others, but never less than is needed. */
+export const share = (n: number, need = 0) => (n >= TAKE ? TAKE : Math.max(Math.floor(n / 2), Math.min(n, need)));
 
 export function armer(o: ArmOptions) {
   const { stocks, hands } = o;
-  let last = -Infinity, failures = 0;
+  let last = -Infinity, failures = 0, searched = -Infinity, empty = 0, urgentAfter = -Infinity;
+  const interrupted = async () => (await o.interrupt?.().catch(() => false)) === true;
+  const gap = (n: number) => Math.min(ARM_GAP_TICKS * 2 ** Math.max(0, n - 1), MAX_ARM_GAP_TICKS);
+  /** Runs one walk so that an order or a chat line ends it. cut: it was ended. */
+  const cuttable = async <T>(work: (signal?: AbortSignal) => Promise<T>, ms: number, signal?: AbortSignal): Promise<{ value?: T; cut: boolean }> => {
+    if (!o.stop) return { value: await work(signal), cut: false };
+    const r = await stoppable(work, { hands: o.stop, limitMs: ms + 5000, ...(signal ? { signals: [signal] } : {}), watch: async () => ((await interrupted()) ? 'takeover' : undefined) });
+    if (r.error !== undefined && !r.why) throw r.error;
+    return { ...(r.value === undefined ? {} : { value: r.value }), cut: !!r.why };
+  };
   const looked = new Map<string, number>();
   const report = (line: string, ran: boolean, ok: boolean): UpkeepReport => ({ line: `Arming: ${line}`, ran, ok });
   const carried = (c: Combat) => c.magazines + c.spare;
 
   /** Walks there and takes; the chest as the window showed it goes on the list. A claim keeps a teammate off the same chest. */
-  const fetch = async (s: Stock, item: string, howMany: (n: number) => number, p: { signal?: AbortSignal; ms?: number } = {}) => {
+  const fetch = async (s: Stock, item: string, howMany: (n: number) => number, p: { signal?: AbortSignal; ms: number }) => {
     if (o.board && !(await o.board.claimFuel(o.agent, [`arm:${s.key}`], CLAIM_MS).catch(() => [true])).length) return undefined;
-    const r = await takeStock(hands, { name: s.name, position: { x: s.x, y: s.y } }, item, howMany,
-      { ...(p.signal ? { signal: p.signal } : {}), ...(p.ms ? { deadline: stocks.now() + p.ms, now: stocks.now } : {}) });
+    const { value: r, cut } = await cuttable((signal) => takeStock(hands, { name: s.name, position: { x: s.x, y: s.y } }, item, howMany,
+      { ...(signal ? { signal } : {}), deadline: stocks.now() + p.ms, now: stocks.now }), p.ms, p.signal);
+    if (!r) return undefined;
     // a window that showed none of it, and a chest that is gone, take the stock off the list
     const gone = !r.contents && /no such|not found|nothing there|no entity/i.test(r.reason ?? '');
     if (r.contents || gone) await stocks.sync([stockOf(s.name, s, r.contents ?? [], await o.tick())]);
-    return r;
+    // a full bag is no fault of the stock, nor is a walk that was ended
+    if (!r.taken && !r.ok && !gone && !cut && !p.signal?.aborted && !/bag has no room|nothing to take/.test(r.reason ?? '')) await stocks.fail(s.key);
+    return { ...r, cut };
   };
 
   /** Hovers a few chests nobody has looked into: those beside machines first. */
@@ -181,8 +235,9 @@ export function armer(o: ArmOptions) {
     for (const [key, chest] of due) {
       if (signal?.aborted || recentTrouble()) break;
       looked.set(key, tick);
-      const w = await hands.walkTo(chest.position, 10, 30_000);
-      if (!w.ok) continue;
+      const { value: w, cut } = await cuttable(() => hands.walkTo(chest.position, 10, QUIET_WALK_MS), QUIET_WALK_MS, signal);
+      if (cut) break;
+      if (!w?.ok) continue;
       await o.look(chest);
       n++;
     }
@@ -199,40 +254,50 @@ export function armer(o: ArmOptions) {
         stocks.note(c);
         if (c.health === null || carried(c) >= ARM_BELOW) return undefined;
         const tick = await o.tick();
-        if (tick - last < Math.min(ARM_GAP_TICKS * 2 ** Math.max(0, failures - 1), MAX_ARM_GAP_TICKS)) return undefined;
+        if (tick - last < gap(failures) || await interrupted()) return undefined;
         const me = await hands.self();
         if (me.opened !== 'none' || me.cursor) return undefined;
-        let list = await stocks.sync(), found = stocks.nearest(list, MAGAZINES, me.position);
+        const need = ARM_BELOW - carried(c);
+        let list = await stocks.sync(), found = stocks.nearest(list, MAGAZINES, me.position, { need });
         if (!found) {
           last = tick;
-          if (list.some((s) => magazinesIn(s) > 0)) return undefined; // among biters: not now
+          if (list.some((s) => magazinesIn(s) > 0)) return undefined; // among biters, or failed lately: not now
+          if (tick - searched < gap(empty)) return undefined;
+          searched = tick;
           const n = await search(me.position, tick, signal);
-          if (!n) return undefined;
           list = await stocks.sync();
-          found = stocks.nearest(list, MAGAZINES, (await hands.self()).position);
-          if (!found) return report(`looked into ${n} chests, no magazines in them.`, true, false);
+          found = stocks.nearest(list, MAGAZINES, (await hands.self()).position, { need });
+          if (!found) {
+            empty++;
+            return n ? report(`looked into ${n} chests, no magazines in them.`, true, false) : undefined;
+          }
         }
+        empty = 0;
         last = tick;
         const { stock, item } = found;
-        const r = await fetch(stock, item, share, { ...(signal ? { signal } : {}) });
-        if (!r) return undefined; // a teammate is at that chest
+        const r = await fetch(stock, item, (n) => share(n, need), { ms: QUIET_WALK_MS, ...(signal ? { signal } : {}) });
+        if (!r || (r.cut && !r.taken)) return undefined; // a teammate is at that chest, or something came first
         if (r.ok) failures = 0;
-        else if (!signal?.aborted) failures++;
+        else if (!signal?.aborted && /bag has no room/.test(r.reason ?? '')) failures++;
         return report(r.ok ? `took ${r.taken} ${item} from the ${stock.name} at ${stock.x},${stock.y} (you carried ${carried(c)}).` : `could not take ${item} at ${stock.x},${stock.y}: ${r.reason}.`, r.taken > 0, r.ok);
       } catch {
         return undefined; // no character, or a sense that fails: a later boundary tries again
       }
     },
     /** Before a fight or on a call to one: under URGENT_BELOW magazines and a safe stock near, fetch first. */
-    async urgent(signal?: AbortSignal): Promise<string | undefined> {
+    async urgent(signal?: AbortSignal, attack?: Pos): Promise<string | undefined> {
       try {
         const c = await o.combat();
         stocks.note(c);
         if (c.health === null || carried(c) >= URGENT_BELOW) return undefined;
         if (c.enemies.some((e) => e.kind !== 'unit-spawner' && e.kind !== 'turret' && e.distance <= CLOSE_TILES)) return undefined;
-        const found = stocks.nearest(await stocks.sync(), MAGAZINES, c.position, URGENT_TILES);
+        if (stocks.now() < urgentAfter || await interrupted()) return undefined;
+        const need = ARM_BELOW - carried(c);
+        const attacks = [...(c.alerts ?? []).filter((a) => c.tick - a.tick < ALERT_TICKS), ...(attack ? [attack] : [])];
+        const found = stocks.nearest(await stocks.sync(), MAGAZINES, c.position, { need, within: URGENT_TILES, attacks });
         if (!found) return undefined;
-        const r = await fetch(found.stock, found.item, share, { ms: URGENT_MS, ...(signal ? { signal } : {}) });
+        const r = await fetch(found.stock, found.item, (n) => share(n, need), { ms: URGENT_MS, ...(signal ? { signal } : {}) });
+        if (r && !r.taken && !r.cut) urgentAfter = stocks.now() + URGENT_GAP_MS;
         return r?.taken ? `Done for you first: you fetched ${r.taken} ${found.item} at ${found.stock.x},${found.stock.y}.` : undefined;
       } catch {
         return undefined;
@@ -250,9 +315,10 @@ export function armer(o: ArmOptions) {
           if (bag.opened !== 'none' || bag.cursor) break;
           const have = items[0] === 'gun-turret' ? bag.inventory.filter((i) => i.name === 'gun-turret').reduce((s, i) => s + i.count, 0) : carried(c);
           if (have >= wanted) continue;
-          const found = stocks.nearest(await stocks.sync(), [...items], bag.position);
+          if (await interrupted()) break;
+          const found = stocks.nearest(await stocks.sync(), [...items], bag.position, { need: wanted - have });
           if (!found) continue;
-          const r = await fetch(found.stock, found.item, (n) => Math.min(n, wanted - have), { ...(signal ? { signal } : {}) });
+          const r = await fetch(found.stock, found.item, (n) => Math.min(n, wanted - have), { ms: QUIET_WALK_MS, ...(signal ? { signal } : {}) });
           if (r?.taken) got.push(`${r.taken} ${found.item}`);
         }
         return got.length ? `Fetched for this job from the team's stocks (done for you): ${got.join(', ')}. Craft only what is still missing.` : undefined;

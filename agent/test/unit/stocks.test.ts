@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { armer, amongBiters, mergeStocks, share, stockOf, Stocks, ARM_GAP_TICKS } from '../../src/stocks.ts';
+import { armer, amongBiters, mergeStocks, share, stockOf, Stocks, towardAttack, ARM_GAP_TICKS, SKIP_MS } from '../../src/stocks.ts';
 import { takeStock, type ArmHands } from '../../../rig/src/routines/arm.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 
@@ -41,8 +41,8 @@ function world(o: { count?: number; space?: number; magazines?: number } = {}) {
 const board = () => new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'stocks-')));
 const mover = (x: number, distance: number) => ({ name: 'small-biter', kind: 'unit', nearest: { x, y: 0 }, distance, count: 3 });
 
-test('the share: 200 of a large stock, half of one below 200', () => {
-  assert.deepEqual([share(500), share(200), share(199), share(1)], [200, 200, 99, 0]);
+test('the share: 200 of a large stock, half of one below 200 but never less than is needed', () => {
+  assert.deepEqual([share(500), share(200), share(199), share(1, 60), share(80, 60), share(1)], [200, 200, 99, 1, 60, 0]);
 });
 
 test('the newest look wins and an emptied chest leaves the list; a look from a later game is dropped', async () => {
@@ -144,3 +144,116 @@ test('a rebuild is supplied with the turrets and magazines it needs, no more', a
   assert.match((await a.arm.supply({ turrets: 0, magazines: 30 }))!, /30 firearm-magazine/);
   assert.equal(w.chest(), 470);
 });
+
+// ----- review of 7ba7ae1..2c44d11 -----
+
+const stockAt = (x: number, n: number, y = 0) => stockOf('iron-chest', { x, y }, [{ name: MAG, count: n }], 1);
+
+test('a stock that cannot bring the agent to 60 loses to a farther one that can; remnants alone are still taken', () => {
+  const s = world().agent('a').stocks, from = { x: 0, y: 0 };
+  assert.equal(s.nearest([stockAt(5, 1), stockAt(50, 4000)], [MAG], from, { need: 60 })!.stock.x, 50);
+  assert.equal(s.nearest([stockAt(5, 60), stockAt(50, 4000)], [MAG], from, { need: 60 })!.stock.x, 5);
+  assert.equal(s.nearest([stockAt(5, 59), stockAt(50, 4000)], [MAG], from, { need: 60 })!.stock.x, 50);
+  assert.equal(s.nearest([stockAt(5, 1)], [MAG], from, { need: 60 })!.stock.x, 5);
+});
+
+test('a failed stock is skipped for 10 minutes and the team sees it', async () => {
+  const w = world(), b = board(), a = w.agent('a', b), c = w.agent('b', b);
+  w.see(a.memory, 500);
+  w.hands.walkTo = (async () => ({ ok: false, reason: 'stuck' })) as ArmHands['walkTo'];
+  assert.equal((await a.arm.duty())!.ok, false);
+  assert.match(await c.stocks.line(0), /\(a could not get it\)/);
+  const list = await a.stocks.sync();
+  w.st.ms += SKIP_MS - 1;
+  assert.equal(a.stocks.nearest(list, [MAG], w.st.pos), undefined);
+  w.st.ms += 1;
+  assert.ok(a.stocks.nearest(list, [MAG], w.st.pos));
+});
+
+test('no stock at, short of or beyond the called attack; an alert of the last minute counts', async () => {
+  const from = { x: 0, y: 0 }, attack = { x: 100, y: 0 };
+  assert.deepEqual([{ x: 60, y: 0 }, { x: 150, y: 0 }, { x: -60, y: 0 }, { x: 0, y: 60 }].map((p) => towardAttack(attack, from, p)), [true, true, false, false]);
+  const w = world({ magazines: 0 }), a = w.agent('a');
+  w.see(a.memory, 500);
+  assert.equal(await a.arm.urgent(undefined, { x: 100, y: 0 }), undefined);
+  assert.equal(w.st.walks, 0);
+  a.stocks.note({ enemies: [], tick: 5000, alerts: [{ x: 60, y: 1, tick: 5000 - 59 * 60 } as any] });
+  assert.equal(a.stocks.safe(from, at), false);
+  w.st.ms += 1000;
+  assert.equal(a.stocks.safe(from, at), true);
+});
+
+test('an urgent fetch that took nothing backs off', async () => {
+  const w = world({ magazines: 0, space: 0 }), a = w.agent('a');
+  w.see(a.memory, 500);
+  await a.arm.urgent();
+  await a.arm.urgent();
+  assert.equal(w.st.walks, 1);
+});
+
+test('an order or a chat line keeps a walk from starting and ends one under way', async () => {
+  const w = world({ magazines: 0 }), a = w.agent('a');
+  w.see(a.memory, 500);
+  let waiting = true, released = 0;
+  const arm = (walk?: () => Promise<unknown>) => armer({ stocks: a.stocks, hands: { ...w.hands, ...(walk ? { walkTo: walk as ArmHands['walkTo'] } : {}) }, combat: async () => ({ health: 250, position: w.st.pos, magazines: 0, spare: 0, enemies: [], alerts: [], tick: 0 }) as unknown as Combat,
+    tick: async () => w.st.tick, agent: 'a', memory: a.memory, look: async () => {}, interrupt: async () => waiting, stop: { releaseAll: async () => { released++; } } });
+  const first = arm();
+  assert.equal(await first.duty(), undefined);
+  assert.equal(await first.urgent(), undefined);
+  assert.equal(await first.supply({ turrets: 0, magazines: 10 }), undefined);
+  assert.equal(w.st.walks, 0);
+  waiting = false;
+  assert.equal(await arm(async () => { waiting = true; return new Promise(() => {}); }).duty(), undefined);
+  assert.equal(released, 1);
+  assert.equal(w.chest(), 500);
+});
+
+test('searches that find nothing back off', async () => {
+  const w = world({ count: 0 }), a = w.agent('a');
+  let looks = 0;
+  for (let i = 0; i < 3; i++) a.memory.remember('placed', `iron-chest@${i},0`, { name: 'iron-chest', position: { x: 10 + i, y: 0 } }, { tick: 1, wall: 0 });
+  const arm = armer({ stocks: a.stocks, hands: w.hands, combat: async () => ({ health: 250, position: w.st.pos, magazines: 0, spare: 0, enemies: [], alerts: [], tick: 0 }) as unknown as Combat,
+    tick: async () => w.st.tick, agent: 'a', memory: a.memory, look: async () => { looks++; } });
+  const times: number[] = [];
+  for (let t = 0; t < 3600 * 60; t += 600) { const before = looks; w.st.tick = 100_000 + t; await arm.duty(); if (looks > before) times.push(t / 3600); }
+  assert.ok(times.length <= 5, `${times}`);
+});
+
+for (const near of [{ name: '1 magazine', count: 1 }, { name: '40 magazines', count: 40 }, { name: 'unreachable', count: 500, stuck: true }]) {
+  test(`one hour, 3 agents, 2 stocks, attacks, near stock ${near.name}: all reach 60, walking under 60 s each`, async () => {
+    const clock = { tick: 10_000, ms: 1_000_000 };
+    const b = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'stocks-')), { now: () => clock.ms });
+    const chests = [{ x: 15, y: 0, n: near.count }, { x: 60, y: 0, n: 4000 }];
+    const agents = ['a', 'b', 'c'].map((name, i) => {
+      const st = { pos: { x: 0, y: i }, mags: 0, walked: 0, open: chests[0]! };
+      const hands = {
+        self: async () => ({ position: st.pos, opened: 'none', cursor: null, inventory: [] }),
+        walkTo: async (p: { x: number; y: number }) => {
+          const stuck = near.stuck && p.x === 15;
+          st.walked += stuck ? 10 : Math.hypot(p.x - st.pos.x, p.y - st.pos.y) / 8.9;
+          if (stuck) return { ok: false, reason: 'stuck' };
+          st.pos = { x: p.x, y: p.y };
+          return { ok: true };
+        },
+        openEntity: async (e: { position: { x: number } }) => { st.open = chests.find((c) => c.x === e.position.x)!; return { ok: true, opened: { inventories: { contents: { items: st.open.n ? [{ slot: 1, name: MAG, count: st.open.n }] : [] } } } }; },
+        pickFromSlot: async (_e: unknown, _r: string, _s: number, k: number) => { st.open.n -= k; st.mags += k; return { ok: true }; },
+        clearCursor: async () => ({ ok: true }), closeGui: async () => ({ ok: true }), space: async () => 10_000,
+      } as unknown as ArmHands;
+      const memory = new Memory();
+      for (const c of chests) memory.remember('at', `iron-chest@${c.x},0`, { name: 'iron-chest', position: { x: c.x, y: 0 }, contents: [{ name: MAG, count: c.n }] }, { tick: 1, wall: 0 });
+      const stocks = new Stocks({ agent: name, memory, board: b, tick: async () => clock.tick, now: () => clock.ms });
+      // biters west of the base, on screen for half a minute every five minutes
+      const combat = async () => ({ health: 250, position: st.pos, magazines: st.mags, spare: 0, alerts: [], tick: clock.tick,
+        enemies: clock.ms % 300_000 < 30_000 ? [mover(-40, 40)] : [] }) as unknown as Combat;
+      return { st, arm: armer({ stocks, hands, combat, tick: async () => clock.tick, agent: name, memory, board: b, look: async () => {} }) };
+    });
+    for (let s = 0; s < 3600; s += 10) {
+      clock.tick += 600; clock.ms += 10_000;
+      for (const a of agents) await a.arm.duty();
+    }
+    for (const a of agents) {
+      assert.ok(a.st.mags >= 60, `carries ${a.st.mags}`);
+      assert.ok(a.st.walked < 60, `walked ${a.st.walked}`);
+    }
+  });
+}

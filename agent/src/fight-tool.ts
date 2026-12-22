@@ -63,6 +63,8 @@ export type AttackWatch = {
   wake(): Promise<boolean>;
   /** The line, once per attack: the call, or who answers. */
   line(): Promise<string | undefined>;
+  /** Where the attack of the last line is. */
+  place?(): { x: number; y: number } | undefined;
 };
 /** The shared board of a team, and this agent's name on it. */
 export type AttackTeam = { board: Board; agent: string };
@@ -118,8 +120,10 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     const s = stored.find((x) => !calls.includes(x.verdict.id!));
     return s ? { a: s.alert, v: s.verdict, stored: true } : quiet;
   };
+  let lastPlace: { x: number; y: number } | undefined;
   const called = (n: News | undefined): n is News => !!n && n.v?.call !== false;
   return {
+    place: () => lastPlace,
     pending: async () => called(await news()),
     async wake() {
       const n = await news();
@@ -135,6 +139,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       const n = await news();
       if (!n) return undefined;
       tell(memory, n.a.x, n.a.y, c!.tick, called(n));
+      lastPlace = { x: n.a.x, y: n.a.y };
       if (n.v?.id && n.v.call) memory.remember(KIND, 'calls', [...heard(memory, c!.tick), n.v.id].slice(-20), { tick: c!.tick, wall: Date.now() });
       return attackText(n.a, c!, team?.agent, n.v);
     },
