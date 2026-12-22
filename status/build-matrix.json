@@ -861,6 +861,13 @@
           "state": "done",
           "changed": "2026-12-22",
           "note": "measuring the first actions on a fresh client"
+        },
+        {
+          "id": "assembler-row",
+          "title": "build_assemblers: a row of machines on one recipe, fed and emptied by belts",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "layout and routine for a row of assemblers"
         }
       ]
     },
