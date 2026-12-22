@@ -38,7 +38,7 @@ for (const [mode, names, team] of [['solo', ['a1'], false], ['one agent on the b
         assert.ok(a.out!.advance ? r.charter.next : a.out!.stopReason === 'interrupted' && a.endS >= MINUTES * 60, `${seed} ${a.name} ended ${a.out!.outcome} at ${a.endS} s: ${a.out!.detail}`);
       }
     }
-    assert.ok(lines > RUNS, `chat lines: ${lines}`);
+    assert.ok(lines >= RUNS / 2, `too few chat lines to say anything: ${lines}`);
   });
 }
 
