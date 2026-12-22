@@ -49,19 +49,32 @@ RETURNING (xmax = 0) AS ins)
 SELECT ${lit(t.table)} || '|' || count(*) FILTER (WHERE ins) || '|' || count(*) FILTER (WHERE NOT ins) FROM r;`;
 }
 
-/** Deletes every row whose key is not among `rows` (the table follows its source exactly). Does nothing for an empty list: a failed read must not wipe the table. Prints "table-pruned|deleted". */
-export function pruneAllSql(t: TableSpec, rows: Row[]): string {
-  if (!rows.length) return '';
-  const keys = dedupe(t, rows).map((r) => '(' + t.key.map((k) => lit(r[k])).join(', ') + ')').join(', ');
-  return `WITH d AS (DELETE FROM swarm.${ident(t.table)} WHERE (${t.key.map(ident).join(', ')}) NOT IN (${keys}) RETURNING 1)\nSELECT ${lit(t.table + '-pruned')} || '|' || count(*) FROM d;`;
+/**
+ * Deletes rows (within `where`) whose key is not among `rows`, by an anti-join against a temp table. A
+ * `(a, b) NOT IN (thousands of tuples)` list is parsed recursively and ends in "stack depth limit exceeded".
+ * The temp table takes the column types of the key, so the literals need no casts. Needs one transaction.
+ */
+function antiPrune(t: TableSpec, rows: Row[], where: string): string {
+  const tmp = ident(`keep_${t.table}`);
+  const cols = t.key.map(ident).join(', ');
+  const values = dedupe(t, rows).map((r) => '(' + t.key.map((k) => lit(r[k])).join(', ') + ')').join(',\n  ');
+  const match = t.key.map((k) => `k.${ident(k)} = d.${ident(k)}`).join(' AND ');
+  return `CREATE TEMP TABLE ${tmp} ON COMMIT DROP AS SELECT ${cols} FROM swarm.${ident(t.table)} WITH NO DATA;
+INSERT INTO ${tmp} VALUES
+  ${values};
+ANALYZE ${tmp};
+WITH x AS (DELETE FROM swarm.${ident(t.table)} AS d WHERE ${where}NOT EXISTS (SELECT 1 FROM ${tmp} AS k WHERE ${match}) RETURNING 1)
+SELECT ${lit(t.table + '-pruned')} || '|' || count(*) FROM x;
+DROP TABLE ${tmp};`;
 }
 
-/** Deletes rows of the given scope values that are not among `rows` (a changed attribution leaves no stale row); prints "table|deleted". */
+/** Deletes every row whose key is not among `rows` (the table follows its source exactly). Does nothing for an empty list: a failed read must not wipe the table. Prints "table-pruned|deleted". */
+export function pruneAllSql(t: TableSpec, rows: Row[]): string {
+  return rows.length ? antiPrune(t, rows, '') : '';
+}
+
+/** Deletes rows of the given scope values that are not among `rows` (a changed attribution leaves no stale row); prints "table-pruned|deleted". */
 export function pruneSql(t: TableSpec, scopeCol: string, rows: Row[]): string {
   const scopes = [...new Set(rows.map((r) => r[scopeCol] as string))];
-  if (!scopes.length) return '';
-  const keys = dedupe(t, rows).map((r) => '(' + t.key.map((k) => lit(r[k])).join(', ') + ')').join(', ');
-  const tuple = t.key.map(ident).join(', ');
-  return `WITH d AS (DELETE FROM swarm.${ident(t.table)} WHERE ${ident(scopeCol)} IN (${scopes.map(lit).join(', ')}) AND (${tuple}) NOT IN (${keys}) RETURNING 1)
-SELECT ${lit(t.table + '-pruned')} || '|' || count(*) FROM d;`;
+  return scopes.length ? antiPrune(t, rows, `d.${ident(scopeCol)} IN (${scopes.map(lit).join(', ')}) AND `) : '';
 }

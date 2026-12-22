@@ -220,6 +220,35 @@ function applyMigrations(): string[] {
 const LOADER_PID = path.join(DATA_DIR, 'loader.pid');
 const LOADER_BEAT = path.join(DATA_DIR, 'loader.beat');
 export const LOADER_LOG = path.join(DATA_DIR, 'loader.log');
+/** Holds the message while whole loader passes fail; absent otherwise. */
+export const LOADER_ERROR = path.join(DATA_DIR, 'loader.error');
+export const STALE_AFTER_S = 600;
+
+export type TableLoad = { name: string; ageS: number | null; error: string };
+
+/** What swarm obs status says about the data: age of each table's last successful load, STALE and FAILING. */
+export function loadReport(tables: TableLoad[], running: boolean, passError: string): string[] {
+  const age = (s: number | null): string => (s === null ? 'never' : `${s} s ago`);
+  const old = tables.filter((t) => t.ageS === null || t.ageS > STALE_AFTER_S);
+  const failing = tables.filter((t) => t.error);
+  const out = tables.map((t) => `  ${t.name.padEnd(14)} ${age(t.ageS)}${t.error ? `  ${t.error}` : ''}`);
+  if (out.length) out.unshift('last successful load per table:');
+  if (!running) out.push('data STALE: the loader is not running (start it with swarm obs up)');
+  else if (!tables.length) out.push('data STALE: no load recorded');
+  else if (old.length) out.push(`data STALE: ${old.map((t) => t.name).join(', ')} not loaded for over ${STALE_AFTER_S / 60} minutes`);
+  if (failing.length || passError) out.push(`loader FAILING: ${passError || failing.map((t) => t.name).join(', ')} (log ${LOADER_LOG})`);
+  if (out.length === tables.length + 1) out.push('data fresh');
+  return out;
+}
+
+function tableLoads(): TableLoad[] {
+  const r = psqlScript("SELECT name, floor(extract(epoch FROM now() - ok_at))::int, translate(coalesce(error, ''), E'|\\n', '  ') FROM swarm.load_status ORDER BY name;", 20_000);
+  if (!r.ok) return [];
+  return r.out.split('\n').filter(Boolean).map((l) => {
+    const [name, a, error] = l.split('|');
+    return { name, ageS: a === '' ? null : Number(a), error: error ?? '' };
+  });
+}
 const LOADER_NEEDLE = 'obs load --watch';
 
 const loaderPid = (): number | undefined => {
@@ -320,6 +349,9 @@ export async function obsStatus(): Promise<void> {
   rows.push(['loader (watch)', loaderPid() ? 'yes' : 'no', '-', loaderPid() && loaderFresh() ? 'yes' : 'no']);
   const w = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   console.log(rows.map((r) => r.map((c, i) => c.padEnd(w[i])).join('  ').trimEnd()).join('\n'));
+  let passError = '';
+  try { passError = fs.readFileSync(LOADER_ERROR, 'utf8'); } catch { /* no pass error */ }
+  console.log(loadReport(tableLoads(), loaderPid() !== undefined, passError).join('\n'));
 }
 
 export async function obsReset(): Promise<void> {
@@ -335,7 +367,14 @@ export async function obsLoad(watch: boolean): Promise<void> {
   requirePodman();
   if (!fs.existsSync(ENV_FILE)) throw new Error('stack was never started: run swarm obs up first');
   const { loadOnce, loadWatch, formatResult } = await import('../../obs/loader.ts');
-  if (!watch) return void console.log(formatResult(await loadOnce()));
+  applyMigrations(); // a loader newer than the last swarm obs up finds its tables
+  if (!watch) {
+    const r = await loadOnce();
+    console.log(formatResult(r));
+    for (const [t, m] of Object.entries(r.failed)) console.log(`FAILED ${t}: ${m}`);
+    if (Object.keys(r.failed).length) process.exitCode = 1;
+    return;
+  }
   let stop = false;
   process.on('SIGINT', () => { stop = true; });
   console.log('watching (every 15 s and on change of the work log or matrix); Ctrl-C to stop');

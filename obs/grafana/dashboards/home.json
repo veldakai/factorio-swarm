@@ -528,13 +528,143 @@
       }
     },
     {
+      "id": 19,
+      "type": "stat",
+      "title": "Data age (oldest table)",
+      "description": "Seconds since the least recently loaded table was loaded. Red above 10 minutes: the loader is stopped or failing (swarm obs status).",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select coalesce(floor(extract(epoch from now()-min(coalesce(ok_at,'epoch')))),999999) as age from swarm.load_status"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "never",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 600
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Last successful load per table",
+      "description": "Time since each table was last loaded. Red above 10 minutes.",
+      "gridPos": {
+        "x": 4,
+        "y": 6,
+        "w": 20,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select name, floor(extract(epoch from now()-coalesce(ok_at,'epoch')))::int as age from swarm.load_status order by age desc, name"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "never",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 600
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": true,
+          "fields": ""
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center"
+      }
+    },
+    {
       "id": 11,
       "type": "table",
       "title": "Current stage",
       "description": "The first stage that is not fully done, with its goal.",
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 10,
         "w": 24,
         "h": 4
       },
@@ -658,7 +788,7 @@
       "description": "What swarm status shows, read by the loader every 15 s (read-only: a pid check and a bridge ping, with a time limit). seen_s_ago is the age of the reading; red above 60 s means the loader is not running. profile, cpu_pct, memory_mb and fps are read from each running client. load: active when an agent run of that name took a step in the last 3 minutes, else idle. budget (resource-review skill, background clients only): over 2.0 GB, or over 15 percent of a core while idle, or over 25 percent while active, turns red; other profiles are not judged. Running rows come first.",
       "gridPos": {
         "x": 0,
-        "y": 10,
+        "y": 14,
         "w": 16,
         "h": 9
       },
@@ -899,7 +1029,7 @@
       "description": "Blocked items with their note.",
       "gridPos": {
         "x": 16,
-        "y": 10,
+        "y": 14,
         "w": 8,
         "h": 9
       },
@@ -1007,7 +1137,7 @@
       "title": "Latest events",
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 31,
         "w": 24,
         "h": 7
       },
@@ -1046,7 +1176,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 23,
         "w": 24,
         "h": 1
       },
@@ -1058,7 +1188,7 @@
       "title": "Memory per client",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 24,
         "w": 9,
         "h": 7
       },
@@ -1131,7 +1261,7 @@
       "title": "CPU per client",
       "gridPos": {
         "x": 9,
-        "y": 20,
+        "y": 24,
         "w": 9,
         "h": 7
       },
@@ -1208,7 +1338,7 @@
       "title": "Memory of clients and servers",
       "gridPos": {
         "x": 18,
-        "y": 20,
+        "y": 24,
         "w": 3,
         "h": 7
       },
@@ -1268,7 +1398,7 @@
       "title": "Free memory of the machine",
       "gridPos": {
         "x": 21,
-        "y": 20,
+        "y": 24,
         "w": 3,
         "h": 7
       },

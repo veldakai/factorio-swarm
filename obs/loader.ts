@@ -7,11 +7,11 @@ import { ROOT, RUNTIME } from '../rig/src/paths.ts';
 import { matrixPath, readMatrix } from '../rig/src/matrix.ts';
 import { isPhaseLine, readLog, workLogPath } from '../rig/src/work.ts';
 import { loadSession, transcriptsDir } from '../rig/src/usage.ts';
-import { psqlScript } from '../rig/src/obs.ts';
+import { LOADER_ERROR, psqlScript } from '../rig/src/obs.ts';
 import { GIT_LOG_ARGS, TABLES, commitRows, evalGoalRows, evalRows, logRows, matrixRows, parseGitLog, parseSpans, sessionRows, traceRows } from './rows.ts';
 import { boardRows, playSessionRow, shadowRows } from './rows.ts';
 import { sessionAlive, type Session } from '../rig/src/play.ts';
-import { pruneAllSql, pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
+import { lit, pruneAllSql, pruneSql, upsertSql, type Row, type TableSpec } from './sqlgen.ts';
 import { SERVICE, deliver, devMetrics, feedEvents, finishedPhaseSeconds, unsent } from './events.ts';
 import { sendLog, sendMetrics } from './otlp.ts';
 import { collectEnv, envMetrics } from './env.ts';
@@ -21,7 +21,7 @@ const tracesDir = (): string => process.env.FSWARM_TRACES ?? path.join(RUNTIME, 
 
 type Counts = Map<string, { inserted: number; updated: number; deleted: number }>;
 
-export type LoadResult = { counts: Counts; rows: Record<string, number>; metricsOk: boolean; logsSent: number; logsFailed: number; ms: number; warnings: string[] };
+export type LoadResult = { counts: Counts; rows: Record<string, number>; metricsOk: boolean; logsSent: number; logsFailed: number; ms: number; warnings: string[]; failed: Record<string, string> };
 
 function gitLog(): string {
   const r = spawnSync('git', GIT_LOG_ARGS, { cwd: ROOT, encoding: 'utf8', timeout: 30_000, maxBuffer: 64 << 20 });
@@ -40,10 +40,43 @@ function traceFiles(): string[] {
   });
 }
 
+/** The line of psql output that says what went wrong: the rest is the rows of the statements before it. */
+export const errorLine = (out: string): string => (out.split('\n').find((l) => /ERROR:|FATAL:/.test(l)) ?? out.slice(-200)).trim();
+
 function run(sql: string, what: string): string[] {
   const r = psqlScript(sql, 120_000);
-  if (!r.ok) throw new Error(`${what}: ${r.out.slice(0, 500)}`);
-  return r.out.split('\n').filter(Boolean);
+  if (!r.ok) throw new Error(`${what}: ${errorLine(r.out)}`);
+  return r.out.split('\n').filter((l) => l.includes('|')); // command tags such as INSERT 0 5 are not results
+}
+
+export type Stmt = [table: string, sql: string];
+
+/**
+ * Runs all statements as one transaction. When that fails, runs each table's statements as its own
+ * transaction, so one failing table does not keep the others stale.
+ */
+export function applyStatements(stmts: Stmt[], exec: (sql: string) => { ok: boolean; out: string }): { lines: string[]; failed: Record<string, string> } {
+  const lines: string[] = [];
+  const failed: Record<string, string> = {};
+  const sqlOf = (s: Stmt[]): string => s.map((x) => x[1]).filter(Boolean).join('\n');
+  const take = (out: string): void => void lines.push(...out.split('\n').filter((l) => l.includes('|')));
+  const all = exec(sqlOf(stmts));
+  if (all.ok) take(all.out);
+  else for (const t of new Set(stmts.map((s) => s[0]))) {
+    const sql = sqlOf(stmts.filter((s) => s[0] === t));
+    if (!sql) continue;
+    const r = exec(sql);
+    if (r.ok) take(r.out);
+    else failed[t] = errorLine(r.out);
+  }
+  return { lines, failed };
+}
+
+/** Records when each table was last loaded; a failed table keeps its ok_at and carries the error. */
+export function loadStatusSql(tables: string[], failed: Record<string, string>): string {
+  return [...new Set(tables)].map((t) => (t in failed
+    ? `INSERT INTO swarm.load_status (name, failed_at, error) VALUES (${lit(t)}, now(), ${lit(failed[t])}) ON CONFLICT (name) DO UPDATE SET failed_at = now(), error = EXCLUDED.error;`
+    : `INSERT INTO swarm.load_status (name, ok_at) VALUES (${lit(t)}, now()) ON CONFLICT (name) DO UPDATE SET ok_at = now(), error = NULL;`)).join('\n');
 }
 
 /** The team board logs of every game under runtime/games (append-only, so the rows only grow). */
@@ -119,19 +152,22 @@ export async function loadOnce(): Promise<LoadResult> {
     ['env_status', env ?? []], ['agent_run', traces.agent_run], ['agent_step', traces.agent_step], ['model_call', traces.model_call], ['tool_call', traces.tool_call], ['goal_result', traces.goal_result], ['run_flow', traces.run_flow], ['shadow_ask', shadowAsks()], ['play_session', playSessions()],
     ['eval_episode', evals], ['eval_goal', evalGoals],
   ];
-  const stmts = all.map(([t, rows]) => upsertSql(TABLES[t], rows)).filter(Boolean);
-  stmts.push(upsertSql(TABLES.board_event, boardEvents()));
-  stmts.push(pruneSql(TABLES.goal_result, 'trace_id', traces.goal_result)); // a goal a replan dropped leaves no row
-  stmts.push(pruneSql(TABLES.run_usage, 'run_id', sessions.run_usage));
+  const stmts: Stmt[] = all.map(([t, rows]) => [t, upsertSql(TABLES[t], rows)]);
+  stmts.push(['board_event', upsertSql(TABLES.board_event, boardEvents())]);
+  stmts.push(['goal_result', pruneSql(TABLES.goal_result, 'trace_id', traces.goal_result)]); // a goal a replan dropped leaves no row
+  stmts.push(['run_usage', pruneSql(TABLES.run_usage, 'run_id', sessions.run_usage)]);
   // These tables follow their source exactly; the others keep history (phase_event, spend_line, session, run, traces).
-  for (const [t, rows] of [['item', m.item], ['stage', m.stage], ['track', m.track], ['commit', commits]] as const) stmts.push(pruneAllSql(TABLES[t], rows));
+  for (const [t, rows] of [['item', m.item], ['stage', m.stage], ['track', m.track], ['commit', commits]] as const) stmts.push([t, pruneAllSql(TABLES[t], rows)]);
 
   // env_status follows the source exactly, also down to nothing (pruneAllSql keeps a table whose source read as empty).
-  if (env && !env.length) stmts.push("WITH d AS (DELETE FROM swarm.env_status RETURNING 1) SELECT 'env_status-pruned|' || count(*) FROM d;");
-  else if (env) stmts.push(pruneAllSql(TABLES.env_status, env));
+  if (env && !env.length) stmts.push(['env_status', "WITH d AS (DELETE FROM swarm.env_status RETURNING 1) SELECT 'env_status-pruned|' || count(*) FROM d;"]);
+  else if (env) stmts.push(['env_status', pruneAllSql(TABLES.env_status, env)]);
 
   const counts: Counts = new Map();
-  for (const line of run(stmts.filter(Boolean).join('\n'), 'load')) {
+  const { lines: results, failed: tableErrors } = applyStatements(stmts, (sql) => psqlScript(sql, 120_000));
+  // An environment that could not be read was not loaded: its ok_at keeps ageing.
+  run(loadStatusSql(stmts.map((s) => s[0]).filter((t) => env || t !== 'env_status'), tableErrors), 'load status');
+  for (const line of results) {
     const [t, a, b] = line.split('|');
     const pruned = t.endsWith('-pruned');
     const name = pruned ? t.slice(0, -7) : t;
@@ -162,7 +198,7 @@ export async function loadOnce(): Promise<LoadResult> {
     rows[t] = Number(n);
   }
 
-  return { counts, rows, metricsOk, logsSent, logsFailed: failed, ms: Date.now() - t0, warnings };
+  return { counts, rows, metricsOk, logsSent, logsFailed: failed, ms: Date.now() - t0, warnings, failed: tableErrors };
 }
 
 export function formatResult(r: LoadResult): string {
@@ -179,18 +215,36 @@ export function formatResult(r: LoadResult): string {
 
 const mtime = (f: string): number => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
 
+/** One log line when an error first appears and one when it is gone, however many passes it lasts. */
+export function errorLog(write: (line: string) => void): (errors: string[]) => void {
+  let active = new Set<string>();
+  return (errors) => {
+    const now = new Set(errors);
+    for (const e of now) if (!active.has(e)) write(`[${new Date().toISOString()}] load failed: ${e}`);
+    for (const e of active) if (!now.has(e)) write(`[${new Date().toISOString()}] no longer failing: ${e}`);
+    active = now;
+  };
+}
+
 /** Loads, then again every intervalMs and whenever the work log or the matrix changes, until stop() says so. */
 export async function loadWatch(intervalMs: number, stop: () => boolean, beat: () => void = () => {}): Promise<void> {
   let seen = '';
   let first = true;
   let at = 0;
+  const report = errorLog((l) => console.error(l));
   const pass = async () => {
     try {
       const r = await loadOnce();
       // env_status gets a new last_seen every pass: that alone is not a change worth logging
       const changed = [...r.counts].some(([t, c]) => t !== 'env_status' && (c.inserted || c.updated || c.deleted)) || r.logsSent > 0 || !r.metricsOk || r.logsFailed > 0;
       if (changed || first) console.log(`[${new Date().toISOString()}]\n${formatResult(r)}`); // quiet passes are not logged
-    } catch (e) { console.error(`load failed: ${(e as Error).message}`); }
+      report(Object.entries(r.failed).map(([t, m]) => `${t}: ${m}`));
+      fs.rmSync(LOADER_ERROR, { force: true });
+    } catch (e) {
+      const m = (e as Error).message.split('\n')[0];
+      report([m]);
+      try { fs.writeFileSync(LOADER_ERROR, m); } catch { /* the log line above stands */ }
+    }
     first = false;
     beat();
     at = Date.now();

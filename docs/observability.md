@@ -254,6 +254,14 @@ nothing (the CHANGED column is 0, except the running session's own growing usage
 same pass sends the metrics and the Loki feed. A wiped database is rebuilt by
 `swarm obs reset --yes && swarm obs up && swarm obs load`.
 
+**Freshness.** Each pass records per table in `swarm.load_status` when it was last loaded.
+A table that fails is rolled back and keeps its old time; the other tables still load. Home
+shows the age of every table, red above 10 minutes. `swarm obs status` prints the same, says
+`STALE` when the loader is not running or a table is over 10 minutes old, and `FAILING`
+while the latest pass had an error. The log has one line when an error first appears and one
+when it is gone. `swarm obs load` applies pending database migrations first. A loader that is
+already running keeps its old code until it is restarted (`swarm obs down` then `up`).
+
 Why psql in the container: the loader feeds generated SQL to `psql` over `podman exec`,
 so rig/ gets no database driver. Free text goes in only through one escaping function
 (`obs/sqlgen.ts`: quotes doubled, NUL dropped), tested with hostile input.

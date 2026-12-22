@@ -5,7 +5,8 @@ import { lit, upsertSql, pruneSql, pruneAllSql, dedupe } from '../../../obs/sqlg
 import { TABLES, parseGitLog, commitItem, commitRows, traceRows, parseSpans, logRows, matrixRows, sessionRows, lineIds } from '../../../obs/rows.ts';
 import { devMetrics, feedEvents, unsent, histogram, finishedPhaseSeconds, deliver } from '../../../obs/events.ts';
 import { metricsPayload, logPayload } from '../../../obs/otlp.ts';
-import { parseObsArgs } from '../../src/obs.ts';
+import { loadReport, parseObsArgs } from '../../src/obs.ts';
+import { applyStatements, errorLog, loadStatusSql } from '../../../obs/loader.ts';
 import { makeRun } from '../../src/usage.ts';
 import type { Line } from '../../src/work.ts';
 
@@ -46,7 +47,8 @@ test('a table of only key columns does nothing on conflict; duplicate keys keep 
 test('pruneSql deletes only inside the loaded scopes', () => {
   const sql = pruneSql(TABLES.run_usage, 'run_id', [{ run_id: 'r1', item: '', model: 'm' }, { run_id: 'r1', item: 'x', model: 'm' }]);
   assert.match(sql, /"run_id" IN \('r1'\)/);
-  assert.match(sql, /NOT IN \(\('r1', '', 'm'\), \('r1', 'x', 'm'\)\)/);
+  assert.match(sql, /VALUES\s+\('r1', '', 'm'\),\s+\('r1', 'x', 'm'\);/);
+  assert.match(sql, /d\."run_id" IN \('r1'\) AND NOT EXISTS/);
   assert.equal(pruneSql(TABLES.run_usage, 'run_id', []), '');
 });
 
@@ -206,7 +208,8 @@ test('escaping: trailing backslash, a line that starts with a backslash, dollar 
 
 test('pruneAllSql deletes by key and never on an empty read', () => {
   const sql = pruneAllSql(TABLES.commit, [{ hash: 'a' }, { hash: 'b' }]);
-  assert.match(sql, /DELETE FROM swarm\."commit" WHERE \("hash"\) NOT IN \(\('a'\), \('b'\)\)/);
+  assert.match(sql, /VALUES\s+\('a'\),\s+\('b'\);/);
+  assert.match(sql, /DELETE FROM swarm\."commit" AS d WHERE NOT EXISTS .* k\."hash" = d\."hash"/);
   assert.equal(pruneAllSql(TABLES.commit, []), '');
 });
 
@@ -260,4 +263,43 @@ test('a trace whose root span is not written yet loads as a running agent_run', 
   const full = traceRows(parseSpans(TRACE));
   assert.equal(full.agent_run[0].status, 'OK', 'once the root exists the same trace id is updated');
   assert.equal(full.agent_run[0].trace_id, r.agent_run[0].trace_id);
+});
+
+test('a prune of 20000 rows anti-joins a temp table and has no tuple list', () => {
+  const rows = Array.from({ length: 20000 }, (_, i) => ({ trace_id: `t${i % 500}`, goal_id: `g${i}` }));
+  for (const sql of [pruneSql(TABLES.goal_result, 'trace_id', rows), pruneAllSql(TABLES.goal_result, rows)]) {
+    assert.doesNotMatch(sql, /NOT IN/);
+    assert.match(sql, /NOT EXISTS \(SELECT 1 FROM "keep_goal_result"/);
+    assert.ok(sql.includes("('t499', 'g19999')"));
+  }
+  assert.equal(pruneAllSql(TABLES.goal_result, []), '');
+});
+
+test('one failing table does not stop the others', () => {
+  const exec = (sql: string) => (sql.includes('BAD') ? { ok: false, out: 'a|1|0\nERROR:  boom\nHINT: x' } : { ok: true, out: `INSERT 0 1\n${sql}|1|0` });
+  assert.deepEqual(applyStatements([['a', 'a'], ['b', 'BAD'], ['c', 'c']], exec), { lines: ['a|1|0', 'c|1|0'], failed: { b: 'ERROR:  boom' } });
+  const sql = loadStatusSql(['a', 'b', 'a'], { b: 'ERROR:  boom' });
+  assert.equal(sql.split('\n').length, 2);
+  assert.match(sql, /'a', now\(\)\) ON CONFLICT .* ok_at = now\(\), error = NULL/);
+  assert.match(sql, /'b', now\(\), 'ERROR:  boom'/);
+});
+
+test('a repeated error is logged once, and once more when it is gone', () => {
+  const lines: string[] = [];
+  const report = errorLog((l) => lines.push(l));
+  for (const e of [['x'], ['x'], ['x'], [], []]) report(e);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /load failed: x$/);
+  assert.match(lines[1], /no longer failing: x$/);
+});
+
+test('loadReport says stale over 10 minutes or without a loader, and failing', () => {
+  const t = (ageS: number | null, error = '') => [{ name: 'commit', ageS, error }];
+  const said = (tables: ReturnType<typeof t>, running = true, pass = '') => loadReport(tables, running, pass).join('\n');
+  assert.match(said(t(600)), /data fresh/);
+  assert.match(said(t(601)), /data STALE: commit/);
+  assert.match(said(t(null)), /data STALE: commit/);
+  assert.match(said(t(5), false), /data STALE: the loader is not running/);
+  assert.match(said(t(5, 'ERROR: boom')), /loader FAILING: commit/);
+  assert.match(said(t(5), true, 'git log failed'), /loader FAILING: git log failed/);
 });
