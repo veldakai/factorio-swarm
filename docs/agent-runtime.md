@@ -164,12 +164,16 @@ between steps). A new one (30 s) puts one line, `ATTACK at x, y: ...`, into the 
 once per attack (40 tiles, 60 s), and ends a wait. It costs no model call of its own, except a
 turn for an agent that was standing by. Not tried in a game.
 
-With a board and teammates, one agent answers (kept on the board for 2 minutes per place of 40
-tiles): the nearest living one by the positions agents write there, a tie going by name. The
-others are not interrupted and get one line naming who answers. They are called too when a
-building was destroyed, or the one answering died, wrote "help" or "backup" on the board, or
-was neither within 40 tiles nor fighting there 20 s after the first damage (turrets firing
-alone do not count). Biters at an agent's own body are still fought at once (self-defence).
+With a board and teammates, one agent answers (kept on the board for 3 minutes per place of 40
+tiles): the nearest living one with ammunition in its gun, by what agents write there, a tie
+going by name. The others are not interrupted and get one line naming who answers. They are
+called too when a building was destroyed, or the one answering died, wrote "help" or "backup" on
+the board, or had not answered 20 s after the first damage (turrets firing alone do not count).
+Answering means: armed and fighting with enemies on screen within 40 tiles of the place, or
+within 15 tiles of it with no enemy on screen. The call stays on the board until answered or 3
+minutes old, also after the alert is gone. During a fight the position is written every few
+seconds. Board writes and reads never hold up self-defence. Biters at an agent's own body are
+still fought at once (self-defence).
 
 **Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were, except those within 3 tiles of a chest or container that was acted on (what feeds or empties it may have changed status). A hover in the tick of the click can still show the old count: when the item that moved shows the same count as before, it reads again after the next tick (3 reads, 0.5 s at most) and, if still unchanged, records what it sees and says so in `now_in_it.note`. A look that fails leaves that one fact stale.
 

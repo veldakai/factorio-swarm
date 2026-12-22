@@ -17,7 +17,7 @@ import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { makeDeathWatch, type DeathHands } from './death.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
-import { attackWatch } from './fight-tool.ts';
+import { attackWatch, standingOf } from './fight-tool.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
@@ -50,6 +50,8 @@ import { readResume, resumeLine, stageFrom, writeStage, ResumeKeeper, RESUME_FIL
 
 /** How often a combat read writes this agent's position to the board. */
 const NOTE_POSITION_MS = 3000;
+/** The longest a running tool's alarm waits for the attack notice. */
+const ALARM_WAIT_MS = 200;
 const TASK_TIMEOUT_MS = 30 * 60_000;
 /** After SIGTERM or SIGINT the client is put back to the neutral state for at most this long (the supervisor waits 30 s, the process exits after 20 s). */
 const NEUTRAL_BOUND_MS = 6000;
@@ -162,19 +164,29 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
   // Every read of the screen also says on the board where this agent is and whether it lives: who answers an attack is picked from that.
-  let notedAt = -Infinity;
+  // The write is never awaited: a held board lock must not delay self-defence.
+  let notedAt = -Infinity, noting = false, fightReadAt = -Infinity;
   const read = conn.combat, team = d.board ? { board: d.board, agent: a.agent } : undefined;
-  const combat = read && team ? async () => {
-    const c = await read();
-    if (Date.now() - notedAt >= NOTE_POSITION_MS || c.health === null) {
-      notedAt = Date.now();
-      await team.board.standing(a.agent, { ...c.position, alive: c.health !== null }).catch(() => undefined);
-    }
-    return c;
-  } : read;
+  const note = (c: Combat, fighting: boolean) => {
+    if (!team || noting || (Date.now() - notedAt < NOTE_POSITION_MS && c.health !== null)) return;
+    notedAt = Date.now(); noting = true;
+    void team.board.standing(a.agent, standingOf(c, fighting)).catch(() => undefined).finally(() => { noting = false; });
+  };
+  const combat = read && team ? async () => { const c = await read(); note(c, false); return c; } : read;
+  // During a fight (the tool or self-defence) nothing else reads the screen: say where this agent is and that it fights.
+  const duringFight = read && team ? () => {
+    if (Date.now() - fightReadAt < NOTE_POSITION_MS) return;
+    fightReadAt = Date.now(); notedAt = -Infinity;
+    void read().then((c) => note(c, true)).catch(() => undefined);
+  } : undefined;
   const defence = combat && conn.memory ? selfDefence({
     read: combat, hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
-    fight: (target, maxSeconds, signal) => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES }),
+    fight: async (target, maxSeconds, signal) => {
+      duringFight?.();
+      const beat = duringFight && setInterval(duringFight, NOTE_POSITION_MS);
+      try { return await fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES }); }
+      finally { clearInterval(beat); }
+    },
     stepAway: (to) => hands.walkTo(to, 2, 8000),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;
@@ -191,7 +203,16 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     ordersTold = new Set(now);
     return fresh.length ? `New first job from the owner's side, before your goal: ${fresh.map((t) => JSON.stringify(t)).join('; ')}. Finish the piece in your hands, then do it.` : undefined;
   };
-  const guard = defence && { ...defence, alarm: async () => (await defence.alarm()) || !!(await attack?.wake()) };
+  // The attack notice asks the board, so the alarm does not wait for it: a slow answer is taken at a later poll.
+  let waking: Promise<void> | undefined, wokenAt = -Infinity;
+  const guard = defence && { ...defence, alarm: async () => {
+    if (await defence.alarm()) return true;
+    waking ??= attack?.wake().then((w) => { if (w) wokenAt = Date.now(); }).catch(() => {}).finally(() => { waking = undefined; });
+    if (waking) await Promise.race([waking, new Promise((r) => setTimeout(r, ALARM_WAIT_MS))]);
+    const woke = Date.now() - wokenAt < NOTE_POSITION_MS;
+    wokenAt = -Infinity;
+    return woke;
+  } };
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
@@ -252,7 +273,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let title: string | undefined;
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
-      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}),
+      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}), ...(duringFight ? { duringFight } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),

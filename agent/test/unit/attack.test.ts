@@ -7,13 +7,17 @@ import path from 'node:path';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board, ANSWER_MS, ATTACK_TTL_MS, POSITION_FRESH_MS } from '../../src/board.ts';
-import { attackWatch, fightTool } from '../../src/fight-tool.ts';
+import { attackText, attackWatch } from '../../src/fight-tool.ts';
 import { executeRun } from '../../src/run.ts';
-import { ScriptedModel, say } from '../../src/model.ts';
-import { fakeHands } from './helpers.ts';
+import { ScriptedModel, say, reply } from '../../src/model.ts';
+import { fakeHands, sleep } from './helpers.ts';
 
 const HIT = 'entity_under_attack' as const;
+/** A verdict without the attack's id. */
+const bare = ({ id: _, ...v }: Awaited<ReturnType<Board['answerAttack']>>) => v;
 const at = (x: number, y = 0, alive = true) => ({ x, y, alive });
+/** Armed, in a fight, enemies on screen. */
+const fights = (x: number) => ({ ...at(x), armed: true, fighting: true, foes: true });
 
 async function withBoard(f: (b: Board, clock: { t: number }) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attack-'));
@@ -25,8 +29,8 @@ test('the nearest living agent with a fresh position answers; a tie goes by name
   await b.standing('mira', at(100));
   await b.standing('juno', at(-100));
   await b.standing('kit', at(10, 0, false)); // dead, though nearest
-  assert.deepEqual(await b.answerAttack('mira', { x: 0, y: 0 }, HIT, at(100)), { by: 'juno', call: false, others: true });
-  assert.deepEqual(await b.answerAttack('juno', { x: 0, y: 0 }, HIT, at(-100)), { by: 'juno', call: true, others: true });
+  assert.deepEqual(bare(await b.answerAttack('mira', { x: 0, y: 0 }, HIT, at(100))), { by: 'juno', call: false, others: true });
+  assert.deepEqual(bare(await b.answerAttack('juno', { x: 0, y: 0 }, HIT, at(-100))), { by: 'juno', call: true, others: true });
   // 40 tiles on: the same place, although mira is nearer to it now; 41: a new one
   assert.equal((await b.answerAttack('mira', { x: 40, y: 0 }, HIT, at(100))).by, 'juno');
   assert.equal((await b.answerAttack('mira', { x: 41, y: 0 }, HIT, at(100))).by, 'mira');
@@ -40,18 +44,18 @@ test('a position older than the limit does not count; at the limit it does', () 
   clock.t += POSITION_FRESH_MS;
   assert.equal((await b.answerAttack('mira', { x: 0, y: 0 }, HIT, at(100))).by, 'juno');
   clock.t += 1;
-  assert.deepEqual(await b.answerAttack('mira', { x: 500, y: 0 }, HIT, at(100)), { by: 'mira', call: true, others: false });
+  assert.deepEqual(bare(await b.answerAttack('mira', { x: 500, y: 0 }, HIT, at(100))), { by: 'mira', call: true, others: false });
 }));
 
-test('nobody there after 20 s of damage: the others are called; getting there or fighting is an answer', () => withBoard(async (b, clock) => {
+test('nobody there after 20 s of damage: the others are called; fighting there armed, or seeing it quiet, is an answer', () => withBoard(async (b, clock) => {
   await b.standing('juno', at(100));
   const ask = (x = 0) => b.answerAttack('mira', { x, y: 0 }, HIT, at(x + 200));
   await ask();
   clock.t += ANSWER_MS - 1;
   assert.equal((await ask()).call, false);
   clock.t += 1;
-  assert.deepEqual(await ask(), { by: 'juno', call: true, others: true, all: 'no answer' });
-  for (const answer of [() => b.standing('juno', at(1040)), () => b.answering('juno', { x: 1000, y: 0 })]) {
+  assert.deepEqual(bare(await ask()), { by: 'juno', call: true, others: true, all: 'no answer' });
+  for (const answer of [() => b.standing('juno', fights(1040)), () => b.standing('juno', { ...at(1015), foes: false })]) {
     await b.standing('juno', at(1100));
     await ask(1000);
     await answer();
@@ -90,7 +94,7 @@ test('the others are called when the one answering dies, asks for help, or a bui
   assert.equal((await ask(2000, 'entity_destroyed')).all, 'destroyed');
 }));
 
-const combat = (o: Partial<Combat>): Combat => ({ tick: 10_000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: null, magazines: 0, loadedSlot: null, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: [], ...o });
+const combat = (o: Partial<Combat>): Combat => ({ tick: 10_000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: 'firearm-magazine', magazines: 5, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: [], ...o });
 const alert = (tick: number, type: Alert['type'] = HIT): Alert => ({ type, name: 'gun-turret', x: 76, y: -12, tick });
 
 test('two watches on one board: one is called and woken, the other reads who answers and works on; a destroyed building then calls it', () => withBoard(async (b) => {
@@ -124,17 +128,6 @@ test('a board that fails leaves the agent called, as one alone', async () => {
   assert.match((await w.line())!, /or say who does/);
 });
 
-test('the fight tool notes where it fights, and the watch says it on the board', () => withBoard(async (b, clock) => {
-  const memory = new Memory();
-  const h = { self: async () => ({ tick: 10_000 }), looks: { memory, changed: () => {} } };
-  await fightTool().run(h as never, { x: 76, y: -12, max_seconds: 10 }).catch(() => {}); // the fake hands cannot fight
-  await b.standing('juno', at(500));
-  await b.answerAttack('juno', { x: 76, y: -12 }, HIT, at(500));
-  await attackWatch(async () => combat({ position: { x: 500, y: 0 } }), memory, () => 0, { board: b, agent: 'juno' }).pending();
-  clock.t += ANSWER_MS;
-  assert.equal((await b.answerAttack('mira', { x: 76, y: -12 }, HIT, at(600))).call, false);
-}));
-
 test('a run with a board writes its position and answers through the board', () => withBoard(async (b) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attack-run-'));
   try {
@@ -142,8 +135,97 @@ test('a run with a board writes its position and answers through the board', () 
       model: new ScriptedModel([say('all done')]), run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), board: b,
       connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), combat: async () => combat({ position: { x: 7, y: 8 }, alerts: [alert(10_000)] }) }),
     });
+    await sleep(50); // the position write is not awaited
     const s = JSON.parse(fs.readFileSync(path.join(b.dir, 'board.json'), 'utf8'));
     assert.deepEqual([s.where.a1.x, s.where.a1.y, s.where.a1.alive], [7, 8, true]);
     assert.equal(s.attacks[0].by, 'a1');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }));
+
+test('an idle, unarmed or merely walking agent does not answer; an unarmed one is not picked', () => withBoard(async (b, clock) => {
+  await b.standing('kit', { ...at(5), armed: false });
+  await b.standing('juno', at(100));
+  const ask = () => b.answerAttack('mira', { x: 0, y: 0 }, HIT, { ...at(200), armed: true });
+  assert.equal((await ask()).by, 'juno');
+  for (const s of [at(10), { ...at(10), armed: true, foes: true }, { ...fights(10), armed: false }, { ...at(30), foes: false }, fights(60)]) await b.standing('juno', s);
+  clock.t += ANSWER_MS;
+  assert.equal((await ask()).all, 'no answer');
+}));
+
+/** One run of agent a1 on the board, through the real loop. */
+async function runA1(b: Board, model: ScriptedModel, read: () => Promise<Combat>, over: Parameters<typeof fakeHands>[0] = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attack-run-'));
+  try {
+    await executeRun({ agent: 'a1', goal: 'g', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 5 }, {
+      model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), board: b,
+      connect: async () => ({ hands: fakeHands(over).hands, close: () => {}, memory: new Memory(), combat: read }),
+    });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const use = (name: string, input: Record<string, unknown> = {}) => reply([{ type: 'tool_use', id: 't1', name, input }], { stopReason: 'tool_use' });
+const said = (m: ScriptedModel) => JSON.stringify(m.requests.at(-1)!.messages);
+
+test('the answerer is never heard of again and the alert grows old: the other is still called', () => withBoard(async (b, clock) => {
+  let tick = 10_000;
+  await b.standing('juno', { ...at(80), armed: true });
+  const model = new ScriptedModel([async () => {
+    clock.t += ANSWER_MS; tick += 40 * 60; // past NEW_ALERT_TICKS
+    await sleep(3100); // the watch reads again
+    return use('nothing');
+  }, say('done')]);
+  await runA1(b, model, async () => combat({ tick, position: { x: 300, y: 0 }, alerts: [alert(10_000)] }));
+  assert.match(said(model), /juno answers it/);
+  assert.match(said(model), /ATTACK at 76, -12: gun-turret hit 40 s ago\. juno was to answer and has not got there: go and fight/);
+}));
+
+test('a call for help after the answerer was fighting still calls, once; after 3 minutes nothing is left', () => withBoard(async (b, clock) => {
+  await b.standing('juno', at(90));
+  const ask = () => b.answerAttack('mira', { x: 0, y: 0, name: 'wall', tick: 5 }, HIT, at(300));
+  await ask();
+  await b.standing('juno', fights(20));
+  clock.t += ANSWER_MS;
+  assert.deepEqual(await b.attackCalls('mira', at(300)), []);
+  await b.message('juno', 'all', 'need help');
+  let t = 10_000;
+  const w = attackWatch(async () => combat({ tick: t += 600, position: { x: 300, y: 0 } }), new Memory(), () => (clock.t += 5000), { board: b, agent: 'mira' });
+  assert.equal(await w.wake(), true);
+  assert.equal(await w.wake(), false);
+  assert.match((await w.line())!, /juno asked for help/);
+  t += 3600;
+  assert.equal(await w.line(), undefined);
+  clock.t += ATTACK_TTL_MS;
+  assert.deepEqual(await b.attackCalls('mira', at(300)), []);
+}));
+
+test('during the fight tool the loop says on the board where the agent is and that it fights', () => withBoard(async (b) => {
+  const enemy = { name: 'small-biter', kind: 'unit', count: 1, nearest: { x: 90, y: -12 }, distance: 30 };
+  const model = new ScriptedModel([use('fight', { x: 76, y: -12, max_seconds: 10 }), say('done')]);
+  let during: boolean | undefined;
+  await runA1(b, model, async () => combat({ position: { x: 60, y: -12 }, enemies: [enemy], alerts: [alert(10_000)] }), {
+    closeMap: async () => { // the fight's first step: still running while the watch looks
+      await sleep(1000);
+      during ??= JSON.parse(fs.readFileSync(path.join(b.dir, 'board.json'), 'utf8')).attacks[0].answered;
+      return { ok: true };
+    },
+  });
+  assert.equal(during, true);
+}));
+
+test('a board that never answers does not hold up self-defence', () => withBoard(async (b) => {
+  const never = () => new Promise<never>(() => {});
+  const stuck = Object.assign(Object.create(b) as Board, { standing: never, answerAttack: never, attackCalls: never });
+  const enemy = { name: 'small-biter', kind: 'unit', count: 2, nearest: { x: 2, y: 0 }, distance: 2 };
+  const model = new ScriptedModel([async () => { await sleep(500); return use('nothing'); }, say('done')]);
+  const t0 = Date.now();
+  await runA1(stuck, model, async () => combat({ enemies: [enemy], loadedSlot: null }));
+  assert.match(said(model), /ATTACKED at 0, 0/);
+  assert.ok(Date.now() - t0 < 8000);
+}));
+
+test('a lone agent reads the plain line also on destroyed or no answer; the answerer is never "You was"', () => {
+  const c = combat({});
+  for (const all of ['destroyed', 'no answer'] as const) {
+    assert.match(attackText(alert(10_000), c, 'mira', { by: 'mira', call: true, others: false, all }), /ago\. Go and fight \(fight tool\), or say who does\.$/);
+  }
+  assert.match(attackText(alert(10_000), c, 'mira', { by: 'mira', call: true, others: true, all: 'no answer' }), /You are the nearest and answer it/);
+});

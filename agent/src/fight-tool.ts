@@ -2,9 +2,9 @@
 // called to it (board.answerAttack); the others get a short line naming who answers, and are called only when it needs them.
 import type { Alert, Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
-import { fight, FIGHT, MAX_FIGHT_SECONDS, type FightHands } from '../../rig/src/routines/fight.ts';
+import { fight, FIGHT, MAX_FIGHT_SECONDS, threatening, type FightHands } from '../../rig/src/routines/fight.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
-import { ATTACK_TILES, type AttackVerdict, type Board, type CallAll } from './board.ts';
+import { ATTACK_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
 import { hasDied, type Tool, type ToolResult } from './tools.ts';
 
@@ -14,14 +14,18 @@ export const NEW_ALERT_TICKS = 30 * 60;
 export const SAME_TILES = ATTACK_TILES;
 export const SAME_TICKS = 60 * 60;
 const READ_EVERY_MS = 3000;
+/** The longest the notice waits for the board; then as one alone. */
+const BOARD_WAIT_MS = 2000;
 /** called false: only told who answers, so a later call for the place is still news. */
 type Told = { x: number; y: number; tick: number; called?: boolean };
 const KIND = 'attack';
 const told = (m: Memory, tick: number): Told[] => (m.recall<Told[]>(KIND, 'told', { tick, wall: 0 })?.value ?? []).filter((t) => tick - t.tick < SAME_TICKS && tick >= t.tick);
 const tell = (m: Memory, x: number, y: number, tick: number, called = true): void => m.remember(KIND, 'told', [...told(m, tick), { x, y, tick, called }], { tick, wall: Date.now() });
-/** The fight tool notes where it fights; the watch passes it on to the board. */
-type Fighting = { x: number; y: number; tick: number };
-const fighting = (m: Memory, tick: number): Fighting | undefined => m.recall<Fighting>(KIND, 'fighting', { tick, wall: 0 })?.value;
+/** Calls to everybody already told, by attack: a call that stands on the board is said once. */
+const heard = (m: Memory, tick: number): string[] => m.recall<string[]>(KIND, 'calls', { tick, wall: 0 })?.value ?? [];
+/** What this agent's screen says of it, for the board. */
+export const standingOf = (c: Combat, fighting = false): Standing =>
+  ({ x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting });
 
 /** The newest attack alert that is new and not told yet. */
 const WHY: Record<CallAll, (by: string) => string> = {
@@ -37,8 +41,8 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   if (v && !v.call) return `Attack at ${at}: ${v.by} answers it. Keep on with your work; you are called if it needs you, and no chat line is wanted.`;
   const what = a.type === 'turret_fire' ? `${a.name} firing` : a.type === 'entity_destroyed' ? `${a.name} destroyed` : `${a.name} hit`;
   const seen = c.enemies.filter((e) => e.kind !== 'unit-spawner' && e.kind !== 'turret').map((e) => `${e.count} ${e.name}`).join(', ');
-  const todo = !v || (!v.all && !v.others) ? 'Go and fight (fight tool), or say who does.'
-    : v.all ? `${WHY[v.all](v.by === me ? 'You' : v.by)}: go and fight (fight tool).`
+  const todo = !v || !v.others ? 'Go and fight (fight tool), or say who does.'
+    : v.all && (v.all === 'destroyed' || v.by !== me) ? `${WHY[v.all](v.by)}: go and fight (fight tool).`
     : 'You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.';
   return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}`;
 }
@@ -53,19 +57,28 @@ export type AttackWatch = {
 };
 /** The shared board of a team, and this agent's name on it. */
 export type AttackTeam = { board: Board; agent: string };
-type News = { a: Alert; v?: AttackVerdict };
+type News = { a: Alert; v?: AttackVerdict; stored?: boolean };
+
+/** The promise's value, or a failure after ms. */
+const within = <T>(p: Promise<T>, ms: number): Promise<T> => new Promise((res, rej) => {
+  const t = setTimeout(() => rej(new Error('the board is slow')), ms);
+  p.then(res, rej).finally(() => clearTimeout(t));
+});
 
 /** read is asked at most every 3 s, and only when somebody asks here. A failed read is no news; a failed board calls this agent. */
 export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: () => number = Date.now, team?: AttackTeam): AttackWatch {
-  let at = -Infinity, c: Combat | undefined, woken = -1, verdicts = new Map<Alert, AttackVerdict>();
+  let at = -Infinity, c: Combat | undefined, woken = -1, verdicts = new Map<Alert, AttackVerdict>(), stored: StoredCall[] = [];
+  const wokenStored = new Set<string>();
   const open = (a: Alert, before: Told[]) => !before.some((t) => t.called !== false && Math.hypot(t.x - a.x, t.y - a.y) <= SAME_TILES);
   const ask = async (now: Combat, t: AttackTeam): Promise<Map<Alert, AttackVerdict>> => {
     const out = new Map<Alert, AttackVerdict>(), before = told(memory, now.tick);
-    const me = { ...now.position, alive: now.health !== null };
-    const f = fighting(memory, now.tick);
+    const me = standingOf(now);
+    stored = [];
     try {
-      if (f && now.tick - f.tick < SAME_TICKS) await t.board.answering(t.agent, f);
-      for (const a of now.alerts) if (now.tick - a.tick <= NEW_ALERT_TICKS && open(a, before)) out.set(a, await t.board.answerAttack(t.agent, a, a.type, me));
+      await within((async () => {
+        for (const a of now.alerts) if (now.tick - a.tick <= NEW_ALERT_TICKS && open(a, before)) out.set(a, await t.board.answerAttack(t.agent, a, a.type, me));
+        stored = await t.board.attackCalls(t.agent, me);
+      })(), BOARD_WAIT_MS);
     } catch { /* no board this moment: as one alone */ }
     return out;
   };
@@ -84,14 +97,20 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (!v || v.call) return { a, ...(v ? { v } : {}) };
       if (!quiet && !before.some((t) => Math.hypot(t.x - a.x, t.y - a.y) <= SAME_TILES)) quiet = { a, v };
     }
-    return quiet;
+    const calls = heard(memory, c.tick);
+    const s = stored.find((x) => !calls.includes(x.verdict.id!) && open(x.alert, before));
+    return s ? { a: s.alert, v: s.verdict, stored: true } : quiet;
   };
   const called = (n: News | undefined): n is News => !!n && n.v?.call !== false;
   return {
     pending: async () => called(await news()),
     async wake() {
       const n = await news();
-      if (!called(n) || n.a.type === 'turret_fire' || n.a.tick <= woken) return false; // turrets at work: told in the next step, nothing is broken off
+      if (!called(n) || n.a.type === 'turret_fire') return false; // turrets at work: told in the next step, nothing is broken off
+      if (n.stored) {
+        if (wokenStored.has(n.v!.id!)) return false;
+        wokenStored.add(n.v!.id!);
+      } else if (n.a.tick <= woken) return false;
       woken = c!.tick;
       return true;
     },
@@ -99,6 +118,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       const n = await news();
       if (!n) return undefined;
       tell(memory, n.a.x, n.a.y, c!.tick, called(n));
+      if (n.v?.id && n.v.call) memory.remember(KIND, 'calls', [...heard(memory, c!.tick), n.v.id].slice(-20), { tick: c!.tick, wall: Date.now() });
       return attackText(n.a, c!, team?.agent, n.v);
     },
   };
@@ -131,10 +151,6 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
   },
   async run(h, i, ctx) {
     const target = { x: Number(i.x), y: Number(i.y) };
-    try { // said at the start: the fight may last longer than the board waits for an answer
-      const tick = (await h.self()).tick;
-      h.looks.memory.remember(KIND, 'fighting', { ...target, tick }, { tick, wall: Date.now() });
-    } catch { /* only a note */ }
     // powerHands: the full set of hands (the guard has no narrower one for a routine that only walks and shoots).
     const r = await fight(powerHands(h) as unknown as FightHands, {
       target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), ...(ctx ? { signal: ctx.signal } : {}),
