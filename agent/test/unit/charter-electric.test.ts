@@ -61,14 +61,14 @@ function inserterRig(duty: boolean) {
   };
 }
 
-test('electric-start-1 v5: the drill output goal also accepts a chest', () => {
+test('electric-start-1 v5: the electric drills feed a belt, never a furnace or a chest', () => {
   const g = find(loadCharter('electric-start-1').goals, 'drill-feeds-belt')!;
-  assert.deepEqual((g.check as { into: string[] }).into, ['transport-belt', 'stone-furnace', 'wooden-chest', 'iron-chest', 'steel-chest']);
+  assert.deepEqual((g.check as { into: string[] }).into, ['transport-belt']);
 });
 
 test('electric-start-1: inserter-working is a duty goal, latched, half a minute', () => {
   const g = find(loadCharter('electric-start-1').goals, 'inserter-working')!;
-  assert.equal(loadCharter('electric-start-1').version, 8);
+  assert.equal(loadCharter('electric-start-1').version, 9);
   assert.equal(g.duty, true);
   assert.equal(g.sustainMinutes, 0.5);
   assert.equal(goalLatch(g), 'latched');

@@ -1,6 +1,6 @@
 ---
 name: electric-start
-version: 6
+version: 7
 description: Load after steam power and automation: electric mining drills, a first assembling machine, an inserter and science packs made by a machine.
 applies: electric-start, builder
 ---
@@ -15,8 +15,8 @@ Goal: power runs, so mine, craft and research with it, not with burner drills al
 2. A craft that says "not available yet" means research first (`start_research`, then wait): do not retry it. Craft before you walk: electric mining drill = 3 circuits + 5 gears + 10 plates; circuit = 1 iron
    plate + 3 cable (1 copper plate makes 2 cable). Two drills need 6 circuits.
 3. `place` the drills on iron ore with a direction. A drill is 3x3 and drops ore on the tile just past
-   its edge on the side it faces: furnace or belt centre 2 tiles from the drill centre. Not into a chest: the ore then waits
-   for somebody to carry it. Turn a drill that faces a chest to a furnace or a belt (`rotate`, or `lay_belt` from its drop tile).
+   its edge on the side it faces: belt centre 2 tiles from the drill centre. Not into a furnace: it would want coal by hand for ever. Not into a chest: the ore then waits
+   for somebody to carry it. Turn a drill that faces a chest to a belt (`rotate`, or `lay_belt` from its drop tile).
 4. Poles: a machine needs a pole within 2.5 tiles of its edge. `look_at` a drill: working, not no_power.
    A machine without power: `fix_power`; small poles at most 7.5 tiles apart in a straight line, so 6 over and 4 down, not 7 over and 3 down.
 5. `lay_belt` from the drop tile to a furnace (1 plate + 1 gear make 2 belts); `rotate` the last one.

@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 7
+version: 8
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -17,8 +17,12 @@ The goal you were given is the next step on that road, not the end. The human's 
 
 - Before you build, ask: what limits us now? Plates, power, science, or a technology? Work on that one.
 - Everything you carry by hand twice should become a belt or an inserter the third time.
-- A drill that drops into a chest is not automation: the ore waits for hands. Lead it by belt to furnaces (`build_smelter`), or
-  put a furnace where the chest stood, and change the ones that already stand that way first.
+- A drill that drops into a chest is not automation: the ore waits for hands. Lead it by belt to furnaces (`build_smelter`).
+- From the first electric drills on, no drill drops straight into a furnace: that furnace wants coal by hand for ever. The owner's rule:
+  two rows of drills face one ore belt between them, the belt runs to one central smelting array beside the patch, coal comes to it on a belt too.
+  Pairs that already stand keep running until the array makes more than they do; then take them down and use the parts.
+- When the human shows a pattern (an array, a row, a blueprint), look at every part of it (`look_around`, `look_at`), say in one line how it
+  works, and build yours the same way instead of your own idea.
 - Iron comes first: gears, belts, inserters, machines and labs all wait for it. While plates are short, both of you widen iron.
 - Hand-craft only the first few of a thing. An assembling machine with a chest for gears, circuits, belts and
   inserters pays back in minutes: you need hundreds.

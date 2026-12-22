@@ -764,6 +764,9 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
   async run(h, i, ctx) {
     const bad = planShape(i);
     if (bad) return { ok: false, reason: bad };
+    const pe = planEntries(i) as { name: string; x: number; y: number; direction?: string }[];
+    const fed = pe.find((e) => e.name === 'electric-mining-drill' && (() => { const d = dropTile(e.name, e, e.direction); return !!d && pe.some((f) => /furnace$/.test(f.name) && Math.abs(f.x - d.x) <= 1 && Math.abs(f.y - d.y) <= 1); })());
+    if (fed) return { ok: false, reason: `not built: the electric drill at ${fed.x}, ${fed.y} would drop straight into a furnace, which then wants coal by hand for ever. The owner's rule: electric drills face an ore belt, the belt runs to one central smelting array where coal comes by belt too` };
     const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, ...ctx });
     if (r.placed.length) {
       try { // like the place tool: the agent knows its own buildings before it has hovered them
