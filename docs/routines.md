@@ -518,11 +518,15 @@ Biters met on the way (counted on the zoomed-out screen):
 | Seen | What it does |
 | --- | --- |
 | 10 or more with the nearest within 40 tiles, or any within 20, and no own loaded turret within 14 | stands a group of up to 8 (3 for fewer than 10) where it is, takes the charge behind it, then goes on by groups of 4, 10 tiles apart, picking the rear ones up |
-| more than 45 | first draws them back to a loaded turret group on the way (its own, one remembered from the screen or one the map shows), else one it sets; makes it up to 14 turrets from the bag, waits just behind its middle; too hurt, it only waits there; repeats until fewer than 30 are seen, at most 4 times |
+| more than 45 | first draws them back to a loaded turret group on the way (its own, one remembered from the screen or one the map shows, within 45 tiles and not seen empty), else one it sets; steps no farther than 45 tiles from it; makes it up to 14 turrets from the bag, waits just behind its middle; too hurt, it only waits there; repeats until fewer than 30 are seen, at most 4 times |
 
 `dry_run` adds `biters_seen` (on screen from here, zoomed out), `way` (direct or thinned first; with a
 crowd `bring` is at least 14 turrets and 500 magazines) and `armour` when none is worn or the steel for heavy
 armour is carried. After death the answer names where the remains lie and what was in them.
+
+No turret is put down when only the gun's 10 magazines are left. In a crowd, after 4 placements refused in a row
+it shoots what is near and moves 12 tiles towards home, at most twice, then ends (unit tested only). The time limit
+holds on the way in too.
 
 A call that runs out of time picks up what it can, walks home and says so; calling it again goes on with what is left.
 The tool remembers a nest it began and did not clear (lost when the agent restarts). There a large nest then asks

@@ -3,7 +3,7 @@
 import type { Bridge } from '../bridge.ts';
 import { cleanup } from '../cancel.ts';
 import { readCombat, MAX_HALF, type Combat } from '../combat.ts';
-import { noteSeen } from '../refuge.ts';
+import { noteSeen, spot as turretKey } from '../refuge.ts';
 import { query, type Entity, type Pos } from '../senses.ts';
 import { LINK_TILES } from '../threats.ts';
 import { aimNear } from './aim.ts';
@@ -83,6 +83,12 @@ const COUNT_AT = 60;
 const CROWD_GROUP = 8, HOP_GROUP = 4, HOP = 10, FIRST_LOAD = 5, HOPS = 8, CROWD_LEG = 5;
 /** An own loaded turret this near is cover; a group of turrets to draw biters to is at least this many. */
 const COVERED = 14, REFUGE_MIN = 3;
+/** Biters are faster than a player (small 0.2, medium 0.24, player 0.15 tiles a tick): turrets farther than this are no cover. */
+export const REFUGE_REACH = 45;
+/** What a crowd above the measured number asks for, measured. */
+export const CROWD_TURRETS = 14, CROWD_AMMO = 500;
+/** Placements refused in a row before the ground is taken to hold no turret, and the moves to other ground after that. */
+const NO_ROOM = 4, MAX_SHIFTS = 2, SHIFT = 12;
 /** The body draws them from this close. */
 const DRAW_AT = 30;
 /** Just behind the middle of the group while the drawn biters run in: all its turrets then shoot what reaches the body. */
@@ -212,14 +218,20 @@ export function needs(nests: Nest[], again = false): { turrets: number; magazine
 /** A large nest's first group is what is carried less 3, so this many in the bag stand one at all. */
 export const GROUP_CARRY = 4;
 
+/** What to bring: what the nest needs, and at least the crowd's parts with more biters in sight than were measured. */
+export function bring(nests: Nest[], again = false, crowd = false): { turrets: number; magazines: number; gun?: string } {
+  const want = needs(nests, again);
+  return crowd ? { ...want, turrets: Math.max(want.turrets, CROWD_TURRETS), magazines: Math.max(want.magazines, CROWD_AMMO) } : want;
+}
+
 /** What the bag and the gun lack for the job; empty when everything is there. `turrets` counts those left out there, `carried` does not. */
-export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = false, carried = turrets): string[] {
-  const out: string[] = [], why = unarmed(c), want = needs(nests, again);
+export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = false, carried = turrets, crowd = false): string[] {
+  const out: string[] = [], why = unarmed(c), want = bring(nests, again, crowd);
   if (why) out.push(why);
   if (turrets < want.turrets) out.push(`${want.turrets - turrets} more gun-turret (you carry ${turrets}, need ${want.turrets})`);
   else if (isLarge(nests) && carried < GROUP_CARRY) out.push(`${GROUP_CARRY - carried} more gun-turret in the bag (you carry ${carried}, the first group takes ${GROUP_CARRY}: fetch those left out)`);
   const ammo = c.magazines + c.spare;
-  if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine (you carry ${ammo}, need ${want.magazines}${isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
+  if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine (you carry ${ammo}, need ${want.magazines}${crowd ? ' for this crowd' : isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
   return out;
 }
 
@@ -233,7 +245,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   let mine: Pos[] = [...(o.again?.left ?? [])]; // own turrets put down for this nest and still standing
   const unseen = new Set(mine); // left by an earlier call and not yet seen standing: somebody may have fetched them
   let back = 0, lost = 0, held = false, cleared = false, reason = '', last: Combat | undefined, s: Screen | undefined;
-  let alive: Combat | undefined, seenTurrets: Pos[] = [], lures = 0, hops = 0;
+  let alive: Combat | undefined, seenTurrets: Pos[] = [], lures = 0, hops = 0, shifts = 0, noRoom = false;
+  const empty = new Set<string>(); // own turrets last seen without ammunition
   const hold = async (down: boolean) => {
     if (down === held) return;
     if (down) await aimNear(h);
@@ -257,6 +270,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     if (c.health === null) throw new Error('you died');
     alive = c;
     seenTurrets = [...noteSeen(h.bridge ?? h, c).turrets.values()];
+    for (const t of c.turrets) if (t.loaded === false) empty.add(turretKey(t)); else empty.delete(turretKey(t));
     s = await screen();
     const b = s.box, inside = (p: Pos) => p.x > b.x1 + 2 && p.x < b.x2 - 2 && p.y > b.y1 + 2 && p.y < b.y2 - 2;
     // What should be on screen and is not there is dead.
@@ -410,16 +424,22 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   /** Loaded turrets put down now, towards `ahead`: a few magazines each first so that all shoot soon, then the rest. */
   const group = async (at: Pos, ahead: Pos, k: number, full: number): Promise<Pos[]> => {
     const a = Math.atan2(ahead.y - at.y, ahead.x - at.x), put: Pos[] = [];
-    for (let i = 0; i < 12 && put.length < k; i++) {
+    let refused = 0;
+    noRoom = false;
+    for (let i = 0; i < 12 && put.length < k && !timeUp(); i++) {
       stopped();
       const c = await look();
-      if (c.health! / c.maxHealth < GIVE_UP_BELOW) break;
+      if (c.health! / c.maxHealth < GIVE_UP_BELOW || c.magazines + c.spare <= GUN_RESERVE) break; // no turret that cannot be loaded
       const side = [0, 2.5, -2.5, 5, -5, 7.5, -7.5, 10, -10, 0, 2.5, -2.5][i]!, forward = i > 8 ? 5 : 2.5;
       const spot = { x: Math.round(at.x + Math.cos(a) * forward - Math.sin(a) * side), y: Math.round(at.y + Math.sin(a) * forward + Math.cos(a) * side) };
       await hold(false);
       const r = await h.place(TURRET, spot);
       note(`group ${r.ok ? 'ok' : r.reason}`);
-      if (!r.ok) continue;
+      if (!r.ok) {
+        if (++refused >= NO_ROOM && !put.length) { noRoom = true; break; }
+        continue;
+      }
+      refused = 0;
       const t = r.entity?.position ?? spot;
       mine.push(t);
       put.push(t);
@@ -453,15 +473,16 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   /** A crowd and no cover: a group right here, the charge, then group by group towards `dest`, turrets first. */
   const meet = async (dest: Pos, ahead: Pos) => {
     let c = await look();
+    if (c.magazines + c.spare <= GUN_RESERVE) { reason = 'broke off: out of spare magazines'; return; }
     const many = biters(c) >= CROWD_MANY, want = many ? CROWD_GROUP : 3;
     await takeUp(c.position, Math.min(want, HOP_GROUP));
     const k = Math.min(want, await bag(TURRET));
     if (!k) return;
     note(`crowd ${biters(c)}: group of ${k} here`);
     let front = await group((await look()).position, nearestBiter(last!)?.nearest ?? ahead, k, large ? GROUP_LOAD : PER_TURRET);
-    if (!front.length) return;
+    if (!front.length) { if (noRoom) await shift(); return; }
     await takeCharge(front, ahead);
-    while (many && hops < HOPS) {
+    while (many && hops < HOPS && !timeUp()) {
       c = await look();
       const at = middle(front);
       if (dist(at, dest) <= HOP || c.health! / c.maxHealth < RETREAT_LARGE || (await ammo()) <= GUN_RESERVE) break;
@@ -481,7 +502,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   /** The nearest own turret group between here and home; undefined when none is known. */
   const groupOnTheWay = (me: Pos, start: Pos, ahead: Pos): Pos[] | undefined => {
     const all = [...mine, ...seenTurrets, ...(o.own ?? []).filter((t) => !seenTurrets.length || dist(t, me) > 30)];
-    const way = all.filter((t) => dist(t, ahead) >= dist(me, ahead) - 5 && dist(t, start) <= dist(me, start) + 8).sort((a, b) => dist(a, me) - dist(b, me));
+    const way = all.filter((t) => dist(t, me) <= REFUGE_REACH && !empty.has(turretKey(t)) && dist(t, ahead) >= dist(me, ahead) - 5 && dist(t, start) <= dist(me, start) + 8).sort((a, b) => dist(a, me) - dist(b, me));
     for (const first of way) {
       const near = way.filter((t) => dist(t, first) <= 10);
       const own = near.filter((t, i) => near.findIndex((u) => dist(u, t) < 1) === i);
@@ -496,8 +517,9 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     let cover = groupOnTheWay(c.position, start, ahead);
     if (!cover) {
       const k = Math.min(CROWD_GROUP, await bag(TURRET));
-      if (k < REFUGE_MIN) return false;
+      if (k < REFUGE_MIN || c.magazines + c.spare <= GUN_RESERVE) return false;
       cover = await group(c.position, nearestBiter(c)?.nearest ?? ahead, k, GROUP_LOAD);
+      if (noRoom) { await shift(); return true; }
       if (cover.length < REFUGE_MIN) return false;
     }
     const post = behindGroup(middle(cover), ahead, LURE_POST);
@@ -521,7 +543,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       const b = nearestBiter(c);
       if (!b || b.distance <= DRAW_AT || c.health! / c.maxHealth < RETREAT_LARGE) break;
       const next = towards(c.position, b.nearest, Math.min(DRAW_STEP, b.distance - DRAW_AT + 2));
-      if (unsafe(next)) break;
+      if (unsafe(next) || dist(next, post) > REFUGE_REACH) break; // never farther out than the way back allows
       await h.walkTo(next, 0.5, 4000);
       // Standing a moment: biters that close in by themselves have seen us, and that is enough of them.
       const before = nearestBiter(await look());
@@ -542,7 +564,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     let noCover = false;
     for (let i = 0; i < 60 && nests.length; i++) {
       const c = await look();
-      if (tooBig(nests) || c.health! / c.maxHealth < GIVE_UP_BELOW) return;
+      if (reason || tooBig(nests) || c.health! / c.maxHealth < GIVE_UP_BELOW) return;
+      if (timeUp()) { reason = TIME_OVER; return; }
       const me = c.position, ahead = outermost(from), at = towards(ahead, from, short), d = dist(me, at);
       const b = nearestBiter(c), n = biters(c), covered = c.turrets.some((t) => t.loaded && dist(t, me) <= COVERED);
       if (b && (b.distance <= COUNT_AT || d <= 2)) {
@@ -612,6 +635,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       stopped();
       await guard();
       if (tooBig(nests)) return true;
+      if (timeUp()) { reason = TIME_OVER; return true; }
+      if (last!.magazines + last!.spare <= GUN_RESERVE) { reason = 'broke off: out of spare magazines'; return true; }
       const side = [0, 3, -3, 6, -6, 9][i], forward = i ? 2 : 3;
       const spot = { x: Math.round(at.x + Math.cos(a) * forward - Math.sin(a) * side), y: Math.round(at.y + Math.sin(a) * forward + Math.cos(a) * side) };
       await hold(false);
@@ -630,6 +655,19 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     } else await calm(Infinity);
     note('staged');
     return true;
+  };
+
+  const TIME_OVER = 'broke off: the time is over; call clear_nest again to go on with what is left';
+  const timeUp = () => now() >= end - PACK_SECONDS * 1000;
+  /** Where no turret goes down: shoot what is near and try other ground towards home; after a few such moves end the call. */
+  const shift = async () => {
+    await fend(CROWD_NEAR, 600);
+    if (shifts >= MAX_SHIFTS) { reason = `broke off: the ground takes no turret here or at ${MAX_SHIFTS} places nearer home (water, cliffs, trees or rocks in the way): go at the nest from another side`; return; }
+    shifts++;
+    const me = (await look()).position;
+    note('no room here: other ground');
+    await hold(true);
+    await h.walkTo(dist(me, home) <= SHIFT ? home : towards(me, home, SHIFT), 1, 6000);
   };
 
   let zoomed = 0, home: Pos = o.target, began: Pos | undefined, large = false, brought = 0;
@@ -653,13 +691,13 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       const half = (s!.box.y2 - s!.box.y1) / 2;
       if (half < SEE_HALF) throw new Error(`not started: the screen shows only ${Math.round(half)} tiles up and down zoomed out, a medium worm would be seen too late`);
       await approach(start, large ? LARGE_STAGE_AT : STAGE_AT);
-      if (nests.length && !tooBig(nests)) {
+      if (!reason && nests.length && !tooBig(nests)) {
         const first = outermost(start);
         let stood = false;
         for (const turn of SIDES) {
-          if ((stood = await stage(towards(first, start, large ? LARGE_STAGE_AT : STAGE_AT, turn), first, start))) break;
+          if (reason || (stood = await stage(towards(first, start, large ? LARGE_STAGE_AT : STAGE_AT, turn), first, start))) break;
         }
-        if (!stood) reason = 'broke off: the ground takes no turret on any of three sides of the nest (water, cliffs, trees or rocks in the way): it needs clear ground, or go at it from another place';
+        if (!stood) reason ||= 'broke off: the ground takes no turret on any of three sides of the nest (water, cliffs, trees or rocks in the way): it needs clear ground, or go at it from another place';
       }
       for (; !reason;) {
         c = await look();
@@ -677,7 +715,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
         if (hurt < GIVE_UP_BELOW) { reason = 'broke off: too hurt'; break; }
         if (large && lost * 2 >= brought) { reason = `broke off: ${lost} of your ${brought} turrets are lost`; break; }
         if (c.loadedSlot === null) { reason = 'broke off: your gun is out of ammunition'; break; }
-        if (now() >= end - PACK_SECONDS * 1000) { reason = 'broke off: the time is over; call clear_nest again to go on with what is left'; break; }
+        if (timeUp()) { reason = TIME_OVER; break; }
         // The outermost first: nothing else then reaches the place we work from.
         const nearest = outermost(start);
         const inRange = worms().find((n) => dist(n, me) < wormRange(n));

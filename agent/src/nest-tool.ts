@@ -3,7 +3,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import { readCombat } from '../../rig/src/combat.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
-import { clearNest, needs, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { clearNest, bring, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
 import { powerHands } from './hands-guard.ts';
 import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
@@ -27,8 +27,6 @@ async function lookAround(h: NestHands): Promise<number> {
   }
 }
 
-/** What a crowd above the measured number asks for, measured. */
-const CROWD_TURRETS = 14, CROWD_AMMO = 500;
 const STEEL_FOR_ARMOUR = 50;
 /** What to say about armour: none worn, or the steel for heavy armour is in the bag. */
 export function armourAdvice(worn: string | null, steel: number): string | undefined {
@@ -103,14 +101,14 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
         const inventory = (await h.self()).inventory;
         const carried = inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), 0);
         const armour = armourAdvice(c.armour, inventory.reduce((n, s) => n + (s.name === 'steel-plate' ? s.count : 0), 0));
-        const want = needs(base, !!again), crowd = seen > CROWD_MEASURED;
-        const lack = lacking(c, carried + (again?.left.length ?? 0), base, !!again, carried);
+        const crowd = seen > CROWD_MEASURED;
+        const lack = lacking(c, carried + (again?.left.length ?? 0), base, !!again, carried, crowd);
         const big = tooBig(base);
         const spawners = base.filter((n) => !n.worm).length, worms = base.length - spawners;
         return {
           ok: true, dry_run: true, spawners, worms, distance: Math.round(Math.hypot(c.position.x - target.x, c.position.y - target.y)),
           biters_seen: seen, way: crowd ? 'thinned first: they are drawn back to turrets before the assault' : `direct (counted again from the edge of sight; above ${CROWD_MEASURED} they are thinned first)`,
-          bring: crowd ? { ...want, turrets: Math.max(want.turrets, CROWD_TURRETS), magazines: Math.max(want.magazines, CROWD_AMMO) } : want, lacking: lack, ...(armour ? { armour } : {}), advice: big ? `do not: ${big}` : lack.length ? 'get what is lacking first' : 'go: worm sizes are checked again on arrival',
+          bring: bring(base, !!again, crowd), lacking: lack, ...(armour ? { armour } : {}), advice: big ? `do not: ${big}` : lack.length ? 'get what is lacking first' : 'go: worm sizes are checked again on arrival',
         };
       } catch (e) { return { ok: false, reason: (e as Error).message }; }
     }

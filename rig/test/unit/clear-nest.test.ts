@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inCleanup, Cancelled } from '../../src/cancel.ts';
-import { ACID_CLEAR, clearNest, isLarge, needs, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
+import { ACID_CLEAR, clearNest, isLarge, needs, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, REFUGE_REACH, CROWD_AMMO, CROWD_TURRETS, bring, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
 import type { Combat } from '../../src/combat.ts';
 import { Player } from '../../src/player.ts';
 
@@ -415,4 +415,67 @@ test('after death the answer says where the remains lie and what they hold', asy
   const r = await w.run({ read: async () => combat({ position: { ...w.me }, health: w.me.x > 30 ? null : 250, magazines: 120 }) });
   assert.match(r.reason, /you died.*your remains lie at \d+, 0 with the 6 gun-turret and 120 magazines/);
   assert.equal(r.remains?.turrets, 6);
+});
+
+test('ground that takes no turret in a crowd: a few tries, two moves towards home shooting, then a clear end', async () => {
+  const w = crowded(45, false);
+  let tries = 0;
+  w.h.place = async () => { tries++; return { ok: false, reason: 'cannot build there' }; };
+  const r = await w.run();
+  assert.match(r.reason, /ground takes no turret here or at 2 places/);
+  assert.equal(tries, 12, 'four refusals at each of three places');
+  assert.equal(w.notes.filter((l) => l.startsWith('no room here')).length, 2);
+  assert.ok(w.log.includes('Space down'));
+});
+
+/** A crowd that shows when the body is 30 tiles out, with turrets `back` tiles behind it there: where the first turret is then put down. */
+async function lured(back: number, loaded?: boolean) {
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 14 - w.placed.length }] });
+  const own = [0, 1, 2].map((i) => ({ x: 30 - back + i, y: 0 })); // the farthest is `back` tiles away
+  const notes: string[] = [];
+  let t = 0;
+  await w.run({
+    ...(loaded === undefined ? { own } : {}), note: (l) => notes.push(l), now: () => (t += 300), maxSeconds: 200,
+    read: async () => combat({
+      position: { ...w.me }, magazines: 500, turrets: loaded === undefined ? [] : own.map((o) => ({ ...o, loaded })),
+      enemies: (w.me.x >= 30 ? [{ name: 'small-biter', kind: 'unit', count: 90, nearest: { x: 75, y: 0 }, distance: 45 }] : []) as never,
+    }),
+  });
+  assert.ok(notes.some((l) => l.startsWith('lure 1')), notes.slice(0, 8).join('\n'));
+  return w.placed[0]!;
+}
+/** The first turret went down where the body stood (30), not back at the turrets. */
+const builtThere = (first: { x: number }) => first.x > 25;
+
+test('turrets count as cover up to the reach and no farther: beyond it a group is built where it stands', async () => {
+  assert.equal(builtThere(await lured(REFUGE_REACH)), false);
+  assert.equal(builtThere(await lured(REFUGE_REACH + 1)), true);
+});
+
+test('turrets seen without ammunition are no cover', async () => {
+  assert.equal(builtThere(await lured(20, true)), false);
+  assert.equal(builtThere(await lured(20, false)), true);
+});
+
+test('no turret is put down when only the gun magazines are left', async () => {
+  const w = world([spawner(100)]);
+  const r = await w.run({ read: async () => combat({ position: { ...w.me }, magazines: w.me.x > 30 ? 10 : 120 }) });
+  assert.deepEqual(w.placed, []);
+  assert.match(r.reason, /out of spare magazines/);
+});
+
+test('the approach keeps to the time limit', async () => {
+  const w = world([spawner(100)]);
+  let t = 0;
+  const r = await w.run({ now: () => (t += 10_000), maxSeconds: 60 });
+  assert.match(r.reason, /time is over/);
+  assert.deepEqual(w.placed, []);
+});
+
+test('a crowd in sight raises what is lacking to the crowd parts', () => {
+  const three = nest(3);
+  assert.deepEqual(bring(three, false, true), { turrets: CROWD_TURRETS, magazines: CROWD_AMMO });
+  assert.deepEqual(lacking(combat({ magazines: CROWD_AMMO }), CROWD_TURRETS, three, false, CROWD_TURRETS, true), []);
+  assert.match(lacking(combat({ magazines: CROWD_AMMO - 1 }), CROWD_TURRETS - 1, three, false, CROWD_TURRETS - 1, true).join(), /1 more gun-turret.*1 more firearm-magazine.*for this crowd/);
 });

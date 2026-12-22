@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 10
+version: 11
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -43,4 +43,6 @@ A nest that keeps attacking the base is worth clearing: the attacks stop with it
 - A small nest takes about 2 minutes, 5 spawners about 5. If it breaks off or the time runs out, call it again: less is asked for.
 - A NOW order on the board and an attack on the base do not end the run; you see them when it returns.
 - A chat line stops the run: you step back out of reach; stay out of worm range, then fetch the turrets it names.
+- A crowd at the nest (`dry_run` sees more than 45 biters): bring 14 turrets and 500 magazines. A turret group stands first.
+  Never run back over open ground without turrets near: biters are faster than you.
 - Do not go in by hand. Small worms reach 25 tiles, turrets 18: do not build inside worm range.
