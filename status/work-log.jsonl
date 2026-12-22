@@ -591,3 +591,4 @@
 {"at":"2026-12-22T17:56:14.050Z","item":"clear-nest","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"record review of 143e658..09c0dc0"}
 {"at":"2026-12-22T17:56:14.794Z","item":"clear-nest","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"self-defence silent gun: reproduce and fix fight.ts"}
 {"at":"2026-12-22T17:59:48.156Z","item":"clear-nest","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"record phase fix: dry_run count, worm check during approach, linked base, shoot on way home, walk home, cleanup zoom"}
+{"at":"2026-12-22T18:09:19.050Z","item":"clear-nest","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"live proof"}
