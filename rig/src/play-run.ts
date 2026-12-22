@@ -390,7 +390,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       try { here = await players(o.name); } catch (e) { note(s, `server did not answer: ${(e as Error).message.slice(0, 80)}`); return; }
       const humans = here.filter((n) => !o.agents.includes(n));
       s.humans = humans;
-      const step = watchStep(watch, humans, Date.now(), o.autoPause);
+      const step = watchStep(watch, humans, Date.now(), o.autoPause || s.capReached); // no agents left and nobody there: the base must not stand alone against the biters
       watch = step.st;
       for (const w of step.wants) await apply(w);
       s.paused = watch.paused;

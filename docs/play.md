@@ -46,6 +46,7 @@ About a minute later the agents are at work.
 | `--playbook NAME` (repeat) | burner-city | Playbooks every agent loads (the file `playbooks/NAME.md` must exist, else the start is refused naming it); give all you want, for example `--charter burner-city-3 --playbook burner-city --playbook burner-power` |
 | `--planner` | off | The planner (starter intent) sets the goals instead of the burner-city-2 charter |
 | `--agent-cap`, `--session-cap` | 1.00 per hour, 3.00 | USD limits per agent and for the session |
+| `--strong-cap` | 0.60 per hour | Sonnet's own limit per agent; 0 plays on Haiku only |
 | `--no-jev`, `--no-team` | on | Jev shadow mode, the shared team board |
 | `--ownership MODE` | `norm` | `open` or `norm`, see below |
 | `--stream` | off | Clients in the watch profile (capturable) and the stream control server for OBS and the Stream Deck; `--stream-profile stream` for full quality. See [streaming.md](streaming.md) |
@@ -331,7 +332,8 @@ Measured on 2026-12-22 in a live game, about 300 model calls per agent and hour:
 | Time per answer (median) | 1.8 s | 3.2 s (first 10 calls) |
 
 With the mix an agent costs at most about 0.93 USD per hour. The agent cap (1.00 per hour each) and the session cap (3.00) stop
-them earlier; a stopped agent leaves the game running. Jev adds about 0.04 USD per
+them earlier. When the session cap stops the agents and no human is online, the game pauses
+too (also with `--no-auto-pause`), so biters do not find the base unguarded. Jev adds about 0.04 USD per
 million input tokens: next to nothing.
 
 ## Known limits today

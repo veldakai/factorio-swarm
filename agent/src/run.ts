@@ -404,7 +404,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   try {
     model = new AnthropicModel({ model: a.model });
     if (a.stay && /haiku/.test(model.id)) {
-      model = new TwoModels({ every: model, strong: new AnthropicModel({ model: STRONG_MODEL, effort: 'low' }), budget: new Budget({ capUsdPerHour: STRONG_CAP_USD_PER_HOUR, file: path.join(RUNTIME, 'agents', a.agent, 'strong-spend.json') }) });
+      model = new TwoModels({ every: model, strong: new AnthropicModel({ model: STRONG_MODEL, effort: 'low' }), budget: new Budget({ capUsdPerHour: a.strongCapUsdPerHour ?? STRONG_CAP_USD_PER_HOUR, file: path.join(RUNTIME, 'agents', a.agent, 'strong-spend.json') }) });
     }
   } catch (e) {
     throw new Error(`cannot set up the model (${(e as Error).message.replace(/\s+/g, ' ').slice(0, 160)}): set ANTHROPIC_API_KEY or run \`ant auth login\``);

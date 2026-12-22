@@ -67,6 +67,9 @@ test('options: names, counts, seed, bind, planner, caps, switches', () => {
   assert.equal(opts(['--no-auto-pause', '--no-jev', '--no-team']).autoPause, false);
   assert.equal(opts(['--agent-cap', '0.5', '--session-cap', '0']).sessionCap, 0);
   assert.throws(() => opts(['--agent-cap', '-1']), /dollars/);
+  assert.ok(!agentArgs(opts(), 'mira', false).includes('--strong-cap')); // absent: the agent's own default
+  assert.match(agentArgs(opts(['--strong-cap', '0']), 'mira', false).join(' '), /--strong-cap 0 /);
+  assert.throws(() => opts(['--strong-cap', 'x']), /--strong-cap must be dollars/);
   assert.throws(() => parsePlayStart(['--owner', 'mira', '--agents', '2']), /also an agent name/);
   assert.deepEqual(parsePlayStart(['--owner', 'Alexa,Bo']).owners, ['Alexa', 'Bo']);
 });

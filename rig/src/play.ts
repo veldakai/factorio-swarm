@@ -29,7 +29,7 @@ export const HUMAN_RE = /^[A-Za-z0-9_-]{1,40}$/;
 export type Bind = { mode: 'local' | 'lan' | 'address'; address: string };
 export type PlayOpts = {
   name: string; owners: string[]; agents: string[]; seed?: number; bind: Bind; autoPause: boolean;
-  charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number;
+  charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number; /** USD per hour and agent for the stronger model (--strong-cap); 0: Haiku only; absent: the agent's own default. */ strongCap?: number;
   /** Stream the session: clients in a capturable profile and the stream control server (docs/streaming.md). */ stream: boolean; /** Client profile with --stream: watch (cheap, default) or stream (full quality). */ streamProfile: 'watch' | 'stream';
   jev: boolean; team: boolean; /** How agents treat others' builds (--ownership, docs/team.md); default norm. */ ownership: 'open' | 'norm'; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
   /** --pick-map: how many random seeds to try when the map is hard (operator only; never reaches an agent). */ pickMap?: number;
@@ -37,7 +37,7 @@ export type PlayOpts = {
 };
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N | --pick-map [N]] [--bind local|lan|IPV4]\n'
-  + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD]\n'
+  + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR]\n'
   + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play]  (new agent and supervisor code, same server, clients and map)\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
 
 export function parseBind(s: string | undefined): Bind {
@@ -114,7 +114,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   if (!Number.isInteger(maxSteps) || maxSteps < 1) throw new Error('--max-steps must be a whole number, 1 or more');
   return {
     name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
-    charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP),
+    charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP), ...(flag(a, 'strong-cap') !== undefined ? { strongCap: dollars('--strong-cap', flag(a, 'strong-cap'), 0) } : {}),
     stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, playbooks: named.length ? named : PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}), ...(pickMap !== undefined ? { pickMap } : {}),
   };
 }
@@ -126,7 +126,7 @@ export type AgentPlan = { name: string; argv: string[]; env: Record<string, stri
 
 /** Arguments of swarm agent run for one agent (after the script path). */
 export function agentArgs(o: PlayOpts, name: string, shadowJev: boolean): string[] {
-  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), '--stay', ...(o.team && !o.planner ? ['--team'] : []), ...(o.ownership !== 'norm' ? ['--ownership', o.ownership] : []), '--model', o.model, '--cap', String(o.agentCap), '--max-steps', String(o.maxSteps),
+  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), '--stay', ...(o.team && !o.planner ? ['--team'] : []), ...(o.ownership !== 'norm' ? ['--ownership', o.ownership] : []), '--model', o.model, '--cap', String(o.agentCap), ...(o.strongCap !== undefined ? ['--strong-cap', String(o.strongCap)] : []), '--max-steps', String(o.maxSteps),
     ...o.playbooks.flatMap((p) => ['--playbook', p]), ...o.owners.flatMap((w) => ['--owner', w]), ...(shadowJev ? ['--shadow-jev'] : [])];
 }
 

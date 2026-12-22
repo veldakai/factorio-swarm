@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Budget } from '../../src/budget.ts';
 import { goalText } from '../../src/driver.ts';
 import { ModelError, type Model, type ModelRequest } from '../../src/model.ts';
+import { parseRunArgs } from '../../src/args.ts';
 import { telemetryModel } from '../../src/telemetry.ts';
 import { REST_MS, TwoModels } from '../../src/two-models.ts';
 
@@ -60,4 +61,14 @@ test('through the telemetry wrapper of a run the id and the calls follow the cho
   assert.equal(wrapped.id, 'claude-sonnet-5-6');
   await wrapped.call(req, signal);
   assert.deepEqual(st.calls, ['claude-sonnet-5-6']);
+});
+
+test('a limit of 0 (--strong-cap 0) never asks the stronger model', async () => {
+  const { m, st } = rig(0);
+  m.begin('Your FIRST job, before your goal: x');
+  await m.call(req, signal);
+  assert.deepEqual(st.calls, ['claude-haiku-5-5']);
+  assert.equal(parseRunArgs(['a1', '--goal', 'g', '--strong-cap', '0']).strongCapUsdPerHour, 0);
+  assert.equal(parseRunArgs(['a1', '--goal', 'g']).strongCapUsdPerHour, undefined);
+  assert.throws(() => parseRunArgs(['a1', '--goal', 'g', '--strong-cap', '-1']), /strong-cap/);
 });
