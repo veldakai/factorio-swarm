@@ -1,13 +1,13 @@
 {
   "name": "starter-base-60",
-  "version": 9,
+  "version": 10,
   "playbooks": [
     "road-to-the-edge",
     "smelting-array",
     "electric-start",
     "defence"
   ],
-  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_assemblers builds a row of machines on one recipe with its belts and inserters (gears, red science with labs), build_plan places a whole row in one call; ask each with dry_run first where it has one. Smelting is one central array, never an electric drill straight into a furnace (the owner's rule: such a furnace wants coal by hand for ever). The standard is the owner's module of 48 furnaces (playbook smelting-array). Where the owner drew it as ghosts, build it there exactly as drawn (build_ghosts, dry_run first; an agreed build on the board names the place); else on open ground between the coal and a big iron patch, with room beside it for copies; the module may be turned to face any way. Lead a coal belt to its coal end, put two rows of electric drills on a big iron patch (look_map) on one belt that runs to its ore end. Build one module completely, bring it ore and coal, see plates, then the next. Lead the ore belts of the mining outposts to the modules, one ore for each module, the outposts that already stand first. All other smelting goes: build no more of it, take down what stands idle now and use its furnaces, inserters and belts in the module; what still makes plates stays fuelled until the first module works, then it comes down too. Let assembling machines make inserters and belts. Iron is the limit of the whole base: while fewer than 225 plates a minute are made, both players build iron. Say on the board which part you take (the ghosts, the coal belt, the drills and the ore belt), do it, and go back to your own goal when the plates flow. A science machine, a lab or a gear machine added while plates are short makes nothing. One boiler feeds two steam engines: a third engine needs a second boiler. Supply before machines: a science machine without gears coming by belt or inserter makes nothing, so build the gear machine first and add science machines only while the ones that stand are never short. Biters are on: after the plates, defence comes before science (playbook defence, look_threats). Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
+  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_assemblers builds a row of machines on one recipe with its belts and inserters (gears, red science with labs), build_plan places a whole row in one call; ask each with dry_run first where it has one. Smelting is one central array, never an electric drill straight into a furnace (the owner's rule: such a furnace wants coal by hand for ever). The standard is the owner's module of 48 furnaces (playbook smelting-array). Where the owner drew it as ghosts, build it there exactly as drawn (build_ghosts, dry_run first; an agreed build on the board names the place); else on open ground between the coal and a big iron patch, with room beside it for copies; the module may be turned to face any way. Lead a coal belt to its coal end, put two rows of electric drills on a big iron patch (look_map) on one belt that runs to its ore end. Build one module completely, bring it ore and coal, see plates, then the next. Lead the ore belts of the mining outposts to the modules, one ore for each module, the outposts that already stand first. All other smelting goes: build no more of it, take down what stands idle now and use its furnaces, inserters and belts in the module; what still makes plates stays fuelled until the first module works, then it comes down too. Let assembling machines make inserters and belts. Iron is the limit of the whole base: while fewer than 225 plates a minute are made, both players build iron. Say on the board which part you take (the ghosts, the coal belt, the drills and the ore belt), do it, and go back to your own goal when the plates flow. A science machine, a lab or a gear machine added while plates are short makes nothing. One boiler feeds two steam engines: a third engine needs a second boiler. Supply before machines: a science machine without gears coming by belt or inserter makes nothing, so build the gear machine first and add science machines only while the ones that stand are never short. Biters are on: after the plates, defence comes before science (playbook defence, look_threats every 5 minutes). Every new outpost gets a pair of loaded turrets with it, before its drills run. Each player carries a submachine gun (10 gears, 5 copper plates, 10 iron plates) and 20 magazines. Attack is part of defence: a small nest whose biters come is cleared, both players together, with turrets carried along; tell the human before you go. The labs never stand without research. Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
   "profile": {
     "speed": "steady",
     "scale": "medium",
@@ -96,7 +96,7 @@
       "children": [
         {
           "id": "copper-rate-75",
-          "title": "75 copper plates a minute are made in a central smelting array: ore from electric drills and coal both come by belt, no drill drops straight into a furnace",
+          "title": "75 copper plates a minute are made in a module of the same smelting array: the copper ore belt leads there, no smelting at the copper patch",
           "kind": "task",
           "check": {
             "kind": "rate",
@@ -109,7 +109,7 @@
     },
     {
       "id": "defence",
-      "title": "The base can defend itself",
+      "title": "The base defends itself, and the nests that send attacks go",
       "kind": "milestone",
       "children": [
         {
@@ -145,6 +145,52 @@
             "item": "firearm-magazine",
             "min": 1,
             "count": 4
+          }
+        },
+        {
+          "id": "turrets-12",
+          "title": "12 gun turrets stand in pairs where biters come: at every mining outpost, the boilers and the smelting array, on the side of the nearest nest",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "gun-turret",
+            "count": 12
+          }
+        },
+        {
+          "id": "turrets-12-armed",
+          "title": "All 12 turrets hold 5 or more magazines",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "holds_item",
+            "entity": "gun-turret",
+            "item": "firearm-magazine",
+            "min": 5,
+            "count": 12
+          }
+        },
+        {
+          "id": "damage-known",
+          "title": "Physical projectile damage 1 is researched (red science only: turrets and guns hit harder)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "physical-projectile-damage-1",
+            "state": "done"
+          }
+        },
+        {
+          "id": "armor-known",
+          "title": "Heavy armor is researched; then each player makes and wears one",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "heavy-armor",
+            "state": "done"
           }
         }
       ]

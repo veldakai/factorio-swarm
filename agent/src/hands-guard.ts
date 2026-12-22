@@ -8,7 +8,8 @@
 //   open    every touch of another's build is recorded on the board.
 //   norm    (default) the same, and changing one (mine, pick up, rotate, set a recipe, build over) is also said in chat in one line.
 // Only the area claim of another agent stops an act, so two agents do not build on the same spot. Inside it poles, what a player drew as ghosts, additive help, gathering by
-// hand and what the holder asked for still pass, and what this agent placed itself is always its own to use.
+// hand, what the holder asked for, and taking down, turning or resetting a thing with a reason (not one placed in the last 5 minutes) still pass,
+// and what this agent placed itself is always its own to use.
 //
 // The hands carry no raw input operations (seq, call, tap, hover, select, bridge, until): the few routines that need some get a named
 // capability below (gatherHands, buildHands, powerHands, planHands) that reaches them through a hidden key.
@@ -27,6 +28,9 @@ import type { PlanHands } from '../../rig/src/routines/build-plan.ts';
 import type { RouteHands } from '../../rig/src/routines/belt-route.ts';
 import type { SmelterHands } from '../../rig/src/routines/smelter.ts';
 import type { FeedHands } from '../../rig/src/routines/coal-feed.ts';
+
+/** What a teammate placed this recently is not taken down by another agent. */
+export const FRESH_TICKS = 5 * 3600;
 
 declare const guarded: unique symbol;
 export type Pos = { x: number; y: number };
@@ -172,6 +176,14 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     await o.board.noted(o.agent, 'touch', { act: verb, group, mode, entity: e.name, x: e.position.x, y: e.position.y, owner: owner ?? 'unknown', ...(why ? { reason: why } : {}), ...(coded ? { coded: true } : {}) });
   };
 
+  /** A teammate placed it within FRESH_TICKS: it is still building there. */
+  const justPlaced = async (name: string, p: Pos): Promise<boolean> => {
+    const at = o.own.placedAt(name, p);
+    if (at === undefined || !o.tick) return false;
+    const now = await o.tick().catch(() => undefined);
+    return now !== undefined && now - at < FRESH_TICKS;
+  };
+
   type Decision = { stop: Refusal } | { after?: (r?: any) => Promise<void>; before?: () => Promise<void> };
   const fuelNoted = new Map<string, number>(); // chest -> wall time of the last board line about a take from it
   /** The decision for one act on an entity: a refusal (another agent's claim), or what to do around the act. */
@@ -184,7 +196,9 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     if (!isNatural(e.name) && o.own.owns(e.name, p)) return {};
     // Cooperation: additive help, taking items out and hand-gathering of natural things (ore not under another's drill) pass inside a
     // teammate's claim: a claim keeps two builders off one spot, what the machines make belongs to the team.
-    const help = group === 'additive' || TAKES.has(verb) ? { additive: true } : verb === 'mine' && isNatural(e.name) && !o.own.drillOver(p) ? { natural: true } : undefined;
+    // Taking down or correcting what stands there is help too when the agent says why: not what the teammate placed a moment ago, and not coded routines.
+    const helping = !coded && reason.trim() !== '' && ['pick_up_entity', 'rotate', 'set_recipe'].includes(verb) && !(await justPlaced(e.name, p));
+    const help = group === 'additive' || TAKES.has(verb) || helping ? { additive: true } : verb === 'mine' && isNatural(e.name) && !o.own.drillOver(p) ? { natural: true } : undefined;
     const copts = help ? { help } : {};
     const c = await o.board.check(o.agent, [around(p, MARGIN)], verb, copts);
     const owner = o.own.ownerOf(e.name, p);

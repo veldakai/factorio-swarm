@@ -14,7 +14,7 @@ import { loadGameData } from '../../../rig/src/gamedata.ts';
 import { gather, type GatherHands } from '../../../rig/src/routines/gather.ts';
 import { Board, VERDICT_TTL_MS } from '../../src/board.ts';
 import { boardTools, boardPrompt, withBoard, MAX_REQUESTS_PER_RUN } from '../../src/board-tools.ts';
-import { guardHands, readOnlyHands, gatherHands, buildHands, powerHands, offLimits, codedHands, chatNotice, NOTICE_GAP_MS, MAX_REFUSALS, type GuardedHands } from '../../src/hands-guard.ts';
+import { actWith, guardHands, readOnlyHands, gatherHands, buildHands, powerHands, offLimits, codedHands, chatNotice, NOTICE_GAP_MS, MAX_REFUSALS, type GuardedHands } from '../../src/hands-guard.ts';
 import type { Hands } from '../../src/tools.ts';
 import { Ownership, isNatural, type OwnershipMode } from '../../src/ownership.ts';
 import { fillerHandsOf, makeWaiter } from '../../src/filler.ts';
@@ -620,4 +620,19 @@ test('the known list marks what the agent did not place, without saying whose it
   m.remember('at', 'stone-furnace@1,1', { name: 'stone-furnace', type: 'furnace', position: { x: 1, y: 1 } }, { tick: 1, wall: 0 });
   const [line] = knownThings(m, { tick: 2, wall: 0 }, undefined, () => false).map((k) => k.line);
   assert.ok(line.endsWith(' [not placed by you]'), line);
+});
+
+test("inside a teammate's claim a thing is taken down with a reason; not without one, and not what the teammate placed a moment ago", async () => {
+  let tick = 100_000;
+  const r = rig({}, {}, { tick: async () => tick } as never);
+  await r.board.claimArea('a2', { x1: 0, y1: 0, x2: 20, y2: 20 }, 'iron line');
+  const why = (reason: string, x: number) => actWith<any>(r.hands, reason, () => r.h.pickUpEntity(at('stone-furnace', x, 5)));
+  assert.equal((await why('', 3)).refused, true);
+  assert.notEqual((await why('idle, goes into the array', 8)).refused, true);
+  r.partner.record('stone-furnace', { x: 13, y: 5 }, tick);
+  tick += 5 * 3600 - 1;
+  assert.equal((await why('idle', 13)).refused, true);
+  r.partner.record('stone-furnace', { x: 17, y: 5 }, tick - 5 * 3600);
+  assert.notEqual((await why('idle', 17)).refused, true);
+  rm(r.dir);
 });

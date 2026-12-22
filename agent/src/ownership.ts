@@ -104,6 +104,11 @@ export class Ownership {
   ownerOf(name: string, p: Pos): string | undefined {
     return this.others().find((o) => o.saved.placed.some((r) => r.name === name && near(r, p)))?.agent;
   }
+  /** The game tick another agent placed this at, when it is on record. */
+  placedAt(name: string, p: Pos): number | undefined {
+    for (const o of this.others()) { const r = o.saved.placed.find((r) => r.name === name && near(r, p)); if (r) return r.tick; }
+    return undefined;
+  }
   /** The agent whose mining drill stands over this ore spot (a drill covers up to 1.5 tiles around its centre), if any. */
   drillOver(p: Pos): string | undefined {
     return this.others().find((o) => o.saved.placed.some((r) => /mining-drill$/.test(r.name) && Math.abs(r.x - p.x) <= 1.5 && Math.abs(r.y - p.y) <= 1.5))?.agent;
