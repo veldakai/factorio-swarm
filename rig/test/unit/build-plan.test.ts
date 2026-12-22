@@ -333,3 +333,13 @@ test('what a teammate built meanwhile from the same drawing counts as standing, 
   const r = await buildPlan(w.h, { entities: belts(12), anchor: P(0, 0) });
   assert.deepEqual([r.ok, r.placed.length, r.failed.length], [true, 12, 0]);
 });
+
+test('a map that opens over the work is closed and the same entry built again', async () => {
+  let open = true, closed = 0;
+  const w = world({ bag: { 'transport-belt': 3 }, over: (h) => { const place = h.place; return {
+    closeMap: async () => { closed++; open = false; return { ok: true }; },
+    place: async (...a: any[]) => (open ? { ok: false, reason: 'not in game view' } : place(...a)),
+  }; } });
+  const r = await buildPlan(w.h, { entities: belts(3), anchor: P(0, 0) });
+  assert.deepEqual([r.ok, r.placed.length, closed], [true, 3, 1]);
+});

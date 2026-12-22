@@ -389,7 +389,9 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
           halt = stop();
           if (halt) break;
           tried.push(i);
-          const r = await one(h, i, sites.get(i.index)!.there);
+          let r = await one(h, i, sites.get(i.index)!.there);
+          // The map came up over the work (a glance at it, an alert): closed, and the same entry again.
+          if (!r.ok && r.reason === 'not in game view' && (await h.closeMap()).ok) r = await one(h, i, sites.get(i.index)!.there);
           if (r.ok) { row = 0; continue; }
           if (signal?.aborted) { halt = 'interrupted'; break; } // it failed because of the stop: the entry is left, not failed
           if (r.reason === `occupied by an existing ${i.name}`) { row = 0; continue; } // a teammate built it meanwhile: the look below judges what stands
