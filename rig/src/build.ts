@@ -585,7 +585,11 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
         if (!r.ok) { hidden = r.reason; break; }
       }
       if (hidden) {
-        if (!hidden.startsWith('off screen') || piece.length < 3) return fail(`end of the stretch: ${hidden}`);
+        if (!hidden.startsWith('off screen')) return fail(`end of the stretch: ${hidden}`);
+        if (piece.length < 3) {
+          const from = centre(route[Math.min(route.indexOf(piece[0]), route.length - 2)].tile), to = centre(B);
+          return fail(`end of the stretch: ${hidden}. Next: call lay_belt again from where it stopped, from ${from.x},${from.y} to ${to.x},${to.y}; what stands is kept`);
+        }
         const half = Math.ceil(piece.length / 2);
         pieces.splice(i + 1, 0, piece.slice(0, half), piece.slice(half));
         continue;

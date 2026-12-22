@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chunks, layBelt, lRoute, DIR_NUM, type BeltHands } from '../../src/build.ts';
+import { Cancelled } from '../../src/cancel.ts';
 
 const P = (x: number, y: number) => ({ x, y });
 
@@ -257,4 +258,26 @@ test('layBelt: a stretch whose drag could not start is walked to again, from the
   assert.equal(w.st.presses, 1);
   assert.equal(w.st.placed, 0);
   assert.equal(r.placed, 4);
+});
+
+test('layBelt: cancelled during a carried drag with the button down: the button is up and the result says interrupted', async () => {
+  const w = world({ carried: 0.15 }), seq = w.hands.seq.bind(w.hands);
+  let cancelled = false;
+  (w.hands as any).seq = async (steps: Req[]) => {
+    if (w.st.down && !cancelled && steps.some((s) => s.op === 'mouse_move')) { cancelled = true; throw new Cancelled('chat'); }
+    return seq(steps as any);
+  };
+  const r: any = await layBelt(w.hands, P(0, 0), P(6, 0));
+  assert.ok(cancelled, 'the cancel came while the button was held');
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.equal(r.interrupted, 'chat');
+  assert.ok(!w.st.down);
+  assert.equal(w.st.presses, 1, 'no second drag after the cancel');
+});
+
+test('layBelt: an end that stays off screen says where to call again from', async () => {
+  const w = world({ hidden: () => true });
+  const r: any = await layBelt(w.hands, P(0, 0), P(5, 0));
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.equal(r.reason, 'end of the stretch: off screen. Next: call lay_belt again from where it stopped, from 0.5,0.5 to 5.5,0.5; what stands is kept');
 });
