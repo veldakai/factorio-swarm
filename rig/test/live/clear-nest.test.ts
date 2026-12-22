@@ -144,8 +144,10 @@ for (const [name, opts] of [['crowd', { distance: 80, spread: 40, biters: 90, me
     let low = 250, sampling = true;
     const sampler = (async () => {
       while (sampling) {
-        low = Math.min(low, await truth(`return P.character and P.character.health or 0`));
-        await new Promise((r) => setTimeout(r, 250));
+        const v = await truth(`local c = P.character if not c then return {0} end local n, near = 0, 999 for _, e in ipairs(P.surface.find_entities_filtered{position = P.position, radius = 30, force = 'enemy', type = 'unit'}) do n = n + 1 near = math.min(near, ((e.position.x - P.position.x)^2 + (e.position.y - P.position.y)^2)^0.5) end return {c.health, math.floor(P.position.x), math.floor(P.position.y), n, math.floor(near)}`);
+        low = Math.min(low, v[0]);
+        if (process.env.NEST_TRACE) console.log(((Date.now() - t0) / 1000).toFixed(1), 'truth', JSON.stringify(v));
+        await new Promise((r) => setTimeout(r, 500));
       }
     })();
     const r = await clearNest(p, { target: at, charted: seen.nests, own: seen.turrets, maxSeconds: 420, ...(process.env.NEST_TRACE ? { note: (l: string) => console.log(((Date.now() - t0) / 1000).toFixed(1), l.slice(0, 90)) } : {}) });

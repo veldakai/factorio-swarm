@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Player } from '../../../rig/src/player.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
-import { begun, nestTool } from '../../src/nest-tool.ts';
+import { armourAdvice, begun, nestTool } from '../../src/nest-tool.ts';
 
 /** The real Player over a bridge that answers the three senses: the map (no names), the screen (entity names) and combat. */
 function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: number; y: number; worm: boolean; name: string }[], turrets: { x: number; y: number }[] = []) {
@@ -70,4 +70,15 @@ test('a call that breaks off remembers what stands out there; a turret fetched s
   const r = await nestTool().run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any;
   assert.deepEqual(r.left_standing, [{ x: 10, y: 0 }], r.reason);
   assert.deepEqual(begun.get(key), { at: { x: 30, y: 0 }, left: [{ x: 10, y: 0 }] });
+});
+
+test('dry run names the way and the armour: none worn, and the steel for heavy armour', async () => {
+  const r = await dry(hands([{ x: 30, y: 0, worm: false }], []), 30);
+  assert.equal(r.biters_seen, 0);
+  assert.match(r.way, /^direct/);
+  assert.match(r.armour, /no armour: call gear_up/);
+  assert.match(armourAdvice(null, 50)!, /carry the steel: call gear_up first/);
+  assert.match(armourAdvice('light-armor', 50)!, /gear_up/);
+  assert.equal(armourAdvice('light-armor', 49), undefined);
+  assert.equal(armourAdvice('heavy-armor', 500), undefined);
 });

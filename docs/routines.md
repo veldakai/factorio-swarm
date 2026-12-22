@@ -16,7 +16,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 2 | working for a nest of at most 5 spawners and 3 small worms (measured: the biggest is cleared about 3 times in 5); refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 3 | working for a nest of at most 5 spawners and 3 small worms (measured: the biggest is cleared about 3 times in 5); refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -480,6 +480,17 @@ outside worm range, then one turret at a time inside range of the outermost worm
 | Going forward | one turret 18 tiles from the target | at most 8 tiles past the foremost turret, so the others cover it; 4 on a target |
 | Steps back | below 40% health | below 60% health, behind the rearmost turret |
 | Gives up | too hurt, out of parts, out of time | the same, or half the turrets brought are lost |
+
+Biters met on the way (counted on the zoomed-out screen):
+
+| Seen | What it does |
+| --- | --- |
+| 10 or more with the nearest within 40 tiles, or any within 20, and no own loaded turret within 14 | stands a group of up to 8 (3 for fewer than 10) where it is, takes the charge behind it, then goes on by groups of 4, 10 tiles apart, picking the rear ones up |
+| more than 45 | first draws them back to a loaded turret group on the way (its own, one remembered from the screen or one the map shows), else one it sets; waits 10 tiles behind it; repeats until fewer than 30 are seen, at most 4 times |
+
+`dry_run` adds `biters_seen` (on screen from here, zoomed out), `way` (direct or thinned first; with a
+crowd `bring` is at least 14 turrets and 500 magazines) and `armour` when none is worn or the steel for heavy
+armour is carried. After death the answer names where the remains lie and what was in them.
 
 A call that runs out of time picks up what it can, walks home and says so; calling it again goes on with what is left.
 The tool remembers a nest it began and did not clear (lost when the agent restarts). There a large nest then asks

@@ -41,7 +41,7 @@ export async function setup(truth: Truth, spawners: number, worms: number, turre
       put(i <= ${big.medium ?? 0} and 'medium-biter' or 'small-biter', {x + 4 - towards + math.cos(a) * r, y + math.sin(a) * r})
     end
     for i = 1, ${big.base ?? 0} do -- a loaded group just behind the body
-      local t = s.create_entity{name = 'gun-turret', position = {math.floor(P.position.x) - 4, math.floor(P.position.y) - 9 + 2 * i}, force = P.force}
+      local t = s.create_entity{name = 'gun-turret', position = {math.floor(P.position.x) - 4 - 4 * (i % 2), math.floor(P.position.y) - 8 + 4 * math.floor((i - 1) / 2)}, force = P.force}
       t.insert{name = 'firearm-magazine', count = 50}
     end
     return {x = x, y = y}`);

@@ -9,7 +9,7 @@ import { LINK_TILES } from '../threats.ts';
 import { aimNear } from './aim.ts';
 import { unarmed, SHOOT_KEY, type FightHands } from './fight.ts';
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 2 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 3 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
@@ -76,13 +76,15 @@ export const CROWD_MANY = 10, CROWD_AT = 40, CROWD_NEAR = 20;
 /** More biters than the nest was measured with are drawn off first, until fewer than LURE_UNTIL are seen. */
 export const CROWD_MEASURED = 45, LURE_UNTIL = 30, MAX_LURES = 4;
 /** Biters are counted when the nearest is this close: the edge of sight, before they see the body. */
-const COUNT_AT = 44;
+const COUNT_AT = 60;
 /** A group met with a crowd, its hops towards the nest, and what each turret gets at once and in all. */
-const CROWD_GROUP = 8, HOP_GROUP = 4, HOP = 10, FIRST_LOAD = 5, HOPS = 8;
+const CROWD_GROUP = 8, HOP_GROUP = 4, HOP = 10, FIRST_LOAD = 5, HOPS = 8, CROWD_LEG = 5;
 /** An own loaded turret this near is cover; a group of turrets to draw biters to is at least this many. */
 const COVERED = 14, REFUGE_MIN = 3;
 /** The body draws them from this close. */
-const DRAW_AT = 24;
+const DRAW_AT = 30;
+/** Behind the group by this much while the drawn biters run in: they have to pass the turrets first. */
+const LURE_POST = 10;
 
 export const biters = (c: Pick<Combat, 'enemies'>): number => c.enemies.filter((e) => e.kind === 'unit').reduce((n, e) => n + e.count, 0);
 const nearestBiter = (c: Pick<Combat, 'enemies'>) => c.enemies.filter((e) => e.kind === 'unit').sort((a, b) => a.distance - b.distance)[0];
@@ -399,7 +401,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   const outermost = (from: Pos) => [...nests].sort((a, b) => (dist(a, from) - (a.worm ? 12 : 0)) - (dist(b, from) - (b.worm ? 12 : 0)))[0];
   const middle = (list: Pos[]): Pos => ({ x: list.reduce((n, p) => n + p.x, 0) / list.length, y: list.reduce((n, p) => n + p.y, 0) / list.length });
   /** Behind a group, seen from the nest. */
-  const behindGroup = (group: Pos, from: Pos) => towards(group, { x: 2 * group.x - from.x, y: 2 * group.y - from.y }, POST);
+  const behindGroup = (group: Pos, from: Pos, by = POST) => towards(group, { x: 2 * group.x - from.x, y: 2 * group.y - from.y }, by);
   /** Loaded turrets put down now, towards `ahead`: a few magazines each first so that all shoot soon, then the rest. */
   const group = async (at: Pos, ahead: Pos, k: number, full: number): Promise<Pos[]> => {
     const a = Math.atan2(ahead.y - at.y, ahead.x - at.x), put: Pos[] = [];
@@ -493,7 +495,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (cover.length < REFUGE_MIN) return false;
     }
     lures++;
-    const post = behindGroup(middle(cover), ahead);
+    const post = behindGroup(middle(cover), ahead, LURE_POST);
     await hold(true);
     for (let i = 0; i < 12; i++) {
       c = await look();
@@ -504,7 +506,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       await h.walkTo(next, 1, 4000);
     }
     note(`lure ${lures}: ${biters(last!)} seen, back to ${cover.length} turrets`);
-    await h.walkTo(post, 1.5, HOME_MS);
+    const home = await h.walkTo(post, 1.5, HOME_MS);
+    note(`lure home ${JSON.stringify(home)} post ${Math.round(post.x)},${Math.round(post.y)}`);
     await calm(CROWD_NEAR);
     for (const t of cover.filter((t) => mine.includes(t))) { if ((await ammo()) <= LARGE_AMMO_MIN) break; await hold(false); await load(t, 5); }
     return true;
@@ -533,7 +536,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (lures && mine.length && mine.every((t) => dist(t, me) <= 15) && n < LURE_UNTIL) await takeUp(ahead, Infinity);
       if (d <= 2) return;
       await hold(true);
-      const leg = worms().some((n) => !n.name && dist(n, me) < SIZE_SIGHT) ? SHORT_LEG : LEG;
+      const sizing = worms().some((n) => !n.name && dist(n, me) < SIZE_SIGHT);
+      const leg = sizing ? SHORT_LEG : b ? CROWD_LEG : LEG;
       await h.walkTo(d <= leg ? at : towards(me, at, leg), 1, 8000);
     }
   };
@@ -596,7 +600,8 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     if (k > 0 && mine.length === before && !there) return false;
     if (large) {
       note('group stands');
-      await bait(at, ahead, home);
+      if (lures) await calm(CROWD_NEAR); // what would come has been drawn off already
+      else await bait(at, ahead, home);
       for (const t of mine.slice(before)) { if ((await ammo()) <= LARGE_AMMO_MIN / 2) break; await hold(false); await load(t, 5); }
     } else await calm(Infinity);
     note('staged');

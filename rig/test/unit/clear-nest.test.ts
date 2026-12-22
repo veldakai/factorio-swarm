@@ -369,3 +369,46 @@ test('turrets left out do not stand a first group: a large nest needs some in th
   assert.match(r.reason, /not started.*in the bag/);
   assert.deepEqual([w.walks, notes], [[], []]);
 });
+
+/** A large nest with a base group behind the body and biters on screen; they die once the body is back at the base. */
+function crowded(first: number, baseGroup = true) {
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 14 - w.placed.length }] });
+  let drawn = 0, left = first;
+  const base = baseGroup ? [{ x: -6, y: -2, loaded: true }, { x: -6, y: 0, loaded: true }, { x: -6, y: 2, loaded: true }] : [];
+  const notes: string[] = [];
+  const read = async () => {
+    const d = 45 - w.me.x;
+    if (d < 32) drawn = 1;
+    if (drawn && w.me.x < 0) { drawn = 0; left = 10; }
+    const enemies = left && d < 80 ? [{ name: 'small-biter', kind: 'unit', count: left, nearest: { x: 45, y: 0 }, distance: Math.max(1, Math.abs(d)) }] : [];
+    return combat({ position: { ...w.me }, magazines: 500, enemies: enemies as never, turrets: base.filter((t) => Math.abs(t.x - w.me.x) < 40) });
+  };
+  let t = 0;
+  const run = () => w.run({ read, note: (l) => notes.push(l), now: () => (t += 300), maxSeconds: 200 });
+  return { ...w, run, notes, base };
+}
+
+test('more biters than measured: drawn back to the turrets behind before anything is built ahead', async () => {
+  const w = crowded(90);
+  await w.run();
+  const lured = w.notes.findIndex((l) => l.startsWith('lure 1: 90 seen, back to 3 turrets'));
+  assert.ok(lured >= 0, w.notes.slice(0, 5).join('\n'));
+  assert.ok(!w.notes.slice(0, lured).some((l) => /^group|^stage/.test(l)));
+  assert.ok(w.walks.some((p) => p.x < -6), 'it ran behind the group');
+});
+
+test('exactly the measured number is not drawn off; with no cover it is met behind a group put down there', async () => {
+  const w = crowded(45, false);
+  await w.run();
+  assert.ok(!w.notes.some((l) => l.startsWith('lure')), w.notes.slice(0, 5).join('\n'));
+  const met = w.notes.find((l) => l.startsWith('crowd 45'));
+  assert.equal(met?.split(' me=')[0], 'crowd 45: group of 8 here');
+});
+
+test('after death the answer says where the remains lie and what they hold', async () => {
+  const w = world([spawner(100)]);
+  const r = await w.run({ read: async () => combat({ position: { ...w.me }, health: w.me.x > 30 ? null : 250, magazines: 120 }) });
+  assert.match(r.reason, /you died.*your remains lie at \d+, 0 with the 6 gun-turret and 120 magazines/);
+  assert.equal(r.remains?.turrets, 6);
+});
