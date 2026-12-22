@@ -578,3 +578,6 @@
 {"at":"2026-12-22T16:21:09.909Z","item":"exact-insert","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 52af73e..1ce18e9"}
 {"at":"2026-12-22T16:23:14.452Z","item":"exact-insert","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"insert_into never overshoots; review findings"}
 {"at":"2026-12-22T16:35:18.194Z","item":"exact-insert","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of review fixes d690a1c"}
+{"at":"2026-12-22T16:58:14.857Z","item":"fuel-trips","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"far hand-fed machines wait; removed machines forgotten"}
+{"at":"2026-12-22T17:00:36.465Z","item":"clear-nest","phase":"blocked","note":"committed on branch, not landed: live test fails from a cold start"}
+{"at":"2026-12-22T17:01:04.287Z","item":"clear-nest","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"tracing a cold run of clear_nest to find why the agent dies at the second creep turret"}
