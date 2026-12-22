@@ -110,6 +110,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
   for (const [t, what] of [[A, 'first'], [B, 'last']] as const) {
     const c = cellAt(ground, t);
     if (c === UNKNOWN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is ${NOT_CHARTED}`, at: t };
+    if (c & BELTS) return { ok: false, reason: `a belt stands already on the ${what} tile ${t.x},${t.y}: ${what === 'first' ? 'to carry that belt on, start on the free tile just after its last belt' : 'to feed it, end on the free tile just before it, with join true and end_direction towards it'}`, at: t };
     if (c & TAKEN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is taken`, at: t };
   }
   if (A.x === B.x && A.y === B.y) {
@@ -244,6 +245,8 @@ local function set(x, y, b)
   if x >= X and y >= Y and x < X + W and y < Y + H then local i = (y - Y) * W + (x - X) + 1 c[i] = bit32.bor(c[i], b) end
 end
 local function tile(p, b) set(math.floor(p.x or p[1]), math.floor(p.y or p[2]), b) end
+-- Where a belt, drill or inserter drops: taken for a belt passing by, but just the place to begin one that carries those items on.
+local function drop(x, y) if not (A.start and x == A.start.x and y == A.start.y) then set(x, y, 1) end end
 local area = {{X, Y}, {X + W, Y + H}}
 for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'player'}) do set(math.floor(t.position.x), math.floor(t.position.y), 1) end
 local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true, character = true}
@@ -263,14 +266,14 @@ for _, e in ipairs(s.find_entities_filtered{area = area}) do
       for x = x0, x1 do for y = y0, y1 do set(x, y, natural and 8 or (belt and 17 or 1)) end end
       local d = step[e.direction]
       if d and (e.type == 'transport-belt' or e.type == 'splitter' or (e.type == 'underground-belt' and e.belt_to_ground_type == 'output')) then
-        for x = x0, x1 do for y = y0, y1 do set(x + d[1], y + d[2], 1) end end
+        for x = x0, x1 do for y = y0, y1 do drop(x + d[1], y + d[2]) end end
       end
-      if e.type == 'inserter' then tile(e.pickup_position, 1) tile(e.drop_position, 1) end
-      if e.type == 'mining-drill' then tile(e.drop_position, 1) end
+      if e.type == 'inserter' then tile(e.pickup_position, 1) drop(math.floor(e.drop_position.x), math.floor(e.drop_position.y)) end
+      if e.type == 'mining-drill' then drop(math.floor(e.drop_position.x), math.floor(e.drop_position.y)) end
       if e.type == 'underground-belt' and e.name == A.under and d then
         local b2 = d[1] == 0 and 2 or 4
         tile(e.position, b2)
-        local n = e.neighbours
+        local n = e.underground_belt_neighbour
         if n then
           for x = math.floor(math.min(e.position.x, n.position.x)), math.floor(math.max(e.position.x, n.position.x)) do
             for y = math.floor(math.min(e.position.y, n.position.y)), math.floor(math.max(e.position.y, n.position.y)) do set(x, y, b2) end
@@ -305,12 +308,12 @@ export async function showBox(h: RouteHands, box: Box): Promise<{ ok: true; box:
 }
 
 /** The tiles of an area as a belt sees them. The area is shown first; what it did not show, or is not charted, is UNKNOWN. */
-export async function lookGround(h: RouteHands, area: Box): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
+export async function lookGround(h: RouteHands, area: Box, /** The tile a new belt begins on: what drops there does not take it. */ start?: Pos): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
   const s = await showBox(h, { left_top: tileOf(area.left_top), right_bottom: { x: Math.ceil(area.right_bottom.x), y: Math.ceil(area.right_bottom.y) } });
   if (!s.ok) return s;
   const { left_top: a, right_bottom: b } = s.box, w = b.x - a.x, hh = b.y - a.y;
   if (w < 1 || hh < 1) return { ok: false, reason: 'the map did not show the land' };
-  const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: BELT, under: UNDER });
+  const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: BELT, under: UNDER, ...(start ? { start: tileOf(start) } : {}) });
   const g = groundOf(a.x, a.y, w, hh);
   rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 32); });
   return { ok: true, ground: g };
@@ -445,7 +448,7 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
       let why = '';
       for (const grow of MARGINS) {
         const box = boxAround([A, B], grow);
-        const g = await lookGround(h, box);
+        const g = await lookGround(h, box, A);
         if (!g.ok) return fail(g.reason);
         const r = routeBelt(A, B, g.ground, { underground: max ? max - 1 : 0, endDirection: o.endDirection, join: o.join });
         if (r.ok) { route = r; break; }

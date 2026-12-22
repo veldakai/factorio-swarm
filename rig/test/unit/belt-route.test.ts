@@ -100,6 +100,10 @@ test('no path, a taken end, an end that is not charted: each says which', () => 
   mark(g, P(3, 3), TAKEN);
   const b = routeBelt(P(3, 3), P(5, 5), g);
   assert.ok(!b.ok && /first tile 3,3 is taken/.test(b.reason));
+  mark(g, P(4, 4), TAKEN | BELTS);
+  const onBelt = [routeBelt(P(4, 4), P(6, 6), g), routeBelt(P(2, 2), P(4, 4), g)].map((x) => (x.ok ? '' : x.reason));
+  assert.match(onBelt[0], /belt stands already on the first tile 4,4: .*just after its last belt/);
+  assert.match(onBelt[1], /last tile 4,4: .*just before it, with join true/);
   const c = routeBelt(P(2, 2), P(10, 5), g);
   assert.ok(!c.ok && /last tile 10,5 is not charted yet/.test(c.reason));
   assert.ok(!routeBelt(P(2, 2), P(40, 2), g).ok, 'outside what was looked at counts as unknown');

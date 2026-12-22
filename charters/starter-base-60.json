@@ -1,6 +1,6 @@
 {
   "name": "starter-base-60",
-  "version": 11,
+  "version": 12,
   "playbooks": [
     "road-to-the-edge",
     "smelting-array",
@@ -96,7 +96,7 @@
       "children": [
         {
           "id": "array-stands-2",
-          "title": "The owner's smelting array is filled in: help finish the first module (make inserters, belts and furnaces, build_ghosts), then the copper module. No furnace anywhere but on the owner's ghosts",
+          "title": "The owner's smelting array is filled in, one module after the other: first make the first module run (ore belt, coal belt, power: share them with your partner), then build the copper module. No furnace anywhere but on the owner's ghosts",
           "kind": "task",
           "check": {
             "kind": "state",
