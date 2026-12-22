@@ -593,3 +593,5 @@
 {"at":"2026-12-22T17:59:48.156Z","item":"clear-nest","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"record phase fix: dry_run count, worm check during approach, linked base, shoot on way home, walk home, cleanup zoom"}
 {"at":"2026-12-22T18:09:19.050Z","item":"clear-nest","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"live proof"}
 {"at":"2026-12-22T18:13:43.826Z","item":"look-threats","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"one agent answers an attack alert"}
+{"at":"2026-12-22T18:22:37.467Z","item":"look-threats","phase":"review","agent":"review-work","model":"claude-sonnet-5-6","note":"reviewing ca55678: nearest agent answers attacks"}
+{"at":"2026-12-22T18:28:11.419Z","item":"look-threats","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"attack alert escalation: review findings on ca55678"}
