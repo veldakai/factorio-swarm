@@ -1,12 +1,18 @@
 // The safety net of every tool that touches belts: the belts next to and under the work are read before and after a call, and a
 // standing belt that was turned, removed or cut off without that being the purpose is turned back or laid again. Why: a belt clicked
-// onto a standing one turns it and takes no item (a click that lands a tile off leaves no other trace).
+// onto a standing one turns it and takes no item (a click that lands a tile off leaves no other trace). Only accidents are put
+// right: a belt somebody may have changed on purpose is reported and not touched.
 import type { Player } from '../player.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
+import { givenUp, runningSignal } from '../cancel.ts';
 import { centre, dirOf, type Dir } from '../build.ts';
 
-export type Stood = { x: number; y: number; name: string; d: number; to: Pos[] };
-export type BrokenBelt = { x: number; y: number; name: string; must_face: Dir; problem: string };
+/** pair: the other end of an underground belt. */
+export type Stood = { x: number; y: number; name: string; d: number; to: Pos[]; pair?: Pos };
+/** One read: the belts, and where the other players' characters in view of the map stand, with how far they build. */
+type Read = Stood[] & { others?: Pos[]; reach?: number };
+/** left_alone: not mended on purpose, somebody may have meant it. */
+export type BrokenBelt = { x: number; y: number; name: string; must_face: Dir; problem: string; left_alone?: true };
 export type Mend = { belts_repaired?: BrokenBelt[]; belts_broken?: BrokenBelt[] };
 export type MendHands = Pick<Player, 'bridge' | 'name' | 'rotateEntity' | 'place'>;
 /** How far (tiles, diagonals too) from a tile of the work a belt is still watched. */
@@ -25,50 +31,89 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = {{x1, y1}, {x2, y2}},
   if shown(e) and (near[math.floor(p.x) .. ',' .. math.floor(p.y)] or near[math.floor(p.x - 0.5) .. ',' .. math.floor(p.y - 0.5)]) then
     local to = {}
     for _, n in ipairs(e.belt_neighbours.outputs) do if n.type ~= 'entity-ghost' then to[#to + 1] = {x = n.position.x, y = n.position.y} end end
-    if e.type == 'underground-belt' and e.belt_to_ground_type == 'input' and e.neighbours then to[#to + 1] = {x = e.neighbours.position.x, y = e.neighbours.position.y} end
-    out[#out + 1] = {x = p.x, y = p.y, name = e.name, d = e.direction, to = to}
+    local pair
+    if e.type == 'underground-belt' and e.neighbours then
+      pair = {x = e.neighbours.position.x, y = e.neighbours.position.y}
+      if e.belt_to_ground_type == 'input' then to[#to + 1] = pair end
+    end
+    out[#out + 1] = {x = p.x, y = p.y, name = e.name, d = e.direction, to = to, pair = pair}
   end
 end
-return helpers.table_to_json{stood = true, belts = out}`;
+local others = {}
+for _, q in pairs(game.connected_players) do
+  local c = q.index ~= P.index and q.character
+  if c and c.surface == P.surface and shown(c) then others[#others + 1] = {x = c.position.x, y = c.position.y} end
+end
+return helpers.table_to_json{stood = true, belts = out, others = others, reach = P.character and P.character.build_distance}`;
 
 /** The belts standing around these tiles now; null when they cannot be read. */
-export async function beltsStood(h: Pick<Player, 'bridge' | 'name'>, tiles: Pos[]): Promise<Stood[] | null> {
+export async function beltsStood(h: Pick<Player, 'bridge' | 'name'>, tiles: Pos[]): Promise<Read | null> {
   if (!tiles.length) return [];
   try {
     const r = await query(h.bridge, BELTS_STOOD, { player: h.name, tiles: tiles.map((t) => ({ x: t.x, y: t.y })), near: NEAR });
     if (r?.stood !== true) return null;
     // an empty Lua table arrives as {}
-    return (Array.isArray(r.belts) ? r.belts as Stood[] : []).map((b) => ({ ...b, to: Array.isArray(b.to) ? b.to : [] }));
+    const belts = (Array.isArray(r.belts) ? r.belts as Stood[] : []).map((b) => ({ ...b, to: Array.isArray(b.to) ? b.to : [] }));
+    return Object.assign(belts, { others: Array.isArray(r.others) ? r.others as Pos[] : [], reach: typeof r.reach === 'number' ? r.reach : 10 });
   } catch { return null; }
 }
 
 const key = (p: Pos) => `${p.x},${p.y}`;
 const tile = (p: Pos) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
 
-/** What of `before` is no longer as it was. Tiles of `purpose` are the call's own and are not judged. */
+/** The tiles something stands on: a splitter takes two, across the way it runs. */
+const covers = (b: Stood): string[] => {
+  if (!b.name.endsWith('splitter')) return [tile(b)];
+  const [dx, dy] = b.d === 0 || b.d === 8 ? [0.5, 0] : [0, 0.5];
+  return [tile({ x: b.x - dx, y: b.y - dy }), tile({ x: b.x + dx, y: b.y + dy })];
+};
+
+/**
+ * What of `before` is no longer as it was. Tiles of `purpose` are the call's own and are not judged, nor is the other end of an
+ * underground belt that stands on one (R turns both). A tile that holds another belt part now is left alone: placing would replace it.
+ */
 export function damage(before: Stood[], after: Stood[], purpose: Pos[]): BrokenBelt[] {
   const own = new Set(purpose.map(tile)), now = new Map(after.map((b) => [key(b), b]));
+  const paired = before.filter((b) => b.pair && (own.has(tile(b)) || own.has(tile(b.pair))));
+  for (const b of paired) own.add(tile(b)).add(tile(b.pair!));
+  const held = new Map(after.flatMap((a) => covers(a).map((t) => [t, a] as const)));
   const out: BrokenBelt[] = [];
   for (const b of before) {
     const face = dirOf(b.d);
     if (own.has(tile(b)) || !face) continue;
     const a = now.get(key(b));
     const lost = a?.to && b.to.find((t) => !own.has(tile(t)) && !a.to.some((u) => key(u) === key(t)));
-    const problem = !a || a.name !== b.name ? 'is gone' : a.d !== b.d ? `was turned to face ${dirOf(a.d)}` : lost ? `no longer leads into ${lost.x}, ${lost.y}` : null;
-    if (problem) out.push({ x: b.x, y: b.y, name: b.name, must_face: face, problem });
+    const other = !a || a.name !== b.name ? covers(b).map((t) => held.get(t)).find(Boolean) : undefined;
+    const problem = other ? `is gone, a ${other.name} stands there now` : !a || a.name !== b.name ? 'is gone' : a.d !== b.d ? `was turned to face ${dirOf(a.d)}` : lost ? `no longer leads into ${lost.x}, ${lost.y}` : null;
+    if (problem) out.push({ x: b.x, y: b.y, name: b.name, must_face: face, problem, ...(other ? { left_alone: true as const } : {}) });
   }
   return out;
 }
 
-/** Reads again after a call and puts right what it broke: a turned belt is turned back, a missing plain belt is laid again. */
-export async function mendBelts(h: MendHands, before: Stood[] | null, tiles: Pos[], purpose: Pos[]): Promise<Mend> {
+/**
+ * Reads again after a call and puts right what it broke: a turned belt is turned back, a missing plain belt is laid again. Nothing
+ * is clicked for a belt another player could build on, nor once the call was stopped or taken over (`stopped`, or its signal).
+ */
+export async function mendBelts(h: MendHands, before: Read | null, tiles: Pos[], purpose: Pos[], stopped = false): Promise<Mend> {
   if (!before?.length) return {};
   let after = await beltsStood(h, tiles);
   if (!after) return {};
-  const first = damage(before, after, purpose);
+  const others = [...before.others ?? []], theirs = new Set<string>();
+  const judge = (now: Read): BrokenBelt[] => {
+    others.push(...now.others ?? []);
+    return damage(before, now, purpose).map((b) => {
+      if (!theirs.has(key(b)) && !others.some((o) => Math.hypot(o.x - b.x, o.y - b.y) <= (now.reach ?? 10))) return b;
+      theirs.add(key(b));
+      return { ...b, left_alone: true as const, problem: b.left_alone ? b.problem : `${b.problem}, with another player in reach` };
+    });
+  };
+  const halted = () => stopped || givenUp() || runningSignal()?.aborted === true;
+  const first = judge(after);
   let left = first;
-  for (let round = 0; round < 2 && left.length; round++) {
+  for (let round = 0; round < 2 && left.some((b) => !b.left_alone) && !halted(); round++) {
     for (const b of left) {
+      if (halted()) break;
+      if (b.left_alone) continue;
       try {
         if (b.problem.startsWith('was turned')) await h.rotateEntity({ name: b.name, position: { x: b.x, y: b.y } }, b.must_face);
         else if (b.problem === 'is gone' && /^([a-z]+-)?transport-belt$/.test(b.name)) await h.place(b.name, centre(b), { direction: b.must_face, keepCursor: false });
@@ -76,7 +121,7 @@ export async function mendBelts(h: MendHands, before: Stood[] | null, tiles: Pos
     }
     after = await beltsStood(h, tiles);
     if (!after) break; // cannot tell: everything found counts as still broken
-    left = damage(before, after, purpose);
+    left = judge(after);
   }
   const still = new Set(left.map(key));
   const repaired = first.filter((b) => !still.has(key(b)));
@@ -84,8 +129,15 @@ export async function mendBelts(h: MendHands, before: Stood[] | null, tiles: Pos
 }
 
 const one = (b: BrokenBelt) => `the ${b.name} at ${b.x}, ${b.y} ${b.problem} and must face ${b.must_face}`;
-/** Why a call that left a standing belt broken is not ok. */
-export const brokenSaid = (list: BrokenBelt[]): string => `A STANDING BELT IS BROKEN by this call: ${list.slice(0, 4).map(one).join('; ')}${list.length > 4 ? `; and ${list.length - 4} more` : ''}. Put it right before anything else`;
+const some = (list: BrokenBelt[], say: (b: BrokenBelt) => string) => `${list.slice(0, 4).map(say).join('; ')}${list.length > 4 ? `; and ${list.length - 4} more` : ''}`;
+/** Why a call that left a standing belt broken is not ok. What was left alone on purpose is not to be undone blindly. */
+export const brokenSaid = (list: BrokenBelt[]): string => {
+  const ours = list.filter((b) => !b.left_alone), alone = list.filter((b) => b.left_alone);
+  return [
+    ours.length ? `A STANDING BELT IS BROKEN by this call: ${some(ours, one)}. Put it right before anything else` : '',
+    alone.length ? `Standing belts changed during this call and were left as they are, somebody may have meant it: ${some(alone, (b) => `the ${b.name} at ${b.x}, ${b.y} (faced ${b.must_face}) ${b.problem}`)}. Look and ask before you change them` : '',
+  ].filter(Boolean).join('. ');
+};
 
 /** A call's result with what the check found: ok false while something is still broken. */
 export function withMend<R extends { ok: boolean }>(r: R, m: Mend): R & Mend {
@@ -98,5 +150,5 @@ export function withMend<R extends { ok: boolean }>(r: R, m: Mend): R & Mend {
 export async function guardBelts<R extends { ok: boolean }>(h: MendHands, purpose: Pos[], fn: () => Promise<R>): Promise<R & Mend> {
   const before = await beltsStood(h, purpose);
   const r = await fn();
-  return withMend(r, await mendBelts(h, before, purpose, purpose));
+  return withMend(r, await mendBelts(h, before, purpose, purpose, Boolean((r as { interrupted?: unknown }).interrupted)));
 }

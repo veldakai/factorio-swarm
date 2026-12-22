@@ -279,6 +279,22 @@ test('clicks the game lost are made good twice in one call, not a third time; an
   assert.ok(!blocked.r.ok && blocked.lost() === 1, JSON.stringify(blocked.r));
 });
 
+test('a click made good after a lost one does not turn a broken standing belt into success', async () => {
+  const w = world(), place = (w.h as any).place, raw = w.h.bridge.raw.bind(w.h.bridge);
+  const stood = () => w.st.ents.filter((e) => e.type === 'transport-belt').map((e) => ({ x: e.x, y: e.y, name: e.name, d: e.dir, to: [] }));
+  (w.h.bridge as any).raw = async (r: any) => (r.code.includes('stood = true') ? { ok: true, result: JSON.stringify({ stood: true, belts: stood() }) } : raw(r));
+  (w.h as any).rotateEntity = async () => ({ ok: false, reason: 'out of reach' });
+  let lost = false;
+  (w.h as any).place = async (item: string, ...a: any[]) => {
+    if (item !== M || lost) return place(item, ...a);
+    lost = true;
+    w.st.ents[0].dir = DIR_NUM.south; // the click landed on the source belt and turned it
+    return { ok: false, reason: 'not placed (blocked or out of reach)' };
+  };
+  const r = await buildAssemblers(w.h, { ...want({ machines: 1 }), ...w.opts });
+  assert.ok(!r.ok && /A STANDING BELT IS BROKEN/.test(r.reason) && r.belts_broken?.length === 1, JSON.stringify(r));
+});
+
 test('stopped by chat half way: the next call goes on; a sense that throws comes back as a result with the keys released', async () => {
   const w = world(), ctl = new AbortController(), place = (w.h as any).place;
   (w.h as any).place = async (...a: any[]) => { const x = await place(...a); if (w.st.n === 15) ctl.abort(new Cancelled('chat')); return x; };

@@ -84,7 +84,7 @@ export async function clearBelt(h: ClearHands, a: Pos, z: Pos, opts: { maxSecond
   let done: Tile | undefined, had: Load | undefined, skipped: Skipped[] = [];
   let stood: Stood[] | null = null, path: Tile[] = [], mend: Mend | undefined;
   /** Once: the belts around the stretch are as they stood before, or are put back. The stretch itself counts too. */
-  const check = async (): Promise<Mend> => (mend ??= await mendBelts(h, stood, path, []));
+  const check = async (cut = false): Promise<Mend> => (mend ??= await mendBelts(h, stood, path, [], cut));
   const rest = () => (skipped.length ? { skipped } : {});
   const gained = async (): Promise<Load> => {
     const g: Load = {};
@@ -92,7 +92,7 @@ export async function clearBelt(h: ClearHands, a: Pos, z: Pos, opts: { maxSecond
     return g;
   };
   const stopped = async (reason: string, extra: { open?: Pos[]; direction?: Dir; interrupted?: StopReason } = {}): Promise<ClearResult> =>
-    withMend<ClearResult>({ ok: false, reason: `${reason}; ${done ? `cleared up to ${at(done)}` : 'nothing cleared yet'}`, gained: await gained(), ...rest(), ...extra }, await check());
+    withMend<ClearResult>({ ok: false, reason: `${reason}; ${done ? `cleared up to ${at(done)}` : 'nothing cleared yet'}`, gained: await gained(), ...rest(), ...extra }, await check(extra.interrupted !== undefined));
   try {
     const first = await readPath(h.bridge, h.name, a, z);
     if (first.missing) return { ok: false, reason: `no belt on the ${first.missing} tile` };
@@ -131,7 +131,7 @@ export async function clearBelt(h: ClearHands, a: Pos, z: Pos, opts: { maxSecond
       }
       if (failed) {
         const stop = failed.interrupted ? { interrupted: failed.interrupted } : {};
-        await check(); // first put back what it can: only what is still open is named
+        await check(failed.interrupted !== undefined); // first put back what it can: only what is still open is named
         const open = relaid && !failed.interrupted ? [] : await openTiles(h, run, up);
         if (!open.length) return stopped(failed.reason, stop);
         const a0 = open[0], z0 = open[open.length - 1];

@@ -440,7 +440,7 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
   if (signal?.aborted && (end !== null || (!o.dryRun && summary().left > 0))) end = 'interrupted';
   try { await h.releaseAll(); } catch (e) { end = `could not release the keys: ${(e as Error).message}`; }
   await h.clearCursor().catch(() => {});
-  mend = await mendBelts(h, stood, mine, mine);
+  mend = await mendBelts(h, stood, mine, mine, end === 'interrupted' || signal?.aborted === true);
   if (mend.belts_broken) return fail([brokenSaid(mend.belts_broken), end === 'interrupted' || end === 'time' ? '' : end].filter(Boolean).join('. '));
   if (end === 'interrupted' || end === 'time') {
     const s = summary(), why = end === 'time' ? undefined : stopReason(signal) ?? cut ?? 'takeover';

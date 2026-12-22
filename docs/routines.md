@@ -552,8 +552,16 @@ tiles of their own tiles before and after.
 | A standing belt afterwards | What happens |
 |---|---|
 | Faces another way | turned back; listed in `belts_repaired` |
-| Plain, fast or express belt is gone | laid again; listed in `belts_repaired` |
+| Plain, fast or express belt is gone, its tile free of belt parts | laid again; listed in `belts_repaired` |
+| Its tile holds another belt, underground belt or splitter (upgraded or replaced) | left alone; ok false, `belts_broken` |
+| Another player stands within build reach of it | left alone; ok false, `belts_broken` |
+| The call was stopped or taken over | no mending clicks; ok false, `belts_broken` |
 | Cannot be put right, or an underground belt or splitter is gone, or it no longer leads into the next one | ok false, `belts_broken` with the tile and the direction it must have |
+| Other end of an underground belt the call works on (`rotate` turns both) | part of the work, not checked |
+
+An entry with `left_alone` is worded as a change somebody may have meant: look and ask before undoing it. A change by a player
+who has walked away, or who works from the map view, is not recognised and is put back. The team board is not consulted.
+`build_assemblers` is never ok while `belts_broken` is set.
 
 A `clear_belt` that leaves the belt open is ok false and names the `lay_belt` or `place` call that closes it.
 

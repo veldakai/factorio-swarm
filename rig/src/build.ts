@@ -353,7 +353,7 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
   let stood: Stood[] | null = null;
   const mended = async (r: BeltResult): Promise<BeltResult> => {
     const own = planned?.map((t) => centre(t.tile)) ?? [];
-    return withMend(r, await mendBelts(h, stood, own, own));
+    return withMend(r, await mendBelts(h, stood, own, own, 'interrupted' in r && r.interrupted !== undefined));
   };
   const item = opts.item ?? 'transport-belt';
   // On any failure: what really stands on the planned route (read back, with the direction each belt has), not the plan.

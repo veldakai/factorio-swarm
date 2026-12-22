@@ -18,6 +18,7 @@ import type { Player } from '../player.ts';
 import { query, type Box, type Hovered, type Pos } from '../senses.ts';
 import { centre, dirOf, opposite, tileOf, turn, turnsFor, vec, type Dir } from '../build.ts';
 import { buildPlan, type PlanEntry } from './build-plan.ts';
+import { brokenSaid, type BrokenBelt } from './belt-guard.ts';
 import { BELT, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, standing, TAKEN, UNKNOWN, type Built, type Ground } from './belt-route.ts';
 import { endOf, lanesAt, nextBelt, type Belt, type BeltEnd, type SmelterHands } from './smelter.ts';
 
@@ -407,6 +408,7 @@ export type RowSummary = {
   rates?: RowRates; inputs?: { item: string; perMinute: number; from: string }[];
   /** Everything the row needs, standing parts included. */ bill: Record<string, number>;
   /** What the bag is short of for the parts that do not stand yet. */ missing: Record<string, number>;
+  belts_repaired?: BrokenBelt[]; belts_broken?: BrokenBelt[];
   /** The nearest start where the row fits, when the one given does not. */ fits?: Pos;
   placed: Record<string, number>; already: number; failed: Built['failed']; built: PlanEntry[];
   note?: string; flow?: RowFlow; seconds: number;
@@ -426,7 +428,8 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
   const t0 = now(), deadline = t0 + (o.maxSeconds ?? ASSEMBLERS_SECONDS) * 1000;
   const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
   const sum: Omit<RowSummary, 'seconds' | 'placed' | 'already' | 'failed'> = { bill: {}, missing: {}, built: [] };
-  const done = (): RowSummary => ({ ...sum, placed: b.placed, already: b.already, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10 });
+  const done = (): RowSummary => ({ ...sum, placed: b.placed, already: b.already, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
+    ...(b.belts_repaired ? { belts_repaired: b.belts_repaired } : {}), ...(b.belts_broken ? { belts_broken: b.belts_broken } : {}) });
   const signal = o.signal ?? runningSignal();
   let standsAll = false;
   const stopped = (why: StopReason): RowResult => ({
@@ -576,14 +579,18 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
       await buildParts(h, step, { deadline, now, signal, into: b });
       // On a loaded machine the game loses some clicks (measured: up to half of them in a bad minute, none in a good one). What was only
       // not placed, with nothing named in the way, is tried once more; the parts that stand are skipped.
-      while (b.stop?.why === 'failed' && !signal?.aborted && b.failed.length > 0 && b.failed.every((x) => LOST_CLICK.test(x.reason)) && repeats < MAX_REPEATS) {
+      while (b.stop?.why === 'failed' && !b.belts_broken && !signal?.aborted && b.failed.length > 0 && b.failed.every((x) => LOST_CLICK.test(x.reason)) && repeats < MAX_REPEATS) {
         repeats++;
         const again = await buildParts(h, step, { deadline, now, signal });
         const before = count(b.placed) - count(placedBefore);
         for (const [k, n] of Object.entries(again.placed)) b.placed[k] = (b.placed[k] ?? 0) + n;
         b.already = alreadyBefore + Math.max(0, again.already - before);
         b.failed = again.failed; b.stop = again.stop;
+        if (again.belts_repaired) (b.belts_repaired ??= []).push(...again.belts_repaired);
+        if (again.belts_broken) b.belts_broken = again.belts_broken;
       }
+      // Not through fail(): a stopped call is ok, and no call is while a standing belt is broken.
+      if (b.belts_broken) return { ok: false, reason: brokenSaid(b.belts_broken), ...done() };
       if (b.stop?.interrupted) return stopped(b.stop.interrupted);
       if (b.stop?.why === 'failed') return fail(b.stop.reason + '. When that is solved, ' + AGAIN);
       if (b.stop) return { ok: true, next: b.stop.reason + ': ' + AGAIN, ...done() };
