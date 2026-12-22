@@ -626,3 +626,5 @@
 {"at":"2026-12-22T20:01:10.430Z","item":"play-recovery","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"client loss: fail refused start fast, safe restart, two-miss liveness, model up"}
 {"at":"2026-12-22T20:01:12.782Z","item":"gear-up","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"gear_up routine and tool"}
 {"at":"2026-12-22T20:01:13.202Z","item":"wait-with-work","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: research wait must not advance stages or draw other agents; starved research; cap waits"}
+{"at":"2026-12-22T20:06:29.167Z","item":"turret-feeding","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 94ec8fd..a460e9e"}
+{"at":"2026-12-22T20:06:29.396Z","item":"stream-control","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix flaky stream-deck unit tests under load"}
