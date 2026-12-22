@@ -145,6 +145,11 @@ would make, remembered with an age; changing tools mark the affected memory stal
 
 **Goal checks and age.** Goals read looks by what the thing can do, not by the window of the look kind: see "How long a look is good for a goal" in [agents.md](agents.md).
 
+**Attack notice.** A charter run reads this player's attack alerts (at most every 3 s, only
+between steps). A new one (30 s) puts one line, `ATTACK at x, y: ...`, into the next prompt,
+once per attack (40 tiles, 60 s), and ends a wait. It costs no model call of its own, except a
+turn for an agent that was standing by. Not tried in a game.
+
 **Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were, except those within 3 tiles of a chest or container that was acted on (what feeds or empties it may have changed status). A hover in the tick of the click can still show the old count: when the item that moved shows the same count as before, it reads again after the next tick (3 reads, 0.5 s at most) and, if still unchanged, records what it sees and says so in `now_in_it.note`. A look that fails leaves that one fact stale.
 
 Which looks a tool voids: `craft` and `start_research` none of the machines; `gather` none; `mine` and `pick_up_entity` those within 2 tiles of the target; `rotate` and `set_recipe` the target only; `place` those within 6 tiles, then it hovers the new entity once and records that as its fresh look; a filler collect round none (it re-reads what it took from). Cost measured live (Factorio 2.1.25, background profile): 0.04 to 0.11 s per machine over the transfer alone.
@@ -162,6 +167,7 @@ Which looks a tool voids: `craft` and `start_research` none of the machines; `ga
 | | `look_patch_richness` | map, hover an ore tile | ore amount of that tile |
 | | `look_crafting`, `look_research` | HUD, game view | queue; current research |
 | Motor | `walk_to`, `mine`, `gather` (a [routine](routines.md)), `pick_item`, `place`, `craft`, `chat`, `open_map`, `close_map`, `close_gui` | as named | the primitive's result |
+| Fight | `fight` (a [routine](routines.md#fight)) | walk there, hold the shoot-enemy key, step back when hurt | enemies seen and left, health, magazines left, what was destroyed |
 | Machines | `open_entity`, `read_opened` | click the entity; read its window | contents by role, recipe, status |
 | | `insert_into`, `take_from` | Ctrl+click fast transfer (walks within reach first, on "off screen" or "out of reach"); `insert_into` also arms a gun turret (whole stack goes in; with none in the bag it clicks the weapon's ammo slot to take that stack) | items moved or taken, with a `note` when more or less moved than asked or the stack came from the ammo slot; after a walk also `walked` and `now_at` (the new position); "not in inventory" says when the item is still in the crafting queue |
 | | `pick_from_slot`, `put_in_slot` | click one slot (walks within reach first; `open_entity` too); `put_in_slot` refuses a turret (use `insert_into` for ammunition) and takes a `reason` like `take_from` | item and count in hand; `now_in_it` (status, fuel, contents) read from the window left open |

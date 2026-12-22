@@ -10,6 +10,7 @@ import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import { frameFor, type Frame } from '../../rig/src/production.ts';
 import { entityNames, evaluate, rateFrames, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
+import type { AttackWatch } from './fight-tool.ts';
 import type { StopCause } from './loop.ts';
 import type { Attrs, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
@@ -71,6 +72,8 @@ export type DriverOptions = {
   upkeep?: Upkeep;
   /** wait_until's filler (agent/src/filler.ts): told what the open goals are before every task, and cleared at the end of the run. */
   filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void };
+  /** New attack alerts (agent/src/fight-tool.ts): one line in the next prompt, and it ends a wait. */
+  attack?: AttackWatch;
   /** SIGINT or SIGTERM of the process: the driver writes one last evaluate span and ends the run as stopped (interrupted). */
   signal?: AbortSignal;
   /** Makes the production look for these frames (the gesture: open the statistics window, pick the frame). Called before a run is called complete. */
@@ -418,7 +421,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const fp = o.team?.free ?? new FreePlay(() => Date.now());
   let playSig: string | undefined, news = true; // the board and the upkeep warning at the last slice; whether something changed since the last turn
   /** One wait (wait.ts): up to 30 s, ended by a chat line, a change of the board or the goals, a blocked goal that is due, or what the caller names. An evaluation run waits for its partner's work on the board alone. */
-  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!await w.due?.() || (await dueBlocks()).length > 0 });
+  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!await o.attack?.wake() || !!await w.due?.() || (await dueBlocks()).length > 0 });
   const identity = async (): Promise<string> => (o.team ? `${await o.team.identityLine()}\n` : '');
   /**
    * Stay mode, no goal can be worked (all hold, the rest is blocked, or a teammate's word is awaited: awaiting says whose): one slice of play, then the
@@ -438,7 +441,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (r.steps > 1) for (const x of waits) x.tries = ASKED; // it did something besides answering (a step beyond finish_task): the blocked goals get a fresh start
       return;
     }
-    if (chat || fp.ready(o.stay?.helpEveryMs)) {
+    const attacked = !!await o.attack?.pending(); // the line itself is in openDuties
+    if (chat || attacked || fp.ready(o.stay?.helpEveryMs)) {
       const free = { state: waits.length ? 'blocked' : 'after_done', changed: news, streak: fp.streak };
       fp.begin(); news = false;
       const text = afterDonePrompt({ goalsDone: b.countDone(b.report()), goalsTotal: b.nodes.length, blocked: waits.flatMap((x) => [...x.goals].map(([id, f]) => `- ${titleOf(id)}: ${f.at(-1)}`)), standing: [...await known(), ...await openDuties()], ...(turns.low ? { low: turns.low } : {}), research: researchLine(memory), board: o.team ? await o.team.boardLine().catch(() => 'the board could not be read.') : 'you play alone; what humans said in chat is in this prompt.' });
@@ -485,7 +489,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const blocked = new Map<string, Blocked>();
   const setAside = (): Blocked[] => [...blocked.values()].filter((x) => !x.trying);
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
-  const openDuties = async (): Promise<string[]> => { const t = await gameTick(), drawn = ghostsLine(memory, t); return [...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
+  const openDuties = async (): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const tech = own<{ current: { name: string } | null; researched?: string[] }>('technologies'), hud = own<{ name: string } | null>('research');
