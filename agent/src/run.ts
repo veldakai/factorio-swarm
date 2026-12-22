@@ -48,6 +48,8 @@ import { fillerHandsOf, makeWaiter, type Focus } from './filler.ts';
 import { emitFlow } from './flow.ts';
 import { readResume, resumeLine, stageFrom, writeStage, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
 
+/** How often a combat read writes this agent's position to the board. */
+const NOTE_POSITION_MS = 3000;
 const TASK_TIMEOUT_MS = 30 * 60_000;
 /** After SIGTERM or SIGINT the client is put back to the neutral state for at most this long (the supervisor waits 30 s, the process exits after 20 s). */
 const NEUTRAL_BOUND_MS = 6000;
@@ -159,14 +161,26 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
-  const defence = conn.combat && conn.memory ? selfDefence({
-    read: conn.combat, hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
+  // Every read of the screen also says on the board where this agent is and whether it lives: who answers an attack is picked from that.
+  let notedAt = -Infinity;
+  const read = conn.combat, team = d.board ? { board: d.board, agent: a.agent } : undefined;
+  const combat = read && team ? async () => {
+    const c = await read();
+    if (Date.now() - notedAt >= NOTE_POSITION_MS || c.health === null) {
+      notedAt = Date.now();
+      await team.board.standing(a.agent, { ...c.position, alive: c.health !== null }).catch(() => undefined);
+    }
+    return c;
+  } : read;
+  const defence = combat && conn.memory ? selfDefence({
+    read: combat, hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
     fight: (target, maxSeconds, signal) => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES }),
     stepAway: (to) => hands.walkTo(to, 2, 8000),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;
-  // An attack on the base (an alert, wherever it is): one line before the next step, and a long tool is ended once for it.
-  const attack = conn.combat && conn.memory ? attackWatch(conn.combat, conn.memory) : undefined;
+  // An attack on the base (an alert, wherever it is): one line before the next step, and a long tool is ended once for it. In a team one
+  // agent is called and the others only told (fight-tool.ts).
+  const attack = combat && conn.memory ? attackWatch(combat, conn.memory, Date.now, team) : undefined;
   // What the owner's side put first for this agent on the board: in every task's prompt, and one line in the middle of a task when it is new.
   const board = d.board, orders = board ? async () => (await board.orders(a.agent)).map((p) => p.text) : undefined;
   let ordersTold: Set<string> | undefined;

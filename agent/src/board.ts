@@ -41,7 +41,24 @@ const REMOVING_ACTS = ['pick_up_entity', 'mine'];
 export type FuelFact = { key: string; name: string; x: number; y: number; fuel: number; status: string; tick: number };
 type FuelNote = FuelFact & { by: string };
 export const MAX_FUEL_FACTS = 200;
-type State = { seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[] };
+/** An attack alerts stand for is one place for this far around it, and one agent answers it (the answer is kept ATTACK_TTL_MS). */
+export const ATTACK_TILES = 40;
+export const ATTACK_TTL_MS = 2 * 60_000;
+/** The answering agent has this long from the first damage to get there (or to start fighting) before the others are called. */
+export const ANSWER_MS = 20_000;
+/** A position older than this does not make an agent a candidate. The note is written with every combat read (every few seconds). */
+export const POSITION_FRESH_MS = 60_000;
+export type AlertKind = 'turret_fire' | 'entity_under_attack' | 'entity_destroyed';
+export type Standing = Pos & { alive: boolean };
+/** Why everybody is called and not only the one who answers. */
+export type CallAll = 'destroyed' | 'died' | 'no answer' | 'asked for help';
+type Attack = Pos & { by: string; at: number; hitAt?: number; answered?: boolean; all?: CallAll };
+/** by answers; call: this agent is to go; others: there is more than one agent to choose from. */
+export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll };
+const HELP_RE = /\b(help|backup)\b/i;
+const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+
+type State = { where?: Record<string, Standing & { at: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[] };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
@@ -165,6 +182,58 @@ export class Board {
     if (!s.agents.includes(agent)) s.agents.push(agent);
     (s.seen ??= {})[agent] = this.now();
     for (const c of s.claims) if (c.owner === agent) c.expiresAt = this.now() + this.ttl;
+  }
+
+  // ----- attacks: who goes (positions are what each agent's own senses said of itself) -----
+
+  /** Where this agent is and whether it lives. Does not count as board activity. */
+  async standing(agent: string, me: Standing): Promise<void> {
+    await this.withLock((s) => { this.stand(s, agent, me); });
+  }
+
+  private stand(s: State, agent: string, me: Standing) {
+    agentName(agent);
+    (s.where ??= {})[agent] = { x: me.x, y: me.y, alive: me.alive, at: this.now() };
+    for (const a of s.attacks ?? []) if (a.by === agent) {
+      if (!me.alive) a.all ??= 'died';
+      else if (near(a, me) <= ATTACK_TILES) a.answered = true;
+    }
+  }
+
+  /** The answering agent has started to fight there. */
+  async answering(agent: string, place: Pos): Promise<void> {
+    await this.withLock((s) => { for (const a of s.attacks ?? []) if (a.by === agent && near(a, place) <= ATTACK_TILES) a.answered = true; });
+  }
+
+  /**
+   * An attack alert seen by this agent: who answers it. The first to ask picks the nearest living agent with a fresh position (a tie goes by
+   * name) and writes it down for the place; later askers get the same answer. Everybody is called when a building was destroyed, or the one
+   * who answers died, asked for help on the board, or did not get there within ANSWER_MS of the first damage.
+   */
+  async answerAttack(agent: string, place: Pos, kind: AlertKind, me: Standing): Promise<AttackVerdict> {
+    return this.withLock((s, emit) => {
+      this.stand(s, agent, me);
+      const now = this.now();
+      s.attacks = (s.attacks ?? []).filter((a) => now - a.at < ATTACK_TTL_MS);
+      const alive = Object.entries(s.where!).filter(([, w]) => w.alive && now - w.at <= POSITION_FRESH_MS);
+      const others = alive.some(([n]) => n !== agent);
+      let a = s.attacks.find((x) => near(x, place) <= ATTACK_TILES);
+      if (!a) {
+        const best = alive.sort(([n, v], [m, w]) => near(v, place) - near(w, place) || (n < m ? -1 : 1))[0];
+        if (!best) return { by: agent, call: true, others }; // nobody is known to live: say it as to one alone
+        a = { x: place.x, y: place.y, by: best[0], at: now };
+        s.attacks.push(a);
+        emit({ kind: 'attack_answer', agent: a.by, x: a.x, y: a.y });
+      }
+      const was = a.all;
+      if (kind === 'entity_destroyed') a.all ??= 'destroyed';
+      if (kind !== 'turret_fire') a.hitAt ??= now; // turrets at work call nobody else
+      if (a.hitAt !== undefined && !a.answered && now - a.hitAt >= ANSWER_MS) a.all ??= 'no answer';
+      const asked = [...s.requests, ...s.messages].some((m) => m.from === a.by && m.at >= a.at && HELP_RE.test(m.text));
+      if (asked) a.all ??= 'asked for help';
+      if (a.all && !was) emit({ kind: 'attack_call_all', agent: a.by, x: a.x, y: a.y, why: a.all });
+      return { by: a.by, call: a.by === agent || !!a.all, others, ...(a.all ? { all: a.all } : {}) };
+    });
   }
 
   // ----- tasks -----
