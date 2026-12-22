@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-22",
+  "updated": "2026-12-23",
   "states": [
     "todo",
     "doing",
@@ -269,8 +269,8 @@
           "id": "defence-worms",
           "title": "Self defence leaves worm range and falls back when hurt",
           "state": "doing",
-          "changed": "2026-12-22",
-          "note": "worm reach, acid and hurt fall back; live check"
+          "changed": "2026-12-23",
+          "note": "review b72f339..42c294f before loading main"
         }
       ]
     },
