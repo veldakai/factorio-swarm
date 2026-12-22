@@ -194,15 +194,18 @@ again right after. When the charter has a next stage, a goal blocked for 5 game 
 the agents back: they say "Moving on to ..." and keep it as an open duty. Rules and measured
 calls: [agent-runtime.md](agent-runtime.md#blocked-goals). Without `--stay` stuck still ends the run.
 
-If the model does not answer (a provider error or a timeout of a model call; not a bad key, billing, the spend
-cap or a tool timeout), the process stays: it says "My AI is not answering, I keep the base fuelled and
+If the model does not answer (a provider error or a timeout of a model call; a bad key at the start still ends
+the process), the process stays: it says "My AI is not answering, I keep the base fuelled and
 try again.", keeps upkeep going, and asks again after 30 s, 60 s, 120 s, then every 120 s. When it answers it says
 "My AI answers again, back to work." After 15 minutes without a successful call the process ends and the
 supervisor restarts it. These waits are not attempts. Known gap: each failed call counts as an offer of a waiting chat line, and the chat reader drops a line after 3 failed offers (about 3 minutes of downtime). If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
 40, 80 s) for the first 5 restarts in an hour, then every 2 minutes for as long as the session runs (an agent never stays
 dead for the rest of a stream), logging the exit summary line; `play status` shows
 "restarted N times", and while a start is pending its time and reason (`client not ready, next try in 90 s: player juno: ...`).
-It does not restart on session stop or at the spend cap.
+When an agent's hourly cap is spent it says "My AI has used up its allowance for this hour. I keep the base fuelled, and
+answer you when it is back.", keeps upkeep going and looks again every 2 minutes; your chat lines are kept and answered then.
+A request the model refuses costs one failed attempt and a 30 s wait. The supervisor does not restart an agent on session
+stop or when the session cap is reached.
 
 ## Reload (new code, same game)
 
