@@ -896,9 +896,16 @@ bag holds the material, puts the gun into the selected weapon slot (no weapon ke
 into the bag, and answers with one line: what is worn and what material is missing. The game wears a freshly crafted gun or
 armour by itself when a slot is free. All slots are the ones at the bottom left of the screen, clicked with the mouse.
 
-It also runs without the model (`agent/src/gear.ts`): on an upkeep boundary with nothing else to do, at most once per 3 game
-minutes, never while a window is open or the hand is full, and stopped by an attack like a fuel round. Missing material is said
-once per run. It stops after 5 failures; the tool stays.
+It also runs without the model (`agent/src/gear.ts`; unit tested only): on an upkeep boundary with nothing else to do, at most
+once per 3 game minutes. Its lines are reminders: they leave the low fuel notice in place and wake nobody.
+
+| The duty by itself | Rule |
+|---|---|
+| Waits | while a window is open or the hand is full, and for 30 s after a fight or a moving enemy within 20 tiles |
+| Crafts | only with twice the raw material in the bag, so a build keeps its plates; the tool may use all |
+| Stopped | by an attack or a chat message, like a fuel round |
+| After a failure | waits 3, 6, 12, 24, then 30 game minutes; a stop, a craft still running and a missing character do not count |
+| Missing material | said once per run |
 
 ## craft: hand crafting says why
 

@@ -22,6 +22,12 @@ export const LOW_MAGAZINES = 5;
 /** In peace the model hears that ammunition is low this often. */
 const LOW_SAID_MS = 600_000;
 
+/** For this long after an enemy that moves was within LEASH_TILES, or a fight, nothing optional is started (the gear duty). */
+export const QUIET_MS = 30_000;
+let troubleAt = -Infinity; // of the process, which plays one agent
+const trouble = () => { troubleAt = Date.now(); };
+export const recentTrouble = (now = Date.now()): boolean => now - troubleAt < QUIET_MS;
+
 export type Defence = {
   /** Asked by a running call: true ends it, because the body must defend itself now. */
   alarm(): Promise<boolean>;
@@ -62,6 +68,7 @@ export function selfDefence(o: DefenceOptions): Defence {
     const c = await o.read().catch(() => undefined);
     hurt = c?.health != null && last?.health != null && c.health < last.health - 1;
     last = c ?? last;
+    if (c && c.health !== null && (hurt || c.enemies.some((e) => moves(e) && e.distance <= LEASH_TILES))) trouble();
     if (c && c.health !== null && !attacker(c, hurt) && c.magazines + c.spare < LOW_MAGAZINES && now() - lowSaid >= LOW_SAID_MS) {
       lowSaid = now();
       said.push(`You carry only ${c.magazines + c.spare} magazines: craft 10 firearm-magazine soon (4 iron plates each), before biters come.`);
@@ -100,6 +107,7 @@ export function selfDefence(o: DefenceOptions): Defence {
         `${ammo}. What you were doing was stopped: look what is done. Repair what was hit here, and put gun turrets on this side.`);
       o.onFight?.({ ok: r?.ok ?? false, reason: r?.reason ?? 'not settled', enemy: foe.name, left: r?.enemies_left ?? -1, fell_back: r?.fell_back?.toward ?? 'no', health: r?.health ?? -1, magazines: r?.magazines_left ?? -1 });
     } finally {
+      trouble(); // also a fight that was given up
       busy = false; readAt = -Infinity;
       last = undefined; hurt = false; // the next look starts afresh: health lost in the fight is no new bite
     }
