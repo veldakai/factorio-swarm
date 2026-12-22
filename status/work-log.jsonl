@@ -584,3 +584,4 @@
 {"at":"2026-12-22T17:11:15.304Z","item":"fuel-trips","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 517bbfa and lead live fixes"}
 {"at":"2026-12-22T17:14:30.612Z","item":"fuel-trips","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"Recording own removals on the board; drill waits only for a known non-coal target"}
 {"at":"2026-12-22T17:14:33.547Z","item":"fuel-trips","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"belt line and boiler guard fixes"}
+{"at":"2026-12-22T17:37:00.383Z","item":"model-escalation","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing live-session commits"}

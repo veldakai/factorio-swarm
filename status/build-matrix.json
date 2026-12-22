@@ -1051,8 +1051,9 @@
         {
           "id": "model-escalation",
           "title": "Second attempts and blocked goals go to a stronger model",
-          "state": "todo",
-          "changed": "2026-12-22"
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "reviewing live-session commits"
         }
       ]
     },
