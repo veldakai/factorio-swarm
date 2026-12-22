@@ -310,6 +310,7 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
 
       if (!spots) return fail(`${causes[causes.length - 1]}: no free way for poles across it (trees, water or buildings): clear the way or place poles by hand, at most ${wire} tiles apart`);
       if (spots.length) { const why = await placeAll(spots); if (why) return fail(why); }
+      if (spots.length && !steaming.length) continue; // the line is mended but its engine has no steam: that next, before the walk back
       seen = await lookUntil(machine, wait);
       if ('why' in seen) return fail(seen.why);
       status = seen.v.status ?? null;
