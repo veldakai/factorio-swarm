@@ -80,7 +80,16 @@ test('a worm that hits is stepped away from, not fought', async () => {
   later(); st.c = combat({ health: 200, enemies: [worm(15)] });
   await d.defend();
   assert.equal(st.fights, 0);
-  assert.deepEqual(st.steps, [{ x: -20, y: 0 }]);
+  assert.deepEqual(st.steps, [{ x: -14, y: 0 }], 'outside its 25 tiles');
+});
+
+test('a worm that hits, own turrets behind: the step goes behind them, out of its reach', async () => {
+  const { st, d, later } = body();
+  const turrets = [{ x: -14, y: 0, loaded: true }];
+  st.c = combat({ enemies: [worm(15)], turrets }); await d.alarm();
+  later(); st.c = combat({ health: 200, enemies: [worm(15)], turrets });
+  await d.defend();
+  assert.deepEqual(st.steps, [{ x: -22, y: 0 }]);
 });
 
 test('hurt with nothing to shoot, on acid: it steps off and says so', async () => {

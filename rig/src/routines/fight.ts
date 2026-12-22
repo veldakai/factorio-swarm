@@ -4,8 +4,8 @@ import type { Bridge } from '../bridge.ts';
 import { Cancelled, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import type { Pos } from '../senses.ts';
-import { acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
-import { readScreen, type Screen } from './clear-nest.ts';
+import { inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
+import { readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
 import { closeCount, crowdLimit, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, strength, without, type FellBack, type Refuge } from '../refuge.ts';
 import { aimNear, type AimHands } from './aim.ts';
 
@@ -135,7 +135,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     const sighted = last.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name }));
     worms = noteWorms(owner, sighted);
     // Acid does not show in the combat read: looked for while health falls, a worm is in sight or acid was there.
-    if (sighted.length || acid.length || now() < fallingUntil) {
+    // A remembered worm near enough to be on screen is looked for: it may be dead.
+    if (sighted.length || acid.length || now() < fallingUntil || worms.some((w) => dist(w, last!.position) < SEE_HALF)) {
       try {
         const s = await screen();
         worms = noteWorms(owner, s.nests.filter((n) => n.worm), s.box);
@@ -275,6 +276,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         const there = reaching(o.target, worms);
         if (there && !legs && dist(c.position, o.target) > ARRIVE_TILES) { wormHit = there; reason = 'not walking there: a worm reaches that place'; break; }
         if (!there && dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
+          const across = inWay(c.position, o.target, worms);
+          if (across) { wormHit = across; reason = `not walking there: the way passes in reach of a ${across.name?.replace(/-turret$/, '') ?? 'worm'} at ${Math.round(across.x)}, ${Math.round(across.y)}`; break; }
           stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
           from = c.position;
           await h.walkTo(o.target, ARRIVE_TILES - 1, HOP_MS);

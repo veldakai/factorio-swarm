@@ -100,6 +100,29 @@ test('at 45 percent exactly it does not fall back, and not twice in 15 s', async
   if (first < 15_000) assert.equal(again.fell_back, undefined);
 });
 
+test('a worm beside the path: it does not walk into its reach and back, it names the worm', async () => {
+  const beside = { ...WORM, x: 20, y: 20 }, w = world({ worms: [beside], biters: false });
+  const r = await w.run({ x: 40, y: 0 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /way passes in reach of a small-worm at 20, 20/);
+  assert.deepEqual(w.walks, []);
+});
+
+test('a remembered worm that is gone from the screen no longer keeps the fight away', async () => {
+  const w = world({ biters: false });
+  noteWorms(w.hands.bridge, [WORM]);
+  const r = await w.run({ x: 22, y: 0 });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.worm, undefined);
+});
+
+test('the way out does not lead past biters to own turrets', () => {
+  const c = { tick: 0, position: { x: 0, y: 0 }, turrets: [{ x: -14, y: 0, loaded: true }] };
+  const biter: Enemy = { name: 'small-biter', kind: 'unit', count: 3, nearest: { x: -7, y: 1 }, distance: 7 };
+  assert.ok(wayOut(c, WORM, WORM, noteSeen({}, c)).x < -14);
+  assert.deepEqual(wayOut({ ...c, enemies: [biter] }, WORM, WORM, noteSeen({}, c)), { x: -5, y: 0 });
+});
+
 test('it does not walk to a place a worm reaches', async () => {
   const far = { ...WORM, x: 40 }, w = world({ worms: [far], biters: false });
   const r = await w.run({ x: 38, y: 0 });

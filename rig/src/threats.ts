@@ -56,7 +56,9 @@ export async function readThreats(b: Bridge, player: string, box: Box): Promise<
   const r = await query(b, THREATS, { player, box, max: MAX_NESTS });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
   const nests = list(r.nests) as ThreatRead['nests'];
-  noteWorms(b, nests.filter((n) => n.worm)); // what the map showed is known: the fight keeps out of their reach
+  // What the map showed is known: the fight keeps out of their reach. A full list says nothing about what it left out.
+  const shown = nests.length < MAX_NESTS ? { x1: box.left_top.x, y1: box.left_top.y, x2: box.right_bottom.x, y2: box.right_bottom.y } : undefined;
+  noteWorms(b, nests.filter((n) => n.worm), shown);
   return { nests, own: list(r.own), polluted: list(r.polluted), turrets: list(r.turrets) };
 }
 

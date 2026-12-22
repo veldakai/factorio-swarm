@@ -8,6 +8,7 @@ import { query, type Entity, type Pos } from '../senses.ts';
 import { LINK_TILES } from '../threats.ts';
 import { aimNear } from './aim.ts';
 import { unarmed, SHOOT_KEY, type FightHands } from './fight.ts';
+import { noteWorms } from '../refuge.ts';
 
 export const CLEAR_NEST = { name: 'clear_nest', version: 3 };
 export const MAX_CLEAR_SECONDS = 420;
@@ -123,6 +124,7 @@ return helpers.table_to_json(out)`;
 export async function readScreen(b: Bridge, player: string): Promise<Screen> {
   const r = await query(b, SCREEN, { player, half: MAX_HALF });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+  noteWorms(b, list<Nest>(r.nests).filter((n) => n.worm), r.box); // the screen lists every worm on it: a remembered one missing there is gone
   return { box: r.box, nests: list<Nest>(r.nests), turrets: list<Pos>(r.turrets), acid: list<Pos>(r.acid) };
 }
 

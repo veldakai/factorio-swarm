@@ -4,7 +4,7 @@ import type { Combat, Enemy } from '../../rig/src/combat.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { rest, stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { acidAt, cover, reaching, wayOut, wormText, type Worm } from '../../rig/src/danger.ts';
-import { fallBackText, noteSeen, noteWorms } from '../../rig/src/refuge.ts';
+import { fallBackText, isWorm, noteSeen, noteWorms } from '../../rig/src/refuge.ts';
 import type { Screen } from '../../rig/src/routines/clear-nest.ts';
 import { retreatPoint, unarmed, type FightResult } from '../../rig/src/routines/fight.ts';
 
@@ -18,8 +18,8 @@ const PAUSE_MS = 5000;
 export const LEASH_TILES = 20;
 /** Without a loaded gun nothing can be done here: the model hears it at most this often. */
 const UNARMED_MS = 30_000;
-/** A worm is not fought with a pistol: this far away from it. */
-const WORM_STEP = 20;
+/** A nest that hurts is not fought with a pistol: this far away from it (a worm: out of its reach). */
+const NEST_STEP = 20;
 export const LOW_MAGAZINES = 5;
 /** In peace the model hears that ammunition is low this often. */
 const LOW_SAID_MS = 600_000;
@@ -129,7 +129,12 @@ export function selfDefence(o: DefenceOptions): Defence {
         return;
       }
       if (!moves(foe)) {
-        await stoppable(() => o.stepAway(retreatPoint(c.position, foe.nearest, [], WORM_STEP)), { hands: o.hands, limitMs: 10_000 });
+        let to = retreatPoint(c.position, foe.nearest, [], NEST_STEP);
+        if (isWorm(foe)) { // out of its reach, behind own turrets if there are some
+          const memo = o.owner?.() ?? own, shot = { ...foe.nearest, name: foe.name }, worms = noteWorms(memo, [shot]);
+          to = wayOut(c, shot, shot, cover(noteSeen(memo, c), c.position, worms));
+        }
+        await stoppable(() => o.stepAway(to), { hands: o.hands, limitMs: 10_000 });
         said.push(`A ${foe.name} at ${at(foe.nearest)} hit you: you stepped away from it (done for you). ${/worm/.test(foe.name) ? wormText({ ...foe.nearest, name: foe.name }) : 'Keep more than 30 tiles from it.'}`);
         o.onFight?.({ ok: true, reason: 'stepped away', enemy: foe.name });
         return;
