@@ -650,7 +650,7 @@
           "title": "A play session recovers lost clients and tells when the model is unreachable",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "client loss: fail refused start fast, safe restart, two-miss liveness, model up"
+          "note": "re-review of 7a3baf7..8511565"
         },
         {
           "id": "gear-up",
