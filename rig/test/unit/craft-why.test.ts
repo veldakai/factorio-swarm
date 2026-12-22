@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadGameData } from '../../src/gamedata.ts';
 import { shortfall, missingText, gridIndexes, queueNames, wrongGain } from '../../src/craft-why.ts';
+import { SHOWN_NAMES, shownName } from '../../src/shown-names.ts';
 import { Player } from '../../src/player.ts';
 
 const data = loadGameData();
@@ -124,6 +125,13 @@ test('names that are prefixes of others or share a search, from the real recipe 
   assert.ok(m('iron-chest').includes('iron-chest') && m('small-electric-pole').includes('small-electric-pole'));
   assert.ok(m('electronic-circuit').includes('electronic-circuit') && m('lab').includes('lab') && m('boiler').includes('boiler'));
   assert.ok(m('iron-gear-wheel').includes('iron-gear-wheel'));
+});
+
+test('the search types the words the game shows: names whose words differ are found', () => {
+  assert.equal(shownName('long-handed-inserter'), 'long-handed inserter');
+  assert.equal(shownName('stone-wall'), 'wall');
+  assert.equal(shownName('fast-inserter'), 'fast inserter');
+  for (const n of Object.keys(SHOWN_NAMES)) assert.ok(data.recipes[n], n);
 });
 
 const COLS = 10;

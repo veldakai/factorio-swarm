@@ -6,7 +6,8 @@
 // gesture and the machine's recipe is the proof. Whatever happens, the machine window is closed
 // before returning.
 import { query, type Pos } from './senses.ts';
-import { searchText, parkMouse, closeModals } from './research.ts';
+import { parkMouse, closeModals } from './research.ts';
+import { SHOWN_NAMES, WORDS_LUA, shownName } from './shown-names.ts';
 import { readTree, picker, recipeButton, centre, noteFallback, lastTreeError, type Picker } from './layout.ts';
 import type { Player, Result } from './player.ts';
 
@@ -72,7 +73,7 @@ export function cellOrder(rank: number, matches: number, max = 4): number[] {
 
 // Does the force have the recipe, can this machine make it, and which recipes the search would list
 // (enabled, this machine's categories, name containing the text) in picker order: group, subgroup, order, name.
-const INFO = `local P = game.get_player(A.player)
+const INFO = WORDS_LUA + `local P = game.get_player(A.player)
 local J = helpers.table_to_json
 local r = P.force.recipes[A.recipe]
 if not r then return J{known = false} end
@@ -94,7 +95,7 @@ for _, sg in pairs(shown) do
   if c > rows then rows = c end
 end
 for n, rc in pairs(P.force.recipes) do
-  if rc.enabled and not rc.hidden and can(rc) and n:gsub('-', ' '):find(A.text, 1, true) then
+  if rc.enabled and not rc.hidden and can(rc) and words(n):find(A.text, 1, true) then
     list[#list+1] = {n = n, g = rc.group.name, go = rc.group.order, so = rc.subgroup.order, o = rc.order}
   end
 end
@@ -129,7 +130,7 @@ async function pickerNow(p: Player, ms: number, field = false): Promise<Picker |
  */
 async function setRecipeOnScreen(p: Player, machine: { name: string; position: Pos }, recipe: string):
   Promise<Result<{ recipe: string; changed: boolean; layout: 'widget' }>> {
-  const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: searchText(recipe) });
+  const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: shownName(recipe), shown: SHOWN_NAMES });
   if (!info.known) return { ok: false, reason: 'unknown recipe' };
   if (!info.enabled) return { ok: false, reason: 'recipe not researched' };
   if (!info.can) return { ok: false, reason: `${machine.name} cannot make this recipe` };
@@ -155,7 +156,7 @@ async function setRecipeOnScreen(p: Player, machine: { name: string; position: P
       if (!pk.field) await p.click(centre(pk.search));
       if (!(await pickerNow(p, 1000, true))) return missing('the picker search box not found on screen');
       await sleep(250); // the box takes the keyboard a frame after it shows
-      await p.type(searchText(recipe));
+      await p.type(shownName(recipe));
       // The search has worked once the picker shows no more cells than recipes match it.
       const end = Date.now() + 1500;
       let shown = await pickerNow(p, 500);
@@ -204,7 +205,7 @@ export async function setRecipe(p: Player, machine: { name: string; position: Po
 async function setRecipeByTable(p: Player, machine: { name: string; position: Pos }, recipe: string): Promise<Result<{ recipe: string; changed: boolean; shift?: number }>> {
   const key = `${p.window.w}x${p.window.h}@${(await p.self()).scale}`;
   const l = PICKER_LAYOUTS[key];
-  const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: searchText(recipe) });
+  const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: shownName(recipe), shown: SHOWN_NAMES });
   if (!info.known) return { ok: false, reason: 'unknown recipe' };
   if (!info.enabled) return { ok: false, reason: 'recipe not researched' };
   if (!info.can) return { ok: false, reason: `${machine.name} cannot make this recipe` };
@@ -232,7 +233,7 @@ async function setRecipeByTable(p: Player, machine: { name: string; position: Po
         if (recipeNow !== null && !searched) { await p.click(l.change); await sleep(450); } // the picker is open by itself only without a recipe
         if (!searched) {
           await p.click(searchPoint(l, dy)); await sleep(250);
-          await p.type(searchText(recipe)); await sleep(450);
+          await p.type(shownName(recipe)); await sleep(450);
           searched = true;
         }
         await p.click(cellPoint(l, k, dy + extra));

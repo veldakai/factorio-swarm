@@ -7,6 +7,7 @@ import { Cancelled, cleanup, givenUp, inCleanup, inputStop } from './cancel.ts';
 import * as senses from './senses.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
+import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
 import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
@@ -50,12 +51,12 @@ return #o > 0 and helpers.table_to_json(o) or '[]'`;
 // (the game counts the intermediates it crafts itself), the search label, the categories the hand can craft, the technologies that unlock
 // a recipe that is not available, and the recipes the search lists in the recipe's tab (in the order the panel draws them) with
 // the tab's position and the position of the tab the search lands on.
-const CRAFTABLE = `local P = game.get_player(A.player)
+const CRAFTABLE = WORDS_LUA + `local P = game.get_player(A.player)
 local F = P.force
 local r = F.recipes[A.recipe]
 if not r then return '{"known":false}' end
 local pr = prototypes.recipe[A.recipe]
-local label = A.recipe:gsub('-', ' ')
+local label = words(A.recipe)
 local hand = {}
 local cats = {}
 if P.character then for c in pairs(P.character.prototype.crafting_categories or {}) do hand[c] = true cats[#cats+1] = c end end
@@ -77,7 +78,7 @@ for n, rc in pairs(F.recipes) do
   local p = prototypes.recipe[n]
   if rc.enabled and not rc.hidden and not p.hide_from_player_crafting and handok(p) then
     groups[p.group.name] = p.group.order
-    local hit = string.find((n:gsub('-', ' ')), label, 1, true)
+    local hit = string.find(words(n), label, 1, true)
     if hit then match[#match+1] = {n = n, g = p.group.name, go = p.group.order, sn = p.subgroup.name, so = p.subgroup.order, o = p.order} end
   end
 end
@@ -1101,7 +1102,7 @@ export class Player {
 
   /** The craft with the character screen open. */
   private async craftOpen(recipe: string, count: number, L: (typeof GUI_LAYOUTS)[string] | null): Promise<Result<{ queued: number }>> {
-    const info = await senses.query(this.bridge, CRAFTABLE, { player: this.name, recipe });
+    const info = await senses.query(this.bridge, CRAFTABLE, { player: this.name, recipe, shown: SHOWN_NAMES });
     if (!info.known) return { ok: false, reason: 'unknown recipe', why: `unknown recipe ${recipe}: no recipe of that name exists (names are like iron-gear-wheel)` };
     const bag = sum((await this.self()).inventory);
     const hand = new Set<string>(info.cats ?? []);
