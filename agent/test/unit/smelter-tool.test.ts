@@ -28,7 +28,7 @@ test('arguments: 4 and 24 furnaces pass, 3 and 25 do not; the deadline covers th
   assert.ok(t.deadlineSeconds!(input()) > SMELTER_SECONDS);
 });
 
-test('a belt end or a target point inside another agent\'s claim is refused before anything is done; free ends reach the routine', async () => {
+test('a belt end or a target point inside another agent\'s claim is judged piece by piece under the guarded hands: the routine starts, nothing is placed', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smeltertool-'));
   try {
     const board = new Board(dir);
@@ -36,15 +36,9 @@ test('a belt end or a target point inside another agent\'s claim is refused befo
     const f = fakeHands();
     const h = guardHands(f.hands, { board, agent: 'a1', own: new Ownership(dir, 'a1'), mode: 'norm' });
     const run = (i: object) => guardTools(defaultTools(), board, 'a1').get('build_smelter')!.run(h, i as any) as Promise<any>;
-    for (const i of [input(), input({ coal_x: 10, plates_to: 'point', to_x: 30, to_y: 0 })]) {
-      const no = await run(i);
-      assert.deepEqual([no.ok, no.refused], [false, true]);
-      assert.match(no.reason, /a2/);
-    }
-    assert.equal(f.calls.some((c) => c[0] === 'closeGui'), false);
-    const free = await run(input({ coal_x: 10, to_x: 30 })); // the point does not count for chests
-    assert.equal(free.refused, undefined);
+    for (const i of [input(), input({ coal_x: 10, plates_to: 'point', to_x: 30, to_y: 0 })]) assert.equal((await run(i)).refused, undefined);
     assert.equal(f.calls.some((c) => c[0] === 'closeGui'), true);
+    assert.equal(f.calls.some((c) => c[0] === 'place'), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -11,7 +11,7 @@ import { guardHands } from '../../src/hands-guard.ts';
 import { Ownership, type OwnershipMode } from '../../src/ownership.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
-import { gatherHands, powerHands } from '../../src/hands-guard.ts';
+import { feedHands, gatherHands, powerHands, routeHands, smelterHands } from '../../src/hands-guard.ts';
 
 const CLAIM = { x1: 0, y1: 0, x2: 40, y2: 40 };
 const at = (name: string, x: number, y: number) => ({ name, position: { x, y } });
@@ -148,6 +148,24 @@ test('JUDGED_BELOW setup_power: the hands its routine builds with refuse place i
   assert.equal(out.refused, true);
   assert.equal(r.ran('place'), false);
   r.done();
+});
+
+test('JUDGED_BELOW route_belt, build_coal_feed, build_smelter: a plan touching a claim reaches the routine, whose hands refuse piece by piece', async () => {
+  const cases: [string, Record<string, unknown>, (h: any) => any][] = [
+    ['route_belt', { from_x: 10, from_y: 10, to_x: 60, to_y: 10, end_direction: 'any', undergrounds: false, dry_run: false }, routeHands],
+    ['build_coal_feed', { x: 10, y: 10, patch: 'nearest', drills: 0, dry_run: false }, feedHands],
+    ['build_smelter', { ore_x: 10, ore_y: 10, ore_direction: 'east', coal_x: 60, coal_y: 10, coal_direction: 'east', furnaces: 4, inserters: 'auto', plates_to: 'chest', to_x: 0, to_y: 0, dry_run: false }, smelterHands],
+  ];
+  for (const [tool, input, handsOf] of cases) {
+    const r = await rig();
+    const out = await viaTool(r, tool, input);
+    assert.notEqual(out.refused, true, tool + ': ' + out.reason); // not stopped at the door (the fake world stops the routine itself)
+    assert.equal(r.board.events('violation_refused').length, 0, tool);
+    const piece: any = await handsOf(r.h).place('transport-belt', { x: 10, y: 10 }, { direction: 'east' });
+    assert.equal(piece.refused, true, tool);
+    assert.equal(r.ran('place'), false, tool);
+    r.done();
+  }
 });
 
 test('JUDGED_BELOW mine: refused by hands.mine for a teammate machine; hand-gathering natural ore is allowed by design', async () => {

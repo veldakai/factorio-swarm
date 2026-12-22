@@ -1,6 +1,6 @@
 ---
 name: electric-start
-version: 4
+version: 5
 description: Load after steam power and automation: electric mining drills, a first assembling machine, an inserter and science packs made by a machine.
 applies: electric-start, builder
 ---
@@ -26,6 +26,11 @@ Goal: power runs, so mine, craft and research with it, not with burner drills al
 8. Packs: set the assembling machine to automation-science-pack with plates (and gears) in it; the goal is the machine working for a minute (`look_at` it now and then), so keep it fed.
 9. `take_from` the packs; `feed_lab` for the next research.
 
+## Belts instead of carrying
+
+- Boiler runs and you carry the parts: `build_coal_feed` (`dry_run` first says what to get). Do it early, not after more coal trips.
+- `route_belt` takes ore or coal from a drill to where it is used; `build_smelter` turns an ore belt and a coal belt into plates.
+
 ## Numbers
 
 | Thing | Value |
@@ -37,4 +42,4 @@ Goal: power runs, so mine, craft and research with it, not with burner drills al
 - Powered but idle: no recipe or no ingredients. Set the recipe first, then feed it.
 - The same failure twice means change the plan, not the arguments.
 - When power drops, look at the boiler first: dry means no power for everything. `refuel_round` fuels it first.
-- Once you have inserters, feed the boiler from a coal chest with a burner inserter beside it (later a belt from the coal drill); then it never runs dry.
+- Until the parts for `build_coal_feed` are there, a coal chest with a burner inserter beside the boiler saves trips.

@@ -30,16 +30,16 @@ test('arguments: the patch as "nearest" or "x, y"; one drill is refused; the dea
   assert.ok(tool().deadlineSeconds!(input()) > FEED_MAX_SECONDS);
 });
 
-test('a boiler inside another agent\'s claim is refused before anything is done', async () => {
+test('a boiler inside another agent\'s claim is judged piece by piece under the guarded hands: the routine starts, nothing is placed', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feedtool-'));
   try {
     const board = new Board(dir);
     await board.claimArea('a2', { x1: 5, y1: 5, x2: 20, y2: 20 }, 'power plant');
     const f = fakeHands();
     const h = guardHands(f.hands, { board, agent: 'a1', own: new Ownership(dir, 'a1'), mode: 'norm' });
-    const no = await guardTools(defaultTools(), board, 'a1').get('build_coal_feed')!.run(h, input()) as any;
-    assert.deepEqual([no.ok, no.refused], [false, true]);
-    assert.match(no.reason, /a2/);
-    assert.equal(f.calls.some((c) => c[0] === 'closeGui'), false);
+    const out = await guardTools(defaultTools(), board, 'a1').get('build_coal_feed')!.run(h, input()) as any;
+    assert.equal(out.refused, undefined);
+    assert.equal(f.calls.some((c) => c[0] === 'closeGui'), true);
+    assert.equal(f.calls.some((c) => c[0] === 'place'), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

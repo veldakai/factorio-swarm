@@ -106,8 +106,8 @@ function rechecked(h: Hands, board: Board, agent: string): Hands {
  * gives its footprint (the entity's body for place, a path for a belt run, the open window's entity, the body for gather); a tool
  * with no declared effect is refused. Refusals of positions are counted on the board.
  */
-/** Tools whose acts are judged again, with the help rules, by the guarded hands under them (hands-guard.ts): here only an unreadable position stops them, the claims are checked there. lay_belt is not in it: it drags with the mouse (seq), which no gated method sees. */
-const JUDGED_BELOW = new Set(['place', 'place_inserter', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab', 'take_from', 'pick_from_slot', 'pick_up_entity', 'build_plan']);
+/** Tools whose acts are judged again, with the help rules, by the guarded hands under them (hands-guard.ts): here only an unreadable position stops them, the claims are checked there. The routines that plan first (build_plan, route_belt, build_coal_feed, build_smelter) are judged entity by entity there. lay_belt is not in it: it drags with the mouse (seq), which no gated method sees. */
+const JUDGED_BELOW = new Set(['place', 'place_inserter', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab', 'take_from', 'pick_from_slot', 'pick_up_entity', 'build_plan', 'route_belt', 'build_coal_feed', 'build_smelter']);
 const MAX_REMEMBERED = 200;
 
 export function guardTools(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {

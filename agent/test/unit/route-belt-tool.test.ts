@@ -22,7 +22,7 @@ test('arguments: the four directions or any; the deadline covers the routine', (
   assert.ok(t.deadlineSeconds!(input()) > ROUTE_MAX_SECONDS);
 });
 
-test('an end inside another agent\'s claim is refused before anything is done; free ends reach the routine', async () => {
+test('an end inside another agent\'s claim is judged piece by piece under the guarded hands: the routine starts, nothing is placed', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'routetool-'));
   try {
     const board = new Board(dir);
@@ -30,12 +30,9 @@ test('an end inside another agent\'s claim is refused before anything is done; f
     const f = fakeHands();
     const h = guardHands(f.hands, { board, agent: 'a1', own: new Ownership(dir, 'a1'), mode: 'norm' });
     const run = (i: object) => guardTools(defaultTools(), board, 'a1').get('route_belt')!.run(h, i as any) as Promise<any>;
-    const no = await run(input());
-    assert.deepEqual([no.ok, no.refused], [false, true]);
-    assert.match(no.reason, /a2/);
-    assert.equal(f.calls.some((c) => c[0] === 'closeGui'), false);
-    const free = await run(input({ to_x: 20 }));
-    assert.equal(free.refused, undefined);
+    const claimed = await run(input());
+    assert.equal(claimed.refused, undefined);
     assert.equal(f.calls.some((c) => c[0] === 'closeGui'), true);
+    assert.equal(f.calls.some((c) => c[0] === 'place'), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
