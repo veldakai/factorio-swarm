@@ -290,7 +290,7 @@
           "title": "Hand defects found by the seed study",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review f8d5371 map pan"
+          "note": "reviewing click aiming f862088..c9538e6"
         },
         {
           "id": "build-hands",
@@ -938,6 +938,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "belt guard reads underground_belt_neighbour, shows failed reads, names the repair"
+        },
+        {
+          "id": "one-lane-underground",
+          "title": "A belt that enters an underground from the side is noticed and avoided",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "side-entry rule, route planner and looks"
         }
       ]
     },
