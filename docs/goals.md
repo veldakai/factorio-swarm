@@ -11,7 +11,8 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
 | `burner-city` | 1 | superseded | burner-city | Burner base to the first research |
 | `burner-city-2` | 2 | default | burner-city | Same, with fuel reserve goals |
 | `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
-| `electric-start-1` | 5 | next: `science-line-1` (its playbooks cover both stages); **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); `drill-feeds-belt` also takes a wooden, iron or steel chest under the drill (v5); no rate goal (hand-crafting counts in the production window) |
+| `electric-start-1` | 5 | next: `starter-base-60`; **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); `drill-feeds-belt` also takes a wooden, iron or steel chest under the drill (v5); no rate goal (hand-crafting counts in the production window) |
+| `starter-base-60` | 1 | **draft**, first played 2026-12-22 | road-to-the-edge, electric-start | After electric-start-1: 60 red and 60 green science a minute by machine, by way of 30; rate goals, no layout prescribed |
 | `science-line-1` | 3 | **draft**, trial (one 40 minute run, see below) | burner-city, burner-power, electric-start, science-line | Stage after electric-start-1 (started on a game where it is complete): second engine, a coal feed for the boiler (`boiler-feed`: burner inserter, chest of 100+ coal, inserter working as a duty goal), 7 electric drills into furnaces, a two-machine red line with a chest, 2 labs, red-only research (gun-turret, logistic-science-pack, steel-processing, military), 2 armed gun turrets, green science and military-2. Gaps: see [science-line-1](#science-line-1) |
 
 ## Stages
@@ -21,7 +22,7 @@ Status: unit-tested with fakes (`agent/test/unit/charter-chain.test.ts`); not ye
 
 | Part | Rule |
 | --- | --- |
-| Chain | `next` is a charter name. An unknown name, a bad name or a cycle fails when the charter loads, with the chain in the message. Now: `electric-start-1` has next `science-line-1`; the burner charters have none |
+| Chain | `next` is a charter name. An unknown name, a bad name or a cycle fails when the charter loads, with the chain in the message. Now: `electric-start-1` has next `starter-base-60`; the burner charters have none |
 | `--stay` | When the final check holds and there is a next, the agent says one line (`Stage done: Electric start. Next: Science line.`, titles made from the charter names, first-named agent only, once per stage), loads the next charter and its `playbooks`, and assigns as at a session start. Free play after the last goal comes only after the last stage |
 | No `--stay` | The next is ignored: an evaluation episode ends at the first charter's completion |
 | Goals | The next stage has its own goals. The finished stage's goals are not checked again; upkeep goes on |
@@ -91,7 +92,7 @@ until power exists.
 | profile | Free-form: speed or scale, preferences, acceptable debt |
 | goals | Tree of nodes: id, title, kind (milestone or task), check, deadlineHours, children |
 | next | Optional. The charter that follows this one in a play session (`--stay`); see [Stages](#stages) |
-| playbooks | Optional. Playbooks of this stage, loaded in addition to the session's |
+| playbooks | Optional. Playbooks of this stage (the first one too), loaded in addition to the session's |
 
 A node has a check, children, or both. A parent without a check is done when all its
 children are done. A node with a deadline that is not done after that many game hours is late.

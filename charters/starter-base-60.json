@@ -1,0 +1,341 @@
+{
+  "name": "starter-base-60",
+  "version": 1,
+  "playbooks": [
+    "road-to-the-edge",
+    "electric-start"
+  ],
+  "text": "The starter base: 60 red and 60 green science packs a minute that keep coming when nobody touches anything. It follows electric-start-1: steam power, a lab, two electric drills and one assembling machine stand. The goals say what must be true, not how to build it: choose the layout yourselves, agree on places on the board and with the human in chat, build one unit, look at it, then copy it. Numbers for every row are in the playbook road-to-the-edge. build_coal_feed keeps the boilers in coal, build_smelter makes a smelting column from an ore belt and a coal belt, route_belt brings ore, coal and plates where they are used, build_plan places a whole row in one call; ask each with dry_run first where it has one. Get to 30 a minute, then to 60. One player starts with power and smelting, the other with parts, science and labs; help wherever the other is short.",
+  "profile": {
+    "speed": "steady",
+    "scale": "medium",
+    "preferences": [
+      "belts and inserters instead of carrying",
+      "room beside every row to double it",
+      "research never stops"
+    ],
+    "acceptableDebt": "hand-fed only while the belt for it is being built"
+  },
+  "goals": [
+    {
+      "id": "plant-power",
+      "title": "Power for the starter base, fed with coal by a belt",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "boilers-fed",
+          "title": "The boiler is fed by a coal belt or an inserter: it holds 3 or more coal without anyone carrying any",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "has_fuel",
+            "entity": "boiler",
+            "count": 1,
+            "min": 3
+          }
+        },
+        {
+          "id": "engines-4",
+          "title": "4 steam engines stand",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "steam-engine",
+            "count": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "iron-30",
+      "title": "Iron plates by machine, enough for 30 science a minute",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "iron-rate-225",
+          "title": "225 iron plates a minute are made",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "iron-plate",
+            "perMinute": 225,
+            "windowMinutes": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "copper-30",
+      "title": "Copper plates by machine, enough for 30 science a minute",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "copper-rate-75",
+          "title": "75 copper plates a minute are made",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "copper-plate",
+            "perMinute": 75,
+            "windowMinutes": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "red-30",
+      "title": "Red science by machine",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "red-machines",
+          "title": "Assembling machines make gears and red science: 6 stand",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "assembling-machine-1",
+            "count": 6
+          }
+        },
+        {
+          "id": "red-rate-30",
+          "title": "30 red science packs a minute are made",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "automation-science-pack",
+            "perMinute": 30,
+            "windowMinutes": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "labs-5",
+      "title": "Labs fed by inserters",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "labs-5-stand",
+          "title": "5 labs stand",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "lab",
+            "count": 5
+          }
+        },
+        {
+          "id": "labs-5-work",
+          "title": "5 labs work",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "lab",
+            "count": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "research-green",
+      "title": "Technologies the base needs",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "green-known",
+          "title": "Logistic science pack is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "logistic-science-pack",
+            "state": "done"
+          }
+        },
+        {
+          "id": "steel-known",
+          "title": "Steel processing is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "steel-processing",
+            "state": "done"
+          }
+        },
+        {
+          "id": "turret-known",
+          "title": "Gun turret is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "gun-turret",
+            "state": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "defence",
+      "title": "The base can defend itself",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "turrets-4",
+          "title": "4 gun turrets stand where biters would come from",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "gun-turret",
+            "count": 4
+          }
+        },
+        {
+          "id": "turrets-4-armed",
+          "title": "The turrets are loaded",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "gun-turret",
+            "count": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "green-30",
+      "title": "Green science by machine",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "green-rate-30",
+          "title": "30 green science packs a minute are made",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "logistic-science-pack",
+            "perMinute": 30,
+            "windowMinutes": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "plates-60",
+      "title": "Plates for 60 science a minute",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "engines-6",
+          "title": "6 steam engines stand",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "steam-engine",
+            "count": 6
+          }
+        },
+        {
+          "id": "iron-rate-450",
+          "title": "450 iron plates a minute are made",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "iron-plate",
+            "perMinute": 450,
+            "windowMinutes": 10
+          }
+        },
+        {
+          "id": "copper-rate-150",
+          "title": "150 copper plates a minute are made",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "copper-plate",
+            "perMinute": 150,
+            "windowMinutes": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": "science-60",
+      "title": "60 red and 60 green science a minute, held for ten minutes",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "red-rate-60",
+          "title": "60 red science packs a minute over 10 minutes",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "automation-science-pack",
+            "perMinute": 60,
+            "windowMinutes": 10
+          }
+        },
+        {
+          "id": "green-rate-60",
+          "title": "60 green science packs a minute over 10 minutes",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "logistic-science-pack",
+            "perMinute": 60,
+            "windowMinutes": 10
+          }
+        },
+        {
+          "id": "labs-10",
+          "title": "10 labs work",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "working_count",
+            "entity": "lab",
+            "count": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": "research-next",
+      "title": "The way to oil is open",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "automation-2-known",
+          "title": "Automation 2 is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "automation-2",
+            "state": "done"
+          }
+        },
+        {
+          "id": "oil-known",
+          "title": "Oil processing is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "oil-processing",
+            "state": "done"
+          }
+        }
+      ]
+    }
+  ]
+}

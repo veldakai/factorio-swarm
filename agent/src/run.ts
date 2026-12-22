@@ -128,8 +128,6 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (d.agentDir) hideStoredSeeds(d.agentDir); // before the rulebook reads its file
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
   const available = () => listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`));
-  let loaded = booksOf(); // before anything is touched
-  let base = composeSystem(OPERATOR_PROMPT, loaded, available());
   const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
   const systemNow = () => { const w = `You are ${a.agent}, one of the players on this team.\n\n${book ? withRules(base, book) : base}`; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
   // A charter may name a next one (a chain, followed in --stay only): the whole chain and its playbooks load now, so a bad name fails before anything is touched.
@@ -138,6 +136,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   for (const c of chain) booksOf(c);
   let stage = 0; // the index in the chain of the charter being played; a restart in the same game resumes the stage it was in
   let charter: Charter | undefined = first as Charter | undefined;
+  let loaded = booksOf(a.planner ? undefined : charter); // the first stage's own playbooks too
+  let base = composeSystem(OPERATOR_PROMPT, loaded, available());
   if (a.team && !d.board) throw new Error('--team needs the board: set FSWARM_BOARD=SERVER'); // before anything is touched
   const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;
   const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
