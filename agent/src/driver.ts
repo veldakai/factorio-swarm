@@ -7,6 +7,7 @@ import type { Pos } from '../../rig/src/senses.ts';
 import { Beliefs, type LatchState } from './beliefs.ts';
 import { contradicted, knownLines, knownNames, knownSignature, knownThings, staleOf, toldLines } from './known.ts';
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
+import type { ScienceJob } from './science.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { entityNames, evaluate, rateFrames, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
@@ -79,6 +80,8 @@ export type DriverOptions = {
   filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void; setJobs?(f: (() => Promise<Job[]>) | undefined): void };
   /** The job of building again what an attack destroyed (agent/src/losses.ts), when it is this agent's turn. Stay mode only. */
   mend?: () => Promise<string | undefined>;
+  /** The team's job for the step that holds science back (agent/src/science.ts), when it is this agent's. Stay mode only. */
+  science?: () => Promise<ScienceJob | undefined>;
   /** New attack alerts (agent/src/fight-tool.ts): one line in the next prompt, and it ends a wait. */
   attack?: AttackWatch;
   /** What a human put first for this agent on the board (Board.orders), as text. */
@@ -440,7 +443,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
    * slow cadence after MAX_FREE_NOEFFECT turns in a row that changed nothing, until a chat line, a board change or an upkeep warning; else a wait.
    */
   const playSlice = async (awaiting?: string): Promise<void> => {
-    if (await mendTurn()) return;
+    if (await mendTurn() || await scienceTurn()) return;
     const waits = setAside();
     if (fp.lastAt === undefined) fp.begin(); // the first turn is due one cadence after the work ran out
     await sayBlocked();
@@ -713,6 +716,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return !!text;
   };
 
+  /** One agent at a time works on what holds science back (science.ts); asked only in a quiet moment. */
+  const scienceTurn = async (): Promise<boolean> => {
+    const job = o.stay && !killed ? await o.science?.().catch(() => undefined) : undefined;
+    if (!job) return false;
+    try { await assist('help', { kind: 'model', job: 'generic', text: job.text }, { 'swarm.team_science': true }); } finally { await job.done().catch(() => {}); }
+    return true;
+  };
+
   /** The goals of a unit that do not hold now. */
   const openIn = (unitId: string): string[] => { const u = o.team?.units.find((x) => x.id === unitId), view = b.standings(); return u ? tasksOf(u.goal).filter((g) => !g.later && view.get(g.id)?.status !== 'done').map((g) => g.id) : []; };
   const playOn = async (): Promise<void> => { await playSlice(); if (!killed) await check(true); };
@@ -758,6 +769,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (turn.kind === 'wait') {
           if (await newOrder()) { await playOn(); continue; }
           if (await wakeTurn('wait')) continue;
+          if (await scienceTurn()) continue;
           // Stay mode: the unit needs time. After WAIT_WORK_AFTER_MS of standing a teammate's request, then a free-play turn (state waiting), takes the time.
           const early = WAIT_WORK_AFTER_MS - waiter.stood;
           const job = o.stay && early <= 0 ? await o.team.waitTurn(turn.reason, b.standings(), MAX_HELP_TURNS, turns.low) : undefined;
@@ -775,6 +787,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (turn.kind === 'help') {
           const known = blocked.get(turn.unit.id);
           if (known) { known.at = await gameTick(); await playOn(); continue; } // a teammate tries a blocked unit again: that is this round's try, and no help job
+          if (await scienceTurn()) continue;
           const ht = await o.team.helpTurn(turn.unit, turn.partner, b.standings(), MAX_HELP_TURNS, await o.clock.tick(), turns.low);
           for (const n of o.team.takeNotices()) o.tracer.startSpan('team_note', { parent: span, attributes: { 'swarm.team_note': n.slice(0, 500) } }).end();
           if (ht.kind === 'model') { await assist('help', ht, { 'swarm.team_help_unit': turn.unit.id }); continue; }

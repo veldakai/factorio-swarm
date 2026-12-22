@@ -20,6 +20,7 @@ import { makeDeathWatch, type DeathHands } from './death.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
 import { attackWatch, NEW_ALERT_TICKS, standingOf } from './fight-tool.ts';
 import { lossTracker } from './losses.ts';
+import { scienceDuty, type ScienceDuty } from './science.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { fileTracer, type Tracer } from './trace.ts';
@@ -255,7 +256,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     (armed ? talk(called, news, signal).catch(() => undefined) : undefined);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
-  const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined);
+  const coldLook = productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look: async (f) => { await hands.looks.production(f, { refresh: true }); } });
+  let science: ScienceDuty | undefined;
+  if (a.team && d.board && conn.memory && conn.tick) {
+    const recipes = loadGameData().recipes;
+    science = scienceDuty({ agent: a.agent, board: d.board, memory: conn.memory, tick: conn.tick, look: () => coldLook(['10m']),
+      ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name) });
+  }
+  const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}), ...(science ? { note: science.line } : {}) }) : undefined);
   let discard = false;
   // Resume (--resume, on for --stay): what this agent knew in this same game comes back from runtime/agents/NAME/memory.json, with its original ticks.
   let keeper: ResumeKeeper | undefined;
@@ -380,12 +388,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const team = makeTeam(cur);
       writeStage(d.agentDir, { stage: stage + 1, of: chain.length, charter: cur.name, ...(gameId ? { game: gameId } : {}) });
       r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; }, setJobs: (f) => { focus.jobs = f; } },
-        lookProduction: productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look: async (f) => { await hands.looks.production(f, { refresh: true }); } }),
+        lookProduction: coldLook,
         where: async () => (await hands.self()).position,
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders } : {}), ...(losses ? { mend: () => losses.job() } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders } : {}), ...(losses ? { mend: () => losses.job() } : {}), ...(science ? { science: science.job } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });

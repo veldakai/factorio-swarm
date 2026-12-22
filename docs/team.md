@@ -144,6 +144,22 @@ What went wrong in (a), with trace steps (`runtime/traces/20261220-074010/`):
 
 Not verified: touches through `refuel_round` (no position in the span), a human building, a second seed, a repeat of either game (one game each: a repeat on one seed spreads as much as seeds do, see evaluation.md).
 
+## What holds science back
+
+Each agent judges it from what it has seen itself: the production window (10 minutes), hover
+looks and chest contents from the last 30 minutes. The chain starts at the labs and follows the
+machines that wait for input. It ends at the last waiting step whose inputs are there, or that
+nothing makes.
+
+| Part | Behaviour |
+|---|---|
+| Line | In the first lines of each team prompt, such as `science: labs hold it back; ...; 5 of 10 labs work, ...` |
+| Job | Stay mode: one agent at a time, while it waits, helps or has free play; the same step at most every 10 minutes |
+| Method | The model's choice |
+
+Code: `agent/src/science.ts`. Tested with fixtures; not yet seen in a running game. Agents do
+not share their looks for this, so two agents can name different steps.
+
 ## Rebuilding after an attack
 
 Working in unit tests only; the sense has not run against a game.

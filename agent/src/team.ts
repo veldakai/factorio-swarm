@@ -105,7 +105,7 @@ const ZERO = { tick: 0, wall: 0 };
 export const RECHECK_DONE_AFTER_MS = 10 * 60_000;
 const ASKS_CHECK = /check|look|verify|confirm|still/i;
 
-export type TeamOptions = { /** The clock of the board (ms), for the age of a teammate's word; tests set it. */ now?: () => number; board: Board; agent: string; charter: Charter; /** This agent's Memory: what it carries, placed and looked at. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode };
+export type TeamOptions = { /** The clock of the board (ms), for the age of a teammate's word; tests set it. */ now?: () => number; board: Board; agent: string; charter: Charter; /** This agent's Memory: what it carries, placed and looked at. */ memory?: Memory; /** Ownership mode: what the prompt says about others' machines (default norm). */ mode?: OwnershipMode; /** A line about the state of the team, added to every prompt's first lines (science.ts). */ note?: () => Promise<string | undefined> };
 
 export class Team {
   readonly agent: string;
@@ -114,6 +114,7 @@ export class Team {
   private readonly charter: Charter;
   private readonly memory?: Memory;
   private readonly mode: OwnershipMode;
+  private readonly note?: () => Promise<string | undefined>;
   private readonly held = new Set<string>(); // unit ids this agent ever held or joined
   private readonly sharedDone = new Set<string>(); // shared units this agent said done
   private idleWork = false; // stay mode: take over an absent teammate's unit, work ahead when nothing is claimable (an evaluation run does neither)
@@ -137,7 +138,7 @@ export class Team {
   refusedClaims = 0;
 
   constructor(o: TeamOptions) {
-    this.board = o.board; this.charter = o.charter; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm'; this.now = o.now ?? Date.now;
+    this.board = o.board; this.charter = o.charter; this.agent = o.agent; this.units = unitsOf(o.charter); this.memory = o.memory; this.mode = o.mode ?? 'norm'; this.note = o.note; this.now = o.now ?? Date.now;
   }
 
   /**
@@ -669,8 +670,8 @@ export class Team {
 
   /** The first line of every prompt of this agent: who it is, and who its teammate is. */
   async identityLine(): Promise<string> {
-    const p = await this.partners();
-    return `You are ${this.agent}, one of the players on this team${p.length ? `; your teammate${p.length > 1 ? 's are' : ' is'} ${p.join(', ')}` : ''}.`;
+    const p = await this.partners(), note = await this.note?.().catch(() => undefined);
+    return `You are ${this.agent}, one of the players on this team${p.length ? `; your teammate${p.length > 1 ? 's are' : ' is'} ${p.join(', ')}` : ''}.${note ? `\n${note}` : ''}`;
   }
 
   /**

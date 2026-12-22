@@ -1,0 +1,113 @@
+// What holds research back: a chain from the labs upstream, built from what this agent has seen (production window, hover looks,
+// chests). The step that holds is the deepest one that waits while its inputs are there or nothing makes them. It gives one line for
+// the state of the team and, in a quiet moment, one job for one agent (spaced on the board). How to solve it is the model's part.
+import type { Memory } from '../../rig/src/memory.ts';
+import type { Hovered } from '../../rig/src/senses.ts';
+import type { ProductionRow, ProductionView } from '../../rig/src/production.ts';
+import type { Board } from './board.ts';
+
+/** Ingredient names of each item's recipe. */
+export type Ingredients = (item: string) => string[];
+export type Step = { working: number; waiting: number; full: number; total: number };
+export type ScienceFacts = { machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients };
+export type Science = { line: string; /** Set when something holds science back: the step's name, 'labs' or an item. */ step?: string };
+
+/** A hover look older than this says nothing about a machine now. */
+export const SCIENCE_FACT_TICKS = 30 * 3600;
+/** This many of an item in chests counts as there for whoever needs it. */
+export const STOCKED = 200;
+/** A step holds when at least this share of its machines wait. */
+export const WAIT_SHARE = 0.2;
+
+const PACK = /science-pack$/;
+const WAITS = new Set(['item_ingredient_shortage', 'fluid_ingredient_shortage', 'no_ingredients', 'missing_science_packs', 'no_fuel', 'no_power', 'no_minable_resources']);
+const FULL = new Set(['full_output', 'waiting_for_space_in_destination']);
+const CHEST = new Set(['container', 'logistic-container']);
+
+/** The item a machine makes, by what its hover shows. */
+function makes(h: Hovered): string | undefined {
+  if (h.type === 'mining-drill') return h.mining_target?.name;
+  if (h.type !== 'assembling-machine' && h.type !== 'furnace') return undefined;
+  return h.recipe ?? (h.type === 'furnace' ? h.contents?.find((c) => /-plate$/.test(c.name))?.name : undefined);
+}
+const count = (list: Hovered[]): Step => ({
+  total: list.length, working: list.filter((h) => h.status === 'working').length,
+  waiting: list.filter((h) => WAITS.has(h.status ?? '')).length, full: list.filter((h) => FULL.has(h.status ?? '')).length,
+});
+
+export function science(f: ScienceFacts): Science | undefined {
+  const stock = new Map<string, number>();
+  for (const h of f.machines) if (CHEST.has(h.type)) for (const c of h.contents ?? []) stock.set(c.name, (stock.get(c.name) ?? 0) + c.count);
+  const byItem = new Map<string, Hovered[]>();
+  for (const h of f.machines) { const item = makes(h); if (item) byItem.set(item, [...(byItem.get(item) ?? []), h]); }
+  const labs = count(f.machines.filter((h) => h.type === 'lab'));
+  const packs = [...new Set([...stock.keys(), ...byItem.keys(), ...(f.rows ?? []).map((r) => r.item)])].filter((i) => PACK.test(i)).sort();
+  if (!labs.total && !packs.length) return undefined;
+
+  const step = (item: string) => count(byItem.get(item) ?? []);
+  const stocked = (item: string) => { const s = step(item); return (stock.get(item) ?? 0) >= STOCKED || (s.full > 0 && s.full >= s.waiting); };
+  const holds = (s: Step) => s.waiting > 0 && s.waiting >= s.total * WAIT_SHARE;
+  const waits = (item: string) => !stocked(item) && holds(step(item));
+  const missing = (item: string) => !stocked(item) && !byItem.has(item) && !!f.rows && !(f.rows.find((r) => r.item === item)?.produced);
+
+  let at = holds(labs) ? 'labs' : packs.find(waits);
+  const seen = new Set<string>();
+  let inputs: string[] = [];
+  while (at) {
+    seen.add(at);
+    inputs = at === 'labs' ? packs : f.ingredients(at);
+    const up: string | undefined = inputs.filter((i) => !seen.has(i) && waits(i)).sort((a, b) => step(b).waiting - step(a).waiting)[0];
+    if (!up) break;
+    at = up;
+  }
+
+  const rate = (of: 'produced' | 'consumed') => Math.round((f.rows ?? []).filter((r) => PACK.test(r.item)).reduce((s, r) => s + r[of], 0));
+  const chestPacks = packs.reduce((s, i) => s + (stock.get(i) ?? 0), 0);
+  const facts = [
+    labs.total ? `${labs.working} of ${labs.total} labs work` : 'no lab looked at',
+    f.rows ? `packs ${rate('produced')}/min made, ${rate('consumed')}/min used` : 'production not looked at',
+    `${chestPacks} packs in chests`,
+  ].join(', ');
+  if (!at) return { line: `science: nothing seen holds it back; ${facts}` };
+
+  const s = at === 'labs' ? labs : step(at);
+  const none = inputs.filter(missing);
+  const there = inputs.filter((i) => stocked(i));
+  const why = none.length ? `nothing makes ${none.join(' or ')}: build that`
+    : at === 'labs' ? (there.length ? `packs wait in chests or machines: build labs or feed the ${s.waiting} idle` : `feed the ${s.waiting} idle labs`)
+    : `${s.waiting} of ${s.total} of its machines wait for input: bring it to them (belt, inserter, what lies on the belt)`;
+  const enough = [...new Set([...there, ...(f.ingredients(at).filter(stocked))])];
+  return { step: at, line: `science: ${at} ${at === 'labs' ? 'hold' : 'holds'} it back; ${why}; ${facts}${enough.length ? `; enough of ${enough.join(', ')}, do not build more of it` : ''}` };
+}
+
+/** The hover looks of this agent that are recent enough to count. */
+export function machineFacts(memory: Memory, tick: number): Hovered[] {
+  return memory.keys('at').flatMap((k) => {
+    const f = memory.recall<Hovered>('at', k, { tick, wall: 0 });
+    return f?.value.name && f.ageTicks <= SCIENCE_FACT_TICKS ? [f.value] : [];
+  });
+}
+
+export type ScienceJob = { text: string; done: () => Promise<void> };
+export type ScienceDuty = { line: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined> };
+
+export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void> }): ScienceDuty {
+  const now = async () => {
+    const tick = await o.tick();
+    const p = o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 });
+    return { machines: machineFacts(o.memory, tick), rows: p && !p.stale ? p.value.rows : undefined, ingredients: o.ingredients };
+  };
+  return {
+    line: async () => science(await now())?.line,
+    job: async () => {
+      let facts = await now();
+      if (!facts.rows && o.look && facts.machines.some((h) => h.type === 'lab')) { await o.look(); facts = await now(); }
+      const s = science(facts);
+      if (!s?.step || !(await o.board.takeScienceJob(o.agent, s.step))) return undefined;
+      return {
+        text: `Team job, yours alone: ${s.line}. This is judged from your own looks: look at the machines of that step first, then fix it in any sensible way. Do not build more of what is already full. Then call finish_task with status done and one line on what you found.`,
+        done: () => o.board.endScienceJob(o.agent),
+      };
+    },
+  };
+}

@@ -123,7 +123,7 @@ const orderFor = (agent: string) => (p: Plan) => { const m = p.by.startsWith(HUM
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: { x: number; y: number }[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[] };
+type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: { x: number; y: number }[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[] };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; assault: { x: number; y: number }[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean };
@@ -187,6 +187,8 @@ export type BoardOptions = {
   onEvent?: (e: BoardEvent) => void;
 };
 
+/** A science job for the same step is given out at most this often. */
+export const SCIENCE_EVERY_MS = 10 * 60_000;
 export class Board {
   readonly dir: string;
   private readonly now: () => number;
@@ -550,6 +552,22 @@ export class Board {
   }
 
   /** Who holds the turret job; nothing changes. */
+  /** One science job at a time, and each step at most every SCIENCE_EVERY_MS: whether this agent gets it now. */
+  async takeScienceJob(agent: string, step: string): Promise<boolean> {
+    return this.withLock((s) => {
+      this.touch(s, agent);
+      const j = s.science, now = this.now();
+      if (j?.by && j.by !== agent && now - j.at < SCIENCE_EVERY_MS && !isAbsent(s.seen?.[j.by], now)) return false;
+      if (now - (j?.given[step] ?? -Infinity) < SCIENCE_EVERY_MS) return false;
+      s.science = { by: agent, at: now, given: { ...j?.given, [step]: now } };
+      return true;
+    });
+  }
+
+  async endScienceJob(agent: string): Promise<void> {
+    await this.withLock((s) => { if (s.science?.by === agent) delete s.science.by; });
+  }
+
   async turretHolder(agent: string): Promise<string | undefined> {
     return this.withLock((s) => (s.turretJob && !isAbsent(s.seen?.[s.turretJob], this.now()) ? s.turretJob : undefined));
   }

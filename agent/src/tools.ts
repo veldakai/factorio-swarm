@@ -1680,7 +1680,7 @@ async function windowAfter(h: Hands_, i: Record<string, unknown>): Promise<Retur
   const key = `${o.name}@${r2(o.position.x)},${r2(o.position.y)}`;
   const old = h.looks.memory.recall<Hovered>('at', key, { tick: 0, wall: 0 })?.value; // fixed things (what a drill drops on) do not change by moving items
   const v: Hovered = { ...(old?.drop_target ? { drop_target: old.drop_target } : {}), ...(old?.mining_target ? { mining_target: old.mining_target } : {}),
-    name: o.name, type: o.type, position: o.position, status: o.status, ...(contents.length ? { contents } : {}), ...(fuel.length ? { fuel } : {}) };
+    name: o.name, type: o.type, position: o.position, status: o.status, ...(o.recipe ? { recipe: o.recipe } : {}), ...(contents.length ? { contents } : {}), ...(fuel.length ? { fuel } : {}) };
   h.looks.memory.remember('at', key, v, { tick: (await h.self()).tick, wall: Date.now() });
   return hoveredOut(v);
 }

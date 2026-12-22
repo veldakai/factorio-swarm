@@ -350,6 +350,7 @@ export type Hovered = {
   health?: { now: number; max: number };
   amount?: number; // ore tiles
   contents?: Item[]; // chests: their items; crafting machines: "Contents" = ingredients and products together
+  recipe?: string; // assembling machines and furnaces: the recipe the panel and the icon on the machine show
   fuel?: Item[]; // burner machines
   ammo?: Item[]; // ammo turrets
   drop_target?: { name: string; position: Pos }; // mining drills: what the output arrow points at (a furnace, a chest), nothing when it drops on the ground
@@ -423,8 +424,13 @@ if es and (es.usage_priority == 'primary-input' or es.usage_priority == 'seconda
     if buf and buf > 0 then el.charge = math.floor(e.energy / buf * 100 + 0.5) / 100 end
   end
 end
+local recipe
+if t == 'assembling-machine' or t == 'furnace' then
+  local r = e.get_recipe() or (t == 'furnace' and e.previous_recipe and e.previous_recipe.name)
+  if r then recipe = type(r) == 'string' and r or r.name end
+end
 local faces = t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' or t == 'inserter'
-return J{name = e.name, type = t, position = e.position, electric = el, direction = faces and e.direction or nil,
+return J{name = e.name, type = t, position = e.position, recipe = recipe, electric = el, direction = faces and e.direction or nil,
   status = e.status and rev(defines.entity_status, e.status) or nil,
   marked = e.to_be_deconstructed() or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
