@@ -139,3 +139,15 @@ test('layBelt: a failure in a later stretch returns what stands (read back), not
   assert.equal(r.placed, w.st.belts.size);
   assert.ok(r.built.every((t: any) => t.direction === 'east'));
 });
+
+test('layBelt: refuses to cut a belt line that runs on beside the run, but may turn the last belt of a line', async () => {
+  const w = world();
+  for (const x of [3, 2, 1, 0, -1]) w.st.belts.set(x + ',2', DIR_NUM.west); // a line running west across x 1
+  const r = await layBelt(w.hands, P(1, 4), P(1, 0));
+  assert.equal(r.ok, false);
+  assert.match(r.ok ? '' : r.reason, /at 1.5,2.5 a belt runs west .*would cut that line.*undergrounds/);
+  assert.equal(w.st.belts.get('1,2'), DIR_NUM.west, 'untouched');
+  const e = world();
+  for (const x of [3, 2, 1]) e.st.belts.set(x + ',2', DIR_NUM.west); // the line ends at x 1: carrying it on north is fine
+  assert.ok((await layBelt(e.hands, P(1, 2), P(1, 0))).ok);
+});

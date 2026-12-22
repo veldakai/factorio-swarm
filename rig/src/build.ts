@@ -300,6 +300,18 @@ export function chunks(route: BeltTile[], reach: number): BeltTile[][] {
   return out;
 }
 
+/** The first tile where a run would turn a standing belt out of a line that goes on beside the run (the line behind it would be cut off). A line's last belt may be turned, and so may a belt that runs along the route. */
+function cutLine(route: BeltTile[], standing: Map<string, BeltEntity>): { tile: Pos; runs: Dir } | null {
+  const on = new Set(route.map((t) => t.tile.x + ',' + t.tile.y));
+  for (const t of route) {
+    const e = standing.get(t.tile.x + ',' + t.tile.y), runs = e && dirOf(e.direction);
+    if (!runs || runs === t.direction) continue;
+    const step = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] }[runs], next = (t.tile.x + step[0]) + ',' + (t.tile.y + step[1]);
+    if (standing.has(next) && !on.has(next)) return { tile: t.tile, runs };
+  }
+  return null;
+}
+
 /**
  * Lays a belt run from tile a to tile b by dragging with the left button held, as a player does: the belt follows the drag
  * and turns the corners. Takes the L-shaped route (x first, or y first) whose tiles show green; walks to a spot beside each
@@ -348,13 +360,20 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     // the route whose tiles are all green (a belt already standing there counts as green)
     let route: BeltTile[] | null = null;
     let firstBlocked: { tile: Pos; by?: string; uncharted?: boolean } | null = null;
+    let cut: { tile: Pos; runs: Dir } | null = null;
     for (const xFirst of [true, false]) {
       const r = lRoute(A, B, xFirst, opts.endDirection);
       const g = await canPlace(h.bridge, h.name, r.map((t) => ({ name: 'transport-belt', position: centre(t.tile), direction: t.direction })));
       const bad = g.findIndex((x) => !x.ok && x.blockedBy !== 'transport-belt');
-      if (bad < 0) { route = r; break; }
+      if (bad < 0) {
+        const c = cutLine(r, await readBelts(h, r));
+        if (!c) { route = r; break; }
+        cut ??= c;
+        continue;
+      }
       firstBlocked ??= { tile: r[bad].tile, by: g[bad].blockedBy, uncharted: g[bad].uncharted };
     }
+    if (!route && cut) return fail(`not laid: at ${cut.tile.x + 0.5},${cut.tile.y + 0.5} a belt runs ${cut.runs} and goes on beside this run; laying over it would cut that line. Cross it with route_belt (undergrounds true), or stop the run beside it to join it`, { blockedAt: cut.tile });
     if (!route && firstBlocked!.uncharted) return fail(`${firstBlocked!.tile.x},${firstBlocked!.tile.y} is ${NOT_CHARTED}`, { blockedAt: firstBlocked!.tile });
     if (!route) return fail(`both routes are blocked at ${firstBlocked!.tile.x},${firstBlocked!.tile.y}${firstBlocked!.by ? ' by ' + firstBlocked!.by : ''}`, { blockedAt: firstBlocked!.tile });
     const have = me.inventory.filter((i) => i.name === 'transport-belt').reduce((s, i) => s + i.count, 0) + (me.cursor?.name === 'transport-belt' ? me.cursor.count : 0);
