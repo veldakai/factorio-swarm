@@ -201,8 +201,7 @@ short straight runs. The pure part, `routeBelt(from, to, ground, options)`, is u
 The path is remembered by its ends (also in the resume file), so the same call again finishes a run that was stopped, or mends
 holes in it. When nothing of it stands any more, it plans anew.
 
-Not handled: splitters, faster belts. `join` is proven against a fake only.
-
+Not handled: splitters, faster belts.
 Measured (Factorio 2.1.25, background client): 69 tiles round a lake and under a belt, 65 pieces: 40.4 s, 2 turns, one pair; the
 same call again 3.8 s; three belts mended 15.3 s. 200 tiles over broken ground are planned in about 10 ms.
 
@@ -284,7 +283,7 @@ keep each other fuelled, but nothing leaves such a pair for a belt. Everything b
 | Step | What happens |
 |---|---|
 | Look | The boiler and its row, the nearest known coal (or `patch`), the land between them on the map |
-| Plan | Drills as deep inside the coal as is worth the way (amounts are not on the map), the line as in `route_belt` |
+| Plan | Drills as deep inside the coal as is worth the way (amounts are not on the map), the line as in `route_belt`; its end never faces a standing belt |
 | Check | The bill against the bag: `needs`, `missing`. Short: nothing is built. `dry_run` always ends here |
 | Build | Drills, 3 coal in each, the belt, the boiler inserters. A newly placed burner inserter starts by itself on the first coal in its reach |
 | Watch | Waits until coal lies before every boiler and each boiler holds fuel (seen once, not watched further) |
