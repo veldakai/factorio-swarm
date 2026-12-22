@@ -23,14 +23,14 @@ test('a drill whose partner is empty is no source: taking its coal would stop th
   assert.equal(coalChests(mem(40, 10), now, A).length, 2);
 });
 
-test('one drill of the pair is emptied, the other is left alone, nothing is put back', async () => {
-  let bag = 0; const took: number[] = []; let put = 0;
-  const hands = { carried: async () => bag, position: async () => A, walkTo: async () => ({ ok: true }), changed: () => {}, look: async () => {}, putBack: async () => { put++; return { ok: true }; }, putStacks: async () => { put++; return { ok: true, moved: 0 }; },
+test('one drill of the pair is taken from, a few coal stay in it, the other is left alone', async () => {
+  let bag = 0; const took: number[] = []; let left = 0;
+  const hands = { carried: async () => bag, position: async () => A, walkTo: async () => ({ ok: true }), changed: () => {}, look: async () => {}, putBack: async (_e: unknown, _i: string, n: number) => { left += n; bag -= n; return { ok: true }; }, putStacks: async () => { throw new Error('no stacks into a drill'); },
     takeFrom: async (e: { position: { x: number } }) => { took.push(e.position.x); bag += 40; return { ok: true, taken: { coal: 40 } }; } };
   const r = await takeCoalFromChests(hands as any, mem(40, 40), { now, need: 100, left: () => 60_000 });
   assert.deepEqual(took, [A.x]);
-  assert.equal(put, 0);
-  assert.equal(r.carried, 40);
+  assert.equal(left, 5); // a teammate may empty the partner next: this one still runs
+  assert.equal(r.carried, 35);
 });
 
 test('the fuel upkeep does not visit a pair, and visits a drill that no partner feeds', () => {

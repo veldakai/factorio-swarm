@@ -151,3 +151,10 @@ test('an order of the moment stops being a rule after ORDER_TICKS; a stop, a pat
   assert.equal(book.all().find((r) => r.id === old)!.state, 'done');
   assert.equal(spans.filter((s) => s.name === 'order_over').length, 1);
 });
+
+test('an owner order that names nobody is never left to the other agent; one that names the other is', async () => {
+  const spec: Spec = { 'why are we': ['instruction', 'another_agent'], 'bo, bring': ['instruction', 'another_agent'] };
+  const a = mk([line(1, 'hana', 'why are we mining into chests? automate this')], spec);
+  assert.match((await a.ears.poll())!, /TOP PRIORITY/);
+  assert.equal(await mk([line(1, 'hana', 'bo, bring coal')], spec).ears.poll(), undefined);
+});

@@ -112,7 +112,8 @@ export function upkeepHandsOf(hIn: GuardedHands): UpkeepHands {
     walkTo: (p, reach, ms) => h.walkTo(p, reach, ms),
     takeFrom: async (e, item) => (offLimits(h, e.position) ? { ok: false as const, reason: 'off limits to you (refused before): skipped' } : h.takeFrom(e, item)),
     // putInSlot with an item takes the whole stack into the hand and puts n: the rest goes back to the bag with the hand cleared.
-    putBack: async (e, item, n) => { const r = await h.putInSlot(e, 'contents', 1, { item, n }); await h.clearCursor().catch(() => {}); return r; },
+    // a coal drill keeps its coal in the fuel slot
+    putBack: async (e, item, n) => { const r = await h.putInSlot(e, /drill$/.test(e.name) ? 'fuel' : 'contents', 1, { item, n }); await h.clearCursor().catch(() => {}); return r; },
     putStacks: (e, item, n) => h.stashInto(e, item, n),
     clearCursor: () => h.clearCursor(),
     round: (r) => refuelRound(h as unknown as RefuelHands, { reserve: 0, ...r, machines: r.machines.filter((m) => !offLimits(h, m.position)) }),

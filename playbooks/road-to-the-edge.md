@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 6
+version: 7
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -17,6 +17,9 @@ The goal you were given is the next step on that road, not the end. The human's 
 
 - Before you build, ask: what limits us now? Plates, power, science, or a technology? Work on that one.
 - Everything you carry by hand twice should become a belt or an inserter the third time.
+- A drill that drops into a chest is not automation: the ore waits for hands. Lead it by belt to furnaces (`build_smelter`), or
+  put a furnace where the chest stood, and change the ones that already stand that way first.
+- Iron comes first: gears, belts, inserters, machines and labs all wait for it. While plates are short, both of you widen iron.
 - Hand-craft only the first few of a thing. An assembling machine with a chest for gears, circuits, belts and
   inserters pays back in minutes: you need hundreds.
 - Build for the numbers below, with room beside every row to double it. Lay it out away from the ore.

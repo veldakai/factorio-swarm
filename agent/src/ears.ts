@@ -339,7 +339,8 @@ export class Ears {
       : late ? `; ${this.first()} has already answered: add something only if it is about your own work and new; saying nothing is fine` : '';
     const delayMs = late ? STAGGER_MS : undefined;
     if (owner) {
-      if (to === 'another_agent' && !this.speaksToMe(text)) return { did: `${did}: for the other agent, not offered` };
+      // Only a line that names the other agent is left to it: one that names nobody would otherwise be left to the other by both.
+      if (to === 'another_agent' && !this.speaksToMe(text) && this.namesOther(text)) return { did: `${did}: for the other agent, not offered` };
       // Talk between humans is not for the model: a line that names me, gives an order or asks a question is always offered.
       if ((kind === 'chatter' || to === 'nobody') && !names && !must && kind !== 'question' && !ORDER_KINDS.includes(kind)) return { did: 'chatter: not offered' };
     } else {
@@ -376,6 +377,12 @@ export class Ears {
     if (this.speaksToMe(text) || /\bboth\b/i.test(text)) return false;
     const re = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return (this.d.agentNames ?? []).some((n) => n !== this.d.me && n !== '' && new RegExp(`^\\s*@?${re(n)}\\b|(?:^|\\s)@?${re(n)}\\s*[,:]`, 'i').test(text));
+  }
+
+  /** Whether a line names another agent anywhere. */
+  private namesOther(text: string): boolean {
+    const others = (this.d.agentNames ?? []).filter((n) => n !== this.d.me && n !== '');
+    return !others.length || others.some((n) => text.toLowerCase().includes(n.toLowerCase())); // no names known: the reflex's word stands
   }
 
   /** Whether a line is aimed at this agent or at everyone: by name or by a word that calls the team. */

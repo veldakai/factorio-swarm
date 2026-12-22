@@ -302,6 +302,8 @@ export function refillNote(c: RefillChest): string {
 const PAIR_GAIN = 0.2;
 /** A drill of a pair is worth emptying from this much on; its partner must hold PARTNER_MIN, which starts it again. */
 const PAIR_WORTH = 10, PARTNER_MIN = 3;
+/** What a trip leaves in the drill it takes from: a teammate may empty the partner a moment later, and a pair with no coal at all stops for good. */
+const PAIR_LEAVE = 5;
 /** The burner drills on coal that feed each other (each drops into the other), with what their fuel slots hold by now. Such a pair never runs dry and is the coal supply: one of the two can be emptied, the other fills it again. */
 export function coalPairs(memory: Looks['memory'] | Memory, now: Now): { name: string; position: Pos; partner: Pos; holds: number; partnerHolds: number }[] {
   const drills = memory.keys('at').map((k) => memory.recall<Hovered>('at', k, now)).filter((r): r is NonNullable<typeof r> => !!r?.value.position && r.value.mining_target?.name === 'coal' && BURNERS.includes(r.value.name));
@@ -382,7 +384,7 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
     if (o.skip?.some((p) => dist(p, c.position) < 0.5)) { took.push(`skipped ${where}: refused earlier in this run`); continue; }
     const feeds = !c.partner && feedsMachine(memory, o.now, c.position);
     const dark = feeds && (o.boiler ?? 0) > carried ? o.boiler! : 0; // the boiler comes before the feeding chest's floor
-    const floor = c.partner ? 0 : feeds ? Math.max(keep, COAL_FEED_KEEP) : keep;
+    const floor = c.partner ? PAIR_LEAVE : feeds ? Math.max(keep, COAL_FEED_KEEP) : keep;
     const urgent = feeds ? dark : (o.urgent ?? 0) > carried ? o.urgent! : 0; // dry machines to run: the chest goal waits
     if (c.known !== undefined && c.known <= floor && !urgent) { took.push(feeds ? `${where} holds ${c.known} coal and feeds a machine through an inserter: ${floor} stay in it` : `${where} holds ${c.known} coal, the chest goal keeps ${keep}`); continue; }
     const why = stopReason(signal);
@@ -400,7 +402,7 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
       const roundedNeed = Math.ceil(o.need / COAL_STACK) * COAL_STACK; // the bag keeps whole stacks: a part stack would need single clicks
       if (c.partner) emptied.push(c.position);
       const stackBack = h.putStacks && !c.partner ? Math.min(got, Math.floor(Math.max(0, carried + got - roundedNeed) / COAL_STACK) * COAL_STACK) : 0; // more than the round needs: the chest is where the team looks for coal
-      const keepBack = h.putBack && !c.partner ? Math.min(floor, urgent ? Math.max(0, carried + got - urgent) : got) : 0; // the chest must not end under its keep amount
+      const keepBack = h.putBack ? Math.min(floor, urgent && !c.partner ? Math.max(0, carried + got - urgent) : got) : 0; // the chest must not end under its keep amount
       const back = Math.max(stackBack, keepBack);
       let put: { ok: boolean; reason?: string } | undefined;
       let returned = 0;
