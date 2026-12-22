@@ -18,10 +18,12 @@ test('a save built on the old peaceful map is stale', () => {
   assert.match(staleReason('burner-start', 5, [entry({ map: undefined })], '2.1.25')!, /peaceful map/);
 });
 
-test('the manifest in git is fresh for the game and builder on disk, for every seed it lists (zips may be absent on a clean checkout)', async () => {
+// A patch of the game makes the saves stale for evaluations (staleReason refuses them until they are rebuilt), but does not stop other work from landing.
+test('the manifest in git is fresh for the builder on disk and of the same game series (zips may be absent on a clean checkout)', async () => {
   const { readManifest, gameVersion } = await import('../../src/eval/saves.ts');
   for (const e of readManifest()) {
     assert.equal(e.script, scriptHash(e.name), `${e.name}: builder changed, run swarm eval saves build ${e.name}`);
-    assert.equal(e.game, gameVersion());
+    assert.equal(e.game.split('.').slice(0, 2).join('.'), gameVersion().split('.').slice(0, 2).join('.'));
+    if (e.game !== gameVersion()) assert.match(staleReason(e.name, Number(Object.keys(e.seeds)[0]))!, /was built on game/);
   }
 });
