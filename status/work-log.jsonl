@@ -554,3 +554,4 @@
 {"at":"2026-12-22T12:54:59.792Z","item":"stream-code","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"closing remaining ways the Code scene could show private content"}
 {"at":"2026-12-22T13:28:26.989Z","item":"assembler-row","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"layout and routine for a row of assemblers"}
 {"at":"2026-12-22T14:24:28.210Z","item":"fix-power","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"fix_power: trace a no_power machine to the plant and mend the pole line"}
+{"at":"2026-12-22T14:50:23.999Z","item":"look-threats","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"threats sense, look_threats tool, defence playbook"}

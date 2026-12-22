@@ -875,6 +875,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "fix_power: trace a no_power machine to the plant and mend the pole line"
+        },
+        {
+          "id": "look-threats",
+          "title": "look_threats: see nests and pollution on the map, and defend in time",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "threats sense, look_threats tool, defence playbook"
         }
       ]
     },
