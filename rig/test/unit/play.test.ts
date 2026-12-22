@@ -307,7 +307,8 @@ test('a non-local bind never goes without a game password; the local bind has no
 test('the player list must be a JSON array of players: anything else is an error, never an empty list', () => {
   assert.deepEqual(parsePlayers('["Alexa","mira"]'), ['Alexa', 'mira']);
   assert.deepEqual(parsePlayers('[]'), []);
-  for (const bad of ['', '{}', 'null', 'ok', '{"name":"a"}', '[{"name":"a","x":1,"y":2}]', '[1]']) assert.throws(() => parsePlayers(bad), /player list/, JSON.stringify(bad));
+  assert.deepEqual(parsePlayers('{}'), []); // an empty Lua table encodes as an object: an empty server
+  for (const bad of ['', 'null', 'ok', '{"name":"a"}', '[{"name":"a","x":1,"y":2}]', '[1]']) assert.throws(() => parsePlayers(bad), /player list/, JSON.stringify(bad));
 });
 
 test('the start-up grace starts when the watch phase starts, after the server and clients', () => {

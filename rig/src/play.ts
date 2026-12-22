@@ -641,10 +641,11 @@ export function watchStep(st: WatchState, humans: string[], now: number, autoPau
   return { st: next, wants };
 }
 
-/** The server's player list: a JSON array of names. Anything else is an error, never an empty list (an empty list would pause the game on a connected player). */
+/** The server's player list: a JSON array of names, or {} for nobody (Lua cannot tell an empty array from an empty object). Anything else is an error, never an empty list (an empty list would pause the game on a connected player). */
 export function parsePlayers(text: string): string[] {
   let j: unknown;
   try { j = JSON.parse(text); } catch { throw new Error('the player list was not JSON'); }
+  if (j && typeof j === 'object' && !Array.isArray(j) && Object.keys(j).length === 0) return [];
   if (!Array.isArray(j)) throw new Error('the player list was not an array');
   if (!j.every((n) => typeof n === 'string')) throw new Error('the player list has a malformed entry');
   return j as string[];
