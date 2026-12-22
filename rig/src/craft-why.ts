@@ -86,6 +86,15 @@ type Entry = { recipe: string; count: number };
 /** How many of a recipe the queue holds. */
 export const queuedOf = (q: Entry[], recipe: string): number => q.filter((e) => e.recipe === recipe).reduce((a, e) => a + e.count, 0);
 
+/**
+ * Crafts of a recipe begun so far, as far as one look shows: those in the queue plus those whose product is already in the bag
+ * (`per` items a craft, 0 when unknown). A fast craft can finish before the look, so a queue that did not grow does not prove nothing
+ * was crafted; finishing moves a craft from the first term to the second and leaves the sum alone. Product used up meanwhile only
+ * lowers it.
+ */
+export const madeOf = (s: { crafting: Entry[]; inventory: { name: string; count: number }[] }, recipe: string, per: number): number =>
+  queuedOf(s.crafting, recipe) + (per ? s.inventory.reduce((a, i) => a + (i.name === recipe ? i.count : 0), 0) / per : 0);
+
 /** What a right click (craft 5) added, from the gain seen in the queue: one may be finished before the look, so 4 seen is 5. */
 export const fiveGain = (seen: number): number => (seen >= 4 ? 5 : seen);
 

@@ -10,7 +10,7 @@ import { KEYS, MOUSE, type Control } from './keys.ts';
 import * as machines from './machines.ts';
 import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
-import { shortfall, missingText, missingFix, gridIndexes, queueNames, queuedOf, wrongGain, fiveGain } from './craft-why.ts';
+import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
@@ -1118,30 +1118,45 @@ export class Player {
       } catch { /* no game data: the plain sentence stays */ }
       return { ok: false, reason: 'missing ingredients', craftable: info.craftable, why, fix };
     }
-    try { allowed = queueNames(loadGameData().recipes, recipe); } catch { /* no game data: wrong clicks cannot be told */ }
+    let per = 0; // items one craft puts in the bag; 0: unknown, only the queue is counted
+    try {
+      const data = loadGameData();
+      allowed = queueNames(data.recipes, recipe);
+      per = data.recipes[recipe]?.results.find((p) => p.name === recipe)?.amount ?? 0;
+    } catch { /* no game data: wrong clicks cannot be told */ }
     const cell = await this.findCraftCell(recipe, info, L);
     if (!cell.ok) return cell;
-    const queue = () => this.self().then((s) => s.crafting);
-    let n = 0; // crafts that visibly entered the queue (it shrinks as items finish, so count per click)
+    let n = 0; // crafts seen to begin (the queue shrinks as items finish, so count gains between looks)
     let fives = true; // a right click queues 5 at once, as a player does; back to single clicks when one does not
+    let seen: SelfState | null = null; // the last look already counted
+    const gain = (from: SelfState, to: SelfState) => Math.max(0, Math.floor(madeOf(to, recipe, per) - madeOf(from, recipe, per) + 1e-9));
+    const look = (from: SelfState, ms: number) =>
+      this.until(() => this.self(), (x) => gain(from, x) > 0 || (!!allowed && wrongGain(from.crafting, x.crafting, allowed).length > 0), ms);
     for (let i = 0; n < count && i < count; i++) {
-      const five = fives && count - n >= 5;
-      const before = await queue();
-      let r: { held: boolean; value: SelfState['crafting'] };
       try {
+        const before = await this.self();
+        if (seen) n += gain(seen, before); // a click that showed late
+        seen = before;
+        if (n >= count) break;
+        const five = fives && count - n >= 5;
         await this.click(cell.at, five ? MOUSE.right : MOUSE.left);
-        r = await this.until(queue, (q) => queuedOf(q, recipe) > queuedOf(before, recipe) || (!!allowed && wrongGain(before, q, allowed).length > 0), 800);
+        let r = await look(before, 800);
+        // An unseen right click may still be on its way: falling back at once would queue up to 5 too many.
+        if (!r.held && five) r = await look(before, 1000);
+        const wrong = allowed ? wrongGain(before.crafting, r.value.crafting, allowed) : [];
+        if (wrong.length) return { ...(await this.undoWrong(recipe, wrong)), queued: n };
+        seen = r.value;
+        if (r.held) { const g = gain(before, r.value); n += five ? fiveGain(g) : g; continue; }
+        if (five) { fives = false; i--; continue; } // not counted as a try of the single clicks
+        if (n > 0) continue;
+        const now = await this.self();
+        if (gain(before, now) > 0) continue; // counted at the top of the next round
+        const q = now.crafting.map((e) => `${e.recipe} x${e.count}`).join(', ') || 'empty';
+        return { ok: false, reason: 'click did not queue the recipe', why: `the craft queue did not take ${recipe}: I clicked its cell in the crafting list (${cell.where}) and the queue stayed ${q}`, fix: 'look at the crafting queue and the inventory, then do something else' };
       } catch (e) {
         if (!(e instanceof Cancelled)) throw e;
         return { ok: false, reason: `${e.message}: ${n} of ${count} queued`, interrupted: e.why, queued: n };
       }
-      const wrong = allowed ? wrongGain(before, r.value ?? before, allowed) : [];
-      if (wrong.length) return { ...(await this.undoWrong(recipe, wrong)), queued: n };
-      if (r.held) { n += five ? fiveGain(queuedOf(r.value, recipe) - queuedOf(before, recipe)) : 1; continue; }
-      if (five) { fives = false; i--; continue; } // not counted as a try of the single clicks
-      if (n > 0) continue;
-      const q = (await queue()).map((e) => `${e.recipe} x${e.count}`).join(', ') || 'empty';
-      return { ok: false, reason: 'click did not queue the recipe', why: `the craft queue did not take ${recipe}: I clicked its cell in the crafting list (${cell.where}) and the queue stayed ${q}`, fix: 'look at the crafting queue and the inventory, then do something else' };
     }
     return { ok: true, queued: n };
   }

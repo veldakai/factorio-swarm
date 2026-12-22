@@ -132,13 +132,14 @@ type Fake2 = { p: Player; clicks: { x: number; y: number }[]; queue: { recipe: s
  * A panel with a widget tree: the search bar, one RecipeSlot per peer in the grid (each subgroup starts a row), one CraftingQueueSlot per
  * queue entry. A click on a recipe cell queues `queues(cellRecipe)`; a click on a queue entry removes one of it unless `stuck`.
  */
-function fake2(recipe: string, peers: [string, string][], opts: { craftable?: number; perRight?: number; queues?: (r: string) => string | null; stuck?: boolean; noTree?: boolean; shift?: number; cells?: number } = {}): Fake2 {
+function fake2(recipe: string, peers: [string, string][], opts: { craftable?: number; perRight?: number; queues?: (r: string) => string | null; stuck?: boolean; noTree?: boolean; shift?: number; cells?: number; lateRight?: number; finished?: number } = {}): Fake2 {
   const queue: { recipe: string; count: number }[] = [];
   const clicks: { x: number; y: number }[] = [];
   const order: string[] = [];
   const grid = gridIndexes(peers, COLS);
   const cell = (k: number) => ({ x: 600 + (grid[k]! % COLS) * 25, y: 270 + Math.floor(grid[k]! / COLS) * 25 });
   const slot = (i: number) => ({ x: 100 + i * 30, y: 690 });
+  const inv = [{ name: 'iron-plate', count: 50 }];
   let pxPerPt = 1;
   const bridge = { raw: async (r: any) => {
     if (r.op === 'lua') {
@@ -157,7 +158,7 @@ function fake2(recipe: string, peers: [string, string][], opts: { craftable?: nu
   } };
   const p = new Player(bridge as any, 't') as any;
   pxPerPt = p.window.pxPerPt;
-  p.self = async () => ({ scale: 1.25, opened: 'controller', inventory: [{ name: 'iron-plate', count: 50 }], crafting: queue.map((q) => ({ ...q })) });
+  p.self = async () => ({ scale: 1.25, opened: 'controller', inventory: inv.map((i) => ({ ...i })), crafting: queue.map((q) => ({ ...q })) });
   p.openInventory = async () => { order.push('open'); return { ok: true }; };
   p.closeGui = async () => ({ ok: true });
   p.type = async () => {};
@@ -168,7 +169,13 @@ function fake2(recipe: string, peers: [string, string][], opts: { craftable?: nu
     const k = peers.findIndex((_, i) => Math.abs(cell(i).x + 12.5 - pt.x) < 1 && Math.abs(cell(i).y + 12.5 - pt.y) < 1);
     if (k >= 0) {
       const q = opts.queues ? opts.queues(peers[k]![0]) : peers[k]![0];
-      if (q) { const e = queue.find((x) => x.recipe === q); if (e) e.count += n; else queue.push({ recipe: q, count: n }); }
+      const add = () => {
+        if (!q) return;
+        if (opts.finished) { inv.push({ name: q, count: n * opts.finished }); return; } // done before any look: in the bag, never in the queue
+        const e = queue.find((x) => x.recipe === q);
+        if (e) e.count += n; else queue.push({ recipe: q, count: n });
+      };
+      if (button === 3 && opts.lateRight) setTimeout(add, opts.lateRight); else add();
       return;
     }
     const s = queue.findIndex((_, i) => Math.abs(slot(i).x + 12.5 - pt.x) < 1 && Math.abs(slot(i).y + 12.5 - pt.y) < 1);
@@ -196,6 +203,35 @@ test('many at once: a right click queues five, single clicks make up the rest', 
     assert.deepEqual([r.ok, r.queued], [true, count]);
     assert.deepEqual(f.queue, [{ recipe: 'pipe', count }]);
     assert.equal(f.clicks.length - 1, clicks, `${count} with ${perRight} a right click`); // the first click is the search
+  }
+});
+
+test('a right click that shows after the first wait is counted, nothing is clicked on top of it', async () => {
+  for (const [count, clicks] of [[5, 1], [9, 5], [12, 4]] as const) {
+    const f = fake2('pipe', panelOrder('pipe'), { craftable: 20, lateRight: 1100 });
+    const r = await f.p.craft('pipe', count) as any;
+    assert.deepEqual([r.ok, r.queued], [true, count]);
+    assert.deepEqual(f.queue, [{ recipe: 'pipe', count }]);
+    assert.equal(f.clicks.length - 1, clicks, `${count}`);
+  }
+});
+
+test('a right click that never shows: single clicks, no more than asked (4, 5, 9, 12)', async () => {
+  for (const count of [4, 5, 9, 12]) {
+    const f = fake2('pipe', panelOrder('pipe'), { craftable: 20, perRight: 0 });
+    const r = await f.p.craft('pipe', count) as any;
+    assert.deepEqual([r.ok, r.queued], [true, count]);
+    assert.deepEqual(f.queue, [{ recipe: 'pipe', count }]);
+    assert.equal(f.clicks.length - 1, count < 5 ? count : count + 1, `${count}`);
+  }
+});
+
+test('crafts finished before the look are counted from the bag (transport-belt gives 2 a craft)', async () => {
+  for (const [count, clicks] of [[4, 4], [5, 1], [9, 5], [12, 4]] as const) {
+    const f = fake2('transport-belt', panelOrder('transport-belt'), { craftable: 20, finished: 2 });
+    const r = await f.p.craft('transport-belt', count) as any;
+    assert.deepEqual([r.ok, r.queued], [true, count]);
+    assert.equal(f.clicks.length - 1, clicks, `${count}`);
   }
 });
 
