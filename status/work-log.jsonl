@@ -737,3 +737,8 @@
 {"at":"2026-12-22T23:17:48.336Z","item":"science-bottleneck","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"science chain line and team job"}
 {"at":"2026-12-22T23:18:53.681Z","item":"assault-losses","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed d22b912, not live-tested"}
 {"at":"2026-12-22T23:19:08.114Z","item":"assault-losses","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing d22b912 before load"}
+{"at":"2026-12-22T23:21:40.485Z","item":"science-bottleneck","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed 74dd9bd, awaiting review"}
+{"at":"2026-12-22T23:22:00.219Z","item":"nest-limit","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"raise clear_nest worm limit to 5 (sum 8) and measure on nl1"}
+{"at":"2026-12-22T23:22:10.886Z","item":"science-bottleneck","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 74dd9bd against recorded runs"}
+{"at":"2026-12-22T23:23:04.083Z","item":"assault-losses","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix review findings: board_list drop validation, lone rule anchors, drop cap, old assault spots"}
+{"at":"2026-12-22T23:26:10.345Z","item":"science-bottleneck","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix review of 74dd9bd: power, not-made evidence, team 10-minute limit, missing pack with stock"}

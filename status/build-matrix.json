@@ -277,7 +277,7 @@
           "title": "Turrets of an assault are not rebuilt as base losses",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing d22b912 before load"
+          "note": "fix review findings: board_list drop validation, lone rule anchors, drop cap, old assault spots"
         },
         {
           "id": "research-never-idle",
@@ -291,7 +291,14 @@
           "title": "The team sees what holds science back and works on that",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "science chain line and team job"
+          "note": "fix review of 74dd9bd: power, not-made evidence, team 10-minute limit, missing pack with stock"
+        },
+        {
+          "id": "nest-limit",
+          "title": "clear_nest takes four or five worms when there are few spawners",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "raise clear_nest worm limit to 5 (sum 8) and measure on nl1"
         }
       ]
     },
