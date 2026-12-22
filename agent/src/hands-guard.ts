@@ -11,7 +11,7 @@
 // hand and what the holder asked for still pass, and what this agent placed itself is always its own to use.
 //
 // The hands carry no raw input operations (seq, call, tap, hover, select, bridge, until): the few routines that need some get a named
-// capability below (gatherHands, buildHands, powerHands) that reaches them through a hidden key.
+// capability below (gatherHands, buildHands, powerHands, planHands) that reaches them through a hidden key.
 //
 // Refusals are bounded: the first refusal at a spot gives the full reason and writes the board event; the same spot again gets a short
 // stop line and nothing else while the claim holds; after MAX_REFUSALS in a run every further attempt gets one summary line. Upkeep,
@@ -23,6 +23,7 @@ import type { FullHands, Hands } from './tools.ts';
 import type { GatherHands } from '../../rig/src/routines/gather.ts';
 import type { BeltHands, InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
+import type { PlanHands } from '../../rig/src/routines/build-plan.ts';
 
 declare const guarded: unique symbol;
 export type Pos = { x: number; y: number };
@@ -96,6 +97,8 @@ const SIZE: Record<string, number> = {
   'transport-belt': 1, 'underground-belt': 1, splitter: 2, inserter: 1, 'burner-inserter': 1, 'long-handed-inserter': 1, pipe: 1,
 };
 const UNKNOWN_SIZE = 3;
+/** The longer side of an entity in tiles, for the footprint of a plan. */
+export const sizeOf = (name: string): number => SIZE[name] ?? UNKNOWN_SIZE;
 const MARGIN = 0.5;
 const SKIP_TYPES = new Set(['character', 'corpse', 'item-entity', 'entity-ghost', 'resource', 'tree', 'fish', 'cliff', 'simple-entity']);
 
@@ -368,3 +371,5 @@ export function gatherHands(h: Hands): GatherHands {
 export function buildHands(h: Hands): BeltHands & InserterHands { return bindAll(fullOf(h)) as BeltHands & InserterHands; }
 /** setup_power: select and the bridge, for reading placement spots and the status of what it built. */
 export function powerHands(h: Hands): PowerHands { return bindAll(fullOf(h)) as PowerHands; }
+/** build_plan: the bridge for its read-only site look, and the screen geometry it chooses standing spots with. Every place, turn and recipe goes through the guard. */
+export function planHands(h: Hands): PlanHands { return bindAll(fullOf(h)) as PlanHands; }

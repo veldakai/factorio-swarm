@@ -1,0 +1,409 @@
+// Routine build_plan (plain code, no model): builds a list of entities the way a skilled player would. It looks at the site, checks
+// every entry before touching anything, clears a few trees, stands where many entries are in reach, builds them item by item with
+// the stack kept in the hand, sets recipes, and reads back what stands. An entry that already stands is skipped and one that faces
+// the wrong way is turned, so the same call again finishes a partial plan. Expected situations come back as a result, never a throw;
+// keys, buttons and the hand are released on every exit.
+import { clickBox, clickable, facingAccepted, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
+import { viewRect, type Looks } from '../looks.ts';
+import { CHARTED, obstacles, query, type Box, type Pos } from '../senses.ts';
+import { boxAt, canPlace, centre, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, snap, type Dir, type Proto } from '../build.ts';
+
+export const BUILD_PLAN = { name: 'build_plan', version: 1 } as const;
+export const MAX_ENTRIES = 60;
+/** Trees and rocks one call clears at most; with more in the way the entries under them are reported instead. */
+export const MAX_CLEAR = 10;
+/** How far (tiles, each axis) a free place for the whole plan is looked for. */
+export const MAX_SHIFT = 6;
+/** Entries failing one after another before the call gives up: something is wrong that the next entry will not fix. */
+export const MAX_FAILS_IN_A_ROW = 5;
+
+export type PlanEntry = {
+  name: string; x: number; y: number; direction?: Dir;
+  /** Assembling machines: set after building. */
+  recipe?: string;
+  /** Underground belts: the end that takes items in, or the end that puts them out. direction is the way items travel for both. */
+  underground?: 'input' | 'output';
+};
+export type PlanOptions = {
+  entities: PlanEntry[];
+  /** Added to every position. */
+  anchor?: Pos;
+  /** Only check and report. */
+  dryRun?: boolean;
+  /** Build what can be built although some entries cannot. */
+  partial?: boolean;
+  /** Default planSeconds(entities). */
+  maxSeconds?: number;
+  /** Asked between entities with nothing held down: true ends the call as ok with what stands so far. A throw counts as false. */
+  interrupted?: () => Promise<boolean>;
+  now?: () => number;
+};
+export type PlanHands = Pick<Player, 'self' | 'view' | 'walkTo' | 'mine' | 'place' | 'rotateEntity' | 'closeGui' | 'closeMap' | 'clearCursor' | 'releaseAll' | 'bridge' | 'name'
+  | 'window' | 'ptsPerTile' | 'guiRects'> & { looks: Pick<Looks, 'map' | 'setRecipe'> };
+/** An entry that cannot be built or was not: index in the list given, the world position it stands for, and why. */
+export type Problem = { index: number; name: string; position: Pos; reason: string };
+export type Standing = { index: number; name: string; position: Pos; direction: Dir | null };
+export type PlanSummary = {
+  /** Built by this call. */ placed: Standing[];
+  /** Stood already, right name and direction. */ already: Standing[];
+  /** Stood already and was turned by this call. */ rotated: Standing[];
+  failed: Problem[];
+  /** Neither built nor failed: not reached (stopped early, or the plan was not started). */ left: number;
+  /** Items the bag is short of. */ missing: Record<string, number>;
+  /** Trees and rocks cleared, or to be cleared when nothing was started. */ clear: Record<string, number>;
+  /** Moving the whole plan by this fits (only when places are blocked and nothing of the plan stands yet). */ shift?: Pos;
+  started: boolean; seconds: number;
+};
+export type PlanResult = ({ ok: true; interrupted?: 'chat'; next?: string } & PlanSummary) | ({ ok: false; reason: string } & PlanSummary);
+
+/** The time one call gives itself: measured 0.4 to 0.8 s an entry and 1 s a recipe, with room for walks and trees. */
+export function planSeconds(entities: { recipe?: string }[]): number {
+  return Math.min(210, 30 + 2 * entities.length + 4 * entities.filter((e) => e.recipe).length);
+}
+
+type Item = PlanEntry & { index: number; proto: Proto; position: Pos; box: Box; turns: boolean };
+type Hit = { name: string; type: string; position: Pos; natural: boolean };
+type There = { name: string; direction: number; end?: 'input' | 'output'; recipe?: string };
+type Site = { type: string; there?: There; hits: Hit[]; water: boolean; person?: string; recipe?: { known: boolean; enabled: boolean; can: boolean } };
+
+// What a player sees at each place of the plan: the entity of that name standing there (its facing, an underground belt's end, the
+// recipe icon), what else covers the spot, water, a person standing on it; and whether the recipe can be chosen in that machine.
+const SITE = `local P = game.get_player(A.player)
+${CHARTED}local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true}
+local out = {}
+for i, c in ipairs(A.list) do
+  local o = {hits = {}, water = false, type = prototypes.entity[c.name].type}
+  local b = c.box
+  local area = {{b.left_top.x + 0.05, b.left_top.y + 0.05}, {b.right_bottom.x - 0.05, b.right_bottom.y - 0.05}}
+  for _, e in ipairs(P.surface.find_entities_filtered{area = area}) do
+    if shown(e) and not skip[e.type] then
+      local p = e.position
+      if e.type == 'character' then
+        o.person = e == P.character and 'you' or (e.player and e.player.name or 'someone')
+      elseif e.name == c.name and math.abs(p.x - c.position.x) < 0.1 and math.abs(p.y - c.position.y) < 0.1 then
+        local r = e.type == 'assembling-machine' and e.get_recipe()
+        o.there = {name = e.name, direction = e.direction, ['end'] = e.type == 'underground-belt' and e.belt_to_ground_type or nil, recipe = r and r.name or nil}
+      elseif e.prototype.collision_mask and next(e.prototype.collision_mask.layers) then
+        o.hits[#o.hits+1] = {name = e.name, type = e.type, position = {x = p.x, y = p.y}, natural = e.minable and (e.type == 'tree' or e.type == 'simple-entity') and e.force.name == 'neutral'}
+      end
+    end
+  end
+  for _, t in ipairs(P.surface.find_tiles_filtered{area = area, collision_mask = 'player', limit = 1}) do
+    if charted(t.position.x, t.position.y) then o.water = true end
+  end
+  if c.recipe then
+    local r, cats = P.force.recipes[c.recipe], prototypes.entity[c.name].crafting_categories or {}
+    local can = false
+    if r then for _, k in ipairs(r.prototype.categories) do if cats[k] then can = true end end end
+    o.recipe = {known = r ~= nil, enabled = r ~= nil and r.enabled, can = can}
+  end
+  out[i] = o
+end
+return helpers.table_to_json(out)`;
+
+async function readSite(h: PlanHands, items: Item[]): Promise<Site[]> {
+  if (!items.length) return [];
+  const r = await query(h.bridge, SITE, { player: h.name, list: items.map((i) => ({ name: i.name, position: i.position, box: i.box, recipe: i.recipe })) });
+  return (r as (Site & { hits: unknown })[]).map((s) => ({ ...s, hits: Array.isArray(s.hits) ? s.hits as Hit[] : [] })); // an empty Lua table arrives as {}
+}
+
+const at = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const union = (boxes: Box[], grow = 0): Box => ({
+  left_top: { x: Math.min(...boxes.map((b) => b.left_top.x)) - grow, y: Math.min(...boxes.map((b) => b.left_top.y)) - grow },
+  right_bottom: { x: Math.max(...boxes.map((b) => b.right_bottom.x)) + grow, y: Math.max(...boxes.map((b) => b.right_bottom.y)) + grow },
+});
+const inside = (a: Box, b: Box) => a.left_top.x >= b.left_top.x && a.left_top.y >= b.left_top.y && a.right_bottom.x <= b.right_bottom.x && a.right_bottom.y <= b.right_bottom.y;
+const moved = (b: Box, s: Pos): Box => ({ left_top: { x: b.left_top.x + s.x, y: b.left_top.y + s.y }, right_bottom: { x: b.right_bottom.x + s.x, y: b.right_bottom.y + s.y } });
+
+/** Where the game puts an entity asked for at p. Bodies under half a tile (poles, inserters) sit on tile centres. */
+export function spotOf(proto: Proto, dir: Dir, p: Pos): Pos {
+  const w = proto.box.right_bottom.x - proto.box.left_top.x, h = proto.box.right_bottom.y - proto.box.left_top.y;
+  return Math.max(w, h) < 1 ? centre(p) : snap(proto, dir, p);
+}
+
+/** Pairs that share ground: for each entry that overlaps an earlier one, the index of that earlier one. */
+export function planOverlaps(boxes: Box[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let j = 1; j < boxes.length; j++) for (let i = 0; i < j; i++) if (!out.has(i) && overlaps(boxes[i], boxes[j])) { out.set(j, i); break; }
+  return out;
+}
+
+/** Machines without a front: R does not turn them (measured on assembling-machine-1), so a direction asked for them is ignored. */
+const NO_FRONT = new Set(['assembling-machine', 'furnace', 'lab', 'container', 'logistic-container', 'electric-pole', 'beacon', 'radar', 'lamp']);
+
+/** What is wrong with what stands at an entry, or null when it is what the plan asks for. */
+function mismatch(i: Item, t: There): 'turn' | 'end' | 'recipe' | 'no-recipe' | null {
+  if (i.underground) {
+    const facing = dirOf(t.direction);
+    if (facing === i.direction && t.end === i.underground) return null;
+    return facing === opposite(i.direction!) && t.end !== i.underground ? 'turn' : 'end'; // R turns an underground belt round and swaps its end
+  }
+  if (i.turns && i.direction) {
+    const d = dirOf(t.direction);
+    if (!d || !facingAccepted(i.name, d, i.direction)) return 'turn';
+  }
+  if (i.recipe && t.recipe !== i.recipe) return t.recipe ? 'recipe' : 'no-recipe';
+  return null;
+}
+
+/**
+ * The place to stand for the next stretch: the entry nearest to the character must be clickable from it, then as many others as
+ * possible, then the shortest walk (ten tiles of walking weigh as much as one entry). Null when no candidate can click that entry.
+ */
+export function bestStand(from: Pos, targets: Pos[], box: ClickBox, reach: number, standable: (p: Pos) => boolean): Pos | null {
+  if (!targets.length) return null;
+  const next = targets.reduce((a, b) => (dist(b, from) < dist(a, from) ? b : a));
+  const R = Math.ceil(reach);
+  const cands: Pos[] = [from];
+  for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) cands.push({ x: Math.floor(next.x) + dx + 0.5, y: Math.floor(next.y) + dy + 0.5 });
+  let best: Pos | null = null, score = -Infinity;
+  for (const c of cands) {
+    const can = (t: Pos) => clickable({ x: t.x - c.x, y: t.y - c.y }, box, reach);
+    if (!can(next)) continue;
+    const s = targets.filter(can).length - dist(c, from) / 10;
+    if (s > score && standable(c)) { best = c; score = s; }
+  }
+  return best;
+}
+
+/** The order of work at one spot: item by item (the hand keeps the stack), one direction after the other, then along the row. Underground belts last, inputs before outputs. */
+export function workOrder<T extends { name: string; position: Pos; direction?: Dir; underground?: string }>(list: T[]): T[] {
+  const n = new Map<string, number>();
+  for (const i of list) n.set(i.name, (n.get(i.name) ?? 0) + 1);
+  const key = (i: T) => (i.underground ? (i.underground === 'input' ? 1 : 2) : 0);
+  return [...list].sort((a, b) => key(a) - key(b) || n.get(b.name)! - n.get(a.name)! || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+    || (a.direction ?? '').localeCompare(b.direction ?? '') || a.position.y - b.position.y || a.position.x - b.position.x);
+}
+
+export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
+  const now = o.now ?? Date.now, t0 = now();
+  const deadline = t0 + (o.maxSeconds ?? planSeconds(o.entities)) * 1000;
+  const placed: Standing[] = [], already: Standing[] = [], rotated: Standing[] = [], failed: Problem[] = [];
+  let missing: Record<string, number> = {}, clear: Record<string, number> = {}, shift: Pos | undefined, started = false;
+  const summary = (): PlanSummary => ({
+    placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
+    missing, clear, ...(shift ? { shift } : {}), started, seconds: Math.round((now() - t0) / 100) / 10,
+  });
+  const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
+  const asked = async () => { try { return (await o.interrupted?.()) === true; } catch { return false; } };
+  const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
+  const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: dirOf(t.direction) });
+
+  const run = async (): Promise<string | 'chat' | 'time' | null> => {
+    if (!o.entities.length) return 'the plan is empty';
+    if (o.entities.length > MAX_ENTRIES) return `the plan has ${o.entities.length} entries: at most ${MAX_ENTRIES} in one call`;
+    let me = await h.self();
+    if (!me.reach) return 'no character';
+    if (me.render_mode !== 'game') { const m = await h.closeMap(); if (!m.ok) return m.reason; }
+    for (const step of [await h.closeGui(), await h.clearCursor()]) if (!step.ok) return step.reason;
+
+    // ----- 1. check everything before touching anything -----
+    const known = await protos(h.bridge, [...new Set(o.entities.map((e) => String(e.name)))]);
+    const items: Item[] = [];
+    o.entities.forEach((e, index) => {
+      const p = { x: e.x + (o.anchor?.x ?? 0), y: e.y + (o.anchor?.y ?? 0) };
+      const bad = (why: string) => problem({ index, name: String(e.name), position: p }, why);
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return bad('needs a finite x and y');
+      const proto = known[e.name];
+      if (!proto) return bad('no entity of that name exists');
+      if (!proto.item) return bad('cannot be built by hand');
+      if (e.direction !== undefined && !isDir(e.direction)) return bad(`unknown direction "${e.direction}"`);
+      const belt = proto.maxUnderground !== undefined && /underground-belt$/.test(e.name);
+      if (belt && e.underground !== 'input' && e.underground !== 'output') return bad('say underground: input or output');
+      if (belt && !e.direction) return bad('an underground belt needs a direction (the way items travel)');
+      const dir = e.direction ?? 'north';
+      const position = spotOf(proto, dir, p);
+      items.push({ ...e, underground: belt ? e.underground : undefined, index, proto, position, box: boxAt(proto, position, dir), turns: proto.supportsDirection });
+    });
+    for (const [j, i] of planOverlaps(items.map((x) => x.box))) problem(items[j], `overlaps the ${items[i].name} at ${at(items[i].position)} of this plan`);
+    const good = () => items.filter((i) => !failed.some((f) => f.index === i.index));
+    if (!items.length) return `not started: ${failed.length} of ${o.entities.length} entries cannot be built`;
+
+    // The site must be in view: on the screen, else on the map (opened and panned there, as a player would).
+    const site = union(items.map((i) => i.box));
+    let view: Box = viewRect(h as unknown as Player, await h.view());
+    if (!inside(site, view)) {
+      const m = await h.looks.map(union([site], MAX_SHIFT), { refresh: true });
+      if (!m.ok) return `could not look at the site on the map: ${m.reason}`;
+      view = m.value.rect;
+      if (!inside(site, view)) return 'the site does not fit on the map view: split the plan';
+    }
+    const sites = new Map<number, Site>();
+    const looked = good();
+    (await readSite(h, looked)).forEach((s, k) => sites.set(looked[k].index, s));
+    const todo: Item[] = [];
+    for (const i of looked) {
+      const s = sites.get(i.index)!;
+      if (NO_FRONT.has(s.type)) i.turns = false;
+      if (s.recipe) {
+        const why = s.type !== 'assembling-machine' ? 'has no recipe to set' : !s.recipe.known ? `unknown recipe ${i.recipe}` : !s.recipe.enabled ? `recipe ${i.recipe} is not researched` : !s.recipe.can ? `cannot make ${i.recipe}` : null;
+        if (why) { problem(i, why); continue; }
+      }
+      const wrong = s.there ? mismatch(i, s.there) : null;
+      if (s.there && !wrong) already.push(standing(i, s.there));
+      else if (wrong === 'end') problem(i, `an underground belt stands there as the ${s.there!.end} facing ${dirOf(s.there!.direction)}: pick it up first`);
+      else if (wrong === 'recipe') problem(i, `stands there but makes ${s.there!.recipe}, not ${i.recipe}: change it with set_recipe if it is yours to change`);
+      else todo.push(i);
+    }
+    const build = todo.filter((i) => !sites.get(i.index)!.there);
+    const green = await canPlace(h.bridge, h.name, build.map((i) => ({ name: i.name, position: i.position, direction: i.direction ?? 'north' })));
+    const blocked: Item[] = [];
+    const trees = new Map<string, Hit>();
+    const under = new Map<number, Hit[]>();
+    build.forEach((i, k) => {
+      if (green[k].ok) return;
+      const s = sites.get(i.index)!;
+      const solid = s.hits.filter((x) => !x.natural), natural = s.hits.filter((x) => x.natural);
+      const why = green[k].uncharted ? NOT_CHARTED : solid.length ? `${solid[0].name} at ${at(solid[0].position)} in the way` : s.water ? 'water in the way'
+        : natural.length ? null : s.type === 'mining-drill' ? 'no ore under it that this drill mines' : green[k].blockedBy ? `${green[k].blockedBy} in the way` : 'the game does not allow it there';
+      if (why) { problem(i, why); blocked.push(i); return; }
+      under.set(i.index, natural);
+      for (const t of natural) trees.set(`${t.name}@${t.position.x},${t.position.y}`, t);
+    });
+    if (trees.size > MAX_CLEAR) {
+      for (const [index, list] of under) { const i = items.find((x) => x.index === index)!; problem(i, `${list[0].name} in the way, and ${trees.size} trees and rocks on the site are more than ${MAX_CLEAR} to clear`); blocked.push(i); }
+      trees.clear();
+    }
+    clear = count([...trees.values()]);
+    // The bag, counted for what is left to build, in the order given: the entries it does not reach are named.
+    me = await h.self();
+    const bag = new Map<string, number>();
+    for (const s of me.inventory) bag.set(s.name, (bag.get(s.name) ?? 0) + s.count);
+    const short: Item[] = [];
+    for (const i of good().filter((x) => build.includes(x))) {
+      const n = (bag.get(i.proto.item!) ?? 0) - 1;
+      bag.set(i.proto.item!, n);
+      if (n < 0) short.push(i);
+    }
+    missing = count(short.map((i) => ({ name: i.proto.item! })));
+    if (blocked.length && blocked.length === failed.length && !already.length && todo.length === build.length) shift = await freeShift(h, items, blocked, view);
+    if (o.dryRun || ((failed.length || short.length) && !o.partial)) {
+      const why = [failed.length ? `${failed.length} of ${o.entities.length} entries cannot be built` : '', short.length ? `the bag is short of ${Object.entries(missing).map(([k, n]) => `${n} ${k}`).join(', ')}` : ''].filter(Boolean).join('; ');
+      return why ? `not started: ${why}` : null;
+    }
+    for (const i of short) problem(i, `no ${i.proto.item} left in the bag`);
+
+    // ----- 2. clear, then build from as few spots as possible -----
+    let work = good().filter((i) => todo.includes(i));
+    if (!work.length) return null;
+    started = true;
+    clear = {};
+    const stop = async () => (now() > deadline ? 'time' : (await asked()) ? 'chat' : null);
+    const gone = (r: { reason: string }) => r.reason.startsWith(DEAD_PREFIX) || r.reason === 'no character';
+    for (let left = [...trees.values()]; left.length;) {
+      const s = await stop();
+      if (s) return s;
+      const from = (await h.self()).position;
+      left.sort((a, b) => dist(a.position, from) - dist(b.position, from));
+      const t = left.shift()!;
+      const r = await h.mine({ name: t.name, position: t.position });
+      if (r.ok) clear[t.name] = (clear[t.name] ?? 0) + 1;
+      else if (gone(r)) return r.reason; // another failure shows when the entry above it is built: it names the tree
+    }
+    const around = { x: (site.left_top.x + site.right_bottom.x) / 2, y: (site.left_top.y + site.right_bottom.y) / 2 };
+    const radius = Math.max(site.right_bottom.x - site.left_top.x, site.right_bottom.y - site.left_top.y) / 2 + 11;
+    const obs = await obstacles(h.bridge, h.name, around, radius);
+    const no = [...items.map((i) => [i.box.left_top.x, i.box.left_top.y, i.box.right_bottom.x, i.box.right_bottom.y]), ...obs.boxes, ...obs.water.map(([x, y]) => [x, y, x + 1, y + 1])];
+    const badSpots = new Set<string>();
+    const MARGIN = 0.35; // half the character's body and a little
+    const standable = (p: Pos) => !badSpots.has(at(p)) && !no.some(([ax, ay, bx, by]) => p.x > ax - MARGIN && p.x < bx + MARGIN && p.y > ay - MARGIN && p.y < by + MARGIN);
+    let row = 0; // failures one after another
+    while (work.length) {
+      const s0 = await stop();
+      if (s0) return s0;
+      const [v, body] = await Promise.all([h.view(), h.self()]);
+      if (!body.reach) return 'no character';
+      const box = clickBox(h.window, h.ptsPerTile(v), await h.guiRects(body.scale)), reach = Math.min(body.reach.build, body.reach.reach);
+      const spot = badSpots.size < 6 ? bestStand(body.position, work.map((i) => i.position), box, reach, standable) : null;
+      let here = body.position;
+      if (spot && dist(spot, here) > 0.3) {
+        const w = await h.walkTo(spot, 0.3, 20000);
+        here = (await h.self()).position;
+        if (!w.ok) { if (gone(w)) return w.reason; badSpots.add(at(spot)); if (!standable(here)) continue; }
+      }
+      let group = work.filter((i) => clickable({ x: i.position.x - here.x, y: i.position.y - here.y }, box, reach));
+      // No spot found, or the walk ended out of reach: the nearest entry alone, place walks by itself.
+      if (!group.length) { if (spot) badSpots.add(at(spot)); group = [work.reduce((a, b) => (dist(b.position, here) < dist(a.position, here) ? b : a))]; }
+      const why = new Map<number, string>();
+      const tried: Item[] = [];
+      let halt: string | null = null;
+      const turned = group.filter((i) => sites.get(i.index)!.there);
+      for (const i of [...turned, ...workOrder(group.filter((x) => !turned.includes(x)))]) {
+        halt = await stop();
+        if (halt) break;
+        tried.push(i);
+        const r = await one(h, i, sites.get(i.index)!.there);
+        if (r.ok) { row = 0; continue; }
+        why.set(i.index, r.reason);
+        if (gone(r)) { halt = r.reason; break; }
+        if (++row >= MAX_FAILS_IN_A_ROW) { halt = `${row} entries in a row failed, the last: ${r.reason}`; break; }
+      }
+      const c = await h.clearCursor(); // the windows of the recipes need an empty hand
+      if (c.ok && (!halt || halt === 'chat')) for (const i of tried) if (i.recipe && !why.has(i.index)) {
+        const r = await h.looks.setRecipe({ name: i.name, position: i.position }, i.recipe);
+        if (!r.ok) why.set(i.index, `stands, but its recipe was not set: ${r.reason}`);
+      }
+      // What counts is what stands there now.
+      const after = await readSite(h, tried);
+      tried.forEach((i, k) => {
+        const s = after[k], wrong = s.there ? mismatch(i, s.there) : null;
+        if (s.there && !wrong) (sites.get(i.index)!.there ? rotated : placed).push(standing(i, s.there));
+        else problem(i, s.there ? why.get(i.index) ?? `stands, but ${wrong === 'turn' || wrong === 'end' ? `faces ${dirOf(s.there.direction)}${s.there.end ? ` as the ${s.there.end}` : ''}` : 'its recipe is not set'}`
+          : s.person ? `${s.person === 'you' ? 'your own character' : s.person} stands on the spot` : why.get(i.index) ?? 'it is not there after building');
+      });
+      work = work.filter((i) => !tried.includes(i));
+      if (halt && work.length) return halt;
+    }
+    return null;
+  };
+
+  let end: string | null;
+  try { end = await run(); } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    end = /no character|character is nil|nil value/i.test(m) ? 'no character' : `error: ${m}`;
+  }
+  try { await h.releaseAll(); } catch (e) { end = `could not release the keys: ${(e as Error).message}`; }
+  await h.clearCursor().catch(() => {});
+  if (end === 'chat' || end === 'time') {
+    const s = summary();
+    const next = `${end === 'chat' ? 'stopped for a chat line: answer it, then' : 'time ran out:'} call build_plan again with the same list for the ${s.left + s.failed.length} not built`;
+    return end === 'chat' || s.placed.length ? { ok: true, ...(end === 'chat' ? { interrupted: 'chat' as const } : {}), next, ...s } : fail('timeout: nothing was built');
+  }
+  if (end !== null) return fail(end);
+  return started && failed.length ? fail(`${failed.length} of ${o.entities.length} entries were not built`) : failed.length ? fail(`${failed.length} of ${o.entities.length} entries cannot be built`) : { ok: true, ...summary() };
+}
+
+const count = (list: { name: string }[]): Record<string, number> => { const o: Record<string, number> = {}; for (const i of list) o[i.name] = (o[i.name] ?? 0) + 1; return o; };
+
+/** Builds or turns one entry. The hand keeps the stack for the next one. */
+async function one(h: PlanHands, i: Item, there: There | undefined): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const e = { name: i.name, position: i.position };
+  if (there) return mismatch(i, there) === 'turn' ? h.rotateEntity(e, i.direction!) : { ok: true }; // only its recipe is missing
+  if (i.underground) {
+    // Measured (2.1.25): a freshly picked underground belt is always built as an input, a kept hand flips between the ends. An output is
+    // an input facing the other way, turned once with R (which also swaps the end).
+    const c = await h.clearCursor();
+    if (!c.ok) return c;
+    const r = await h.place(i.proto.item!, i.position, { direction: i.underground === 'input' ? i.direction! : opposite(i.direction!), keepCursor: false });
+    return r.ok && i.underground === 'output' ? h.rotateEntity(e, i.direction!) : r;
+  }
+  const r = await h.place(i.proto.item!, i.position, { keepCursor: true, ...(i.turns ? { direction: i.direction ?? 'north' } : {}) });
+  if (r.ok || !/not turned because the hand is kept/.test(r.reason)) return r;
+  const c = await h.clearCursor(); // R would turn the item in the hand
+  return c.ok ? h.rotateEntity(e, i.direction ?? 'north') : c;
+}
+
+/** The nearest whole-tile move (up to MAX_SHIFT each way) that makes every entry fit, looking only at what is in view. The blocked entries decide first. */
+async function freeShift(h: PlanHands, items: Item[], blocked: Item[], view: Box): Promise<Pos | undefined> {
+  const all = union(items.map((i) => i.box));
+  const shifts: Pos[] = [];
+  for (let x = -MAX_SHIFT; x <= MAX_SHIFT; x++) for (let y = -MAX_SHIFT; y <= MAX_SHIFT; y++) if ((x || y) && inside(moved(all, { x, y }), view)) shifts.push({ x, y });
+  shifts.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+  const ask = (list: Item[], s: Pos) => list.map((i) => ({ name: i.name, position: { x: i.position.x + s.x, y: i.position.y + s.y }, direction: i.direction ?? 'north' as Dir }));
+  const probe = blocked.slice(0, 6);
+  const r = await canPlace(h.bridge, h.name, shifts.flatMap((s) => ask(probe, s)));
+  const fits = shifts.filter((_, k) => probe.every((_p, j) => r[k * probe.length + j].ok)).slice(0, 12);
+  for (const s of fits) if ((await canPlace(h.bridge, h.name, ask(items, s))).every((x) => x.ok)) return s;
+  return undefined;
+}

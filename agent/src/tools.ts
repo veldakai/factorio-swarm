@@ -15,6 +15,7 @@ import { forgetEntity } from './known.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
+import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
@@ -23,10 +24,10 @@ import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waite
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
 import { powerLine, withPower } from './power-feedback.ts';
-import { actWith, buildHands, gatherHands, powerHands, readOnlyHands } from './hands-guard.ts';
+import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, sizeOf } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
-/** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands in hands-guard.ts). */
+/** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
 export type RawOps = 'call' | 'hover' | 'select' | 'tap' | 'seq' | 'until' | 'bridge';
 type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'stashInto' | 'releaseAll'
@@ -661,6 +662,74 @@ export const layBeltTool: Tool = changing({
     return { ok: true, tiles: r.tiles, placed: r.placed, corrected: r.corrected, seconds: r.seconds, first: r.path[0].tile, last: r.path[r.path.length - 1].tile, last_direction: r.path[r.path.length - 1].direction };
   },
 }, ['inventory', 'around', 'at']); // walks and builds; ore and map facts are unchanged
+
+const planEntries = (i: Record<string, unknown>): PlanEntry[] => (Array.isArray(i.entities) ? i.entities as PlanEntry[] : []);
+const MAX_LISTED = 12; // failed entries spelled out in one answer
+/** A problem with the shape of the list, or null: validateInput leaves nested objects to the tool. */
+function planShape(i: Record<string, unknown>): string | null {
+  if (!Array.isArray(i.entities)) return '"entities" must be a list';
+  for (const [k, e] of i.entities.entries()) {
+    if (typeof e !== 'object' || e === null || typeof e.name !== 'string' || typeof e.x !== 'number' || typeof e.y !== 'number') return `entry ${k + 1} needs a name, x and y`;
+    if (e.recipe !== undefined && typeof e.recipe !== 'string') return `entry ${k + 1}: recipe must be a name`;
+  }
+  return null;
+}
+
+/** The build_plan tool; interrupted tells it when a chat line is waiting. */
+export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'build_plan',
+  description:
+    `Build a list of up to ${MAX_ENTRIES} entities in one call (a row of furnaces with inserters, belts and poles): much faster than one place call each. ` +
+    'Checks everything first (names, free ground, items in your bag, entries overlapping each other) and starts only when all of it can be built, unless partial is true. ' +
+    `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
+    'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: 1x1 and 3x3 things at .5 (10.5), 2x2 furnaces and burner drills at whole numbers; others are moved to the nearest that fits. ' +
+    'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack) and move_by (a nearby shift of the whole plan that fits).',
+  input_schema: schema({
+    entities: loose({
+      type: 'array', description: 'What to build, for example {"name": "stone-furnace", "x": 10, "y": 4} or {"name": "transport-belt", "x": 12.5, "y": 4.5, "direction": "south"}.',
+      items: {
+        type: 'object', additionalProperties: false, required: ['name', 'x', 'y'], properties: {
+          name: { type: 'string', description: 'Entity name.' },
+          x: { type: 'number', description: 'Tiles east of the anchor.' }, y: { type: 'number', description: 'Tiles south of the anchor.' },
+          direction: { ...direction, description: 'As in place: the way a belt runs, the side a drill drops on, the side an inserter picks up FROM. Default north.' },
+          recipe: { type: 'string', description: 'Assembling machines: the recipe to set.' },
+          underground: { type: 'string', description: 'Underground belts: input (items go in) or output; direction is the way items travel for both.', enum: ['input', 'output'] },
+        },
+      },
+    }),
+    anchor_x: { type: 'number', description: 'Added to every x. 0 when the list has world coordinates.' }, anchor_y: { type: 'number', description: 'Added to every y. 0 when the list has world coordinates.' },
+    dry_run: { type: 'boolean', description: 'true: only check and report, build nothing.' },
+    partial: { type: 'boolean', description: 'true: build what can be built and report the rest. false: build nothing unless all of it can be.' },
+  }),
+  routine: { name: BUILD_PLAN.name, version: BUILD_PLAN.version },
+  effect: { cells: (i) => planEntries(i).map((e) => {
+    const cx = Number(e.x) + Number(i.anchor_x), cy = Number(e.y) + Number(i.anchor_y), half = sizeOf(String(e.name)) / 2 + 0.5;
+    return { x1: cx - half, y1: cy - half, x2: cx + half, y2: cy + half };
+  }) },
+  deadlineSeconds: (i) => planSeconds(planEntries(i)) + DEADLINE_MARGIN_SECONDS,
+  async run(h, i) {
+    const bad = planShape(i);
+    if (bad) return { ok: false, reason: bad };
+    const hook = orDied(h, interrupted);
+    const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, ...(hook ? { interrupted: hook } : {}) });
+    if (r.placed.length) {
+      try { // like the place tool: the agent knows its own buildings before it has hovered them
+        const clock = { tick: (await h.self()).tick, wall: Date.now() };
+        for (const e of r.placed) h.looks.memory.remember('placed', `${e.name}@${e.position.x},${e.position.y}`, { name: e.name, position: e.position }, clock);
+      } catch { /* they stand; the note is only a memory */ }
+    }
+    const names = (l: Standing[]) => countBy(l, (e) => e.name).counts;
+    const { list, omitted } = first(r.failed, MAX_LISTED);
+    const some = (o: Record<string, number>) => Object.keys(o).length > 0;
+    return {
+      ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), placed: names(r.placed), already_there: r.already.length,
+      ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
+      ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
+      ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}),
+      ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,
+    } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']); // builds, turns and sets recipes; ore and map facts are unchanged
 
 export const setupPower: Tool = changing({
   name: 'setup_power',
@@ -1360,7 +1429,7 @@ export const lookShore: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,
