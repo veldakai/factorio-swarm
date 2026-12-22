@@ -89,7 +89,7 @@ Each step lands by itself with all tests green.
 
 | # | Step | State |
 |---|---|---|
-| 1 | Fix the stand-still; blocked goals no longer hold a stage | todo |
+| 1 | Fix the stand-still; blocked goals no longer hold a stage | done |
 | 2 | One belief record | todo |
 | 3 | One model turn, one wait | todo |
 | 4 | Pure `decide`, driver reduced to a short loop | todo |
