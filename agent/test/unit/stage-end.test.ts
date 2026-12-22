@@ -233,9 +233,9 @@ test('the 6 minute clock counts from the next all-done: a goal that re-opens and
     const juno = new Team({ board, agent: 'juno', charter: c, now: () => now.t, memory: mem });
     // kit reported the furnace (by word) and holds a share of the shared unit it never closes: juno waits
     for (let i = 0; i < 4; i++) { await kit.assign(all); await juno.assign(all); }
-    const run = await one(c, { clock: { tick: async () => 100 }, team: juno, memory: mem, now, maxSleeps: 12,
+    const run = await one(c, { clock: { tick: async () => 100 }, team: juno, memory: mem, now, maxSleeps: 24,
       // juno looks around the place the furnace was reported at and it is not there: the word is contradicted, the goal is open again
-      onSleep: (n) => { if (n === 3) mem.remember('around', 'r1', { rect: { left_top: { x: 40, y: 40 }, right_bottom: { x: 60, y: 60 } }, entities: [] }, { tick: 100, wall: 9e12 }); },
+      onSleep: (n) => { if (n === 9) mem.remember('around', 'r1', { rect: { left_top: { x: 40, y: 40 }, right_bottom: { x: 60, y: 60 } }, entities: [] }, { tick: 100, wall: 9e12 }); },
       // juno builds one and sees it
       onRun: () => mem.remember('at', 'f1', { name: 'stone-furnace', type: 'furnace', position: { x: 50, y: 50 } }, { tick: 100, wall: 9e12 }) });
     const secs = run.spans.filter((s) => s.name === 'stage_final_pass' && s.attributes['swarm.stage_seconds'] !== undefined && !s.attributes['swarm.stage_bound']).map((s) => Number(s.attributes['swarm.stage_seconds']));

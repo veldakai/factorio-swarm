@@ -573,7 +573,7 @@ test('helper: a chat line arriving while the helper is idle makes a model call o
   assert.equal(r.sleeps, 4); // three idle sleeps, the chat wake without a sleep, then one idle sleep that aborts the run
 });
 
-test('helper: a budget-stopped wake turn sleeps each pass and makes no model call, with chat always waiting', async () => {
+test('helper: a wake turn stopped by the spend cap ends the run, as every other turn does', async () => {
   const dir = tmp(); const board = new Board(dir); const memory = new Memory();
   const team = new Team({ board, agent: 'a1', charter });
   await board.ensureTask('wood-part: Wood part', 'team');
@@ -582,7 +582,7 @@ test('helper: a budget-stopped wake turn sleeps each pass and makes no model cal
   let tick = 100, sleeps = 0, wakes = 0, models = 0; const ctl = new AbortController();
   const model = new ScriptedModel(Array.from({ length: 12 }, () => say('ok')));
   const hands = fakeHands().hands;
-  await runCharter({
+  const out = await runCharter({
     agent: 'a1', charter, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, team, signal: ctl.signal,
     stay: { chatWaiting: async () => true, helpEveryMs: 1e12, waitMs: 0 },
     sleep: async () => { if (++sleeps === 8) ctl.abort(); },
@@ -593,10 +593,8 @@ test('helper: a budget-stopped wake turn sleeps each pass and makes no model cal
     },
   });
   fs.rmSync(dir, { recursive: true, force: true });
-  assert.ok(wakes >= 3, 'the wake turn is tried again each pass');
-  assert.ok(sleeps >= wakes, 'a sleep follows every stopped wake turn');
-  assert.ok(sleeps <= 8, 'it ends only by the abort');
-  assert.equal(models, 5); // only the own unit, three filler tasks and one free-play turn reach the model; the stopped wake turns never do
+  assert.deepEqual([out.outcome, out.stopReason, out.detail, wakes], ['stopped', 'budget', 'budget: spend cap', 1]);
+  assert.equal(models, 5); // the own unit, three filler tasks and one free-play turn
 });
 
 test('helper: the idle clock resets after an action, so idle time never adds up to stuck', async () => {

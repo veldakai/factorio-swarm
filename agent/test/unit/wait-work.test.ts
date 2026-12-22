@@ -1,5 +1,5 @@
 // Unit: a team agent whose unit only waits (its goals hold, the rest of the team has not said done) does not stand still in stay mode:
-// after 30 s a teammate's request, then free-play turns (state waiting, the one FreePlay mechanism); the waited goal is looked at again every 2 min.
+// after 30 s a teammate's request, then free-play turns (state waiting, the one FreePlay mechanism); the goals are evaluated at every poll of the wait.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Results } from '../../src/goals.ts';
 import { ABSENT_MS, Board } from '../../src/board.ts';
-import { runCharter, WAIT_RECHECK_MS, WAIT_WORK_AFTER_MS } from '../../src/driver.ts';
+import { runCharter, WAIT_WORK_AFTER_MS } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { afterDonePrompt, FREE_PLAY_EVERY_MS, FREE_PLAY_SLOW_MS, MAX_FREE_NOEFFECT, STAY_NEAR_BASE, Team } from '../../src/team.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
@@ -62,11 +62,12 @@ test('the wait turn lists the open duties of earlier stages', async () => {
   assert.match(r.prompts.filter(isWaiting)[0]!, /Open duties from earlier stages[\s\S]*- Carry 2 wood: counts as done .*Last failure: "no trees here"/);
 });
 
-test('the wait span is written only while standing: no more waits than polls without a turn', async () => {
+test('one wait span from the start of the standing to its end: the 30 s before the first turn', async () => {
   const r = await run({ maxSleeps: 100 });
   const turns = r.prompts.filter(isWaiting).length;
   assert.ok(turns >= 1);
-  assert.deepEqual(waits(r).slice(0, 6).map((s) => s.attributes['swarm.team_wait_ms_total']), [5000, 10000, 15000, 20000, 25000, 30000], 'standing time counted from the start of the wait; the 30 s turn follows');
+  assert.deepEqual([waits(r)[0]!.attributes['swarm.team_wait_ms_total'], waits(r)[0]!.attributes['swarm.wait_woke']], [WAIT_WORK_AFTER_MS, 'time'], 'the 30 s turn follows');
+  assert.ok(waits(r).length <= 100 / 6 + turns, 'a span per wait of up to 30 s, not per poll: ' + waits(r).length);
 });
 
 test('a teammate\'s open request is served first, once, then free play', async () => {
@@ -79,11 +80,10 @@ test('a teammate\'s open request is served first, once, then free play', async (
   assert.match(turns[1]!, /need wood for poles/, 'open requests stay in the free-play prompt');
 });
 
-test('the waited goal is looked at again every 2 minutes (no model call)', async () => {
-  const base = await run({ maxSleeps: 24 }); // 120 s
-  const more = await run({ maxSleeps: 48 }); // 240 s
-  assert.ok(more.ticks() > base.ticks(), 're-checks keep coming while it waits');
-  assert.equal(WAIT_RECHECK_MS, 120_000);
+test('the waited goal is evaluated at every poll (no model call)', async () => {
+  const base = await run({ maxSleeps: 2 }), more = await run({ maxSleeps: 5 }); // both before the first turn
+  assert.equal(more.prompts.length, 0);
+  assert.ok(more.ticks() - base.ticks() >= 3, 'an evaluation per poll');
 });
 
 test('no stay (evaluation): the same wait as before, no turn, no free_play span, ends stuck at the cap', async () => {
@@ -92,15 +92,14 @@ test('no stay (evaluation): the same wait as before, no turn, no free_play span,
   assert.equal(frees(r).length, 0);
   assert.equal(r.spans.filter((s) => s.name === 'team_help').length, 0);
   assert.equal(r.out.outcome, 'stuck');
-  assert.equal(waits(r).length, 121, 'one wait span per 5 s up to the 10 minute cap');
+  assert.deepEqual(waits(r).map((s) => s.attributes['swarm.team_wait_ms_total']), Array.from({ length: 20 }, (_, i) => (i + 1) * 30_000), 'waits of 30 s up to the 10 minute cap');
 });
 
 const dry = (m: Memory) => m.remember('at', 'd0', { name: 'burner-mining-drill', type: 'mining-drill', position: { x: 10, y: 1 }, fuel: [], status: 'working' }, { tick: 200, wall: 0 });
-test('the 2 minute check evaluates: a goal that turned not done after the first turn is in the next turn (the shared unit is not reopened: it is not done on the board yet)', async () => {
+test('a goal that turned not done during the wait is in the next turn (the shared unit is not reopened: it is not done on the board yet)', async () => {
   const r = await run({ maxSleeps: 60, hook: async (n, w) => { if (n === 5) dry(w.memory); } });
   const turns = r.prompts.filter(isWaiting);
-  assert.match(turns[0]!, /its goals hold on my side/, 'at 30 s no check has run since the drill ran dry at 25 s');
-  assert.ok(turns.slice(1).every((p) => /still open: A drill with coal \(0 of 1/.test(p)), 'every turn after the 120 s check names the open goal');
+  assert.ok(turns.length > 1 && turns.every((p) => /still open: A drill with coal \(0 of 1/.test(p)), 'every turn names the open goal: the drill ran dry at 25 s, before the first');
   assert.ok(!r.events.some((e: any) => e.kind === 'task_reopened'), 'a claimed shared unit has nothing to reopen');
 });
 

@@ -257,7 +257,9 @@ export class Team {
    * broke since (its final check reports it); in stay mode the unit is kept and repaired.
    */
   async assign(results: Results, fresh: Results = results): Promise<Turn> {
-    const holds = (u: Unit) => results.get(u.id)?.status === 'done' && !unknownIn(u.goal, fresh).length && !(this.idleWork && brokenIn(u.goal, fresh).length);
+    // A goal marked later is nobody's work now, so it does not keep its unit open (else the unit has nothing to do and is never finished).
+    const reached = (u: Unit) => { const now = tasksOf(u.goal).filter((g) => !g.later); return results.get(u.id)?.status === 'done' || (now.length < tasksOf(u.goal).length && now.every((g) => results.get(g.id)?.status === 'done')); };
+    const holds = (u: Unit) => reached(u) && !unknownIn(u.goal, fresh).length && !(this.idleWork && brokenIn(u.goal, fresh).length);
     if (!this.posted) { for (const u of this.units) await this.board.ensureTask(unitText(u), 'team', u.mode === 'shared'); this.posted = true; }
     let tasks = await this.board.allTasks(this.agent);
     if (!this.adopted) { // a restarted run: units this agent finished or held before are its own again (its final checks are its to settle)
@@ -479,6 +481,11 @@ export class Team {
    */
   private newsOf(tasks: Task[], v: { requests: Request[]; messages: Msg[] }, withMessages = true): string {
     return JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), withMessages ? v.messages.filter((m) => m.from !== this.agent).map((m) => m.id) : [], tasks.filter((t) => t.state === 'done' && !t.goal.startsWith(RECHECK_PREFIX)).map((t) => t.id)]);
+  }
+  /** The board as a wait sees it: a unit that changed hands or state, or news of a teammate. */
+  async waitSig(): Promise<string> {
+    const tasks = await this.board.allTasks(this.agent);
+    return JSON.stringify([tasks.map((t) => [t.id, t.state, t.agent, t.also, t.doneBy]), this.newsOf(tasks, await this.board.list(this.agent))]);
   }
   async changeSig(withMessages = true): Promise<string> { return this.newsOf(await this.board.allTasks(this.agent), await this.board.list(this.agent), withMessages); }
 
