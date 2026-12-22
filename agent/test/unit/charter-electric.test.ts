@@ -66,9 +66,9 @@ test('electric-start-1 v5: the drill output goal also accepts a chest', () => {
   assert.deepEqual((g.check as { into: string[] }).into, ['transport-belt', 'stone-furnace', 'wooden-chest', 'iron-chest', 'steel-chest']);
 });
 
-test('electric-start-1 v5: inserter-working is a duty goal, latched, half a minute', () => {
+test('electric-start-1: inserter-working is a duty goal, latched, half a minute', () => {
   const g = find(loadCharter('electric-start-1').goals, 'inserter-working')!;
-  assert.equal(loadCharter('electric-start-1').version, 5);
+  assert.equal(loadCharter('electric-start-1').version, 6);
   assert.equal(g.duty, true);
   assert.equal(g.sustainMinutes, 0.5);
   assert.equal(goalLatch(g), 'latched');

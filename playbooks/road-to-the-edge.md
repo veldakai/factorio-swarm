@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 2
+version: 3
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -24,6 +24,8 @@ The goal you were given is the next step on that road, not the end. The human's 
 - When you have what the next build needs, build it. Do not collect more than it asks for.
 - Never stand and wait for a teammate to bring something. Ask once, then get it yourself or do other work.
 - When the human gives a tip about how to build, use it on the next build and on what already stands.
+- What the human built, turned or connected was done on purpose. Learn from it and build the next one that way; if it
+  seems wrong, ask in chat before you change it.
 - Tell the human in one short line what you start and when a line runs. Ask when a choice is theirs.
 - No playbook covers most of this. Work it out: `dry_run` a tool, build one unit, look at it, copy it.
 

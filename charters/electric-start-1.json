@@ -1,9 +1,9 @@
 {
   "name": "electric-start-1",
-  "version": 5,
+  "version": 6,
   "next": "starter-base-60",
   "playbooks": ["electric-start", "burner-power", "burner-city", "road-to-the-edge"],
-  "text": "From an empty start to a small burner base, steam power and a working lab. Expected build: 2 burner drills on iron ore, each dropping into its own stone furnace; 1 drill on coal dropping into a chest (wooden, or iron when there are no trees); 1 drill on copper ore dropping into a third furnace; all fuelled and running for two game minutes with a coal reserve; then 60 iron plates, 20 copper plates and 10 stone bricks in the bag, a hand-crafted lab. Then power: hand-craft an offshore pump, a boiler, a steam engine and small electric poles (about 100 iron plates, 25 copper plates, 5 stone and a little wood in all, with the lab; recipes in data/gamedata.json: pump = circuit + pipe + gear, boiler = furnace + 4 pipes, engine = 8 gears + 5 plates + 10 pipes, 2 poles = wood + copper cable), place the pump on a shore, the boiler beside it and the engine in line (the setup_power tool does the whole layout, or place with a direction, one piece at a time), feed the boiler coal, run poles from the engine to the lab, put red science packs in the lab and let automation finish. Drills face north when placed, so the furnace or chest goes just north of the drill. Hand-feeding fuel is fine: a drill cannot fuel another without inserters or belts, so the base is not self-fuelling, and the reserve goals stand in for that. Water may be far: walk to it with the map, and put the lab and engine within pole reach, or carry the lab to the shore. Stage two, once automation is researched: keep the lab fed and research electric-mining-drill, then logistics. Craft and place 2 electric mining drills on iron ore (each 3 circuits, 5 gears, 10 plates), run small electric poles from the steam engine to them (a pole powers things within 2 tiles of it; poles reach 7 tiles apart) and let them work. An electric mining drill is 3x3 and drops its ore on the tile just past its edge on the side it faces: put a belt or furnace there. Then craft an assembling machine, an inserter and a chest, place them near a pole, set the recipe (iron gear wheels first, then automation science packs), feed it plates with insert_into (or an inserter), and let it make automation science packs (a lab fed by it is the proof; the assembling machine working for a minute with that recipe is the goal). Split the stage: one player takes research and drills, the other the assembling machine and inserter.",
+  "text": "From an empty start to a small burner base, steam power and a working lab. Expected build: 2 burner drills on iron ore, each dropping into its own stone furnace; 2 drills on coal facing each other (west one east, east one west), so they fuel each other and you take your coal out of them; 1 drill on copper ore dropping into a third furnace; all fuelled and running for two game minutes with a coal reserve; then 60 iron plates, 20 copper plates and 10 stone bricks in the bag, a hand-crafted lab. Then power: hand-craft an offshore pump, a boiler, a steam engine and small electric poles (about 100 iron plates, 25 copper plates, 5 stone and a little wood in all, with the lab; recipes in data/gamedata.json: pump = circuit + pipe + gear, boiler = furnace + 4 pipes, engine = 8 gears + 5 plates + 10 pipes, 2 poles = wood + copper cable), place the pump on a shore, the boiler beside it and the engine in line (the setup_power tool does the whole layout, or place with a direction, one piece at a time), feed the boiler coal, run poles from the engine to the lab, put red science packs in the lab and let automation finish. Drills face north unless you give place a direction; a north-facing drill has its furnace just north of it. The coal pair needs no fuel by hand; the iron and copper drills and the furnaces do, until belts and inserters bring it, and the reserve goals stand in for that. Whenever you pass the coal pair take 40 or more coal, so one trip lasts. Water may be far: walk to it with the map, and put the lab and engine within pole reach, or carry the lab to the shore. Stage two, once automation is researched: keep the lab fed and research electric-mining-drill, then logistics. Craft and place 2 electric mining drills on iron ore (each 3 circuits, 5 gears, 10 plates), run small electric poles from the steam engine to them (a pole powers things within 2 tiles of it; poles reach 7 tiles apart) and let them work. An electric mining drill is 3x3 and drops its ore on the tile just past its edge on the side it faces: put a belt or furnace there. Then craft an assembling machine, an inserter and a chest, place them near a pole, set the recipe (iron gear wheels first, then automation science packs), feed it plates with insert_into (or an inserter), and let it make automation science packs (a lab fed by it is the proof; the assembling machine working for a minute with that recipe is the goal). Split the stage: one player takes research and drills, the other the assembling machine and inserter.",
   "profile": {
     "speed": "relaxed",
     "scale": "small",
@@ -68,38 +68,24 @@
         },
         {
           "id": "coal-supply",
-          "title": "Coal: a burner drill on coal filling a chest",
+          "title": "Coal: two burner drills on coal that feed each other, so they never need fuel by hand",
           "kind": "milestone",
           "children": [
             {
               "id": "coal-drill-placed",
-              "title": "Place a burner mining drill on coal",
+              "title": "Place 2 burner mining drills on coal, side by side (centres 2 tiles apart)",
               "kind": "task",
               "check": {
                 "kind": "state",
                 "is": "on_resource",
                 "entity": "burner-mining-drill",
                 "resource": "coal",
-                "count": 1
+                "count": 2
               }
             },
             {
-              "id": "coal-chest-placed",
-              "title": "Place a chest (wooden or iron) where the coal drill drops its coal",
-              "kind": "task",
-              "check": {
-                "kind": "state",
-                "is": "seen_at_least",
-                "entity": [
-                  "wooden-chest",
-                  "iron-chest"
-                ],
-                "count": 1
-              }
-            },
-            {
-              "id": "coal-drill-feeds-chest",
-              "title": "Aim the coal drill so its output lands in the chest",
+              "id": "coal-drills-feed-each-other",
+              "title": "The two coal drills face each other, so each drops its coal into the other (west one east, east one west); take your coal out of them",
               "kind": "task",
               "check": {
                 "kind": "state",
@@ -107,10 +93,9 @@
                 "entity": "burner-mining-drill",
                 "on": "coal",
                 "into": [
-                  "wooden-chest",
-                  "iron-chest"
+                  "burner-mining-drill"
                 ],
-                "count": 1
+                "count": 2
               }
             }
           ]
@@ -229,22 +214,6 @@
                 "entity": "stone-furnace",
                 "count": 3,
                 "min": 5
-              }
-            },
-            {
-              "id": "chest-reserve",
-              "title": "The coal chest holds at least 10 coal",
-              "kind": "task",
-              "check": {
-                "kind": "state",
-                "is": "holds_item",
-                "entity": [
-                  "wooden-chest",
-                  "iron-chest"
-                ],
-                "item": "coal",
-                "min": 10,
-                "count": 1
               }
             }
           ]

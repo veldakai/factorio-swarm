@@ -176,16 +176,16 @@ export class Beliefs {
 
 /**
  * Whether this agent's own look, taken after a teammate's word (since, ms), says otherwise: its check over its own facts reads not_done and it looked
- * since at the reported place of an entity of the goal (within a tile): a hover of it there, or a look around that covers the place and does not show it.
- * A machine of the same name elsewhere (its own) is no contradiction.
+ * since at the reported places of the goal's entities (within a tile): a hover of every one of them, or a look around that covers a place and does not
+ * show it. Having seen only some of them proves nothing (its count is short because it has not looked), nor does a machine of the same name elsewhere.
  */
 export function contradictsWord(memory: Memory, g: Goal, own: Verdict | undefined, built: { name: string; x: number; y: number }[], since: number): boolean {
   const c = g.check, zero = { tick: 0, wall: 0 };
   if (own?.status !== 'not_done' || c?.kind !== 'state' || !('entity' in c)) return false;
   const names = entityNames(c), near = (a: Pos, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) <= 1;
-  return built.filter((b) => names.includes(b.name)).some((b) =>
-    memory.keys('at').some((k) => { const f = memory.recall<{ name?: string; position?: Pos }>('at', k, zero); return !!f && f.wall > since && f.value.name === b.name && !!f.value.position && near(f.value.position, b); })
-    || memory.keys('around').some((k) => {
+  const told = built.filter((b) => names.includes(b.name));
+  const hovered = (b: { name: string; x: number; y: number }): boolean => memory.keys('at').some((k) => { const f = memory.recall<{ name?: string; position?: Pos }>('at', k, zero); return !!f && f.wall > since && f.value.name === b.name && !!f.value.position && near(f.value.position, b); });
+  return (told.length > 0 && told.every(hovered)) || told.some((b) => memory.keys('around').some((k) => {
       const f = memory.recall<{ rect?: { left_top: Pos; right_bottom: Pos }; entities?: { name: string; position?: Pos }[] }>('around', k, zero);
       const r = f?.value.rect;
       if (!f || f.wall <= since || !r || b.x < r.left_top.x || b.x > r.right_bottom.x || b.y < r.left_top.y || b.y > r.right_bottom.y) return false;
