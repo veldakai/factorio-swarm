@@ -62,6 +62,18 @@ export function parseAgents(s: string | undefined): string[] {
   return list;
 }
 
+/** New limits given to swarm play reload; what is not given stays as the session has it. */
+export type Caps = { agentCap?: number; sessionCap?: number; strongCap?: number };
+export function parseCaps(rest: string[]): Caps {
+  const a = parseArgs(rest, ['check']), out: Caps = {};
+  for (const [f, k] of [['agent-cap', 'agentCap'], ['session-cap', 'sessionCap'], ['strong-cap', 'strongCap']] as const) { const v = flag(a, f); if (v !== undefined) out[k] = dollars('--' + f, v, 0); }
+  return out;
+}
+/** The session with new limits: its options (what the agents are started with) and what status prints. A session stopped at its old limit may run on. */
+export function withCaps(s: Session, c: Caps): Session {
+  if (!s.opts || !Object.keys(c).length) return s;
+  return { ...s, opts: { ...s.opts, ...c }, agentCap: c.agentCap ?? s.agentCap, sessionCap: c.sessionCap ?? s.sessionCap, capReached: c.sessionCap !== undefined && c.sessionCap > s.sessionCap ? false : s.capReached };
+}
 const dollars = (what: string, v: string | undefined, dflt: number): number => {
   const n = Number(v ?? dflt);
   if (!Number.isFinite(n) || n < 0) throw new Error(`${what} must be dollars, 0 or more`);

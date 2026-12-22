@@ -215,8 +215,10 @@ stop or when the session cap is reached.
 ## Reload (new code, same game)
 
 ```sh
-./swarm play reload [--name play]
+./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR]
 ```
+
+New limits given here hold from the reload on; without them the session keeps its own.
 
 Puts changed agent and supervisor code into a running session. The server and the game
 clients are not touched, so you stay connected (and streamed) and the map and the agents'

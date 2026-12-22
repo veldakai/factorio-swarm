@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { lockDir, takeLock } from '../../src/lock.ts';
 import {
   restartTimers, reloadFailureLine, addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, agentEnv, psAgentPids, reapAgents, reloadRefusal, restartDecision, signalGate, statusLines, stopAgents, stopFlow, strayAgentPids, supervisorsOf, teardown,
-  type HandoverDeps, type StopFlowDeps, type ReapDeps, type Session, type StopDeps,
+  parseCaps, withCaps, type HandoverDeps, type StopFlowDeps, type ReapDeps, type Session, type StopDeps,
 } from '../../src/play.ts';
 
 const base = (more: Partial<Session> = {}): Session => ({
@@ -449,4 +449,16 @@ test('the reload command says the true state after a failure: not restored means
   assert.doesNotMatch(bad, /keeps the session/);
   const ok = reloadFailureLine('rl', 'save failed', true, 4242);
   assert.match(ok, /old supervisor \(pid 4242\) keeps the session and the agents run again/);
+});
+
+test('reload takes new limits: they reach the options the agents start with; the rest stays; a session stopped at its old limit may run on', () => {
+  assert.deepEqual(parseCaps(['--name', 'rl']), {});
+  assert.deepEqual(parseCaps(['--name', 'rl', '--session-cap', '100', '--strong-cap', '2']), { sessionCap: 100, strongCap: 2 });
+  assert.throws(() => parseCaps(['--session-cap', 'lots']), /--session-cap must be dollars/);
+  const s = base({ capReached: true });
+  assert.equal(withCaps(s, {}), s);
+  const n = withCaps(s, { sessionCap: 100, strongCap: 2 });
+  assert.equal(n.opts!.sessionCap, 100); assert.equal(n.opts!.strongCap, 2); assert.equal(n.opts!.agentCap, 0.5);
+  assert.equal(n.sessionCap, 100); assert.equal(n.agentCap, 0.5); assert.equal(n.capReached, false);
+  assert.equal(withCaps(s, { sessionCap: 1 }).capReached, true);
 });

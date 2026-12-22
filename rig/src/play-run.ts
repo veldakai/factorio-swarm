@@ -19,6 +19,7 @@ import {
   SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, watchStep, writeSession, GRAFANA,
   type PlayOpts, type Session, type StopDeps, type Want,
+  parseCaps, withCaps, type Caps,
 } from './play.ts';
 
 const TICK_MS = 5000;
@@ -40,7 +41,7 @@ export async function playCommand(sub: string | undefined, rest: string[]): Prom
   if (a.pos.length) throw new Error(USAGE);
   if (sub === 'status') return statusCommand(name);
   if (sub === 'stop') return stopCommand(name);
-  if (sub === 'reload') return reloadCommand(name);
+  if (sub === 'reload') return reloadCommand(name, parseCaps(rest));
   if (sub === 'adopt') return adoptCommand(name, rest.includes('--check')); // internal: started by the old supervisor
   throw new Error(USAGE);
 }
@@ -427,7 +428,10 @@ async function adoptCommand(name: string, check: boolean): Promise<void> {
   if (why) throw new Error(`not adopting: ${why}`);
   if (check) { console.log('adopt check ok: the options, the server and the clients are there'); return; }
   console.log(`adopting session ${name}`);
-  await startSession(s!.opts!, process.env, s);
+  const caps = readJson<{ caps?: Caps }>(path.join(sessionDir(name), 'reload-request.json'))?.caps ?? {};
+  const next = withCaps(s!, caps);
+  if (Object.keys(caps).length) console.log(`new limits: ${JSON.stringify(caps)}`);
+  await startSession(next.opts!, process.env, next);
 }
 
 /** The game saved and the file written: some save file newer than before, no temporary file left, size steady. */
@@ -452,7 +456,7 @@ async function saveGame(name: string): Promise<string> {
 }
 
 /** swarm play reload: asks the running supervisor to hand the session to a new process with the code on disk, and prints each step. */
-async function reloadCommand(name: string): Promise<void> {
+async function reloadCommand(name: string, caps: Caps = {}): Promise<void> {
   const t0 = Date.now();
   const out = (l: string): void => console.log(`[+${((Date.now() - t0) / 1000).toFixed(1)}s] ${l}`);
   const s = readSession(name);
@@ -463,7 +467,7 @@ async function reloadCommand(name: string): Promise<void> {
   const chk = spawnSync(process.execPath, [here, 'play', 'adopt', '--name', name, '--check'], { cwd: ROOT, encoding: 'utf8', timeout: 40_000 });
   if (chk.status !== 0) throw new Error(`not reloading, nothing was touched: ${((chk.stderr || chk.stdout || 'the check did not finish') + '').trim().split('\n').slice(-3).join(' | ')}`);
   fs.mkdirSync(sessionDir(name), { recursive: true });
-  writeJson(path.join(sessionDir(name), 'reload-request.json'), { cli: here, at: new Date().toISOString() });
+  writeJson(path.join(sessionDir(name), 'reload-request.json'), { cli: here, at: new Date().toISOString(), ...(Object.keys(caps).length ? { caps } : {}) });
   process.kill(s!.supervisor, 'SIGUSR2');
   const seen = new Set<string>();
   const end = Date.now() + 5 * 60_000;
