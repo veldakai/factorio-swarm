@@ -290,7 +290,7 @@
           "title": "Hand defects found by the seed study",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "clicks land on the intended tile or are not made"
+          "note": "review f8d5371 map pan"
         },
         {
           "id": "build-hands",
@@ -988,7 +988,7 @@
           "title": "Playbooks and charter make automation the measure of done",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "playbook tool sequences, ammo wording, road-to-the-edge machine counts"
+          "note": "playbook rates with the inserters our tools place"
         }
       ]
     },

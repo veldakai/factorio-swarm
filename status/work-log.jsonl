@@ -640,3 +640,5 @@
 {"at":"2026-12-22T20:18:28.795Z","item":"wait-with-work","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"wait backoff per job, missing science pack from a real source, no jobs for absent agents"}
 {"at":"2026-12-22T20:18:48.018Z","item":"crowd-fallback","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"keys released after a stopped walk back; doubled stopped prefix"}
 {"at":"2026-12-22T20:19:50.469Z","item":"gear-up","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c72310e: gear_up tool, routine and duty"}
+{"at":"2026-12-22T20:22:50.765Z","item":"hands-reliability","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review f8d5371 map pan"}
+{"at":"2026-12-22T20:22:54.614Z","item":"automation-taught","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"playbook rates with the inserters our tools place"}
