@@ -251,6 +251,9 @@ Measured (Factorio 2.1.25, background client, a loaded machine), 8 furnaces, the
 | electric | 109, coal belt from 18 tiles away and poles included | 105 s | 8 of 8 working, 1504 plates in chests |
 | burner | 94, coal belt included | 117 s | 8 of 8 working, 1540 plates in chests |
 
+One run with 24 electric furnaces, ore from a mining drill and plates led to a point: 342 parts in 232 s, close to the limit of 240 s;
+a slower one stops with `next` and the same call goes on. Its single drill fed only 2 of the 24 furnaces.
+
 ## Facing
 
 `place` with a direction turns the cursor with R first and reads the built entity back. Two entities ignore it: an offshore pump takes its
