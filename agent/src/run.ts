@@ -41,7 +41,7 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { gearDuty, withGear } from './gear.ts';
-import { armer, Stocks, withArm } from './stocks.ts';
+import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
@@ -245,14 +245,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       interrupt: async () => !!(await ears?.waiting()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
   }
   // Said before each model step: own magazines and where the stocks are; on a call to an attack, what was fetched for it first.
-  const armLines = async (called: string | undefined, signal?: AbortSignal, first?: boolean): Promise<string | undefined> => {
-    if (!armed || !stocks || !combat) return undefined;
-    try {
-      const got = !first && called && !/answers it\. Keep on/.test(called) ? await coded(() => armed!.urgent(signal, attack?.place?.())) : undefined;
-      const c = await combat();
-      return [got, c.health === null ? undefined : await stocks.line(c.magazines + c.spare)].filter(Boolean).join('\n') || undefined;
-    } catch { return undefined; }
-  };
+  const talk = armTalk({
+    urgent: (signal, at) => coded(async () => armed?.urgent(signal, at)), place: () => attack?.place?.(),
+    line: async () => { const c = stocks && await combat?.(); return c && c.health !== null ? stocks!.line(c.magazines + c.spare) : undefined; },
+  });
+  const armLines = async (called: string | undefined, news: (string | undefined)[], signal?: AbortSignal): Promise<string | undefined> =>
+    (armed ? talk(called, news, signal).catch(() => undefined) : undefined);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}) }) : undefined);
@@ -319,7 +317,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
       ...(ears || wired || attack || armed || hooks?.beforeStep ? { beforeStep: async (signal) => {
         const call = await attack?.line(), order = await newOrders(), board = await wired?.beforeStep(), heard = await ears?.poll();
-        return [call, await armLines(call, signal, !!(order || heard)), order, board, heard, await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [call, await armLines(call, [order, heard], signal), order, board, heard, await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { armer, amongBiters, mergeStocks, share, stockOf, Stocks, towardAttack, ARM_GAP_TICKS, SKIP_MS } from '../../src/stocks.ts';
+import { LOOKS_PER_TRY, armTalk, armer, amongBiters, mergeStocks, share, stockOf, Stocks, towardAttack, ARM_GAP_TICKS, SKIP_MS } from '../../src/stocks.ts';
 import { takeStock, type ArmHands } from '../../../rig/src/routines/arm.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 
@@ -206,6 +206,40 @@ test('an order or a chat line keeps a walk from starting and ends one under way'
   assert.equal(await arm(async () => { waiting = true; return new Promise(() => {}); }).duty(), undefined);
   assert.equal(released, 1);
   assert.equal(w.chest(), 500);
+});
+
+test('a search that a chat line cut short does not double the wait', async () => {
+  const w = world({ count: 0 }), a = w.agent('a');
+  let looks = 0, waiting = false, cutNext = true;
+  for (let i = 0; i < 12; i++) a.memory.remember('placed', `iron-chest@${i},0`, { name: 'iron-chest', position: { x: 10 + i, y: 0 } }, { tick: 1, wall: 0 });
+  const walkTo = (async () => { if (!cutNext) return { ok: true }; cutNext = false; waiting = true; return new Promise(() => {}); }) as ArmHands['walkTo'];
+  const arm = armer({ stocks: a.stocks, hands: { ...w.hands, walkTo }, combat: async () => ({ health: 250, position: w.st.pos, magazines: 0, spare: 0, enemies: [], alerts: [], tick: 0 }) as unknown as Combat,
+    tick: async () => w.st.tick, agent: 'a', memory: a.memory, look: async () => { looks++; }, interrupt: async () => waiting, stop: { releaseAll: async () => {} } });
+  await arm.duty(); // cut short
+  assert.equal(looks, 0);
+  waiting = false;
+  w.st.tick += ARM_GAP_TICKS;
+  await arm.duty(); // the first search that ran to its end: nothing
+  assert.equal(looks, LOOKS_PER_TRY);
+  w.st.tick += ARM_GAP_TICKS;
+  await arm.duty();
+  assert.equal(looks, 2 * LOOKS_PER_TRY);
+});
+
+test('an order or a line of the owner comes before the fetch; the attack is fetched for at the next step', async () => {
+  const calls: unknown[] = [], at = { x: 7, y: 8 };
+  const talk = armTalk({ urgent: async (_s, p) => { calls.push(p); return 'fetched'; }, place: () => at, line: async () => 'stocks' });
+  assert.equal(await talk('attack', ['New first job', undefined]), 'stocks');
+  assert.equal(await talk(undefined, [undefined, 'owner: come here']), 'stocks');
+  assert.equal(calls.length, 0);
+  assert.equal(await talk(undefined, [undefined, undefined]), 'fetched\nstocks');
+  assert.deepEqual(calls, [at]);
+  assert.equal(await talk(undefined, []), 'stocks'); // once for each attack
+  assert.equal(await talk('attack', []), 'fetched\nstocks');
+  await talk('attack', ['New first job']);
+  await talk('b answers it. Keep on.', []);
+  await talk(undefined, []);
+  assert.equal(calls.length, 2);
 });
 
 test('searches that find nothing back off', async () => {

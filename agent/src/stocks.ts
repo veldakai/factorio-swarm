@@ -216,7 +216,7 @@ export function armer(o: ArmOptions) {
   };
 
   /** Hovers a few chests nobody has looked into: those beside machines first. */
-  const search = async (from: Pos, tick: number, signal?: AbortSignal): Promise<number> => {
+  const search = async (from: Pos, tick: number, signal?: AbortSignal): Promise<{ n: number; cut: boolean }> => {
     const zero = { tick: 0, wall: 0 }, chests = new Map<string, { name: string; position: Pos }>(), machines: Pos[] = [];
     for (const kind of ['placed', 'told', 'at', 'around']) for (const k of o.memory.keys(kind)) {
       const v = o.memory.recall<any>(kind, k, zero)?.value;
@@ -231,17 +231,17 @@ export function armer(o: ArmOptions) {
       const at = o.memory.recall('at', k, zero)?.tick ?? looked.get(k);
       return (at === undefined || tick - Math.max(at, looked.get(k) ?? 0) >= LOOK_AGAIN_TICKS) && stocks.safe(from, c.position);
     }).sort(([, a], [, b]) => fed(a.position) - fed(b.position) || dist(from, a.position) - dist(from, b.position)).slice(0, LOOKS_PER_TRY);
-    let n = 0;
+    let n = 0, ended = false;
     for (const [key, chest] of due) {
       if (signal?.aborted || recentTrouble()) break;
       looked.set(key, tick);
       const { value: w, cut } = await cuttable(() => hands.walkTo(chest.position, 10, QUIET_WALK_MS), QUIET_WALK_MS, signal);
-      if (cut) break;
+      if (cut) { ended = true; break; }
       if (!w?.ok) continue;
       await o.look(chest);
       n++;
     }
-    return n;
+    return { n, cut: ended };
   };
 
   return {
@@ -264,11 +264,11 @@ export function armer(o: ArmOptions) {
           if (list.some((s) => magazinesIn(s) > 0)) return undefined; // among biters, or failed lately: not now
           if (tick - searched < gap(empty)) return undefined;
           searched = tick;
-          const n = await search(me.position, tick, signal);
+          const { n, cut } = await search(me.position, tick, signal);
           list = await stocks.sync();
           found = stocks.nearest(list, MAGAZINES, (await hands.self()).position, { need });
           if (!found) {
-            empty++;
+            if (!cut) empty++; // a search that was cut short says nothing about what is out there
             return n ? report(`looked into ${n} chests, no magazines in them.`, true, false) : undefined;
           }
         }
@@ -326,6 +326,20 @@ export function armer(o: ArmOptions) {
         return undefined;
       }
     },
+  };
+}
+
+/**
+ * What arming says before a model step. called: the attack watch's line, if there is one now; news: what the owner's side and chat
+ * brought for this step. They come before a walk: the fetch for that attack is then owed, and made at the next step without news.
+ */
+export function armTalk(o: { urgent: (signal?: AbortSignal, attack?: Pos) => Promise<string | undefined>; place: () => Pos | undefined; line: () => Promise<string | undefined> }) {
+  let owed = false;
+  return async (called: string | undefined, news: (string | undefined)[], signal?: AbortSignal): Promise<string | undefined> => {
+    if (called) owed = !/answers it\. Keep on/.test(called);
+    let got: string | undefined;
+    if (owed && !news.some(Boolean)) { owed = false; got = await o.urgent(signal, o.place()); }
+    return [got, await o.line()].filter(Boolean).join('\n') || undefined;
   };
 }
 
