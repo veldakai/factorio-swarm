@@ -2,7 +2,7 @@
 // pure computation of tile rectangles for each scene. No OBS, no processes: everything here is plain data in, data out.
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Canvas = { w: number; h: number };
-export const SCENES = ['Overview', 'Focus', 'Grid', 'Board', 'Starting soon', 'Be right back'] as const;
+export const SCENES = ['Overview', 'Focus', 'Grid', 'Board', 'Code', 'Starting soon', 'Be right back'] as const;
 export type SceneName = (typeof SCENES)[number];
 export const MAX_AGENTS = 4;
 export const NAME_RE = /^[a-z0-9-]{1,20}$/;
@@ -31,6 +31,8 @@ export type Layout = {
   labelOpacity: number;
   /** The words before a name on a label: "human-wellczech", "computer-mira" (empty: no prefix). */
   labelPrefix: { human: string; computer: string };
+  /** Code scene: the VS Code window whose title shows this folder; hide: words that hide it while the title contains one, added to the built-in list (code.ts). */
+  code: { folder: string; hide: string[] };
   /** Scenes that exist in OBS (a scene left out is removed). */
   scenes: string[];
 };
@@ -48,6 +50,7 @@ export const DEFAULT_LAYOUT: Layout = {
   labelScale: 0.75,
   labelOpacity: 0.8,
   labelPrefix: { human: 'human', computer: 'computer' },
+  code: { folder: 'factorio-swarm', hide: [] },
   scenes: [...SCENES],
 };
 
@@ -79,15 +82,19 @@ export function parseLayout(text: string, notes: string[] = []): Layout {
   const label = j.owner?.label ?? d.owner.label;
   if (!isStr(label) || label.length > 40) throw new Error('layout: owner.label must be text up to 40 characters');
   const pre = (v: unknown, dflt: string, what: string): string => { if (v === undefined) return dflt; if (!isStr(v) || v.length > 20) throw new Error(`layout: labelPrefix.${what} must be text up to 20 characters`); return v; };
-  const scenes = j.scenes ?? d.scenes;
+  // a file from before the Code scene (no code key) lists every scene of its time: it gets the new one
+  const scenes = Array.isArray(j.scenes) && j.code === undefined && !j.scenes.includes('Code') ? [...j.scenes, 'Code'] : j.scenes ?? d.scenes;
   if (!Array.isArray(scenes) || scenes.some((s) => !(SCENES as readonly string[]).includes(s))) throw new Error(`layout: scenes may only list ${SCENES.join(', ')}`);
+  const folder = j.code?.folder ?? d.code.folder, hide = j.code?.hide ?? d.code.hide;
+  if (!isStr(folder) || !folder.trim() || folder.length > 80) throw new Error('layout: code.folder must be the folder name VS Code shows in its title');
+  if (!Array.isArray(hide) || hide.length > 50 || hide.some((w) => !isStr(w) || !w.trim() || w.length > 60)) throw new Error('layout: code.hide must be a list of words (up to 50, each up to 60 characters)');
   const collection = j.collection ?? d.collection;
   if (!isStr(collection) || !collection.trim() || collection.length > 60) throw new Error('layout: collection must be a scene collection name');
   return {
     version: 1, collection,
     owner: { enabled: bool(j.owner?.enabled, d.owner.enabled, 'owner.enabled'), label },
     agents: { follow, names: names(j.agents?.names, 'agents.names'), hidden: names(j.agents?.hidden, 'agents.hidden') },
-    board: { url }, pages: pageList(j.pages), focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), labelScale: num(j.labelScale, d.labelScale, 0.4, 1.5, 'labelScale'), labelOpacity: num(j.labelOpacity, d.labelOpacity, 0.3, 1, 'labelOpacity'), labelPrefix: { human: pre(j.labelPrefix?.human, d.labelPrefix.human, 'human'), computer: pre(j.labelPrefix?.computer, d.labelPrefix.computer, 'computer') }, scenes: [...new Set(scenes as string[])],
+    board: { url }, pages: pageList(j.pages), focus, strip: bool(j.strip, d.strip, 'strip'), labels: bool(j.labels, d.labels, 'labels'), labelScale: num(j.labelScale, d.labelScale, 0.4, 1.5, 'labelScale'), labelOpacity: num(j.labelOpacity, d.labelOpacity, 0.3, 1, 'labelOpacity'), labelPrefix: { human: pre(j.labelPrefix?.human, d.labelPrefix.human, 'human'), computer: pre(j.labelPrefix?.computer, d.labelPrefix.computer, 'computer') }, code: { folder: folder.trim(), hide }, scenes: [...new Set(scenes as string[])],
   };
 }
 
@@ -113,7 +120,7 @@ export function displayLabel(l: Layout, f: { name: string; kind: string; label: 
   return f.label;
 }
 
-export type Feed = { name: string; kind: 'owner' | 'agent' | 'browser'; label: string; url?: string; w?: number; h?: number };
+export type Feed = { name: string; kind: 'owner' | 'agent' | 'browser' | 'code'; label: string; url?: string; w?: number; h?: number };
 
 /** The feeds in screen order: the owner first, then the agents (session, then added by name), at most MAX_AGENTS of them. */
 export function feedsOf(l: Layout, sessionAgents: string[]): Feed[] {
@@ -195,6 +202,11 @@ export function tilesFor(scene: string, feeds: Feed[], c: Canvas, o: { focus: st
   if (scene === 'Overview') return overviewTiles(feeds, c);
   if (scene === 'Grid') return evenTiles(feeds.length, c).map((rect, i) => ({ feed: feeds[i].name, rect }));
   if (scene === 'Focus') return focusTiles(feeds, c, o.focus, o.strip);
+  if (scene === 'Code') { // the VS Code window full screen (not one of the feeds), the agents as the strip of the Focus scene
+    const code: Feed = { name: 'Code', kind: 'code', label: 'VS Code' };
+    const strip = focusTiles([code, ...feeds.filter((f) => f.kind === 'agent')], c, 'Code', o.strip);
+    return [...strip, ...feeds.filter((f) => f.kind !== 'agent').map((f) => ({ feed: f.name, rect: null }))];
+  }
   if (scene === 'Board') {
     const main = focusFeed(feeds, o.focus);
     const w = Math.round(c.w * 0.28), m = margin(c);

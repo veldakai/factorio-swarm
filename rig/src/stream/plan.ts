@@ -3,12 +3,15 @@
 // changed gets one SetInputSettings. Things that are made are made hidden first (prepare); every visible change then goes out
 // in one batch (commit), so a viewer never sees a half-built layout.
 import type { ObsWs, BatchRequest } from './obsws.ts';
+import { CODE } from './code.ts';
 import { tilesFor, type Canvas, type Feed, type Layout, type Rect } from './layout.ts';
 
 export const OVERLAY = 'swarm-overlay';
 export const BOARD = 'swarm-board';
 export const CARD_START = 'swarm-card-start';
 export const CARD_BRB = 'swarm-card-brb';
+/** Lies under the VS Code capture in the Code scene: what a viewer sees the moment that capture is hidden. */
+export const CARD_CODE = 'swarm-card-code';
 /** The input of a feed. A game capture is bound to one window for life and its name carries that window (and a generation when it had
  *  to be replaced): a new window gets a new input and the old one is removed. Measured 2026-12-20 against OBS 32.1.2: a fresh input on
  *  a window shows moving frames within a second, while pointing an existing input at another window left it black or frozen, and
@@ -18,10 +21,10 @@ export const feedInput = (name: string, win = 0, gen = 0): string => 'feed:' + n
 export const WINDOWS = 'swarm-windows';
 /** Only sources with these prefixes are ever removed: anything else in the collection is the owner's. */
 export const isOwned = (name: string): boolean => name.startsWith('feed:') || name.startsWith('swarm-');
-const FEED_SCENES = ['Overview', 'Focus', 'Grid', 'Board'];
-const OUR_SCENES = ['Overview', 'Focus', 'Grid', 'Board', 'Starting soon', 'Be right back'];
+const FEED_SCENES = ['Overview', 'Focus', 'Grid', 'Board', CODE];
+const OUR_SCENES = [...FEED_SCENES, 'Starting soon', 'Be right back'];
 
-export type DesiredItem = { source: string; rect: Rect | null; /** an audio-only source: only kept enabled, never placed */ audio?: boolean; /** share of the source's height to cut from the top (the macOS title bar) */ crop?: number };
+export type DesiredItem = { source: string; rect: Rect | null; /** an audio-only source: only kept enabled, never placed */ audio?: boolean; /** share of the source's height to cut from the top (the macOS title bar) */ crop?: number; /** the input is muted before the item is ever enabled */ mute?: boolean };
 export type DesiredInput = { name: string; kind: string; settings: Record<string, unknown> };
 export type Desired = { scenes: { name: string; items: DesiredItem[] }[]; inputs: DesiredInput[] };
 
@@ -32,6 +35,7 @@ export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefre
 export type Env = {
   layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window */ windows: Record<string, number>;
   /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay address */ rev?: string; /** title bar share of a window capture */ titleCrop: number; /** how many times a feed's capture of its current window was replaced */ gens?: Record<string, number>;
+  /** The VS Code window (windows.Code) may be seen now: its title was checked and the Code scene is on air. Anything else keeps it disabled. */ codeShown?: boolean;
 };
 
 export function desiredState(e: Env): Desired {
@@ -45,8 +49,11 @@ export function desiredState(e: Env): Desired {
   const inputs: DesiredInput[] = [
     ...feeds.filter(bound).map((f) => (f.kind === 'browser' ? page(src(f), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: src(f), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name], show_cursor: false, show_hidden_windows: true } })),
     { name: WINDOWS, kind: 'screen_capture', settings: { type: 1, window: 0, show_cursor: false, show_hidden_windows: true } }, // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
-    page(OVERLAY, e.control + '/overlay' + (e.rev ? '?v=' + e.rev : '')), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'),
+    page(OVERLAY, e.control + '/overlay' + (e.rev ? '?v=' + e.rev : '')), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'),
   ];
+  const has = (n: string) => layout.scenes.includes(n);
+  const codeSrc = has(CODE) && e.windows[CODE] ? feedInput(CODE, e.windows[CODE], e.gens?.[CODE] ?? 0) : '';
+  if (codeSrc) inputs.push({ name: codeSrc, kind: 'screen_capture', settings: { type: 1, window: e.windows[CODE], show_cursor: true, show_hidden_windows: true } });
   const audio = (e.audio ?? []).map((source) => ({ source, rect: full, audio: true as const }));
   // The owner's game sound comes with its window capture (the macOS Screen Capture source carries the sound of that window's application).
   // A source is heard only while it is enabled in the scene on air, so where his tile is hidden it is parked just outside the canvas, still enabled.
@@ -56,16 +63,17 @@ export function desiredState(e: Env): Desired {
   const scenes = layout.scenes.map((name) => {
     if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...audio] };
     if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }, ...audio] };
-    const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip });
+    const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip }).filter((t) => t.feed !== CODE);
+    const bottom: DesiredItem[] = name === 'Board' ? [{ source: BOARD, rect: full }] : name === CODE ? [{ source: CARD_CODE, rect: full }, ...(codeSrc ? [{ source: codeSrc, rect: e.codeShown ? full : null, mute: true }] : [])] : [];
     // Layer order, bottom to top: the board page, then the feeds from the largest rectangle to the smallest (the focused or main feed under
     // the strip tiles; hidden feeds lowest), then the overlay, then audio. OBS draws item index 0 at the bottom. A stable sort keeps feed order among equals.
     const area = (r: Rect | null) => (r ? r.w * r.h : 0);
-    const layered = tiles.map((t) => ({ ...t, rect: heard(t.rect, feeds.find((f) => f.name === t.feed)?.kind) })).sort((a, b) => area(b.rect) - area(a.rect));
-    return { name, items: [...(name === 'Board' ? [{ source: BOARD, rect: full }] : []), ...layered.filter((t) => bound(byName(t.feed))).map((t) => ({ source: src(byName(t.feed)), rect: t.rect, crop: byName(t.feed).kind === 'browser' ? 0 : e.titleCrop })), { source: WINDOWS, rect: null }, { source: OVERLAY, rect: full }, ...audio] };
+    const layered = tiles.map((t) => ({ ...t, rect: heard(t.rect, feeds.find((f) => f.name === t.feed)?.kind) }));
+    if (name !== CODE) layered.sort((a, b) => area(b.rect) - area(a.rect)); // in Code the window lies below them all already
+    return { name, items: [...bottom, ...layered.filter((t) => bound(byName(t.feed))).map((t) => ({ source: src(byName(t.feed)), rect: t.rect, crop: byName(t.feed).kind === 'browser' ? 0 : e.titleCrop })), { source: WINDOWS, rect: null }, { source: OVERLAY, rect: full }, ...audio] };
   });
-  const has = (n: string) => layout.scenes.includes(n);
   const kept = (e.audio ?? []).map((name) => ({ name, kind: '', settings: {}, keep: true }));
-  return { scenes, inputs: [...kept, ...inputs.filter((i) => (i.name !== BOARD || has('Board')) && (i.name !== CARD_START || has('Starting soon')) && (i.name !== CARD_BRB || has('Be right back')) && (i.name !== OVERLAY || scenes.some((s) => FEED_SCENES.includes(s.name))))] };
+  return { scenes, inputs: [...kept, ...inputs.filter((i) => (i.name !== BOARD || has('Board')) && (i.name !== CARD_START || has('Starting soon')) && (i.name !== CARD_BRB || has('Be right back')) && (i.name !== CARD_CODE || has(CODE)) && (i.name !== OVERLAY || scenes.some((s) => FEED_SCENES.includes(s.name))))] };
 }
 
 const transformFor = (r: Rect, cropTop: number) => ({ positionX: r.x, positionY: r.y, rotation: 0, scaleX: 1, scaleY: 1, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: r.w, boundsHeight: r.h, cropTop, cropBottom: 0, cropLeft: 0, cropRight: 0 });
@@ -85,6 +93,7 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
     if (!home) continue;
     prepare.push(req('CreateInput', { sceneName: home.name, inputName: i.name, inputKind: i.kind, inputSettings: i.settings, sceneItemEnabled: false }));
     if (i.kind === 'screen_capture') prepare.push(req('SetInputAudioMonitorType', { inputName: i.name, monitorType: 'OBS_MONITORING_TYPE_NONE' })); // no monitoring: the owner hears his game once, not also through OBS
+    if (home.items.some((x) => x.source === i.name && x.mute)) prepare.push(req('SetInputMute', { inputName: i.name, inputMuted: true }));
     madeIn.add(home.name + '|' + i.name);
   }
   for (const s of want.scenes) for (const it of s.items) {
@@ -106,6 +115,7 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
       const h = items.find((x) => x.source === it.source);
       if (!h) continue;
       const on = it.rect !== null;
+      if (on && !h.enabled && it.mute) commit.push(req('SetInputMute', { inputName: it.source, inputMuted: true })); // again at every showing: a window capture carries its application's sound
       if (h.enabled !== on) commit.push(req('SetSceneItemEnabled', { sceneName: s.name, sceneItemId: h.id, sceneItemEnabled: on }));
       if (!it.rect || it.audio) continue;
       const crop = it.crop && h.srcH > 0 ? Math.round(h.srcH * it.crop) : 0;

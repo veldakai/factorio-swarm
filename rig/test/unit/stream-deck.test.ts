@@ -15,7 +15,7 @@ const S: State = { obs: { connected: true, onAir: 'Focus' }, layout: { focus: 'k
 
 test('keys: every role sends the right command', () => {
   assert.deepEqual(ROLES.map((r) => commandFor(r, S)), [
-    { cmd: 'overview' }, { cmd: 'grid' }, { cmd: 'board' }, { cmd: 'starting' }, { cmd: 'brb' }, { cmd: 'focus', arg: 'owner' },
+    { cmd: 'overview' }, { cmd: 'grid' }, { cmd: 'board' }, { cmd: 'starting' }, { cmd: 'brb' }, { cmd: 'code' }, { cmd: 'focus', arg: 'owner' },
     { cmd: 'focus', arg: 'mira' }, { cmd: 'focus', arg: 'kit' }, null, null, { cmd: 'focus', arg: 'next' }, { cmd: 'focus', arg: 'prev' }, { cmd: 'strip', arg: 'toggle' }, { cmd: 'labels', arg: 'toggle' },
   ]);
 });
@@ -34,6 +34,16 @@ test('keys: faces show the agent name, the scene on air, dim empty slots, a red 
   assert.match(decodeURIComponent(faceSvg(faceFor('focus-1', S))), /<circle[^>]*#e5383b/);
   assert.doesNotMatch(decodeURIComponent(faceSvg(faceFor('focus-2', S))), /<circle/);
   assert.match(decodeURIComponent(faceSvg({ title: 'a<b>&"', sub: '', on: false, dim: false, red: false })), /a&lt;b&gt;&amp;&quot;/);
+});
+
+test('keys: Code is green on air, marked red without a window or when hidden for privacy, unmarked with an older server', () => {
+  const at = (onAir: string, state?: string) => faceFor('code', { ...S, obs: { connected: true, onAir }, ...(state ? { code: { state } } : {}) });
+  assert.deepEqual(at('Code', 'live'), { title: 'Code', sub: '', on: true, dim: false, red: false });
+  assert.deepEqual(at('Focus', 'ready'), { title: 'Code', sub: '', on: false, dim: false, red: false });
+  assert.deepEqual(at('Focus', 'missing'), { title: 'Code', sub: 'no window', on: false, dim: false, red: true });
+  assert.deepEqual(at('Code', 'hidden'), { title: 'Code', sub: 'hidden', on: true, dim: false, red: true });
+  assert.equal(at('Code').red, false);
+  assert.equal(faceFor('code', { obs: { connected: false } }).sub, 'OBS off');
 });
 
 /** A bare WebSocket server for the plugin to register with, like the Stream Deck app. */

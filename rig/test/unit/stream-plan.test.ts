@@ -24,13 +24,13 @@ test('an empty OBS: everything is made hidden first, nothing visible changes in 
   const p = planFor({ scenes: {}, inputs: {} }, desiredState(env()));
   assert.equal(p.needsRefresh, true);
   assert.deepEqual(p.commit, []);
-  assert.equal(types(p.prepare).filter((t) => t === 'CreateScene').length, 6);
+  assert.equal(types(p.prepare).filter((t) => t === 'CreateScene').length, 7);
   assert.ok(p.prepare.filter((r) => r.requestType !== 'CreateScene' && r.requestType !== 'SetInputAudioMonitorType').every((r) => r.requestData!.sceneItemEnabled === false));
   const inputs = p.prepare.filter((r) => r.requestType === 'CreateInput').map((r) => r.requestData!.inputName);
-  assert.deepEqual(inputs.sort(), ['feed:kit@13', 'feed:mira@12', 'feed:owner@11', 'swarm-board', 'swarm-card-brb', 'swarm-card-start', 'swarm-overlay', 'swarm-windows']);
+  assert.deepEqual(inputs.sort(), ['feed:kit@13', 'feed:mira@12', 'feed:owner@11', 'swarm-board', 'swarm-card-brb', 'swarm-card-code', 'swarm-card-start', 'swarm-overlay', 'swarm-windows']);
   // a shared source is created once and then added to the other scenes
   assert.equal(p.prepare.filter((r) => r.requestType === 'CreateInput' && r.requestData!.inputName === 'feed:mira@12').length, 1);
-  assert.equal(p.prepare.filter((r) => r.requestType === 'CreateSceneItem' && r.requestData!.sourceName === 'feed:mira@12').length, 3);
+  assert.equal(p.prepare.filter((r) => r.requestType === 'CreateSceneItem' && r.requestData!.sourceName === 'feed:mira@12').length, 4);
 });
 
 test('nothing changed: an empty plan, at both canvas sizes', () => {
@@ -96,9 +96,9 @@ test('the title bar crop follows the bound window size: none while unbound, then
 test('strip off hides the strip tiles by disabling them; a hidden agent is removed from every scene and its input', () => {
   const d0 = desiredState(env());
   const off = planFor(observedFrom(d0), desiredState(env({ strip: false })));
-  assert.deepEqual(types(off.commit), ['SetSceneItemEnabled', 'SetSceneItemEnabled']);
+  assert.deepEqual(types(off.commit), Array(4).fill('SetSceneItemEnabled'), 'two tiles in Focus and two in Code');
   const gone = planFor(observedFrom(d0), desiredState(env({ agents: { follow: 'play', names: [], hidden: ['kit'] } }, ['mira', 'kit'])));
-  assert.equal(types(gone.commit).filter((t) => t === 'RemoveSceneItem').length, 4);
+  assert.equal(types(gone.commit).filter((t) => t === 'RemoveSceneItem').length, 5);
   assert.equal(types(gone.commit).filter((t) => t === 'RemoveInput').length, 1);
   assert.deepEqual(gone.prepare, []);
 });
@@ -114,8 +114,8 @@ test('only our own sources are removed: the owner\'s own items in the collection
 test('a scene left out of the layout is removed unless it is on air; the overlay stays on top (order fixed)', () => {
   const d = desiredState(env({ scenes: ['Overview', 'Focus'] }));
   const have = observedFrom(desiredState(env()));
-  assert.equal(types(planFor(have, d, 'Grid').commit).filter((t) => t === 'RemoveScene').length, 3);
-  assert.equal(planFor(have, d, 'Board').commit.filter((r) => r.requestType === 'RemoveScene').length, 3);
+  assert.equal(types(planFor(have, d, 'Grid').commit).filter((t) => t === 'RemoveScene').length, 4);
+  assert.equal(planFor(have, d, 'Board').commit.filter((r) => r.requestType === 'RemoveScene').length, 4);
   const noBoard = planFor(have, d, 'Board').commit.filter((r) => r.requestType === 'RemoveScene').map((r) => r.requestData!.sceneName);
   assert.ok(!noBoard.includes('Board'));
   const d2 = desiredState(env());

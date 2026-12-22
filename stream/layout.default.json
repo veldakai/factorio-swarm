@@ -16,11 +16,16 @@
   "focus": "owner",
   "strip": true,
   "labels": true,
+  "code": {
+    "folder": "factorio-swarm",
+    "hide": []
+  },
   "scenes": [
     "Overview",
     "Focus",
     "Grid",
     "Board",
+    "Code",
     "Starting soon",
     "Be right back"
   ]

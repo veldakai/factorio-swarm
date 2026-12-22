@@ -2,7 +2,7 @@
   "SDKVersion": 2,
   "UUID": "com.factorio-swarm.stream",
   "Name": "Factorio Swarm Stream",
-  "Version": "0.1.0.0",
+  "Version": "0.2.0.0",
   "Author": "factorio-swarm",
   "Description": "Switch the Factorio Swarm OBS scenes and focus a game while streaming. Talks only to the local swarm stream control server.",
   "Icon": "imgs/plugin",
@@ -26,7 +26,7 @@
       "UUID": "com.factorio-swarm.stream.role",
       "Name": "Stream key",
       "Icon": "imgs/action",
-      "Tooltip": "Overview, Grid, Board, Focus owner, Focus slot 1 to 4, Next, Previous, Strip or Labels. Choose in the settings below.",
+      "Tooltip": "Overview, Grid, Board, Code, Focus owner, Focus slot 1 to 4, Next, Previous, Strip or Labels. Choose in the settings below.",
       "PropertyInspectorPath": "ui/role.html",
       "Controllers": [
         "Keypad"

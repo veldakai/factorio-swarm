@@ -1,9 +1,9 @@
 // What each Stream Deck key is: its role, the command it sends, and the face it shows for the current state.
 // Pure functions of the control server's state, so they can be tested without a Stream Deck.
-export const ROLES = ['overview', 'grid', 'board', 'starting', 'brb', 'focus-owner', 'focus-1', 'focus-2', 'focus-3', 'focus-4', 'next', 'prev', 'strip', 'labels'] as const;
+export const ROLES = ['overview', 'grid', 'board', 'starting', 'brb', 'code', 'focus-owner', 'focus-1', 'focus-2', 'focus-3', 'focus-4', 'next', 'prev', 'strip', 'labels'] as const;
 export type Role = (typeof ROLES)[number];
 export const ROLE_NAMES: Record<Role, string> = {
-  overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back', 'focus-owner': 'Focus owner',
+  overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back', code: 'Code', 'focus-owner': 'Focus owner',
   'focus-1': 'Focus slot 1', 'focus-2': 'Focus slot 2', 'focus-3': 'Focus slot 3', 'focus-4': 'Focus slot 4', next: 'Next', prev: 'Previous', strip: 'Strip', labels: 'Labels',
 };
 export const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES as readonly string[]).includes(v);
@@ -13,8 +13,9 @@ export type State = {
   layout?: { focus?: string; strip?: boolean; labels?: boolean; owner?: boolean };
   slots?: (string | null)[];
   feeds?: { name: string; state: string }[];
+  code?: { state: string };
 };
-const SCENE: Partial<Record<Role, string>> = { overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back' };
+const SCENE: Partial<Record<Role, string>> = { overview: 'Overview', grid: 'Grid', board: 'Board', starting: 'Starting soon', brb: 'Be right back', code: 'Code' };
 
 /** The command a key press sends; null when the key has nothing to do (an empty slot). */
 export function commandFor(role: Role, s: State): { cmd: string; arg?: string } | null {
@@ -33,7 +34,11 @@ export function faceFor(role: Role, s: State): Face {
   const air = s.obs?.onAir;
   const focusOn = air === 'Focus';
   const f = { title: ROLE_NAMES[role], sub: '', on: false, dim: false, red: false };
-  if (SCENE[role]) f.on = air === SCENE[role];
+  if (SCENE[role]) {
+    f.on = air === SCENE[role];
+    // the red mark: a press shows the card, not the editor (no window with the repository, or hidden because of its title)
+    if (role === 'code') { const st = s.code?.state; f.red = st === 'missing' || st === 'hidden' || st === 'black'; f.sub = st === 'missing' ? 'no window' : st === 'hidden' ? 'hidden' : ''; }
+  }
   else if (role === 'focus-owner') { f.title = 'Owner'; f.dim = s.layout?.owner === false; f.on = focusOn && s.layout?.focus === 'owner'; f.red = s.feeds?.find((x) => x.name === 'owner')?.state === 'black'; }
   else if (role === 'next') f.title = 'Next >';
   else if (role === 'prev') f.title = '< Prev';

@@ -15,19 +15,33 @@ export function overlayPage(): string {
 </style><div id="r"></div><script>
 const LABEL_MIN_PX=${LABEL_MIN_PX};
 const r=document.getElementById('r');
+// The Code scene shows a real desktop window that the control server checks all the time. When that check is gone (the server is dead or
+// lost OBS), this page is the last guard: it covers the whole canvas.
+let canvas=null,code=false,fails=0;
+const cover=()=>{r.innerHTML='<div class="t card" style="left:0;top:0;width:'+canvas.w+'px;height:'+canvas.h+'px;font-size:40px"><b>Code</b><i>back in a moment</i></div>'};
 function show(s){const o=s.overlay;if(!o){r.innerHTML='';return}
+canvas=o.canvas;code=o.tiles.some(t=>t.kind==='code');
 document.body.style.width=o.canvas.w+'px';document.body.style.height=o.canvas.h+'px';
+if(o.cover){cover();return}
 r.innerHTML=o.tiles.map(t=>{const R=t.rect,fs=Math.max(11,Math.round(R.h*0.075)),lfs=Math.max(LABEL_MIN_PX,Math.round(R.h*0.075*(o.labelScale||0.75)));
 const st='left:'+R.x+'px;top:'+R.y+'px;width:'+R.w+'px;height:'+R.h+'px;font-size:'+fs+'px';
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let h='';
-if(t.state==='down'||t.state==='black')h='<div class="t card" style="'+st+'"><b style="font-size:1.6em">'+esc(t.label)+'</b><i>'+(t.state==='down'?'waiting for the game window':'no picture yet')+'</i></div>';
+if(t.kind!=='code'&&(t.state==='down'||t.state==='black'))h='<div class="t card" style="'+st+'"><b style="font-size:1.6em">'+esc(t.label)+'</b><i>'+(t.state==='down'?'waiting for the game window':'no picture yet')+'</i></div>';
 if(o.labels)h+='<div class="t" style="'+st+';font-size:'+lfs+'px;pointer-events:none"><div class="lab" style="opacity:'+(o.labelOpacity||0.8)+'"><b>'+esc(t.label)+'</b>'+(t.line?'<span>'+esc(t.line)+'</span>':'')+'</div></div>';
 return h}).join('')}
 let last='';
-async function poll(){try{const x=await fetch('/state',{cache:'no-store'});const t=await x.text();if(t!==last){last=t;show(JSON.parse(t))}}catch(e){}setTimeout(poll,700)}
+async function poll(){try{const t=await Promise.race([fetch('/state',{cache:'no-store'}).then(x=>x.text()),new Promise((_,no)=>setTimeout(()=>no(new Error('late')),1500))]);fails=0;if(t!==last){last=t;show(JSON.parse(t))}}catch(e){if(++fails>=2&&code){last='';cover()}}setTimeout(poll,700)}
 poll();
 </script>`;
+}
+
+/** Lies under the VS Code window: seen beside a window of another shape, and whenever the window is hidden. */
+export function codeCardPage(): string {
+  return `<!doctype html><meta charset="utf-8"><title>Code</title><style>${BASE_CSS}
+body{background:#0d1117;color:#e6edf3;height:100vh;display:flex;align-items:center;justify-content:center;text-align:center}
+h1{font-size:3vw;font-weight:600;margin:0}p{opacity:.6;font-size:1.3vw}
+</style><div><h1>Code</h1><p>back in a moment</p></div>`;
 }
 
 export function cardPage(title: string): string {

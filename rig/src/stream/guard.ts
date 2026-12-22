@@ -66,6 +66,7 @@ export function requestProblem(type: string, data: Record<string, unknown> | und
     if (typeof d.inputSettings !== 'object' || Array.isArray(d.inputSettings)) return 'inputSettings must be an object';
     return settingsProblem('', d.inputSettings as Record<string, unknown>);
   }
+  if (type === 'SetInputMute' && typeof d.inputMuted !== 'boolean') return 'inputMuted must be true or false';
   if (type === 'GetInputPropertiesListPropertyItems') {
     // listing the 'application' property of the application audio capture crashes OBS 32.1.2 (measured twice): only window lists are asked for
     if (d.propertyName !== 'window') return 'only the window list of a screen capture may be asked for (the application list crashes OBS)';

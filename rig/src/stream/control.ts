@@ -3,13 +3,13 @@
 // header (so a web page cannot post to it), and serves the pages OBS shows (labels and cards) plus a live state stream.
 import http from 'node:http';
 import { NAME_RE } from './layout.ts';
-import { cardPage, overlayPage } from './overlay.ts';
+import { cardPage, codeCardPage, overlayPage } from './overlay.ts';
 
 export const DEFAULT_PORT = 4470;
 export type ArgKind = 'none' | 'onoff' | 'focus' | 'name';
 /** Every command the server will run, and the kind of argument it takes. */
 export const COMMANDS: Record<string, ArgKind> = {
-  status: 'none', check: 'none', apply: 'none', overview: 'none', grid: 'none', board: 'none', starting: 'none', brb: 'none',
+  status: 'none', check: 'none', apply: 'none', overview: 'none', grid: 'none', board: 'none', code: 'none', starting: 'none', brb: 'none',
   focus: 'focus', add: 'name', remove: 'name', rebind: 'name', strip: 'onoff', labels: 'onoff',
 };
 export type Command = { cmd: string; arg?: string };
@@ -57,6 +57,7 @@ export function startControl(engine: Engine, port = DEFAULT_PORT): Promise<Contr
         if (url.pathname === '/overlay') return send(res, 200, overlayPage(), 'text/html');
         if (url.pathname === '/card/starting') return send(res, 200, cardPage('Starting soon'), 'text/html');
         if (url.pathname === '/card/brb') return send(res, 200, cardPage('Be right back'), 'text/html');
+        if (url.pathname === '/card/code') return send(res, 200, codeCardPage(), 'text/html');
         if (url.pathname === '/events') {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
           res.write(`data: ${JSON.stringify(engine.state())}\n\n`);

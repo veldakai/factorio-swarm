@@ -12,7 +12,7 @@ import { RESOLUTIONS, audioCheck, copyAudio, ensureCollection, ensureProfile, la
 
 export const USAGE = `usage: swarm stream serve [--follow SESSION | --no-follow] [--port N]   run the control server (OBS must be running; it reconnects)
        swarm stream status | check | apply                     what OBS holds, what is live or black, make OBS match the layout
-       swarm stream overview | grid | board | starting | brb   put a scene on air
+       swarm stream overview | grid | board | code | starting | brb   put a scene on air (code: the VS Code window with this repository)
        swarm stream focus NAME|owner|next|prev                 one game full screen
        swarm stream add NAME | remove NAME                     show or hide an agent
        swarm stream rebind NAME                                recreate one game capture (the picture stays black)
@@ -61,7 +61,7 @@ export async function startStream(o: { port?: number; follow?: string | null } =
   const ctl = await startControl(engine, p);
   fs.writeFileSync(controlFile(), JSON.stringify({ port: ctl.port, pid: process.pid, started: new Date().toISOString() }) + '\n');
   engine.start();
-  return { port: ctl.port, reused: false, stop: async () => { engine.stop(); await ctl.close(); try { fs.rmSync(controlFile()); } catch { /* gone */ } } };
+  return { port: ctl.port, reused: false, stop: async () => { await engine.stop(); await ctl.close(); try { fs.rmSync(controlFile()); } catch { /* gone */ } } };
 }
 
 async function serve(rest: string[]): Promise<void> {

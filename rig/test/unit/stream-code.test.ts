@@ -1,0 +1,247 @@
+// The Code scene: which VS Code window is shown, and that it is hidden as soon as its title forbids it. Against the fake OBS.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { judgeCode, secretWord, showsFolder } from '../../src/stream/code.ts';
+import { StreamEngine } from '../../src/stream/engine.ts';
+import { requestProblem } from '../../src/stream/guard.ts';
+import { DEFAULT_LAYOUT, feedsOf, parseLayout, tilesFor } from '../../src/stream/layout.ts';
+import { ObsWs } from '../../src/stream/obsws.ts';
+import { overlayPage } from '../../src/stream/overlay.ts';
+import { desiredState, planFor } from '../../src/stream/plan.ts';
+import { fakeObs } from './fake-obs.ts';
+import { sceneModel } from './fake-scenes.ts';
+
+const RULE = { folder: 'factorio-swarm', hide: [] as string[] };
+const vs = (title: string, value = 70) => ({ name: '[Code] ' + title, value });
+const GOOD = 'README.md — factorio-swarm';
+const until = async (what: string, f: () => boolean, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return; await new Promise((r) => setTimeout(r, 5)); } throw new Error('timed out: ' + what); };
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test('titles: the folder must be the folder of the window, not a file or a part of another name', () => {
+  for (const t of ['factorio-swarm', GOOD, '● README.md — factorio-swarm', 'a.ts (Working Tree) — factorio-swarm', 'README.md — factorio-swarm — Work']) assert.equal(showsFolder(t, 'factorio-swarm'), true, t);
+  for (const t of ['', 'factorio-swarm — home-network', 'factorio-swarm.md — home-network', 'README.md — factorio-swarm-private', 'README.md — agentic-factorio', 'README.md - factorio-swarm', 'README.md — factorio-swarm (Workspace)', 'a — b — factorio-swarm', 'Welcome']) assert.equal(showsFolder(t, 'factorio-swarm'), false, t);
+});
+
+test('secret files: the built-in words without case, and the owner\'s own', () => {
+  for (const f of ['.env', '.env.local', '.envrc', 'prod.env', 'credentials.json', 'server.pem', 'tls.KEY', 'id_rsa', 'id_rsa.pub', 'Secrets.yaml', 'api_token.txt']) assert.ok(secretWord(f + ' — factorio-swarm', []), f);
+  assert.equal(secretWord('keys.ts — factorio-swarm', []), undefined);
+  assert.equal(secretWord('Diary.md — factorio-swarm', ['diary']), 'diary');
+});
+
+test('judge: only an allowed VS Code window; unknown, empty or another application is never allowed; the reason never holds a title', () => {
+  assert.deepEqual(judgeCode([vs(GOOD)], RULE, 0), { window: 70, ok: true, why: '', matches: 1 });
+  for (const items of [[], [vs('')], [vs('(null)')], [vs('notes.md — home-network')], [{ name: '[Safari] ' + GOOD, value: 5 }], [{ name: '[Code]', value: 5 }], [vs(GOOD, 0)]]) {
+    const v = judgeCode(items, RULE, 0);
+    assert.deepEqual([v.window, v.ok], [0, false], JSON.stringify(items));
+    assert.doesNotMatch(v.why, /home-network|notes/);
+  }
+  const s = judgeCode([vs('.env — factorio-swarm')], RULE, 70);
+  assert.deepEqual([s.window, s.ok], [70, false]);
+  assert.match(s.why, /"\.env"/);
+  assert.deepEqual([judgeCode(null, RULE, 70).ok, judgeCode(null, RULE, 70).window], [false, 70], 'no answer: hidden, still bound');
+  const two = [vs('a.ts — factorio-swarm', 71), vs(GOOD, 70)];
+  assert.deepEqual([judgeCode(two, RULE, 0).window, judgeCode(two, RULE, 0).matches], [71, 2], 'the first');
+  assert.equal(judgeCode(two, RULE, 70).window, 70, 'a bound window is kept when the order changes');
+  assert.deepEqual([judgeCode([vs('.env — factorio-swarm', 70), vs(GOOD, 71)], RULE, 70).window, judgeCode([vs('.env — factorio-swarm', 70), vs(GOOD, 71)], RULE, 70).ok], [70, false], 'a secret file does not make another window jump in');
+});
+
+test('layout: code defaults, a file from before the Code scene gets it, bad values are named', () => {
+  assert.deepEqual(parseLayout('{}').code, RULE);
+  assert.ok(parseLayout('{"scenes":["Overview"]}').scenes.includes('Code'));
+  assert.deepEqual(parseLayout('{"scenes":["Overview"],"code":{}}').scenes, ['Overview'], 'left out on purpose');
+  assert.deepEqual(parseLayout('{"code":{"folder":"x","hide":["diary"]}}').code, { folder: 'x', hide: ['diary'] });
+  assert.throws(() => parseLayout('{"code":{"folder":" "}}'), /code\.folder/);
+  assert.throws(() => parseLayout('{"code":{"hide":["ok",""]}}'), /code\.hide/);
+  assert.deepEqual(parseLayout(fs.readFileSync(new URL('../../../stream/layout.default.json', import.meta.url), 'utf8')), DEFAULT_LAYOUT);
+});
+
+test('scene: the window full screen over its card, agents as a strip that follows strip on and off, the owner heard, VS Code muted', () => {
+  const c = { w: 1920, h: 1080 };
+  for (const strip of [true, false]) {
+    const layout = { ...DEFAULT_LAYOUT, strip, pages: [{ name: 'dash', label: 'x', url: 'http://127.0.0.1/', w: 640, h: 360 }] };
+    const feeds = feedsOf(layout, ['mira', 'kit']);
+    const tiles = Object.fromEntries(tilesFor('Code', feeds, c, layout).map((t) => [t.feed, t.rect]));
+    assert.deepEqual(tiles.Code, { x: 0, y: 0, ...c });
+    assert.deepEqual([tiles.owner, tiles.dash, !!tiles.mira, !!tiles.kit], [null, null, strip, strip]);
+    const env = { layout, feeds, canvas: c, windows: { owner: 11, mira: 12, kit: 13, Code: 70 }, control: 'http://127.0.0.1:4470', titleCrop: 28 / 748, audio: ['swarm-mic'] };
+    const items = (codeShown: boolean) => desiredState({ ...env, codeShown }).scenes.find((s) => s.name === 'Code')!.items;
+    const on = items(true);
+    assert.deepEqual(on.map((i) => i.source).slice(0, 2), ['swarm-card-code', 'feed:Code@70']);
+    assert.deepEqual([on[1].rect, on[1].crop], [{ x: 0, y: 0, ...c }, undefined]);
+    assert.equal(items(false)[1].rect, null, 'not allowed: disabled');
+    assert.ok(on.some((i) => i.source === 'swarm-mic'));
+    assert.ok(on.find((i) => i.source === 'feed:owner@11')!.rect!.x >= c.w, 'the owner\'s game is heard, parked outside the canvas');
+    const d = desiredState({ ...env, codeShown: true });
+    assert.ok(d.scenes.filter((s) => s.name !== 'Code').every((s) => !s.items.some((i) => /Code|card-code/.test(i.source))), 'in no other scene');
+    assert.deepEqual(d.inputs.find((i) => i.name === 'feed:Code@70')!.settings, { type: 1, window: 70, show_cursor: true, show_hidden_windows: true });
+    const p = planFor({ scenes: {}, inputs: {} }, d);
+    for (const q of p.prepare) assert.equal(requestProblem(q.requestType, q.requestData), undefined);
+    assert.ok(p.prepare.some((q) => q.requestType === 'SetInputMute' && q.requestData!.inputName === 'feed:Code@70' && q.requestData!.inputMuted === true));
+    assert.equal(p.prepare.filter((q) => q.requestType === 'SetInputMute').length, 1, 'nothing else is muted');
+  }
+  assert.match(requestProblem('SetInputMute', { inputName: 'x', inputMuted: 'yes' })!, /true or false/);
+});
+
+/** An engine on a fake OBS whose window titles the test sets. list null: OBS answers the window list with an error. */
+async function rig(first: { name: string; value: number }[] | null, layout: object = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-'));
+  const layoutPath = path.join(dir, 'layout.json');
+  fs.writeFileSync(layoutPath, JSON.stringify({ ...DEFAULT_LAYOUT, ...layout }));
+  const m = sceneModel();
+  const w = { list: first, program: 'Starting soon', titleAt: 0, hiddenAt: 0 };
+  const obs = await fakeObs((t, d) => {
+    switch (t) {
+      case 'GetVersion': return { obsVersion: '32.1.2' };
+      case 'GetVideoSettings': return { baseWidth: 1920, baseHeight: 1080 };
+      case 'GetProfileList': return { currentProfileName: 'Factorio Swarm', profiles: ['Factorio Swarm'] };
+      case 'GetSceneCollectionList': return { currentSceneCollectionName: 'Factorio Swarm', sceneCollections: ['Factorio Swarm'] };
+      case 'GetStreamStatus': case 'GetRecordStatus': case 'GetVirtualCamStatus': return { outputActive: false };
+      case 'GetReplayBufferStatus': throw { code: 604, comment: 'not available' };
+      case 'GetCurrentProgramScene': return { currentProgramSceneName: w.program };
+      case 'SetCurrentProgramScene': w.program = d.sceneName; return {};
+      case 'GetInputPropertiesListPropertyItems':
+        if (!w.list) throw { code: 600, comment: 'no list' };
+        return { propertyItems: [{ itemName: '[Factorio] Factorio: Space Age', itemValue: 12 }, ...w.list.map((i) => ({ itemName: i.name, itemValue: i.value }))] };
+      case 'GetSourceScreenshot': throw { code: 702, comment: 'no picture in the test' };
+      default: { const r = m.handler(t, d); if (t === 'SetSceneItemEnabled' && d.sceneName === 'Code' && !d.sceneItemEnabled) w.hiddenAt = Date.now(); return r; }
+    }
+  });
+  const engine = new StreamEngine({
+    layoutPath, connect: () => ObsWs.connect({ url: obs.url }, 2000), clients: async () => [{ agent: 'mira', running: true, profile: 'watch', window: 12 }],
+    ps: async () => '', play: () => ({ agents: ['mira'], alive: true }), goal: () => undefined, control: 'http://127.0.0.1:4470', tickMs: 50, settleMs: 0, codeEveryMs: 25,
+  });
+  engine.start();
+  const shown = () => (m.scenes.get('Code') ?? []).filter((x) => x.source.startsWith('feed:Code@') && x.enabled).map((x) => x.source);
+  const run = (cmd: string, arg?: string) => engine.run({ cmd, ...(arg ? { arg } : {}) });
+  await until('scenes built', () => (m.scenes.get('Code')?.length ?? 0) > 0);
+  return { engine, m, obs, w, shown, run, state: () => engine.state().code.state, stop: async () => { await engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('engine: the window is captured but disabled until Code goes on air, shown on air muted, disabled again when another scene is chosen', async () => {
+  const r = await rig([vs(GOOD)]);
+  try {
+    await until('captured', () => r.m.inputs.has('feed:Code@70'));
+    assert.deepEqual([r.shown(), r.state()], [[], 'ready']);
+    const res = await r.run('code');
+    assert.match(res.message, /^on air: Code {2}\(live window found\)$/);
+    assert.deepEqual([r.w.program, r.shown(), r.state()], ['Code', ['feed:Code@70'], 'live']);
+    assert.equal(r.m.inputs.get('feed:Code@70')!.muted, true);
+    assert.deepEqual(r.engine.state().overlay.tiles.map((t) => [t.feed, t.label]), [['Code', 'VS Code'], ['mira', 'computer-mira']]);
+    assert.match((await r.run('status')).message, /code\s+live\s+window found/);
+    assert.match((await r.run('check')).message, /VS Code window muted/);
+    assert.ok((await r.run('grid')).ok);
+    assert.deepEqual([r.w.program, r.shown()], ['Grid', []]);
+  } finally { await r.stop(); }
+});
+
+test('engine: a title of another folder or of a secret file hides the window at once with one request; it comes back when the title is fine', async () => {
+  const r = await rig([vs(GOOD)]);
+  try {
+    await r.run('code');
+    for (const [bad, state] of [['.env — factorio-swarm', 'hidden'], ['notes.md — home-network', 'missing'], ['', 'missing']]) {
+      assert.equal(r.shown().length, 1);
+      const t = Date.now();
+      r.w.list = [vs(bad)];
+      await until('hidden: ' + bad, () => r.shown().length === 0);
+      assert.ok(r.w.hiddenAt - t < 250, `hidden after ${r.w.hiddenAt - t} ms (window list read every 25 ms)`);
+      await until('state', () => r.state() === state);
+      await wait(150);
+      assert.deepEqual([r.shown(), r.w.program], [[], 'Code'], 'stays hidden, the scene with its card stays on air');
+      assert.doesNotMatch(JSON.stringify(r.engine.state()) + (await r.run('status')).message, /notes\.md|home-network/, 'titles are not told');
+      r.w.list = [vs(GOOD)];
+      await until('back', () => r.shown().length === 1);
+    }
+    const made = r.obs.requests.filter((x) => x.type === 'CreateInput' && /^feed:Code/.test(x.data.inputName)).map((x) => x.data.inputName);
+    assert.equal(new Set(made).size, made.length, 'no input is made again under a used name: ' + made);
+  } finally { await r.stop(); }
+});
+
+test('engine: no answer to the window list is an unknown title: hidden', async () => {
+  const r = await rig([vs(GOOD)]);
+  try {
+    await r.run('code');
+    assert.equal(r.shown().length, 1);
+    r.w.list = null;
+    await until('hidden', () => r.shown().length === 0);
+    await until('state', () => r.state() === 'hidden');
+  } finally { await r.stop(); }
+});
+
+test('engine: no window: the scene goes on air with its card and says why; the window appears by itself; several windows: the first, and status says so', async () => {
+  const r = await rig([vs('notes.md — home-network', 80)]);
+  try {
+    const res = await r.run('code');
+    assert.ok(res.ok);
+    assert.match(res.message, /missing no VS Code window shows the folder factorio-swarm; the card is shown/);
+    assert.deepEqual([r.shown(), r.state()], [[], 'missing']);
+    assert.ok(![...r.m.inputs.keys()].some((n) => n.startsWith('feed:Code')), 'a window of another folder is never captured');
+    r.w.list = [vs('notes.md — home-network', 80), vs(GOOD, 71), vs('a.ts — factorio-swarm', 70)];
+    await until('shown', () => r.shown()[0] === 'feed:Code@71');
+    assert.match((await r.run('status')).message, /code\s+live\s+window found; 2 VS Code windows show the folder, the first found is used/);
+  } finally { await r.stop(); }
+});
+
+test('engine: Code chosen by hand in OBS shows the card first, then the window after two fresh reads; the owner\'s own word hides', async () => {
+  const r = await rig([vs('diary.md — factorio-swarm')], { code: { folder: 'factorio-swarm', hide: ['Diary'] } });
+  try {
+    await until('captured', () => r.m.inputs.has('feed:Code@70'));
+    r.w.program = 'Code';
+    r.obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName: 'Code' } });
+    await until('on air', () => r.engine.state().obs.onAir === 'Code');
+    await wait(200);
+    assert.deepEqual([r.shown(), r.state()], [[], 'hidden']);
+    r.w.list = [vs(GOOD)];
+    await until('shown', () => r.shown().length === 1);
+  } finally { await r.stop(); }
+});
+
+test('engine: stopping the control server hides the window first, since nobody reads the title any more', async () => {
+  const r = await rig([vs(GOOD)]);
+  await r.run('code');
+  assert.equal(r.shown().length, 1);
+  await r.engine.stop();
+  assert.deepEqual([r.shown(), r.w.program], [[], 'Code']);
+  await r.stop();
+});
+
+test('engine: when OBS closes the connection while the window is up, the state tells the overlay page to cover it', async () => {
+  const r = await rig([vs(GOOD)]);
+  await r.run('code');
+  assert.equal(r.engine.state().overlay.cover, false);
+  await r.obs.close();
+  await until('cover', () => r.engine.state().overlay.cover);
+  await r.stop().catch(() => undefined);
+});
+
+test('overlay page: covers the canvas when told to, and by itself after two failed polls while the Code scene is on air', async () => {
+  const page = overlayPage();
+  const script = page.slice(page.indexOf('<script>') + 8, page.indexOf('</script>'));
+  const play = async (kind: string, cover: boolean) => {
+    let html = '', dead = false;
+    const timers: (() => void)[] = [];
+    const state = { overlay: { canvas: { w: 1920, h: 1080 }, labels: true, cover, tiles: [{ feed: 'x', label: 'LABEL', line: '', state: 'live', kind, rect: { x: 0, y: 0, w: 1920, h: 1080 } }] } };
+    vm.runInNewContext(script, {
+      document: { getElementById: () => ({ set innerHTML(v: string) { html = v; } }), body: { style: {} } },
+      fetch: async () => { if (dead) throw new Error('refused'); return { text: async () => JSON.stringify(state) }; },
+      setTimeout: (f: () => void, ms: number) => { if (ms === 700) timers.push(f); return 0; },
+    });
+    const step = async () => { timers.shift()?.(); await wait(5); };
+    await wait(5);
+    const first = html;
+    dead = true;
+    await step(); const one = html;
+    await step(); const two = html;
+    dead = false;
+    await step();
+    return { first, one, two, back: html };
+  };
+  const c = await play('code', false);
+  assert.ok([c.first, c.one, c.back].every((h) => /LABEL/.test(h)));
+  assert.match(c.two, /width:1920px;height:1080px.*back in a moment/);
+  assert.match((await play('agent', false)).two, /LABEL/, 'game scenes keep their labels');
+  assert.match((await play('code', true)).first, /back in a moment/);
+});

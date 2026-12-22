@@ -3,7 +3,7 @@ import type { ObsItem } from '../../src/stream/plan.ts';
 
 export function sceneModel() {
   const scenes = new Map<string, ObsItem[]>();
-  const inputs = new Map<string, { kind: string; settings: any }>();
+  const inputs = new Map<string, { kind: string; settings: any; muted?: boolean }>();
   let nextId = 1;
   const item = (scene: string, source: string, enabled: boolean) => { const l = scenes.get(scene)!; l.push({ id: nextId++, source, enabled, index: l.length, x: 0, y: 0, w: 1920, h: 1080, boundsType: 'OBS_BOUNDS_NONE', alignment: 0, cropTop: 0, srcH: 1496 }); };
   const find = (d: any) => scenes.get(d.sceneName)!.find((x) => x.id === d.sceneItemId)!;
@@ -22,6 +22,8 @@ export function sceneModel() {
       case 'RemoveSceneItem': { const l = scenes.get(d.sceneName)!; l.splice(l.indexOf(find(d)), 1); l.forEach((x, i) => (x.index = i)); return {}; }
       case 'RemoveInput': inputs.delete(d.inputName); for (const l of scenes.values()) { for (let i = l.length - 1; i >= 0; i--) if (l[i].source === d.inputName) l.splice(i, 1); l.forEach((x, i) => (x.index = i)); } return {}; 
       case 'SetInputAudioMonitorType': return {};
+      case 'SetInputMute': inputs.get(d.inputName)!.muted = d.inputMuted; return {};
+      case 'GetInputMute': return { inputMuted: !!inputs.get(d.inputName)!.muted };
       case 'RemoveScene': scenes.delete(d.sceneName); return {};
       case 'SetSceneItemIndex': { const l = scenes.get(d.sceneName)!; const x = find(d); l.splice(l.indexOf(x), 1); l.splice(d.sceneItemIndex, 0, x); l.forEach((y, i) => (y.index = i)); return {}; }
       default: throw { code: 204, comment: 'unknown request ' + t };
