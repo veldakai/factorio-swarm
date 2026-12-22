@@ -803,7 +803,7 @@
         {
           "id": "charted-place",
           "title": "Placement check only on charted land",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "atomic seed rewrite, tests for not-charted and runLocked seed hiding"
         },
