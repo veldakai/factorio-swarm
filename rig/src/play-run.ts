@@ -19,7 +19,7 @@ import {
   SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, sessionSpend, statusLines, teardown, watchStep, writeSession, GRAFANA,
   type PlayOpts, type Session, type StopDeps, type Want,
-  parseCaps, withCaps, type Caps,
+  parseCaps, withCaps, type Caps, clientKeeper, modelLines,
 } from './play.ts';
 
 const TICK_MS = 5000;
@@ -124,10 +124,30 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   let watch = newWatch(Date.now(), GRACE_MS);
   let stopping: Promise<void> | undefined;
   const restarts = restartTimers(); // pending agent restarts: cleared by a hand-over and by shutdown
+  // lost clients are started again; the password of an adopted session comes from the server settings
+  let clientPassword = '';
+  let startOne: (p: (typeof plan)[number]) => void = () => {}; // the launcher of step 3
+  const keeper = clientKeeper(s, {
+    now: Date.now,
+    running: (n) => { try { return clientRunning(loadClient(n)); } catch { return false; } },
+    start: async (n) => {
+      requireRoom(o.stream && o.streamProfile === 'stream' ? 3 : 1);
+      await staggerClientStart();
+      if (stopping || ceded || gate.handing) throw new Error('the session is stopping or reloading');
+      try { await startClient(n, `127.0.0.1:${s.server.port}`, { size: o.size, attached: false, profile: o.stream ? o.streamProfile : 'background', ...(clientPassword ? { password: clientPassword } : {}) }); }
+      catch (e) { await stopClient(n).catch(() => {}); throw e; } // a half-started one would count as running
+    },
+    stopAgent: async (n) => { (await stopAgents({ ...s, agents: s.agents.filter((a) => a.name === n) }, realStopDeps(GRACE_MS))).forEach(say); },
+    startAgent: (n) => { const p = plan.find((x) => x.name === n); if (p && mayStart(s)) startOne(p); },
+    mayAct: () => !stopping && !ceded && !gate.handing,
+    note: (t) => { note(s, scrub(t, secrets)); say(t); },
+    persist: () => persist(),
+  });
   const shutdown = (why: string): Promise<void> => (stopping ??= (async () => {
     note(s, ` stopping: ${why}`);
     restarts.hold();
     clearInterval(timer);
+    await Promise.race([keeper.settled(), sleep(60_000)]); // a client that is starting is stopped with the others, not left behind
     await streaming?.stop().catch(() => {});
     s.closed = await teardown(s, realStopDeps(30_000));
     s.closed.forEach(say);
@@ -216,6 +236,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
 
     }
     // 3. the agents
+    clientPassword = password || (o.bind.mode === 'local' ? '' : readJson<{ game_password?: string }>(path.join(serverDir(o.name), 'server-settings.json'))?.game_password ?? '');
     if (!adopting) seedAgents(o, s.server.created);
     fs.mkdirSync(sessionDir(o.name), { recursive: true });
     const restartedAt = new Map<string, number[]>(Object.entries(s.restartHistory ?? {}));
@@ -225,12 +246,16 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       children.set(p.name, child);
       const a = s.agents.find((x) => x.name === p.name)!;
       a.pid = child.pid; a.state = 'running'; delete a.exit; delete a.retry;
+      if (a.modelDown) a.modelDown.stale = true;
       let lastSummary = '', lastError = '';
-      for (const stream of [child.stdout, child.stderr]) stream.on('data', (d: Buffer) => { const t = scrub(d.toString('utf8'), secrets); log.write(t); const m = t.match(/^summary .*$/gm); if (m) lastSummary = m[m.length - 1]; const e = t.match(/^swarm: .*$/gm); if (e) lastError = e[e.length - 1].slice(7, 200); });
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', (d: Buffer) => { const t = scrub(d.toString('utf8'), secrets); log.write(t); const m = t.match(/^summary .*$/gm); if (m) lastSummary = m[m.length - 1]; const e = t.match(/^swarm: .*$/gm); if (e) lastError = e[e.length - 1].slice(7, 200); if (children.get(p.name) === child && modelLines(a, t)) persist(); });
       child.on('exit', (code, sig) => {
+        if (children.get(p.name) !== child) { log.end(); return; } // a late exit of a process that was replaced
+        if (a.modelDown) a.modelDown.stale = true;
         const stoppedByUs = a.state === 'stopped';
         a.state = stoppedByUs ? 'stopped' : 'exited'; a.exit = sig ?? `code ${code}`; log.end();
         const why = `agent ${p.name} exited (${a.exit})${lastSummary ? ': ' + lastSummary : ''}`;
+        if (!stoppedByUs && !stopping && keeper.missing(p.name)) { note(s, `${why}; it waits for its client`); persist(); return; }
         const d = restartDecision(restartedAt.get(p.name) ?? [], Date.now(), { stopping: !!stopping, capReached: s.capReached, stoppedByUs });
         if (!d.restart) { if (!stoppedByUs && !stopping) note(s, `${why}; not restarted: ${d.why}`); persist(); return; }
         restartedAt.set(p.name, d.history);
@@ -240,8 +265,10 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         persist();
         const again = (): void => {
           if (stopping || s.capReached || ceded || gate.handing) return;
+          if (a.state === 'running') return; // started meanwhile, with its client
           if (s.paused) { restarts.schedule(p.name, 2000, again); return; } // in a paused game nothing an agent does shows, so its start would fail: it comes back with the game
           delete a.retry;
+          if (keeper.missing(p.name)) { if (!d.slow) restartedAt.get(p.name)?.pop(); persist(); return; } // the wait for the client is no restart
           a.restarts = (a.restarts ?? 0) + 1;
           launch(p, true);
           persist();
@@ -250,6 +277,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       });
       say(`agent ${p.name}: ${again ? 'restarted' : 'started'} (pid ${child.pid}), log ${path.join(sessionDir(o.name), `agent-${p.name}.log`)}`);
     };
+    startOne = (p) => launch(p, true);
     const startAgents = async (): Promise<void> => {
       if (!mayStart(s)) { for (const a of s.agents) { a.state = 'stopped'; delete a.pid; } note(s, `session cap $${s.sessionCap.toFixed(2)} was reached before the reload: no agent started (swarm play reload --session-cap raises it)`); persist(); return; }
       for (const p of plan) {
@@ -301,7 +329,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       const step = (text: string): void => { addReloadStep(s, text); say(text); persist(); };
       const r = await handover({
         step,
-        pauseWatch: async () => { clearInterval(timer); const end = Date.now() + 15_000; while (busy && Date.now() < end) await sleep(100); if (busy) throw new Error('a watch step did not finish in 15 s'); },
+        pauseWatch: async () => { clearInterval(timer); const end = Date.now() + 15_000; while ((busy || keeper.busy()) && Date.now() < end) await sleep(100); if (busy) throw new Error('a watch step did not finish in 15 s'); if (keeper.busy()) throw new Error('a lost client is being started again: reload when it is in game'); },
         resumeWatch: () => startTimer(),
         stopAgents: async () => { const lines = await stopAgents(s, realStopDeps(GRACE_MS)); s.reload!.stoppedAt = Date.now(); return lines; },
         startAgents: async () => { for (const p of plan) { launch(p, true); persist(); await sleep(AGENT_STAGGER_MS); } },
@@ -357,7 +385,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         process.exit(0);
       }
       restarts.release();
-      if (r.restored) for (const n of waiting) { const p = plan.find((x) => x.name === n), a = s.agents.find((x) => x.name === n); if (p && a && a.state === 'exited') launch(p, true); } // the put-back may not have reached the agents: start the ones still down, once
+      if (r.restored) for (const n of waiting) { const p = plan.find((x) => x.name === n), a = s.agents.find((x) => x.name === n); if (p && a && a.state === 'exited' && !keeper.missing(n)) launch(p, true); } // the put-back may not have reached the agents: start the ones still down, once
       s.reload = { ...(s.reload ?? { startedAt: Date.now(), steps: [] }), state: 'failed', error: r.error, restored: r.restored };
       note(s, `reload failed: ${r.error.slice(0, 100)}; ${r.restored ? 'the old supervisor kept the session' : 'RESTORE INCOMPLETE: ' + r.restoreErrors.join('; ').slice(0, 120)}`);
       s.ready = true; persist();
@@ -387,6 +415,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         tileAt = Date.now();
         try { const l = (await import('./obs.ts')).startTile(); if (l.startsWith('tile started')) note(s, `stream: ${l}`); } catch { /* the panel is not worth the session */ }
       }
+      keeper.step(); // never waits for a client start
       const spent = sessionSpend(o.agents, since);
       if (spent >= o.sessionCap && !s.capReached) {
         s.capReached = true;

@@ -268,7 +268,115 @@ export function realCheckDeps(env: Record<string, string | undefined>, available
 
 // ----- the session file: what status and stop read -----
 export type SessionAgent = { name: string; pid?: number; state: 'starting' | 'running' | 'exited' | 'stopped'; exit?: string; /** Times the supervisor started this agent's process again after it exited. */ restarts?: number;
-  /** Set while a restart is pending (not saved as a promise across a reload: the new supervisor starts the agent at once): when it fires and the last "swarm:" line the exit printed. */ retry?: { at: number; reason: string } };
+  /** Set while a restart is pending (not saved as a promise across a reload: the new supervisor starts the agent at once): when it fires and the last "swarm:" line the exit printed. */ retry?: { at: number; reason: string };
+  /** Its model calls fail: since when, the last failure and its error. stale: said by a process that ended; kept briefly so that the restarted one keeps the "since". */
+  modelDown?: { since: number; at: number; error: string; stale?: boolean } };
+
+/** How long after its last failure an ended process's outage still counts as the same one. */
+export const SAME_OUTAGE_MS = 5 * 60_000;
+/** Applies what an agent printed about its model (agent/src/turn.ts) to its entry; true when the entry changed. */
+export function modelLines(a: SessionAgent, text: string, now = Date.now()): boolean {
+  let changed = false;
+  for (const m of text.matchAll(/^swarm-model (up|down (\{.*\}))\s*$/gm)) {
+    changed = true;
+    if (!m[2]) { delete a.modelDown; continue; }
+    let error = '?';
+    try { error = String(JSON.parse(m[2]).error); } catch { /* the line still says down */ }
+    const prev = a.modelDown && (!a.modelDown.stale || now - a.modelDown.at < SAME_OUTAGE_MS) ? a.modelDown : undefined;
+    a.modelDown = { since: prev?.since ?? now, at: now, error };
+  }
+  return changed;
+}
+
+// ----- clients that were lost: started again -----
+/** A client of this session that stopped running. down: it has not been started again yet. owed: its agent waits for it. */
+export type ClientLoss = { down: boolean; since: number; tries: number; nextAt: number; error?: string; backAt?: number; owed: boolean };
+export const CLIENT_DELAYS_MS = [5000, 15_000, 30_000, 60_000, 120_000];
+export const CLIENT_SLOW_MS = 300_000;
+/** A client that stayed up this long after a restart starts from the short pause again. */
+export const CLIENT_STABLE_MS = 10 * 60_000;
+export const clientDelay = (tries: number): number => CLIENT_DELAYS_MS[tries] ?? CLIENT_SLOW_MS;
+
+export type ClientKeeperDeps = {
+  now: () => number;
+  running: (client: string) => boolean;
+  /** Starts the client with the session's options; on failure nothing of it is left running. */
+  start: (client: string) => Promise<void>;
+  /** Ends the agent's process, on purpose (no crash is counted). */
+  stopAgent: (agent: string) => Promise<void>;
+  startAgent: (agent: string) => void;
+  /** False while the session is stopping, reloading or handed over. */
+  mayAct: () => boolean;
+  note: (text: string) => void;
+  persist: () => void;
+};
+
+/**
+ * Looks after the clients this session started. step() is called by the watch and never waits: a lost client's agent is ended, the
+ * client is started again (one at a time, growing pauses, the slow pace for as long as the session runs), and then its agent.
+ */
+export function clientKeeper(s: Session, d: ClientKeeperDeps) {
+  let starting: Promise<void> | undefined;
+  const ending = new Map<string, Promise<void>>();
+  const ours = (name: string) => s.clients.find((c) => c.name === name && c.startedByUs);
+  const lose = (c: Session['clients'][number]): void => {
+    if (c.lost?.down) return;
+    const tries = c.lost?.tries ?? 0, now = d.now();
+    c.lost = { down: true, since: now, tries, nextAt: now + clientDelay(tries), owed: true };
+    d.note(`client ${c.name} is not running any more: starting it again in ${clientDelay(tries) / 1000} s`);
+    ending.set(c.name, d.stopAgent(c.name).catch((e) => d.note(`agent ${c.name}: ${(e as Error).message.slice(0, 80)}`)).finally(() => ending.delete(c.name)));
+    d.persist();
+  };
+  const back = (l: ClientLoss): void => { l.down = false; l.backAt = d.now(); delete l.error; };
+  const recover = async (c: Session['clients'][number]): Promise<void> => {
+    const l = c.lost!;
+    await ending.get(c.name);
+    if (!d.mayAct()) return;
+    l.tries++;
+    d.note(`client ${c.name}: starting it again (try ${l.tries})`);
+    d.persist();
+    try {
+      await d.start(c.name);
+      back(l);
+      d.note(`client ${c.name}: in game again`);
+    } catch (e) {
+      l.error = (e as Error).message.slice(0, 160);
+      l.nextAt = d.now() + clientDelay(l.tries);
+      d.note(`client ${c.name}: start failed, next try in ${clientDelay(l.tries) / 1000} s: ${l.error.slice(0, 80)}`);
+    }
+    d.persist();
+  };
+  return {
+    /** Whether the agent has to wait because its client is gone; marks the loss. */
+    missing(name: string): boolean {
+      const c = ours(name);
+      if (!c) return false;
+      if (!c.lost?.down && d.running(name)) return false;
+      lose(c);
+      return true;
+    },
+    step(): void {
+      if (!d.mayAct()) return;
+      for (const c of s.clients.filter((x) => x.startedByUs)) {
+        const l = c.lost;
+        if (l?.down) {
+          if (starting) continue; // one at a time; a client that is starting counts as running already
+          if (d.running(c.name)) { back(l); d.persist(); }
+          else if (d.now() >= l.nextAt) starting = recover(c).finally(() => { starting = undefined; });
+          continue;
+        }
+        if (!d.running(c.name)) { lose(c); continue; }
+        if (!l) continue;
+        const a = s.agents.find((x) => x.name === c.name);
+        if (l.owed && !s.paused && !s.capReached && !ending.has(c.name)) { l.owed = false; if (a && a.state !== 'running') d.startAgent(c.name); d.persist(); }
+        else if (!l.owed && d.now() - l.backAt! >= CLIENT_STABLE_MS) { delete c.lost; d.persist(); }
+      }
+    },
+    /** Resolves when no client start is under way. */
+    settled: async (): Promise<void> => { await starting; },
+    busy: (): boolean => !!starting,
+  };
+}
 
 export const RESTART_MAX_PER_HOUR = 5;
 export const RESTART_BASE_MS = 5000;
@@ -291,7 +399,7 @@ export function restartDecision(history: number[], now: number, ctx: { stopping:
 export type Session = {
   name: string; supervisor: number; startedAt: string; owners: string[];
   server: { name: string; port: number; seed?: number; bind: Bind; autoPause: boolean; startedByUs: boolean; created: boolean };
-  clients: { name: string; startedByUs: boolean }[]; agents: SessionAgent[];
+  clients: { name: string; startedByUs: boolean; lost?: ClientLoss }[]; agents: SessionAgent[];
   agentCap: number; sessionCap: number; model: string; charter: string; jev: boolean; team: boolean; ownership?: string;
   paused: boolean; humans: string[]; capReached: boolean; notes: string[]; ended?: string; closed?: string[];
   /** The options of the start, so a reload can run the same session again (no secret in it: the password comes from the server settings). */ opts?: PlayOpts;
@@ -707,10 +815,15 @@ export function statusLines(s: Session, live: Live): string[] {
   joinLines(s.server.bind, s.server.port, undefined, s.server.bind.mode !== 'local').forEach((j, i) => l.push((i === 0 ? 'join      ' : '          ') + j));
   l.push(`game      auto-pause ${s.server.autoPause ? 'on' : 'off'}; ${s.paused ? 'PAUSED now (no human online; the agents wait)' : 'running'}`);
   const names = new Set(s.agents.map((a) => a.name));
+  const now = live.now ?? Date.now();
+  const since = (t: number) => `since ${new Date(t).toTimeString().slice(0, 5)} (${age(now - t)})`;
+  for (const c of s.clients) if (c.lost?.down) l.push(`client    ${c.name.padEnd(8)} NOT running ${since(c.lost.since)}; ${c.lost.tries} start${c.lost.tries === 1 ? '' : 's'} tried, next in ${Math.max(0, Math.round((c.lost.nextAt - now) / 1000))} s or under way${c.lost.error ? ': ' + c.lost.error : ''}`);
   l.push(`online    ${live.online ? (live.online.length ? live.online.map((n) => `${n} (${names.has(n) ? 'agent' : 'human'})`).join(', ') : 'nobody') : 'unknown (the server did not answer)'}`);
   for (const a of s.agents) {
-    const state = (a.state === 'exited' ? `exited (${a.exit ?? '?'})` : a.state === 'stopped' ? 'stopped' : !live.alive(a) ? 'not running' : s.paused ? 'paused' : a.state) + (a.restarts ? `, restarted ${a.restarts} time${a.restarts > 1 ? 's' : ''}` : '');
-    if (a.retry && a.state === 'exited') {
+    const lost = s.clients.find((c) => c.name === a.name)?.lost?.down;
+    const down = a.modelDown && !a.modelDown.stale && a.state === 'running' && !s.paused && live.alive(a) ? `model failing ${since(a.modelDown.since)}: ${a.modelDown.error}` : undefined;
+    const state = (lost ? 'waiting for its client' : down ?? (a.state === 'exited' ? `exited (${a.exit ?? '?'})` : a.state === 'stopped' ? 'stopped' : !live.alive(a) ? 'not running' : s.paused ? 'paused' : a.state)) + (a.restarts ? `, restarted ${a.restarts} time${a.restarts > 1 ? 's' : ''}` : '');
+    if (a.retry && a.state === 'exited' && !lost) {
       const wait = Math.max(0, Math.round((a.retry.at - (live.now ?? Date.now())) / 1000));
       const notReady = /not ready|does not answer|still open/.test(a.retry.reason);
       l.push(`agent     ${a.name.padEnd(8)} ${notReady ? 'client not ready' : state}, next try in ${wait} s${a.retry.reason ? ': ' + a.retry.reason : ''}`);

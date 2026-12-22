@@ -202,7 +202,9 @@ calls: [agent-runtime.md](agent-runtime.md#blocked-goals). Without `--stay` stuc
 If the model does not answer (a provider error or a timeout of a model call; a bad key at the start still ends
 the process), the process stays: it says "My AI is not answering, I keep the base fuelled and
 try again.", keeps upkeep going, and asks again after 30 s, 60 s, 120 s, then every 120 s. When it answers it says
-"My AI answers again, back to work." After 15 minutes without a successful call the process ends and the
+"My AI answers again, back to work." While it lasts, `play status` shows
+`model failing since 21:02 (4 min): connection: Connection error.` in place of `running` (the agent prints one line per
+failed call, the supervisor keeps when it began; unit-tested, not yet seen live). After 15 minutes without a successful call the process ends and the
 supervisor restarts it. These waits are not attempts. Known gap: each failed call counts as an offer of a waiting chat line, and the chat reader drops a line after 3 failed offers (about 3 minutes of downtime). If an agent process exits anyway, the supervisor starts it again after 5 s (then 10, 20,
 40, 80 s) for the first 5 restarts in an hour, then every 2 minutes for as long as the session runs (an agent never stays
 dead for the rest of a stream), logging the exit summary line; `play status` shows
@@ -211,6 +213,27 @@ When an agent's hourly cap is spent it says "My AI has used up its allowance for
 answer you when it is back.", keeps upkeep going and looks again every 2 minutes; your chat lines are kept and answered then.
 A request the model refuses costs one failed attempt and a 30 s wait. The supervisor does not restart an agent on session
 stop or when the session cap is reached.
+
+## Lost clients and logout
+
+A client this session started that stops running (a crash, a macOS logout, or `swarm client stop`) is started again by the
+supervisor with the same profile, size and server. Its agent is ended when the loss is seen and started again once the
+client is in game. Status: unit-tested with fakes; not yet seen live.
+
+| What | How |
+| --- | --- |
+| Pauses before each try | 5, 15, 30, 60, 120 s, then every 5 minutes for as long as the session runs; one client at a time |
+| What status shows | `client NAME NOT running since ..`, the tries, the last error; the agent shows `waiting for its client` |
+| Agent restart counts | The wait for a client uses none |
+| Game paused (no human online) or spend cap reached | The client is started; its agent waits for the game, or stays stopped at the cap |
+| While stopping or reloading | Nothing is started. A reload is refused while a client is missing |
+| A client somebody else started | Never started by the session |
+
+**After a logout.** Seen once: the server and the supervisor lived on and the game clients were gone. A client needs a
+logged-in desktop, so tries fail until somebody logs in. Also seen once: agents started by a supervisor from the old login
+session could not resolve `api.anthropic.com` after a reload, while `swarm play stop` and `start` from the new login
+worked. The cause is not proven. Whether an old supervisor can start clients in a new login is not tried either. The remedy
+after logging in again: `./swarm play stop`, then `./swarm play start` with the same name (the saved map continues).
 
 ## Reload (new code, same game)
 
