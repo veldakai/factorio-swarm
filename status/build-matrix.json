@@ -879,16 +879,16 @@
         {
           "id": "look-threats",
           "title": "look_threats: see nests and pollution on the map, and defend in time",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-22",
-          "note": "fixing review findings: reminder channel, own turrets, fed burners, turret goal, fog note"
+          "note": "committed on branch, not landed: swarm land fails only on belt-route timing test under load"
         },
         {
           "id": "fight",
           "title": "fight: attack alerts are noticed, and an agent defends the base with gun and turrets",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-22",
-          "note": "alerts sense, fight tool, attack notice"
+          "note": "committed on branch, not landed: base holds 5 unlanded commits of others, one breaks named-question.test.ts; belt-route timing tests fail under load"
         }
       ]
     },
