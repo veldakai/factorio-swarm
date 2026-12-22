@@ -119,6 +119,8 @@ const sum = (items: { name: string; count: number }[]) => {
   return m;
 };
 const DROP_MAX = 50; // presses of the drop-item key per insert, so the most one call moves that way
+const BAG_FULL = 'your bag is full: put something away first (insert_into a chest), then call again';
+const STACK_CLICKS = 5; // stack clicks sent in one go, about half a second: a stopped call ends between two
 const GUN_KEEP = 2; // magazines left in the own gun when something is armed from it (at least 1)
 
 // Cursor offsets (tiles) select() tries around an entity's position: above it first (tall sprites), then the sides.
@@ -1386,7 +1388,20 @@ export class Player {
    * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
    * Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null; from?: string }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
+    let before: number | undefined;
+    try {
+      before = await this.have(item);
+      return await this.insertItems(e, item, count);
+    } catch (err) {
+      if (!(err instanceof Cancelled)) throw err;
+      await this.stoppedTransfer();
+      const moved = before === undefined ? 0 : Math.max(0, before - (await this.have(item)));
+      return { ok: false, reason: `${err.message}; moved ${moved}${count === undefined ? '' : ` of ${count}`} ${item} before that`, interrupted: err.why, moved };
+    }
+  }
+
+  private async insertItems(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     const r = await this.inReach(e);
     if (!r.ok) return r;
     let start = await this.held(item);
@@ -1398,6 +1413,8 @@ export class Player {
       start = await this.held(item);
       from = "your weapon's ammo slot";
     }
+    // A chest: stacks are moved inside its window, whatever the number.
+    if (!from && /chest/.test(e.name)) return this.fillChest(e, item, count);
     if (count !== undefined && count < start && !from) {
       // Ctrl+click moves a whole stack. For an exact count the target decides where the item goes, and the count is split off
       // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
@@ -1462,7 +1479,8 @@ export class Player {
       if (n < start) {
         const d = await this.dropItems(r.entity, item, Math.min(n, DROP_MAX));
         if (!d.moved) return { ok: false, reason: d.why, moved: 0 };
-        return { ok: true, moved: d.moved, requested: count ?? null, ...(keep ? { kept: `${start - d.moved} ${item} stay in your own gun` } : {}) };
+        const part = count === undefined ? undefined : d.moved < Math.min(n, DROP_MAX) ? `the ${e.name} takes no more: the rest stays in your bag` : d.moved < n ? `one call puts at most ${DROP_MAX} into a ${e.name}: call again for the rest` : undefined;
+        return { ok: true, moved: d.moved, requested: count ?? null, ...(keep ? { kept: `${start - d.moved} ${item} stay in your own gun` } : {}), ...(part ? { why: part } : {}) };
       }
       for (;;) {
         const pick = await this.pickItem(item);
@@ -1477,7 +1495,9 @@ export class Player {
         const t = await this.until(() => this.held(item), (n) => n < last, 800);
         if (!t.held) return { ok: false, reason: 'nothing moved (full, or it does not take this item)', moved: start - last };
         last = t.value;
+        const rest = (await this.self()).cursor?.count ?? 0; // the target took a part of the stack: the hand keeps the rest
         await this.clearCursor();
+        if (rest) return { ok: true, moved: start - last, requested: count ?? null, why: `the ${e.name} took only that much: the rest stays in your bag` };
         if (count === undefined || start - last >= count || last === 0) break;
       }
       return { ok: true, moved: start - last, requested: count ?? null };
@@ -1522,7 +1542,23 @@ export class Player {
    * output (furnace, assembler) or the whole contents (chest). Verified by the inventory growing.
    * Returns what was gained.
    */
-  async takeFrom(e: { name: string; position: Pos }, item?: string, opts: { /** With item: click only a slot of the output, never the input or fuel. */ outputOnly?: boolean } = {}): Promise<Result<{ taken: Record<string, number> }>> {
+  async takeFrom(e: { name: string; position: Pos }, item?: string, opts: { /** With item: click only a slot of the output, never the input or fuel. */ outputOnly?: boolean; /** Exactly this many; 0 or omitted: all. */ count?: number } = {}): Promise<Result<{ taken: Record<string, number>; requested?: number; why?: string }>> {
+    const bagged = async (): Promise<Map<string, number>> => sum((await this.self()).inventory);
+    let before: Map<string, number> | undefined;
+    try {
+      before = await bagged();
+      return opts.count ? await this.takeCount(e, item, opts.count, !!opts.outputOnly) : await this.takeAll(e, item, opts);
+    } catch (err) {
+      if (!(err instanceof Cancelled)) throw err;
+      await this.stoppedTransfer();
+      const taken: Record<string, number> = {};
+      for (const [n, c] of before ? await bagged() : []) if (c > (before!.get(n) ?? 0)) taken[n] = c - (before!.get(n) ?? 0);
+      const got = Object.entries(taken).map(([n, c]) => `${c} ${n}`).join(', ') || 'nothing';
+      return { ok: false, reason: `${err.message}; took ${got} before that`, interrupted: err.why, taken };
+    }
+  }
+
+  private async takeAll(e: { name: string; position: Pos }, item: string | undefined, opts: { outputOnly?: boolean }): Promise<Result<{ taken: Record<string, number> }>> {
     const r = await this.inReach(e);
     if (!r.ok) return r;
     const c = await this.clearCursor();
@@ -1543,7 +1579,7 @@ export class Player {
       if (!aimed.ok) return aimed;
       await this.ctrlClick(aimed.screen);
       const t = await wait();
-      if (!t.held) return { ok: false, reason: 'nothing taken (empty, or no output)' };
+      if (!t.held) return { ok: false, reason: (await this.freeSlots()) === 0 ? BAG_FULL : 'nothing taken (empty, or no output)' };
       return { ok: true, taken: t.value };
     }
     // One item: open the GUI and Ctrl+left-click one slot that holds it. Never click an empty
@@ -1564,9 +1600,202 @@ export class Player {
       if (!spots.length) return { ok: false, reason: 'item not in the entity' };
       await this.ctrlClick(spots[0]); // measured: one Ctrl+click moves every stack of that item
       const t = await wait();
-      if (!t.held) return { ok: false, reason: 'nothing taken' };
+      if (!t.held) return { ok: false, reason: (await this.roomInBag(item)) === 0 ? BAG_FULL : 'nothing taken' };
       return { ok: true, taken: t.value };
     } finally {
+      await this.closeGui().catch(() => {});
+    }
+  }
+
+  // ---------- stacks between the bag and an open window ----------
+
+  /** How many of item this player has on it: bag, hand and ammunition slots (ammunition taken from a chest may land there). */
+  private async have(item: string): Promise<number> {
+    const ammo: [number, string, number][] = await senses.query(this.bridge, AMMO_SLOTS, { player: this.name });
+    return (await this.held(item)) + (Array.isArray(ammo) ? ammo : []).reduce((s, [, n, c]) => s + (n === item ? c : 0), 0);
+  }
+
+  private async bagSlots(): Promise<[number, string, number][]> {
+    const slots = await senses.query(this.bridge, SLOTS, { player: this.name });
+    return Array.isArray(slots) ? slots : [];
+  }
+
+  private async freeSlots(): Promise<number> {
+    const size = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
+    return Math.max(0, size - (await this.bagSlots()).length);
+  }
+
+  private async stackSize(item: string): Promise<number> {
+    return Number(await senses.query(this.bridge, 'local p = prototypes.item[A.item] return tostring(p and p.stack_size or 1)', { item })) || 1;
+  }
+
+  private async roomInBag(item: string): Promise<number> {
+    const stack = await this.stackSize(item);
+    const partial = (await this.bagSlots()).reduce((s, [, n, c]) => s + (n === item ? Math.max(0, stack - c) : 0), 0);
+    return (await this.freeSlots()) * stack + partial;
+  }
+
+  /** Where the slots of the open window and of the bag beside it are, from one read of the screen; a reason when it cannot be read. */
+  private async slotFinder(opened: machines.Opened): Promise<((role: string, slot: number) => Pos | null) | string> {
+    const t = await readTree(this.bridge, this.window.pxPerPt);
+    if (!t) return `cannot read the ${opened.name} window (${lastTreeError() || 'no gui op'}): clicked nothing`;
+    const main = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
+    const sizes: Record<string, number> = { ...Object.fromEntries(Object.entries(opened.inventories).map(([r, s]) => [r, s.size])), character: main };
+    return (role, slot) => (role === 'character' ? characterSlot(t, main, slot) : entitySlot(t, sizes, role, slot))?.at ?? null;
+  }
+
+  /** One modifier held over a few clicks: Left Shift moves the stack under the cursor (right button: half of it), Left Ctrl every stack of its item. */
+  private async modClicks(key: 'Left Shift' | 'Left Ctrl', points: Pos[], button: number = MOUSE.left): Promise<void> {
+    try {
+      await this.seq([
+        { op: 'key', key, down: true }, { op: 'wait', ms: 40 },
+        ...points.flatMap((p) => [
+          { op: 'mouse_move', x: p.x, y: p.y }, { op: 'wait', ms: 30 },
+          { op: 'mouse_button', button, down: true }, { op: 'wait', ms: 30 },
+          { op: 'mouse_button', button, down: false }, { op: 'wait', ms: 30 },
+        ]),
+        { op: 'key', key, down: false },
+      ]);
+    } catch (err) {
+      await this.releaseAll();
+      throw err;
+    }
+  }
+
+  /** The cleanup of a stopped transfer: keys up, an empty hand, the window closed. */
+  private async stoppedTransfer(): Promise<void> {
+    await cleanup(async () => {
+      await this.releaseAll();
+      await this.emptyHand();
+      await this.closeGui();
+    }).catch(() => {});
+  }
+
+  /** Where the hand's stack goes back to before the window closes, while it holds items taken out of the entity. */
+  private owed: Pos | null = null;
+  private async emptyHand(): Promise<void> {
+    if (this.owed && (await this.self()).cursor) await this.putBack(this.owed);
+    this.owed = null;
+    await this.clearCursor();
+  }
+
+  /**
+   * Moves up to want of item between the bag and the window that is open: whole stacks first (one click for all when everything
+   * goes, else a stack click each, a few at a time), then half a stack, then by the hand with single clicks. Counted by what this
+   * player has, so never by what the clicks should have done. why: what stopped it short.
+   */
+  private async moveStacks(o: machines.Opened, roles: string[], item: string, want: number, dir: 'in' | 'out'): Promise<{ moved: number; why?: string }> {
+    const stack = await this.stackSize(item);
+    const at = await this.slotFinder(o);
+    const start = await this.have(item);
+    const moved = async () => Math.abs((await this.have(item)) - start);
+    if (typeof at === 'string') return { moved: 0, why: at };
+    type Slot = { role: string; slot: number; count: number };
+    let why: string | undefined;
+    for (let dud = 0, round = 0; round < 80 && dud < 2; round++) {
+      const done = await moved();
+      const left = want - done;
+      if (left <= 0) break;
+      const w = await this.opened();
+      if (!w) { why = 'the window closed'; break; }
+      const bag = await this.bagSlots();
+      const inBag: Slot[] = bag.filter(([, n]) => n === item).map(([slot, , count]) => ({ role: 'character', slot, count }));
+      const inIt: Slot[] = roles.flatMap((role) => (w.inventories[role]?.items ?? []).filter((i) => i.name === item).map((i) => ({ role, slot: i.slot, count: i.count })));
+      const from = dir === 'in' ? inBag : inIt;
+      const to = dir === 'in' ? inIt : inBag;
+      const toRole = dir === 'in' ? roles[0] : 'character';
+      const toSize = dir === 'in' ? w.inventories[toRole]?.size ?? 0 : Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
+      const taken = new Set((dir === 'in' ? w.inventories[toRole]?.items ?? [] : bag.map(([slot]) => ({ slot }))).map((i) => i.slot));
+      const empty = Array.from({ length: toSize }, (_, i) => i + 1).filter((s) => !taken.has(s));
+      const room = empty.length * stack + to.reduce((s, x) => s + Math.max(0, stack - x.count), 0);
+      if (!from.length) { why = dir === 'in' ? `you have no more ${item}` : `it holds no more ${item}`; break; }
+      if (room <= 0) { why = dir === 'in' ? `the ${o.name} is full: the rest stays in your bag; put it in another chest or place a new one` : BAG_FULL; break; }
+      const point = (s: { role: string; slot: number }) => at(s.role, s.slot);
+      const total = from.reduce((s, x) => s + x.count, 0);
+      const fit: Slot[] = [];
+      let sum = 0;
+      for (const s of [...from].sort((a, b) => b.count - a.count)) {
+        if (fit.length < STACK_CLICKS && sum + s.count <= left && sum < room) { fit.push(s); sum += s.count; }
+      }
+      const small = from.reduce((a, b) => (b.count < a.count ? b : a));
+      const points = (total <= left ? [from[0]] : fit.length ? fit : [small]).map(point);
+      if (points.some((p) => !p)) { why = `cannot find the slot in the ${o.name} window: clicked nothing more`; break; }
+      const half = Math.ceil(small.count / 2);
+      if (total <= left) await this.modClicks('Left Ctrl', points as Pos[]);
+      else if (fit.length) await this.modClicks('Left Shift', points as Pos[]);
+      else if (half <= left && half <= room) await this.modClicks('Left Shift', points as Pos[], MOUSE.right);
+      else {
+        const dest = to.find((x) => x.count + left <= stack) ?? (empty.length ? { role: toRole, slot: empty[0] } : to.find((x) => x.count < stack)!);
+        const q = point(dest);
+        if (!q) { why = `cannot find the slot to put ${item} in: clicked nothing more`; break; }
+        await this.splitByHand(points[0]!, q, small.count, Math.min(left, room), dir === 'out');
+      }
+      const goal = done + (total <= left ? Math.min(total, room) : fit.length ? Math.min(sum, room) : 1);
+      const t = await this.until(moved, (m) => m >= goal, 800);
+      dud = t.value > done ? 0 : dud + 1;
+      if (dud === 2) why = `nothing moved any more (the ${dir === 'in' ? o.name : 'bag'} may be full)`;
+    }
+    return { moved: await moved(), why };
+  }
+
+  /** Exactly n (less than the stack of have at from) to the slot at to, by the hand: all or half of the stack, then single clicks. */
+  private async splitByHand(from: Pos, to: Pos, have: number, n: number, out: boolean): Promise<void> {
+    const hand = async () => (await this.self()).cursor?.count ?? 0;
+    const plan = clickPlan(have, n, n);
+    if (out) this.owed = from;
+    await this.click(from, plan.half ? MOUSE.right : MOUSE.left);
+    const got = (await this.until(hand, (c) => c > 0, 800)).value;
+    if (got) {
+      if (plan.back && got > n) await this.rightClicks(from, got - n, async () => got - (await hand()));
+      const keep = await hand();
+      if (plan.singles) await this.rightClicks(to, plan.singles, async () => keep - (await hand()), n);
+      else if (keep <= n) {
+        await this.click(to);
+        await this.until(hand, (c) => c < keep, 800);
+      }
+    }
+    await this.emptyHand();
+  }
+
+  /** insert_into on a chest: count of item from the bag (omitted: one stack), moved inside its window. */
+  private async fillChest(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null; why?: string }>> {
+    const c = await this.clearCursor();
+    if (!c.ok) return { ...c, moved: 0 };
+    const have = await this.held(item);
+    if (!have) return { ok: false, reason: 'not in inventory', moved: 0 };
+    const want = Math.min(count ?? await this.stackSize(item), have);
+    const o = await this.openEntity(e);
+    if (!o.ok) return { ...o, moved: 0 };
+    try {
+      if (!o.opened.inventories.contents) return { ok: false, reason: `${e.name} has no inventory to put ${item} in`, moved: 0 };
+      const m = await this.moveStacks(o.opened, ['contents'], item, want, 'in');
+      if (!m.moved) return { ok: false, reason: m.why ?? 'nothing moved', moved: 0 };
+      const why = m.moved < want ? m.why : want < (count ?? 0) ? `you had only ${have}` : undefined;
+      return { ok: true, moved: m.moved, requested: count ?? null, ...(why ? { why } : {}) };
+    } finally {
+      await this.emptyHand().catch(() => {});
+      await this.closeGui().catch(() => {});
+    }
+  }
+
+  /** take_from with a count: exactly that many of one item (or all there is), out of the contents or output first. */
+  private async takeCount(e: { name: string; position: Pos }, item: string | undefined, count: number, outputOnly: boolean): Promise<Result<{ taken: Record<string, number>; requested: number; why?: string }>> {
+    const c = await this.clearCursor();
+    if (!c.ok) return c;
+    const o = await this.openEntity(e); // checks reach and walks the few steps the click needs
+    if (!o.ok) return o;
+    try {
+      const roles = Object.keys(o.opened.inventories).filter((r) => r !== 'trash' && (!outputOnly || r === 'output'));
+      const names = [...new Set(roles.flatMap((r) => o.opened.inventories[r].items.map((i) => i.name)))];
+      if (item === undefined && names.length > 1) return { ok: false, reason: `say which item to take: it holds ${names.join(', ')}` };
+      const what = item ?? names[0];
+      if (what === undefined || !names.includes(what)) return { ok: false, reason: item === undefined ? 'nothing taken (empty, or no output)' : 'item not in the entity' };
+      if ((await this.roomInBag(what)) === 0) return { ok: false, reason: BAG_FULL };
+      const m = await this.moveStacks(o.opened, roles, what, count, 'out');
+      if (!m.moved) return { ok: false, reason: m.why ?? 'nothing taken' };
+      return { ok: true, taken: { [what]: m.moved }, requested: count, ...(m.moved < count && m.why ? { why: m.why } : {}) };
+    } finally {
+      await this.emptyHand().catch(() => {});
       await this.closeGui().catch(() => {});
     }
   }

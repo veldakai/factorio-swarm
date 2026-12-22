@@ -1323,13 +1323,14 @@ function movedNote(r: ToolResult, item: string): ToolResult {
   }
   if (asked !== null && r.moved > asked) parts.push(`moved ${r.moved} of ${asked} asked: the whole stack went in`);
   else if (asked !== null && r.moved < asked) parts.push(`moved ${r.moved} of ${asked} asked`);
+  if (typeof r.why === 'string') parts.push(r.why);
   return parts.length ? { ...r, note: parts.join('; ') } : r;
 }
 
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
-    'Put items from your inventory into a chest or machine with Ctrl+click (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). Into a fuel slot, a furnace or an assembling machine a count of 20 or more may go in up to 20 percent short, which is much faster: moved and requested say how many. ' +
+    'Put items from your inventory into a chest or machine with the fast clicks, whole stacks at a time (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). Into a fuel slot, a furnace or an assembling machine a count of 20 or more may go in up to 20 percent short, which is much faster: moved and requested say how many. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
     'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes from that slot, and says so; 2 magazines stay in your gun (1 when it holds 2 or fewer).' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Never more than this many (a lab or turret takes at most 50 per call); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'item']),
@@ -1342,10 +1343,17 @@ export const insertInto: Tool = changing({
 export const takeFrom: Tool = changing({
   name: 'take_from',
   description:
-    'Take the output or contents of a chest or machine into your inventory with Ctrl+click on its window (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
-    'Prefer it to collect furnace or assembler output or empty a chest.' + REACH_NOTE,
-  input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there.' } }, ['name', 'x', 'y']),
-  run: (h, i) => h.takeFrom({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.item as string | undefined),
+    'Take the output or contents of a chest or machine into your inventory with the fast clicks (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
+    'count says how many you want: exactly that many come out, 0 takes all of it. Prefer it to collect furnace or assembler output or empty a chest.' + REACH_NOTE,
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there (with a count: only when it holds one kind of item).' }, count: bounded({ type: 'integer', description: 'How many to take; 0 for all.' }, 0, 100000) }, ['name', 'x', 'y', 'count']),
+  async run(h, i) {
+    const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
+    const n = i.count as number | undefined;
+    const r = n ? await h.takeFrom(e, i.item as string | undefined, { count: n }) : await h.takeFrom(e, i.item as string | undefined);
+    if (!r.ok) return r;
+    const got = Object.values((r.taken ?? {}) as Record<string, number>).reduce((s, c) => s + c, 0);
+    return n && got < n ? { ...r, note: [`took ${got} of ${n} asked`, r.why].filter(Boolean).join('; ') } : r;
+  },
 }, ['inventory', 'at']);
 
 /** The turret window's ammo slot is not in the measured slot layouts (rig/src/layout.ts): ammunition goes in by the fast transfer. */

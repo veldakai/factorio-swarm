@@ -40,11 +40,11 @@ async function ask(role: 'contents' | 'input', count: number, take: (n: number, 
       return { ok: true, item: 'x', count: k };
     },
   });
-  const r = await p.insertInto({ name: role === 'contents' ? 'wooden-chest' : 'stone-furnace', position: { x: 0, y: 0 } }, 'x', count);
+  const r = await p.insertInto({ name: role === 'contents' ? 'cargo-wagon' : 'stone-furnace', position: { x: 0, y: 0 } }, 'x', count);
   return { r, asked };
 }
 
-test('a machine slot may end a fifth short from 20 on; below 20 and in a chest the count is exact', async () => {
+test('a machine slot may end a fifth short from 20 on; below 20 and in a container the count is exact', async () => {
   assert.deepEqual((await ask('input', 20, (_n, min) => min)).asked, [[20, 16]]);
   assert.deepEqual((await ask('input', 19, (_n, min) => min)).asked, [[19, 19]]);
   assert.deepEqual((await ask('contents', 40, (n) => n)).asked, [[40, 40]]);
