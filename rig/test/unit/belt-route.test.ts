@@ -216,6 +216,7 @@ function building() {
       const A = JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]), code: string = r.code;
       const answer = code.includes('string.format') ? Array.from({ length: A.h }, () => '0'.repeat(A.w))
         : code.includes('fluidbox_prototypes') ? { 'transport-belt': belt }
+        : code.includes('#res > 0') ? [] // nearby: no belts stand yet where it would matter
         : code.includes('radius = 0.3') ? A.list.map((c: any) => stands.has(key(c)))
         : code.includes('can_place_entity') ? A.list.map(() => [true, false])
         : code.includes('belt_to_ground_type') ? A.list.map((c: any) => ({ type: 'transport-belt', water: false, hits: {}, ...(stands.has(key(c.position)) ? { there: { name: c.name, direction: 4 } } : {}) }))
