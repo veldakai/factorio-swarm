@@ -177,7 +177,8 @@ Measured (Factorio 2.1.25, background client, three runs, the last on a client t
 
 ## route_belt
 
-Status: working, unit and live tested (`rig/test/live/belt-route.test.ts`). `layRoute(hands, {from, to, underground})`
+Status: working, unit and live tested (`rig/test/live/belt-route.test.ts`; as the first action on a client that had just
+started, that test fails with a few tiles "not placed (blocked or out of reach)"; it passes on a warm one). `layRoute(hands, {from, to, underground})`
 (`rig/src/routines/belt-route.ts`, tool `route_belt`) lays a belt that finds its own way, up to 300 tiles. `lay_belt` stays for
 short straight runs. The pure part, `routeBelt(from, to, ground, options)`, is used by other routines too.
 
