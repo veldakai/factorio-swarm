@@ -347,18 +347,28 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   its output only; on a chest: everything; Ctrl+right on a chest: half of each stack. With
   a chest GUI open, Ctrl+left on a slot moves every stack of that item; on an empty slot it
   moves everything, so never click an empty slot.
-- **`insertInto(entity, item, count?)`**: the result has `requested` and `moved`. A count
-  below what is held is exact: chests, fuel, furnace and assembler inputs take it by slot
-  clicks; turrets and labs by the drop-item key (Z), one item a press with the entity under
-  the cursor, up to 50 (measured on 2.1.25: one press, one item, nothing on the ground;
-  presses sent without waiting for the count were partly lost). Without a count, or above 50,
-  Ctrl+click moves whole stacks, so `moved` can exceed `count`. A turret armed from the
-  weapon's ammo slot leaves 2 magazines there.
+- **`insertInto(entity, item, count?)`**: the result has `requested` and `moved`. With a count
+  below what is held, never more than `count` goes in:
+
+  | Target | How | Count |
+  | --- | --- | --- |
+  | Chest | slot clicks | exact |
+  | Furnace, assembler with a recipe, fuel slot | slot clicks | exact below 20; from 20 up to 20% short when that saves clicks |
+  | Turret, lab | drop-item key (Z), one item a press with the entity under the cursor | exact, at most 50 a call |
+
+  Slot clicks take the whole or half of a bag stack (right click; half rounds up), then
+  put surplus back or add singles, one click each. A quarter is half put into an empty
+  target slot and half of that taken back by a right click. The bag cannot halve twice: it
+  sorts and merges the stacks. Measured on 2.1.25, unloaded machine: 1.2 to 3.6 s for 20
+  to 100 items. An exact count far from a half still costs one click per item of the
+  difference. With no count, or all that is held, Ctrl+click moves whole stacks. If no
+  slot takes a split (no recipe, say), presses are used, never a whole stack. A turret
+  armed from the weapon's ammo slot leaves 2 magazines there.
 - **`releaseAll()`** releases every key and mouse button this Player may hold (it tracks what
   `key`, `click`, `seq` and the rest pressed). `ctrlClick` calls it when its sequence fails.
 - **Slot clicks.** Right click on a slot takes half, or with the same item in hand puts one
-  item. Exact counts are taken by a right click and put-backs, so a count costs one click
-  per item put back. Entity GUI layouts (1280x720, scale 1.25; slots 25 points, hit
+  item. `pick_from_slot` takes an exact count by a right click and put-backs, one click per
+  item put back. Entity GUI layouts (1280x720, scale 1.25; slots 25 points, hit
   anywhere inside): chest slot 1 at (651, 346) 10 per row, furnace input (651, 371), output
   (876, 371), fuel (651, 409); the furnace dialog sits 5 points higher than the chest one.
   Measured since: burner mining drill fuel (651, 379), boiler fuel (651, 346), burner inserter
