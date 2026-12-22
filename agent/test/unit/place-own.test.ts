@@ -121,13 +121,15 @@ async function claimRig() {
 }
 const chest = (x: number, y: number) => ({ name: 'wooden-chest', position: { x, y } });
 
-test('the holder of a chest takes from it inside a teammate\'s claim; a non-owner is refused with the owner and the claim named', async () => {
+test('anyone takes items inside a teammate\'s claim; picking the chest up is refused with the owner and the claim named', async () => {
   const r = await claimRig();
   r.own.record('wooden-chest', { x: 10.5, y: 10.5 });
   const mine = await r.h.takeFrom(chest(10.5, 10.5), 'coal');
   assert.equal(mine.ok, true, JSON.stringify(mine));
   r.a2.record('wooden-chest', { x: 20.5, y: 20.5 }); // a2's chest, inside a2's own claim: a1 is not the holder of it
-  const theirs = await r.h.takeFrom(chest(20.5, 20.5), 'coal');
+  const taken = await r.h.takeFrom(chest(20.5, 20.5), 'coal');
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  const theirs = await r.h.pickUpEntity(chest(20.5, 20.5));
   assert.equal(theirs.ok, false);
   assert.equal(theirs.refused, true);
   assert.match(theirs.reason, /claimed by a2/);
@@ -136,15 +138,15 @@ test('the holder of a chest takes from it inside a teammate\'s claim; a non-owne
   r.done();
 });
 
-test('a chest of nobody on record inside the claim is still refused', async () => {
+test('picking up a chest of nobody on record inside the claim is refused', async () => {
   const r = await claimRig();
-  const out = await r.h.takeFrom(chest(30.5, 30.5), 'coal');
+  const out = await r.h.pickUpEntity(chest(30.5, 30.5));
   assert.equal(out.refused, true);
   assert.match(out.reason, /claimed by a2/);
   r.done();
 });
 
-test('through the tool guard: the placer takes from its own chest in a teammate\'s claim; a non-owner is refused; a human\'s chest outside the claim is free', async () => {
+test('through the tool guard: items are taken from any chest in a teammate\'s claim, only its placer picks it up; a human\'s chest outside the claim is free', async () => {
   const r = await claimRig();
   const tools = guardTools(defaultTools(), r.board, 'a1');
   const take = (x: number, y: number) => tools.get('take_from')!.run(r.h, { name: 'wooden-chest', x, y, item: 'coal', reason: 'fetch coal for my furnaces' }) as Promise<any>;
@@ -152,7 +154,9 @@ test('through the tool guard: the placer takes from its own chest in a teammate\
   const mine = await take(10.5, 10.5);
   assert.equal(mine.ok, true, JSON.stringify(mine));
   r.a2.record('wooden-chest', { x: 20.5, y: 20.5 });
-  const theirs = await take(20.5, 20.5);
+  const taken = await take(20.5, 20.5);
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  const theirs = await tools.get('pick_up_entity')!.run(r.h, { name: 'wooden-chest', x: 20.5, y: 20.5 }) as any;
   assert.equal(theirs.ok, false);
   assert.match(theirs.reason, /claimed by a2/);
   assert.match(theirs.reason, /placed by a2/);

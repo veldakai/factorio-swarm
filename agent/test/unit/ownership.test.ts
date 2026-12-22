@@ -319,11 +319,11 @@ test('refusals (inside another agent\'s claim) are bounded: full reason once per
 test('refusals are capped per run: the MAX_REFUSALS-th is still explained, the next ones get one summary line, one cap event', async () => {
   const r = rig();
   await r.board.claimArea('a2', { x1: 0, y1: 0, x2: 60, y2: 60 }, 'iron line');
-  const take = (i: number) => r.h.takeFrom(at('stone-furnace', 3 + 5 * (i % 10), 3 + 5 * Math.floor(i / 10)), 'coal');
+  const take = (i: number) => r.h.pickUpEntity(at('stone-furnace', 3 + 5 * (i % 10), 3 + 5 * Math.floor(i / 10)));
   for (let i = 0; i < MAX_REFUSALS; i++) assert.match((await take(i)).reason, /claimed by a2/, `refusal ${i + 1}`);
   for (let i = MAX_REFUSALS; i < MAX_REFUSALS + 3; i++) assert.match((await take(i)).reason, new RegExp(`^refused: ${MAX_REFUSALS} refusals in this run`));
   assert.equal(r.board.events('refusal_cap').length, 1);
-  assert.equal(r.f.calls.filter((c) => c[0] === 'takeFrom').length, 0);
+  assert.equal(r.f.calls.filter((c) => c[0] === 'pickUpEntity').length, 0);
   rm(r.dir);
 });
 
