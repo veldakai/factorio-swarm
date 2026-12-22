@@ -303,7 +303,7 @@ test('a tile that holds another thing now leaves the list', async () => {
 test('twenty lone walls get one job turn each, then a line on the board', async () => {
   const s = setup();
   for (let i = 0; i < 20; i++) s.w.alerts.push({ name: 'stone-wall', kind: 'wall', x: 0.5 + (i % 5) * 20, y: 30.5 + Math.floor(i / 5) * 20, tick: 900 });
-  const mira = s.mk('mira');
+  const mira = s.mk('mira', new Memory()); // knows no building: the walls are not judged lone, only worth one try
   await mira.scan();
   s.later(QUIET_MS);
   let turns = 0;

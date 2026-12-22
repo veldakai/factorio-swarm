@@ -9,26 +9,30 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
 import { boardTools, withBoard } from '../../src/board-tools.ts';
 import { lossTracker, LONE_TILES, QUIET_MS } from '../../src/losses.ts';
-import { ToolRegistry } from '../../src/tools.ts';
+import { ToolRegistry, validateInput } from '../../src/tools.ts';
 import { noBoardHands, powerHands } from '../../src/hands-guard.ts';
 
 const turret = (x: number, y: number): Lost => ({ name: 'gun-turret', kind: 'ammo-turret', x, y, tick: 100 });
 
-function setup(lost: Lost[], seen: { name: string; x: number; y: number }[] = []) {
+/** onScreen: the places asked about are on the judging agent's screen, with nothing standing there. */
+function setup(lost: Lost[], seen: { name: string; x: number; y: number }[] = [], onScreen = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assault-')), clock = { t: 1_000_000 };
   const board = new Board(dir, { now: () => clock.t });
   const memory = new Memory();
   for (const p of seen) memory.remember('placed', `${p.name}@${p.x},${p.y}`, { name: p.name, position: { x: p.x, y: p.y } }, { tick: 1, wall: 0 });
-  const read = async (): Promise<LossRead> => ({ tick: 200, position: { x: 0, y: 0 }, lost, hot: [], places: [] });
+  const read = async (asked: { name: string; x: number; y: number }[]): Promise<LossRead> =>
+    ({ tick: 200, position: { x: 0, y: 0 }, lost, hot: [], places: onScreen ? asked.map(({ name, x, y }) => ({ name, x, y, stands: false, ends: [] })) : [] });
   const tracker = lossTracker({ board, agent: 'kit', memory, read, now: () => clock.t });
   const listed = async () => ((await boardTools(board, 'kit').find((t) => t.name === 'board_list')!.run({} as never, { drop: [] })) as unknown as { to_rebuild: string[] }).to_rebuild;
-  return { board, clock, tracker, listed, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  /** The second read asks about what the first one noted. */
+  const scan = async () => { await tracker.scan(); clock.t += 5000; await tracker.scan(); };
+  return { board, clock, tracker, scan, listed, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 const furnace = { name: 'stone-furnace', x: 0, y: 0 };
 
 test('a turret far from every building is named once and not rebuilt; at exactly the distance it stays', async () => {
-  const s = setup([turret(LONE_TILES, 0), turret(0, LONE_TILES + 1), turret(0, LONE_TILES + 3)], [furnace, { name: 'transport-belt', x: 0, y: 45 }, { name: 'small-electric-pole', x: 1, y: 45 }]);
-  await s.tracker.scan();
+  const s = setup([turret(LONE_TILES, 0), turret(0, LONE_TILES + 1), turret(0, LONE_TILES + 3)], [furnace, { name: 'small-electric-pole', x: 1, y: 45 }]);
+  await s.scan();
   assert.deepEqual(await s.listed(), [`1 gun-turret round ${LONE_TILES}, 0`]);
   assert.match(s.tracker.told()!, /2 gun-turret round 0, 4[23]/);
   assert.equal(s.tracker.told(), undefined);
@@ -40,7 +44,7 @@ test('a turret far from every building is named once and not rebuilt; at exactly
 
 test('an outpost whose drills were destroyed too keeps its turrets on the list', async () => {
   const s = setup([{ name: 'burner-mining-drill', kind: 'mining-drill', x: 100, y: 100, tick: 100 }, turret(110, 100)], [furnace]);
-  await s.tracker.scan();
+  await s.scan();
   assert.match((await s.listed()).join(), /gun-turret/);
   assert.equal(s.tracker.told(), undefined);
   s.end();
@@ -49,12 +53,68 @@ test('an outpost whose drills were destroyed too keeps its turrets on the list',
 test('an old entry leaves the list on the next read, and entries are taken off by place', async () => {
   const s = setup([], [furnace]);
   await s.board.losses('mira', (b) => { b.list.push({ ...turret(129, 128), at: s.clock.t }, { ...turret(5, 5), at: s.clock.t }); });
-  await s.tracker.scan();
+  await s.scan();
   assert.deepEqual(await s.listed(), ['1 gun-turret round 5, 5']);
   const tool = boardTools(s.board, 'kit').find((t) => t.name === 'board_list')!;
   const r = await tool.run({} as never, { drop: [{ x: 4, y: 4, radius: 3, reason: 'owner: not there' }] }) as unknown as { dropped: number; to_rebuild: string[] };
   assert.equal(r.dropped, 1);
   assert.deepEqual(r.to_rebuild, []);
+  s.end();
+});
+
+test('belts, inserters and pumpjacks anchor a place, standing or lost, and it stays anchored', async () => {
+  for (const name of ['transport-belt', 'fast-underground-belt', 'inserter', 'pumpjack']) {
+    const standing = setup([turret(50, 0)], [furnace, { name, x: 52, y: 0 }]);
+    await standing.scan();
+    assert.match((await standing.listed()).join(), /gun-turret/, name);
+    standing.end();
+  }
+  const lost = setup([turret(50, 0), { name: 'transport-belt', kind: 'transport-belt', x: 52, y: 0, tick: 100 }], [furnace]);
+  await lost.scan();
+  assert.match((await lost.listed()).join(), /gun-turret/);
+  await lost.board.losses('kit', (b) => { b.list = b.list.filter((l) => l.kind === 'ammo-turret'); });
+  lost.clock.t += 5000;
+  await lost.tracker.scan();
+  assert.match((await lost.listed()).join(), /gun-turret/);
+  lost.end();
+});
+
+test('a place off the judging screen is not called lone (drills not remembered there)', async () => {
+  const s = setup([turret(110, 100)], [furnace], false);
+  await s.scan();
+  assert.match((await s.listed()).join(), /gun-turret/);
+  assert.equal(s.tracker.told(), undefined);
+  s.end();
+});
+
+test('drop through the registry: objects pass validation; bad radius, reason or too many are refused and drop nothing', async () => {
+  const s = setup([], [furnace]);
+  await s.board.losses('mira', (b) => { b.list.push({ ...turret(5, 5), at: s.clock.t }); });
+  const reg = new ToolRegistry().add(...boardTools(s.board, 'kit'));
+  const tool = reg.get('board_list')!;
+  const call = async (drop: unknown[]) => {
+    assert.equal(validateInput(tool.input_schema, { drop }), null);
+    return await tool.run({} as never, { drop }) as unknown as { ok: boolean; dropped?: number };
+  };
+  const good = { x: 5, y: 5, radius: 1, reason: 'owner said so' };
+  for (const bad of [{ ...good, radius: 1e9 }, { ...good, radius: 0.5 }, { ...good, radius: 30.5 }, { ...good, reason: ' ' }, { ...good, x: '5' }])
+    assert.equal((await call([good, bad])).ok, false, JSON.stringify(bad));
+  assert.equal((await call(Array(31).fill(good))).ok, false);
+  assert.equal((await s.listed()).length, 1);
+  assert.equal((await call(Array(30).fill({ ...good, radius: 30 }))).dropped, 1);
+  s.end();
+});
+
+test('an assault spot is forgotten once its loss was judged: a base turret there later is rebuilt', async () => {
+  const lost = [turret(10, 0)];
+  const s = setup(lost, [furnace]);
+  await s.board.assaultTurret('kit', { x: 10, y: 0 });
+  await s.scan();
+  assert.deepEqual(await s.listed(), []);
+  lost[0] = { ...turret(10, 0), tick: 150 };
+  s.clock.t += 5000;
+  await s.tracker.scan();
+  assert.deepEqual(await s.listed(), ['1 gun-turret round 10, 0']);
   s.end();
 });
 

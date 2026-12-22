@@ -120,7 +120,7 @@ function bounded<T extends Prop>(p: T, min: number, max: number): T {
 
 /** Properties the tool reads itself (the chat tool's places): any shape passes validation. Kept here so the schema stays strict-ready. */
 const looseProps = new WeakSet<Prop>();
-const loose = <T extends Prop>(p: T): T => { looseProps.add(p); return p; };
+export const loose = <T extends Prop>(p: T): T => { looseProps.add(p); return p; };
 
 /** Checks input against the schema subset we use. Returns a one-line problem, or null. */
 export function validateInput(schema: Schema, input: unknown): string | null {

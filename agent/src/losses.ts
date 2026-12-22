@@ -24,8 +24,8 @@ export const MAX_JOB = 30;
 /** A turret or wall that falls farther than this from every building that is not defence protects nothing: it is not rebuilt. */
 export const LONE_TILES = 40;
 const DEFENCE = new Set(['ammo-turret', 'electric-turret', 'wall', 'gate']);
-/** What a defence piece can stand for. Belts, inserters and poles are not here: a turret's magazine feed has them too. */
-const ANCHOR = /mining-drill|furnace|assembling-machine|boiler|steam-engine|offshore-pump|^pump$|^lab$|chest|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo/;
+/** What a defence piece can stand for: a belt, inserter or pumpjack may feed or supply it, standing or lost. Poles are not here. */
+const ANCHOR = /mining-drill|furnace|assembling-machine|boiler|steam-engine|offshore-pump|^pump$|^lab$|chest|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo|belt|splitter|inserter|pumpjack/;
 const SCAN_EVERY_MS = 5000;
 /** The timer's read: a "destroyed" alert stays in the player's list for 30 s only, whatever the agent is doing meanwhile. */
 export const WATCH_MS = 10_000;
@@ -36,7 +36,7 @@ const CHEAP = new Set(['wall', 'gate', 'transport-belt', 'pipe', 'pipe-to-ground
 /** A group given up this often is dropped: the job's turns are capped for good. */
 export const GIVE_UPS = 2;
 
-export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean };
+export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean };
 
 const BELT = /transport-belt$/;
 const LINE_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'inserter', 'electric-pole', 'mining-drill', 'pipe', 'pipe-to-ground']);
@@ -92,13 +92,21 @@ const seenAnchors = (memory: Memory): (Pos & { name?: string })[] => [
     .flatMap((e) => (e.position ? [{ ...e.position, ...(e.name ? { name: e.name } : {}) }] : [])))),
 ];
 
-/** Turrets an assault put down are no losses; a defence piece far from every other building is marked lone. */
-function judgeDefence(book: LossBook, memory: Memory): void {
+/**
+ * Turrets an assault put down are no losses (the spot is forgotten once judged, so a base turret built there later is one). A defence
+ * piece is marked lone only when its place is on the judging agent's screen and it knows no building near; once one was near, never.
+ */
+function judgeDefence(book: LossBook, memory: Memory, read: LossRead): void {
   const anchors = [...seenAnchors(memory), ...book.anchors, ...book.list].filter((p) => p.name && ANCHOR.test(p.name)) as Pos[];
   for (const l of book.list) {
     if (l.done || !DEFENCE.has(l.kind)) continue;
-    if (l.kind === 'ammo-turret' && book.assault.some((t) => same(t, l))) l.done = true;
-    else if (anchors.length) l.lone = !anchors.some((p) => dist(p, l) <= LONE_TILES); // knowing no building at all says nothing
+    if (l.kind === 'ammo-turret' && book.assault.some((t) => same(t, l))) {
+      l.done = true;
+      book.assault = book.assault.filter((t) => !same(t, l));
+      continue;
+    }
+    if (anchors.some((p) => dist(p, l) <= LONE_TILES)) { l.anchored = true; delete l.lone; }
+    else if (!l.anchored && anchors.length && read.places.some((p) => p.name === l.name && same(p, l))) l.lone = true; // knowing no building at all says nothing
   }
 }
 
@@ -126,8 +134,9 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
   for (const lost of read.lost) {
     if (!BUILDINGS.has(lost.kind) || !base.some((p) => dist(p, lost) <= FAR_TILES)) continue;
     let l = book.list.find((x) => x.name === lost.name && same(x, lost));
-    if (l?.done && lost.tick > l.tick) { book.list.splice(book.list.indexOf(l), 1); l = undefined; } // destroyed again
-    if (!l) book.list.push((l = { ...lost, at: now }));
+    let anchored: boolean | undefined;
+    if (l?.done && lost.tick > l.tick) { anchored = l.anchored; book.list.splice(book.list.indexOf(l), 1); l = undefined; } // destroyed again
+    if (!l) book.list.push((l = { ...lost, at: now, ...(anchored ? { anchored } : {}) }));
     if (l.done) continue;
     const known = { ...(lost.direction !== undefined ? { direction: lost.direction } : {}), ...(lost.recipe ? { recipe: lost.recipe } : {}), ...(lost.underground ? { underground: lost.underground } : {}) };
     Object.assign(l, known);
@@ -140,7 +149,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     if (!l.done && solid.some((p) => dist(p, l) <= NEAR_TILES && !same(p, l))) l.near = true;
     if (!l.done) recall(l);
   }
-  judgeDefence(book, memory);
+  judgeDefence(book, memory, read);
   book.list = book.list.slice(-MAX_KEPT);
   book.hot = [...book.hot.filter((h) => now - h.at < QUIET_MS && !read.hot.some((p) => dist(p, h) < 4)), ...read.hot.map((p) => ({ x: p.x, y: p.y, at: now }))].slice(-100);
 }

@@ -812,7 +812,7 @@ export class Board {
       const now = this.now();
       const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], assault: s.assault ?? [], anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now) };
       const out = f(book);
-      s.losses = book.list; s.hot = book.hot;
+      s.losses = book.list; s.hot = book.hot; s.assault = book.assault;
       return out;
     });
   }
