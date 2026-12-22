@@ -5,7 +5,10 @@ import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, arena } from './fixture.ts';
-import { lookResearchScreen, startResearch, feedLab, modalOpen } from '../../src/research.ts';
+import { Looks } from '../../src/looks.ts';
+import { Memory } from '../../src/memory.ts';
+import { researchDuty } from '../../../agent/src/research-duty.ts';
+import { lookResearchScreen, researchGlance, startResearchAll, startResearch, feedLab, modalOpen } from '../../src/research.ts';
 
 const ctx = await connect();
 const { p, truth } = ctx;
@@ -70,7 +73,7 @@ test('look at the research screen: queue, available technologies with cost, matc
   assert.deepEqual(v.available.map((t) => t.name), truthNames);
   assert.ok(v.available.length >= 5);
   assert.deepEqual(Object.keys(v).sort(), ['available', 'by_action', 'current', 'queue', 'researched']); // only what the screen shows
-  assert.deepEqual(Object.keys(automation).sort(), ['name', 'packs', 'progress', 'seconds', 'units']);
+  assert.deepEqual(Object.keys(automation).sort(), ['name', 'packs', 'progress', 'seconds', 'units', 'unlocks']);
   assert.deepEqual(v.by_action, []); // the three trigger technologies are done in this fixture
   assert.equal((await p.self()).opened, 'none');
   await screenIsClosed();
@@ -99,6 +102,29 @@ test('startResearch: automation becomes the force current research; a second one
   assert.equal(look.view.current?.name, 'automation');
   assert.deepEqual(look.view.queue, ['automation', 'lamp']);
   await resetResearch();
+});
+
+test('two technologies in one visit; then the duty on an empty queue offers what can be started, and the state line says LABS IDLE', async () => {
+  await resetResearch(); await sleep(500);
+  const t0 = Date.now();
+  const r = await startResearchAll(p, ['automation', 'lamp', 'no-such-thing']);
+  console.log(`three names, ${Date.now() - t0} ms: ${JSON.stringify(r)}`);
+  assert.ok(!r.ok && /no-such-thing: unknown technology/.test(r.reason), JSON.stringify(r));
+  assert.deepEqual((await truthResearch()).queue, ['automation', 'lamp']);
+  await screenIsClosed();
+
+  await resetResearch(); await sleep(500);
+  const looks = new Looks(p, new Memory());
+  const duty = researchDuty({
+    glance: () => researchGlance(p), goals: async () => ['launch a rocket'],
+    view: async () => { const v = await looks.technologies({ refresh: true }); return v.ok ? v.value : undefined; },
+    packs: async () => ['automation-science-pack'],
+  });
+  assert.match((await duty.line())!, /LABS IDLE/);
+  const job = await duty.job();
+  console.log(job);
+  assert.match(job!, /labs stand idle[\s\S]*- automation \(unlocks/);
+  await screenIsClosed();
 });
 
 test('startResearch fails with a reason and changes nothing', async () => {
