@@ -105,6 +105,11 @@ test('flow: a trailing gap is idle, and a wait span names why', () => {
   assert.match(formatFlow([r]).join('\n'), /waiting: no coal \(\+1 more\)/);
 });
 
+test('flow: a long sleep that ends in an upkeep span stays idle, but for its last 90 seconds', () => {
+  const r = gapped(span('upkeep', 2400, 2400, { 'swarm.upkeep_ran': true }));
+  assert.ok((r.by.upkeep ?? 0) <= 90.5, String(r.by.upkeep));
+});
+
 test('flow: a gap that ends at an upkeep span is visible work, any other gap is idle', () => {
   const r = run([
     { at: 0, model: 1, tools: [{ name: 'walk_to', secs: 1 }] },

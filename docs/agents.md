@@ -344,7 +344,8 @@ time, 60 ticks per second); "guess" marks a target nobody has shown to be reacha
 Idle means the character does nothing visible: a model call is pending, an explicit `wait`, or
 harness time between spans. A harness wait (`team_wait`, `stuck_wait`) is idle and listed with
 its reason. A final sequence or upkeep round counts as active only for the time its span
-covers; an upkeep span has no length, so it covers the time back to the previous span. Walking, mining, hand-crafting (queue time from the recipe, a lower
+covers; an upkeep span has no length, so it covers the time
+back to the previous span, at most 90 s. Walking, mining, hand-crafting (queue time from the recipe, a lower
 bound), GUI gestures, looks and the coded fuel round all count as active. A routine's own time
 is active: `gather` mines at hand speed (2 s per ore), `refuel_round` walks, so no routine
 waits internally. Waiting for a model answer costs little because the operator is quick; the
