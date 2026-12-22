@@ -685,3 +685,9 @@
 {"at":"2026-12-22T21:24:39.875Z","item":"session-spend","phase":"accepted"}
 {"at":"2026-12-22T21:27:01.946Z","item":"hands-reliability","phase":"review","agent":"ts-builder","model":"claude-sonnet-5-6","note":"landed: cancel test, lay_belt next step; live walk-and-retry 5/5 one-sided belt, 0/2 belts both sides; awaiting review"}
 {"at":"2026-12-22T21:32:08.213Z","item":"repair-duty","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"safe to repeat all night: full bag, part reserve, reminders, backoff, failed walk"}
+{"at":"2026-12-22T21:43:31.161Z","item":"repair-duty","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed 7e3667d..7ba7ae1, awaiting reviewer"}
+{"at":"2026-12-22T21:43:49.727Z","item":"repair-duty","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 7e3667d..7ba7ae1 before loading into game"}
+{"at":"2026-12-22T21:44:43.360Z","item":"ammo-from-stock","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"board stocks and arming from the team's chests"}
+{"at":"2026-12-22T21:50:11.558Z","item":"repair-duty","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"closing reviewer findings: live duty observation, keepReserve test, backoff end, merged ran"}
+{"at":"2026-12-22T21:52:09.299Z","item":"stack-transfer","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"whole-stack insert_into, take_from with count"}
+{"at":"2026-12-22T21:54:27.966Z","item":"near-coordinates","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"resolve name plus x,y to the near entity in hand tools"}

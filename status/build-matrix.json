@@ -243,6 +243,13 @@
           "state": "done",
           "changed": "2026-12-22",
           "note": "reload at or over the session cap must not start agents"
+        },
+        {
+          "id": "ammo-from-stock",
+          "title": "Agents arm themselves from the team's chests",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "board stocks and arming from the team's chests"
         }
       ]
     },
@@ -332,7 +339,21 @@
           "title": "Agents repair damaged turrets and belts, track play",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "safe to repeat all night: full bag, part reserve, reminders, backoff, failed walk"
+          "note": "closing reviewer findings: live duty observation, keepReserve test, backoff end, merged ran"
+        },
+        {
+          "id": "stack-transfer",
+          "title": "Chest transfers move whole stacks",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "whole-stack insert_into, take_from with count"
+        },
+        {
+          "id": "near-coordinates",
+          "title": "A tool call finds the thing meant beside its coordinates",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "resolve name plus x,y to the near entity in hand tools"
         }
       ]
     },
