@@ -64,6 +64,9 @@ export function planSeconds(entities: { recipe?: string }[]): number {
   return Math.min(210, 30 + 2 * entities.length + 4 * entities.filter((e) => e.recipe).length);
 }
 
+/** The body glides on after a walk has ended (measured: up to 0.42 tiles), so an entry at the very edge of reach may be out of it when its turn comes. */
+const DRIFT = 0.5;
+
 type Item = PlanEntry & { index: number; proto: Proto; position: Pos; box: Box; turns: boolean };
 type Hit = { name: string; type: string; position: Pos; natural: boolean };
 type There = { name: string; direction: number; end?: 'input' | 'output'; recipe?: string };
@@ -313,7 +316,7 @@ export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResul
       if (s0) return s0;
       const [v, body] = await Promise.all([h.view(), h.self()]);
       if (!body.reach) return 'no character';
-      const box = clickBox(h.window, h.ptsPerTile(v), await h.guiRects(body.scale)), reach = Math.min(body.reach.build, body.reach.reach);
+      const box = clickBox(h.window, h.ptsPerTile(v), await h.guiRects(body.scale)), reach = Math.min(body.reach.build, body.reach.reach) - DRIFT;
       const spot = badSpots.size < 6 ? bestStand(body.position, work.map((i) => i.position), box, reach, standable) : null;
       let here = body.position;
       if (spot && dist(spot, here) > 0.3) {

@@ -16,6 +16,7 @@ import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts
 import { layBelt, placeInserter, DIRS, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
+import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
@@ -24,7 +25,7 @@ import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waite
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
 import { powerLine, withPower } from './power-feedback.ts';
-import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, sizeOf } from './hands-guard.ts';
+import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, sizeOf } from './hands-guard.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -731,6 +732,42 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
   },
 }, ['inventory', 'around', 'at']); // builds, turns and sets recipes; ore and map facts are unchanged
 
+/** A failed entry as the model reads it. */
+const failedOut = (list: { name: string; position: { x: number; y: number }; reason: string }[]) => {
+  const f = first(list, MAX_LISTED);
+  return { ...(f.list.length ? { failed: f.list.map((e) => ({ name: e.name, at: pos1(e.position), reason: e.reason })) } : {}), ...(f.omitted ? { failed_not_listed: f.omitted } : {}) };
+};
+
+/** The route_belt tool: a belt that finds its own way. */
+export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'route_belt',
+  description:
+    `Lay a belt from one tile to another that finds its own way over charted land (up to ${MAX_RUN} tiles): few turns, round water, cliffs, buildings and trees, and with undergrounds true under a belt, pipe or other gap of up to 4 tiles. ` +
+    'Looks at the land on the map, chooses the path, checks your bag for all of it, then builds and reads every tile back. Use lay_belt for a short straight run on open ground. ' +
+    'It never joins another belt: both end tiles must be free. With dry_run true it only says the length, what it needs and what is missing. ' +
+    'Call it again with the same ends to finish or repair a run. Returns tiles, turns, needs, placed, end (the last tile and the way it faces). Fails with "the last tile X,Y is taken", "no way for a belt" or "the bag is short of".',
+  input_schema: schema({
+    from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
+    to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
+    end_direction: { type: 'string', description: 'The way the last belt faces, for example into a machine; "any" keeps the way the run was going.', enum: ['any', ...DIRS] },
+    undergrounds: { type: 'boolean', description: 'true: may use underground belts (2 for each crossing).' },
+    dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
+  }),
+  routine: { name: ROUTE_BELT.name, version: ROUTE_BELT.version },
+  // The path is not known before the look: the ends are judged here, every belt on the way again by the guarded hands.
+  effect: { cells: (i) => [['from_x', 'from_y'], ['to_x', 'to_y']].map(([a, b]) => ({ x1: Number(i[a]) - 1, y1: Number(i[b]) - 1, x2: Number(i[a]) + 1, y2: Number(i[b]) + 1 })) },
+  deadlineSeconds: () => ROUTE_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
+  async run(h, i) {
+    const hook = orDied(h, interrupted);
+    const r = await layRoute(routeHands(h), {
+      from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, underground: i.undergrounds === true, dryRun: i.dry_run === true,
+      ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), ...(hook ? { interrupted: hook } : {}),
+    });
+    const { failed, already, end, endDirection, cleared, ...rest } = r;
+    return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(end ? { end: { ...end, faces: endDirection } } : {}), ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed) } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
+
 export const setupPower: Tool = changing({
   name: 'setup_power',
   description:
@@ -1429,7 +1466,7 @@ export const lookShore: Tool = {
 export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean> } = {}): ToolRegistry {
   return new ToolRegistry().add(
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(buildPlanTool(opts.interrupted)), withReason(routeBeltTool(opts.interrupted)), setupPower, craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore,

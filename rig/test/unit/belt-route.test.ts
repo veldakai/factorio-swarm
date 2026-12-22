@@ -1,0 +1,199 @@
+// Unit: the pure belt router (paths, turns, undergrounds, speed), the split into parts, and layRoute's way through failures on fake hands.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Ground, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
+import { dirBetween, opposite, vec, type Dir } from '../../src/build.ts';
+import { Memory } from '../../src/memory.ts';
+import type { PlanEntry } from '../../src/routines/build-plan.ts';
+
+const P = (x: number, y: number) => ({ x, y });
+const wall = (g: Ground, x0: number, y0: number, x1: number, y1: number, bits = TAKEN) => { for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) mark(g, P(x, y), bits); };
+const tile = (e: PlanEntry) => P(Math.floor(e.x), Math.floor(e.y));
+
+/** Follows the items: every belt hands over to the next entry, an entrance to its exit at most `max` tiles further, and nothing stands on taken ground. */
+function follows(r: Route, g: Ground, from: { x: number; y: number }, to: { x: number; y: number }, max = 4) {
+  assert.deepEqual(tile(r.entities[0]), from);
+  assert.deepEqual(tile(r.entities.at(-1)!), to);
+  r.entities.forEach((e, i) => {
+    assert.ok(!(cellAt(g, tile(e)) & TAKEN), `${e.name} on taken ground at ${e.x},${e.y}`);
+    const n = r.entities[i + 1];
+    if (!n) return;
+    const d = vec(e.direction!), dx = n.x - e.x, dy = n.y - e.y, step = Math.abs(dx) + Math.abs(dy);
+    assert.deepEqual([Math.sign(dx), Math.sign(dy)], [d.x + 0, d.y + 0], `entry ${i} faces ${e.direction}, the next lies elsewhere`);
+    assert.notEqual(n.direction, opposite(e.direction!));
+    if (e.underground === 'input') { assert.equal(n.underground, 'output'); assert.equal(n.direction, e.direction); assert.ok(step >= 2 && step - 1 <= max, `passes under ${step - 1}`); }
+    else assert.equal(step, 1);
+    if (n.underground === 'input') assert.equal(n.direction, e.direction, 'an entrance is fed from behind');
+  });
+}
+const good = (r: ReturnType<typeof routeBelt>): Route => { assert.ok(r.ok, JSON.stringify(r)); return r; };
+
+test('open ground: as long as it must be, one turn, all belts, the bill counts them', () => {
+  const g = groundOf(-5, -5, 40, 40);
+  const r = good(routeBelt(P(0, 0), P(20, 10), g));
+  follows(r, g, P(0, 0), P(20, 10));
+  assert.deepEqual([r.length, r.turns, r.undergrounds, r.bill], [31, 1, 0, { 'transport-belt': 31 }]);
+  assert.equal(good(routeBelt(P(0, 3), P(9, 3), g)).turns, 0);
+});
+
+test('round a wall: no belt touches it, few turns', () => {
+  const g = groundOf(0, 0, 40, 40);
+  wall(g, 15, 5, 15, 39);
+  const r = good(routeBelt(P(5, 20), P(30, 20), g));
+  follows(r, g, P(5, 20), P(30, 20));
+  assert.deepEqual([r.length, r.turns, r.undergrounds], [26 + 2 * 16, 2, 0]);
+});
+
+test('few turns: a staircase of the same length is not taken, a small detour saves turns', () => {
+  const g = groundOf(0, 0, 60, 60);
+  for (let i = 0; i < 6; i++) wall(g, 10 + 6 * i, 30, 10 + 6 * i, 30); // posts on the straight line
+  const r = good(routeBelt(P(2, 30), P(55, 30), g));
+  follows(r, g, P(2, 30), P(55, 30));
+  assert.ok(r.turns <= 4, `${r.turns} turns`);
+});
+
+test('across a belt: with an underground pair when allowed, otherwise round it, otherwise a reason that says so', () => {
+  const g = groundOf(0, 0, 30, 30);
+  wall(g, 15, 0, 15, 29);
+  const r = good(routeBelt(P(5, 10), P(25, 10), g, { underground: 4 }));
+  follows(r, g, P(5, 10), P(25, 10));
+  assert.deepEqual([r.undergrounds, r.turns, r.bill['underground-belt'], r.length], [1, 0, 2, 21]);
+  const no = routeBelt(P(5, 10), P(25, 10), g);
+  assert.ok(!no.ok && /allow undergrounds/.test(no.reason), JSON.stringify(no));
+});
+
+test('a gap of 4 tiles is passed, one of 5 is not (the reach of the pair, at the boundary)', () => {
+  for (const [width, ok] of [[4, true], [5, false]] as const) {
+    const g = groundOf(0, 0, 30, 12);
+    wall(g, 10, 0, 10 + width - 1, 11);
+    const r = routeBelt(P(2, 5), P(27, 5), g, { underground: 4 });
+    assert.equal(r.ok, ok, `gap ${width}: ${JSON.stringify(r).slice(0, 120)}`);
+    if (r.ok) follows(r, g, P(2, 5), P(27, 5));
+  }
+});
+
+test('an underground belt already on the axis is never joined; across the axis it may be passed', () => {
+  const g = groundOf(0, 0, 30, 12);
+  wall(g, 12, 0, 13, 11);
+  wall(g, 12, 0, 13, 11, UNDER_EW);
+  assert.equal(routeBelt(P(2, 5), P(27, 5), g, { underground: 4 }).ok, false);
+  const h = groundOf(0, 0, 30, 12);
+  wall(h, 12, 0, 13, 11);
+  wall(h, 12, 0, 13, 11, UNDER_NS);
+  follows(good(routeBelt(P(2, 5), P(27, 5), h, { underground: 4 })), h, P(2, 5), P(27, 5));
+});
+
+test('an entrance needs a straight feed: after a turn one belt comes first, and an exit goes straight on', () => {
+  const g = groundOf(0, 0, 30, 30);
+  wall(g, 0, 10, 29, 11);
+  const r = good(routeBelt(P(3, 9), P(20, 20), g, { underground: 4, arrive: 'east' }));
+  follows(r, g, P(3, 9), P(20, 20)); // the row 9 lies right at the wall: it has to step back to dive
+  assert.equal(r.undergrounds, 1);
+});
+
+test('no path, a taken end, an end that is not charted: each says which', () => {
+  const g = groundOf(0, 0, 20, 20);
+  wall(g, 10, 0, 10, 19, UNKNOWN);
+  const a = routeBelt(P(2, 2), P(17, 2), g, { underground: 4 });
+  assert.ok(!a.ok && /^no way for a belt from 2,2 to 17,2/.test(a.reason), JSON.stringify(a));
+  mark(g, P(3, 3), TAKEN);
+  const b = routeBelt(P(3, 3), P(5, 5), g);
+  assert.ok(!b.ok && /first tile 3,3 is taken/.test(b.reason));
+  const c = routeBelt(P(2, 2), P(10, 5), g);
+  assert.ok(!c.ok && /last tile 10,5 is not charted yet/.test(c.reason));
+  assert.ok(!routeBelt(P(2, 2), P(40, 2), g).ok, 'outside what was looked at counts as unknown');
+});
+
+test('the last belt faces endDirection and is never entered from the front', () => {
+  const g = groundOf(0, 0, 30, 30);
+  for (const end of ['north', 'east', 'south', 'west'] as Dir[]) {
+    const r = good(routeBelt(P(3, 15), P(20, 15), g, { endDirection: end, underground: 4 }));
+    follows(r, g, P(3, 15), P(20, 15));
+    assert.equal(r.entities.at(-1)!.direction, end);
+    const [a, b] = r.entities.slice(-2);
+    assert.notEqual(dirBetween(tile(a), tile(b)), opposite(end));
+  }
+});
+
+test('one tile: a single belt; trees are gone round when that is cheap and cleared when it is not', () => {
+  const g = groundOf(0, 0, 30, 30);
+  assert.deepEqual(good(routeBelt(P(4, 4), P(4, 4), g, { endDirection: 'south' })).entities, [{ name: 'transport-belt', x: 4.5, y: 4.5, direction: 'south' }]);
+  wall(g, 15, 0, 15, 29, NATURAL);
+  const r = good(routeBelt(P(5, 10), P(25, 10), g, { underground: 4 }));
+  assert.deepEqual([r.length, r.undergrounds], [21, 0], 'one tree is cheaper than a dive or a long way round');
+});
+
+test('200 tiles over broken ground in under 100 ms', () => {
+  const g = groundOf(0, 0, 232, 132);
+  let s = 7;
+  for (let i = 0; i < 2500; i++) { s = (s * 1103515245 + 12345) % 2147483648; mark(g, P(s % 232, Math.floor(s / 232) % 132), TAKEN); }
+  for (const p of [P(16, 60), P(215, 70)]) g.cells[p.y * g.w + p.x] = 0;
+  wall(g, 100, 20, 101, 131);
+  routeBelt(P(16, 60), P(100, 10), g, { underground: 4 }); // the first run compiles
+  const t0 = performance.now();
+  const r = good(routeBelt(P(16, 60), P(215, 70), g, { underground: 4 }));
+  const ms = performance.now() - t0;
+  follows(r, g, P(16, 60), P(215, 70));
+  assert.ok(r.length >= 200);
+  assert.ok(ms < 100, `${ms} ms`);
+});
+
+test('parts: never more than one call takes, a pair stays together, nothing is lost', () => {
+  const b = (n: number): PlanEntry[] => Array.from({ length: n }, (_, x) => ({ name: 'transport-belt', x, y: 0 }));
+  const list = [...b(59), { name: 'underground-belt', x: 59, y: 0, underground: 'input' as const }, { name: 'underground-belt', x: 62, y: 0, underground: 'output' as const }, ...b(3)];
+  assert.deepEqual(parts(list).map((p) => p.length), [59, 5]);
+  assert.deepEqual(parts(list).flat(), list);
+  assert.deepEqual(parts(b(120)).map((p) => p.length), [60, 60]);
+});
+
+// ----- layRoute -----
+
+function hands(o: { bag?: Record<string, number>; rows?: (a: any) => string[]; over?: Record<string, unknown> } = {}) {
+  const st = { released: 0, placed: [] as string[], maps: 0 };
+  const h: any = {
+    name: 'a1', window: { w: 1280, h: 720 }, ptsPerTile: () => 48,
+    self: async () => ({ tick: 5, position: P(0, 0), render_mode: 'game', cursor: null, reach: { build: 10, reach: 10 }, scale: 1, inventory: Object.entries(o.bag ?? {}).map(([name, count]) => ({ name, count })) }),
+    view: async () => ({ position: P(0, 0) }), guiRects: async () => [],
+    closeGui: async () => ({ ok: true }), closeMap: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), releaseAll: async () => { st.released++; },
+    place: async (item: string) => { st.placed.push(item); return { ok: false, reason: 'fake' }; },
+    bridge: { raw: async (r: any) => {
+      const A = JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]);
+      const answer = r.code.includes('string.format') ? (o.rows ?? ((a: any) => Array.from({ length: a.h }, () => '0'.repeat(a.w))))(A)
+        : r.code.includes('fluidbox_prototypes') ? { 'underground-belt': { name: 'underground-belt', item: 'underground-belt', max_underground: 5, box: { left_top: P(-0.4, -0.4), right_bottom: P(0.4, 0.4) } } } : [];
+      return { ok: true, result: JSON.stringify(answer) };
+    } },
+    looks: { memory: new Memory(), map: async (a: any) => { st.maps++; return { ok: true, value: { rect: a } }; } },
+    ...o.over,
+  };
+  return { h: h as RouteHands, st };
+}
+
+test('layRoute dry run: the path, what it needs and what is missing; the land off the screen is looked at on the map; nothing is built', async () => {
+  const { h, st } = hands({ bag: { 'transport-belt': 10 } });
+  const r = await layRoute(h, { from: P(0, 0), to: P(29, 0), underground: true, dryRun: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([r.tiles, r.needs, r.missing, r.end, r.endDirection], [30, { 'transport-belt': 30 }, { 'transport-belt': 20 }, P(29, 0), 'east']);
+  assert.deepEqual([st.maps, st.placed.length], [1, 0]);
+  const go = await layRoute(h, { from: P(0, 0), to: P(29, 0), underground: true });
+  assert.ok(!go.ok && /short of 20 transport-belt/.test(go.reason), JSON.stringify(go));
+  assert.equal(st.placed.length, 0);
+});
+
+test('layRoute: no path is tried once more on a wider look; a taken end is not', async () => {
+  const walled = (a: any) => Array.from({ length: a.h }, () => Array.from({ length: a.w }, (_, x) => (a.x + x === 15 ? '7' : '0')).join(''));
+  const { h, st } = hands({ rows: walled });
+  const r = await layRoute(h, { from: P(0, 0), to: P(29, 0), underground: true });
+  assert.ok(!r.ok && /^no way for a belt/.test(r.reason), JSON.stringify(r));
+  assert.equal(st.maps, 2);
+  const t = hands({ rows: (a) => Array.from({ length: a.h }, () => '1'.repeat(a.w)) });
+  const u = await layRoute(t.h, { from: P(0, 0), to: P(29, 0), underground: true });
+  assert.ok(!u.ok && /first tile 0,0 is taken/.test(u.reason));
+  assert.equal(t.st.maps, 1);
+});
+
+test('layRoute: a sense that throws ends as a reason with the keys released', async () => {
+  const { h, st } = hands({ over: { closeGui: async () => { throw new Error('senses: character is nil'); } } });
+  const r = await layRoute(h, { from: P(0, 0), to: P(9, 0), underground: false });
+  assert.ok(!r.ok && r.reason === 'no character', JSON.stringify(r));
+  assert.ok(st.released > 0);
+});

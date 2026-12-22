@@ -11,6 +11,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 |---|---|---|
 | `gather` | 3 | working; live tests pass on a peaceful map (see below); version 3 and the amount-based time limit not run live yet |
 | `build_plan` | 1 | working; live tests pass (see below) |
+| `route_belt` | 1 | working; unit and live tests pass (see below) |
 | `power` | 5 | continues a plant the agent knows of or sees (see below); live run recorded below |
 
 ## gather
@@ -172,6 +173,33 @@ Measured (Factorio 2.1.25, background client, three runs, the last on a client t
 |---|---|
 | 20 mixed entities (drill, belts, underground pair, furnaces, inserters, poles, assembler with recipe), 2 trees | 16.2, 18.7 and 21.9 s: 0.81, 0.93 and 1.09 s an entity |
 | 24 belts, 35 tiles away | 18.1, 18.8 and 18.7 s, map look and walk included |
+
+## route_belt
+
+Status: working, unit and live tested (`rig/test/live/belt-route.test.ts`). `layRoute(hands, {from, to, underground})`
+(`rig/src/routines/belt-route.ts`, tool `route_belt`) lays a belt that finds its own way, up to 300 tiles. `lay_belt` stays for
+short straight runs. The pure part, `routeBelt(from, to, ground, options)`, is used by other routines too.
+
+| Step | What happens |
+|---|---|
+| Look | The land between the ends (16 tiles beside it, then 60 when there is no way) is opened on the map; only charted land counts |
+| Path | Cheapest path: a tile costs 1, a turn 2, a tree to clear 4, an underground pair 8 |
+| Check | The whole bill against the bag. Short: nothing is built, `missing` lists the rest. `dry_run` always ends here |
+| Build | `buildPlan`, 60 pieces at a time, in the order the items travel |
+
+| Rule | Why |
+|---|---|
+| Both end tiles must be free | It never joins a standing belt |
+| No belt in front of a standing belt's end, or where an inserter or drill takes or drops | The items would mix |
+| An underground pair passes under at most 4 tiles, is fed from behind, and never shares its axis with a standing pair | A side feed fills one lane; a pair in between would join the wrong end |
+
+The path is remembered by its ends (also in the resume file), so the same call again finishes a run that was stopped, or mends
+holes in it. When nothing of it stands any more, it plans anew.
+
+Not handled: splitters, joining a standing belt, faster belts.
+
+Measured (Factorio 2.1.25, background client): 69 tiles round a lake and under a belt, 65 pieces: 40.4 s, 2 turns, one pair; the
+same call again 3.8 s; three belts mended 15.3 s. 200 tiles over broken ground are planned in about 10 ms.
 
 ## Facing
 
@@ -354,7 +382,8 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `refuel_round` | before every machine | ok, `interrupted: "chat"`, rows so far, the rest "not visited" |
 | `wait_until`, filler | at the top of every filler round (steps are 10 s at most, idle sleeps 5 s) | the wait ends, result says "stopped because a chat line is waiting" |
 | `build_plan` | before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
-| `setup_power`, belts, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
+| `route_belt` | as `build_plan` | the same; the same call continues it |
+| `setup_power`, `lay_belt`, other builds | not checked: a half-built plant is worse than a late answer | the line waits for the end |
 
 The signal is `Ears.waiting()` (`agent/src/ears.ts`), passed down as an `interrupted` callback. It is only a pre-filter: any chat
 line by someone who is neither this agent nor another agent counts; the model step that follows decides what it means.
@@ -384,6 +413,7 @@ task's own time limit).
 | `refuel_round` | 240 s + 30 s |
 | `setup_power` | 170 s + 30 s |
 | `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
+| `route_belt` | 240 s + 30 s |
 | `wait_until` | its `max_seconds` (at most 150) + 60 s |
 
 Not safe to abandon: nothing can cancel a running routine, so a deadline that still fires stops the task (keys released).

@@ -1,0 +1,399 @@
+// Routine route_belt (plain code, no model): finds a way for a belt over the charted land and builds it. routeBelt is the pure part: a
+// shortest path on a tile grid that prefers few turns, goes round what stands there and dives under it with an underground pair when that
+// is allowed. lookGround reads the grid (charted land only, after the map was opened there), layRoute builds the path with buildPlan.
+// Pre: the belts in the bag, a character. Post (ok): every tile of the path holds its belt, read back. The path is remembered by its two
+// ends, so the same call again finishes or repairs it. Expected situations come back as a result, never a throw.
+import type { Player } from '../player.ts';
+import { viewRect, type Looks } from '../looks.ts';
+import { CHARTED, query, type Box, type Pos } from '../senses.ts';
+import { centre, DIR_NUM, DIRS, dirOf, NOT_CHARTED, opposite, protos, tileOf, vec, type Dir } from '../build.ts';
+import { buildPlan, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
+
+export const ROUTE_BELT = { name: 'route_belt', version: 1 } as const;
+export const BELT = 'transport-belt', UNDER = 'underground-belt';
+
+// ---------- the grid ----------
+
+/** What a tile means to a belt, as bits. */
+export const TAKEN = 1; // no belt on the surface
+export const UNDER_NS = 2, UNDER_EW = 4; // an underground belt runs or ends here on that axis: another one on the same axis would join it
+export const NATURAL = 8; // a tree or rock: can be cleared, so it costs a little
+/** Not on the map: nothing is known, neither above nor below. */
+export const UNKNOWN = TAKEN | UNDER_NS | UNDER_EW;
+/** A rectangle of tiles; everything outside it is UNKNOWN. */
+export type Ground = { x: number; y: number; w: number; h: number; cells: Uint8Array };
+export const groundOf = (x: number, y: number, w: number, h: number): Ground => ({ x, y, w, h, cells: new Uint8Array(w * h) });
+export const cellAt = (g: Ground, t: Pos): number => {
+  const cx = t.x - g.x, cy = t.y - g.y;
+  return cx < 0 || cy < 0 || cx >= g.w || cy >= g.h ? UNKNOWN : g.cells[cy * g.w + cx];
+};
+export const mark = (g: Ground, t: Pos, bits: number): void => {
+  const cx = t.x - g.x, cy = t.y - g.y;
+  if (cx >= 0 && cy >= 0 && cx < g.w && cy < g.h) g.cells[cy * g.w + cx] |= bits;
+};
+export const copyGround = (g: Ground): Ground => ({ ...g, cells: g.cells.slice() });
+
+// ---------- the path ----------
+
+export type RouteOptions = {
+  /** Most tiles an underground pair may pass under (4 for the basic belt); 0 or absent: stay on the surface. */
+  underground?: number;
+  /** The way items already travel when they reach `from`. */
+  arrive?: Dir;
+  /** The way the last belt faces. Default: the way the run was going. */
+  endDirection?: Dir;
+};
+export type Route = {
+  ok: true;
+  /** In the order items travel, ready for buildPlan. */
+  entities: PlanEntry[];
+  /** Tiles from end to end, those passed underground included. */
+  length: number; turns: number; undergrounds: number;
+  bill: Record<string, number>;
+  cost: number;
+};
+export type NoRoute = { ok: false; reason: string; at?: Pos };
+
+// Costs in tiles of belt. A turn is worth a detour of 2, a dive one of 8 (two undergrounds cost as much iron as about ten belts), a tree one of 4.
+const TURN = 2, DIVE = 8, CLEAR = 4;
+
+/** The cheapest belt path from one tile to another, both ends included. Pure: the same ground gives the same path. */
+export function routeBelt(from: Pos, to: Pos, ground: Ground, o: RouteOptions = {}): Route | NoRoute {
+  const A = tileOf(from), B = tileOf(to), { w, h, cells } = ground;
+  for (const [t, what] of [[A, 'first'], [B, 'last']] as const) {
+    const c = cellAt(ground, t);
+    if (c === UNKNOWN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is ${NOT_CHARTED}`, at: t };
+    if (c & TAKEN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is taken`, at: t };
+  }
+  if (A.x === B.x && A.y === B.y) {
+    const direction = o.endDirection ?? o.arrive ?? 'east';
+    if (o.arrive && direction === opposite(o.arrive)) return { ok: false, reason: 'the last belt would face back the way the items come', at: B };
+    return { ok: true, entities: [{ name: BELT, ...centre(A), direction }], length: 1, turns: 0, undergrounds: 0, bill: { [BELT]: 1 }, cost: 1 };
+  }
+  const max = o.underground ?? 0;
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // in the order of DIRS
+  const axis = [UNDER_NS, UNDER_EW, UNDER_NS, UNDER_EW];
+  const bx = B.x - ground.x, by = B.y - ground.y;
+  const goal = by * w + bx, end = o.endDirection ? DIRS.indexOf(o.endDirection) : -1;
+  // A state is a tile, the way items arrive on it, and whether it is the far end of a dive (it can only go straight on).
+  const N = w * h * 8;
+  const cost = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+  const heap = new Heap();
+  const left = (x: number, y: number) => Math.abs(x - bx) + Math.abs(y - by);
+  const push = (cell: number, d: number, dived: number, c: number, p: number, x: number, y: number) => {
+    const s = (cell * 4 + d) * 2 + dived;
+    if (c >= cost[s] || (cell === goal && end >= 0 && (end === (d + 2) % 4 || (dived && end !== d)))) return;
+    cost[s] = c; prev[s] = p;
+    heap.push(c + left(x, y) + (cell === goal && end >= 0 && end !== d ? TURN : 0), s);
+  };
+  const ax = A.x - ground.x, ay = A.y - ground.y, first = ay * w + ax;
+  const starts = o.arrive ? [DIRS.indexOf(o.arrive)] : [0, 1, 2, 3];
+  for (const d of starts) { const s = (first * 4 + d) * 2; cost[s] = 1; heap.push(1 + left(ax, ay), s); }
+  let last = -1;
+  while (heap.size) {
+    const s = heap.pop();
+    if (done[s]) continue;
+    done[s] = 1;
+    const dived = s & 1, d = (s >> 1) & 3, cell = s >> 3;
+    if (cell === goal) { last = s; break; }
+    const x = cell % w, y = (cell - x) / w, c = cost[s];
+    for (let q = 0; q < 4; q++) {
+      if (q === (d + 2) % 4 || (dived && q !== d) || (cell === first && !o.arrive && q !== d)) continue;
+      const nx = x + DX[q], ny = y + DY[q];
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const n = ny * w + nx;
+      if (!(cells[n] & TAKEN)) push(n, q, 0, c + 1 + (q !== d ? TURN : 0) + (cells[n] & NATURAL ? CLEAR : 0), s, nx, ny);
+    }
+    // A dive goes on the way the items arrive: an entrance fed from the side takes only one lane. The first tile qualifies when it is known what feeds it.
+    if (max < 1 || dived || (cell === first && !o.arrive) || (cells[cell] & axis[d])) continue;
+    for (let k = 1; k <= max + 1; k++) {
+      const nx = x + DX[d] * k, ny = y + DY[d] * k;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) break;
+      const n = ny * w + nx;
+      if (cells[n] & axis[d]) break;
+      if (k >= 2 && !(cells[n] & TAKEN)) push(n, d, 1, c + k + DIVE + (cells[n] & NATURAL ? CLEAR : 0), s, nx, ny);
+    }
+  }
+  if (last < 0) return { ok: false, reason: `no way for a belt from ${A.x},${A.y} to ${B.x},${B.y}${max ? '' : ' on the surface: allow undergrounds'}` };
+
+  const states: number[] = [];
+  for (let s = last; s >= 0; s = prev[s]) states.push(s);
+  states.reverse();
+  const entities: PlanEntry[] = [];
+  let turns = 0, undergrounds = 0;
+  states.forEach((s, i) => {
+    const cell = s >> 3, x = cell % w, at = { x: ground.x + x + 0.5, y: ground.y + (cell - x) / w + 0.5 };
+    const next = states[i + 1], arrive = (s >> 1) & 3;
+    const out = next === undefined ? (end >= 0 ? end : arrive) : (next >> 1) & 3;
+    if (i > 0 && out !== arrive) turns++;
+    const dives = next !== undefined && (next & 1) === 1;
+    if (dives) undergrounds++;
+    entities.push({ name: dives || s & 1 ? UNDER : BELT, ...at, direction: DIRS[out], ...(dives ? { underground: 'input' as const } : s & 1 ? { underground: 'output' as const } : {}) });
+  });
+  let length = 1;
+  for (let i = 1; i < entities.length; i++) length += Math.abs(entities[i].x - entities[i - 1].x) + Math.abs(entities[i].y - entities[i - 1].y);
+  return { ok: true, entities, length, turns, undergrounds, bill: billOf(entities), cost: cost[last] };
+}
+
+/** Items a list of entities needs: every entity here is placed by the item of its name. */
+export function billOf(list: { name: string }[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const e of list) out[e.name] = (out[e.name] ?? 0) + 1;
+  return out;
+}
+
+/** A binary heap of (key, state); equal keys come out in no particular but fixed order. */
+class Heap {
+  private readonly keys: number[] = [];
+  private readonly vals: number[] = [];
+  get size() { return this.keys.length; }
+  push(k: number, v: number): void {
+    const { keys, vals } = this;
+    let i = keys.length;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (keys[p] <= k) break;
+      keys[i] = keys[p]; vals[i] = vals[p]; i = p;
+    }
+    keys[i] = k; vals[i] = v;
+  }
+  pop(): number {
+    const { keys, vals } = this;
+    const out = vals[0], k = keys.pop()!, v = vals.pop()!, n = keys.length;
+    if (n) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= n) break;
+        if (c + 1 < n && keys[c + 1] < keys[c]) c++;
+        if (keys[c] >= k) break;
+        keys[i] = keys[c]; vals[i] = vals[c]; i = c;
+      }
+      keys[i] = k; vals[i] = v;
+    }
+    return out;
+  }
+}
+
+// ---------- the look ----------
+
+// One hex digit a tile (the bits above), a string a row. Tiles in front of a standing belt's end, and tiles an inserter or drill takes from
+// or drops on, count as taken: a new belt there would mix with it. Cliffs are asked by the build check, tile by tile.
+const GROUND = `local P = game.get_player(A.player)
+${CHARTED}local s = P.surface
+local X, Y, W, H = A.x, A.y, A.w, A.h
+local c = {}
+for i = 1, W * H do c[i] = 0 end
+local function set(x, y, b)
+  if x >= X and y >= Y and x < X + W and y < Y + H then local i = (y - Y) * W + (x - X) + 1 c[i] = bit32.bor(c[i], b) end
+end
+local function tile(p, b) set(math.floor(p.x or p[1]), math.floor(p.y or p[2]), b) end
+local area = {{X, Y}, {X + W, Y + H}}
+for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'player'}) do set(math.floor(t.position.x), math.floor(t.position.y), 1) end
+local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true, character = true}
+local step = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
+for _, e in ipairs(s.find_entities_filtered{area = area}) do
+  local m = e.prototype.collision_mask
+  if not skip[e.type] and m and next(m.layers) and shown(e) then
+    local b = e.bounding_box
+    local x0, y0, x1, y1 = math.floor(b.left_top.x + 0.1), math.floor(b.left_top.y + 0.1), math.ceil(b.right_bottom.x - 0.1) - 1, math.ceil(b.right_bottom.y - 0.1) - 1
+    if e.type == 'cliff' then
+      for x = x0 - 1, x1 + 1 do for y = y0 - 1, y1 + 1 do
+        if charted(x, y) and not s.can_place_entity{name = A.belt, position = {x + 0.5, y + 0.5}, force = P.force, build_check_type = defines.build_check_type.manual} then set(x, y, 1) end
+      end end
+    else
+      local natural = e.minable and (e.type == 'tree' or e.type == 'simple-entity') and e.force.name == 'neutral'
+      for x = x0, x1 do for y = y0, y1 do set(x, y, natural and 8 or 1) end end
+      local d = step[e.direction]
+      if d and (e.type == 'transport-belt' or e.type == 'splitter' or (e.type == 'underground-belt' and e.belt_to_ground_type == 'output')) then
+        for x = x0, x1 do for y = y0, y1 do set(x + d[1], y + d[2], 1) end end
+      end
+      if e.type == 'inserter' then tile(e.pickup_position, 1) tile(e.drop_position, 1) end
+      if e.type == 'mining-drill' then tile(e.drop_position, 1) end
+      if e.type == 'underground-belt' and e.name == A.under and d then
+        local b2 = d[1] == 0 and 2 or 4
+        tile(e.position, b2)
+        local n = e.neighbours
+        if n then
+          for x = math.floor(math.min(e.position.x, n.position.x)), math.floor(math.max(e.position.x, n.position.x)) do
+            for y = math.floor(math.min(e.position.y, n.position.y)), math.floor(math.max(e.position.y, n.position.y)) do set(x, y, b2) end
+          end
+        end
+      end
+    end
+  end
+end
+local rows = {}
+for y = 0, H - 1 do
+  local r = {}
+  for x = 0, W - 1 do r[x + 1] = charted(X + x, Y + y) and string.format('%x', c[y * W + x + 1]) or '7' end
+  rows[y + 1] = table.concat(r)
+end
+return helpers.table_to_json(rows)`;
+
+export type RouteHands = PlanHands & { looks: Pick<Looks, 'map' | 'setRecipe' | 'memory'> };
+/** Largest side of one look (tiles). */
+const MAX_SIDE = 320;
+const inside = (a: Box, b: Box) => a.left_top.x >= b.left_top.x && a.left_top.y >= b.left_top.y && a.right_bottom.x <= b.right_bottom.x && a.right_bottom.y <= b.right_bottom.y;
+
+/** Shows a box as a player would (on the screen, else the map opened and panned there) and returns the part that was shown. */
+export async function showBox(h: RouteHands, box: Box): Promise<{ ok: true; box: Box } | { ok: false; reason: string }> {
+  const me = await h.self();
+  if (me.render_mode === 'game' && inside(box, viewRect(h as unknown as Player, await h.view()))) return { ok: true, box };
+  const m = await h.looks.map(box, { refresh: true });
+  if (!m.ok) return { ok: false, reason: `could not look at the land on the map: ${m.reason}` };
+  const v = m.value.rect;
+  return { ok: true, box: {
+    left_top: { x: Math.max(box.left_top.x, Math.ceil(v.left_top.x)), y: Math.max(box.left_top.y, Math.ceil(v.left_top.y)) },
+    right_bottom: { x: Math.min(box.right_bottom.x, Math.floor(v.right_bottom.x)), y: Math.min(box.right_bottom.y, Math.floor(v.right_bottom.y)) },
+  } };
+}
+
+/** The tiles of an area as a belt sees them. The area is shown first; what it did not show, or is not charted, is UNKNOWN. */
+export async function lookGround(h: RouteHands, area: Box): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
+  const s = await showBox(h, { left_top: tileOf(area.left_top), right_bottom: { x: Math.ceil(area.right_bottom.x), y: Math.ceil(area.right_bottom.y) } });
+  if (!s.ok) return s;
+  const { left_top: a, right_bottom: b } = s.box, w = b.x - a.x, hh = b.y - a.y;
+  if (w < 1 || hh < 1) return { ok: false, reason: 'the map did not show the land' };
+  const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: BELT, under: UNDER });
+  const g = groundOf(a.x, a.y, w, hh);
+  rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 16); });
+  return { ok: true, ground: g };
+}
+
+/** The box round some points, grown on every side. */
+export const boxAround = (list: Pos[], grow: number): Box => ({
+  left_top: { x: Math.min(...list.map((p) => p.x)) - grow, y: Math.min(...list.map((p) => p.y)) - grow },
+  right_bottom: { x: Math.max(...list.map((p) => p.x)) + grow, y: Math.max(...list.map((p) => p.y)) + grow },
+});
+/** Land looked at beside the straight way: a first try, then a wide one when that has no path. */
+export const MARGINS = [16, 60];
+
+// ---------- building it ----------
+
+/** Splits a list into calls buildPlan takes; an underground pair stays together. */
+export function parts(list: PlanEntry[], size = MAX_ENTRIES): PlanEntry[][] {
+  const out: PlanEntry[][] = [];
+  for (let i = 0; i < list.length;) {
+    let n = Math.min(size, list.length - i);
+    if (i + n < list.length && list[i + n - 1].underground === 'input') n--;
+    out.push(list.slice(i, i + n));
+    i += n;
+  }
+  return out;
+}
+
+export type Built = {
+  placed: Record<string, number>; already: number; turned: number; failed: Problem[]; cleared: Record<string, number>;
+  /** Why it stopped before the end; null when all of it stands. */
+  stop: { why: 'chat' | 'time' | 'failed'; reason: string } | null;
+};
+const add = (to: Record<string, number>, from: Record<string, number>) => { for (const [k, n] of Object.entries(from)) to[k] = (to[k] ?? 0) + n; };
+
+/** Builds a list of any length in order, part by part, with buildPlan. Stops at the first part that does not stand in full. */
+export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline: number; now: () => number; interrupted?: () => Promise<boolean>; into?: Built }): Promise<Built> {
+  const b: Built = o.into ?? { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
+  for (const part of parts(list)) {
+    const left = (o.deadline - o.now()) / 1000;
+    if (left < 5) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }
+    const r: PlanResult = await buildPlan(h, { entities: part, maxSeconds: Math.min(left, 30 + 2 * part.length), now: o.now, ...(o.interrupted ? { interrupted: o.interrupted } : {}) });
+    add(b.placed, billOf(r.placed)); add(b.cleared, r.started ? r.clear : {});
+    b.already += r.already.length; b.turned += r.rotated.length; b.failed.push(...r.failed);
+    if (!r.ok) { b.stop = { why: /^timeout/.test(r.reason) ? 'time' : 'failed', reason: r.reason }; return b; }
+    if (r.interrupted) { b.stop = { why: 'chat', reason: 'a chat line is waiting' }; return b; }
+    if (r.next) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }
+  }
+  return b;
+}
+
+/** What the bag and the hand lack of a bill. */
+export async function lacking(h: PlanHands, bill: Record<string, number>): Promise<Record<string, number>> {
+  const me = await h.self();
+  const have = (item: string) => me.inventory.filter((i) => i.name === item).reduce((n, i) => n + i.count, 0) + (me.cursor?.name === item ? me.cursor.count : 0);
+  return Object.fromEntries(Object.entries(bill).map(([k, n]) => [k, n - have(k)] as const).filter(([, n]) => n > 0));
+}
+export const said = (o: Record<string, number>): string => Object.entries(o).map(([k, n]) => `${n} ${k}`).join(', ');
+
+/** Which entries stand already, by tile, name, direction and underground end (read where the land was just looked at). */
+const STANDS = `local P = game.get_player(A.player)
+${CHARTED}local out = {}
+for i, c in ipairs(A.list) do
+  local e = P.surface.find_entities_filtered{name = c.name, position = {c.x, c.y}, radius = 0.3}[1]
+  out[i] = e and shown(e) and (not c.direction or e.direction == c.direction) and (not c.underground or e.belt_to_ground_type == c.underground) or false
+end
+return helpers.table_to_json(out)`;
+export async function standing(h: RouteHands, list: PlanEntry[]): Promise<boolean[]> {
+  return list.length ? query(h.bridge, STANDS, { player: h.name, list: list.map((e) => ({ name: e.name, x: e.x, y: e.y, direction: e.direction && DIR_NUM[e.direction], underground: e.underground })) }) : [];
+}
+
+export type LayOptions = {
+  from: Pos; to: Pos; endDirection?: Dir;
+  /** Undergrounds may be used. */
+  underground: boolean;
+  dryRun?: boolean;
+  maxSeconds?: number;
+  interrupted?: () => Promise<boolean>;
+  now?: () => number;
+};
+type LaySummary = { tiles?: number; turns?: number; undergrounds?: number; needs?: Record<string, number>; missing?: Record<string, number>; end?: Pos; endDirection?: Dir;
+  placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number };
+export type LayResult = ({ ok: true; interrupted?: 'chat'; next?: string } & LaySummary) | ({ ok: false; reason: string } & LaySummary);
+export const ROUTE_MAX_SECONDS = 240;
+/** Longest run asked for, as tiles straight across and down. */
+export const MAX_RUN = 300;
+
+export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult> {
+  const now = o.now ?? Date.now, t0 = now(), deadline = t0 + (o.maxSeconds ?? ROUTE_MAX_SECONDS) * 1000;
+  const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
+  let route: Route | undefined, missing: Record<string, number> = {};
+  const summary = (): LaySummary => ({
+    ...(route ? { tiles: route.length, turns: route.turns, undergrounds: route.undergrounds, needs: route.bill, end: tileOf(route.entities[route.entities.length - 1]), endDirection: route.entities[route.entities.length - 1].direction } : {}),
+    ...(Object.keys(missing).length ? { missing } : {}), placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
+  });
+  const fail = (reason: string): LayResult => ({ ok: false, reason, ...summary() });
+  try {
+    const A = tileOf(o.from), B = tileOf(o.to);
+    if (![A.x, A.y, B.x, B.y].every(Number.isFinite)) return fail('from and to need finite coordinates');
+    if (Math.abs(A.x - B.x) + Math.abs(A.y - B.y) > MAX_RUN) return fail(`the ends are more than ${MAX_RUN} tiles apart: lay it in stretches`);
+    const c = await h.closeGui();
+    if (!c.ok) return fail(c.reason);
+    const max = o.underground ? (await protos(h.bridge, [UNDER]))[UNDER]?.maxUnderground ?? 0 : 0;
+    const key = `${A.x},${A.y}>${B.x},${B.y}>${o.endDirection ?? ''}>${max ? 'under' : 'surface'}`;
+    const old = h.looks.memory.recall<Route>('route', key, { tick: 0, wall: 0 })?.value;
+    let stands: boolean[] = [];
+    if (old) { // the same run was begun before: go on with it, unless nothing of it is left
+      const s = await showBox(h, boxAround(old.entities, 2));
+      if (!s.ok) return fail(s.reason);
+      stands = await standing(h, old.entities);
+      if (stands.some(Boolean)) route = old;
+    }
+    if (!route) {
+      let why = '';
+      for (const grow of MARGINS) {
+        const box = boxAround([A, B], grow);
+        if (box.right_bottom.x - box.left_top.x > MAX_SIDE + 2 * grow || box.right_bottom.y - box.left_top.y > MAX_SIDE + 2 * grow) break;
+        const g = await lookGround(h, box);
+        if (!g.ok) return fail(g.reason);
+        const r = routeBelt(A, B, g.ground, { underground: max ? max - 1 : 0, endDirection: o.endDirection });
+        if (r.ok) { route = r; break; }
+        why = r.reason;
+        if (r.at) break; // an end that is taken stays taken
+      }
+      if (!route) return fail(why);
+      stands = [];
+    }
+    missing = await lacking(h, billOf(route.entities.filter((_, i) => !stands[i])));
+    if (o.dryRun) return { ok: true, ...summary() };
+    if (Object.keys(missing).length) return fail(`not started: the bag is short of ${said(missing)}`);
+    h.looks.memory.remember('route', key, route, { tick: (await h.self()).tick, wall: now() });
+    await buildParts(h, route.entities, { deadline, now, interrupted: o.interrupted, into: b });
+    if (!b.stop) return { ok: true, ...summary() };
+    if (b.stop.why === 'failed') return fail(b.stop.reason);
+    return { ok: true, ...(b.stop.why === 'chat' ? { interrupted: 'chat' as const } : {}), next: `${b.stop.reason}: call route_belt again with the same ends, it continues`, ...summary() };
+  } catch (e) {
+    await h.releaseAll().catch(() => {});
+    await h.clearCursor().catch(() => {});
+    const m = e instanceof Error ? e.message : String(e);
+    return fail(/no character|character is nil|nil value/i.test(m) ? 'no character' : `error: ${m}`);
+  }
+}
