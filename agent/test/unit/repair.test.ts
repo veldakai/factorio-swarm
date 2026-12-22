@@ -1,14 +1,18 @@
 // Unit: the repair duty: only a badly damaged turret near by, not while in trouble, once per gap, one agent per turret.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { repairDuty, withRepair, REPAIR_GAP_TICKS } from '../../src/repair.ts';
+import { repairDuty, withRepair, REPAIR_GAP_TICKS, SKIP_TICKS } from '../../src/repair.ts';
 import type { Damaged, RepairHands } from '../../../rig/src/routines/repair-area.ts';
 
 const turret = (x: number, health: number): Damaged => ({ name: 'gun-turret', type: 'ammo-turret', position: { x, y: 0 }, health, max: 400 });
-function hands(list: Damaged[]) {
+const parts = (n: number) => [{ name: 'iron-gear-wheel', count: n }, { name: 'electronic-circuit', count: n }];
+function hands(list: Damaged[], o: { inventory?: { name: string; count: number }[]; full?: boolean; noStand?: number } = {}) {
   const seen: string[] = [];
   const h = {
-    self: async () => ({ position: { x: 0, y: 0 }, opened: 'none', cursor: null, reach: { reach: 10 }, inventory: [] }),
+    self: async () => ({ position: { x: 0, y: 0 }, opened: 'none', cursor: null, reach: { reach: 10 }, inventory: o.inventory ?? parts(100) }),
+    room: async () => !o.full,
+    standForClick: async (p: { x: number }) => { seen.push(`stand ${p.x}`); return p.x === o.noStand ? { ok: false, reason: 'no side was reachable' } : { ok: true }; },
+    pickItem: async () => ({ ok: false, reason: 'test ends here' }),
     damaged: async () => list,
     combat: async () => ({ tick: 0, enemies: [], alerts: [] }),
     walkTo: async () => ({ ok: true }),
@@ -24,14 +28,42 @@ test('a turret at 60 percent or farther than 30 tiles is left', async () => {
   assert.equal(await duty(hands([turret(5, 240), turret(31, 10)]).h)(), undefined);
 });
 
-test('a badly damaged turret near by is taken on, then not again for 3 game minutes', async () => {
+test('a failure waits longer each time', async () => {
   const f = hands([turret(30, 239)]), d = duty(f.h);
-  const r = await d();
-  assert.match(r!.line, /1 still damaged.*missing 2 iron-plate/);
-  tick += REPAIR_GAP_TICKS - 1;
-  assert.equal(await d(), undefined);
-  tick += 1;
-  assert.ok(await d());
+  assert.match((await d())!.line, /1 still damaged.*missing 2 iron-plate/);
+  for (const gap of [2, 4, 8, 16, 16]) {
+    tick += gap * REPAIR_GAP_TICKS - 1;
+    assert.equal(await d(), undefined, `${gap}`);
+    tick += 1;
+    assert.ok(await d(), `${gap}`);
+  }
+});
+
+test('no walk and no craft without materials: a full bag, or too few parts to spare', async () => {
+  for (const [o, why] of [[{ full: true }, /no free slot/], [{ inventory: parts(3) }, /half is kept/]] as const) {
+    const f = hands([turret(30, 100)], o);
+    assert.match((await duty(f.h)())!.line, why);
+    assert.deepEqual(f.seen, []);
+  }
+});
+
+test('a turret that cannot be reached is left for a while and the next is taken', async () => {
+  const f = hands([turret(-20, 40), turret(5, 100)], { noStand: -20, inventory: [{ name: 'repair-pack', count: 5 }] }), d = duty(f.h);
+  await d();
+  assert.deepEqual(f.seen, ['stand -20']);
+  tick += 2 * REPAIR_GAP_TICKS;
+  await d();
+  assert.deepEqual(f.seen, ['stand -20', 'stand 5']);
+  tick += Math.max(SKIP_TICKS, 4 * REPAIR_GAP_TICKS);
+  await d();
+  assert.equal(f.seen[2], 'stand -20');
+});
+
+test('a reminder does not hold the duty back and is kept', async () => {
+  const waiting = { line: 'waiting.', ran: false, ok: true, reminder: true };
+  const step = (first: unknown) => withRepair({ step: async () => first } as never, async () => ({ line: 'mended.', ran: true, ok: true, reminder: true }) as never).step({ boundary: true });
+  assert.equal((await step(waiting))!.line, 'waiting. mended.');
+  assert.equal((await step({ line: 'fuelled.', ran: true, ok: true }))!.line, 'fuelled.');
 });
 
 test('not while in trouble, not when a teammate has every turret', async () => {

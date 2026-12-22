@@ -511,12 +511,20 @@ drills, poles, the rest.
 | Point | Behaviour |
 |---|---|
 | Knowing damage | health bars on screen, plus what an earlier call left damaged |
-| Packs | crafted when none is carried, enough for the damage seen (at most 20) |
+| Packs | crafted when none is carried, enough for the damage seen (at most 20). Not with a full bag: it says to put something into a chest |
+| Limits | 100 damaged things are read from the screen at once; more are reported as "call again". A walk that fails is reported, not ok |
 | Stops | a moving enemy within 20 tiles, a damage alert under a minute old, a stop signal, 120 s |
 | Returns | repaired, still damaged, what is missing, packs used |
 
 Duty: between model steps and while waiting, an agent within 30 tiles of a turret below 60 percent health repairs it and
 what is damaged within 8 tiles of it. At most once in 3 game minutes, not within 30 s of a fight, one agent per turret.
+It also runs after a step that only had a reminder to say (both lines are kept).
+
+| Duty only | Behaviour |
+|---|---|
+| Parts | crafts packs only with twice the gears and circuits they take in the bag; checked before walking |
+| A run that mends nothing | the gap doubles each time (6, 12, 24, at most 48 game minutes) until one mends something |
+| A turret it cannot mend | left for 10 game minutes, doubling each time; the next worst is taken |
 
 Measured (2.1.25): 6 turrets at 5 to 60 percent and 10 belts at 30 percent, packs crafted on the way: 47 s, 4 packs. A
 biter arriving stopped it within 1 s. Inserters, drills and poles are not live tested.

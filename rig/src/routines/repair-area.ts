@@ -15,6 +15,11 @@ export const PACK = 'repair-pack';
 export const PACK_HEALTH = 300;
 export const MAX_PACKS = 20;
 export const MAX_RADIUS = 40;
+/** Damaged things read from one screen; one more is asked for, to tell that there are more. */
+export const MAX_DAMAGED = 100;
+/** What one repair pack is crafted from, this many of each. */
+export const PACK_PARTS = ['iron-gear-wheel', 'electronic-circuit'];
+export const PART_COUNT = 2;
 export const DEFAULT_SECONDS = 120;
 /** A moving enemy this near is an attack. */
 export const ATTACK_TILES = 20;
@@ -32,6 +37,8 @@ export type RepairHands = Pick<Player, 'self' | 'craft' | 'pickItem' | 'clearCur
   /** Whether the entity still stands (a health bar gone because it was destroyed is no repair). */
   stands(e: Damaged): Promise<boolean>;
   combat(): Promise<Combat>;
+  /** Whether the main inventory could take a repair pack (the inventory screen shows free slots). */
+  room(): Promise<boolean>;
   /** The left button down and up. */
   button(down: boolean): Promise<void>;
 };
@@ -40,7 +47,7 @@ const DAMAGED = `local P = game.get_player(A.player)
 local b = A.box
 local out = {}
 for _, e in ipairs(P.surface.find_entities_filtered{area = {{b.left_top.x, b.left_top.y}, {b.right_bottom.x, b.right_bottom.y}}, force = P.force}) do
-  if #out < 100 and e.type ~= 'character' and e.health and e.max_health and e.health < e.max_health then
+  if #out <= ${MAX_DAMAGED} and e.type ~= 'character' and e.health and e.max_health and e.health < e.max_health then
     out[#out+1] = {name = e.name, type = e.type, position = e.position, health = e.health, max = e.max_health}
   end
 end
@@ -51,12 +58,32 @@ export async function readDamaged(p: Player, box: Box): Promise<Damaged[]> {
   return Array.isArray(r) ? r : [];
 }
 
+const ROOM = `local inv = game.get_player(A.player).get_main_inventory()
+return (inv and inv.can_insert{name = '${PACK}', count = 1}) and 'true' or 'false'`;
+
+export async function readRoom(p: Player): Promise<boolean> {
+  return (await query(p.bridge, ROOM, { player: p.name })) === true;
+}
+
+/** Packs that mend these, at least 1 and at most MAX_PACKS. */
+export const packsNeeded = (list: Damaged[]) => Math.min(MAX_PACKS, Math.max(1, Math.ceil(list.reduce((n, x) => n + x.max - x.health, 0) / PACK_HEALTH)));
+
+export const FULL_BAG = 'the bag has no free slot for a repair pack: put something into a chest, then call again';
+
+/** Why the duty must not craft n packs: it takes parts only when twice as many are in the bag (builds share them). */
+export function shortReserve(inventory: { name: string; count: number }[], n: number): string | undefined {
+  const want = 2 * PART_COUNT * n;
+  const short = PACK_PARTS.filter((p) => inventory.reduce((s, i) => s + (i.name === p ? i.count : 0), 0) < want);
+  return short.length ? `crafting ${n} repair pack${n === 1 ? '' : 's'} on the side needs ${want} ${short.join(' and ')} in the bag (half is kept for builds)` : undefined;
+}
+
 export function repairHandsOf(p: Player): RepairHands {
   return {
     self: () => p.self(), craft: (r, n) => p.craft(r, n), pickItem: (i) => p.pickItem(i), clearCursor: () => p.clearCursor(), closeGui: () => p.closeGui(),
     walkTo: (t, tol, ms) => p.walkTo(t, tol, ms), standForClick: (t, r, w) => p.standForClick(t, r, w), select: (e) => p.select(e),
     aim: (at, screen, meant) => p.aim(at, screen, meant), moveMouse: (s) => p.moveMouse(s),
     damaged: async () => readDamaged(p, viewRect(p, await p.view())),
+    room: () => readRoom(p),
     stands: async (e) => (await p.nearby(0.2, { center: e.position, names: [e.name], limit: 1 })).length > 0,
     combat: () => readCombat(p.bridge, p.name),
     button: async (down) => {
@@ -87,6 +114,8 @@ export type RepairOptions = {
   x: number; y: number; radius: number;
   signal?: AbortSignal;
   maxSeconds?: number;
+  /** Craft packs only from parts to spare (see shortReserve): for the duty, which nobody asked. */
+  keepReserve?: boolean;
   /** Takes the job of one entity (false: a teammate is on it). */
   claim?: (d: Damaged) => Promise<boolean>;
   /** Keeps what was left damaged for a later call. */
@@ -102,12 +131,14 @@ export async function repairArea(h: RepairHands, o: RepairOptions): Promise<Repa
   const t0 = Date.now(), end = t0 + (o.maxSeconds ?? DEFAULT_SECONDS) * 1000;
   const centre = { x: o.x, y: o.y }, radius = Math.min(Math.max(o.radius, 1), MAX_RADIUS);
   const repaired: ReturnType<typeof row>[] = [], left = new Map<string, Damaged>(), done = new Set<string>(), skipped: string[] = [], failed: Damaged[] = [];
-  let had = 0, crafted = 0, missing: string | undefined, reason: string | undefined, seenPacks = false;
+  let had = 0, crafted = 0, missing: string | undefined, reason: string | undefined, seenPacks = false, capped = false, notThere: string | undefined;
   const packs = async () => { const s = await h.self(); return s.inventory.reduce((n, i) => n + (i.name === PACK ? i.count : 0), 0) + (s.cursor?.name === PACK ? s.cursor.count : 0); };
   const inArea = (d: { position: Pos }) => dist(d.position, centre) <= radius;
   const stop = async (): Promise<string | undefined> => (o.signal?.aborted ? `stopped: ${String(o.signal.reason)}` : Date.now() > end ? 'time is over' : underAttack(await h.combat()));
   const scan = async () => {
-    const list = (await h.damaged()).filter(inArea);
+    const seen = await h.damaged();
+    capped = seen.length > MAX_DAMAGED;
+    const list = seen.filter(inArea);
     for (const d of list) if (!done.has(key(d))) left.set(key(d), d);
     return list;
   };
@@ -145,7 +176,10 @@ export async function repairArea(h: RepairHands, o: RepairOptions): Promise<Repa
     reason = await stop();
     if (!reason) {
       if (me.opened !== 'none') await h.closeGui();
-      if (dist(me.position, centre) > radius) await h.walkTo(centre, Math.max(2, radius - 2), 30_000);
+      if (dist(me.position, centre) > radius) {
+        const w = await h.walkTo(centre, Math.max(2, radius - 2), 30_000);
+        if (!w.ok && dist((await h.self()).position, centre) > radius) notThere = w.reason;
+      }
       await scan();
       for (const d of remembered()) if (!left.has(key(d))) left.set(key(d), d);
       had = await packs();
@@ -157,7 +191,11 @@ export async function repairArea(h: RepairHands, o: RepairOptions): Promise<Repa
       let d = [...left.values()].sort(byNeed)[0]!;
       const have = await packs();
       if (!have) {
-        const need = Math.min(MAX_PACKS, Math.max(1, Math.ceil([...left.values()].reduce((n, x) => n + x.max - x.health, 0) / PACK_HEALTH)));
+        const need = packsNeeded([...left.values()]);
+        // Crafting into a full bag takes the parts and no pack ever appears.
+        if (!(await h.room())) { reason = `no repair pack, and ${FULL_BAG}`; break; }
+        const spare = o.keepReserve ? shortReserve((await h.self()).inventory, need) : undefined;
+        if (spare) { missing = spare; reason = 'no repair pack and no parts to spare for one'; break; }
         let c = await h.craft(PACK, need);
         if (!c.ok && need > 1) c = await h.craft(PACK, 1);
         if (!c.ok) { missing = c.reason; reason = 'no repair pack and none can be crafted'; break; }
@@ -195,6 +233,8 @@ export async function repairArea(h: RepairHands, o: RepairOptions): Promise<Repa
     if ((await h.self()).cursor) await cleanup(async () => { await h.clearCursor(); });
   } catch { /* dead, or the screen cannot be read: the button is up already */ }
   const still = [...left.values(), ...failed].sort(byNeed);
+  if (notThere) reason ??= `could not get there: ${notThere}`;
+  if (capped) reason ??= `only ${MAX_DAMAGED} damaged things on screen are read at once: call again for the rest`;
   if (o.memory) for (const d of still) o.memory.remember('damaged', key(d), d, { tick: o.tick ?? 0, wall: 0 });
   return {
     ok: !reason && !still.length, ...(reason ? { reason } : still.length ? { reason: 'some are still damaged' } : {}),

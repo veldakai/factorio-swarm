@@ -1,21 +1,21 @@
 // Unit: repair_area with fake hands: order, crafting, the button let go on every exit, attack, missing packs, claims.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { repairArea, byNeed, underAttack, type Damaged, type RepairHands } from '../../src/routines/repair-area.ts';
+import { repairArea, byNeed, underAttack, shortReserve, MAX_DAMAGED, type Damaged, type RepairHands } from '../../src/routines/repair-area.ts';
 
 const thing = (name: string, type: string, x: number, health: number, max = 400): Damaged => ({ name, type, position: { x, y: 0 }, health, max });
 const calm = { tick: 10_000, enemies: [], alerts: [] };
 
-function fake(list: Damaged[], o: { packs?: number; craftFails?: string; attackAfter?: number; sensesThrow?: number } = {}) {
+function fake(list: Damaged[], o: { packs?: number; craftFails?: string; attackAfter?: number; sensesThrow?: number; full?: boolean; noWalk?: string } = {}) {
   const world = new Map(list.map((d) => [d.position.x, { ...d }]));
   const log: string[] = [];
   let packs = o.packs ?? 0, cursor: string | null = null, down = false, holding: number | undefined, reads = 0, aimed = 0;
   const h = {
-    self: async () => ({ position: { x: 0, y: 0 }, opened: 'none', reach: { reach: 10 }, inventory: cursor ? [] : [{ name: 'repair-pack', count: packs }], cursor: cursor ? { name: cursor, count: packs } : null }),
+    self: async () => ({ position: { x: 0, y: o.noWalk ? 100 : 0 }, opened: 'none', reach: { reach: 10 }, inventory: cursor ? [] : [{ name: 'repair-pack', count: packs }], cursor: cursor ? { name: cursor, count: packs } : null }),
     craft: async (_r: string, n: number) => { log.push(`craft ${n}`); if (o.craftFails) return { ok: false, reason: o.craftFails }; packs += n; return { ok: true, queued: n }; },
     pickItem: async () => { cursor = 'repair-pack'; return { ok: true, count: packs }; },
     clearCursor: async () => { cursor = null; log.push('clear'); return { ok: true }; },
-    closeGui: async () => ({ ok: true }), walkTo: async () => ({ ok: true }), standForClick: async () => ({ ok: true, moved: false }),
+    closeGui: async () => ({ ok: true }), walkTo: async () => (o.noWalk ? { ok: false, reason: o.noWalk } : { ok: true }), room: async () => !o.full, standForClick: async () => ({ ok: true, moved: false }),
     select: async (e: Damaged) => { aimed = e.position.x; return { ok: true, screen: { x: 0, y: 0 }, at: e.position }; },
     aim: async () => ({ ok: true, screen: { x: 0, y: 0 } }), moveMouse: async () => {},
     button: async (d: boolean) => { down = d; holding = d ? aimed : undefined; log.push(d ? `down ${aimed}` : 'up'); },
@@ -84,4 +84,31 @@ test('attack is an enemy within reach or a fresh alert', () => {
   assert.equal(underAttack({ ...calm, alerts: [{ ...alert, tick: 10_000 - 3601 }] } as never), undefined);
   assert.equal(underAttack({ ...calm, enemies: [{ name: 'worm', kind: 'turret', distance: 3 }] } as never), undefined);
   assert.ok(byNeed(thing('a', 'ammo-turret', 1, 390), thing('b', 'inserter', 2, 1)) < 0);
+});
+
+test('a full bag and no pack: nothing is crafted and it says what to do', async () => {
+  const f = fake([thing('gun-turret', 'ammo-turret', 2, 100)], { full: true });
+  const r = await repairArea(f.h, area);
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /no free slot.*into a chest/);
+  assert.equal(f.log.some((l) => l.startsWith('craft')), false);
+});
+
+test('parts are spare only when twice what the packs take is in the bag', () => {
+  const bag = (n: number) => [{ name: 'iron-gear-wheel', count: n }, { name: 'electronic-circuit', count: n }];
+  assert.equal(shortReserve(bag(8), 2), undefined);
+  assert.match(shortReserve(bag(7), 2)!, /8 iron-gear-wheel and electronic-circuit/);
+});
+
+test('a walk that fails with nothing known there is not ok', async () => {
+  const f = fake([], { noWalk: 'no way' });
+  const r = await repairArea(f.h, area);
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /could not get there: no way/);
+});
+
+test('more damaged things than one read holds: said', async () => {
+  const run = (n: number) => repairArea(fake(Array.from({ length: n }, (_, i) => thing('gun-turret', 'ammo-turret', i / 10, 399)), { packs: 1 }).h, { ...area, claim: async () => false });
+  assert.equal((await run(MAX_DAMAGED)).reason, undefined);
+  assert.match((await run(MAX_DAMAGED + 1)).reason!, /only 100 damaged/);
 });
