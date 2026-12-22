@@ -609,6 +609,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const body = async (): Promise<CharterResult> => { try {
     await turns.deadNow(); // the first read: the body this run starts with, so a death later shows as a new one (a run that starts dead recovers first)
     await check();
+    // A new run starts with fresh eyes (often with new code): what this agent had set aside before is tried again in the order of the charter, not after everything else.
+    if (o.stay && o.team) try { await o.team.retryFailed(o.team.units.map((u) => u.id), true, 'retry: the run started again'); } catch { /* the board: the later retries stand */ }
     await replan('start');
     if (o.planner && !b.nodes.length) return end('stopped', `planner: the start plan gave no goals (${planFail ?? 'not asked'})`, 'planner'); // an intent charter has no tree of its own
     newMilestones();

@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 9
+version: 10
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -35,7 +35,7 @@ something else, fed with coal you planned for, and the first technologies starte
    If `gather` wood fails twice (it says "no trees in view"), stop looking for trees: the start has none.
    Mine coal by hand for fuel, and craft an **iron chest** (8 iron plates) instead of a wooden chest;
    a drill drops into either. The chest goals accept either kind.
-2. Stone (`gather` stone, 25 to 50): furnaces for smelting and for drills.
+2. Stone (`gather` stone, 25 to 50): furnaces for smelting and for drills. Later from drills around a chest (Patterns), not by hand.
 3. Coal by hand once (`gather` coal, 15): only to start the first machines. After that coal comes from drills.
 4. Iron ore by hand only until the first drill exists (about 10 to 20 ore, smelted in a furnace).
 5. First on coal: a self-feeding pair of drills (Patterns). It never runs dry, and you take your coal from it.
@@ -51,6 +51,7 @@ Stop hand-mining iron once a drill runs on it (half your speed, but it never sto
 | --- | --- |
 | Drill into furnace | Furnace centre = drill centre moved 2 tiles north (same x, y - 2) |
 | Drill into chest | Chest on the tile just north of the drill's west column (x - 0.5, y - 1.5 from the drill centre) |
+| Stone: four drills around one chest | Chest at (x, y) in the middle of the stone; drills at (x - 0.5, y - 1.5) facing south, (x + 1.5, y - 0.5) facing west, (x + 0.5, y + 1.5) facing north, (x - 1.5, y + 0.5) facing east. About 60 stone a minute into one chest, taken when you need furnaces. Shown by the owner |
 | Self-feeding coal pair | Two drills on coal facing each other: centre (x, y) facing east and centre (x + 2, y) facing west. Each drops its coal into the other: put 2 coal in each once, never again. `take_from` a drill when you need coal and leave it 5 |
 
 - The drill's whole 2x2 must sit on ore. Use the position `place` returns, not the one you asked for.

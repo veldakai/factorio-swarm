@@ -44,6 +44,8 @@ export type Entity = {
   minable: boolean;
   reachable?: boolean; // only with opts.reach: the character can reach it now (the cursor would not turn red)
   marked?: true; // marked for deconstruction: the red cross a player sees on it
+  ghost?: string; // entity-ghost: what it is a ghost of, as its picture shows
+  underground?: 'input' | 'output'; // ghosts of underground belts
   dist: number; // from the query centre to the nearest point of the bounding box (0 when inside)
 };
 
@@ -224,6 +226,8 @@ for i = 1, math.min(#out, A.limit) do
   res[i] = {name = e.name, type = e.type, position = e.position, box = e.bounding_box,
     direction = e.direction, amount = e.type == 'resource' and e.amount or nil,
     minable = e.minable, dist = math.sqrt(out[i][2]), marked = e.to_be_deconstructed() or nil,
+    ghost = e.type == 'entity-ghost' and e.ghost_name or nil,
+    underground = e.type == 'entity-ghost' and e.ghost_type == 'underground-belt' and e.belt_to_ground_type or nil,
     reachable = A.reach and P.character and P.character.can_reach_entity(e) or nil}
 end
 return #res > 0 and J(res) or '[]'`;
@@ -325,7 +329,8 @@ local res = {}
 for i = 1, math.min(#out, A.limit) do
   local e = out[i][1]
   res[i] = {name = e.name, type = e.type, position = e.position, box = e.bounding_box, direction = e.direction,
-    amount = e.type == 'resource' and e.amount or nil, minable = e.minable, dist = math.sqrt(out[i][2]), marked = e.to_be_deconstructed() or nil}
+    amount = e.type == 'resource' and e.amount or nil, minable = e.minable, dist = math.sqrt(out[i][2]), marked = e.to_be_deconstructed() or nil,
+    ghost = e.type == 'entity-ghost' and e.ghost_name or nil}
 end
 return #res > 0 and J(res) or '[]'`;
 
