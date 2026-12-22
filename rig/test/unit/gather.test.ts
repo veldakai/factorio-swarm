@@ -229,6 +229,20 @@ test('trees: filters by tree type and counts wood', async () => {
   assert.equal(r.gathered, 8);
 });
 
+test('wood with no tree on screen: the map is opened and the nearest group of trees is walked to', async () => {
+  forgetNoTrees();
+  const w = world({ tiles: [], item: 'wood', name: 'tree', type: 'tree' });
+  const tree = { x: 80, y: 30 };
+  const near = w.hands.nearby;
+  (w.hands as any).nearby = async (...a: any[]) => (Math.hypot(w.st.pos.x - tree.x, w.st.pos.y - tree.y) < 8 ? [{ name: 'tree', type: 'tree', position: { x: w.st.pos.x + 1, y: w.st.pos.y }, minable: true, dist: 1 }] : (near as any)(...a));
+  (w.hands as any).mine = async (_t: any, _ms: number, want: number) => { w.st.inv += Math.min(4, want); return { ok: true, gained: { wood: Math.min(4, want) } }; };
+  (w.hands as any).call = async (r: any) => ({ ok: true, result: /is_chunk_charted/.test(r.code) ? JSON.stringify([{ n: 20, ...tree }, { n: 30, x: -190, y: 0 }]) : JSON.stringify({ ok: true }) });
+  const r = await gather(w.hands, { resource: 'wood', count: 8, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(w.st.mapCalls, 1);
+  assert.ok(w.st.walks.length <= 3, JSON.stringify(w.st.walks));
+});
+
 test('wood with no tree anywhere: says "no trees in view" after one ring of search, also when it ends by timeout', async () => {
   const w = world({ tiles: [], item: 'wood', name: 'tree', type: 'tree' });
   const r = await gather(w.hands, { resource: 'wood', count: 10, maxSeconds: 600, now: () => w.st.ms });

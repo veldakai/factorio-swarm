@@ -132,6 +132,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     persist();
     release();
   })());
+  let tileAt = 0; // the Team panel on stream has a small server of its own: brought back when it is gone, looked at twice a minute
   let timer: ReturnType<typeof setInterval> = setInterval(() => {}, 1 << 30);
   // a stop request while a reload hands the session over would tear the server down under the new supervisor: it waits for the outcome
   const gate = signalGate(o.name, say, (sig) => { say(`${sig}: stopping the session`); void shutdown(sig).finally(() => process.exit(0)); });
@@ -372,7 +373,6 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     await stopping;
     return;
 
-    let tileAt = 0; // the Team panel on stream has a small server of its own: brought back when it is gone, looked at twice a minute
     async function tick(): Promise<void> {
       if (stopAsked()) { await shutdown('swarm play stop'); return; } // asked for while a reload handed the session over
       if (!serverRunning(loadServer(o.name))) { await shutdown('the server stopped'); return; }

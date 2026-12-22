@@ -9,7 +9,7 @@ import type { Box, Entity, Pos } from '../senses.ts';
 import { loadGameData, type GameData } from '../gamedata.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 
-export const GATHER = { name: 'gather', version: 4 } as const;
+export const GATHER = { name: 'gather', version: 5 } as const;
 export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'wood'] as const;
 export type GatherResource = (typeof GATHER_RESOURCES)[number];
 
@@ -37,6 +37,7 @@ const VERIFY_EVERY_MS = 20000; // inventory look at this interval, besides the s
 const MAP_SIDES = [400, 200, 100]; // map areas tried when nothing is on screen (tiles, the whole side)
 const MAX_FAILS_IN_A_ROW = 12; // tiles skipped one after another without any gain
 const MAX_RELOCATIONS = 150;
+const MAX_TREE_GROUPS = 4; // groups of trees taken from the map in one call
 /** The reason when wood was asked for and no tree was ever on screen. Trees are not on the map, so no direction is known. */
 export const NO_TREES = 'no trees in view: none on screen or around where you stood';
 /** Slack on top of the mining time the amount needs (looking, stepping, a missed tile). Walking to the patch is added as it happens. */
@@ -139,9 +140,43 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   let searched = 0; // corners of the tree search visited
   let start: Pos = { x: 0, y: 0 };
   let goal: Pos | null = null; // where the last look at the map sent us; kept until reached or the way is blocked
+  const mapped: Pos[] = []; // groups of trees the map sent us to
+  let mapDone = false; // the map shows no further group
+  /** Opens the map, where trees show as green dots, and picks a near group on the charted land that was not visited yet. */
+  const treesOnMap = async (): Promise<Pos | null> => {
+    if (mapDone || mapped.length >= MAX_TREE_GROUPS) return null;
+    try {
+      const me = (await h.self()).position;
+      const side = MAP_SIDES[0] / 2;
+      await h.looks.map({ left_top: { x: me.x - side, y: me.y - side }, right_bottom: { x: me.x + side, y: me.y + side } }, { refresh: true }); // the visible gesture
+      const A = JSON.stringify({ player: (await h.self()).name, x: me.x, y: me.y, r: side });
+      const r = await h.call({ op: 'lua', code: `local A = helpers.json_to_table([==[${A}]==])
+        local P = game.get_player(A.player) local s, f, o = P.surface, P.force, {}
+        for cx = math.floor((A.x - A.r) / 32), math.floor((A.x + A.r) / 32) do for cy = math.floor((A.y - A.r) / 32), math.floor((A.y + A.r) / 32) do
+          if f.is_chunk_charted(s, {cx, cy}) then
+            local n, best, bd = 0, nil, nil
+            for _, e in ipairs(s.find_entities_filtered{area = {{cx * 32, cy * 32}, {cx * 32 + 32, cy * 32 + 32}}, type = 'tree'}) do
+              local d = (e.position.x - A.x) ^ 2 + (e.position.y - A.y) ^ 2
+              n = n + 1 if not bd or d < bd then best, bd = e.position, d end
+            end
+            if best then o[#o + 1] = {n = n, x = best.x, y = best.y} end
+          end
+        end end
+        return #o > 0 and helpers.table_to_json(o) or '[]'` });
+      const groups = (JSON.parse(r.result) as { n: number; x: number; y: number }[]).filter((g) => !mapped.some((p) => dist(p, g) < 24) && dist(me, g) > 3);
+      const best = groups.map((g) => ({ g, cost: dist(me, g) + (g.n * 4 < o.count - known ? 40 : 0) })).sort((a, b) => a.cost - b.cost)[0]?.g; // a group too small for the count costs a detour
+      if (!best) { mapDone = true; return null; }
+      const p = { x: best.x, y: best.y };
+      mapped.push(p);
+      return p;
+    } catch { mapDone = true; return null; } // the sweep on foot is still there
+  };
   /** Nothing on screen: walk to where more is. Returns a reason when there is nowhere to go. */
   const relocate = async (): Promise<string | null> => {
-    if (wood && used.size === 0 && searched >= 4) return NO_TREES; // a whole ring of corners seen, not one tree
+    const here = (await h.self()).position;
+    if (wood && goal && (dist(here, goal) <= 3 || blocked >= 3)) goal = null;
+    if (wood && !goal) goal = await treesOnMap();
+    if (wood && used.size === 0 && searched >= 4 && !mapped.some((p) => p === goal)) return NO_TREES; // a whole ring of corners seen, not one tree
     if (++leg > MAX_RELOCATIONS) return used.size > 0 && wood ? 'no more trees found' : 'gave up looking for more';
     const me = (await h.self()).position;
     const a = await look();
@@ -163,7 +198,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     }
     let target: Pos = me;
     if (wood) {
-      // Trees are not on the map: sweep square rings around where the routine started, about one screen height apart, so
+      // No trees on the charted map (or the map did not help): sweep square rings around where the routine started, about one screen height apart, so
       // that the strips seen along the way nearly touch. Each ring is four corners.
       if (!goal) {
         const ring = Math.floor(searched / 4) + 1, s = ring * Math.max(10, half.h * 2 + 4);
@@ -181,7 +216,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     const d = dist(me, target);
     const turn = blocked === 0 ? 0 : (blocked % 2 ? 1 : -1) * Math.ceil(blocked / 2) * 0.7;
     const heading = Math.atan2(target.y - me.y, target.x - me.x) + turn;
-    const len = Math.min(d, wood ? Math.max(8, half.w * 0.8) : 60); // a tree search looks again after about one screen
+    const len = Math.min(d, wood && !mapped.some((p) => p === goal) ? Math.max(8, half.w * 0.8) : 60); // a blind tree search looks again after about one screen
     target = { x: me.x + len * Math.cos(heading), y: me.y + len * Math.sin(heading) };
     const walkStart = now();
     const w = await h.walkTo(target, 2, Math.max(1000, Math.min(left(), 40000)));
