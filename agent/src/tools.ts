@@ -766,7 +766,8 @@ export const clearBeltTool: Tool = changing({
     to_x: { type: 'number', description: 'World x of the last belt tile, further along the way the belt runs.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
   }),
   async run(h, i) {
-    return clearBelt(h as unknown as ClearHands, { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number }, { maxSeconds: 80 }) as Promise<ToolResult>;
+    return clearBelt(powerHands(h) as unknown as ClearHands, // the full set: the guard has no narrower one for a routine that walks with a key held
+      { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number }, { maxSeconds: 80 }) as Promise<ToolResult>;
   },
 }, ['inventory', 'around', 'at']);
 

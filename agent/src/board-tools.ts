@@ -17,7 +17,7 @@ export const EFFECTS: Record<string, Effect> = {
   glance: 'read', look_inventory: 'read', look_around: 'read', look_at: 'read', look_map: 'read', look_patch_richness: 'read', look_crafting: 'read',
   look_production: 'read', gap_report: 'read', look_research: 'read', look_technologies: 'read', read_opened: 'read', open_map: 'read', close_map: 'read',
   open_entity: 'read', board_list: 'read',
-  walk_to: 'global', pick_item: 'global', craft: 'global', chat: 'global', close_gui: 'global', start_research: 'global', finish_task: 'global',
+  walk_to: 'global', pick_item: 'global', clear_belt: 'global', craft: 'global', chat: 'global', close_gui: 'global', start_research: 'global', finish_task: 'global',
   board_claim_task: 'global', board_claim_area: 'global', board_release: 'global', board_done: 'global', board_message: 'global', board_request: 'global', board_request_met: 'global', board_share: 'global', board_plan: 'global', board_plan_edit: 'global', board_plan_remove: 'global',
   place: { at: 'xy', item: true }, mine: { at: 'xy' }, take_from: { at: 'xy' }, insert_into: { at: 'xy' }, pick_from_slot: { at: 'xy' }, put_in_slot: { at: 'xy' },
   set_recipe: { at: 'xy' }, feed_lab: { at: 'xy' },
