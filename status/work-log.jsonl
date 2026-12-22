@@ -753,3 +753,6 @@
 {"at":"2026-12-22T23:37:40.056Z","item":"science-bottleneck","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes of 74dd9bd landed as cc63591; awaiting review"}
 {"at":"2026-12-22T23:37:57.080Z","item":"science-bottleneck","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of cc63591"}
 {"at":"2026-12-22T23:38:46.670Z","item":"assault-losses","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review of 17439b9: drills beside a lost turret anchor it; picked-up turret spots are forgotten"}
+{"at":"2026-12-22T23:40:21.547Z","item":"nest-limit","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed 75e34ee; 3 of 3 live runs cleared"}
+{"at":"2026-12-22T23:40:44.680Z","item":"nest-crowd","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of c75f2d6 and de67de7"}
+{"at":"2026-12-22T23:41:23.941Z","item":"science-bottleneck","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"name a missing lab pack only when certain"}

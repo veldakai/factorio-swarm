@@ -255,8 +255,8 @@
           "id": "nest-crowd",
           "title": "A nest with a crowd around it is thinned before the assault",
           "state": "doing",
-          "changed": "2026-12-22",
-          "note": "clear_nest: crowd met behind turrets, lure, dry run, remains"
+          "changed": "2026-12-23",
+          "note": "review of c75f2d6 and de67de7"
         },
         {
           "id": "attack-call-size",
@@ -291,14 +291,14 @@
           "title": "The team sees what holds science back and works on that",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of cc63591"
+          "note": "name a missing lab pack only when certain"
         },
         {
           "id": "nest-limit",
           "title": "clear_nest takes four or five worms when there are few spawners",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "raise clear_nest worm limit to 5 (sum 8) and measure on nl1"
+          "note": "landed 75e34ee; 3 of 3 live runs cleared"
         },
         {
           "id": "route-pipe",
