@@ -735,3 +735,5 @@
 {"at":"2026-12-22T23:10:14.684Z","item":"defence-worms","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of bf0adba before loading main"}
 {"at":"2026-12-22T23:11:30.557Z","item":"turret-loading","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix review findings on turret burst: destroyed turret, missing first, distance guard, stop, count"}
 {"at":"2026-12-22T23:17:48.336Z","item":"science-bottleneck","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"science chain line and team job"}
+{"at":"2026-12-22T23:18:53.681Z","item":"assault-losses","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed d22b912, not live-tested"}
+{"at":"2026-12-22T23:19:08.114Z","item":"assault-losses","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing d22b912 before load"}

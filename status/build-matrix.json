@@ -277,7 +277,7 @@
           "title": "Turrets of an assault are not rebuilt as base losses",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "keep assault turrets off the losses list; allow removing entries"
+          "note": "reviewing d22b912 before load"
         },
         {
           "id": "research-never-idle",
