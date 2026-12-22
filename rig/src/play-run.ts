@@ -183,6 +183,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     if (!serverRunning(info)) { info = await startServer(o.name, o.bind.mode === 'local' ? false : o.bind.address); s.server.startedByUs = true; }
     s.server.port = info.port;
     persist();
+    // a session stopped while it was paused leaves the pause in its save, and nobody could walk
+    if (!adopting && !s.server.created) await withRcon(o.name, (r) => withTimeout(r.lua('game.tick_paused = false rcon.print("ok")'), 8000, 'rcon resume')).catch((e) => note(s, `resume failed: ${(e as Error).message.slice(0, 80)}`));
     // the map report: operator RCON, read-only, before any client joins; kept in the session file for status, never given to an agent
     if (!mapReport && notChecked === undefined) { const got = await tryScan(() => scanServer(o.name)); if ('notChecked' in got) notChecked = got.notChecked; else mapReport = got; }
     if (notChecked !== undefined) {
