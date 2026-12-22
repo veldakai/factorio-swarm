@@ -180,22 +180,19 @@ first by name) says "All planned work is done: I keep improving the base; tell m
 Then it keeps fuel upkeep going and takes a free-play turn at most every 90 s, or at once for a chat line: it keeps
 research going, widens smelting, automates what is still hand-made, defends, stocks the shared chests, and says in
 one short line what it starts (at most one per 3 minutes). After 5 turns in a row that moved or placed nothing it
-stops until a chat line, a board change (a task or request, not chatter) or an upkeep warning comes. A goal that stops
+takes one turn per 10 minutes until a chat line, a teammate's new request, a unit done or an upkeep warning comes. A goal that stops
 holding is worked first. Worst case per agent and hour: 40 turns, about 600 model calls, $0.30 at 0.0005 USD a call.
-The hourly cap (`--agent-cap`) is checked in the agent loop before each model step; the session cap is enforced by the play supervisor (`rig/src/play-run.ts`), which stops the agents. Both apply to these turns. After the stop, one slow turn every 10 minutes runs even when nothing changed. A unit that ends blocked or out of attempts does not end the run: it is released on the board with the reason
-(the partner sees it) and parked, and the agent goes on to other work. Only when nothing else is left it says once in
-game chat (typed directly, no model turn) what it is stuck on (for example "Stuck: "Drills with 8 coal
-each" does not hold (0 of 1). I will look again in a few minutes; tell me if you see why.", at most once per 10 minutes for the same goal), keeps doing upkeep, and takes the
-parked unit back when the board, the research or the bag changed, or after 2 game minutes.
-A chat line for this agent or everyone always gets its own model turn at once (it may tell the agent to do
-something else); that turn is not a retry round and spends no look turns, and the stuck goals are retried only if it
-did more than answer. Early retries of the stuck goals, at most one per 2 game minutes: a board request or message
-for this agent (until the rounds are used up); a state change of the stuck unit or of a unit it waits for. After 3
-rounds on the same goals without a goal getting done it stops retrying on its own, says so once, and retries only
-on a state change, which counts as a round and does not give the rounds back. A chat line gives three more rounds and
-the stop is said again. An agent takes over a unit its partner failed at most once per unit per process (a restart
-forgets it). Worst case for a hopeless unit with two agents: about 15 model calls in the first 10 minutes, then none.
-Without `--stay` stuck still ends the run.
+The hourly cap (`--agent-cap`) is checked in the agent loop before each model step; the session cap is enforced by the play supervisor (`rig/src/play-run.ts`), which stops the agents. Both apply to these turns.
+
+A goal that cannot be done does not stop an agent. It works everything else that is open first, then
+tries the blocked goal again after 2, 5, then every 10 game minutes, sooner when the research, the bag
+or the finished units changed, and never gives it up. Once nothing else is left it says so in chat
+(typed directly, no model turn), for example "Stuck: "Drills with 8 coal each" does not hold (0 of 1). I
+will look again in a few minutes; tell me if you see why.", and improves the base meanwhile. A chat line
+gets its own model turn at once; when the agent did more than answer it, the blocked goals are tried
+again right after. When the charter has a next stage, a goal blocked for 5 game minutes no longer holds
+the agents back: they say "Moving on to ..." and keep it as an open duty. Rules and measured
+calls: [agent-runtime.md](agent-runtime.md#blocked-goals). Without `--stay` stuck still ends the run.
 
 If the model does not answer (a provider error or a timeout of a model call; not a bad key, billing, the spend
 cap or a tool timeout), the process stays: it says "My AI is not answering, I keep the base fuelled and

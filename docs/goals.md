@@ -223,14 +223,14 @@ Modules, beacons and productivity are ignored.
 
 ## Driven runs
 
-`agent/src/driver.ts` (`runCharter`) evaluates the charter from the look Memory, hands the operator the next goal not done, and repeats. A done goal stays done. After three tasks on one goal without it becoming done the run ends as stuck. Details and trace spans: [agent-runtime.md](agent-runtime.md#charter-runs).
+`agent/src/driver.ts` (`runCharter`) evaluates the charter from the look Memory, hands the operator the next goal not done, and repeats. A done goal stays done. After three tasks on one goal without it becoming done the run ends as stuck; with `--stay` the goal is set aside and tried again later ([blocked goals](agent-runtime.md#blocked-goals)). Details and trace spans: [agent-runtime.md](agent-runtime.md#charter-runs).
 
 **Final check.** When every goal that is handed out is done, the driver runs the final sequence in code, not as a
 model task: if a *final* check (see Checks) is open it runs the final supply (`upkeep.supply`: coal from a remembered chest if the bag
 is short, then every remembered burner machine topped up and hovered; [routines.md](routines.md#refuel_round)), makes the production look for the rate frames, and evaluates (an `evaluate` span, always, also after a
 failing step). A run whose finals hold is complete without a model call. What is still open goes to the operator in a
 `final-check` task that lists it, the task ends by itself when they all hold after one of its looks, and the sequence runs
-again after every task. Two such tasks that fail end the run as stuck (`limits.maxFinalAttempts`).
+again after every task. Two such tasks that fail end the run as stuck (`limits.maxFinalAttempts`); with `--stay` they are tried again like any blocked goal.
 A look inside any task (`look_*`) is evaluated at once: a goal that turns done is latched and its task ends there.
 
 **Fresh verdicts.** A latched goal serves progress during the run. A goal whose check can become untrue again (every *final* check)
@@ -239,7 +239,7 @@ is never reported from the latch at the end: the final `evaluate` span (`swarm.f
 exists, and `swarm.goal.ID` and the result's `goals` show the same. Goals that are latched kinds (placed, carried, researched) stay done.
 
 **Watch rounds.** While a sustained working goal is open, upkeep tours the machines it names between model steps so the window
-is sampled regularly (rules in [routines.md](routines.md#refuel_round); span `upkeep` with `swarm.watch`, `swarm.watch_rounds` on the charter span).
+is sampled regularly, whoever placed the machine (rules in [routines.md](routines.md#refuel_round); span `upkeep` with `swarm.watch`, `swarm.watch_rounds` on the charter span).
 
 **Fuel upkeep.** Before each model step the driver reads a fuel estimate per burner machine the agent has looked at
 (the look's fuel less the burning since; a machine seen idle burns nothing; see [routines.md](routines.md#refuel_round)).
@@ -262,7 +262,7 @@ Only the agent's own looks and placements are read; nothing else.
 
 **Done detection.** The operator ends a task with the tool `finish_task` (status `done` or `blocked`, and a
 reason). The loop stops at that call. In a charter run the claim is recorded next to the check verdict taken right
-after the task: a `done` that the checks do not confirm is told so in the next attempt, and `blocked` is one attempt (the next one is shown the reason; three on one goal end the run as `blocked`), unless it denies that an entity kind exists (or says only one does) while Memory or a done goal holds it ("no drill spots left" does not count): that claim is refused once per goal, and the next attempt is shown the list of what was built (`swarm.claim_refused` on its `claim` span, `refusedBlocked` in the result). The same claim again stands when the list has not changed since; at most 3 refusals per run. In a single `--goal` task the claim is the outcome (`done: REASON` or `problem reported: REASON`).
+after the task: a `done` that the checks do not confirm is told so in the next attempt, and `blocked` is one attempt (the next one is shown the reason; three on one goal end the run as `blocked`; with `--stay` see [blocked goals](agent-runtime.md#blocked-goals)), unless it denies that an entity kind exists (or says only one does) while Memory or a done goal holds it ("no drill spots left" does not count): that claim is refused once per goal, and the next attempt is shown the list of what was built (`swarm.claim_refused` on its `claim` span, `refusedBlocked` in the result). The same claim again stands when the list has not changed since; at most 3 refusals per run. In a single `--goal` task the claim is the outcome (`done: REASON` or `problem reported: REASON`).
 A task that reaches `--max-steps` is recorded as capped; in a charter run it is one more attempt. `swarm agent run` exits 1 for a blocked or stuck charter and for any stop except the step cap, and prints
 one line a script can parse: `summary outcome=complete goals=21/28 steps=228 cost=0.0690 seconds=1200`.
 
