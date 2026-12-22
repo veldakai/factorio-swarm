@@ -18,7 +18,7 @@ export const PLANNER_CHARTER = 'starter-intent';
 export const PLAYBOOKS = ['burner-city'];
 export const DEFAULT_AGENT_CAP = 1; // USD per agent per hour (the agent's own rolling cap)
 export const DEFAULT_SESSION_CAP = 3; // USD for the whole session, all agents together
-export const GAME_VERSION = '2.1.25';
+export const GAME_VERSION = '2.1.28';
 export const GRAFANA = 'http://127.0.0.1:3030';
 export const LIVE_PAGE = GRAFANA + '/d/swarm-live';
 /** The same list as agent/src/jev.ts (a test keeps them equal); rig/ must not import the SDK that file reaches. */

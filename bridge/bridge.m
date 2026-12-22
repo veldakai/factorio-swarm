@@ -17,6 +17,8 @@
 #import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
 #include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/stat.h>
@@ -61,8 +63,44 @@ static struct {
 } S;
 static NSMutableArray<NSString *> *gMissing;
 
-static void *sym(const char *name) {
+// The address of a function or variable of the game. From 2.1.26 on the game no longer exports most of its names, so what dlsym
+// does not know is read from a table made from the game's own debug file (bridge/symbols.sh): BUILD-UUID.sym beside this library,
+// lines "name hexaddress". The build id in the file name ties the table to exactly this binary; without a match nothing resolves.
+static NSDictionary<NSString *, NSNumber *> *gTable;
+static uintptr_t gSlide;
+static void loadTable(void) {
+  gTable = @{};
+  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const struct mach_header_64 *h = (const struct mach_header_64 *)_dyld_get_image_header(i);
+    if (!h || h->filetype != MH_EXECUTE) continue;
+    gSlide = (uintptr_t)_dyld_get_image_vmaddr_slide(i);
+    const struct load_command *lc = (const void *)(h + 1);
+    for (uint32_t k = 0; k < h->ncmds; k++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+      if (lc->cmd != LC_UUID) continue;
+      Dl_info me;
+      if (!dladdr((void *)loadTable, &me)) return;
+      NSString *uuid = [[NSUUID alloc] initWithUUIDBytes:((const struct uuid_command *)lc)->uuid].UUIDString;
+      NSString *file = [[@(me.dli_fname) stringByDeletingLastPathComponent] stringByAppendingPathComponent:[uuid stringByAppendingString:@".sym"]];
+      NSString *text = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil];
+      NSMutableDictionary *t = [NSMutableDictionary new];
+      for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+        NSArray<NSString *> *p = [line componentsSeparatedByString:@" "];
+        if (p.count == 2) t[p[0]] = @(strtoull(p[1].UTF8String, NULL, 16));
+      }
+      gTable = t;
+      return;
+    }
+  }
+}
+static void *gameSym(const char *name) {
   void *p = dlsym(RTLD_MAIN_ONLY, name);
+  if (p) return p;
+  if (!gTable) loadTable();
+  NSNumber *a = gTable[@(name)];
+  return a ? (void *)(a.unsignedLongLongValue + gSlide) : NULL;
+}
+static void *sym(const char *name) {
+  void *p = gameSym(name);
   if (!p) [gMissing addObject:@(name)];
   return p;
 }
@@ -454,7 +492,7 @@ static NSDictionary *windowOp(NSDictionary *r) {
 // string. Nothing is sent to the server. Callers must not mutate game state: a client
 // that changes its own simulation desyncs and gets dropped by the server.
 //
-// Offsets are for Factorio 2.1.25 arm64 (see docs/bridge.md, "Porting to a new version").
+// Offsets are for Factorio 2.1.25 to 2.1.28 arm64 (see docs/bridge.md, "Porting to a new version").
 #define OFF_GAME_SCENARIO 0x78       // Game -> Scenario*
 #define OFF_SCENARIO_LUACONTEXT 0x608 // Scenario -> LuaContext*
 #define OFF_SCRIPT_LUASTATE 0x68     // LuaGameScript -> lua_State*
@@ -477,21 +515,21 @@ static struct {
   int (*error)(lua_State *, const char *fmt, ...);
 } F;
 static void resolveGame(void) {
-  F.global = dlsym(RTLD_MAIN_ONLY, "global");
-  F.getGameSafe = dlsym(RTLD_MAIN_ONLY, "_ZN13GlobalContext11getGameSafeEv");
-  F.getDefaultScript = dlsym(RTLD_MAIN_ONLY, "_ZN10LuaContext16getDefaultScriptEv");
-  F.getLocalPlayer = dlsym(RTLD_MAIN_ONLY, "_ZN4Game14getLocalPlayerEv");
-  F.getOutputConsole = dlsym(RTLD_MAIN_ONLY, "_ZN6Player16getOutputConsoleEv");
-  F.loadstring = dlsym(RTLD_MAIN_ONLY, "luaL_loadstring");
-  F.pcallk = dlsym(RTLD_MAIN_ONLY, "lua_pcallk");
-  F.tolstring = dlsym(RTLD_MAIN_ONLY, "lua_tolstring");
-  F.gettop = dlsym(RTLD_MAIN_ONLY, "lua_gettop");
-  F.settop = dlsym(RTLD_MAIN_ONLY, "lua_settop");
-  F.sethook = dlsym(RTLD_MAIN_ONLY, "lua_sethook");
-  F.gethook = dlsym(RTLD_MAIN_ONLY, "lua_gethook");
-  F.gethookmask = dlsym(RTLD_MAIN_ONLY, "lua_gethookmask");
-  F.gethookcount = dlsym(RTLD_MAIN_ONLY, "lua_gethookcount");
-  F.error = dlsym(RTLD_MAIN_ONLY, "luaL_error");
+  F.global = gameSym("global");
+  F.getGameSafe = gameSym("_ZN13GlobalContext11getGameSafeEv");
+  F.getDefaultScript = gameSym("_ZN10LuaContext16getDefaultScriptEv");
+  F.getLocalPlayer = gameSym("_ZN4Game14getLocalPlayerEv");
+  F.getOutputConsole = gameSym("_ZN6Player16getOutputConsoleEv");
+  F.loadstring = gameSym("luaL_loadstring");
+  F.pcallk = gameSym("lua_pcallk");
+  F.tolstring = gameSym("lua_tolstring");
+  F.gettop = gameSym("lua_gettop");
+  F.settop = gameSym("lua_settop");
+  F.sethook = gameSym("lua_sethook");
+  F.gethook = gameSym("lua_gethook");
+  F.gethookmask = gameSym("lua_gethookmask");
+  F.gethookcount = gameSym("lua_gethookcount");
+  F.error = gameSym("luaL_error");
   NSMutableArray *gone = [NSMutableArray new];
   if (!F.sethook) [gone addObject:@"lua_sethook"];
   if (!F.gethook) [gone addObject:@"lua_gethook"];
@@ -626,16 +664,16 @@ static struct {
   bool (*isToggled)(void *button);                   // agui::Button::isToggled() const
 } G;
 static void resolveGui(void) {
-  G.instance = dlsym(RTLD_MAIN_ONLY, "_ZN4agui3Gui8instanceE");
-  G.getTop = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui3Gui6getTopEv");
-  G.childCount = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget13getChildCountEv");
-  G.childAt = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget10getChildAtEj");
-  G.isVisible = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget9isVisibleEv");
-  G.absPos = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget19getAbsolutePositionEv");
-  G.sizeRect = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget16getSizeRectangleEv");
-  G.privCount = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget20getPrivateChildCountEv");
-  G.privAt = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Widget17getPrivateChildAtEj");
-  G.isToggled = dlsym(RTLD_MAIN_ONLY, "_ZNK4agui6Button9isToggledEv");
+  G.instance = gameSym("_ZN4agui3Gui8instanceE");
+  G.getTop = gameSym("_ZNK4agui3Gui6getTopEv");
+  G.childCount = gameSym("_ZNK4agui6Widget13getChildCountEv");
+  G.childAt = gameSym("_ZNK4agui6Widget10getChildAtEj");
+  G.isVisible = gameSym("_ZNK4agui6Widget9isVisibleEv");
+  G.absPos = gameSym("_ZNK4agui6Widget19getAbsolutePositionEv");
+  G.sizeRect = gameSym("_ZNK4agui6Widget16getSizeRectangleEv");
+  G.privCount = gameSym("_ZNK4agui6Widget20getPrivateChildCountEv");
+  G.privAt = gameSym("_ZNK4agui6Widget17getPrivateChildAtEj");
+  G.isToggled = gameSym("_ZNK4agui6Button9isToggledEv");
 }
 // Classes known to be an agui::Button at offset 0 (their constructors build Button on the same
 // object, 2.1.25), so isToggled may be asked: a pressed-in button is what the player sees selected.

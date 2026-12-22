@@ -140,8 +140,18 @@ force has actually charted or can see.
 
 ## Porting to a new Factorio version
 
-Input, frames and window handling use public names and should survive updates. The state
-query depends on three struct offsets, verified for **2.1.25 arm64**:
+The game exported its names up to 2.1.25. Later builds (standalone and Steam) export few of them, so the
+bridge reads the addresses from a table made from the game's own debug file
+(`factorio.dSYM`, shipped inside the app): `bridge/symbols.sh APP OUT_DIR` writes `BUILD-UUID.sym` beside
+the bridge library, and `swarm setup` runs it. It must say that all names were found. The build id in the
+file name ties a table to one binary.
+
+To update: stop all servers and clients, download the **standalone** build (the Steam build refuses to run
+outside Steam), copy the app out of the disk image, eject the image, then `swarm setup --from APP`. The old
+game is kept as `runtime/factorio-VERSION.app`. macOS checks a new app at its first start, which can take
+minutes and longer while the image is still mounted.
+
+The state query depends on three struct offsets, the same in **2.1.25 and 2.1.28 arm64**:
 
 | Constant | Value | Where to re-read it (`lldb -b -o "target create <binary>" -o "disassemble -n <fn>"`) |
 | --- | --- | --- |
@@ -149,7 +159,7 @@ query depends on three struct offsets, verified for **2.1.25 arm64**:
 | `OFF_SCENARIO_LUACONTEXT` | `0x608` | `Scenario::processLuaCommand`: first `ldr` |
 | `OFF_SCRIPT_LUASTATE` | `0x68` | `LuaGameScript::clearGarbage`: the `ldr x0` before `lua_gc` |
 
-The `console` op adds a few layout facts (also 2.1.25): the item list sits at
+The `console` op adds a few layout facts (2.1.25 and 2.1.28): the item list sits at
 `OutputConsole+0x8` (see `OutputConsole::nthToLastMessage`), a list node holds the tick at
 `+0x10`, the sender at `+0x18` and the message at `+0x30` (see
 `OutputConsole::textIsDuplicate`); a message is a string at `+0`, a kind byte at `+0x18`

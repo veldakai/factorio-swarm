@@ -78,6 +78,15 @@ function run(cmd: string, args: string[]): void {
 }
 
 function setup(from: string | undefined): void {
+  const versionOf = (app: string): string => JSON.parse(fs.readFileSync(path.join(app, 'Contents/data/base/info.json'), 'utf8')).version;
+  if (from && fs.existsSync(APP) && versionOf(from) !== versionOf(APP)) { // an update: the old game stays beside the new one
+    const live = spawnSync('pgrep', ['-f', APP], { encoding: 'utf8' }).stdout.trim();
+    if (live) throw new Error(`stop the servers and clients first: the game in ${APP} still runs (pid ${live.split('\n').join(', ')})`);
+    const old = path.join(path.dirname(APP), `factorio-${versionOf(APP)}.app`);
+    fs.rmSync(old, { recursive: true, force: true });
+    fs.renameSync(APP, old);
+    console.log(`the old game is kept as ${old}`);
+  }
   if (!fs.existsSync(APP)) {
     const src = from ?? process.env.FACTORIO_APP;
     if (!src) throw new Error('runtime/factorio.app missing: pass --from <path to factorio.app> or set FACTORIO_APP');
@@ -87,6 +96,7 @@ function setup(from: string | undefined): void {
   spawnSync('xattr', ['-dr', 'com.apple.quarantine', APP]);
   run('make', ['-C', path.join(ROOT, 'bridge')]);
   if (!fs.existsSync(DYLIB)) throw new Error('bridge build produced no dylib');
+  run(path.join(ROOT, 'bridge/symbols.sh'), [APP, path.dirname(DYLIB)]);
   const info = JSON.parse(fs.readFileSync(path.join(APP, 'Contents/data/base/info.json'), 'utf8'));
   console.log(`factorio ${info.version} ready at ${APP}`);
 }

@@ -121,7 +121,7 @@ test('nothing secret appears in any printed line: plan, checks, status, scrubbed
 
 function fakeDeps(env: Record<string, string | undefined> = {}): CheckDeps {
   return {
-    env, exists: () => true, version: () => '2.1.25', availableGb: () => 20, load: () => 2, cores: 10, freePorts: async () => ({ port: 34400, rconPort: 27400 }),
+    env, exists: () => true, version: () => '2.1.28', availableGb: () => 20, load: () => 2, cores: 10, freePorts: async () => ({ port: 34400, rconPort: 27400 }),
     serverExists: () => false, clientRunning: () => false, listModels: async () => '[]', grafana: async () => true, sessionRunning: () => false,
   };
 }

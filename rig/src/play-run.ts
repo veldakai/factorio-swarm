@@ -231,13 +231,15 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         note(s, `${why}; ${d.slow ? `${RESTART_MAX_PER_HOUR} fast restarts used in the last hour, trying again every ${RESTART_SLOW_MS / 1000} s` : 'restarting'} in ${d.delayMs / 1000} s (restart ${(a.restarts ?? 0) + 1})`);
         a.retry = { at: Date.now() + d.delayMs, reason: lastError };
         persist();
-        restarts.schedule(p.name, d.delayMs, () => {
+        const again = (): void => {
           if (stopping || s.capReached || ceded || gate.handing) return;
+          if (s.paused) { restarts.schedule(p.name, 2000, again); return; } // in a paused game nothing an agent does shows, so its start would fail: it comes back with the game
           delete a.retry;
           a.restarts = (a.restarts ?? 0) + 1;
           launch(p, true);
           persist();
-        });
+        };
+        restarts.schedule(p.name, d.delayMs, again);
       });
       say(`agent ${p.name}: ${again ? 'restarted' : 'started'} (pid ${child.pid}), log ${path.join(sessionDir(o.name), `agent-${p.name}.log`)}`);
     };

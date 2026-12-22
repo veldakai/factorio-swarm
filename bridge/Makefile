@@ -13,6 +13,7 @@ $(OUT): bridge.m
 exp: bridge.m
 	mkdir -p $(dir $(EXP))
 	clang $(CFLAGS) -o $(EXP) $<
+	./symbols.sh ../runtime/factorio.app $(dir $(EXP))
 
 clean:
 	rm -f $(OUT) $(EXP)
