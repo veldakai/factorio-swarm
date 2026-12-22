@@ -40,6 +40,10 @@ const MAX_REMOVALS = 200;
 const REMOVING_ACTS = ['pick_up_entity', 'mine'];
 export type FuelFact = { key: string; name: string; x: number; y: number; fuel: number; status: string; tick: number };
 type FuelNote = FuelFact & { by: string };
+/** One gun turret as last looked at: magazines in it, the game tick of the look and when the board got it (ms). */
+export type TurretFact = { x: number; y: number; ammo: number; tick: number };
+export type TurretNote = TurretFact & { at: number };
+const MAX_TURRET_NOTES = 200;
 export const MAX_FUEL_FACTS = 200;
 /** An attack alerts stand for is one place for this far around it, and one agent answers it (the answer is kept ATTACK_TTL_MS). */
 export const ATTACK_TILES = 40;
@@ -92,7 +96,7 @@ const attackId = (a: Attack) => `${a.x},${a.y}@${a.at}${a.help ? '+help' : ''}`;
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[] };
+type State = { where?: Record<string, Standing & { at: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number };
 export const MAX_PLANS = 12;
@@ -423,6 +427,51 @@ export class Board {
       emit({ kind: 'task_claimed', task: id, agent });
       return { ok: true, task: t };
     });
+  }
+
+  /** A claimed task its holder is not working goes back to open, so a free agent can take it. Shared tasks are never given back (all work them). */
+  async giveBack(id: string, agent: string, reason: string): Promise<Res<{ task: Task }>> {
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t || t.shared || t.state !== 'claimed' || t.agent !== agent) return { ok: false, reason: `task ${id} is not this agent's to give back` };
+      t.state = 'open'; t.reason = reason.slice(0, 200); delete t.agent; delete t.since;
+      emit({ kind: 'task_reopened', task: id, agent, reason: t.reason });
+      return { ok: true, task: t };
+    });
+  }
+
+  /** Merges this agent's turret looks (a newer tick wins) and returns every turret the team has looked at. */
+  async turretLooks(agent: string, facts: TurretFact[]): Promise<TurretNote[]> {
+    return this.withLock((s) => {
+      this.touch(s, agent);
+      const all = s.turrets ?? [];
+      for (const f of facts) {
+        const i = all.findIndex((o) => Math.hypot(o.x - f.x, o.y - f.y) < 0.5);
+        if (i < 0) all.push({ ...f, at: this.now() });
+        else if (f.tick > all[i]!.tick) all[i] = { ...f, at: this.now() };
+      }
+      return (s.turrets = all.slice(-MAX_TURRET_NOTES));
+    });
+  }
+
+  /**
+   * The one turret job: with want, this agent takes it when nobody holds it or the holder has been silent for ABSENT_MS; without, it gives it
+   * up if it holds it. Returns who holds it afterwards.
+   */
+  async turretJob(agent: string, want: boolean): Promise<string | undefined> {
+    return this.withLock((s) => {
+      this.touch(s, agent);
+      const by = s.turretJob;
+      if (!want) { if (by === agent) delete s.turretJob; }
+      else if (!by || isAbsent(s.seen?.[by], this.now())) s.turretJob = agent;
+      return s.turretJob;
+    });
+  }
+
+  /** Who holds the turret job; nothing changes. */
+  async turretHolder(agent: string): Promise<string | undefined> {
+    return this.withLock((s) => (s.turretJob && !isAbsent(s.seen?.[s.turretJob], this.now()) ? s.turretJob : undefined));
   }
 
   /** Marks a task the agent holds done or failed, with a one-line reason. Only the holder can. */

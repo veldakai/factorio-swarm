@@ -20,7 +20,9 @@
 //      to the old holder; it, back, finds the new holder active and takes other work). A unit a present teammate holds is helped with; when
 //      every help job is spent, the agent works ahead: one free-play turn per FREE_PLAY_EVERY_MS, or per FREE_PLAY_SLOW_MS after
 //      MAX_FREE_NOEFFECT in a row that changed nothing, until the board changes.
-import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task } from './board.ts';
+//   9. (stay mode) An agent works one exclusive or build unit at a time: another it holds goes back to open. While a turret the team looked at is
+//      low on magazines, one agent has the turret job and does it before any unit (an owner's order still stands above it in the prompt).
+import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
 import type { Message } from './model.ts';
 import { contradictsWord } from './beliefs.ts';
 import { brokenIn, entityNames, tasksOf, unknownIn, type Goal, type Charter, type Results, type Verdict } from './goals.ts';
@@ -68,8 +70,18 @@ export const ownCount = (memory: Memory, names: string[]): number => placedFacts
 export type Turn =
   | { kind: 'work'; unit: Unit; /** The board line, when this unit was taken over from an absent teammate. */ tookOver?: string }
   | { kind: 'help'; unit: Unit; /** The teammate whose part this is. */ partner: string }
+  | { kind: 'turrets'; job: Extract<HelpTurn, { kind: 'model' }> }
   | { kind: 'wait'; reason: string }
   | { kind: 'end'; failed: string[] };
+
+/** A gun turret with fewer magazines than this is low. */
+export const LOW_TURRET = 5;
+/** A look at a turret older than this no longer counts (it may be loaded, or gone). */
+export const TURRET_FACT_MS = 20 * 60_000;
+/** The holder gives the turret job up after this many turns in a row that brought no low turret fewer, and leaves it for TURRET_REST_MS. */
+export const TURRET_TURNS = 6;
+export const TURRET_REST_MS = 10 * 60_000;
+const turretGoals = (u: Unit) => tasksOf(u.goal).filter((g) => !g.later && g.check?.kind === 'state' && 'entity' in g.check && entityNames(g.check).includes('gun-turret'));
 
 /** A teammate's finished unit as this agent knows it: who said so, when (board clock, ms; undefined on an old board entry) and what stands where. */
 export type Told = { by: string; at?: number; unit: string; built: Built[] };
@@ -98,6 +110,8 @@ export class Team {
   private readonly contradicted = new Set<string>(); // units this agent's own look re-opened (once each, this process)
   private pendingReopen: { unit: string; reason: string }[] = [];
   readonly now: () => number;
+  private working?: string; // the unit id assign handed out last
+  private turretRun = { turns: 0, low: Infinity, restUntil: 0 };
   /** Claims of tasks that lost a race, for the report. */
   refusedClaims = 0;
 
@@ -274,6 +288,7 @@ export class Team {
     }
     const mine = tasks.filter((t) => t.state === 'claimed' && (t.agent === this.agent || t.also?.includes(this.agent)));
     await this.refreshTold(tasks);
+    const unfinished: { task: Task; unit: Unit }[] = [];
     for (const t of mine) {
       const u = this.units.find((x) => t.goal === unitText(x));
       if (u && this.sharedDone.has(u.id)) { await this.board.complete(t.id, this.agent, 'done', 'its goals hold'); continue; } // the board counts again: a teammate absent since may not count now
@@ -283,8 +298,23 @@ export class Team {
         await this.board.complete(t.id, this.agent, 'done', 'its goals hold', u.mode === 'shared' ? undefined : this.builtOf(u));
         if (u.mode === 'shared') this.sharedDone.add(u.id);
         else for (const c of await this.board.myClaims(this.agent)) await this.board.release(this.agent, c.id);
-      } else return { kind: 'work', unit: u };
+      } else unfinished.push({ task: t, unit: u });
     }
+    // Stay mode: turrets that run low come first, for one agent. A unit this agent holds and does not work now goes back to open (rule 9).
+    let turretsTaken = false; // a teammate has the turret job: units about turrets are left to it
+    if (this.idleWork) {
+      const job = await this.turretTurn(results);
+      if (job.turn) {
+        await this.giveBack(unfinished, undefined, `${this.agent} loads the turrets first`);
+        return job.turn;
+      }
+      turretsTaken = job.taken;
+    }
+    const skip = (u: Unit) => turretsTaken && turretGoals(u).some((g) => results.get(g.id)?.status !== 'done');
+    const open = unfinished.filter((x) => !skip(x.unit));
+    const keep = open.find((x) => x.unit.id === this.working) ?? open[0];
+    if (this.idleWork) await this.giveBack(unfinished, keep?.unit, keep ? `${this.agent} works ${keep.unit.id}` : `${this.agent} leaves the turrets to a teammate`);
+    if (keep) { this.working = keep.unit.id; return { kind: 'work', unit: keep.unit }; }
     tasks = await this.board.allTasks(this.agent);
     const state = (u: Unit) => tasks.find((t) => t.goal === unitText(u));
     const done = (u: Unit) => state(u)?.state === 'done' || (u.mode !== 'shared' && holds(u));
@@ -295,11 +325,12 @@ export class Team {
       for (const u of this.units) {
         const t = state(u);
         if (u.mode !== mode || !t || this.sharedDone.has(u.id)) continue;
-        if (mode !== 'build' && !buildsDone) continue;
+        if ((mode !== 'build' && !buildsDone) || skip(u)) continue;
         if (!(t.state === 'open' || (t.shared && t.state === 'claimed'))) continue;
         const r = await this.board.claimTask(t.id, this.agent);
         if (!r.ok) { this.refusedClaims++; lost = true; continue; }
         this.held.add(u.id);
+        this.working = u.id;
         return { kind: 'work', unit: u };
       }
     }
@@ -310,10 +341,11 @@ export class Team {
       const seen = await this.board.seenAll();
       for (const mode of order) for (const u of cand) {
         const holder = state(u)!.agent!, at = seen[holder];
-        if (u.mode !== mode || !isAbsent(at, this.now())) continue;
+        if (u.mode !== mode || !isAbsent(at, this.now()) || skip(u)) continue;
         const r = await this.board.takeOver(state(u)!.id, this.agent, u.id);
         if (!r.ok) continue;
         this.held.add(u.id);
+        this.working = u.id;
         return { kind: 'work', unit: u, tookOver: r.line };
       }
     }
@@ -327,6 +359,59 @@ export class Team {
     const theirs = active.find((u) => state(u)?.agent !== this.agent && !(state(u)?.also ?? []).includes(this.agent)) ?? active.find((u) => u.mode === 'shared' && this.sharedDone.has(u.id) && otherHolder(u));
     if (theirs) return { kind: 'help', unit: theirs, partner: otherHolder(theirs) ?? state(theirs)?.agent ?? 'your partner' };
     return { kind: 'wait', reason: `waiting for ${active.map((u) => `${u.id} (${state(u)!.agent})`).join(', ')}` };
+  }
+
+  private async giveBack(held: { task: Task; unit: Unit }[], keep: Unit | undefined, why: string): Promise<void> {
+    for (const { task, unit } of held) {
+      if (unit === keep || unit.mode === 'shared') continue;
+      if ((await this.board.giveBack(task.id, this.agent, why)).ok) this.held.delete(unit.id);
+    }
+  }
+
+  /** The gun turrets this agent has looked at, with the magazines each held. */
+  private turretFacts(): TurretFact[] {
+    const m = this.memory;
+    if (!m) return [];
+    return m.keys('at').flatMap((k) => {
+      const f = m.recall<{ name?: string; position?: Pos; ammo?: { count: number }[] }>('at', k, ZERO);
+      if (f?.value.name !== 'gun-turret' || !f.value.position) return [];
+      return [{ x: f.value.position.x, y: f.value.position.y, ammo: (f.value.ammo ?? []).reduce((s, i) => s + i.count, 0), tick: f.tick }];
+    });
+  }
+
+  /**
+   * The turret job (rule 9). While the team has looked at a turret with fewer than LOW_TURRET magazines, one agent fills them, then builds
+   * the feed; it stays that agent's until no turret is low and the charter's feed goals hold. taken: a teammate has it.
+   */
+  private async turretTurn(results: Results): Promise<{ turn?: Turn; taken: boolean }> {
+    const notes = await this.board.turretLooks(this.agent, this.turretFacts());
+    const low = notes.filter((t) => t.ammo < LOW_TURRET && this.now() - t.at < TURRET_FACT_MS);
+    const feed = this.units.flatMap(turretGoals).filter((g) => g.check?.kind === 'state' && g.check.is === 'runs_itself' && results.get(g.id)?.status !== 'done');
+    let holder = await this.board.turretHolder(this.agent);
+    if (!low.length && (holder !== this.agent || !feed.length)) {
+      if (holder === this.agent) await this.board.turretJob(this.agent, false);
+      this.turretRun = { turns: 0, low: Infinity, restUntil: this.turretRun.restUntil };
+      return { taken: false };
+    }
+    if (this.now() < this.turretRun.restUntil) return { taken: !!holder && holder !== this.agent };
+    holder = await this.board.turretJob(this.agent, true);
+    if (holder !== this.agent) return { taken: true };
+    const run = this.turretRun;
+    if (low.length < run.low || (run.low === 0 && low.length)) { run.turns = 0; run.low = low.length; }
+    if (run.turns >= TURRET_TURNS) {
+      this.turretRun = { turns: 0, low: Infinity, restUntil: this.now() + TURRET_REST_MS };
+      await this.board.turretJob(this.agent, false);
+      await this.board.message(this.agent, 'all', `${this.agent}: I could not get the turrets loaded, somebody else please try`, null);
+      return { taken: false };
+    }
+    run.turns++;
+    const places = low.slice(0, 12).map((t) => `[gps=${Math.round(t.x)},${Math.round(t.y)}] has ${t.ammo}`).join('; ');
+    const text = [await this.identityLine(),
+      low.length ? `Turrets come first: ${low.length} gun turrets are low on magazines: ${places}. You alone have this job. Fill each with 10 magazines (craft more if you run out), and look_at each one after loading it.`
+        : 'The turrets are loaded but somebody still has to carry their magazines. You alone have this job.',
+      `Then make them load with nobody carrying: a machine that makes magazines from a plate belt, a belt along the turrets and an inserter into each.${feed.length ? ` Not there yet: ${feed.map((g) => g.title).join('; ')}.` : ''}`,
+      'Say in chat in one short line what you are doing, then call finish_task with status done and a short reason.'].join('\n');
+    return { turn: { kind: 'turrets', job: { kind: 'model', job: 'turrets', text } }, taken: false };
   }
 
   /**
@@ -735,7 +820,7 @@ export function madeAChange(messages: Message[]): boolean {
   return false;
 }
 /** reason: why the agent stands by (it goes on the wait span). done gets the model turn's messages. */
-export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
+export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic' | 'turrets'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
 const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
 /** Whether an entity at this place is one this agent placed. */
