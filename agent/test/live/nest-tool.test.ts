@@ -29,7 +29,7 @@ test('clear_nest tool: dry run reads the map, then the nest is cleared', { timeo
 test('clear_nest tool: a base linked over more than 40 tiles, aimed at its edge, is refused at the start', { timeout: 120_000 }, async () => {
   const at = await setup(truth, 0, 0);
   const made = await truth(`local s = P.surface local out = {}
-    for _, dx in ipairs{0, 35, 70} do
+    for _, dx in ipairs{0, 35, 70, 105, 140, 175} do
       local x, y = ${at.x} + dx, ${at.y}
       s.request_to_generate_chunks({x, y}, 2) s.force_generate_chunk_requests()
       for _, e in ipairs(s.find_entities_filtered{area = {{x - 8, y - 8}, {x + 8, y + 8}}, type = {'tree', 'simple-entity', 'cliff', 'turret', 'unit-spawner'}}) do e.destroy() end
@@ -48,8 +48,8 @@ test('clear_nest tool: a base linked over more than 40 tiles, aimed at its edge,
   const r = await nestTool().run(hands, { ...edge, max_seconds: 240, dry_run: false });
   const end = await where();
   console.log('run chain', JSON.stringify({ dry: dry.advice, reason: r.reason, moved: Math.hypot(end.x - before.x, end.y - before.y), health: end.hp, turrets: end.turrets }));
-  assert.match(String(dry.advice), /too big: 3 spawners/);
-  assert.match(String(r.reason), /too big: 3 spawners/);
+  assert.match(String(dry.advice), /too big: 6 spawners/);
+  assert.match(String(r.reason), /too big: 6 spawners/);
   assert.ok(Math.hypot(end.x - before.x, end.y - before.y) < 0.5);
   assert.deepEqual([end.hp, end.turrets], [before.hp, 0]);
 });

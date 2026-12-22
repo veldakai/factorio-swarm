@@ -16,7 +16,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 1 | working for a nest of at most 2 spawners and 3 small worms (live tested from a cold start); refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 2 | working for a nest of at most 5 spawners and 3 small worms (measured: the biggest is cleared about 3 times in 5); refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -466,11 +466,22 @@ screen, health, gun; reads only).
 ## clear_nest
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
-`x`, `y`, `max_seconds` (60 to 240), `dry_run`. It refuses without a loaded gun, 4 gun turrets and
-80 firearm magazines, and on more than 2 spawners, more than 3 worms or a medium or bigger worm. These count
+`x`, `y`, `max_seconds` (60 to 420), `dry_run`. It refuses without a loaded gun and the parts below,
+and on more than 5 spawners, more than 3 worms or a medium or bigger worm. These count
 the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps of up to 40. Worm sizes show
 only on screen, so they are checked on the way in, before anything is built. A first group of turrets goes down
-outside worm range, then one turret at a time inside range of the outermost worm or spawner. Afterwards, cleared or
+outside worm range, then one turret at a time inside range of the outermost worm or spawner.
+
+| | Small: up to 2 spawners and 3 worms | Large |
+| --- | --- | --- |
+| Least to carry | 4 turrets, 80 magazines | turrets: spawners + worms + 4, at least 8; magazines: 40 a spawner + 20 a worm, at least 300. `dry_run` says both as `bring` |
+| First group | up to 3 turrets, 31 tiles out | up to 6 turrets loaded with 15, 52 tiles out |
+| Drawing the crowd | waits for what charges | steps forward up to 7 times, never nearer than 30 tiles, and back behind the group when biters come |
+| Going forward | one turret 18 tiles from the target | at most 8 tiles past the foremost turret, so the others cover it; 4 on a target |
+| Steps back | below 40% health | below 60% health, behind the rearmost turret |
+| Gives up | too hurt, out of parts, out of time | the same, or half the turrets brought are lost |
+
+A call that runs out of time picks up what it can, walks home and says so; calling it again goes on with what is left. Afterwards, cleared or
 not, it walks back to where it started, shooting what follows, and keeps shooting there until no biter is within 24
 tiles (at most 12 s). A chat line or low health makes it retreat; death stops it and the turrets stay out.
 
@@ -499,8 +510,15 @@ health 250, window 1280 x 720:
 | 3 spawners in a line, 35 tiles apart, aimed at the end one | refused at the start, no step taken |
 | 8 small biters set on the body as it walks home | all shot; health down to 152 |
 
-A nest of 4 spawners and 4 worms was not cleared in any of 3 earlier runs (too hurt, out of magazines, out of time;
-the character lived), so it is refused. Sizes in between are not tested.
+Large nest, measured on 2.1.25: 5 spawners, 3 small worms, 45 biters (3 of them medium) 55 tiles away, research gun
+turrets, physical damage 1 and 2 and shooting speed 1, evolution 0.15, submachine gun, no armour, one call of 420 s.
+
+| Carried | Result |
+| --- | --- |
+| 12 turrets, 400 magazines | cleared 3 of 3, 229 to 305 s, 2 or 3 turrets lost, 131 to 147 magazines used, health never under 214 |
+| 10 turrets, 300 magazines | cleared 3 of 5, 229 to 239 s, 3 or 4 lost, health never under 214; the other 2 gave up with 5 lost, 2 to 3 spawners left, unhurt |
+
+6 spawners or 4 worms are not measured and are refused.
 
 ## Arming from the team's stocks
 

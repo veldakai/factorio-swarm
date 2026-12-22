@@ -33,9 +33,13 @@ Gun turret: 20 iron plates, 10 gears, 10 copper plates, research `gun-turret`; r
 nest and the drills and boilers, beside the ore, never on it.
 
 ## Clearing a small nest (`clear_nest`)
-Takes at most 2 spawners and 3 small worms, counting the whole linked base (nests within 40 tiles of the place, and all
-linked by gaps of up to 40): aiming at a big base's edge does not make it small. `dry_run` names what you lack (at
-least 4 turrets, 80 magazines and a gun; a submachine gun is much better than a pistol). Go only when a teammate covers
-the base, and say so. About 2 minutes; 4 or 5 of 6 turrets come back. A chat line stops the run: you step back out of
-reach; stay out of worm range, then fetch the turrets it names. A bigger nest: leave it, strengthen that side. Do not
-go in by hand. Small worms reach 25 tiles, turrets 18: do not build inside worm range.
+Takes at most 5 spawners and 3 small worms, counting the whole linked base (nests within 40 tiles of the place, and all
+linked by gaps of up to 40): aiming at a big base's edge does not make it small. A medium or bigger worm: not at all.
+A nest that keeps attacking the base is worth clearing: the attacks stop with it.
+- Who goes: one agent, the one with the submachine gun. The others hold the base turrets and keep them loaded; go only
+  then, and say so in chat.
+- What to bring: `dry_run` says (`bring`, `lacking`). Up to 2 spawners and 3 worms: 4 turrets, 80 magazines (6 and
+  120 are better). Bigger: 8 to 12 turrets and 300 to 400 magazines (12 and 400 for 5 spawners), max_seconds 420.
+- A small nest takes about 2 minutes, 5 spawners about 5. If the time runs out, call it again.
+- A chat line stops the run: you step back out of reach; stay out of worm range, then fetch the turrets it names.
+- Do not go in by hand. Small worms reach 25 tiles, turrets 18: do not build inside worm range.

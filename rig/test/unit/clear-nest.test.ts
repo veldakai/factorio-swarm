@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inCleanup, Cancelled } from '../../src/cancel.ts';
-import { ACID_CLEAR, clearNest, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
+import { ACID_CLEAR, clearNest, isLarge, needs, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
 import type { Combat } from '../../src/combat.ts';
 import { Player } from '../../src/player.ts';
 
@@ -23,9 +23,9 @@ function hands(turrets = 6, log: string[] = []): NestHands {
   };
 }
 
-test('too big: more than 2 spawners, more than 3 worms, or a worm bigger than small', () => {
-  assert.equal(tooBig([...nest(2), ...nest(3, true)]), undefined);
-  assert.match(tooBig([...nest(3), ...nest(3, true)])!, /3 spawners/);
+test('too big: more than 5 spawners, more than 3 worms, or a worm bigger than small', () => {
+  assert.equal(tooBig([...nest(5), ...nest(3, true)]), undefined);
+  assert.match(tooBig([...nest(6), ...nest(3, true)])!, /6 spawners/);
   assert.match(tooBig([...nest(2), ...nest(4, true)])!, /4 worms/);
   assert.match(tooBig(nest(1, true, 'medium-worm-turret'))!, /medium-worm/);
   assert.equal(tooBig(nest(3, true, 'small-worm-turret')), undefined);
@@ -37,6 +37,19 @@ test('lacking names the gun, the turrets and the magazines, and nothing at exact
   assert.equal(l.length, 2);
   assert.match(l.join(' '), /1 more gun-turret.*1 more firearm-magazine/);
   assert.match(lacking(combat({ gun: null, loadedSlot: null }), 6)[0], /no gun/);
+});
+
+test('a nest over 2 spawners or 3 worms is large and asks for turrets and magazines by what is in it', () => {
+  assert.equal(isLarge([...nest(2), ...nest(3, true)]), false);
+  assert.equal(isLarge(nest(3)), true);
+  assert.equal(isLarge(nest(4, true)), true);
+  assert.deepEqual(needs([...nest(2), ...nest(3, true)]), { turrets: MIN_TURRETS, magazines: MIN_AMMO });
+  const five = [...nest(5), ...nest(3, true)];
+  assert.deepEqual(needs(five), { turrets: 12, magazines: 300 });
+  assert.deepEqual(needs(nest(3)), { turrets: 8, magazines: 300 });
+  assert.equal(isLarge(nest(2)), false);
+  assert.deepEqual(lacking(combat({ magazines: 300 }), 12, five), []);
+  assert.match(lacking(combat({ magazines: 299 }), 11, five).join(' '), /1 more gun-turret.*1 more firearm-magazine/);
 });
 
 test('without the parts nothing is touched', async () => {
@@ -128,8 +141,9 @@ test('the whole linked base is counted when the aim is at its edge, up to exactl
   const big = [spawner(100), spawner(140), spawner(180)];
   assert.equal(linkedBase(big, { x: 61, y: 0 }).length, 3);
   assert.equal(linkedBase([spawner(100), spawner(140.1)], { x: 61, y: 0 }).length, 1);
-  const r = await world(big).run({ target: { x: 61, y: 0 } });
-  assert.match(r.reason, /3 spawners/);
+  const chain = [100, 140, 180, 220, 260, 300].map((x) => spawner(x));
+  const r = await world(chain).run({ target: { x: 61, y: 0 } });
+  assert.match(r.reason, /6 spawners/);
 });
 
 test('a worm seen outside the base is kept clear of by its own range', () => {
@@ -251,4 +265,40 @@ test('a stop with the inventory open: the window is closed before the wheel zoom
   await w.run({ signal: stop.signal, screen: zooming(w, 1.7) });
   assert.equal(stop.signal.aborted, true, 'it came to loading');
   assert.equal(w.log.at(-1), 'wheel 15');
+});
+
+/** A large nest, ten turrets and 300 magazines; `standing` says which of the turrets put down are still on screen. */
+function large(standing: (placed: { x: number; y: number }[]) => { x: number; y: number }[] = (p) => p) {
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 10 - w.placed.length }] });
+  const run = (o: Partial<Parameters<typeof clearNest>[1]> = {}) => w.run({
+    screen: async () => ({ ...(await w.screen()), turrets: standing(w.placed) }),
+    read: async () => combat({ position: { ...w.me }, magazines: 300 }), maxSeconds: 200, ...o,
+  });
+  return { ...w, run };
+}
+
+test('a large nest: the first group stands far out, and later turrets go forward in short steps behind each other', async () => {
+  const w = large();
+  await w.run();
+  const group = w.placed.slice(0, 6), rest = w.placed.slice(6);
+  assert.ok(group.every((p) => 100 - p.x > 40), JSON.stringify(group));
+  assert.ok(rest.length > 0, 'it crept forward');
+  let front = Math.max(...group.map((p) => p.x));
+  for (const p of rest) { assert.ok(p.x - front <= 10, `${p.x} is too far ahead of ${front}`); front = Math.max(front, p.x); }
+});
+
+test('a large nest is given up when half the turrets brought are lost', async () => {
+  const w = large((p) => (p.length >= 6 ? p.slice(5) : p));
+  const r = await w.run();
+  assert.equal(r.cleared, false);
+  assert.match(r.reason, /broke off: \d+ of your 10 turrets are lost/);
+  assert.ok(r.turrets_lost >= 5);
+  assert.deepEqual([w.me.x, w.log.filter((l) => l.startsWith('Space')).at(-1)], [0, 'Space up']);
+});
+
+test('when the time is over the result says that the same call goes on', async () => {
+  let t = 0;
+  const r = await large().run({ now: () => (t += 1000), maxSeconds: 90 });
+  assert.match(r.reason, /time is over; call clear_nest again to go on/);
 });

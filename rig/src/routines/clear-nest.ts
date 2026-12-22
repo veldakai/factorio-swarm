@@ -8,15 +8,28 @@ import { LINK_TILES } from '../threats.ts';
 import { aimNear } from './aim.ts';
 import { unarmed, SHOOT_KEY, type FightHands } from './fight.ts';
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 1 };
-export const MAX_CLEAR_SECONDS = 240;
+export const CLEAR_NEST = { name: 'clear_nest', version: 2 };
+export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
 /** Loaded against a worm: enough to kill one small worm (health 200, 50 a magazine); what is in a turret the worms destroy is gone. */
 export const PER_WORM = 6;
 export const MIN_AMMO = MIN_TURRETS * PER_TURRET + SPARE_AMMO;
 /** The biggest nest it cleared and came back from in every live run; bigger ones ate the turrets and the time. */
-export const MAX_SPAWNERS = 2, MAX_WORMS = 3;
+export const MAX_SPAWNERS = 5, MAX_WORMS = 3;
+/** More than this and the crowd round the nest is met differently: a larger first group further out, lured, and more turrets a target. */
+export const SMALL_SPAWNERS = 2, SMALL_WORMS = 3;
+/** Turrets and magazines for a large nest, by what is in it. */
+const LARGE_AMMO_MIN = 300, AMMO_PER_SPAWNER = 40, AMMO_PER_WORM = 20;
+/** The first group of a large nest: at most this many turrets, loaded this much, this far from the outermost target. */
+const LARGE_GROUP = 6, GROUP_LOAD = 15, LARGE_STAGE_AT = 52;
+/** The bait never stands nearer than this to a worm or spawner; biters this near are coming for it. */
+const BAIT_FROM = 30, BAIT_STEP = 4, BAIT_SEES = 22, BAITS = 7;
+/** Behind the first group, on the home side: where the body takes a charge. */
+const POST = 5;
+const WANT_LARGE = 4, PER_TURRET_LARGE = 12;
+/** On the way to a target a turret goes down at most this far ahead of the foremost one, so that the others cover it. */
+const CREEP = 8, RETREAT_LARGE = 0.6;
 /** Nests this near the given point belong to the one to clear, and so does all that is linked to them by gaps of LINK_TILES. */
 export const NEST_RADIUS = 40;
 export const RETREAT_BELOW = 0.4, GIVE_UP_BELOW = 0.25;
@@ -150,13 +163,23 @@ export function linkedBase(all: Nest[], target: Pos, before: Nest[] = []): Nest[
   return base;
 }
 
+const counted = (nests: Nest[]) => ({ spawners: nests.filter((n) => !n.worm).length, worms: nests.filter((n) => n.worm).length });
+export const isLarge = (nests: Nest[]): boolean => { const n = counted(nests); return n.spawners > SMALL_SPAWNERS || n.worms > SMALL_WORMS; };
+
+/** The least to bring for this nest. */
+export function needs(nests: Nest[]): { turrets: number; magazines: number } {
+  if (!isLarge(nests)) return { turrets: MIN_TURRETS, magazines: MIN_AMMO };
+  const n = counted(nests);
+  return { turrets: Math.max(8, n.spawners + n.worms + 4), magazines: Math.max(LARGE_AMMO_MIN, AMMO_PER_SPAWNER * n.spawners + AMMO_PER_WORM * n.worms) };
+}
+
 /** What the bag and the gun lack for the job; empty when everything is there. */
-export function lacking(c: Combat, turrets: number): string[] {
-  const out: string[] = [], why = unarmed(c);
+export function lacking(c: Combat, turrets: number, nests: Nest[] = []): string[] {
+  const out: string[] = [], why = unarmed(c), want = needs(nests);
   if (why) out.push(why);
-  if (turrets < MIN_TURRETS) out.push(`${MIN_TURRETS - turrets} more gun-turret (you carry ${turrets}, need ${MIN_TURRETS})`);
+  if (turrets < want.turrets) out.push(`${want.turrets - turrets} more gun-turret (you carry ${turrets}, need ${want.turrets})`);
   const ammo = c.magazines + c.spare;
-  if (ammo < MIN_AMMO) out.push(`${MIN_AMMO - ammo} more firearm-magazine (you carry ${ammo}, need ${MIN_AMMO}: ${PER_TURRET} a turret and ${SPARE_AMMO} spare)`);
+  if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine (you carry ${ammo}, need ${want.magazines}${isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
   return out;
 }
 
@@ -235,7 +258,9 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   const putDown = async (target: Nest, home: Pos): Promise<boolean> => {
     for (const [turn, d] of [[0, PLACE_AT], [12, PLACE_AT], [-12, PLACE_AT], [24, PLACE_AT], [-24, PLACE_AT], [40, PLACE_AT], [-40, PLACE_AT], [0, 19.2], [55, 18.4], [-55, 18.4]] as const) {
       stopped();
-      const p = towards(target, home, d, turn), spot = { x: Math.round(p.x), y: Math.round(p.y) };
+      // A large nest: forward in short steps from the foremost turret, never alone far ahead.
+      const front = large && mine.length ? Math.min(...mine.map((t) => dist(t, target))) : 0, far = front > PLACE_AT + CREEP ? front - CREEP : PLACE_AT;
+      const p = towards(target, home, d + far - PLACE_AT, turn * PLACE_AT / far), spot = { x: Math.round(p.x), y: Math.round(p.y) };
       if (mine.some((t) => dist(t, spot) < 2.5) || nests.some((n) => dist(n, spot) < 11)) continue;
       await hold(false);
       // Behind the spot, on the far side from the target: the body stays outside worm range while it builds and loads.
@@ -248,13 +273,13 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (!there) continue;
       await fend(8, 600);
       await hold(false);
-      if (last!.health! / last!.maxHealth < RETREAT_BELOW) return true; // the main loop walks back first
+      if (last!.health! / last!.maxHealth < (large ? RETREAT_LARGE : RETREAT_BELOW)) return true; // the main loop walks back first
       const r = await h.place(TURRET, spot, { walk: false });
       note(`place ${r.ok ? 'ok' : r.reason}`);
       if (!r.ok) continue;
       const at = r.entity?.position ?? spot;
       mine.push(at);
-      await load(at, target.worm ? PER_WORM : PER_TURRET);
+      await load(at, large ? PER_TURRET_LARGE : target.worm ? PER_WORM : PER_TURRET);
       last = await read();
       note('loaded');
       return true;
@@ -332,47 +357,80 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   /** The nest to take next: the outermost, worms before spawners. */
   const outermost = (from: Pos) => [...nests].sort((a, b) => (dist(a, from) - (a.worm ? 12 : 0)) - (dist(b, from) - (b.worm ? 12 : 0)))[0];
   /** To the staging point in legs, looking after each: a worm's size shows only on screen, and a big one ends the job here. */
-  const approach = async (from: Pos) => {
+  const approach = async (from: Pos, short: number) => {
     for (let i = 0; i < 60 && nests.length; i++) {
       const c = await look();
       if (tooBig(nests) || c.health! / c.maxHealth < GIVE_UP_BELOW) return;
-      const me = c.position, at = towards(outermost(from), from, STAGE_AT), d = dist(me, at);
+      const me = c.position, at = towards(outermost(from), from, short), d = dist(me, at);
       if (d <= 2) return;
       await hold(true);
       const leg = worms().some((n) => !n.name && dist(n, me) < SIZE_SIGHT) ? SHORT_LEG : LEG;
       await h.walkTo(d <= leg ? at : towards(me, at, leg), 1, 8000);
     }
   };
-  /** The first group: two or three loaded turrets out of worm reach, to take what charges and to fall back on. */
-  const stage = async (at: Pos, ahead: Nest) => {
+  /** Waits at the post, shooting, until nothing is coming; false when too hurt to stay. */
+  const calm = async (near: number) => {
+    await hold(true);
+    const until = now() + STAGE_WAIT_MS;
+    for (let quiet = 0; quiet < 8 && now() < until; ) {
+      const c = await look();
+      if (c.health! / c.maxHealth < RETREAT_BELOW) return false;
+      quiet = c.enemies.some((e) => e.kind === 'unit' && e.distance <= near) ? 0 : quiet + 1;
+      await sleep(WAIT_MS);
+    }
+    return true;
+  };
+  /** Draws the crowd onto the group: a few steps forward, and back behind the turrets when it comes. */
+  const bait = async (at: Pos, ahead: Nest, home: Pos) => {
+    const post = towards(at, home, POST);
+    let step = BAIT_STEP;
+    for (let i = 0; i < BAITS; i++) {
+      const probe = towards(at, ahead, step);
+      if (nests.some((n) => dist(n, probe) < BAIT_FROM) || nests.length === 0) break;
+      await hold(true);
+      await h.walkTo(probe, 1, 6000);
+      let drew = false;
+      for (let t = 0; t < 6 && !drew; t++) {
+        const c = await look();
+        drew = c.enemies.some((e) => e.kind === 'unit' && e.distance <= BAIT_SEES);
+        if (!drew) await sleep(WAIT_MS);
+      }
+      note(`bait ${i} at ${step}: ${drew ? 'they come' : 'nothing'}, ${last!.enemies.filter((e) => e.kind === 'unit').length} units seen`);
+      if (drew) {
+        await h.walkTo(post, 1, 6000);
+        if (!(await calm(BAIT_SEES))) break;
+      } else step += BAIT_STEP;
+    }
+    await h.walkTo(post, 1, 6000);
+    await calm(12);
+  };
+  /** The first group: loaded turrets out of worm reach, to take what charges and to fall back on. */
+  const stage = async (at: Pos, ahead: Nest, home: Pos) => {
     await h.walkTo(at, 1, 15_000);
     await fend(12, 3000);
-    const k = Math.min(3, await bag(TURRET) - 2), a = Math.atan2(ahead.y - at.y, ahead.x - at.x);
+    const k = large ? Math.min(LARGE_GROUP, await bag(TURRET) - 3) : Math.min(3, await bag(TURRET) - 2), a = Math.atan2(ahead.y - at.y, ahead.x - at.x);
     for (let i = 0; i < k; i++) {
       stopped();
       await guard();
       if (tooBig(nests)) return;
-      const side = [0, 3, -3][i], forward = i ? 2 : 3;
+      const side = [0, 3, -3, 6, -6, 9][i], forward = i ? 2 : 3;
       const spot = { x: Math.round(at.x + Math.cos(a) * forward - Math.sin(a) * side), y: Math.round(at.y + Math.sin(a) * forward + Math.cos(a) * side) };
       await hold(false);
       const r = await h.place(TURRET, spot);
       note(`stage ${r.ok ? 'ok' : r.reason}`);
       if (!r.ok) continue;
       mine.push(r.entity?.position ?? spot);
-      await load(mine[mine.length - 1], PER_TURRET);
+      await load(mine[mine.length - 1], large ? GROUP_LOAD : PER_TURRET);
     }
-    await hold(true);
-    const until = now() + STAGE_WAIT_MS;
-    for (let calm = 0; calm < 8 && now() < until; ) {
-      const c = await look();
-      if (c.health! / c.maxHealth < RETREAT_BELOW) break;
-      calm = c.enemies.some((e) => e.kind === 'unit') ? 0 : calm + 1;
-      await sleep(WAIT_MS);
-    }
+    if (large) {
+      note('group stands');
+      await bait(at, ahead, home);
+      for (const t of [...mine]) { if ((await ammo()) <= LARGE_AMMO_MIN / 2) break; await hold(false); await load(t, 5); }
+    } else await calm(Infinity);
     note('staged');
   };
 
-  let zoomed = 0, home: Pos = o.target, began: Pos | undefined;
+  let zoomed = 0, home: Pos = o.target, began: Pos | undefined, large = false, brought = 0;
   const end = now() + Math.min(o.maxSeconds, MAX_CLEAR_SECONDS) * 1000;
   try {
     await h.closeMap();
@@ -381,7 +439,9 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     const start = home = began = c.position;
     let refill = now() + REFILL_MS, quiet: number | undefined, extra = 0, targetKey = '', resting = false;
     const big = tooBig(nests);
-    const lack = lacking(c, await bag(TURRET));
+    brought = await bag(TURRET);
+    const lack = lacking(c, brought, nests);
+    large = isLarge(nests);
     if (big) reason = big;
     else if (lack.length) reason = `not started, you lack: ${lack.join('; ')}`;
     else {
@@ -389,10 +449,10 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       while (zoomed < MAX_NOTCHES && (s!.box.y2 - s!.box.y1) / 2 < SEE_HALF) { await h.wheel(-1); zoomed++; await sleep(150); c = await look(); }
       const half = (s!.box.y2 - s!.box.y1) / 2;
       if (half < SEE_HALF) throw new Error(`not started: the screen shows only ${Math.round(half)} tiles up and down zoomed out, a medium worm would be seen too late`);
-      await approach(start);
+      await approach(start, large ? LARGE_STAGE_AT : STAGE_AT);
       if (nests.length && !tooBig(nests)) {
         const first = outermost(start);
-        await stage(towards(first, start, STAGE_AT), first);
+        await stage(towards(first, start, large ? LARGE_STAGE_AT : STAGE_AT), first, start);
       }
       for (;;) {
         c = await look();
@@ -408,19 +468,23 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
           break;
         }
         if (hurt < GIVE_UP_BELOW) { reason = 'broke off: too hurt'; break; }
+        if (large && lost * 2 >= brought) { reason = `broke off: ${lost} of your ${brought} turrets are lost`; break; }
         if (c.loadedSlot === null) { reason = 'broke off: your gun is out of ammunition'; break; }
-        if (now() >= end - PACK_SECONDS * 1000) { reason = 'broke off: the time is over'; break; }
+        if (now() >= end - PACK_SECONDS * 1000) { reason = 'broke off: the time is over; call clear_nest again to go on with what is left'; break; }
         // The outermost first: nothing else then reaches the place we work from.
         const nearest = outermost(start);
         const inRange = worms().find((n) => dist(n, me) < wormRange(n));
         const key = `${nearest.x},${nearest.y}`;
         if (key !== targetKey) { targetKey = key; extra = 0; refill = now() + REFILL_MS; }
-        if (hurt < RETREAT_BELOW) resting = true;
+        if (hurt < (large ? RETREAT_LARGE : RETREAT_BELOW)) resting = true;
         else if (hurt > 0.7) resting = false;
         if (resting) {
           await hold(true);
           const safe = towards(nearest, mine[0] && dist(mine[0], nearest) > dist(me, nearest) ? mine[0] : start, 32);
-          if (dist(me, nearest) < 28) await h.walkTo(safe, 2, 5000); else await sleep(WAIT_MS);
+          if (large && mine.length) { // behind the rearmost turret, where the others shoot what follows
+            const rear = mine.reduce((a, b) => (dist(b, nearest) > dist(a, nearest) ? b : a)), post = towards(rear, start, POST);
+            if (dist(me, post) > 2) await h.walkTo(post, 1, 6000); else await sleep(WAIT_MS);
+          } else if (dist(me, nearest) < 28) await h.walkTo(safe, 2, 5000); else await sleep(WAIT_MS);
           continue;
         }
         note('loop');
@@ -429,7 +493,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
           await h.walkTo(towards(inRange, start, wormRange(inRange) + 3), 1, 4000);
         }
         const covering = mine.filter((t) => dist(t, nearest) <= COVER);
-        if (covering.length < WANT + extra) {
+        if (covering.length < (large ? WANT_LARGE : WANT) + extra) {
           let have = await bag(TURRET), reused = false;
           if (!have) { // leapfrog: take one that covers nothing any more
             const idle = mine.filter((t) => !nests.some((n) => dist(t, n) <= COVER)).sort((a, b) => dist(b, nearest) - dist(a, nearest))[0];
@@ -443,7 +507,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
         await hold(true);
         if (now() >= refill) {
           await hold(false);
-          for (const t of covering) await load(t, 6);
+          for (const t of covering) await load(t, large ? 4 : 6);
           if (extra < 2) extra++; // it is not dying: one more turret
           refill = now() + REFILL_MS;
           continue;

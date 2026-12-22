@@ -9,11 +9,12 @@ export const clean = (truth: Truth) => truth(`for _, e in ipairs(P.surface.find_
   return true`);
 
 /** The character armed for the job, a nest 50 tiles east with some biters. Returns the nest's centre. */
-export async function setup(truth: Truth, spawners: number, worms: number, turrets = 6, ammo = 120): Promise<{ x: number; y: number }> {
+export async function setup(truth: Truth, spawners: number, worms: number, turrets = 6, ammo = 120, big: { biters?: number; medium?: number; research?: boolean; evolution?: number } = {}): Promise<{ x: number; y: number }> {
   await arena(truth);
   await clean(truth);
   return truth(`for _, t in pairs(P.force.technologies) do t.researched = false end P.force.reset_technology_effects() P.force.character_health_bonus = 0 P.character_health_bonus = 0
-    game.forces.enemy.set_evolution_factor(0.04, P.surface)
+    game.forces.enemy.set_evolution_factor(${big.evolution ?? 0.04}, P.surface)
+    if ${big.research ? 'true' : 'false'} then for _, n in ipairs{'gun-turret', 'military', 'military-2', 'physical-projectile-damage-1', 'physical-projectile-damage-2', 'weapon-shooting-speed-1'} do P.force.technologies[n].researched = true end end
     local s, c = P.surface, P.character
     c.health = c.max_health
     for _, i in ipairs{defines.inventory.character_guns, defines.inventory.character_ammo} do c.get_inventory(i).clear() end
@@ -32,6 +33,9 @@ export async function setup(truth: Truth, spawners: number, worms: number, turre
     local wm = {{-3, -3}, {-3, 4}, {3, 0}, {3, -10}, {9, 13}}
     for i = 1, ${spawners} do put('biter-spawner', {x + sp[i][1], y + sp[i][2]}) end
     for i = 1, ${worms} do put('small-worm-turret', {x + wm[i][1], y + wm[i][2]}) end
-    for i = 1, 6 do put('small-biter', {x, y + i - 3}) end
+    for i = 1, ${big.biters ?? 6} do
+      local a = i * 2.4 local r = 3 + (i % 8)
+      put(i <= ${big.medium ?? 0} and 'medium-biter' or 'small-biter', {x + 4 + math.cos(a) * r, y + math.sin(a) * r})
+    end
     return {x = x, y = y}`);
 }

@@ -37,10 +37,10 @@ test('dry run: 2 spawners and 1 small worm on screen and on the map are counted 
 });
 
 test('dry run: aiming at the edge of a base counts all of it, and a medium worm on screen is refused', async () => {
-  const map = [{ x: 30, y: 0, worm: false }, { x: 65, y: 0, worm: false }, { x: 100, y: 0, worm: false }];
+  const map = [30, 65, 100, 135, 170, 205].map((x) => ({ x, y: 0, worm: false }));
   const r = await dry(hands(map, []), -5);
-  assert.deepEqual([r.spawners, r.worms], [3, 0]);
-  assert.match(r.advice, /do not: too big: 3 spawners/);
+  assert.deepEqual([r.spawners, r.worms], [6, 0]);
+  assert.match(r.advice, /do not: too big: 6 spawners/);
   const m = await dry(hands([{ x: 30, y: 0, worm: true }], [{ x: 30, y: 0, worm: true, name: 'medium-worm-turret' }]), 30);
   assert.deepEqual([m.worms, /medium-worm/.test(m.advice)], [1, true]);
 });
