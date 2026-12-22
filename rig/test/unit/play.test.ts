@@ -149,7 +149,7 @@ test('the address to type: local only by default, the LAN addresses with --bind 
   assert.match(local, /127\.0\.0\.1:34300/);
   assert.ok(!local.includes('192.168.1.20'));
   assert.match(local, /No password/);
-  assert.match(local, /2\.1\.25 with Space Age/);
+  assert.match(local, /2\.1\.28 with Space Age/);
   assert.ok(!local.includes('Anyone who can reach'));
   const lan = joinLines(parseBind('lan'), 34300, ['192.168.1.20']).join('\n');
   assert.match(lan, /192\.168\.1\.20:34300/);

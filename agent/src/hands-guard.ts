@@ -182,8 +182,9 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     if (stop) return { stop };
     // What this agent placed itself is never refused: a claim laid over my own chest is no reason to lose it.
     if (!isNatural(e.name) && o.own.owns(e.name, p)) return {};
-    // Cooperation: additive help and hand-gathering of natural things (ore not under another's drill) pass inside a teammate's claim.
-    const help = group === 'additive' ? { additive: true } : verb === 'mine' && isNatural(e.name) && !o.own.drillOver(p) ? { natural: true } : undefined;
+    // Cooperation: additive help, taking items out and hand-gathering of natural things (ore not under another's drill) pass inside a
+    // teammate's claim: a claim keeps two builders off one spot, what the machines make belongs to the team.
+    const help = group === 'additive' || TAKES.has(verb) ? { additive: true } : verb === 'mine' && isNatural(e.name) && !o.own.drillOver(p) ? { natural: true } : undefined;
     const copts = help ? { help } : {};
     const c = await o.board.check(o.agent, [around(p, MARGIN)], verb, copts);
     const owner = o.own.ownerOf(e.name, p);
