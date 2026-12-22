@@ -1,0 +1,54 @@
+// A call that names a thing a little beside it ("wooden-chest at -18, 96" for one at -18.5, 96.5) finds that thing.
+// The point is looked at first as given; only when nothing of that name stands there, the one of that name close by is taken.
+import type { Entity } from '../../rig/src/senses.ts';
+import type { Tool } from './tools.ts';
+
+/** How far (tiles, from the point to the thing's box) a thing of the named kind is still the one meant. */
+export const NEAR_TILES = 1.5;
+
+/** The tools that take name plus x and y of one thing. */
+const TOOLS = new Set(['look_at', 'open_entity', 'take_from', 'insert_into', 'put_in_slot', 'pick_from_slot', 'rotate', 'pick_up_entity']);
+/** As close as this to its box, the point names the thing itself. */
+const EXACT_TILES = 0.1;
+
+/** What is worth naming when it stands where another thing was asked for: containers and machines. */
+const MACHINES = new Set(['container', 'logistic-container', 'furnace', 'assembling-machine', 'mining-drill', 'boiler', 'generator', 'lab', 'inserter',
+  'ammo-turret', 'electric-turret', 'offshore-pump', 'rocket-silo', 'electric-pole']);
+
+type Point = { x: number; y: number };
+type Seen = Pick<Entity, 'name' | 'type' | 'position'>;
+const where = (p: Point) => `${p.x}, ${p.y}`;
+
+/** Given the things of the named kind within NEAR_TILES: the one meant, or why none is chosen. Null: none near. */
+export function pickNear(name: string, asked: Point, near: Seen[]): { at: Point } | { reason: string } | null {
+  if (near.length === 0) return null;
+  if (near.length === 1) return { at: near[0].position };
+  return { reason: `${near.length} ${name} near ${where(asked)}, none exactly there: at ${near.map((e) => where(e.position)).join('; ')}. Call again with one of these positions` };
+}
+
+/** Wraps a tool of TOOLS (others are returned as they are). A sense that fails changes nothing: the tool then says what is wrong. */
+export function nearTarget(tool: Tool): Tool {
+  if (!TOOLS.has(tool.name)) return tool;
+  return {
+    ...tool,
+    async run(h, i, ctx) {
+      const name = i.name as string | undefined;
+      const asked = { x: i.x as number, y: i.y as number };
+      if (!name || !Number.isFinite(asked.x) || !Number.isFinite(asked.y)) return tool.run(h, i, ctx);
+      const around = (radius: number, names?: string[]) => h.nearby(radius, { center: asked, names, limit: 8 }).catch(() => null);
+      const here = await around(EXACT_TILES, [name]);
+      if (here && here.length === 0) {
+        const picked = pickNear(name, asked, (await around(NEAR_TILES, [name])) ?? []);
+        if (picked && 'reason' in picked) return { ok: false, reason: picked.reason };
+        if (picked) {
+          const r = await tool.run(h, { ...i, ...picked.at }, ctx);
+          return { ...r, near: `took ${name} at ${where(picked.at)} (you said ${where(asked)})` };
+        }
+      }
+      const r = await tool.run(h, i, ctx);
+      if (r.ok || !/^(not found|nothing there)$/.test(String(r.reason)) || !here || here.length) return r;
+      const other = (await around(EXACT_TILES))?.find((e) => MACHINES.has(e.type) && e.name !== name);
+      return other ? { ...r, reason: `${r.reason}: ${other.name} here, not ${name} (at ${where(other.position)})` } : r;
+    },
+  };
+}

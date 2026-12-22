@@ -45,6 +45,7 @@ import { seenLying, SEEN_MS } from './seen-lying.ts';
 import { beltLine, lineText, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
+import { nearTarget } from './near.ts';
 
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
@@ -304,13 +305,15 @@ const REACH_WHYS = ['off screen', 'out of reach'];
 export const WALK_FIRST_MAX_TILES = 150;
 /** How close such a walk stops to the target: on screen and well inside reach (about 10 tiles). */
 export const WALK_FIRST_TOLERANCE = 4;
+/** look_at walks farther: it only looks, and 250 tiles is under half of the walk's own time limit at running speed. */
+export const LOOK_WALK_MAX_TILES = 250;
 
 /**
  * A tool that needs its target on screen or in reach: when it fails for that reason (`why`), walk to within reach of the target with
  * the walk primitive (same path finding and timeout), then do the job once more. The result says how far it walked. A walk that fails
- * fails the tool with the walk's reason and where it got to; a target more than WALK_FIRST_MAX_TILES away is not walked to.
+ * fails the tool with the walk's reason and where it got to; a target more than maxTiles away is not walked to.
  */
-export function walkingFirst(tool: Tool, why: string | string[]): Tool {
+export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK_FIRST_MAX_TILES): Tool {
   const whys = Array.isArray(why) ? why : [why];
   return {
     ...tool,
@@ -321,7 +324,7 @@ export function walkingFirst(tool: Tool, why: string | string[]): Tool {
       const from = (await h.self()).position;
       const far = Math.hypot(to.x - from.x, to.y - from.y);
       if (far <= WALK_FIRST_TOLERANCE) return first;
-      if (far > WALK_FIRST_MAX_TILES) return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles (at most ${WALK_FIRST_MAX_TILES}); walk_to a nearer place, then try again`, distance: round(far) };
+      if (far > maxTiles) return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles (at most ${maxTiles}); walk_to a nearer place, then try again`, distance: round(far) };
       const w = await h.walkTo(to, WALK_FIRST_TOLERANCE);
       const at = w.ok ? (w.position as { x: number; y: number }) : (await h.self()).position;
       if (!w.ok) return { ok: false, reason: `could not walk there first: ${w.reason}`, stopped_at: pos(at), tiles_from_target: round(Math.hypot(to.x - at.x, to.y - at.y)) };
@@ -338,7 +341,7 @@ export const lookAt: Tool = {
   description:
     'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, what lies on a belt there, what a drill drops on. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
-    'If the thing is off screen it walks within reach of it first (up to 150 tiles) and says how far it walked; no need to walk_to before.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
+    'If the thing is off screen it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
     'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
@@ -1850,10 +1853,10 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   // Every tool that does more than look tells the waiter: a wait after it starts short again (filler.ts).
   const told = (t: Tool): Tool => (!opts.waiter?.acted || ONLY_LOOKS.test(t.name) ? t : { ...t, run: (h, i, ctx) => { opts.waiter!.acted!(); return t.run(h, i, ctx); } });
   return new ToolRegistry().add(...[
-    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS), lookMap, lookPatchRichness, lookCrafting, lookResearch,
+    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool,
-  ].map(told));
+  ].map(nearTarget).map(told));
 }

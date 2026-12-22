@@ -583,6 +583,11 @@ last walk's reason). `place` checks reach again after the move. `hover` fails wi
 side panel)` for a point on a GUI rectangle, `off screen` outside the window, `out of reach` and `not placed (blocked ...)`
 as before.
 
+The agent tools that take a name with x and y (look_at, open_entity, take_from, insert_into,
+put_in_slot, pick_from_slot, rotate, pick_up_entity; `agent/src/near.ts`) also accept a point up to
+1.5 tiles off: with nothing of that name there, the only one close by is taken and the answer says
+where it is. Two or more are listed, not guessed. look_at walks up to 250 tiles first.
+
 ## look_shore
 
 A look, not a routine (`Looks.shoreNearest`, `rig/src/shore.ts`). No arguments: where is the nearest shore a pump fits and the agent can walk to.
