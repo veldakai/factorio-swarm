@@ -7,7 +7,9 @@ import type { Tool } from './tools.ts';
 export const NEAR_TILES = 1.5;
 
 /** The tools that take name plus x and y of one thing. */
-const TOOLS = new Set(['look_at', 'open_entity', 'take_from', 'insert_into', 'put_in_slot', 'pick_from_slot', 'rotate', 'pick_up_entity']);
+const TOOLS = new Set(['look_at', 'open_entity', 'take_from', 'insert_into', 'put_in_slot', 'pick_from_slot']);
+/** These change the thing itself, and what stands beside may be another of a row: never redirected, the failure names what is near. */
+const NAME_ONLY = new Set(['rotate', 'pick_up_entity']);
 /** As close as this to its box, the point names the thing itself. */
 const EXACT_TILES = 0.1;
 
@@ -26,8 +28,24 @@ export function pickNear(name: string, asked: Point, near: Seen[]): { at: Point 
   return { reason: `${near.length} ${name} near ${where(asked)}, none exactly there: at ${near.map((e) => where(e.position)).join('; ')}. Call again with one of these positions` };
 }
 
-/** Wraps a tool of TOOLS (others are returned as they are). A sense that fails changes nothing: the tool then says what is wrong. */
+/** A failure for want of the thing gets what stands within NEAR_TILES of the point, with positions. The call is left as it is. */
+function namingNear(tool: Tool): Tool {
+  return {
+    ...tool,
+    async run(h, i, ctx) {
+      const r = await tool.run(h, i, ctx);
+      const asked = { x: i.x as number, y: i.y as number };
+      if (r.ok || !/^(not found|nothing there)$/.test(String(r.reason)) || !Number.isFinite(asked.x) || !Number.isFinite(asked.y)) return r;
+      const near = (await h.nearby(NEAR_TILES, { center: asked, limit: 8 }).catch(() => []))
+        .filter((e) => e.type !== 'resource' && e.type !== 'character');
+      return near.length ? { ...r, reason: `${r.reason}: near ${where(asked)} stands ${near.map((e) => `${e.name} at ${where(e.position)}`).join('; ')}` } : r;
+    },
+  };
+}
+
+/** Wraps a tool of TOOLS or NAME_ONLY (others are returned as they are). A sense that fails changes nothing: the tool then says what is wrong. */
 export function nearTarget(tool: Tool): Tool {
+  if (NAME_ONLY.has(tool.name)) return namingNear(tool);
   if (!TOOLS.has(tool.name)) return tool;
   return {
     ...tool,

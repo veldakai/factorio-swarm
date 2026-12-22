@@ -611,9 +611,11 @@ side panel)` for a point on a GUI rectangle, `off screen` outside the window, `o
 as before.
 
 The agent tools that take a name with x and y (look_at, open_entity, take_from, insert_into,
-put_in_slot, pick_from_slot, rotate, pick_up_entity; `agent/src/near.ts`) also accept a point up to
+put_in_slot, pick_from_slot; `agent/src/near.ts`) also accept a point up to
 1.5 tiles off: with nothing of that name there, the only one close by is taken and the answer says
 where it is. Two or more are listed, not guessed. look_at walks up to 250 tiles first.
+rotate and pick_up_entity act on the given point only: with nothing there, the failure names what
+stands within 1.5 tiles and where.
 
 ## look_shore
 

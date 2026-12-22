@@ -28,7 +28,7 @@ function fake(name: string, things: Thing[], reason = 'not found') {
   return { run, calls };
 }
 
-const ALL = ['look_at', 'open_entity', 'take_from', 'insert_into', 'put_in_slot', 'pick_from_slot', 'pick_up_entity', 'rotate'];
+const ALL = ['look_at', 'open_entity', 'take_from', 'insert_into', 'put_in_slot', 'pick_from_slot'];
 
 test('every tool takes the only thing of the name beside the point, and says so', async () => {
   for (const name of ALL) {
@@ -67,6 +67,15 @@ test('another machine exactly there is named in the failure', async () => {
   }
   const r = await fake('take_from', [chest(0.5, 0.5, 'iron-chest')], 'out of reach').run(0.5, 0.5);
   assert.equal(r.reason, 'out of reach');
+});
+
+test('rotate and pick_up_entity are not redirected: the failure names what stands near, with positions', async () => {
+  for (const name of ['rotate', 'pick_up_entity']) {
+    const f = fake(name, [{ name: 'transport-belt', type: 'transport-belt', position: { x: 1.5, y: 0.5 } }]);
+    const r = await f.run(0.5, 0.5, 'transport-belt');
+    assert.deepEqual([r.ok, r.near, f.calls], [false, undefined, [{ x: 0.5, y: 0.5 }]], name);
+    assert.equal(r.reason, 'not found: near 0.5, 0.5 stands transport-belt at 1.5, 0.5');
+  }
 });
 
 test('a sense that fails leaves the tool as it was', async () => {
