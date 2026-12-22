@@ -830,7 +830,7 @@
         {
           "id": "build-plan",
           "title": "build_plan: place a checked list of entities in one call",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "footprint snap, moved list, tool note, NOT_POSSIBLE, JUDGED_BELOW"
         },
