@@ -1,0 +1,33 @@
+// A wait for an item in the own bag: short while a craft makes it (the hands are free meanwhile), short for a delivery, in full when asked again.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { waitUntilTool } from '../../src/tools.ts';
+
+const rig = (crafting: { recipe: string; count: number }[], held = false) => {
+  const waits: number[] = [];
+  const waiter = { wait: async (_c: unknown, max: number) => { waits.push(max); return { ended: held ? 'held' : 'max', held, waited: max, idle: 0, steps: 0, notes: [], lines: ['a', 'b'] }; } };
+  const tool = waitUntilTool(waiter as any);
+  const ask = (over = {}) => tool.run({ self: async () => ({ crafting }) } as any, { until: 'items', what: 'lab', where: 'inventory', count: 1, max_seconds: 90, ...over }) as Promise<any>;
+  return { waits, ask };
+};
+
+test('a wait for an own craft is cut short once with what to do instead, and waited out when asked again', async () => {
+  const r = rig([{ recipe: 'lab', count: 1 }]);
+  assert.match((await r.ask()).hint, /crafts go on by themselves/);
+  assert.equal((await r.ask()).hint, undefined);
+  assert.deepEqual(r.waits, [10, 90]);
+});
+
+test('with nothing in the crafting queue it is a wait for a delivery: short, with a hint', async () => {
+  const r = rig([]);
+  assert.match((await r.ask()).hint, /nothing you started brings lab/);
+  assert.deepEqual(r.waits, [8]);
+});
+
+test('a wait that held, a short one, and one on a machine are left alone', async () => {
+  assert.equal((await rig([{ recipe: 'lab', count: 1 }], true).ask()).hint, undefined);
+  const r = rig([{ recipe: 'lab', count: 1 }]);
+  assert.equal((await r.ask({ max_seconds: 6 })).hint, undefined);
+  await r.ask({ where: 'stone-furnace@3,4' });
+  assert.deepEqual(r.waits, [6, 90]);
+});
