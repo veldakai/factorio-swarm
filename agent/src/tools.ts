@@ -501,7 +501,7 @@ const chatOrDeath = (chat?: () => Promise<boolean>): NonNullable<Tool['watch']> 
   };
 };
 
-/** For the routines that ask between two pieces (build_plan, route_belt): the call was stopped, a chat line waits, or the character died. */
+/** For the routines that ask between two pieces (build_plan, route_belt, build_smelter): the call was stopped, a chat line waits, or the character died. */
 const askedBetween = (chat: (() => Promise<boolean>) | undefined, h: Hands, ctx?: ToolContext): (() => Promise<boolean>) => {
   const why = chatOrDeath(chat)(h);
   return async () => ctx?.signal.aborted === true || (await why()) !== undefined;
@@ -814,12 +814,12 @@ export const buildSmelterTool = (interrupted?: () => Promise<boolean>): Tool => 
   // The place is chosen after the look: the ends of the belts are judged here, every part again by the guarded hands.
   effect: { cells: (i) => [['ore_x', 'ore_y'], ['coal_x', 'coal_y'], ...(i.plates_to === 'point' ? [['to_x', 'to_y']] : [])].map(([a, b]) => ({ x1: Number(i[a]) - 1, y1: Number(i[b]) - 1, x2: Number(i[a]) + 1, y2: Number(i[b]) + 1 })) },
   deadlineSeconds: () => SMELTER_SECONDS + DEADLINE_MARGIN_SECONDS,
-  async run(h, i) {
-    const hook = orDied(h, interrupted), dir = (k: string) => i[k] as (typeof DIRS)[number];
+  async run(h, i, ctx) {
+    const dir = (k: string) => i[k] as (typeof DIRS)[number];
     const r = await buildSmelter(smelterHands(h), {
       ore: { position: { x: i.ore_x as number, y: i.ore_y as number }, direction: dir('ore_direction') }, coal: { position: { x: i.coal_x as number, y: i.coal_y as number }, direction: dir('coal_direction') },
       furnaces: i.furnaces as number, inserter: i.inserters as 'auto' | 'electric' | 'burner', dryRun: i.dry_run === true,
-      ...(i.plates_to === 'point' ? { to: { x: i.to_x as number, y: i.to_y as number } } : {}), ...(hook ? { interrupted: hook } : {}),
+      ...(i.plates_to === 'point' ? { to: { x: i.to_x as number, y: i.to_y as number } } : {}), interrupted: askedBetween(interrupted, h, ctx),
     });
     // The agent knows what it built, but not its furnaces and burner inserters: whatever is remembered as a burner gets coal by hand
     // (refuel_round, fuel upkeep), and these are fed by the belt. The hover facts of the check are dropped for the same reason.
