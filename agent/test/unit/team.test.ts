@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board, MAX_OPEN_REQUESTS } from '../../src/board.ts';
 import { Budget } from '../../src/budget.ts';
-import { MAX_LOOK_TURNS, runCharter } from '../../src/driver.ts';
+import { BUDGET_WAIT_MS, MAX_LOOK_TURNS, runCharter } from '../../src/driver.ts';
 import { evaluate, loadCharter, type Charter, type Results } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
@@ -573,7 +573,7 @@ test('helper: a chat line arriving while the helper is idle makes a model call o
   assert.equal(r.sleeps, 4); // three idle sleeps, the chat wake without a sleep, then one idle sleep that aborts the run
 });
 
-test('helper: a wake turn stopped by the spend cap ends the run, as every other turn does', async () => {
+test('helper: a wake turn stopped by the spend cap is tried again after a wait, with chat always waiting; only the abort ends the run', async () => {
   const dir = tmp(); const board = new Board(dir); const memory = new Memory();
   const team = new Team({ board, agent: 'a1', charter });
   await board.ensureTask('wood-part: Wood part', 'team');
@@ -585,7 +585,7 @@ test('helper: a wake turn stopped by the spend cap ends the run, as every other 
   const out = await runCharter({
     agent: 'a1', charter, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, team, signal: ctl.signal,
     stay: { chatWaiting: async () => true, helpEveryMs: 1e12, waitMs: 0 },
-    sleep: async () => { if (++sleeps === 8) ctl.abort(); },
+    sleep: async () => { if (++sleeps === 100) ctl.abort(); },
     runOne: async (goal, t) => {
       if (/said something in chat/.test(goal)) { wakes++; return { kind: 'stopped', reason: 'budget', detail: 'spend cap', steps: 0, costUsd: 0, messages: [] } as const; }
       models++; memory.remember('inventory', 'me', [{ name: 'wood', count: 2 }], { tick, wall: 0 });
@@ -593,8 +593,10 @@ test('helper: a wake turn stopped by the spend cap ends the run, as every other 
     },
   });
   fs.rmSync(dir, { recursive: true, force: true });
-  assert.deepEqual([out.outcome, out.stopReason, out.detail, wakes], ['stopped', 'budget', 'budget: spend cap', 1]);
-  assert.equal(models, 5); // the own unit, three filler tasks and one free-play turn
+  assert.ok(wakes >= 3, `the wake turn is tried again after each wait: ${wakes}`);
+  assert.ok(sleeps >= (wakes - 1) * (BUDGET_WAIT_MS / 5000), `a whole wait follows every stopped wake turn: ${sleeps} sleeps, ${wakes} turns`);
+  assert.deepEqual([out.stopReason, sleeps], ['interrupted', 100], 'it ends only by the abort');
+  assert.equal(models, 5); // only the own unit, three filler tasks and one free-play turn reach the model; the stopped wake turns never do
 });
 
 test('helper: the idle clock resets after an action, so idle time never adds up to stuck', async () => {

@@ -11,11 +11,16 @@ import type { Focus } from './filler.ts';
 import type { Upkeep, WatchSpec } from './upkeep.ts';
 import type { Waiter } from './wait.ts';
 import { DEATH_SLICE_MS, type DeathFact, type DeathWatch } from './death.ts';
-import { MODEL_BACK_LINE, MODEL_DOWN_LINE, WAITING_RESPAWN_LINE } from './chat-words.ts';
+import { MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, WAITING_RESPAWN_LINE } from './chat-words.ts';
 
 /** Stay mode, the model does not answer: waits before the next try (the last one repeats), and how long without a successful call before the run ends. */
 export const MODEL_BACKOFF_MS = [30_000, 60_000, 120_000];
 export const MODEL_DOWN_MAX_MS = 15 * 60_000;
+/** Stay mode: the wait after a refused call, and the one before a spent hourly budget is looked at again. */
+export const REFUSAL_WAIT_MS = 30_000;
+export const BUDGET_WAIT_MS = 120_000;
+/** The task runners that have made a step in this process. The runner outlives a change of stage, a Turns does not. */
+const stepped = new WeakSet<RunOne>();
 /** The takeover check after a tool runs at most this often. */
 const LOST_CHECK_MS = 10_000;
 
@@ -69,7 +74,7 @@ export type TurnResult = { steps: number; messages: Message[] } & (
   | { kind: 'done'; text: string }
   /** The model called finish_task. */
   | { kind: 'claim'; claim: FinishClaim }
-  /** The turn used up its steps, or in stay mode its time: an attempt that failed. */
+  /** The turn used up its steps, or in stay mode its time, or its call was refused: an attempt that failed. */
   | { kind: 'capped'; reason: StopCause; detail: string }
   /** Stay mode: one tool did not finish: an attempt that failed. */
   | { kind: 'tool_timeout'; reason: StopCause; detail: string }
@@ -77,9 +82,9 @@ export type TurnResult = { steps: number; messages: Message[] } & (
   | { kind: 'died'; why: string }
   /** A teammate has the unit now: no attempt, no claim. */
   | { kind: 'lost'; why: string }
-  /** Stay mode: the model did not answer and the back-off is over: no attempt, ask again. */
+  /** Stay mode: the model did not answer or the hourly budget was spent, and the wait for it is over: no attempt, ask again. */
   | { kind: 'model_down' }
-  /** The run cannot go on: the spend cap, or anything no wait cures (a refusal, credentials, no answer for MODEL_DOWN_MAX_MS, no respawn, without stay also a time limit). */
+  /** The run cannot go on. In stay mode: no answer for MODEL_DOWN_MAX_MS, a model error at the first step of the process (credentials), no respawn, an interruption. Without stay also the spend cap, a refusal, any model error and a time limit. */
   | { kind: 'budget' | 'stopped'; reason: StopCause; detail: string }
   /** The run is over meanwhile. */
   | { kind: 'killed' });
@@ -123,6 +128,8 @@ export class Turns {
   private death?: DeathFact;
   /** The model does not answer: how long it was waited for, the step of the back-off, and whether a waiting chat line has cut one wait short already. */
   private down?: { ms: number; step: number; chatTried: boolean };
+  /** The hourly budget is spent, and the players were told. */
+  private spent = false;
 
   constructor(d: TurnDeps) {
     this.d = d;
@@ -166,17 +173,19 @@ export class Turns {
     this.inflight = 0;
     this.tasks++;
     this.steps += out.steps;
+    const first = out.steps <= 1 && !stepped.has(d.runOne); // the first step of the process
+    if (out.steps) stepped.add(d.runOne);
     this.lastAt = Date.now();
     d.waiter.stood = 0;
     if (!d.killed()) await askLost();
-    return { steps: out.steps, messages: out.messages ?? [], ...await this.ending(out, lost) };
+    return { steps: out.steps, messages: out.messages ?? [], ...await this.ending(out, lost, first) };
   }
 
-  /** How the turn ended. A death and a model that is down are waited out here. */
-  private async ending(out: Outcome, lost: string | undefined): Promise<Ending> {
+  /** How the turn ended. A death and, in stay mode, a refusal, a spent budget and a model that is down are waited out here. first: this was the first step of the process. */
+  private async ending(out: Outcome, lost: string | undefined, first: boolean): Promise<Ending> {
     const { d } = this;
     const limit = out.kind === 'stopped' && (out.reason === 'max_steps' || (d.stay && (out.reason === 'task_limit' || out.reason === 'tool_timeout')));
-    if (this.down && (out.kind === 'done' || limit)) { this.down = undefined; await d.say(MODEL_BACK_LINE); }
+    if ((this.down || this.spent) && (out.kind === 'done' || limit)) { this.down = undefined; this.spent = false; await d.say(MODEL_BACK_LINE); }
     if (out.kind === 'stopped' && out.reason === 'max_steps') this.capped++;
     const dead = await this.recover();
     if (d.killed()) return { kind: 'killed' };
@@ -186,7 +195,14 @@ export class Turns {
     if (out.kind === 'done') return out.claim ? { kind: 'claim', claim: out.claim } : { kind: 'done', text: out.text };
     const { reason, detail } = out;
     if (limit) return { kind: reason === 'tool_timeout' ? 'tool_timeout' : 'capped', reason, detail };
-    if (reason === 'model_down' && d.stay) return this.outage(detail);
+    if (d.stay) {
+      if (reason === 'refusal') {
+        const w = await d.waiter.waitFor({ reason: `the model refused (${detail})`, maxMs: REFUSAL_WAIT_MS, wakeOn: ['chat'] });
+        return w.woke === 'killed' ? { kind: 'killed' } : { kind: 'capped', reason, detail };
+      }
+      if (reason === 'budget') return this.broke(detail);
+      if (reason === 'model_down' || (reason === 'model_error' && !first)) return this.outage(detail); // bad credentials still fail loudly at the start
+    }
     return { kind: reason === 'budget' ? 'budget' : 'stopped', reason, detail };
   }
 
@@ -204,6 +220,17 @@ export class Turns {
     const w = await d.waiter.waitFor({ reason: `the model does not answer (${detail})`, maxMs: MODEL_BACKOFF_MS[Math.min(down.step++, MODEL_BACKOFF_MS.length - 1)]!, wakeOn: deaf ? [] : ['chat'] });
     down.ms += w.ms;
     if (w.woke === 'chat') down.chatTried = true;
+    return { kind: w.woke === 'killed' ? 'killed' : 'model_down' };
+  }
+
+  /**
+   * Stay mode, the hourly budget is spent: says so once in chat and waits, with the upkeep running, for as long as it takes. Chat does not end the wait:
+   * nothing could answer it. The line stays unread (the budget is checked before the chat is polled), so the first turn after the outage has it.
+   */
+  private async broke(detail: string): Promise<Ending> {
+    const { d } = this;
+    if (!this.spent) { this.spent = true; await d.say(MODEL_SPENT_LINE); }
+    const w = await d.waiter.waitFor({ reason: `the hourly budget is spent (${detail})`, maxMs: BUDGET_WAIT_MS, wakeOn: [] });
     return { kind: w.woke === 'killed' ? 'killed' : 'model_down' };
   }
 

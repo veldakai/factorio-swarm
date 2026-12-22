@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { runCharter, type CharterResult } from '../../src/driver.ts';
+import { BUDGET_WAIT_MS, runCharter, type CharterResult } from '../../src/driver.ts';
 import type { Charter, Goal } from '../../src/goals.ts';
 import { Team, unitsOf, unitText } from '../../src/team.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
@@ -48,7 +48,7 @@ export type SimOptions = {
   /** Nothing holds, nothing the model does has an effect, and nobody writes. */
   hopeless?: boolean;
 };
-export type SimTurn = { atS: number; endS: number; prompt: string; goal?: string };
+export type SimTurn = { atS: number; endS: number; prompt: string; goal?: string; /** Why the task was stopped. */ stop?: string };
 /** A wait of the driver: one sleep. idle: no goal it could take was untried or unclaimed. */
 export type SimAgent = {
   name: string; turns: SimTurn[]; out?: CharterResult; endS: number; spans: SpanRecord[]; said: string[];
@@ -141,14 +141,17 @@ export async function simulate(t: { mock: { method: any } }, o: SimOptions): Pro
       },
       runOne: async (prompt, _t, hooks) => {
         const goal = leaves.find((g) => g.title === /Your goal now: (.*)/.exec(prompt)?.[1]), turn: SimTurn = { atS: ms / 1000, endS: 0, prompt, ...(goal ? { goal: goal.id } : {}) };
+        const steps = 1 + Math.floor(rnd() * 4), base = { steps, costUsd: 0.01, messages: [] as any[] };
+        const end = (x: Record<string, unknown>): any => { turn.endS = ms / 1000; if (x.kind === 'stopped') turn.stop = String(x.reason); down = ['model_down', 'budget', 'refusal'].includes(String(x.reason)); return { ...base, ...x }; };
+        // A spent budget stops the task before the chat is read and before a call: a waiting line stays, and nothing can answer one until the wait is over.
+        if (o.stay && rnd() < 0.01) { const out = end({ kind: 'stopped', reason: 'budget', detail: 'spend cap', steps: 0, costUsd: 0 }); a.turns.push({ atS: turn.atS, endS: turn.endS + BUDGET_WAIT_MS / 1000, prompt, stop: 'budget' }); return out; }
         if (chatAt !== undefined) { a.chatS.push(Math.round(turn.atS - Math.max(chatAt / 1000, a.turns.at(-1)?.endS ?? 0))); chatAt = undefined; }
         for (const g of leaves) if (g === goal || prompt.includes(`- ${g.title} `)) tried.add(g.id);
         for (const g of leaves) if (rnd() < 0.12) truth.delete(g.id); // the world drifts
         if (!o.hopeless && rnd() < 0.2) bag[pick(rnd, ITEMS)] = rnd() < 0.5 ? 0 : 1;
         a.turns.push(turn);
-        const steps = 1 + Math.floor(rnd() * 4), base = { steps, costUsd: 0.01, messages: [] as any[] };
-        const end = (x: Record<string, unknown>): any => { turn.endS = ms / 1000; down = x.reason === 'model_down'; return { ...base, ...x }; };
         if (rnd() < 0.01) return end({ kind: 'stopped', reason: 'model_down', detail: 'no answer' });
+        if (o.stay && rnd() < 0.01) return end({ kind: 'stopped', reason: 'refusal', detail: 'no category' });
         for (let i = 0; i < steps && !ac.signal.aborted; i++) {
           await hooks.beforeStep?.();
           await pass(5000 + Math.floor(rnd() * 20_000));

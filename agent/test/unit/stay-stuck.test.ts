@@ -226,14 +226,32 @@ test('stay: a model that fails for 15 minutes ends the run as today (boundary: n
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('stay: errors that no wait cures, a budget stop and a refusal still end the run at once', async () => {
-  for (const [reason, detail] of [['model_error', 'auth: bad key'], ['model_error', 'billing: no credit'], ['model_error', 'bad_request: x'], ['budget', 'cap reached'], ['refusal', 'x']] as const) {
+test('stay: at the first step of the process an error that no wait cures ends the run at once', async () => {
+  for (const [reason, detail] of [['model_error', 'auth: bad key'], ['model_error', 'billing: no credit'], ['model_error', 'bad_request: x']] as const) {
     const dir = tmp(), c = charterOf(1), w = world(1);
     let calls = 0;
     const out = await runCharter({ ...base(c, w, new Board(dir)), seed: seedOf(c, { attempts: 0, lookTurns: 0 }), stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async () => {} },
       runOne: async () => { calls++; return modelErr(detail, reason); } });
     assert.equal(out.outcome, 'stopped', `${reason} ${detail}`);
     assert.equal(calls, 1, `${reason} ${detail}`);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('stay: a refusal, a spent budget and a late model error do not end the run; only the refusal uses attempts', async () => {
+  for (const [reason, steps, line] of [['refusal', 1, undefined], ['budget', 0, 'My AI has used up its allowance'], ['model_error', 2, 'My AI is not answering']] as const) {
+    const dir = tmp(), c = charterOf(1), w = world(1), said: string[] = [], ac = new AbortController();
+    let calls = 0, slept = 0;
+    const out = await runCharter({ ...base(c, w, new Board(dir)), signal: ac.signal, seed: seedOf(c, { attempts: 0, lookTurns: 0 }),
+      sleep: async () => { slept += 5000; w.state.tick += 300; if (slept >= (reason === 'budget' ? 60 : 10) * 60_000) ac.abort(new Error('over')); },
+      stay: { helpEveryMs: 1e12, waitMs: 0, chatWaiting: async () => false, say: async (l) => { said.push(l); } },
+      runOne: async () => { calls++; return { ...modelErr('why', reason), steps }; } });
+    assert.deepEqual([out.outcome, out.stopReason], ['stopped', 'interrupted'], `${reason}: ended by the signal alone`);
+    assert.ok(calls >= 3, `${reason}: tried again, ${calls} turns`);
+    const outage = said.filter((l) => l.startsWith('My AI'));
+    assert.equal(outage.length, line ? 1 : 0, said.join(' | '));
+    if (line) assert.ok(outage[0]!.startsWith(line));
+    if (reason !== 'refusal') assert.ok(!said.some((l) => l.startsWith('Stuck')), `${reason}: no attempt is used, so nothing gets stuck: ${said.join(' | ')}`);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

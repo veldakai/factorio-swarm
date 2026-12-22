@@ -34,6 +34,7 @@ export const stageOpenLine = (name: string, next: string, titles: string[]): str
 export const ALL_DONE_LINE = 'All planned work is done: I keep improving the base; tell me if you want something else.';
 export const WAITING_RESPAWN_LINE = 'Still waiting to respawn.';
 export const MODEL_DOWN_LINE = 'My AI is not answering, I keep the base fuelled and try again.';
+export const MODEL_SPENT_LINE = 'My AI has used up its allowance for this hour. I keep the base fuelled, and answer you when it is back.';
 export const MODEL_BACK_LINE = 'My AI answers again, back to work.';
 
 const MAX_LINE = 250;

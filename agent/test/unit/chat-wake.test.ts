@@ -5,9 +5,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
-import { runCharter } from '../../src/driver.ts';
+import { Budget } from '../../src/budget.ts';
+import { BUDGET_WAIT_MS, REFUSAL_WAIT_MS, runCharter } from '../../src/driver.ts';
+import { Ears } from '../../src/ears.ts';
 import type { Charter } from '../../src/goals.ts';
+import { runTask } from '../../src/loop.ts';
+import { calls, say, ScriptedModel, type ScriptStep } from '../../src/model.ts';
+import { Rulebook } from '../../src/rulebook.ts';
+import { defaultTools } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
+import { fakeHands } from './helpers.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'wake-'));
 const inv = (n: string, c: number) => ({ kind: 'state', is: 'inventory_at_least', item: n, count: c }) as const;
@@ -79,4 +86,47 @@ test('final sequence: a chat line arriving during the coded refuel supply aborts
   assert.equal(result[0]!.aborted, true, 'the line that came during the round stopped it');
   assert.ok(result[0]!.ms < 2800, 'at its next poll (2 s), not after the whole round: ' + result[0]!.ms + ' ms');
   assert.equal(result[1]!.aborted, false, 'a line already waiting at the start is the next model turn, not a reason to skip the round');
+});
+
+/** The driver with the real task loop, ears and budget; one chat line arrives during the wait after the first stopped turn. The run ends with the answer. */
+async function lineInWait(o: { spentUsd: number; model: ScriptStep[]; lineAtMs: number }) {
+  const dir = tmp(), memory = new Memory(), spans: string[] = [], ctl = new AbortController(), f = fakeHands(), tracer = createTracer({ sink: (s) => { spans.push(s.name); } });
+  const c: Charter = { name: 'w', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry 2 wood', kind: 'task', check: inv('wood', 99) }] };
+  let ms = 0, answeredAt = -1;
+  const budget = new Budget({ capUsdPerHour: 1, now: () => ms }), model = new ScriptedModel(o.model);
+  budget.spend(o.spentUsd);
+  const heard = async (since: number) => (ms >= o.lineAtMs && since < 50 ? [{ tick: 50, kind: 'chat' as const, from: 'hana', text: 'a1, still there?', pings: [] }] : []);
+  const provider = { id: 'claude-haiku-5-5', complete: async () => ({ text: JSON.stringify({ kind: 'question', addressed_to: 'me', confidence: 0.9 }), usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, model: 'claude-haiku-5-5', stopReason: 'end_turn' }) };
+  const typed: string[] = [], ears = new Ears({ heard, say: async (t) => { typed.push(t); }, book: new Rulebook(), me: 'a1', owners: ['hana'], ask: { provider, budget, tracer } as any, minGapMs: 0, nowMs: () => ms });
+  const out = await runCharter({
+    agent: 'a1', charter: c, memory, events: [], tracer, clock: { tick: async () => 100 + ms * 0.06 }, signal: ctl.signal,
+    stay: { chatWaiting: () => ears.waiting(), helpEveryMs: 1e12, waitMs: 0, say: async () => {} },
+    sleep: async () => { ms += 5000; if (ms > 3 * 3_600_000) ctl.abort(new Error('never answered')); },
+    runOne: async (goal, t) => {
+      const r = await runTask({ agent: 'a1', goal, system: 'S', model, tools: defaultTools(), hands: f.hands, budget, tracer: t, maxSteps: 3, timeoutMs: 5000,
+        beforeStep: () => ears.poll(), afterModel: (ok, tools) => (ok ? ears.handled(!!tools?.includes('chat')) : ears.failed()) });
+      if (f.calls.some(([name]) => name === 'chat')) { answeredAt = ms; ctl.abort(new Error('answered')); }
+      return r;
+    },
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { out, answeredAt, spans, typed, prompts: model.requests.map((r) => JSON.stringify(r.messages)) };
+}
+const ANSWER = calls([['chat', { text: 'yes, here', places: [] }], ['finish_task', { status: 'done', reason: 'answered' }]]);
+
+test('a chat line that arrives during the wait after a refusal is answered at once', async () => {
+  const r = await lineInWait({ spentUsd: 0, model: [say('', { stopReason: 'refusal' }), ANSWER], lineAtMs: 10_000 });
+  assert.equal(r.out.stopReason, 'interrupted');
+  assert.ok(r.answeredAt >= 10_000 && r.answeredAt < REFUSAL_WAIT_MS, `answered at ${r.answeredAt} ms`);
+  assert.match(r.prompts[1]!, /still there/);
+});
+
+test('a chat line that arrives while the budget is spent is answered in the first turn after it is back, and never dropped', async () => {
+  const r = await lineInWait({ spentUsd: 1, model: [ANSWER], lineAtMs: 10_000 });
+  assert.equal(r.out.stopReason, 'interrupted');
+  assert.ok(r.answeredAt >= 3_600_000 && r.answeredAt <= 3_600_000 + BUDGET_WAIT_MS, `answered at ${r.answeredAt} ms`);
+  assert.equal(r.prompts.length, 1, 'no model call before the budget is back');
+  assert.match(r.prompts[0]!, /still there/);
+  assert.ok(!r.spans.includes('chat_dropped'));
+  assert.deepEqual(r.typed, []);
 });

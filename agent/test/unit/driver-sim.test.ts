@@ -23,6 +23,7 @@ const CHAT_S = 10;
 for (const [mode, names, team] of [['solo', ['a1'], false], ['one agent on the board', ['a1'], true], ['two agents', ['a1', 'a2'], true]] as const) {
   test(`stay, ${mode}: no spin, every goal is tried, chat is answered in the next turn, nobody waits beside open work, only a next stage ends the run`, async (t) => {
     let lines = 0;
+    const stops = new Map<string, number>();
     for (let i = 0; i < (team ? RUNS : 10 * RUNS); i++) {
       const seed = `${mode} ${i}`, r = await simulate(t, { seed, names: [...names], minutes: MINUTES, team, stay: true });
       sound(r, seed);
@@ -31,6 +32,7 @@ for (const [mode, names, team] of [['solo', ['a1'], false], ['one agent on the b
         assert.ok(tried.has(g.id) || everDone(r, g.id), `${seed}: ${g.id} was neither tried nor done`);
       }
       for (const a of r.agents) {
+        for (const x of a.turns) if (x.stop) stops.set(x.stop, (stops.get(x.stop) ?? 0) + 1);
         assert.deepEqual(a.idleWithWork.slice(0, 5), [], `${seed} ${a.name} waits beside open work`);
         const slow = a.chatS.filter((s) => s > CHAT_S);
         assert.deepEqual(slow, [], `${seed} ${a.name}: seconds a chat line waited`);
@@ -38,6 +40,8 @@ for (const [mode, names, team] of [['solo', ['a1'], false], ['one agent on the b
         assert.ok(a.out!.advance ? r.charter.next : a.out!.stopReason === 'interrupted' && a.endS >= MINUTES * 60, `${seed} ${a.name} ended ${a.out!.outcome} at ${a.endS} s: ${a.out!.detail}`);
       }
     }
+    t.diagnostic(`stopped turns: ${JSON.stringify([...stops])}`);
+    if (!team && RUNS >= 4) for (const s of ['refusal', 'budget', 'model_down']) assert.ok(stops.has(s), `no turn was stopped by ${s}`);
     assert.ok(lines >= RUNS / 2, `too few chat lines to say anything: ${lines}`);
   });
 }

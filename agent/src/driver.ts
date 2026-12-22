@@ -18,7 +18,7 @@ import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOp
 import { MAX_WAIT_MS, POLL_MS, Waiter, type Waited, type WaitOptions } from './wait.ts';
 import type { Focus } from './filler.ts';
 export { charterSig, latchMatches, type LatchEntry, type LatchState } from './beliefs.ts';
-export { MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, type RunOne, type TaskHooks } from './turn.ts';
+export { BUDGET_WAIT_MS, MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, REFUSAL_WAIT_MS, type RunOne, type TaskHooks } from './turn.ts';
 import { ALL_DONE_LINE, plainWords, stageDoneLine, stageOpenLine, stuckLine } from './chat-words.ts';
 
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
@@ -101,7 +101,7 @@ export type GoalLine = { id: string; title: string; depth: number; status: Verdi
 export type Claim = { goal: string; status: 'done' | 'blocked'; reason: string; check: Verdict['status']; checkReason: string };
 
 export type CharterResult = {
-  /** blocked: the operator declared a goal blocked. stopped: budget, timeout, refusal or model error (a task that hit its step cap is not one). */
+  /** blocked: the operator declared a goal blocked. stopped: budget, timeout, refusal or model error (a task that hit its step cap is not one; in stay mode those are waited out, turn.ts). */
   outcome: 'complete' | 'partial' | 'stuck' | 'blocked' | 'stopped';
   /** Why it ended: the last report for stuck, the claim for blocked, the stop reason and detail for stopped. */
   detail: string;

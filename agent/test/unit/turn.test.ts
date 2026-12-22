@@ -2,17 +2,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Outcome } from '../../src/loop.ts';
-import { MODEL_BACK_LINE, MODEL_DOWN_LINE } from '../../src/chat-words.ts';
+import { MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE } from '../../src/chat-words.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
-import { MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, Turns, type TaskHooks, type TurnDeps, type TurnGoal } from '../../src/turn.ts';
-import { Waiter } from '../../src/wait.ts';
+import { BUDGET_WAIT_MS, MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, REFUSAL_WAIT_MS, Turns, type TaskHooks, type TurnDeps, type TurnGoal } from '../../src/turn.ts';
+import { POLL_MS, Waiter } from '../../src/wait.ts';
 
 const DONE = { kind: 'done', text: 'ok', problem: false, steps: 2, costUsd: 0.25, messages: [] } as Outcome;
-const stop = (reason: string): Outcome => ({ kind: 'stopped', reason, detail: 'why', steps: 2, costUsd: 0.25, messages: [] }) as Outcome;
+const stop = (reason: string, steps = 2): Outcome => ({ kind: 'stopped', reason, detail: 'why', steps, costUsd: 0.25, messages: [] }) as Outcome;
 function setup(d: Partial<TurnDeps> & { run?: (hooks: TaskHooks) => Promise<Outcome> | Outcome } = {}) {
-  const spans: SpanRecord[] = [], said: string[] = [], state = { killed: false, slept: 0 };
+  const spans: SpanRecord[] = [], said: string[] = [], state = { killed: false, slept: 0, upkeep: 0, killAt: Infinity };
   const tracer = createTracer({ sink: (s) => spans.push(s) }), parent = tracer.startSpan('charter'), killed = () => state.killed;
-  const waiter = new Waiter({ tracer, parent, killed, upkeep: async () => {}, chat: d.chat, sleep: async (ms) => { state.slept += ms; } });
+  const waiter = new Waiter({ tracer, parent, killed, upkeep: async () => { state.upkeep++; }, chat: d.chat, sleep: async (ms) => { state.slept += ms; if (state.slept >= state.killAt) state.killed = true; } });
   const turns = new Turns({ agent: 'juno', tracer, parent, stay: true, killed, waiter, say: async (l) => { said.push(l); }, runOne: async (_p, _t, hooks) => d.run?.(hooks) ?? DONE, ...d });
   return { turns, spans, said, state, waiter };
 }
@@ -28,8 +28,12 @@ test('every way a task can end has one word, the same for every kind of turn', a
     ['time limit', { run: () => stop('task_limit') }, { kind: 'capped', reason: 'task_limit', detail: 'why' }],
     ['time limit without stay', { stay: false, run: () => stop('task_limit') }, { kind: 'stopped', reason: 'task_limit', detail: 'why' }],
     ['slow tool', { run: () => stop('tool_timeout') }, { kind: 'tool_timeout', reason: 'tool_timeout', detail: 'why' }],
-    ['spend cap', { run: () => stop('budget') }, { kind: 'budget', reason: 'budget', detail: 'why' }],
-    ['refusal', { run: () => stop('refusal') }, { kind: 'stopped', reason: 'refusal', detail: 'why' }],
+    ['spend cap', { run: () => stop('budget') }, { kind: 'model_down' }],
+    ['spend cap without stay', { stay: false, run: () => stop('budget') }, { kind: 'budget', reason: 'budget', detail: 'why' }],
+    ['refusal', { run: () => stop('refusal') }, { kind: 'capped', reason: 'refusal', detail: 'why' }],
+    ['refusal without stay', { stay: false, run: () => stop('refusal') }, { kind: 'stopped', reason: 'refusal', detail: 'why' }],
+    ['late model error', { run: () => stop('model_error') }, { kind: 'model_down' }],
+    ['late model error without stay', { stay: false, run: () => stop('model_error') }, { kind: 'stopped', reason: 'model_error', detail: 'why' }],
     ['model down', { run: () => stop('model_down') }, { kind: 'model_down' }],
     ['model down without stay', { stay: false, run: () => stop('model_down') }, { kind: 'stopped', reason: 'model_down', detail: 'why' }],
     ['death', { death: deathOf(true) }, { kind: 'died', why: 'killed by biters' }],
@@ -112,4 +116,57 @@ test('outage with a chat line that nobody could answer: it cuts one wait short, 
   const s = setup({ run: () => stop('model_down'), chat: async () => true }), slept: number[] = [];
   for (let i = 0; i < 3; i++) { const from = s.state.slept; await s.turns.modelTurn('stand_by', 'go'); slept.push(s.state.slept - from); }
   assert.deepEqual(slept, [0, MODEL_BACKOFF_MS[1], MODEL_BACKOFF_MS[2]]);
+});
+
+test('model error at the first step of the process ends the run (bad credentials); after any step, also in the next stage, it is an outage', async () => {
+  const error = (steps: number) => stop('model_error', steps);
+  for (const kind of ['work', 'help', 'stand_by', 'stuck_chat', 'wake'] as const) {
+    const s = setup({ run: () => error(1) });
+    const r = await s.turns.modelTurn(kind, 'go');
+    assert.deepEqual([r.kind, s.said, s.state.slept], ['stopped', [], 0], kind);
+  }
+  const broke = [stop('budget', 0), error(1)], b = setup({ run: () => broke.shift()! }); // no call was made before the error
+  assert.deepEqual([(await b.turns.modelTurn('work', 'go')).kind, (await b.turns.modelTurn('work', 'go')).kind], ['model_down', 'stopped']);
+  const outs = [{ ...DONE, steps: 1 } as Outcome, error(1), error(1)], runOne = async () => outs.shift()!;
+  const one = setup({ runOne }), two = setup({ runOne }); // the runner lives as long as the process, a Turns as long as a stage
+  assert.equal((await one.turns.modelTurn('work', 'go')).kind, 'done');
+  assert.equal((await one.turns.modelTurn('work', 'go')).kind, 'model_down');
+  assert.equal((await two.turns.modelTurn('work', 'go')).kind, 'model_down');
+  assert.deepEqual([one.said, two.said], [[MODEL_DOWN_LINE], [MODEL_DOWN_LINE]]);
+});
+
+test('refusal: a wait of 30 s with no line in chat; a chat line ends it', async () => {
+  const s = setup({ run: () => stop('refusal') });
+  await s.turns.modelTurn('work', 'go');
+  assert.deepEqual([s.state.slept, s.said], [REFUSAL_WAIT_MS, []]);
+  const c = setup({ run: () => stop('refusal'), chat: async () => c.state.slept >= 10_000 });
+  assert.equal((await c.turns.modelTurn('work', 'go')).kind, 'capped');
+  assert.equal(c.state.slept, 10_000);
+});
+
+test('spent budget: one line however long it lasts, waits of 120 s that chat does not end, upkeep in every poll, one line when a turn succeeds', async () => {
+  let spent = true;
+  const s = setup({ run: () => (spent ? stop('budget') : DONE), chat: async () => true });
+  for (let i = 1; i <= 30; i++) { // an hour, past MODEL_DOWN_MAX_MS
+    assert.equal((await s.turns.modelTurn('wake', 'go')).kind, 'model_down');
+    assert.equal(s.state.slept, i * BUDGET_WAIT_MS);
+  }
+  assert.ok(s.state.slept > MODEL_DOWN_MAX_MS);
+  assert.equal(s.state.upkeep, s.state.slept / POLL_MS);
+  assert.deepEqual(s.said, [MODEL_SPENT_LINE]);
+  spent = false;
+  for (let i = 0; i < 2; i++) assert.equal((await s.turns.modelTurn('wake', 'go')).kind, 'done');
+  assert.deepEqual(s.said, [MODEL_SPENT_LINE, MODEL_BACK_LINE]);
+  spent = true;
+  await s.turns.modelTurn('wake', 'go');
+  assert.deepEqual(s.said.slice(2), [MODEL_SPENT_LINE], 'the next outage is said again');
+});
+
+test('a kill during the wait for a refusal, a budget or a model error ends the turn as killed, at the next poll', async () => {
+  for (const reason of ['refusal', 'budget', 'model_error']) {
+    const s = setup({ run: () => stop(reason) });
+    s.state.killAt = 10_000;
+    assert.equal((await s.turns.modelTurn('work', 'go')).kind, 'killed', reason);
+    assert.equal(s.state.slept, 10_000, reason);
+  }
 });

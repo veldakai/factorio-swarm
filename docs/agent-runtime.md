@@ -44,7 +44,7 @@ evaluate charter from Memory -> all done? finish -> else next goal -> one task -
 | Final check | When no goal is left, a coded sequence (refuel round, production look, evaluate) re-reads the goals whose check is only true now (fuel, working, drop target, chest contents); only what is still open goes to the model, in at most two `final-check` tasks, the sequence running after each |
 | Refused claim | A `blocked` claim that says an entity is missing while Memory holds it is not a verdict: it is refused with the list of what was built, as one attempt |
 | Kill | SIGINT or SIGTERM: one last `evaluate` span, outcome `stopped (interrupted)`, exit 130 or 143. Then the client is put in the neutral state (below), within 6 s |
-| Stopped | A stopped task ends the run with its [stop cause](#outcome), whatever the turn was for, apart from the step cap and, with `--stay`, the two limits above and `model_down` (waited out, see [play.md](play.md#agents-keep-playing)). The 30 minute limit applies per task and does not count while the process is paused |
+| Stopped | A stopped task ends the run with its [stop cause](#outcome), whatever the turn was for, apart from the step cap and, with `--stay`, the two limits above, a refusal, a spent budget, `model_down` and a `model_error` after the first step of the process (waited out, see [agent-loop.md](agent-loop.md#turns-and-waits)). A model that gives no answer for 15 minutes still ends it. The 30 minute limit applies per task and does not count while the process is paused |
 
 ### Blocked goals
 

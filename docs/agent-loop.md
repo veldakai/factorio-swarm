@@ -73,10 +73,22 @@ word means the same for every kind of turn:
 | Result | Then |
 |---|---|
 | `done`, `claim` | checks are read again; a claim is recorded next to them |
-| `capped`, `tool_timeout` | a failed attempt like any other |
-| `died`, `lost`, `model_down` | no attempt; the respawn or the back-off is already over |
+| `capped`, `tool_timeout` | a failed attempt like any other. With `--stay` a refusal is one too, after a wait of 30 s that a chat line ends |
+| `died`, `lost`, `model_down` | no attempt; the respawn or the wait is already over |
 | `budget`, `stopped` | the run ends |
 | `killed` | the run is over already |
+
+With `--stay` these are waited out (unit-tested on a simulated clock, not yet seen live). Upkeep
+goes on in all three waits:
+
+| Cause | Wait | Chat |
+|---|---|---|
+| no answer, or a model error after the first step of the process | 30, 60, then 120 s; the run ends after 15 minutes of it | one line at the start; a new chat line ends the wait |
+| hourly budget spent | 120 s, again and again until it is back | one line at the start; a chat line is kept and answered when the budget is back |
+| refusal | 30 s, then a failed attempt | no line; a chat line ends the wait |
+
+"My AI answers again, back to work." is said when a turn succeeds after the first two. A model error at
+the first step of the process (a bad key, for example) ends the run at once.
 
 Every pause goes through `waitFor` (`wait.ts`). It looks every 5 s, lets the upkeep work, and says what
 ended it: `killed`, `chat`, `board`, `world` (a goal reads otherwise, something runs low), `due` or `time`
