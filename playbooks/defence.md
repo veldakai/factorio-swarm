@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 8
+version: 9
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -21,7 +21,7 @@ cloud reaches sends biters. `look_threats` says where cloud and nests are and wh
 10 minutes and after adding drills or boilers. Tell the human.
 
 ## Turrets fed by machine
-- One assembling machine on a plate belt (the mall's, or one by the turrets), recipe firearm-magazine (4 iron plates): 30 a minute, 120 plates.
+- One assembling machine on a plate belt (the mall's, or one by the turrets), recipe firearm-magazine (4 iron plates): 24 a minute with two input inserters (12 with one), 96 plates.
 - Its magazines ride a belt along a group of 4 to 8 turrets. One electric inserter from the belt into each turret,
   powered by a pole (a burner inserter would starve: no fuel on that belt). It stops at 10 in the turret.
 - A turret firing without pause uses 60 a minute and an inserter brings 50, so the 10 inside last a minute. A yellow

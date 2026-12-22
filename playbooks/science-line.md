@@ -1,6 +1,6 @@
 ---
 name: science-line
-version: 6
+version: 7
 description: Load after electric-start: a second engine, electric drills on a belt to furnaces, a red science line of two assembling machines and inserters, turrets with ammunition, then green science.
 applies: science-line-1, builder
 ---
@@ -26,11 +26,13 @@ Goal: packs made by machines, a research queue that never starves, turrets befor
 | Thing | Value |
 | --- | --- |
 | Assembling machine 1 | a gear 1 s, a red pack 10 s, a green pack 12 s |
+| Gear machine with its inserters | 24 gears a minute with one input inserter, 48 with two |
 | Power | engine 900 kW: 6 drills + 3 machines + 2 labs + inserters is about 1 MW |
 | Lab | 2 labs finish a 30 s technology unit in 15 s, packs permitting |
 
 ## Mistakes seen
 
+- When a machine waits for an ingredient although its belt is full, add a second input inserter before a second machine.
 - The pack machine with no copper plates stood idle for 20 minutes in a trial: look at both inputs after a minute.
 - A drill that drops into a furnace shows waiting_for_space_in_destination when the furnace is full: that is normal, not a fault.
 - A second boiler placed but not joined to the pump: it never gets water; the second engine idles.

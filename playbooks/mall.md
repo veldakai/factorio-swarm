@@ -1,6 +1,6 @@
 ---
 name: mall
-version: 5
+version: 6
 description: Load when the first plates come by machine, or before crafting belts, inserters, poles, machines, drills, turrets or magazines by hand.
 applies: starter-base-60, builder
 ---
@@ -19,21 +19,25 @@ machines, drills, turrets, magazines, pipes, furnaces. It ends hand-crafting. La
 - Say in chat and on the board where the mall stands and what it makes.
 
 ## Build in this order
-Per minute, one assembling machine 1 while it runs; a machine whose output is full draws nothing.
+Per minute, one assembling machine 1 with its inserters. A basic inserter moves about 50 items a minute, so it, not the
+machine, is the limit. Plates are for the faster column; a machine whose output is full draws nothing.
 
-| Order | Product | Makes | Iron plates (all steps) | Copper plates |
-| --- | --- | --- | --- | --- |
-| 1 | iron gear wheel (feeds the rest) | 60 | 120 | 0 |
-| 2 | transport belt | 120 | 180 | 0 |
-| 3 | circuits (needs 1.5 cable machines) | 60 | 60 | 90 |
-| 4 | inserter | 60 | 240 | 90 |
-| 5 | firearm magazine | 30 | 120 | 0 |
-| 6 | electric mining drill | 15 | 345 | 68 |
-| 7 | assembling machine 1 | 60 | 1320 | 270 |
-| 8 | pipe; small pole (wood is chopped by hand) | 60; 120 | 60; 0 | 0; 60 |
-| 9 | stone furnace (stone by belt); gun turret | 60; 3.75 | 0; 150 | 0; 38 |
+| Order | Product | 1 input inserter | 2 input inserters | Iron plates (all steps) | Copper plates |
+| --- | --- | --- | --- | --- | --- |
+| 1 | iron gear wheel (feeds the rest) | 24 | 48 | 96 | 0 |
+| 2 | transport belt | 48 | 96 | 144 | 0 |
+| 3 | circuits (1 cable machine, 96 cable, feeds 4) | 12 | 24 | 24 | 36 |
+| 4 | inserter | 24 | - | 96 | 36 |
+| 5 | firearm magazine | 12 | 24 | 96 | 0 |
+| 6 | electric mining drill | 6 | - | 138 | 27 |
+| 7 | assembling machine 1 | 6 | - | 132 | 27 |
+| 8 | pipe; small pole (wood is chopped by hand) | 48; 32 | 60; 64 | 60; 0 | 0; 32 |
+| 9 | stone furnace (stone by belt); gun turret | 9.6; 2.4 | 19.2; - | 0; 96 | 0; 24 |
 
-Rows 1 and 2 together already ask 300 iron plates a minute, more than the 225 a splitter can give. Machines then
+`-`: three ingredients take one basic and one long-handed inserter, no second.
+When a machine waits for an ingredient although its belt is full, add a second input inserter before a second machine.
+`build_assemblers` places it, and a second output inserter where needed; after `place_inserter` by hand, add them yourself.
+Rows 1 and 2 together already ask 240 iron plates a minute, more than the 225 a splitter can give. Machines then
 run slower until the machines before them are full. That is fine.
 
 ## Where each product stops

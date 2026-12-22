@@ -11,6 +11,7 @@ import { executeRun } from '../../src/run.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
 import { OPERATOR_PROMPT } from '../../src/prompt.ts';
 import { fakeHands } from './helpers.ts';
+import { HAND_PER_SECOND, rowRates } from '../../../rig/src/routines/assembler-row.ts';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'playbooks');
 
@@ -172,4 +173,35 @@ test('a run survives a broken playbook file: one warning on stderr line, the run
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(pdir, { recursive: true, force: true });
   }
+});
+
+/** Ingredients of one craft in the game's order, products of a craft and its time: Factorio 2.1 base recipes. */
+const RECIPES: Record<string, [number[], number, number]> = {
+  gear: [[2], 1, 0.5], belt: [[1, 1], 2, 0.5], cable: [[1], 2, 0.5], circuit: [[1, 3], 1, 0.5], inserter: [[1, 1, 1], 1, 0.5],
+  magazine: [[4], 1, 1], drill: [[3, 5, 10], 1, 2], assembler: [[3, 5, 9], 1, 0.5], pipe: [[1], 1, 0.5], pole: [[1, 2], 2, 0.5],
+  furnace: [[5], 1, 0.5], turret: [[10, 10, 20], 1, 8], red: [[1, 1], 1, 5], green: [[1, 1], 1, 6],
+};
+/** Products a minute of one assembling machine 1: with one input inserter, and as the row tool builds it. */
+function perMachine(name: string): { one: number; best: number; twoHands: boolean } {
+  const [amounts, out, energy] = RECIPES[name];
+  const r = rowRates({ speed: 0.5, energy, ingredients: amounts.map((amount, i) => ({ name: 'i' + i, amount })), products: [{ name, amount: out }] }, 1, amounts.map(() => 'belt' as const));
+  const one = amounts.length === 3 ? r.perMinute : Math.min(r.perMinute, Math.round((HAND_PER_SECOND * 600 * out) / amounts.reduce((a, b) => a + b, 0)) / 10);
+  return { one, best: r.perMinute, twoHands: amounts.length < 3 };
+}
+const tableRow = (body: string, start: string) => body.split('\n').find((l) => l.startsWith(start))!.split('|').slice(1, -1).map((c) => c.trim());
+
+test('the rates in the playbook tables are those of the row calculation', () => {
+  const mall = loadPlaybook('mall').body;
+  [['gear'], ['belt'], ['circuit'], ['inserter'], ['magazine'], ['drill'], ['assembler'], ['pipe', 'pole'], ['furnace', 'turret']].forEach((names, k) => {
+    const cells = tableRow(mall, `| ${k + 1} |`);
+    assert.equal(cells[2], names.map((n) => perMachine(n).one).join('; '), `mall, one input inserter: ${names}`);
+    assert.equal(cells[3], names.map((n) => (perMachine(n).twoHands ? perMachine(n).best : '-')).join('; '), `mall, two input inserters: ${names}`);
+  });
+  const road = loadPlaybook('road-to-the-edge').body;
+  const count = (name: string, need: number) => Math.ceil(need / perMachine(name).best);
+  assert.match(tableRow(road, '| Gears')[2], new RegExp(`^${count('gear', 150)} `));
+  assert.match(tableRow(road, '| Copper cable')[2], new RegExp(`^${count('cable', 180)} and ${count('circuit', 60)},`));
+  assert.match(tableRow(road, '| Inserters')[2], new RegExp(`^${count('inserter', 60)} and ${count('belt', 60)} `));
+  assert.equal(tableRow(road, '| Red science')[2], String(count('red', 60)));
+  assert.equal(tableRow(road, '| Green science')[2], String(count('green', 60)));
 });

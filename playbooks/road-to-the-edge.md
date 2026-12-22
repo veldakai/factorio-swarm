@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 12
+version: 13
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -45,16 +45,18 @@ bridge for one trip; the belt that replaces it is your next job. Automate in thi
 | --- | --- | --- |
 | Iron plates | 450 | 24 stone furnaces, 15 electric drills on iron |
 | Copper plates | 150 | 8 stone furnaces, 5 electric drills on copper |
-| Gears | 150 | 3 assembling machines |
-| Copper cable, circuits | 180, 60 | 2 and 3 |
-| Inserters, transport belts (science, not the mall) | 60, 60 | 3 and 1 |
+| Gears | 150 | 4 assembling machines, 2 input inserters each |
+| Copper cable, circuits | 180, 60 | 2 and 3, 2 input inserters each |
+| Inserters, transport belts (science, not the mall) | 60, 60 | 3 and 1 (belts: 2 input inserters) |
 | Red science (1 copper plate, 1 gear) | 60 | 10 |
 | Green science (1 inserter, 1 belt) | 60 | 12 |
 | Labs | uses 60 of each | 10 for technologies of 10 s a unit, 30 for 30 s |
 | Power | about 5 MW | 3 boilers, 6 steam engines, 80 coal a minute |
 
 One boiler (60 steam a second) feeds two steam engines (30 each): place a boiler for every two engines, joined to the same pump.
-One gear machine makes 60 gears a minute, enough for 10 red science machines. Build the gear machine first and hand its gears on
+One gear machine makes 48 gears a minute with two input inserters (24 with one), enough for 8 red science machines (4).
+When a machine waits for an ingredient although its belt is full, add a second input inserter before a second machine.
+Build the gear machines first and hand their gears on
 by inserter or belt; more science machines without gears only stand idle. Never carry gears by hand as the lasting answer.
 Counts are for assembling machine 1 and stone furnaces. A yellow belt carries 900 items a minute.
 Get there by halves: 30 a minute first, with half of each row, then lengthen the rows.
