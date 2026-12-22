@@ -683,3 +683,5 @@
 {"at":"2026-12-22T21:19:12.976Z","item":"hands-reliability","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"close belt drag review gaps: cancel test, lay_belt next step, live walk-and-retry"}
 {"at":"2026-12-22T21:19:42.249Z","item":"session-spend","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"reload at or over the session cap must not start agents"}
 {"at":"2026-12-22T21:24:39.875Z","item":"session-spend","phase":"accepted"}
+{"at":"2026-12-22T21:27:01.946Z","item":"hands-reliability","phase":"review","agent":"ts-builder","model":"claude-sonnet-5-6","note":"landed: cancel test, lay_belt next step; live walk-and-retry 5/5 one-sided belt, 0/2 belts both sides; awaiting review"}
+{"at":"2026-12-22T21:32:08.213Z","item":"repair-duty","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"safe to repeat all night: full bag, part reserve, reminders, backoff, failed walk"}

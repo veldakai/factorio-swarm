@@ -297,7 +297,7 @@
           "title": "Hand defects found by the seed study",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "close belt drag review gaps: cancel test, lay_belt next step, live walk-and-retry"
+          "note": "landed: cancel test, lay_belt next step; live walk-and-retry 5/5 one-sided belt, 0/2 belts both sides; awaiting review"
         },
         {
           "id": "build-hands",
@@ -326,6 +326,13 @@
           "state": "doing",
           "changed": "2026-12-20",
           "note": "review fixes: template validity, starting marker, kept eval logs"
+        },
+        {
+          "id": "repair-duty",
+          "title": "Agents repair damaged turrets and belts, track play",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "safe to repeat all night: full bag, part reserve, reminders, backoff, failed walk"
         }
       ]
     },
