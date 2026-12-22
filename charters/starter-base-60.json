@@ -128,8 +128,10 @@
           "kind": "task",
           "check": {
             "kind": "state",
-            "is": "working_count",
+            "is": "holds_item",
             "entity": "gun-turret",
+            "item": "firearm-magazine",
+            "min": 1,
             "count": 4
           }
         }

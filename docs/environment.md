@@ -44,6 +44,9 @@ What a query may tell about a place:
 | Charted, under fog | Water, trees, rocks, cliffs and its own side's buildings, as the map shows them |
 | Seen right now | Also the things of other forces |
 
+One exception: `look_threats` reports enemy nests in charted land under fog, because the map
+shows a nest where it was last seen, so a nest founded in the fog since then is shown too early.
+
 The map seed is kept only as a hash, to tell one game from another on resume. No prompt or
 trace carries it.
 

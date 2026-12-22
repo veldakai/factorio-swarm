@@ -11,16 +11,22 @@ export type ThreatRead = {
   own: { x: number; y: number; n: number }[];
   /** Charted chunks with pollution on them. */
   polluted: { cx: number; cy: number; p: number }[];
+  /** The player's own ammo turrets. */
+  turrets: Pos[];
 };
 
 const THREATS = `local P = game.get_player(A.player)
 ` + CHARTED + `
 local surf, box = P.surface, A.box
 local area = {{box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.right_bottom.y}}
-local nests, own, polluted, by = {}, {}, {}, {}
+local nests, own, polluted, turrets, by = {}, {}, {}, {}, {}
 for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', type = {'unit-spawner', 'turret'}}) do
   local p = e.position
   if #nests < A.max and charted(p.x, p.y) then nests[#nests+1] = {x = p.x, y = p.y, worm = e.type == 'turret'} end
+end
+for _, e in ipairs(surf.find_entities_filtered{area = area, force = P.force, type = 'ammo-turret'}) do
+  local p = e.position
+  if #turrets < A.max and charted(p.x, p.y) then turrets[#turrets+1] = {x = p.x, y = p.y} end
 end
 for _, e in ipairs(surf.find_entities_filtered{area = area, force = P.force,
     type = {'mining-drill', 'furnace', 'assembling-machine', 'boiler', 'generator', 'offshore-pump', 'lab'}}) do
@@ -42,13 +48,13 @@ for ch in surf.get_chunks() do
     if v > 0 then polluted[#polluted+1] = {cx = ch.x, cy = ch.y, p = math.ceil(v)} end
   end
 end
-return helpers.table_to_json({nests = nests, own = own, polluted = polluted})`;
+return helpers.table_to_json({nests = nests, own = own, polluted = polluted, turrets = turrets})`;
 
 /** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. */
 export async function readThreats(b: Bridge, player: string, box: Box): Promise<ThreatRead> {
   const r = await query(b, THREATS, { player, box, max: MAX_NESTS });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
-  return { nests: list(r.nests), own: list(r.own), polluted: list(r.polluted) };
+  return { nests: list(r.nests), own: list(r.own), polluted: list(r.polluted), turrets: list(r.turrets) };
 }
 
 export const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -63,7 +69,7 @@ export type NestBase = {
   /** on: pollution is on a nest (attacks come). near: within 2 chunks of one. */
   pollution: 'on' | 'near' | 'no';
 };
-export type Threats = { base: Pos; machines: number; bases: NestBase[]; omitted: number; /** Tiles the cloud reaches from the base, per direction that has any. */ reach: Record<string, number> };
+export type Threats = { base: Pos; machines: number; turrets: Pos[]; bases: NestBase[]; omitted: number; /** Tiles the cloud reaches from the base, per direction that has any. */ reach: Record<string, number> };
 
 /** Nests closer than this to one another are one base. */
 export const LINK_TILES = 40;
@@ -105,5 +111,5 @@ export function assess(r: ThreatRead, from: Pos): Threats {
     const d = direction(base, p);
     reach[d] = Math.max(reach[d] ?? 0, Math.round(dist(base, p)));
   }
-  return { base, machines, bases: bases.slice(0, MAX_BASES), omitted: Math.max(0, bases.length - MAX_BASES), reach };
+  return { base, machines, turrets: r.turrets, bases: bases.slice(0, MAX_BASES), omitted: Math.max(0, bases.length - MAX_BASES), reach };
 }

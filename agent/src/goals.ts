@@ -29,7 +29,7 @@ export type StateCheck =
   | { kind: 'state'; is: 'on_resource'; entity: string; resource: string; count: number }
   /** At least count looked-at entities that hold fuel, min items or more each (default 1). */
   | { kind: 'state'; is: 'has_fuel'; entity: string; count: number; min?: number }
-  /** At least count looked-at entities (chests, machines) that hold min or more of an item in their contents or fuel. */
+  /** At least count looked-at entities (chests, machines, turrets) that hold min or more of an item in their contents, fuel or ammunition. */
   | { kind: 'state'; is: 'holds_item'; entity: string | string[]; item: string; min: number; count: number }
   /** At least count looked-at entities with status working. */
   | { kind: 'state'; is: 'working_count'; entity: string; count: number }
@@ -342,7 +342,7 @@ function runCheck(c: Check, { memory, events, tick, final }: EvalInput): Verdict
   if (c.is === 'output_into') return entityCount(memory, now, c, (h) => !!h.drop_target && c.into.includes(h.drop_target.name) && (!c.on || h.mining_target?.name === c.on), `${c.on ? `on ${c.on} with its ` : ''}output into a ${c.into.join(' or ')}`, 'static');
   if (c.is === 'on_resource') return entityCount(memory, now, c, (h) => h.mining_target?.name === c.resource, `standing on ${c.resource}`, 'static');
   if (c.is === 'has_fuel') { const min = c.min ?? 1; return entityCount(memory, now, c, (h) => fuelCount(h) >= min, min > 1 ? `with ${min} or more fuel` : 'with fuel', 'fuel', { min, final }); }
-  if (c.is === 'holds_item') return entityCount(memory, now, c, (h) => [...(h.contents ?? []), ...(h.fuel ?? [])].filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0) >= c.min, `holding ${c.min} or more ${c.item}`, 'status');
+  if (c.is === 'holds_item') return entityCount(memory, now, c, (h) => [...(h.contents ?? []), ...(h.fuel ?? []), ...(h.ammo ?? [])].filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0) >= c.min, `holding ${c.min} or more ${c.item}`, 'status');
   if (c.is === 'working_count') return entityCount(memory, now, c, (h) => h.status === 'working', 'working', 'status');
   if (c.is === 'research') return researchCheck(memory, now, c);
   // The other two read what was seen on screen or hovered; the freshest looks that are still fresh count.

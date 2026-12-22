@@ -3,6 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../../rig/src/memory.ts';
 import { assess, direction, type ThreatRead } from '../../../rig/src/threats.ts';
+import { markFed } from '../../../rig/src/fed.ts';
+import { evaluate, loadCharter } from '../../src/goals.ts';
+import { Turns } from '../../src/turn.ts';
+import { createTracer } from '../../src/trace.ts';
 import { lookThreats, threatLines, threatsReminder, withThreatsReminder, REMEMBER_TICKS, REMIND_TICKS } from '../../src/threats-tool.ts';
 import type { Hands } from '../../src/tools.ts';
 
@@ -11,6 +15,7 @@ const read: ThreatRead = {
   nests: [{ x: 200, y: 0, worm: false }, { x: 220, y: 10, worm: true }, { x: 0, y: -300, worm: false }],
   own: [{ x: 0, y: 0, n: 6 }],
   polluted: [{ cx: 0, cy: 0, p: 500 }, { cx: 6, cy: 0, p: 3 }],
+  turrets: [],
 };
 
 test('compass: y grows to the south', () => {
@@ -26,7 +31,7 @@ test('nests group into bases; pollution is on, near or not', () => {
   const lines = threatLines(t, 320).join('\n');
   assert.match(lines, /Pollution reaches the nest at 210, 5 \(east\): attacks come\. Put 4 gun turrets with 10 firearm magazines each on the east side of the base at about 12, 0\./);
   assert.match(lines, /small nest at 210, 5 .* near enough to clear/);
-  assert.match(threatLines(assess({ nests: [], own: [], polluted: [] }, origin), 320).join('\n'), /Nothing near/);
+  assert.match(threatLines(assess({ nests: [], own: [], polluted: [], turrets: [] }, origin), 320).join('\n'), /Nothing near/);
 });
 
 function fake(o: { fail?: boolean } = {}) {
@@ -82,4 +87,43 @@ test('the reminder: at 5 burners with no look, or an old look; at most once per 
   assert.match(threatsReminder(m, now(100_001 + REMIND_TICKS))!, /10 minutes old/);
   const step = withThreatsReminder(async () => ({ line: 'fuel', ran: true, ok: true }), m, async () => 999_999);
   assert.equal((await step())!.line, 'fuel');
+});
+
+test('standing turrets within 18 tiles of the spot come off the advice', () => {
+  // The spot is 12, 0: 30, 0 is exactly 18 tiles off and counts, 31, 0 does not.
+  const at = (n: number) => threatLines(assess({ ...read, turrets: [{ x: 30, y: 0 }, { x: 12, y: 1 }, { x: 12, y: 2 }, { x: 12, y: 3 }].slice(0, n) }, origin), 320).join('\n');
+  assert.match(at(0), /Put 4 gun turrets with/);
+  assert.match(at(1), /1 gun turret stands there already\. Put 3 more gun turrets/);
+  assert.match(at(4), /4 gun turrets stand at about 12, 0 already: keep each loaded\./);
+  assert.doesNotMatch(at(4), /Put \d/);
+  assert.match(at(0), /as the map shows them/);
+  assert.match(threatLines(assess({ ...read, turrets: [{ x: 31, y: 0 }] }, origin), 320).join('\n'), /Put 4 gun turrets with/);
+});
+
+test('the reminder counts belt-fed burners too', () => {
+  const m = new Memory();
+  const now = { tick: 0, wall: 0 };
+  for (let i = 0; i < 5; i++) {
+    const f = { name: 'stone-furnace', position: { x: i * 3, y: 0 } };
+    m.remember('placed', `stone-furnace@${f.position.x},0`, f, now);
+    markFed(m, f, now);
+  }
+  assert.match(threatsReminder(m, { tick: 10, wall: 0 })!, /not looked/);
+});
+
+test('a reminder leaves the last shortage in low, and one from a wait is held for the next model step', async () => {
+  const reports = [{ line: 'coal is short', ran: false, ok: false }, { line: 'Biter check', ran: false, ok: true, reminder: true }];
+  const tracer = createTracer({ sink: () => {} });
+  const turns = new Turns({ tracer, parent: tracer.startSpan('run'), killed: () => false, upkeep: { step: async () => reports.shift() } } as any);
+  await turns.upkeep({ boundary: true });
+  assert.equal((await turns.upkeep({ boundary: true }))!.line, 'Biter check');
+  assert.equal(turns.low, 'coal is short');
+  assert.equal((turns as any).reminder, 'Biter check');
+});
+
+test('turrets-4-armed holds for loaded turrets that are idle', () => {
+  const m = new Memory();
+  const c = loadCharter('starter-base-60');
+  for (let i = 0; i < 4; i++) m.remember('at', `gun-turret@${i * 2},0`, { name: 'gun-turret', type: 'ammo-turret', position: { x: i * 2, y: 0 }, status: 'no_target', ammo: [{ name: 'firearm-magazine', count: 10 }] }, { tick: 0, wall: 0 });
+  assert.equal(evaluate(c, { memory: m, events: [], tick: 1, wall: 0 } as any).get('turrets-4-armed')!.status, 'done');
 });

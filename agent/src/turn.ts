@@ -120,6 +120,8 @@ export class Turns {
   lastAt = Date.now();
   /** The last line of the upkeep rung (what runs low), for the free-play prompt. */
   low?: string;
+  /** A reminder that came in a wait, where nothing reads it: the next model step tells it. */
+  private reminder?: string;
   /** Given to the runner: its spans hang under the run, and the cost of the calls in flight is read off them (a task that is killed never returns its total). */
   readonly tracer: Tracer;
   private readonly d: TurnDeps;
@@ -153,13 +155,18 @@ export class Turns {
     const { goal } = o;
     d.filler?.setFocus(goal && (async () => {
       const watch = await goal.watch();
-      return { checks: goal.checks(), ...(watch ? { watch: { machines: watch.machines } } : {}), upkeep: (s) => this.upkeep({ boundary: true, signal: s.signal, goal: s.watch ? goal : undefined }), tracer: this.tracer };
+      return { checks: goal.checks(), ...(watch ? { watch: { machines: watch.machines } } : {}), upkeep: (s) => this.upkeep({ boundary: true, signal: s.signal, goal: s.watch ? goal : undefined, read: true }), tracer: this.tracer };
     }));
     let step = 0, lost: string | undefined, lostAt = 0;
     const askLost = async (): Promise<void> => { lostAt = Date.now(); try { lost ??= await o.lost?.(); } catch { /* no verdict either way: the next tool asks again */ } };
     this.inflight = 0;
     const out = await d.runOne(text, this.tracer, {
-      beforeStep: async (signal) => (await this.upkeep({ boundary: step++ === 0, signal, goal }))?.line,
+      beforeStep: async (signal) => {
+        const held = this.reminder;
+        this.reminder = undefined;
+        const line = (await this.upkeep({ boundary: step++ === 0, signal, goal, read: true }))?.line;
+        return [held, line].filter(Boolean).join(' ') || undefined;
+      },
       afterTool: async (tool) => {
         if (d.killed() || await this.deadNow()) return 'stop';
         if (Date.now() - lostAt >= LOST_CHECK_MS) await askLost();
@@ -235,7 +242,7 @@ export class Turns {
   }
 
   /** The fuel upkeep: before a model step, in a wait, as a filler of wait_until. The line is what the model is told; never throws. */
-  async upkeep(s: { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
+  async upkeep(s: { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal; /** The caller hands the line to the model. */ read?: boolean }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
     const { d } = this;
     if (!d.upkeep || d.killed()) return undefined;
     const span = d.tracer.startSpan('upkeep', { parent: d.parent }); // written only when there was something to say
@@ -247,7 +254,8 @@ export class Turns {
       const watch = await s.goal?.watch();
       const r = await d.upkeep.step({ boundary: s.boundary, ...(s.signal ? { signal: s.signal } : {}), ...(watch ? { watch } : {}) });
       if (!r) return undefined;
-      if (r.watch) this.watchRounds++; else { this.low = r.line; if (r.ran) this.upkeepRounds++; }
+      if ('reminder' in r) { if (!s.read) this.reminder = r.line; } // advice, not a shortage: low stays, nothing wakes
+      else if (r.watch) this.watchRounds++; else { this.low = r.line; if (r.ran) this.upkeepRounds++; }
       written(r.ran, r.ok, r.line, !!r.watch);
       // A watch round made fresh facts: the goal is evaluated now, so its window counts them even when the model does not look.
       const now = r.watch && await s.goal?.holds();

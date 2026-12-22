@@ -6,7 +6,7 @@ import { rememberedBurners } from '../../rig/src/routines/refuel.ts';
 import { tick } from '../../rig/src/senses.ts';
 import { assess, direction, readThreats, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
 import type { Tool } from './tools.ts';
-import type { Upkeep } from './upkeep.ts';
+import type { Upkeep, UpkeepReport } from './upkeep.ts';
 
 /** How long an answer is given again without opening the map (game ticks: 5 minutes). */
 export const REMEMBER_TICKS = 18000;
@@ -18,6 +18,8 @@ export const REMIND_BURNERS = 5;
 const RADII = [320, 224, 160, 96];
 /** A nest base this small and this close is worth clearing early. */
 export const SMALL = { spawners: 3, worms: 2, distance: 250 };
+/** Own gun turrets this near the suggested spot count towards the turrets advised. */
+export const TURRET_NEAR = 18;
 
 const at = (p: { x: number; y: number }) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 const nestName = (b: NestBase) => `${b.spawners} spawner${b.spawners === 1 ? '' : 's'}, ${b.worms} worm${b.worms === 1 ? '' : 's'}`;
@@ -46,11 +48,18 @@ export function threatLines(t: Threats, radius: number): string[] {
   const threat = t.bases.filter((b) => b.pollution !== 'no');
   for (const b of threat.slice(0, 2)) {
     const why = b.pollution === 'on' ? 'Pollution reaches' : 'Pollution is close to';
-    lines.push(`${why} the nest at ${at(b.center)} (${b.direction})${b.pollution === 'on' ? ': attacks come' : ''}. Put ${turretsFor(b)} gun turrets with 10 firearm magazines each on the ${direction(t.base, b.nearestNest)} side of the base at about ${at(turretSpot(b))}.`);
+    const spot = turretSpot(b), side = direction(t.base, b.nearestNest);
+    const standing = t.turrets.filter((p) => Math.hypot(p.x - spot.x, p.y - spot.y) <= TURRET_NEAR).length;
+    const more = turretsFor(b) - standing;
+    const stand = `${standing} gun turret${standing === 1 ? ' stands' : 's stand'}`;
+    const advice = more <= 0 ? `${stand} at about ${at(spot)} already: keep ${standing === 1 ? 'it' : 'each'} loaded.`
+      : `${standing ? `${stand} there already. ` : ''}Put ${more}${standing ? ' more' : ''} gun turret${more === 1 ? '' : 's'} with 10 firearm magazines each on the ${side} side of the base at about ${at(spot)}.`;
+    lines.push(`${why} the nest at ${at(b.center)} (${b.direction})${b.pollution === 'on' ? ': attacks come' : ''}. ${advice}`);
   }
   if (!threat.length) lines.push(t.bases.length ? 'No attack expected from these yet.' : `Nothing near: no nest charted within about ${radius} tiles.`);
   const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance).sort((a, b) => a.distance - b.distance)[0];
   if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat (playbook defence).`);
+  lines.push('Places outside your view are as the map shows them.');
   return lines;
 }
 
@@ -90,10 +99,17 @@ export const lookThreats: Tool = {
   },
 };
 
+/** The burner machines Memory knows, belt-fed ones too: they make pollution like the others. */
+function knownBurners(memory: Memory, now: Clock): number {
+  // rememberedBurners leaves out what a belt feeds (it lists what to fuel by hand): shown no "fed" marks, it lists them all.
+  const all = { keys: (kind: string) => (kind === 'fed' ? [] : memory.keys(kind)), recall: memory.recall.bind(memory) };
+  return rememberedBurners(all as unknown as Memory, now).length;
+}
+
 /** The reminder, when one is due; saying it is remembered, so it comes at most once per REMIND_TICKS. */
 export function threatsReminder(memory: Memory, now: Clock): string | undefined {
   const seen = memory.recall('threats', 'me', now);
-  if (seen ? seen.ageTicks <= REMIND_TICKS : rememberedBurners(memory, now).length < REMIND_BURNERS) return undefined;
+  if (seen ? seen.ageTicks <= REMIND_TICKS : knownBurners(memory, now) < REMIND_BURNERS) return undefined;
   const said = memory.recall('threats_reminded', 'me', now);
   if (said && said.ageTicks < REMIND_TICKS) return undefined;
   memory.remember('threats_reminded', 'me', true, now);
@@ -102,12 +118,15 @@ export function threatsReminder(memory: Memory, now: Clock): string | undefined 
     : 'Biter check: the base makes pollution and you have not looked for nests; call look_threats when it suits.';
 }
 
+/** A reminder is told to the model and is nothing else: the driver keeps it out of the "low" line, which wakes waits. */
+export type ReminderReport = UpkeepReport & { reminder: true };
+
 /** The upkeep step, with the reminder on a step that has nothing else to say. */
 export function withThreatsReminder(step: Upkeep['step'], memory: Memory, tickNow: () => Promise<number>): Upkeep['step'] {
   return async (s) => {
     const r = await step(s);
     if (r) return r;
     const line = threatsReminder(memory, { tick: await tickNow(), wall: Date.now() });
-    return line ? { line, ran: false, ok: true } : undefined;
+    return line ? ({ line, ran: false, ok: true, reminder: true } satisfies ReminderReport) : undefined;
   };
 }
