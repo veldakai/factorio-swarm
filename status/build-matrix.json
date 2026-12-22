@@ -650,14 +650,14 @@
           "title": "A play session recovers lost clients and tells when the model is unreachable",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "recovery under CPU load, refusal pause, failed ps"
+          "note": "review recovery follow-up"
         },
         {
           "id": "gear-up",
           "title": "Agents make and wear a submachine gun and heavy armour",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review findings: gear duty failure counting, reserve, reminder, no-character, attack freshness"
+          "note": "pre-night check"
         }
       ]
     },
@@ -937,7 +937,7 @@
           "title": "Laying and removing belts leaves standing belts working",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "belt guard reads underground_belt_neighbour, shows failed reads, names the repair"
+          "note": "review belt guard follow-up"
         },
         {
           "id": "one-lane-underground",
@@ -1370,14 +1370,14 @@
           "title": "An agent does not wait while there is open work",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "wait backoff per job, missing science pack from a real source, no jobs for absent agents"
+          "note": "pre-night check"
         },
         {
           "id": "turret-feeding",
           "title": "Keeping turrets loaded is a job somebody always holds",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "review findings of d639192: feed turn cap, release claims, magazine batch"
+          "note": "pre-night check"
         },
         {
           "id": "rebuild-losses",

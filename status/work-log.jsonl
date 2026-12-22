@@ -655,3 +655,8 @@
 {"at":"2026-12-22T20:42:14.455Z","item":"one-lane-underground","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"side-entry rule, route planner and looks"}
 {"at":"2026-12-22T20:44:42.245Z","item":"hands-reliability","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"belt drags: read position before the button goes down"}
 {"at":"2026-12-22T20:44:42.895Z","item":"hands-reliability","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"retry and refuse unsafe clicks: LOST_CLICK, GUI band, belt after drift"}
+{"at":"2026-12-22T20:48:00.186Z","item":"play-recovery","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review recovery follow-up"}
+{"at":"2026-12-22T20:48:00.306Z","item":"belt-neighbours","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review belt guard follow-up"}
+{"at":"2026-12-22T20:48:02.314Z","item":"turret-feeding","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"pre-night check"}
+{"at":"2026-12-22T20:48:02.450Z","item":"gear-up","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"pre-night check"}
+{"at":"2026-12-22T20:48:02.576Z","item":"wait-with-work","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"pre-night check"}
