@@ -1,6 +1,6 @@
 ---
 name: burner-city
-version: 7
+version: 8
 description: Load for the burner phase: from an empty start to a small self-fuelling burner base and first research.
 applies: burner-city, builder
 ---
@@ -38,19 +38,20 @@ something else, fed with coal you planned for, and the first technologies starte
 2. Stone (`gather` stone, 25 to 50): furnaces for smelting and for drills.
 3. Coal by hand (`gather` coal, 30): enough for the first machines.
 4. Iron ore by hand only until the first drill exists (about 10 to 20 ore, smelted in a furnace).
-5. First drill on coal into a wooden chest, so fuel starts piling up while you work.
+5. First on coal: a self-feeding pair of drills (Patterns). It never runs dry, and you take your coal from it.
+   A single drill into a chest needs coal carried to it: turn it into a pair as soon as you have the second drill.
 6. Then drills on iron, each into its own furnace. Add a second coal drill at about three pairs.
 7. Copper and stone drills into furnaces once iron flows (copper for circuits, stone for bricks).
 
 Stop hand-mining iron once a drill runs on it (half your speed, but it never stops).
 
-## Patterns (machines always face north; place cannot rotate)
+## Patterns (place takes a direction: the side a drill drops on; north when left out)
 
 | Pattern | Where to put it |
 | --- | --- |
 | Drill into furnace | Furnace centre = drill centre moved 2 tiles north (same x, y - 2) |
 | Drill into chest | Chest on the tile just north of the drill's west column (x - 0.5, y - 1.5 from the drill centre) |
-| Drill feeds drill (coal) | Second coal drill 2 tiles north of the first: the first fuels it; only the first needs hand fuel |
+| Self-feeding coal pair | Two drills on coal facing each other: centre (x, y) facing east and centre (x + 2, y) facing west. Each drops its coal into the other: put 2 coal in each once, never again. `take_from` a drill when you need coal and leave it 5 |
 
 - The drill's whole 2x2 must sit on ore. Use the position `place` returns, not the one you asked for.
 - After placing, `look_at` the drill a moment later: status working, and the furnace or

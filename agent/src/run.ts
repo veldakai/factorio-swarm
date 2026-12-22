@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Player, neutralState } from '../../rig/src/player.ts';
-import { onlinePlayers, query, tick } from '../../rig/src/senses.ts';
+import { onlinePlayers, query, chatTick, tick } from '../../rig/src/senses.ts';
 import { Looks } from '../../rig/src/looks.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
@@ -83,7 +83,7 @@ export type Connection = { hands: FullHands; close(): void;
   /** Back to the neutral state (keys released, map and windows closed, cursor cleared), bounded; what a stopped run does last. */
   neutral?: () => Promise<{ ok: boolean; open: string[] }>;
   /** Latch: from now on the hands send no input (an abandoned tool in flight fails at its next call), except neutral's own. Never cleared. */
-  halt?: () => void; memory?: Memory; tick?: () => Promise<number>;
+  halt?: () => void; memory?: Memory; tick?: () => Promise<number>; /** The clock chat lines are stamped with (it runs on in a pause); tick when absent. */ chatTick?: () => Promise<number>;
   /** Console lines after a tick (Player.heard). Without it the agent does not listen to chat. */
   heard?: (sinceTick: number) => Promise<ConsoleLine[]>;
   /** The names of the players connected (the player list). Without it no chat notice is posted: nobody is known to read it. */
@@ -184,10 +184,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (book && gameId) {
     const r = book.adopt(gameId, { owners: ownerNames, span: (n, at) => { tracer.startSpan(n, { attributes: { 'swarm.agent': a.agent, ...at } }).end(); } });
     if (r.fresh) warnLine(`rulebook: from another game, starting clean${r.movedTo ? ` (old file kept as ${path.basename(r.movedTo)})` : ''}`);
-    if (r.fresh && conn.tick) await book.rewindFresh(conn.tick); // the game may have run: old lines are not new
+    if (r.fresh && conn.tick) await book.rewindFresh(conn.chatTick ?? conn.tick); // the game may have run: old lines are not new
   }
   const ears = book && conn.heard
-    ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE), gameId), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t, gameId); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE), gameId), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t, gameId); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.chatTick ?? conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   const halt = () => conn.halt?.();
   d.signal?.addEventListener('abort', halt, { once: true }); // at once on the signal, so the abandoned tool stops as early as possible
@@ -345,7 +345,7 @@ export async function connectPlayer(agent: string, sock = sockPath(agent)): Prom
   if (!up.ok) { p.close(); throw new Error(up.reason); }
   const looks = new Looks(p);
   return { hands: withoutSelfPrefix(Object.assign(p, { looks }), agent), // the game prints the speaker's name: no line may start with it again
-     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, memory: looks.memory, tick: () => tick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, memory: looks.memory, tick: () => tick(p.bridge), chatTick: () => chatTick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
     neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }), halt: () => p.halt(),
     identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return hideSeed(`${loadClient(agent).connect}|seed ${s}`); } }; // the address and port this client was started with: always present
 }

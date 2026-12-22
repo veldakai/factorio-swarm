@@ -1206,6 +1206,7 @@ export const feedLab: Tool = changing({
  * (agent/src/filler.ts) and looks at the condition between its steps, so the wait ends the moment the condition holds.
  * Without a waiter (a tool set outside a charter run) it only looks and idles.
  */
+const DELIVERY_WAIT_S = 8;
 export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>): Tool {
   return {
     name: 'wait_until',
@@ -1233,7 +1234,9 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
       if (!p.ok) return { ok: false, reason: p.reason };
       const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
-      const r = await w.wait(p.cond, i.max_seconds as number, ctx?.signal ?? runningSignal());
+      // An item for the own bag comes from a craft in the queue or from somebody's hand: with no craft running it is a wait for a delivery, and that stays short.
+      const forDelivery = i.until === 'items' && i.where === 'inventory' && !((await h.self().catch(() => undefined))?.crafting ?? [{}]).length;
+      const r = await w.wait(p.cond, forDelivery ? Math.min(DELIVERY_WAIT_S, i.max_seconds as number) : i.max_seconds as number, ctx?.signal ?? runningSignal());
       let blocked: string | undefined;
       if (r.blocked) {
         blocked = `the ${r.blocked.machine.name} at ${r.blocked.machine.position.x}, ${r.blocked.machine.position.y} ${r.blocked.why}`;
@@ -1245,7 +1248,7 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
           } catch { /* the plain reason stands */ }
         }
       }
-      return { ok: true, held: r.held, ...(blocked ? { blocked, ended_early: true } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1] };
+      return { ok: true, held: r.held, ...(blocked ? { blocked, ended_early: true } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1], ...(forDelivery && !r.held ? { hint: `nothing you started brings ${i.what}: get it yourself now (gather, take_from, craft) or do other work; a teammate's delivery finds you wherever you are` } : {}) };
     },
   };
 }

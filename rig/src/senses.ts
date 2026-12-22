@@ -434,6 +434,11 @@ export async function tick(b: Bridge): Promise<number> {
   return Number(await query(b, 'return tostring(game.tick)'));
 }
 
+/** The clock of the chat lines: it runs on while the game is paused, unlike the game tick, so only this one can be compared with a line's tick. */
+export async function chatTick(b: Bridge): Promise<number> {
+  return Number(await query(b, 'return tostring(game.ticks_played)'));
+}
+
 /** Names of the players connected to the game (the player list, as Tab shows it), this player included. Read only. */
 export async function onlinePlayers(b: Bridge): Promise<string[]> {
   const r = await query(b, 'local o = {} for _, p in pairs(game.connected_players) do o[#o + 1] = p.name end return helpers.table_to_json(o)');
