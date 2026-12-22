@@ -548,3 +548,5 @@
 {"at":"2026-12-22T12:03:39.927Z","item":"loop-turn-wait","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"the previous build line had the wrong agent type"}
 {"at":"2026-12-22T12:18:17.232Z","item":"loop-turn-wait","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 1f8305b..6b8887e"}
 {"at":"2026-12-22T12:18:41.554Z","item":"loop-turn-wait","phase":"verify","agent":"rig-engineer","model":"claude-opus-5-6","note":"dress rehearsal with a stand-in human (session dress2); the review of the same item runs beside it"}
+{"at":"2026-12-22T12:23:45.229Z","item":"stream-code","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"Code scene: VS Code window with a title privacy guard, command, Stream Deck key"}
+{"at":"2026-12-22T12:30:27.966Z","item":"loop-turn-wait","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"stay mode: refusal, spent budget and model errors never end the run"}

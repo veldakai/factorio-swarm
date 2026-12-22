@@ -837,21 +837,21 @@
         {
           "id": "routed-belts",
           "title": "Belts routed around obstacles, with undergrounds and splitters",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "no self-overlap or bad pairing, no accidental feeding of standing belts"
         },
         {
           "id": "coal-feed",
           "title": "Routine: coal belt to the boiler",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "refuse a line end that feeds a standing belt"
         },
         {
           "id": "smelting-column",
           "title": "Routine: self-feeding smelting column",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "fed marks, belt-end checks, belt contents, directions in looks"
         },
@@ -983,7 +983,7 @@
         {
           "id": "loop-beliefs",
           "title": "Loop step 2: one belief record",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-22",
           "note": "reviewing loop-standstill part A and loop-beliefs"
         },
@@ -992,7 +992,7 @@
           "title": "Loop step 3: one model turn, one wait",
           "state": "doing",
           "changed": "2026-12-22",
-          "note": "dress rehearsal with a stand-in human (session dress2); the review of the same item runs beside it"
+          "note": "stay mode: refusal, spent budget and model errors never end the run"
         },
         {
           "id": "loop-decide",
@@ -1064,6 +1064,13 @@
           "state": "done",
           "changed": "2026-12-22",
           "note": "load health never fresh on unread source; pass errors; watch log"
+        },
+        {
+          "id": "stream-code",
+          "title": "Code scene: VS Code with this repository on stream",
+          "state": "doing",
+          "changed": "2026-12-22",
+          "note": "Code scene: VS Code window with a title privacy guard, command, Stream Deck key"
         }
       ]
     },
