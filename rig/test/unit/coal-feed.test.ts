@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ARM, boilerRun, brokenLink, buildCoalFeed, depths, DRILL, drillRow, drillsFor, planFeed, slotsAt, type FeedHands, type FeedPlan, type Ore } from '../../src/routines/coal-feed.ts';
-import { cellAt, copyGround, groundOf, mark, TAKEN, type Ground } from '../../src/routines/belt-route.ts';
+import { BELTS, cellAt, copyGround, groundOf, mark, TAKEN, type Ground } from '../../src/routines/belt-route.ts';
 import { DIRS, opposite, vec, type Dir } from '../../src/build.ts';
 import type { PlanEntry } from '../../src/routines/build-plan.ts';
 import { Memory } from '../../src/memory.ts';
@@ -119,6 +119,15 @@ test('no room on the coal, no way to the boiler: each says so; other ore is neve
   const mixed = copyGround(ore);
   for (let i = 0; i < mixed.cells.length; i += 2) if (mixed.cells[i]) mixed.cells[i] = 2;
   assert.equal(planFeed({ ore: mixed, ground, run, drills: 2, underground: 4 }).ok, false);
+});
+
+test('a standing belt past either end of the line at the boilers is never fed', () => {
+  const { ground, ore } = world(), run = boilerRun({ position: P(0.5, 20), direction: 'north' }, [{ position: P(3.5, 20), direction: 'north' }], ground);
+  assert.ok(run.length > 1, `${run.length}`);
+  const a = run[0].belt, b = run.at(-1)!.belt, dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y);
+  for (const t of [P(b.x + dx, b.y + dy), P(a.x - dx, a.y - dy)]) mark(ground, t, TAKEN | BELTS);
+  const r = planFeed({ ore, ground, run, drills: 3, underground: 4 });
+  assert.ok(!r.ok && /would feed the standing belt/.test(r.reason), JSON.stringify(r));
 });
 
 test('drills: enough for the boilers at full load, two at least', () => {

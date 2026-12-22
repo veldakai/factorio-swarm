@@ -1,7 +1,7 @@
 // Unit: the pure belt router (paths, turns, undergrounds, speed), the split into parts, and layRoute's way through failures on fake hands.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Ground, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
+import { BELTS, cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt, TAKEN, UNDER_EW, UNDER_NS, UNKNOWN, type Ground, type Route, type RouteHands } from '../../src/routines/belt-route.ts';
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
 import { dirBetween, opposite, vec, type Dir } from '../../src/build.ts';
 import { Memory } from '../../src/memory.ts';
@@ -147,6 +147,60 @@ test('parts: never more than one call takes, a pair stays together, nothing is l
   assert.deepEqual(parts(b(120)).map((p) => p.length), [60, 60]);
 });
 
+// ----- standing belts -----
+
+const BELT_AT = TAKEN | BELTS;
+test('a standing belt ahead of the last tile: refused unless join; without endDirection another arrival is taken', () => {
+  const g = groundOf(0, 0, 30, 30);
+  mark(g, P(11, 10), BELT_AT);
+  const no = routeBelt(P(2, 10), P(10, 10), g, { endDirection: 'east' });
+  assert.ok(!no.ok && /feed the standing belt at 11,10/.test(no.reason), JSON.stringify(no));
+  const free = good(routeBelt(P(2, 10), P(10, 10), g));
+  assert.notEqual(free.entities.at(-1)!.direction, 'east');
+  assert.equal(free.joins, undefined);
+  const yes = good(routeBelt(P(2, 10), P(10, 10), g, { endDirection: 'east', join: true }));
+  assert.deepEqual(yes.joins, { x: 11, y: 10, direction: 'east' });
+  const one = routeBelt(P(10, 10), P(10, 10), g, { endDirection: 'east' });
+  assert.ok(!one.ok && /standing belt/.test(one.reason), JSON.stringify(one));
+  // the only way in faces the belt
+  const h = groundOf(0, 10, 12, 1);
+  mark(h, P(11, 10), BELT_AT);
+  const only = routeBelt(P(2, 10), P(10, 10), h);
+  assert.ok(!only.ok && /pass join true/.test(only.reason), JSON.stringify(only));
+});
+
+// ----- random grids -----
+
+/** What must hold of any route: no tile twice, and no underground of the route between the ends of another pair on the same axis. */
+function sound(r: Route, g: Ground, from: { x: number; y: number }, to: { x: number; y: number }) {
+  follows(r, g, from, to);
+  assert.equal(new Set(r.entities.map((e) => `${e.x},${e.y}`)).size, r.entities.length, `a tile twice: ${JSON.stringify(r.entities)}`);
+  r.entities.forEach((e, i) => {
+    if (e.underground !== 'input') return;
+    const x = r.entities[i + 1], ns = e.direction === 'north' || e.direction === 'south';
+    const hit = r.entities.find((u) => u.underground && u !== e && u !== x && (u.direction === 'north' || u.direction === 'south') === ns
+      && (ns ? u.x === e.x && (u.y - e.y) * (u.y - x.y) < 0 : u.y === e.y && (u.x - e.x) * (u.x - x.x) < 0));
+    assert.equal(hit, undefined, `an underground between a pair: ${JSON.stringify(r.entities)}`);
+  });
+}
+
+test('20000 seeded random grids: no path uses a tile twice or pairs its undergrounds wrongly', () => {
+  let s = 12345, made = 0;
+  const rnd = (n: number) => { s = (s * 48271) % 2147483647; return s % n; };
+  const t0 = performance.now();
+  for (let i = 0; i < 20000; i++) {
+    const w = 6 + rnd(9), h = 6 + rnd(9), g = groundOf(0, 0, w, h), dense = 15 + rnd(35);
+    for (let c = 0; c < w * h; c++) if (rnd(100) < dense) g.cells[c] = TAKEN;
+    const A = P(rnd(w), rnd(h)), B = P(rnd(w), rnd(h));
+    g.cells[A.y * w + A.x] = 0; g.cells[B.y * w + B.x] = 0;
+    const dirs: (Dir | undefined)[] = ['north', 'east', 'south', 'west', undefined];
+    const r = routeBelt(A, B, g, { underground: 4, arrive: dirs[rnd(5)], endDirection: dirs[rnd(5)] });
+    if (r.ok) { made++; sound(r, g, A, B); }
+  }
+  assert.ok(made > 5000, `${made} routes`);
+  assert.ok(performance.now() - t0 < 10000);
+});
+
 // ----- layRoute -----
 
 function hands(o: { bag?: Record<string, number>; rows?: (a: any) => string[]; over?: Record<string, unknown> } = {}) {
@@ -212,6 +266,27 @@ test('layRoute: a sense that throws ends as a reason with the keys released', as
   const r = await layRoute(h, { from: P(0, 0), to: P(9, 0), underground: false });
   assert.ok(!r.ok && r.reason === 'no character', JSON.stringify(r));
   assert.ok(st.released > 0);
+});
+
+test('layRoute: a standing belt ahead is refused; with join the result names what was joined, and the side', async () => {
+  // the look: a belt on 10,0
+  const rows = (a: any) => Array.from({ length: a.h }, (_, y) => Array.from({ length: a.w }, (_, x) => (a.x + x === 10 && a.y + y === 0 ? 'h' : '0')).join(''));
+  const at = (direction: number) => {
+    const t = hands({ bag: { 'transport-belt': 20 }, rows });
+    const raw = t.h.bridge.raw.bind(t.h.bridge);
+    (t.h.bridge as any).raw = async (r: any) => (r.code.includes("'splitter'}}") ? { ok: true, result: JSON.stringify({ name: 'transport-belt', direction }) } : raw(r));
+    return t.h;
+  };
+  const o = { from: P(0, 0), to: P(9, 0), endDirection: 'east' as Dir, underground: false, dryRun: true };
+  const no = await layRoute(at(4), o);
+  assert.ok(!no.ok && /standing belt at 10,0: pass join true/.test(no.reason), JSON.stringify(no));
+  for (const [direction, from] of [[4, 'behind'], [8, 'side']] as const) {
+    const r = await layRoute(at(direction), { ...o, join: true });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual(r.joined, { name: 'transport-belt', x: 10, y: 0, from });
+  }
+  const head = await layRoute(at(12), { ...o, join: true });
+  assert.ok(!head.ok && /head on/.test(head.reason), JSON.stringify(head));
 });
 
 /** hands() that really builds: what place is asked for stands afterwards. */

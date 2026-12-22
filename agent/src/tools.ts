@@ -773,7 +773,7 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
   description:
     `Lay a belt from one tile to another that finds its own way over charted land (up to ${MAX_RUN} tiles): few turns, round water, cliffs, buildings and trees, and with undergrounds true under a belt, pipe or other gap of up to 4 tiles. ` +
     'Looks at the land on the map, chooses the path, checks your bag for all of it, then builds and reads every tile back. Use lay_belt for a short straight run on open ground. ' +
-    'It never joins another belt: both end tiles must be free. With dry_run true it only says the length, what it needs and what is missing. ' +
+    'Both end tiles must be free, and it feeds no standing belt: with join true the last belt may face one and feed it from the side or from behind (the result says which, in joined). With dry_run true it only says the length, what it needs and what is missing. ' +
     'Call it again with the same ends to finish or repair a run. Returns tiles, turns, needs, placed, end (the last tile and the way it faces). Fails with "the last tile X,Y is taken", "no way for a belt" or "the bag is short of".',
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
@@ -781,6 +781,7 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
     end_direction: { type: 'string', description: 'The way the last belt faces, for example into a machine; "any" keeps the way the run was going.', enum: ['any', ...DIRS] },
     undergrounds: { type: 'boolean', description: 'true: may use underground belts (2 for each crossing).' },
     dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
+    join: { type: 'boolean', description: 'true: the last belt may feed a standing belt it faces.' },
   }),
   routine: { name: ROUTE_BELT.name, version: ROUTE_BELT.version },
   // The path is not known before the look: the ends are judged here, every belt on the way again by the guarded hands.
@@ -789,7 +790,7 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
     const r = await layRoute(routeHands(h), {
-      from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, underground: i.undergrounds === true, dryRun: i.dry_run === true,
+      from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, underground: i.undergrounds === true, dryRun: i.dry_run === true, join: i.join === true,
       ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), ...ctx,
     });
     const { failed, already, end, endDirection, cleared, ...rest } = r;

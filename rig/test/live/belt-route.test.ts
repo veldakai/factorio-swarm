@@ -63,3 +63,13 @@ test('55 tiles round a lake and under a belt: built as planned (RCON), an item t
   assert.deepEqual(mended.placed, { 'transport-belt': 3 });
   t.diagnostic(`again ${again.seconds} s, three belts mended ${mended.seconds} s`);
 });
+
+test('a run that would feed the standing belt is refused; with join it is built and names the belt', async () => {
+  const o = await land({ 'transport-belt': 30 });
+  const run = { from: { x: o.x + 30, y: o.y + 20 }, to: { x: o.x + 39, y: o.y + 20 }, endDirection: 'east' as const, underground: false };
+  const no = await layRoute(hands, run);
+  assert.ok(!no.ok && /pass join true/.test(no.reason), JSON.stringify(no));
+  const r = await layRoute(hands, { ...run, join: true });
+  assert.ok(r.ok && !r.next, JSON.stringify(r));
+  assert.deepEqual(r.joined, { name: 'transport-belt', x: o.x + 40, y: o.y + 20, from: 'side' });
+});

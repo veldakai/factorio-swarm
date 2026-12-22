@@ -11,7 +11,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 |---|---|---|
 | `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 2 | working; live tests pass (see below) |
-| `route_belt` | 2 | working; unit and live tests pass (see below) |
+| `route_belt` | 3 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
@@ -192,14 +192,16 @@ short straight runs. The pure part, `routeBelt(from, to, ground, options)`, is u
 
 | Rule | Why |
 |---|---|
-| Both end tiles must be free | It never joins a standing belt |
+| Both end tiles must be free | Nothing is built on what stands there |
+| The last belt does not face a standing belt, unless `join` is true | It would feed it. With `join` it may, from the side or from behind; `joined` in the result names the belt |
+| It never uses a tile twice, and no underground sits between the ends of another of its pairs on that axis | It would overwrite itself or pair wrongly. After 12 new searches it gives up with a reason |
 | No belt in front of a standing belt's end, or where an inserter or drill takes or drops | The items would mix |
 | An underground pair passes under at most 4 tiles, is fed from behind, and never shares its axis with a standing pair | A side feed fills one lane; a pair in between would join the wrong end |
 
 The path is remembered by its ends (also in the resume file), so the same call again finishes a run that was stopped, or mends
 holes in it. When nothing of it stands any more, it plans anew.
 
-Not handled: splitters, joining a standing belt, faster belts.
+Not handled: splitters, faster belts. `join` is proven against a fake only.
 
 Measured (Factorio 2.1.25, background client): 69 tiles round a lake and under a belt, 65 pieces: 40.4 s, 2 turns, one pair; the
 same call again 3.8 s; three belts mended 15.3 s. 200 tiles over broken ground are planned in about 10 ms.

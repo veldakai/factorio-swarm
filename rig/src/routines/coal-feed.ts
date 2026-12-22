@@ -10,7 +10,7 @@ import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
 import { centre, dirOf, DIRS, opposite, tileOf, turn, vec, type Dir } from '../build.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
-import { BELT, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, MARGINS, NATURAL, routeBelt, said, showBox, standing, TAKEN,
+import { BELT, BELTS, billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, mark, MARGINS, NATURAL, routeBelt, said, showBox, standing, TAKEN,
   type Built, type Ground, type RouteHands } from './belt-route.ts';
 import { coalPatches } from './refuel.ts';
 
@@ -158,7 +158,11 @@ export function planFeed(o: { ore: Ore; ground: Ground; run: Slot[]; drills: num
     for (const s of run) mark(g, tileOf(s.arm), TAKEN);
     for (const t of stretch.slice(1)) mark(g, t, TAKEN);
     const end = run.length > 1 ? DIRS.find((d) => vec(d).x === Math.sign(last.x - first.x) && vec(d).y === Math.sign(last.y - first.y)) : undefined;
-    if (end) mark(g, { x: last.x + vec(end).x, y: last.y + vec(end).y }, TAKEN); // a belt there would be fed by the end of the line
+    if (end) {
+      const past = { x: last.x + vec(end).x, y: last.y + vec(end).y };
+      if (cellAt(ground, past) & BELTS) { why = `the end of the line would feed the standing belt at ${past.x},${past.y}`; continue; }
+      mark(g, past, TAKEN); // a belt there would be fed by the end of the line
+    }
     const r = routeBelt(c.row.exit, first, g, { underground: o.underground, arrive: c.flow, ...(end ? { endDirection: end } : {}) });
     if (!r.ok) { why = r.reason; continue; }
     const worth = Math.min(...c.row.ore.map(depth), DEEP) * DEPTH_WORTH - r.cost;
