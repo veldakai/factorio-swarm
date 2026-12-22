@@ -67,6 +67,19 @@ test("an own look newer than the partner's word wins", async () => {
   assert.deepEqual(b.rounds, [[10]]);
 });
 
+test('an older save is loaded: a note from the game that was left does not come back later', async () => {
+  const [a, b] = pair(newBoard());
+  low(a, b);
+  game.tick = 100000; see(a.memory, P, 1, 100000); see(a.memory, Q, 1, 100000);
+  await a.up.step(); // notes 25 coal at tick 100000
+  game.tick = 90000; see(b.memory, P, 25, 90000); see(b.memory, Q, 25, 90000);
+  await b.up.step();
+  assert.deepEqual(b.rounds, []);
+  game.tick = 90000 + 25 * 24 * 60 + 10000; // past the note, b's own coal is burnt
+  await b.up.step();
+  assert.deepEqual(b.rounds, [[10, 30]]);
+});
+
 test('a claim of a dead agent holds until it lapses, then the machine is served', async () => {
   const board = newBoard(), b = agent('b', boardRoundTeam(board, 'b'));
   clock.ms = 0;

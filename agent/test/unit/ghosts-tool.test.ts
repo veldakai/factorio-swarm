@@ -39,3 +39,13 @@ test('order walks on to the nearest ghost left; an underground keeps its end', (
   assert.deepEqual(inOrder([g(5), g(1), g(3)], { x: 0, y: 0 }).map((e) => e.x), [1, 3, 5]);
   assert.deepEqual(planOf({ name: 'underground-belt', x: 1, y: 2, direction: 4, underground: 'input' }), { name: 'underground-belt', x: 1, y: 2, direction: 'east', underground: 'input' });
 });
+
+test('an area takes one part of a big plan: needs and what is left count that part', async () => {
+  const r = rig([belt(0.5, 7.5), belt(0.5, 18.5), belt(0.5, 19.5)], { 'transport-belt': 9 });
+  const area = { area: '-5, 0, 5, 11' };
+  assert.deepEqual(((await r.tool.run(r.h, { x: 0, y: 8, dry_run: true, ...area })) as any).needs, { 'transport-belt': 1 });
+  const out: any = await r.tool.run(r.h, { x: 0, y: 8, dry_run: false, ...area });
+  assert.deepEqual([r.calls[0].entities.length, out.ghosts_left], [1, 0]);
+  assert.match(((await r.tool.run(r.h, { x: 0, y: 8, dry_run: true, area: '1, 2' })) as any).reason, /four numbers/);
+  assert.match(ghostsLine(r.memory, 200)!, /2 seen/, 'the other parts stay an open job');
+});

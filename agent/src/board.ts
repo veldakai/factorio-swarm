@@ -507,8 +507,9 @@ export class Board {
   }
 
   /** The machine facts teammates noted (not this agent's own). */
-  async teamFuel(agent: string): Promise<FuelFact[]> {
-    return this.withLock((s) => (s.fuelFacts ?? []).filter((f) => f.by !== agent));
+  async teamFuel(agent: string, tick = Infinity): Promise<FuelFact[]> {
+    // notes ahead of the game's clock come from a game that was left for an older save: they go
+    return this.withLock((s) => (s.fuelFacts = (s.fuelFacts ?? []).filter((f) => f.tick <= tick)).filter((f) => f.by !== agent));
   }
 
   /** When this agent last did anything on the board (ms, board clock); undefined on a board from before this was kept. */

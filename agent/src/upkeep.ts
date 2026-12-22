@@ -184,8 +184,8 @@ export type RoundTeam = {
   claim(machines: Machine[], seconds: number): Promise<Machine[]>;
   /** The round is over (or did not happen): the claims go, and the others hear what each visited machine holds. */
   done(rows: { name: string; position: Pos; fuel: number; status: string }[], tick: number): Promise<void>;
-  /** What teammates saw of machines. */
-  facts(): Promise<FuelFact[]>;
+  /** What teammates saw of machines, up to this game tick. */
+  facts(tick: number): Promise<FuelFact[]>;
 };
 /** A claim outlasts the round it is for by this much; then it lapses (a dead or stuck agent). */
 export const CLAIM_SLACK_SECONDS = 30;
@@ -197,7 +197,7 @@ export function boardRoundTeam(board: Pick<Board, 'claimFuel' | 'endFuel' | 'tea
       return machines.filter((m) => mine.has(spot(m.name, m.position)));
     },
     done: (rows, tick) => board.endFuel(agent, rows.map((r) => ({ key: spot(r.name, r.position), name: r.name, x: r.position.x, y: r.position.y, fuel: r.fuel, status: r.status, tick }))),
-    facts: () => board.teamFuel(agent),
+    facts: (tick) => board.teamFuel(agent, tick),
   };
 }
 export type UpkeepOptions = {
@@ -631,7 +631,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
 
   /** The estimates with a teammate's newer word on a machine in place of this agent's own look. For the fuel reckoning only: Memory is not written, so no goal check reads it. */
   const trusted = async (list: FuelEstimate[], now: { tick: number; wall: number }): Promise<FuelEstimate[]> => {
-    const facts = list.length ? await o.roundTeam?.facts().catch(() => []) : undefined;
+    const facts = list.length ? await o.roundTeam?.facts(now.tick).catch(() => []) : undefined;
     if (!facts?.length) return list;
     return list.map((e) => {
       const f = facts.find((f) => f.name === e.name && dist(e.position, { x: f.x, y: f.y }) < 0.5);
