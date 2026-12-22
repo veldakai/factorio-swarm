@@ -611,3 +611,7 @@
 {"at":"2026-12-22T19:09:08.583Z","item":"live-test-guard","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"guard: live tests run only with FSWARM_LIVE=1"}
 {"at":"2026-12-22T19:16:28.870Z","item":"automation-taught","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"record review of 0521ed3..5b9f720 starter base v14"}
 {"at":"2026-12-22T19:16:39.531Z","item":"lead-night-fixes","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"record phase review: lead-review-fixes small commits"}
+{"at":"2026-12-22T19:44:52.473Z","item":"automation-taught","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"charter v14 review findings: labs-5-work unreachable with red only; mall chest iron cost"}
+{"at":"2026-12-22T19:45:06.444Z","item":"crowd-fallback","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"finishing and reviewing the unfinished fallback work"}
+{"at":"2026-12-22T19:46:40.072Z","item":"play-recovery","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"client restart, model-failing status, empty server"}
+{"at":"2026-12-22T19:47:32.288Z","item":"wait-with-work","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"waits that only pass time are cut short when there is open work"}
