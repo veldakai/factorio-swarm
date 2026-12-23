@@ -1139,3 +1139,4 @@
 {"at":"2026-12-23T10:15:44.233Z","item":"play-tool-faults-4","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review findings: ghosts_left after refusal, place parsing, current task only"}
 {"at":"2026-12-23T10:16:51.722Z","item":"platform-build","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 018ed8b..c7bf587"}
 {"at":"2026-12-23T10:19:15.048Z","item":"platform-build","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: remote-view fair play, work stop rules, playbook"}
+{"at":"2026-12-23T10:20:48.504Z","item":"turret-ammo-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c7bf587..63f9087 fight loading"}

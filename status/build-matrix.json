@@ -674,7 +674,7 @@
           "title": "Magazines never get stuck in the gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 56ad94d3: load before shooting under 3 mags, cursor cleared in unslotPart, run.ts wiring test",
+          "note": "reviewing c7bf587..63f9087 fight loading",
           "loadable": true,
           "loadableAt": "a09470c7ff9e736845fdd8f7f951b0abe572b97c"
         },
