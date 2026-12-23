@@ -312,7 +312,7 @@ test('a chain of four in one call; a far name alone brings the way to it', async
   await screenIsClosed();
 });
 
-test('first: moved ahead of the others, progress kept; a full queue makes room; the goal tree is read', async () => {
+test('first: moved ahead of the others, progress kept; a full queue is left alone; the goal tree is read', async () => {
   await clean(); await resetResearch();
   await allBut(['electric-engine', 'robotics']); await sleep(500);
   await setQueue(['gun-turret', 'lamp']); await sleep(300);
@@ -326,9 +326,8 @@ test('first: moved ahead of the others, progress kept; a full queue makes room; 
   await resetResearch(); await sleep(500);
   await setQueue(QUEUE); await sleep(500);
   const full = await startResearchAll(p, ['radar'], { first: true });
-  assert.ok(full.ok, JSON.stringify(full));
-  assert.deepEqual(full.removed, [QUEUE[6]]);
-  assert.deepEqual((await truthResearch()).queue, ['radar', ...QUEUE.slice(0, 6)]);
+  assert.ok(!full.ok && full.reason.startsWith('research queue is full (7)'), JSON.stringify(full));
+  assert.deepEqual((await truthResearch()).queue, QUEUE);
   await screenIsClosed();
 
   const v = await lookResearchScreen(p, 'rocket-silo');

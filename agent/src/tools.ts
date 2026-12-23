@@ -62,7 +62,7 @@ type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | '
   | 'rotateEntity' | 'replaceEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
-  | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'>;
+  | 'technologies' | 'availablePacks' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
 /** What the player itself has: Hands and the raw operations. Only guardHands and the named capabilities see this. */
@@ -1729,7 +1729,7 @@ export const startResearch: Tool = changing({
     'Start researching technologies, or add them to the end of the research queue when one is already running: opens the research screen (T) once, and for each ' +
     'name in the order given searches it, clicks it and Start research, then closes the screen. Prerequisites that are not researched or queued are queued before the technology, so naming a far one (rocket-silo) queues the way to it. ' +
     'Queue several at once so that the labs never stand still. first: true moves the named ones and what they need ahead of the rest of the queue (research progress is kept). Research only advances while a powered lab holds the packs it needs (see feed_lab). ' +
-    'The queue holds 7: the answer names what did not fit. Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." (one finished by an action), "... needs X, which nobody makes" (a science pack not made in the last 10 minutes: the steps before it are queued) or "technology was not queued"; the other names are still queued, and the answer says what the queue holds.',
+    'The queue holds 7: a technology whose way does not fit is left out whole and named, and nothing is ever removed to make room. Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." (one finished by an action), "... needs X, which nobody makes" (a science pack not seen made or used in the last hour or in a lab, nor earlier in this game: nothing of that way is queued) or "technology was not queued"; the other names are still queued, and the answer says what the queue holds.',
   input_schema: schema({ names: { type: 'array', items: { type: 'string' }, description: 'Technology names in the order to research them, for example ["automation", "lamp"].' }, first: { type: 'boolean', description: 'Put these before the other queued technologies. false to add at the end.' } }),
   nearOnly: true, // a call for an attack far away does not end it: it takes seconds and the labs wait for it
   deadlineSeconds: () => 90,

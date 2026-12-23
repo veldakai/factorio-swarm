@@ -6,7 +6,7 @@ export type Calls = [string, ...unknown[]][];
 type Fn = (...a: any[]) => any;
 type MotorKey = Exclude<keyof FullHands, 'looks' | 'bridge' | 'name' | 'window'>; // the rest are functions; those three are data (set below)
 type LookKey = keyof Hands['looks'];
-const MOTOR_LOOKS = ['startResearch', 'setRecipe', 'feedLab', 'reach'] as const; // motor primitives reached through the looks: no memory
+const MOTOR_LOOKS = ['startResearch', 'setRecipe', 'feedLab', 'reach', 'availablePacks'] as const; // motor primitives reached through the looks: no memory
 
 const SELF = {
   name: 'a1', tick: 1, surface: 'nauvis', position: { x: 1.04, y: 2 }, zoom: 1, render_mode: 'game', resolution: { width: 1, height: 1 }, scale: 1.25, density: 2,
@@ -82,6 +82,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
   };
   const motorOut: Record<typeof MOTOR_LOOKS[number], unknown> = {
     startResearch: { ok: true, current: { name: 'automation', progress: 0 }, queue: ['automation'] },
+    availablePacks: { ok: true, packs: new Set(['automation-science-pack']) },
     setRecipe: { ok: true, recipe: 'iron-gear-wheel', changed: true },
     feedLab: { ok: true, moved: 10, lab: { status: 'working', packs: { 'automation-science-pack': 10 } } },
     reach: 12,

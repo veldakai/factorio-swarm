@@ -1,10 +1,11 @@
 // "No research left with these packs": the line, how often it is said, the step it gives science, and the hold on a name not found.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { packsAvailable } from '../../../rig/src/research.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NAME_HOLD_MS, SAY_AGAIN_MS, STUCK_MS, packsSeen, researchDuty, stuckOn, withResearchHold } from '../../src/research-duty.ts';
+import { NAME_HOLD_MS, SAY_AGAIN_MS, STUCK_MS, researchDuty, stuckOn, withResearchHold } from '../../src/research-duty.ts';
 import { science } from '../../src/science.ts';
 import { Board } from '../../src/board.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
@@ -21,6 +22,12 @@ test('the search takes the shown name', () => {
   assert.equal(searchText('research-speed-2'), 'lab research speed');
   assert.equal(searchText('logistics-2'), 'logistics 2');
 });
+
+/** The duty's look at the packs, over a production window that shows these item names per frame. */
+const seenIn = async (frames: (f: '10m' | '1h') => string[]) => {
+  const r = await packsAvailable(async (f) => ({ ok: true, rows: frames(f).map((item) => ({ item, produced: 1, consumed: 0 })) }));
+  return r.ok ? [...r.packs] : undefined;
+};
 
 test('the line counts the technologies one further pack opens', () => {
   assert.deepEqual(stuckOn(view, have, 29), { pack: 'chemical-science-pack', line: LINE });
@@ -64,7 +71,7 @@ test('no pack used for an hour: the last known packs stay, also for a new proces
   const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'idle-')));
   let seen: string[] = have;
   const duty = () => researchDuty({ glance: async () => null, view: async () => view, goals: async () => [], labs: async () => 29,
-    packs: () => packsSeen(async () => seen), known: async () => (await board.packHold(Infinity))?.packs, stuck: (s) => board.holdPack('a1', s, SAY_AGAIN_MS) });
+    packs: () => seenIn(() => seen), known: async () => (await board.packHold(Infinity))?.packs, stuck: (s) => board.holdPack('a1', s, SAY_AGAIN_MS) });
   await duty().job();
   seen = [];
   assert.equal(await duty().job(), undefined); // a restart: said already, and no job
@@ -73,7 +80,7 @@ test('no pack used for an hour: the last known packs stay, also for a new proces
 
 test('only green used in the last 10 minutes: red of the last hour still counts', async () => {
   const v = { ...view, available: [tech('e', 'automation', 'logistic')] };
-  const duty = researchDuty({ glance: async () => null, view: async () => v, goals: async () => [], packs: () => packsSeen(async (span) => (span === '10m' ? [have[1]!] : have)) });
+  const duty = researchDuty({ glance: async () => null, view: async () => v, goals: async () => [], packs: () => seenIn((f) => (f === '10m' ? [have[1]!] : have)) });
   assert.match((await duty.job())!, /^JOB \(research\)[\s\S]*- e /);
 });
 

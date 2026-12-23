@@ -46,7 +46,7 @@ import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
-import { researchDuty, closeAlarm, packsSeen, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
+import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
@@ -329,10 +329,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       packs: async () => {
         const s = await hands.self();
         if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
-        return packsSeen(async (span) => {
-          const v = await coded(() => hands.looks.production(span, { refresh: true }));
-          return v.ok ? v.value.rows.filter((x) => x.item.endsWith('-science-pack') && (x.produced > 0 || x.consumed > 0)).map((x) => x.item) : undefined;
-        });
+        const v = await coded(() => hands.looks.availablePacks()); // the rule start_research goes by
+        return v.ok ? [...v.packs] : undefined;
       },
       ...(d.board && a.team ? { known: async () => (await d.board!.packHold(Infinity))?.packs } : {}),
       labs: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()).filter((h) => h.type === 'lab').length : 0) || undefined,

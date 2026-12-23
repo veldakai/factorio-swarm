@@ -89,12 +89,6 @@ export function stuckOn(view: ResearchView, packs: string[], labs?: number): Stu
   return { pack: next[0]![0], line: `no research left with ${packs.map(colour).join(' and ')}: ${labs ? `${labs} labs` : 'labs'} idle; next pack: ${list}` };
 }
 
-/** The packs the labs get: all seen in the last 10 minutes or in the last hour (look: the packs one frame of the production window shows; undefined: it could not be read, and then neither is this). */
-export async function packsSeen(look: (span: '10m' | '1h') => Promise<string[] | undefined>): Promise<string[] | undefined> {
-  const short = await look('10m'), long = short && await look('1h');
-  return long && [...new Set([...short!, ...long])];
-}
-
 /** The job's text. packs: the science packs that are being made (undefined: not known); startable 0: nothing can be started; undefined: the way to the goal is queued. */
 export function researchJob(view: ResearchView, packs: string[] | undefined, goals: string[]): { text: string; startable: number } | undefined {
   const open = view.available.filter((t) => !view.queue.includes(t.name) && (!packs || Object.keys(t.packs).every((p) => packs.includes(p)))).sort((a, b) => a.units - b.units);

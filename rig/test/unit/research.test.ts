@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RESEARCH_LAYOUTS, resultPoint, searchText, queueCross, QUEUE_MAX, queuePoint, startResearchAll } from '../../src/research.ts';
 import type { Player } from '../../src/player.ts';
+import { Looks } from '../../src/looks.ts';
+import { researchDuty } from '../../../agent/src/research-duty.ts';
 import { PICKER_LAYOUTS, cellPoint, cellOrder, pickerShift, shiftOrder, searchPoint, gridExtra } from '../../src/recipes.ts';
 
 test('search text is the name as the screen writes it', () => {
@@ -138,29 +140,98 @@ test('first: the named technology and what it needs are dragged ahead of the oth
   assert.deepEqual(r.queue, f.queue);
 });
 
-test('a full queue: what did not fit is named; with first the last others make room and are named', async () => {
+test('a full queue: a chain that does not fit whole changes nothing, and nothing is pushed out, also with first', async () => {
   const six = ['laser', 'inserter', 'lamp', 'radar', 'wall', 'gate'];
   const f = fakeScreen(SILO, six);
   const r = await startResearchAll(f.p, ['carol']);
-  assert.ok(!r.ok && r.reason === 'research queue is full (7), did not fit: bravo, carol', JSON.stringify(r));
-  assert.deepEqual(f.queue, [...six, 'alpha']);
+  assert.ok(!r.ok && r.reason === 'research queue is full (7), did not fit: alpha, bravo, carol', JSON.stringify(r));
+  assert.deepEqual(f.queue, six);
   const g = fakeScreen(SILO, [...six, 'turret']);
   const s = await startResearchAll(g.p, ['bravo'], { first: true });
-  assert.ok(s.ok, JSON.stringify(s));
-  assert.deepEqual(g.queue, ['alpha', 'bravo', 'laser', 'inserter', 'lamp', 'radar', 'wall']);
-  assert.deepEqual(s.removed, ['turret', 'gate']);
+  assert.ok(!s.ok && s.reason === 'research queue is full (7), did not fit: alpha, bravo', JSON.stringify(s));
+  assert.deepEqual(g.queue, [...six, 'turret']);
 });
 
-test('a pack nobody makes: refused at the first step, else queued up to the step that needs it', async () => {
+test('a pack nobody makes anywhere on the way: the whole chain is refused, other names are still queued', async () => {
   const packs = { alpha: ['red'], bravo: ['red'], carol: ['red', 'military'], delta: ['red'], laser: ['military'] };
   const made = async () => ({ ok: true as const, packs: new Set(['red']) });
   const f = fakeScreen(SILO, ['inserter'], { packs });
   const r = await startResearchAll(f.p, ['delta'], { first: true, made });
-  assert.ok(!r.ok && r.reason === 'queued only up to carol: it needs military, which nobody makes', JSON.stringify(r));
-  assert.deepEqual(f.queue, ['alpha', 'bravo', 'inserter']);
+  assert.ok(!r.ok && r.reason === 'not queued: carol needs military, which nobody makes', JSON.stringify(r));
+  assert.deepEqual(f.queue, ['inserter']);
   const s = await startResearchAll(f.p, ['laser'], { first: true, made });
   assert.ok(!s.ok && s.reason === 'not queued: laser needs military, which nobody makes', JSON.stringify(s));
+  assert.deepEqual(f.queue, ['inserter']);
+  const t = await startResearchAll(f.p, ['delta', 'bravo'], { first: true, made });
+  assert.ok(!t.ok);
   assert.deepEqual(f.queue, ['alpha', 'bravo', 'inserter']);
+});
+
+/** The real Looks over the fake screen; its production window shows, per frame, what `shown` says now. */
+function looksOver(f: ReturnType<typeof fakeScreen>, shown: (frame: '10m' | '1h') => string[]) {
+  const looks = new Looks(f.p);
+  Object.assign(looks, {
+    clock: async () => ({ tick: 1000, wall: 0 }),
+    production: async (frame: '10m' | '1h') => ({ ok: true, value: { frame, rows: shown(frame).map((item) => ({ item, produced: 0, consumed: 1 })) } }),
+  });
+  return looks;
+}
+const RED = 'automation-science-pack';
+
+test('labs idle for 30 minutes and an empty queue: the next affordable technology is queued with at most 2 model calls', async () => {
+  const f = fakeScreen({ lamp: [] }, [], { packs: { lamp: [RED] } });
+  const looks = looksOver(f, (frame) => (frame === '1h' ? [RED] : []));
+  let t = 0, calls = 0;
+  const duty = researchDuty({
+    now: () => t, glance: async () => (f.queue[0] ? { name: f.queue[0], progress: 0 } : null), goals: async () => [],
+    view: async () => ({ current: null, queue: [...f.queue], by_action: [], researched: [], available: [{ name: 'lamp', units: 1, seconds: 1, packs: { [RED]: 1 }, progress: 0 }] }),
+    packs: async () => { const r = await looks.availablePacks(); return r.ok ? [...r.packs] : undefined; },
+  });
+  for (let i = 0; i < 40 && !f.queue.length; i++, t += 90_000) {
+    if (!(await duty.job())) continue;
+    calls++;
+    await looks.startResearch(['lamp']); // the model does what the job says
+  }
+  assert.deepEqual(f.queue, ['lamp']);
+  assert.ok(calls <= 2, `${calls} model calls`);
+});
+
+test('a pack seen made earlier, or held by a looked-at lab, is available when the window shows none', async () => {
+  const f = fakeScreen({ lamp: [], laser: [] }, [], { packs: { lamp: [RED], laser: ['military-science-pack'] } });
+  let shown = [RED];
+  const looks = looksOver(f, () => shown);
+  await looks.availablePacks();
+  shown = [];
+  looks.memory.remember('at', 'lab', { type: 'lab', contents: [{ name: 'military-science-pack', count: 3 }] }, { tick: 1, wall: 0 });
+  const r = await looks.startResearch(['lamp', 'laser']);
+  assert.ok(r.ok, JSON.stringify(r));
+});
+
+test('a simulated hour in which everything left needs missing packs makes at most 12 model calls', async () => {
+  let t = 0, calls = 0;
+  const duty = researchDuty({
+    now: () => t, glance: async () => null, goals: async () => [], packs: async () => [RED],
+    view: async () => ({ current: null, queue: [], by_action: [], researched: [], available: [{ name: 'laser', units: 1, seconds: 1, packs: { 'military-science-pack': 1, 'space-science-pack': 1 }, progress: 0 }] }),
+  });
+  for (; t < 3_600_000; t += 5_000) if (await duty.job()) calls++;
+  assert.ok(calls <= 12, `${calls} model calls`);
+});
+
+test('a full queue of 7 is untouched by a refused chain with first (automation-3 without production science)', async () => {
+  const full = ['laser', 'inserter', 'lamp', 'radar', 'wall', 'gate', 'automation-2'];
+  const pre = { ...SILO, 'automation-2': [], 'production-science-pack': [], 'automation-3': ['production-science-pack'] };
+  const f = fakeScreen(pre, full, { packs: { 'automation-3': ['production-science-pack'] } });
+  const r = await startResearchAll(f.p, ['automation-3'], { first: true, made: async () => ({ ok: true, packs: new Set([RED]) }) });
+  assert.ok(!r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, full);
+});
+
+test('a technology standing in a full queue still moves forward (mining-productivity-2)', async () => {
+  const full = ['laser', 'inserter', 'lamp', 'radar', 'wall', 'gate', 'mining-productivity-2'];
+  const f = fakeScreen({ ...SILO, 'mining-productivity-2': [] }, full);
+  const r = await startResearchAll(f.p, ['mining-productivity-2'], { first: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['mining-productivity-2', ...full.slice(0, 6)]);
 });
 
 test('what a teammate queued at the same moment stays; the wrong click is taken out', async () => {

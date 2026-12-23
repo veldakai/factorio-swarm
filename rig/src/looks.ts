@@ -343,6 +343,7 @@ export class Looks {
     const r = await production.lookProduction(this.p, frame);
     if (!r.ok) return r;
     const out = this.fresh(kind, 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
+    if (out.ok) this.rememberPacks(research.packsIn(r.view.rows), { tick: out.tick, wall: now.wall });
     if (out.ok) { // every look is also kept in a short history: a rate that must hold is judged from looks a frame apart
       const clock = { tick: out.tick, wall: now.wall };
       const old = this.memory.recall<production.ProductionSample[]>(kind, 'history', clock)?.value ?? [];
@@ -351,9 +352,33 @@ export class Looks {
     return out;
   }
 
+  private packsKnown(now: Clock): string[] {
+    return this.memory.recall<string[]>('packs', 'made', now)?.value ?? [];
+  }
+
+  /** Packs stay known for the whole game (memory is kept over a restart of the same game). */
+  private rememberPacks(packs: string[], now: Clock): void {
+    if (packs.length) this.memory.remember('packs', 'made', [...new Set([...this.packsKnown(now), ...packs])], now);
+  }
+
+  /** The science packs that can be had (research.packsAvailable): both production frames, what hovered or opened labs held, what was seen made earlier. */
+  async availablePacks(): Promise<Result<{ packs: Set<string> }>> {
+    const now = await this.clock();
+    const inLabs = this.memory.keys('at').flatMap((k) => {
+      const e = this.memory.recall<{ type?: string; contents?: Item[] }>('at', k, now)?.value;
+      return e?.type === 'lab' ? (e.contents ?? []).map((c) => c.name).filter((n) => n.endsWith('-science-pack')) : [];
+    });
+    const r = await research.packsAvailable(async (frame) => {
+      const v = await this.production(frame, { refresh: true });
+      return v.ok ? { ok: true, rows: v.value.rows } : v;
+    }, [...this.packsKnown(now), ...inLabs]);
+    if (r.ok) this.rememberPacks([...r.packs], now);
+    return r;
+  }
+
   /** Motor, kept here so tools reach it through the looks: starts or queues technologies through the research screen. */
   startResearch(names: string[], opts: { first?: boolean } = {}) {
-    return research.startResearchAll(this.p, names, opts);
+    return research.startResearchAll(this.p, names, { ...opts, made: () => this.availablePacks() });
   }
 
   /** Motor: sets an assembling machine's recipe through its window and the recipe picker. */

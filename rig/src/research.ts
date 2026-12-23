@@ -11,7 +11,7 @@ import { query, type Pos } from './senses.ts';
 import { totals } from './machines.ts';
 import { readTree, researchScreen, centre, queueCrossOf, coveringWindows, noteFallback, lastTreeError, type ResearchScreen } from './layout.ts';
 import type { Player, Result } from './player.ts';
-import { lookProduction } from './production.ts';
+import { lookProduction, type ProductionRow } from './production.ts';
 import { MOUSE } from './keys.ts';
 import { TECH_SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 
@@ -332,12 +332,31 @@ async function crossOut(p: Player, ctx: Visit, name: string): Promise<{ gone: bo
   return { gone: false, queue };
 }
 
-/** The science packs made or used in the last ten minutes, as the production window shows them. */
-async function packsMade(p: Player): Promise<Result<{ packs: Set<string> }>> {
-  const r = await lookProduction(p, '10m');
-  if (!r.ok) return r;
-  return { ok: true, packs: new Set(r.view.rows.filter((x) => x.produced > 0 || x.consumed > 0).map((x) => x.item)) };
+/** One frame of the production window. */
+export type PackLook = (frame: '10m' | '1h') => Promise<Result<{ rows: ProductionRow[] }>>;
+
+/** The science packs among production rows that were made or used. */
+export const packsIn = (rows: ProductionRow[]): string[] => rows.filter((x) => x.item.endsWith('-science-pack') && (x.produced > 0 || x.consumed > 0)).map((x) => x.item);
+
+/**
+ * The science packs that can be had, one rule for start_research and the research job: made or used in the last ten
+ * minutes or the last hour (production window), or among `known` (seen in a lab, or made earlier in this game).
+ * Ten minutes alone would stop research for good once the labs had been idle that long.
+ */
+export async function packsAvailable(look: PackLook, known: Iterable<string> = []): Promise<Result<{ packs: Set<string> }>> {
+  const packs = new Set(known);
+  for (const frame of ['10m', '1h'] as const) {
+    const r = await look(frame);
+    if (!r.ok) return r;
+    for (const x of packsIn(r.rows)) packs.add(x);
+  }
+  return { ok: true, packs };
 }
+
+const windowLook = (p: Player): PackLook => async (frame) => {
+  const r = await lookProduction(p, frame);
+  return r.ok ? { ok: true, rows: r.view.rows } : r;
+};
 
 /** Queues one technology with the research screen open. */
 async function queueOne(p: Player, name: string, text: string, ctx: Visit): Promise<Result<{ current: ResearchView['current']; queue: string[]; already?: true; attempts?: number; layout?: 'widget' | 'table' }>> {
@@ -414,25 +433,24 @@ export type Queued = {
   current: ResearchView['current']; queue: string[];
   /** Names this call added to the queue (also prerequisites it brought along), and those that stood in it already. */
   queued: string[]; already: string[];
-  /** Taken out from the end of a full queue to make room (first only). */
-  removed?: string[];
   attempts?: number; layout?: 'widget' | 'table'; fallback?: string;
 };
 
 /**
  * Starts technologies, or adds them to the queue, in one visit to the screen: T, then for each one search
  * its name, click the result, click Start research. A technology's unresearched prerequisites that are not
- * queued yet are queued before it. Everything is read with the screen open and verified by the force's
+ * queued yet are queued before it. What a name needs (its chain) is decided before the first click: a chain
+ * that cannot be queued whole changes nothing, and no queue entry is ever taken out to make room. Everything is read with the screen open and verified by the force's
  * research queue containing it. A name fails with a reason when it is unknown, researched, researched by an
- * action (craft, build) instead of labs, or needs such a one; what does not fit in the queue is named; the
- * others are still queued. With first, the named technologies and what they need are then dragged to the
- * front of the queue (a full queue loses its last other entries; research progress is kept by the game).
+ * action (craft, build) instead of labs, or needs such a one, or when its chain does not fit in the queue; the
+ * others are still queued. With first, the accepted technologies and what they need are then dragged to the
+ * front of the queue (research progress is kept by the game).
  * The answer always says what is queued, also when the call was stopped part way. opts.search is what to
  * type for a single name that is not what the screen shows (default: the name with spaces for dashes).
- * A technology whose science pack was neither made nor used in the last ten minutes is not queued, nor is
- * what follows it on the way to the name; the answer names it and the pack.
+ * A chain with a science pack that is not available (packsAvailable) is refused; the answer names the
+ * technology and the pack.
  */
-export async function startResearchAll(p: Player, names: string[], opts: { search?: string; first?: boolean; /** The look at which science packs are made (tests). */ made?: typeof packsMade } = {}): Promise<Result<Queued>> {
+export async function startResearchAll(p: Player, names: string[], opts: { search?: string; first?: boolean; /** The look at which science packs are made (tests). */ made?: (p: Player) => Promise<Result<{ packs: Set<string> }>> } = {}): Promise<Result<Queued>> {
   if (!names.length) return { ok: false, reason: 'no technology named' };
   const { key, layout: l } = await layoutOf(p);
   const ctx: Visit = { l, widgets: (await readTree(p.bridge, p.window.pxPerPt)) !== null, searchAt: null }; // widgets: the bridge can list the screen's widgets
@@ -444,7 +462,7 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
   for (const name of new Set(names)) for (const c of (await techState(p, name, opts.search ?? searchText(name))).chain!) for (const x of arr<string>(c.packs)) needs.add(x);
   let made: Set<string> | undefined;
   if (needs.size) {
-    const seen = await (opts.made ?? packsMade)(p);
+    const seen = await (opts.made ? opts.made(p) : packsAvailable(windowLook(p)));
     if (!seen.ok) return { ok: false, reason: `could not see which science packs are made: ${seen.reason}` };
     made = seen.packs;
   }
@@ -461,6 +479,8 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
     }
     // What each name needs, itself last; a name that cannot be queued is left out with its reason.
     const wanted: string[] = [];
+    const { queue: standing } = await researchGlance(p);
+    let room = QUEUE_MAX - standing.length;
     for (const name of new Set(names)) {
       const s = await techState(p, name, opts.search ?? searchText(name));
       const why = (r: string) => failed.push(names.length > 1 ? `${name}: ${r}` : r);
@@ -470,28 +490,17 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
       if (!s.enabled) { why('technology is not available in this game'); continue; }
       const blocked = s.chain!.filter((c) => c.name !== name && !s.queue.includes(c.name) && (c.trigger || !c.enabled));
       if (blocked.length) { why(`prerequisites not researched: ${blocked.map((c) => (c.trigger ? `${c.name} (researched by an action: ${c.trigger})` : `${c.name} (not available)`)).join(', ')}`); continue; }
-      for (const c of s.chain!) {
-        const lack = arr<string>(c.packs).find((x) => made && !made.has(x));
-        if (lack) { // it and what follows stay out: the labs would stand still there
-          why(c.name === s.chain![0]!.name ? `not queued: ${c.name} needs ${lack}, which nobody makes` : `queued only up to ${c.name}: it needs ${lack}, which nobody makes`);
-          break;
-        }
-        if (wanted.includes(c.name)) continue;
-        wanted.push(c.name);
-        if (s.queue.includes(c.name)) { if (c.name === name) out.already.push(name); }
-      }
+      const needsUnmade = s.chain!.flatMap((c) => arr<string>(c.packs).filter((x) => made && !made.has(x)).map((x) => ({ at: c.name, pack: x })))[0];
+      if (needsUnmade) { why(`not queued: ${needsUnmade.at} needs ${needsUnmade.pack}, which nobody makes`); continue; }
+      const fresh = s.chain!.map((c) => c.name).filter((n) => !wanted.includes(n));
+      const add = fresh.filter((n) => !standing.includes(n));
+      if (add.length > room) { notFit.push(...add); continue; }
+      room -= add.length;
+      wanted.push(...fresh);
+      if (standing.includes(name)) out.already.push(name);
     }
     for (const name of wanted) {
-      let { queue } = await researchGlance(p);
-      if (queue.includes(name)) continue;
-      if (queue.length >= QUEUE_MAX) {
-        const other = opts.first ? [...queue].reverse().find((n) => !wanted.includes(n)) : undefined;
-        if (other === undefined) { notFit.push(name); continue; }
-        await clearSearch();
-        const { gone } = await crossOut(p, ctx, other);
-        if (!gone) { failed.push(`could not take ${other} out of the full queue`); notFit.push(name); continue; }
-        (out.removed ??= []).push(other);
-      }
+      if ((await researchGlance(p)).queue.includes(name)) continue;
       await clearSearch();
       const r = await queueOne(p, name, (names.length === 1 && name === names[0] ? opts.search : undefined) ?? searchText(name), ctx);
       if (!r.ok) { failed.push(wanted.length > 1 ? `${name}: ${r.reason}` : r.reason); continue; }
