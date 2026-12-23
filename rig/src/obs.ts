@@ -377,8 +377,8 @@ export async function obsLoad(watch: boolean): Promise<void> {
   }
   let stop = false;
   process.on('SIGINT', () => { stop = true; });
-  console.log('watching (every 15 s and on change of the work log or matrix); Ctrl-C to stop');
-  await loadWatch(15_000, () => stop, loaderBeat);
+  console.log('watching (every 30 s, up to 50 s apart while nothing is new, and on change of the work log or matrix); Ctrl-C to stop');
+  await loadWatch(30_000, () => stop, loaderBeat);
 }
 
 export async function obsCommand(sub: string | undefined, rest: string[]): Promise<void> {

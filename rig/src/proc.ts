@@ -7,6 +7,8 @@ export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 /** True only if the pid exists and its command line contains `needle` (guards against recycled pids). */
 export function isRunning(pid: number | undefined, needle: string): boolean {
   if (!pid) return false;
+  // A process that is gone needs no ps: status reads hundreds of old server and session files, one ps each was seconds of CPU.
+  try { process.kill(pid, 0); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ESRCH') return false; }
   try {
     const cmd = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 5000 });
     return cmd.includes(needle);

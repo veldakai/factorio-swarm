@@ -41,7 +41,7 @@ A fact has one home; link by id (trace id on records and log lines).
 | `swarm obs up` | creates what is missing, starts, waits (180 s) until every part answers, applies migrations, prints URLs. Safe to repeat. |
 | `swarm obs down` | stops the pod; data stays in the volumes |
 | `swarm obs status` | per part: running, port, healthy |
-| `swarm obs load [--watch]` | loads the records, metrics and feed (below). `--watch`: again every 15 s and when the work log or build matrix changes; Ctrl-C stops it |
+| `swarm obs load [--watch]` | loads the records, metrics and feed (below). `--watch`: again every 30 s and when the work log or build matrix changes; Ctrl-C stops it |
 | `swarm obs reset --yes` | removes the pod and both data volumes; refuses without `--yes` |
 
 Needs the podman machine running (`podman machine start`); `swarm obs` does not start it.
@@ -232,9 +232,9 @@ carries the raw agent type; the Cost chart maps it to research in the query.
 Refresh chain: `swarm obs up` starts `swarm obs load --watch` in the background (pid
 `runtime/obs/loader.pid`, log `runtime/obs/loader.log`; `swarm obs status` shows it,
 `swarm obs down` stops it). The loader runs when the work log or build matrix changes
-(checked every second) and at least every 15 s; Postgres, Prometheus and Loki are fresh
+(checked every second) and every 30 s (up to 50 s while nothing is new); Postgres, Prometheus and Loki are fresh
 right after. Measured: a new phase line reached Postgres and Loki in 1.3 s. Transcript
-usage and traces are only read at the 15 s pass. Dashboards poll at 15 s or 30 s.
+usage and traces are only read at these passes. Dashboards poll at 15 s or 30 s.
 
 `swarm obs check` proves the stores (emits a span, metric and log line and reads each back,
 Postgres, Grafana health and data sources) and runs every panel and annotation query through
@@ -250,7 +250,14 @@ Note: cost per item by role stands in for phases (builder = build and fix, revie
 transcripts (ids, models, times and token counts only, through `rig/src/usage.ts`) and
 `runtime/traces`, and upserts them by natural key. Run it twice and the second run writes
 nothing (the CHANGED column is 0, except the running session's own growing usage). The
-same pass sends the metrics and the Loki feed. A wiped database is rebuilt by
+same pass sends the metrics and the Loki feed.
+
+A watching loader does only the new work (`obs/incremental.ts`): transcripts and traces are
+read from where the last pass stopped, other files again only when size or mtime changed,
+and only new or changed rows are written. `*.model.jsonl` files hold no spans and are not
+read. Client CPU, memory and fps are sampled every 2 min. A restarted loader reads
+everything once (about 20 s of CPU, 2026-12-23: 2.8 GB of transcripts, 200 MB of traces);
+upserts by natural key keep rows unique. A wiped database is rebuilt by
 `swarm obs reset --yes && swarm obs up && swarm obs load`.
 
 **Freshness.** Each pass records per table in `swarm.load_status` when it was last loaded.

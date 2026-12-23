@@ -64,11 +64,22 @@ export function parseRssMb(text: string): Map<number, number> {
   return out;
 }
 
+/** top reads the whole process table (over a second of CPU on a busy machine), so client usage is sampled this often at most. */
+export const USAGE_EVERY_MS = 120_000;
+let sampled: { at: number; pids: string; usage: ClientUsage[] } | undefined;
+
+/** The last sample while it is young and of the same processes, else a new one. */
+export async function usageNow(clients: { agent: string; pid?: number }[], sample: (c: { agent: string; pid?: number }[]) => Promise<ClientUsage[]> = clientUsage, now = Date.now()): Promise<ClientUsage[]> {
+  const pids = clients.map((c) => `${c.agent}:${c.pid}`).join(' ');
+  if (sampled?.pids !== pids || now - sampled.at >= USAGE_EVERY_MS) sampled = { at: now, pids, usage: await sample(clients) };
+  return sampled.usage;
+}
+
 /** Reads the environment now; throws when it takes longer than timeoutMs (the loader then skips this pass). */
 export async function collectEnv(timeoutMs = 8000): Promise<Row[]> {
   const guard = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('environment check timed out')), timeoutMs).unref());
   const clients = await Promise.race([clientStatus(), guard]);
-  const usage = await Promise.race([clientUsage(clients.filter((c) => c.running)), guard]);
+  const usage = await Promise.race([usageNow(clients.filter((c) => c.running)), guard]);
   const servers = serverStatus();
   const pids = servers.filter((s) => s.running && s.pid).map((s) => s.pid);
   const [ps, vm] = await Promise.race([Promise.all([pids.length ? run('ps', ['-o', 'pid=,rss=', '-p', pids.join(',')], 3000) : '', run('vm_stat', [], 3000)]), guard]);
