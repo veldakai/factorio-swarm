@@ -1186,3 +1186,6 @@
 {"at":"2026-12-23T14:54:00.815Z","item":"platform-build-args","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing f5b3918..06bfdff"}
 {"at":"2026-12-23T14:54:00.905Z","item":"magazine-quarter-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 62dbb3e..f5b3918"}
 {"at":"2026-12-23T14:55:37.438Z","item":"magazine-quarter-3","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"past false when the chest feeds no turrets"}
+{"at":"2026-12-23T16:12:59.151Z","item":"look-flame-turret","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing look_at crash on fluid turrets; pipe-to-ground partner warning"}
+{"at":"2026-12-23T16:14:39.645Z","item":"look-flame-turret","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 5a3d6701"}
+{"at":"2026-12-23T16:16:38.326Z","item":"look-flame-turret-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"pipe-to-ground sentence: joined end and side-by-side pair"}

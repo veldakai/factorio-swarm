@@ -783,7 +783,9 @@
           "title": "A feeding chest keeps half its magazines for the turrets",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 62dbb3e..f5b3918"
+          "note": "reviewing 62dbb3e..f5b3918",
+          "loadable": true,
+          "loadableAt": "c1f4ea145648b5112294439e6a572af42c8521dc"
         },
         {
           "id": "platform-build-args",
@@ -799,7 +801,23 @@
           "title": "A chest that feeds no turrets always serves an empty gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "past false when the chest feeds no turrets"
+          "note": "past false when the chest feeds no turrets",
+          "loadable": true,
+          "loadableAt": "c1f4ea145648b5112294439e6a572af42c8521dc"
+        },
+        {
+          "id": "look-flame-turret",
+          "title": "look_at works on a flamethrower-turret; unpaired pipe-to-ground is reported",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing 5a3d6701"
+        },
+        {
+          "id": "look-flame-turret-2",
+          "title": "The unpaired pipe-to-ground sentence never advises turning a right end",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "pipe-to-ground sentence: joined end and side-by-side pair"
         }
       ]
     },
