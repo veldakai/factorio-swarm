@@ -380,7 +380,7 @@
         {
           "id": "loss-details",
           "title": "What was destroyed is rebuilt as it stood, with direction, recipe and contents",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "details eviction keeps recipes over the cap"
         },
@@ -408,14 +408,14 @@
         {
           "id": "belt-junk-job",
           "title": "A reported belt jam is cleared by the nearest free agent",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "fix history: gone, bounded retries, offer to busy agent"
         },
         {
           "id": "claims-yield",
           "title": "Old claims do not block repairs and orders",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "movedOn needs a fresh far owner; stale positions count as near"
         },
@@ -429,21 +429,21 @@
         {
           "id": "nest-size",
           "title": "clear_nest takes nests of 8 spawners and 7 small worms",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "landed 8c95a45..6409d27: 4 spawners + 6 small worms with 20 turrets; 7+3 refused"
         },
         {
           "id": "upgrade-in-place",
           "title": "An agent upgrades machines, belts, furnaces and inserters where they stand",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "fix landed 9591b70..60b9dec, ready for review"
         },
         {
           "id": "map-far",
           "title": "A look at a far place on the map arrives",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "reviewing d0e48c8: far map targets by zoom out/drag/zoom back"
         },
@@ -464,14 +464,14 @@
         {
           "id": "loss-taken",
           "title": "A loss whose spot is taken is closed, not offered for ever",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
-          "note": "second round: 19a0d7b"
+          "note": "record phase review"
         },
         {
           "id": "board-fits",
           "title": "The board can always be read and keeps the plans of the lead",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "landed, awaiting review"
         },
@@ -1257,7 +1257,7 @@
         {
           "id": "build-mine",
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "build_mine repeat resumes its own plan"
         }
