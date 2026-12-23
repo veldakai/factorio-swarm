@@ -1,0 +1,141 @@
+// Live: launch_rocket as an agent calls it, through the agent's hands: a silo placed by hand, missing parts named, parts and starter
+// pack to a platform in orbit, cargo to that platform, and a stop with the dialog open. RCON only sets up and checks.
+import '../../../rig/src/live-guard.ts';
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { connect } from '../../../rig/test/live/fixture.ts';
+import { Looks } from '../../../rig/src/looks.ts';
+import { newPlatformButton, readTree } from '../../../rig/src/layout.ts';
+import { noBoardHands } from '../../src/hands-guard.ts';
+import { callTool } from '../../src/loop.ts';
+import { defaultTools } from '../../src/tools.ts';
+
+const { p, rcon, truth } = await connect();
+const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any);
+const tools = defaultTools({});
+const call = async (name: string, input: Record<string, unknown>, signals?: AbortSignal[]) => {
+  const r = (await callTool(tools.get(name)!, hands, input, { limitMs: 600_000, ...(signals ? { signals } : {}) })).result as any;
+  console.log(name, JSON.stringify(r));
+  return r;
+};
+const AT = { x: 0.5, y: 0.5 };
+const launch = (o: Record<string, unknown> = {}, signals?: AbortSignal[]) => call('launch_rocket', { ...AT, target: 'new', cargo: '', count: 0, max_seconds: 300, dry_run: false, ...o }, signals);
+const PACK = 'space-platform-starter-pack';
+
+/** Even ground round the middle, no platforms, the technology, power, and this bag; the character stands south of the silo's place. */
+async function setup(bag: Record<string, number>, silo = true): Promise<void> {
+  await p.neutral(5000);
+  await truth(`local f, s = P.force, game.surfaces.nauvis
+    local function go(t) for _, q in pairs(t.prerequisites) do if not q.researched then go(q) end end t.researched = true end
+    if not f.technologies['rocket-silo'].researched then go(f.technologies['rocket-silo']) end
+    for _, q in pairs(f.platforms) do q.destroy(0) end
+    s.request_to_generate_chunks({0, 0}, 3) s.force_generate_chunk_requests()
+    s.peaceful_mode = true
+    for _, e in ipairs(s.find_entities_filtered{force = 'enemy'}) do e.destroy() end
+    P.teleport({0, 24}, s)
+    for _, e in ipairs(s.find_entities_filtered{area = {{-22, -22}, {22, 30}}}) do if e.valid and e.type ~= 'character' then e.destroy() end end
+    local tiles = {} for x = -22, 22 do for y = -22, 30 do tiles[#tiles+1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
+    P.teleport({0, 14}, s)
+    s.create_entity{name = 'electric-energy-interface', position = {12, 0}, force = f} s.create_entity{name = 'substation', position = {9, 6}, force = f}
+    if ${silo} then s.create_entity{name = 'rocket-silo', position = {0.5, 0.5}, force = f} end
+    P.get_main_inventory().clear()
+    for n, k in pairs(helpers.json_to_table('${JSON.stringify(bag)}')) do P.insert{name = n, count = k} end
+    f.chart(s, {{-40, -40}, {40, 40}})
+    return 1`);
+  const names = Object.keys(bag);
+  const seen = await p.until(async () => ({ inv: (await p.self()).inventory, near: await p.nearby(30, { names: ['rocket-silo'] }) }),
+    (x) => names.every((n) => x.inv.some((i) => i.name === n && i.count >= bag[n])) && x.near.length === (silo ? 1 : 0), 5000);
+  assert.ok(seen.held, 'the fixture reached the client');
+  hands.looks.changed('inventory'); hands.looks.changed('around');
+}
+const server = () => truth(`local e = game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1]
+  local l = {} for _, q in pairs(P.force.platforms) do l[#l+1] = {name = q.name, hub = q.hub ~= nil, plates = q.hub and q.hub.get_inventory(1).get_item_count('iron-plate') or 0} end
+  return {parts = e and e.rocket_parts, launched = P.force.rockets_launched, list = l, n = #l}`);
+/** The rocket is one part short of done: the slow part is tested once, for real. */
+const almost = () => truth(`local e = game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1] e.rocket_parts = 49 e.get_inventory(2).insert{name = 'processing-unit', count = 2} e.get_inventory(2).insert{name = 'low-density-structure', count = 2} e.get_inventory(2).insert{name = 'rocket-fuel', count = 2} return 1`);
+const plain = async () => { const s = await p.self(); assert.deepEqual([s.render_mode, s.opened, s.cursor], ['game', 'none', null]); };
+after(async () => { await p.neutral(5000).catch(() => {}); await p.releaseAll().catch(() => {}); p.close(); rcon.close(); });
+
+test('a silo is placed, opened, fed an exact count and emptied by the plain tools', { timeout: 120_000 }, async () => {
+  await setup({ 'rocket-silo': 1, 'processing-unit': 60, 'iron-plate': 100 }, false);
+  await truth('P.teleport{0.5, 2} return 1'); // on the spot itself: it steps aside
+  await new Promise((r) => setTimeout(r, 500));
+  const made = await call('place', { item: 'rocket-silo', ...AT });
+  assert.equal(made.ok, true, made.reason);
+  const e = { name: 'rocket-silo', ...AT };
+  const put = await call('insert_into', { ...e, item: 'processing-unit', count: 15, also: [] });
+  assert.equal(put.moved, 15);
+  const load = await call('insert_into', { ...e, item: 'iron-plate', count: 7, also: [] });
+  assert.equal(load.moved, 7);
+  const open = await call('open_entity', e);
+  assert.equal(open.opened.recipe, 'rocket-part');
+  assert.deepEqual([open.opened.rocket.parts, open.opened.rocket.parts_needed, open.opened.rocket.stage], [0, 50, 'building_rocket']);
+  assert.deepEqual(open.opened.inventories.cargo.items.map((i: any) => [i.name, i.count]), [['iron-plate', 7]]);
+  const again = await call('read_opened', {});
+  assert.deepEqual(again.opened.rocket, open.opened.rocket);
+  const out = await call('take_from', { ...e, item: 'iron-plate', count: 0 });
+  assert.deepEqual(out.taken, { 'iron-plate': 7 });
+});
+
+test('missing parts and no pack: it puts in what there is, launches nothing and says what is missing', { timeout: 120_000 }, async () => {
+  await setup({ 'processing-unit': 10, 'low-density-structure': 50, 'rocket-fuel': 10 });
+  const dry = await launch({ dry_run: true });
+  assert.equal(dry.ok, true);
+  assert.deepEqual(dry.silo.missing, { 'processing-unit': 50, 'low-density-structure': 50, 'rocket-fuel': 50 });
+  assert.match(dry.next, /bring 40 processing-unit, 40 rocket-fuel; make one space-platform-starter-pack/);
+  assert.equal((await server()).parts, 0);
+  await plain();
+  const r = await launch();
+  assert.equal(r.ok, false);
+  assert.equal(r.launched, false);
+  assert.match(r.reason, /bring 40 processing-unit, 40 rocket-fuel/);
+  assert.match(r.reason, /no space-platform-starter-pack/);
+  assert.equal(r.put_in['processing-unit'], 10);
+  assert.equal((await server()).n, 0);
+  await plain();
+});
+
+test('parts and a starter pack in the bag become a rocket and a platform in orbit', { timeout: 500_000 }, async () => {
+  await setup({ 'processing-unit': 50, 'low-density-structure': 50, 'rocket-fuel': 50, [PACK]: 1 });
+  const t0 = Date.now(), before = (await server()).launched;
+  const r = await launch();
+  console.log('seconds', (Date.now() - t0) / 1000);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.platform.hub, true);
+  assert.equal(r.platform.location, 'nauvis');
+  const s = await server();
+  assert.deepEqual([s.n, s.list[0].name, s.list[0].hub, s.launched - before], [1, r.platform.name, true, 1]);
+  await plain();
+});
+
+test('cargo goes to the platform named, among several', { timeout: 200_000 }, async () => {
+  await setup({ 'iron-plate': 30 });
+  await truth(`for _, n in ipairs{'zulu', 'Alpha', 'mike'} do P.force.create_space_platform{name = n, planet = 'nauvis', starter_pack = '${PACK}'}.apply_starter_pack() end return 1`);
+  const none = await launch({ target: 'bravo', cargo: 'iron-plate' });
+  assert.match(none.reason, /no platform called bravo is in orbit here. Next: name a platform in orbit here: .*mike/);
+  await almost();
+  const r = await launch({ target: 'mike', cargo: 'iron-plate', count: 20 });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.put_in, { 'iron-plate': 20 });
+  await plain();
+  const there = await p.until(server, (s) => s.list.some((q: any) => q.plates > 0), 40_000, 1000);
+  assert.deepEqual(there.value.list.filter((q: any) => q.plates > 0).map((q: any) => [q.name, q.plates]), [['mike', 20]]);
+});
+
+test('a stop with the new platform dialog open launches nothing and leaves the plain game view', { timeout: 120_000 }, async () => {
+  await setup({ [PACK]: 1 });
+  await almost();
+  const stop = new AbortController();
+  const watch = setInterval(() => { void readTree(p.bridge, p.window.pxPerPt).then((t) => { if (t && newPlatformButton(t)) stop.abort(); }); }, 20);
+  const real = p.click.bind(p);
+  // Create is held back so that the stop always falls into the open dialog
+  (p as any).click = async (at: any, ...rest: any[]) => { const t = await readTree(p.bridge, p.window.pxPerPt); if (t && newPlatformButton(t)) await new Promise((r) => setTimeout(r, 600)); return real(at, ...(rest as [])); };
+  try {
+    const r = await launch({}, [stop.signal]);
+    assert.equal(r.ok, false);
+    assert.equal(r.launched, false);
+    assert.equal(r.left_open, undefined);
+  } finally { clearInterval(watch); delete (p as any).click; }
+  assert.equal((await server()).n, 0);
+  await plain();
+});

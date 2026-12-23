@@ -42,6 +42,7 @@ import { powerLine, withPower } from './power-feedback.ts';
 import { lookThreats, recallNests } from './threats-tool.ts';
 import { lookByHand } from './by-hand-tool.ts';
 import { nestTool } from './nest-tool.ts';
+import { rocketTool } from './rocket-tool.ts';
 import { repairTool } from './repair.ts';
 import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines/upgrade.ts';
 import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
@@ -1581,7 +1582,7 @@ function openedOut(o: Opened): Record<string, unknown> {
     const f = first(s.items, 30);
     inventories[role] = { size: s.size, items: f.list, ...(f.omitted ? { omitted: f.omitted } : {}) };
   }
-  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, recipe: o.recipe, progress: o.progress, inventories };
+  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, recipe: o.recipe, progress: o.progress, ...(o.rocket ? { rocket: o.rocket } : {}), inventories };
 }
 
 export const openEntity: Tool = changing({
@@ -2215,6 +2216,6 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds), finishTask,
-    lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool,
+    lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)),
   ].map(nearTarget).map(told));
 }

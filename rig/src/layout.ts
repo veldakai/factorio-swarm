@@ -160,7 +160,7 @@ export function productionWindow(t: Tree): ProductionWindow | null {
 // ---------- entity windows ----------
 
 /** Inventory roles of an opened entity in the order its window shows their slot tables (fuel and burnt are in the burner panel). */
-const ROLE_ORDER = ['contents', 'input', 'output', 'modules'];
+const ROLE_ORDER = ['contents', 'input', 'output', 'modules', 'cargo'];
 
 /**
  * The slot tables of the open entity window by role: 'character' (the player's inventory beside it), then the entity's.
@@ -190,7 +190,8 @@ export function entitySlots(t: Tree, sizes: Record<string, number>): Record<stri
     if (!x) return null;
     out[role] = x.slots;
   }
-  for (const [role, slots] of Object.entries(out)) if (role !== 'character' && slots.length !== sizes[role]) return null;
+  // A rocket's cargo grows with what is in it; its window always shows a full row.
+  for (const [role, slots] of Object.entries(out)) if (role !== 'character' && (role === 'cargo' ? slots.length < sizes[role] : slots.length !== sizes[role])) return null;
   return out;
 }
 
@@ -220,6 +221,26 @@ export function characterSlot(t: Tree, mainSize: number, slot: number): { at: Po
 export function entitySlot(t: Tree, sizes: Record<string, number>, role: string, slot: number): { at: Pos; rect: Rect } | null {
   const w = entitySlots(t, sizes)?.[role]?.[slot - 1];
   return w && shown(w) ? { at: centre(w.rect), rect: w.rect } : null;
+}
+
+// ---------- rocket silo ----------
+
+/** The three buttons of an open rocket silo window, top to bottom, or null when it is not open or shows other buttons. */
+export function siloButtons(t: Tree): { deliver: Rect; build: Rect; travel: Rect } | null {
+  const win = dialog(t, (c) => c === 'RocketSiloGui');
+  const b = win ? descendants(t, win.i).filter((w) => w.cls === 'agui::TextButton' && shown(w)).sort((a, c) => a.rect.y - c.rect.y) : [];
+  return b.length === 3 ? { deliver: b[0].rect, build: b[1].rect, travel: b[2].rect } : null;
+}
+/** The Create button of the 'New space platform' dialog (its name box holds the keyboard), or null when the dialog is not open. */
+export function newPlatformButton(t: Tree): Rect | null {
+  const win = dialog(t, (c) => c === 'NewSpacePlatformGui');
+  return win ? descendants(t, win.i).find((w) => w.cls === 'agui::TextButton' && shown(w))?.rect ?? null : null;
+}
+/** The rows of the 'Select rocket destination' list, top to bottom, with whether each can be clicked now; null when it is not open. */
+export function destinationRows(t: Tree): { rect: Rect; shown: boolean }[] | null {
+  const win = dialog(t, (c) => c === 'RocketTargetSelectionGui');
+  if (!win) return null;
+  return descendants(t, win.i).filter((w) => w.cls === 'agui::TextButton' && ancestry(t, w.i).includes('agui::ListBox')).map((w) => ({ rect: w.rect, shown: shown(w) }));
 }
 
 // ---------- recipe picker ----------

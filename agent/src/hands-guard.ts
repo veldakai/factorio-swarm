@@ -101,7 +101,7 @@ export const MAX_REFUSALS = 40;
 
 const SIZE: Record<string, number> = {
   'burner-mining-drill': 2, 'electric-mining-drill': 3, 'stone-furnace': 2, 'steel-furnace': 2, 'electric-furnace': 3, 'wooden-chest': 1, 'iron-chest': 1, 'steel-chest': 1,
-  boiler: 3, 'steam-engine': 5, 'offshore-pump': 2, 'small-electric-pole': 1, 'medium-electric-pole': 1, lab: 3, 'assembling-machine-1': 3, 'assembling-machine-2': 3,
+  boiler: 3, 'steam-engine': 5, 'rocket-silo': 9, 'offshore-pump': 2, 'small-electric-pole': 1, 'medium-electric-pole': 1, lab: 3, 'assembling-machine-1': 3, 'assembling-machine-2': 3,
   'transport-belt': 1, 'underground-belt': 1, splitter: 2, inserter: 1, 'burner-inserter': 1, 'long-handed-inserter': 1, pipe: 1,
 };
 const UNKNOWN_SIZE = 3;

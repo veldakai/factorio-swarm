@@ -12,7 +12,7 @@ import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
-import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
+import { readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf } from './craft-why.ts';
 import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
@@ -1740,7 +1740,7 @@ export class Player {
       // Ctrl+click moves a whole stack. For an exact count the target decides where the item goes, and the count is split off
       // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
       // else the first empty one); a machine with a fuel inventory takes a fuel item there (a burner machine's fuel wins over
-      // being an ingredient, e.g. wood or coal); a furnace takes anything else in its input slot; an assembling machine has one input
+      // being an ingredient, e.g. wood or coal); a furnace takes anything else in its input slot; an assembling machine and a rocket silo have one input
       // slot per ingredient of its recipe, in the recipe's order. Every other target (turrets; labs: slot depends on the pack) gets
       // the items one at a time with the drop-item key, below.
       const pr: { fuel: boolean; stack: number } = await senses.query(this.bridge, 'local p = prototypes.item[A.item] return helpers.table_to_json{fuel = p and p.fuel_value and p.fuel_value > 0 and true or false, stack = p and p.stack_size or 1}', { item });
@@ -1762,7 +1762,7 @@ export class Player {
             where = { role: 'contents', slots: [...same, ...empty.slice(0, 1)] };
           } else if (inv.fuel && pr.fuel) where = { role: 'fuel', slots: [1] };
           else if (inv.input && /furnace/.test(e.name)) where = { role: 'input', slots: [1] };
-          else if (inv.input && o.opened.type === 'assembling-machine' && o.opened.recipe) {
+          else if (inv.input && (o.opened.type === 'assembling-machine' || o.opened.type === 'rocket-silo') && o.opened.recipe) {
             const solid: { names: string[] } = await senses.query(this.bridge, 'local r, n = prototypes.recipe[A.recipe], {} for _, i in ipairs(r and r.ingredients or {}) do if i.type ~= "fluid" then n[#n+1] = i.name end end return helpers.table_to_json{names = n}', { recipe: o.opened.recipe });
             const at = Array.isArray(solid.names) ? solid.names.indexOf(item) + 1 : 0;
             if (at > 0) where = { role: 'input', slots: [at] };
@@ -2522,7 +2522,15 @@ export class Player {
 
   async closeMap(): Promise<Result> {
     const v = await this.view();
-    if (v.render_mode !== 'game') await this.tap('toggle-map');
+    if (v.render_mode !== 'game') {
+      // The 'New space platform' dialog keeps the keyboard in its name box: the map key does nothing until Escape has closed it.
+      const t = await readTree(this.bridge, this.window.pxPerPt);
+      if (t && newPlatformButton(t)) {
+        await this.tap('toggle-menu');
+        await new Promise((done) => setTimeout(done, 400));
+      }
+      await this.tap('toggle-map');
+    }
     const r = await this.until(() => this.view(), (x) => x.render_mode === 'game', 1500);
     return r.held ? { ok: true } : { ok: false, reason: 'map did not close' };
   }

@@ -15,7 +15,9 @@ export type Opened = {
   status: string; // defines.entity_status name, e.g. 'working', 'no_fuel', 'normal'
   recipe: string | null; // assembling machines and furnaces: the recipe set or running now
   progress: number | null; // crafting progress 0..1 of the current craft
-  /** By role: contents (chests), fuel, input, output, modules, burnt, trash, dump. Only roles the entity has. */
+  /** Rocket silos only: the two bars under 'Rocket progress' and what the silo is doing with its rocket (defines.rocket_silo_status name). */
+  rocket?: { parts: number; parts_needed: number; stage: string };
+  /** By role: contents (chests), fuel, input, output, modules, burnt, trash, dump, cargo (the rocket's, in a silo). Only roles the entity has. */
   inventories: Record<string, Slots>;
 };
 
@@ -27,6 +29,7 @@ const ROLES = `local ROLES = {
   ['assembling-machine'] = {[1] = 'fuel', [2] = 'input', [3] = 'output', [4] = 'modules', [6] = 'burnt', [7] = 'dump', [8] = 'trash'},
   lab = {[1] = 'fuel', [2] = 'input', [3] = 'modules', [6] = 'burnt', [8] = 'trash'},
   ['mining-drill'] = {[1] = 'fuel', [2] = 'modules', [6] = 'burnt'},
+  ['rocket-silo'] = {[2] = 'input', [3] = 'output', [4] = 'modules', [5] = 'pod', [8] = 'dump', [9] = 'cargo', [11] = 'trash'},
   boiler = {[1] = 'fuel', [6] = 'burnt'}, inserter = {[1] = 'fuel', [6] = 'burnt'},
 }`;
 
@@ -49,7 +52,7 @@ for i = 1, e.get_max_inventory_index() do
   end
 end
 local recipe, progress
-if e.type == 'furnace' or e.type == 'assembling-machine' then
+if e.type == 'furnace' or e.type == 'assembling-machine' or e.type == 'rocket-silo' then
   local r = e.get_recipe()
   recipe = r and r.name
   if not recipe and e.type == 'furnace' and e.previous_recipe then
@@ -58,10 +61,16 @@ if e.type == 'furnace' or e.type == 'assembling-machine' then
   end
   progress = e.crafting_progress
 end
+local rocket
+if e.type == 'rocket-silo' then
+  local stage
+  for k, v in pairs(defines.rocket_silo_status) do if v == e.rocket_silo_status then stage = k end end
+  rocket = {parts = e.rocket_parts, parts_needed = e.prototype.rocket_parts_required, stage = stage}
+end
 local st
 for k, v in pairs(defines.entity_status) do if v == e.status then st = k end end
 return helpers.table_to_json{name = e.name, type = e.type, position = e.position, status = st or 'normal',
-  recipe = recipe or '\\0', progress = progress or '\\0', inventories = inv}`;
+  recipe = recipe or '\\0', progress = progress or '\\0', rocket = rocket, inventories = inv}`;
 
 /** What the open entity GUI shows, or null when no entity GUI is open. */
 export async function readOpened(b: Bridge, player: string): Promise<Opened | null> {

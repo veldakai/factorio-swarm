@@ -901,7 +901,7 @@ export class FreePlay {
   record(messages: Message[]): void { if (madeAChange(messages)) this.streak = 0; else this.streak++; }
 }
 /** Tools whose ok result moved an item or placed something. */
-const CHANGES_WORLD = new Set(['build_mine', 'insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab', 'fix_power', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'gear_up', 'repair_area', 'rebuild_losses', 'upgrade']);
+const CHANGES_WORLD = new Set(['build_mine', 'insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab', 'fix_power', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'gear_up', 'repair_area', 'rebuild_losses', 'upgrade', 'launch_rocket']);
 /** Whether a model turn's tool results show an item moved or something placed (an ok result of one of the tools that do). */
 export function madeAChange(messages: Message[]): boolean {
   const names = new Map<string, string>();

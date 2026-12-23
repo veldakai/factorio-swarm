@@ -32,6 +32,7 @@ import { gearHandsOf } from './routines/gear-up.ts';
 import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
+import { readPart, readPlatforms } from './routines/launch-rocket.ts';
 
 export const CALL_MS = 10_000;
 const READ_MS = 30_000;
@@ -143,6 +144,12 @@ export const READS: SenseRead[] = [
   read('routines/repair-area.ts', 'readDamaged', (s) => readDamaged(hands(s), s.box)),
   read('routines/repair-area.ts', 'readRoom', (s) => readRoom(hands(s))),
   read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),
+  read('routines/launch-rocket.ts', 'readPlatforms', (s) => readPlatforms(hands(s))),
+  read('routines/launch-rocket.ts', 'readPart', async (s) => {
+    const r = await readPart(hands(s), 'rocket-part');
+    if (r.length !== 3) throw new Error(`a rocket part shows ${r.length} ingredients, not 3`);
+    return r;
+  }),
   read('routines/pipe-route.ts', 'pipeEnd', (s) => pipeEnd(hands<Parameters<typeof pipeEnd>[0]>(s), s.pos)),
   read('routines/smelter.ts', 'lanesAt', (s) => lanesAt(hands<Parameters<typeof lanesAt>[0]>(s), beltTiles(s)), noBelt),
 ];
