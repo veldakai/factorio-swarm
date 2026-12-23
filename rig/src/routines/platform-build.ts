@@ -3,7 +3,7 @@
 // The hub builds the ghosts by itself from its stock; a delivery that covers only part is built as far as it reaches. Only mouse and keyboard; every action is verified by reading the platform. However a call
 // ends, it leaves the remote view with empty hands. Measured on 2.1.28 (docs/routines.md, platform_build).
 import * as look from './platform-look.ts';
-import { CLEAR, platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
+import { CLEAR, Refused, platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import { picker, recipeButton, centre, type Tree } from '../layout.ts';
 import { MOUSE, KEYS } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
@@ -11,12 +11,15 @@ import { cleanup, inCleanup } from '../cancel.ts';
 import { filterText, readItems, setItemFilter, type FilterHands } from '../item-filter.ts';
 import { FILTER_ICONS } from '../senses.ts';
 import type { Player } from '../player.ts';
-import { howMany, LIFT } from './launch-rocket.ts';
+import { howMany, LIFT, readKind } from './launch-rocket.ts';
+import { counts, faces, gaps, holes, inTheWay, PACK_TILES, missing, progress, rockets, takesFromHub, type Layout, type Rocket } from './platform-layout.ts';
 import type { Orders, Proto, Surface, Thing } from './platform-look.ts';
 import type { Pos } from '../senses.ts';
 
-export const PLATFORM_BUILD = { name: 'platform_build', version: 3 } as const;
+export const PLATFORM_BUILD = { name: 'platform_build', version: 4 } as const;
 export const PLATFORM_SECONDS = 170;
+/** A layout call begins no further step after this long, so that it is back within a minute. */
+export const LAYOUT_SECONDS = 42;
 export const FOUNDATION = 'space-platform-foundation';
 /** How long a look into the hub is remembered. */
 export const STOCK_SECONDS = 20;
@@ -37,7 +40,7 @@ export type Plan = { tiles: [number, number][]; things: Placed[]; removals: Entr
 const HUB = 'space-platform-hub';
 export type Send = { item: string; count: number; per_rocket: number; rockets: number };
 
-const key = (x: number, y: number) => `${x},${y}`;
+export const key = (x: number, y: number) => `${x},${y}`;
 /** The middle the game gives a thing of this width: on a tile's middle for an odd width, on a tile's edge for an even one. */
 export const snap = (v: number, size: number): number => (size % 2 ? Math.floor(v) + 0.5 : Math.round(v));
 
@@ -73,7 +76,7 @@ export function normalize(entries: Entry[], protos: Map<string, Proto>): { plan:
 }
 
 type Box = { x: number; y: number; w: number; h: number };
-const covered = (b: Box): [number, number][] => {
+export const covered = (b: Box): [number, number][] => {
   const out: [number, number][] = [];
   for (let y = Math.round(b.y - b.h / 2); y < Math.round(b.y + b.h / 2); y++) for (let x = Math.round(b.x - b.w / 2); x < Math.round(b.x + b.w / 2); x++) out.push([x, y]);
   return out;
@@ -266,7 +269,7 @@ export function fitZoom(maxX: number, maxY: number, window: { w: number; h: numb
 
 export type BuildHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'until'>;
 /** fresh: look into the hub now, not at what was seen a moment ago. */
-export type BuildOptions = { platform?: string; entities?: Entry[]; dryRun?: boolean; fresh?: boolean };
+export type BuildOptions = { platform?: string; entities?: Entry[]; /** A ready plan instead of entities: each call does the next part of it. */ layout?: Layout; dryRun?: boolean; fresh?: boolean; /** How long a layout call may work, for tests. */ seconds?: number };
 export type BuildResult = ViewResult & {
   line?: string;
   foundation?: { tiles: number; ghosts: number; from: [number, number]; to: [number, number] };
@@ -277,6 +280,8 @@ export type BuildResult = ViewResult & {
   changes?: string[];
   /** The filters of the plan's inserters as their windows or icons show them now. */
   filters?: string[];
+  /** A layout: whether all of it stands as the file says, what does not (recipe, direction, filters), what is in its way, the rockets still to send in their order, and the same as counts to make on the ground. */
+  layout?: string; finished?: boolean; wrong?: string[]; in_the_way?: string[]; loads?: Rocket[]; make?: Record<string, number>;
 };
 
 const face = (dir: number) => Object.keys(DIRECTIONS)[dir / 4] ?? String(dir);
@@ -365,8 +370,8 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     refuse(`could not take a ${item} ghost into the hand. Next: call again; when it stays so, tell a person`);
   };
 
-  /** Foundation ghosts, painted row by row with the button held. */
-  const paint = async (want: [number, number][]): Promise<void> => {
+  /** Foundation ghosts, painted row by row with the button held, until late says to stop. */
+  const paint = async (want: [number, number][], late = () => false): Promise<void> => {
     for (let pass = 0; pass < 3; pass++) {
       const s = await platform();
       const floor = new Set([...s.tiles, ...s.tileGhosts].map(([x, y]) => key(x, y)));
@@ -376,6 +381,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
       // The floor brush is 2 x 2 or wider unless made small (measured): the game shows its size only on screen.
       for (let i = 0; i < 8; i++) await h.tap(KEYS['brush-smaller']);
       for (const r of runs(open)) {
+        if (late()) return;
         await guard();
         const a = await pointOf({ x: r.x0 + 0.5, y: r.y + 0.5 }), b = await pointOf({ x: r.x1 + 0.5, y: r.y + 0.5 }), n = r.x1 - r.x0;
         await h.seq([
@@ -414,9 +420,13 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     await emptyHand();
     await h.moveMouse(await pointOf(p));
     await wait(150);
-    await turn((p.dir - t.dir + 16) % 16 / 4);
-    const after = await until(() => thingAt(p), (x) => x?.dir === p.dir, 800);
-    return after.held ? null : `${p.name} at ${p.x}, ${p.y}: faces ${face(after.value?.dir ?? 0)}, not ${face(p.dir)}`;
+    // One press at a time: a thing that is not square may turn by half a circle at once.
+    let dir = t.dir;
+    for (let i = 0; i < 4 && dir !== p.dir; i++) {
+      await turn(1);
+      dir = (await until(() => thingAt(p), (x) => x?.dir !== dir, 500)).value?.dir ?? dir;
+    }
+    return dir === p.dir ? null : `${p.name} at ${p.x}, ${p.y}: faces ${face(dir)}, not ${face(p.dir)}`;
   };
   const setRecipe = async (p: Placed): Promise<string | null> => {
     const fail = (why: string) => `${p.name} at ${p.x}, ${p.y}: ${why}`;
@@ -642,6 +652,127 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     if (edge.length) res.next = `launch no inserter yet: first ${res.problems ? 'solve what problems says, then ' : ''}${again}, which gives the ghost of ${edge.join(', ')} its filters. Launch inserters after that`;
   };
 
+  /** Zooms so that all these places are on the screen. */
+  const showAll = async (reach: Pos[]): Promise<void> => {
+    const max = (a: 'x' | 'y') => Math.max(4, ...reach.map((p) => Math.abs(p[a]) + 1));
+    const v = await h.view();
+    const k = (32 * v.density) / h.window.pxPerPt;
+    const zoom = fitZoom(max('x'), max('y'), h.window, k);
+    if (zoom < 0.2) refuse('the plan reaches too far from the hub to see at once. Next: keep it within 40 tiles');
+    const notches = Math.floor(Math.log(zoom / v.zoom) / Math.log(2 ** (1 / 3)) + 1e-6);
+    if (notches) await h.zoom(notches);
+    await wait(200);
+  };
+
+  /** A layout: the next part of it, group by group, as far as the time reaches; then how far it is and what to send up next. */
+  const runLayout = async (layout: Layout): Promise<void> => {
+    const end = Date.now() + (o.seconds ?? LAYOUT_SECONDS) * 1000, late = () => Date.now() > end;
+    res.layout = layout.name;
+    await guard();
+    const { surface: surfaceName } = await remote.enter(o.platform);
+    let s = await platform();
+    const rows = layout.groups.flatMap((g) => g.rows), extras = Object.keys({ ...layout.spares, ...layout.hub });
+    const protos = await look.readProtos(h, [...new Set([FOUNDATION, ...rows.map((r) => r.name), ...extras, ...s.things.map((t) => t.name)])], surfaceName);
+    const grams: Record<string, number> = Object.fromEntries([...protos.values()].map((p) => [p.item, p.weight]));
+    for (const item of extras) grams[item] ||= (await readKind(h, item)).weight ?? 0;
+    const read = normalize(rows, protos);
+    for (const floor of [PACK_TILES, [...s.tiles, ...s.tileGhosts]]) read.plan.tiles.push(...holes([...floor, ...read.plan.tiles]));
+    const plan = overStanding(read.plan, s, protos).plan;
+    // The things of each group, as they are in the whole plan.
+    const groups = layout.groups.map((g) => ({ name: g.name, things: normalize(g.rows, protos).plan.things.map((p) => plan.things.find((x) => samePlace(x, p))!) }));
+    const itemOf = (name: string) => protos.get(name)?.item ?? name;
+    /** Turns a thing; one that has no room to turn (a crusher between others) is taken away and laid again. The first ghost of a kind may come out of the hand any way round, the next one not. */
+    const aim = async (p: Placed): Promise<string | null> => {
+      let why = await setFacing(p);
+      for (let i = 0; why && i < 2; i++) {
+        const t = await thingAt(p), kept = res.changes;
+        why = (t && await takeAway(t)) ?? await put(p, itemOf(p.name));
+        res.changes = kept;
+        if (!why) why = (await thingAt(p))?.dir === p.dir ? null : `${p.name} at ${p.x}, ${p.y}: could not be laid the right way round`;
+      }
+      return why;
+    };
+    const locked = await look.readLocked(h, [...new Set(rows.flatMap((r) => [itemOf(r.name), ...(r.recipe ? [r.recipe] : [])]))]);
+    /** Whether its ghost can be taken into the hand. */
+    const free = (p: Placed) => !locked.includes(itemOf(p.name));
+
+    const say = async (failed: string[]): Promise<void> => {
+      // The hub first: what it builds between the two looks is then not taken for missing.
+      const stock = await stockOf(surfaceName, s.hub!, true), onBelts: Record<string, number> = {};
+      s = await platform();
+      for (const item of Object.keys(layout.hub)) onBelts[item] = await look.readOnBelts(h, item);
+      const at = progress(groups, plan.tiles, s), lack = missing(layout, groups, needs(plan, s, protos), itemOf, stock, s, grams, onBelts), list = rockets(lack, grams), n = list.reduce((a, r) => a + r.rockets, 0);
+      res.finished = at.built === at.total && !at.wrong.length;
+      res.line = `${res.finished ? 'finished: ' : ''}${at.line}`;
+      if (at.wrong.length) { res.wrong = at.wrong.slice(0, 12); res.line += `; ${at.wrong.length} not as the layout says`; }
+      if (res.slots) res.line += `; ${look.hubLine(res.slots, stock)}`;
+      if (failed.length || locked.length) res.problems = [...(locked.length ? [`not researched yet, so left out: ${locked.join(', ')}`] : []), ...failed].slice(0, 12);
+      if (o.dryRun) { res.loads = list; res.make = counts(lack); }
+      // What only waits for its floor to be built is no work for this moment.
+      const work = at.open.filter((p) => free(p) && (!p.collector || floorBuilt(p, s))).length + at.bare + at.wrong.filter((w) => !locked.some((n) => w.endsWith(` ${n}`))).length;
+      const again = `platform_build with layout ${layout.name} and dry_run false`, later = at.open.length ? `, then ${again}` : '';
+      const load = list.length ? `launch_rocket, target ${res.platform}, cargo ${JSON.stringify(list[0].cargo)}${list[0].rockets > 1 ? ` (${list[0].rockets} such rockets)` : ''}; ${n} rockets still to send${o.dryRun ? ' (loads, in this order)' : ', dry_run true lists them'}` : '';
+      res.next = work ? `call ${again}${load ? '. After that send up: ' + load : ''}`
+        : load ? `send up: ${load}${later}`
+        : !res.finished ? `the hub is building from its stock: look again with dry_run true in a minute${later}`
+        : 'the platform stands as planned: give it its flight plan with platform_go (playbook ship-flight)';
+      if (locked.length) res.next += `. Research first what opens ${locked.join(', ')} (start_research)`;
+    };
+
+    const way = inTheWay(plan, s), faults = [...read.faults, ...gaps(plan, s), ...(way.length ? [] : misfits(plan, s))];
+    if (way.length || faults.length) {
+      if (way.length) res.in_the_way = [...way.slice(0, 12), ...(way.length > 12 ? [`and ${way.length - 12} more`] : [])];
+      if (faults.length) res.problems = faults.slice(0, 12);
+      res.finished = false;
+      res.next = way.length ? 'build this layout on a platform of its own (launch_rocket, target new, brings one), or take away what is in the way with remove rows if nobody needs it' : 'tell a person: the layout does not fit here';
+      return refuse(`${layout.name} does not fit on ${res.platform}, nothing was changed: ${way.length ? `in the way: ${way.slice(0, 5).join('; ')}${way.length > 5 ? ` and ${way.length - 5} more` : ''}` : faults[0]}`);
+    }
+    if (o.dryRun) { await say([]); res.ok = true; return; }
+
+    const failed: string[] = [];
+    const before = progress(groups, plan.tiles, s);
+    res.placed = 0;
+    if (before.bare || before.open.length || before.wrong.length) {
+      await showAll([...plan.tiles.map(([x, y]) => ({ x: x + 0.5, y: y + 0.5 })), ...plan.things]);
+      await paint(plan.tiles, late);
+      const filtered = new Set<Placed>();
+      let stuck = false;
+      for (const g of groups) {
+        if (late() || stuck) break;
+        // An inserter for the hub is laid with its back to it, gets its filters, and is turned to it then.
+        s = await platform();
+        for (const p of g.things.filter((x) => !s.things.some((t) => sameSpot(t, x))).sort((a, b) => a.name.localeCompare(b.name) || a.dir - b.dir || a.y - b.y || a.x - b.x)) {
+          if (late()) break;
+          if (!free(p) || (p.collector && !floorBuilt(p, s))) continue;
+          let why: string | null;
+          try { why = await put(p.filters && takesFromHub(p, s) ? { ...p, dir: (p.dir + 8) % 16 } : p, itemOf(p.name)); } catch (e) {
+            if (!(e instanceof Refused) || res.interrupted) throw e;
+            failed.push(e.message);
+            stuck = true;
+            break;
+          }
+          if (why) failed.push(why); else res.placed++;
+        }
+        await emptyHand();
+        s = await platform();
+        for (const p of g.things) {
+          if (late()) break;
+          const t = s.things.find((x) => sameSpot(x, p));
+          if (!t) continue;
+          if (p.filters && !filtersShown(t, p.filters)) { const why = await setFilters(p, false, false); if (why) { failed.push(why); continue; } }
+          if (p.filters) filtered.add(p);
+          const right = faces(p, t), turned = right ? null : await aim(p), made = p.recipe && (!right || t.recipe !== p.recipe) && !locked.includes(p.recipe) ? await setRecipe(p) : null;
+          failed.push(...[turned, made].filter((why) => why !== null));
+        }
+        // No other inserter before these have their filters.
+        if (g.things.some((p) => p.filters && !filtered.has(p))) break;
+      }
+    }
+    await say(failed);
+    if (failed.length) { res.reason = `${failed.length} parts are not as the layout says: ${failed[0]}. Next: call again, it does what is left`; return; }
+    res.ok = true;
+  };
+
   const run = async (): Promise<void> => {
     await guard();
     const { surface: surfaceName } = await remote.enter(o.platform);
@@ -669,7 +800,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
       const held = (stock[item] ?? 0) + back;
       if (held) faults.push(`${p.name} at ${p.x}, ${p.y}: the hub holds ${held} ${item}${back ? ' once the removal is done' : ''} and would build it before its filters are set, so it would throw the hub into space. First bring them down (orbital_drop, item ${item}) or leave this row out until they are used up; launch ${item} again after the ghost has its filters`);
     }
-    const problems = [...faults, ...emptied(plan, goes.things, protos, stock), ...unaimed(plan), ...throwers(plan, s), ...riskyTurns(plan, s), ...misfits(plan, s)];
+    const problems = [...faults, ...emptied(plan, goes.things, protos, stock), ...unaimed(plan), ...throwers(plan, s), ...riskyTurns(plan, s), ...misfits(plan, s), ...gaps(plan, s)];
     if (problems.length) res.problems = problems.slice(0, 20);
     if (o.dryRun || !entries.length || problems.length) {
       if (goes.things.length) (res.changes ??= []).push(...goes.things.map((t) => `${t.name} ${t.x},${t.y}: would be removed${t.ghost ? ' (a ghost)' : ''}`));
@@ -681,15 +812,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     if (o.dryRun || !entries.length) { res.ok = !problems.length; if (problems.length) res.reason = 'the plan does not fit, see problems'; return; }
     if (problems.length) refuse(`the plan does not fit, nothing was placed: ${problems[0]}. Next: change the plan (dry_run true checks it)`);
 
-    const reach = [...plan.tiles.map(([x, y]) => ({ x: x + 0.5, y: y + 0.5 })), ...plan.things, ...goes.things];
-    const max = (a: 'x' | 'y') => Math.max(4, ...reach.map((p) => Math.abs(p[a]) + 1));
-    const v = await h.view();
-    const k = (32 * v.density) / h.window.pxPerPt;
-    const zoom = fitZoom(max('x'), max('y'), h.window, k);
-    if (zoom < 0.2) refuse('the plan reaches too far from the hub to see at once. Next: keep it within 40 tiles');
-    const notches = Math.floor(Math.log(zoom / v.zoom) / Math.log(2 ** (1 / 3)) + 1e-6);
-    if (notches) await h.zoom(notches);
-    await wait(200);
+    await showAll([...plan.tiles.map(([x, y]) => ({ x: x + 0.5, y: y + 0.5 })), ...plan.things, ...goes.things]);
 
     const failed: string[] = [];
     for (const t of goes.things) { const why = await takeAway(t); if (why) failed.push(why); }
@@ -736,6 +859,9 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     res.ok = true;
   };
 
-  await remote.run(run, PLATFORM_SECONDS);
+  await remote.run(o.layout ? () => runLayout(o.layout!) : run, PLATFORM_SECONDS);
+  const why = res.reason ?? '';
+  if (o.layout && !res.ok && /^(name one platform|no platform)/.test(why)) res.next ??= 'call again with platform set to one of the names in reason, and the same layout';
+  else if (o.layout && !res.ok && (res.interrupted || /^timeout/.test(why))) res.next ??= 'call again with the same layout: it goes on from what stands, nothing is lost';
   return res;
 }

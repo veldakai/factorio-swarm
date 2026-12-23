@@ -222,6 +222,27 @@ export async function readCells(h: Hands, want: string, kind: 'item' | 'recipe',
   return { names: list(r.names), tab: r.tab ?? 0, first: r.first !== false };
 }
 
+/** How many of an item lie on the belts of the own platform the remote view shows. */
+const ON_BELTS = `local P = game.get_player(A.player)
+local s, n = P.surface, 0
+if not s.platform or s.platform.force ~= P.force then return '{}' end
+for _, b in ipairs(s.find_entities_filtered{type = {'transport-belt', 'underground-belt', 'splitter'}, force = P.force}) do
+  for i = 1, b.get_max_transport_line_index() do n = n + b.get_transport_line(i).get_item_count(A.item) end
+end
+return helpers.table_to_json{n = n}`;
+export async function readOnBelts(h: Hands, item: string): Promise<number> {
+  return (await senses.query(h.bridge, ON_BELTS, { player: h.name, item })).n ?? 0;
+}
+
+/** Which of these recipes (an item's has its name) are not unlocked: the ghost picker and the recipe pickers leave them out. */
+const LOCKED = `local P = game.get_player(A.player)
+local o = {}
+for _, n in ipairs(A.names) do local r = P.force.recipes[n] if r and not r.enabled then o[#o+1] = n end end
+return #o > 0 and helpers.table_to_json(o) or '[]'`;
+export async function readLocked(h: Hands, names: string[]): Promise<string[]> {
+  return list(await senses.query(h.bridge, LOCKED, { player: h.name, names }));
+}
+
 /** The character on the ground while the view is elsewhere, read only from what the remote view shows of it: its health, its shield when the
  *  worn armour has one, and the game's attack alerts near it. No look at the enemies round it: they are not on the screen. */
 export const DANGER = `local P = game.get_player(A.player)

@@ -24,8 +24,8 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `launch_rocket` | 2 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
+| `platform_build` | 4 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
-| `platform_build` | 3 | working: foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -930,6 +930,7 @@ ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](
 |---|---|
 | `platform` | its name; may be left out when there is one |
 | `entities` | `{name, x, y, direction?, recipe?, filters?, modules?, remove?, w?, h?}`; x, y in tiles from the hub's middle (y south). An entity: its middle. Foundation: the north-west tile of a w by h rectangle. `filters`: 1 to 5 items, the only ones an inserter takes. `modules`: one name per slot, at most the machine's slots. `remove` true: take the thing of that name on that tile away. An optional field that is null counts as not given |
+| `layout` | the name of a ready plan in `rig/data/platforms` instead of `entities`, else empty; see [Layouts](#layouts) |
 | `dry_run` | only look; also what happens with no entities |
 
 Result: the foundation, what stands, open ghosts, `not_placed` (parts of the plan that are neither built nor a ghost), the hub's
@@ -964,6 +965,45 @@ items into space: the way to get rid of surplus chunks. It is guarded, since wit
 | The ghost has its filters | `next` says to launch the inserter; it is built with its filters |
 
 Any other new inserter gets its filters right after its ghost; one that stands gets them before it is turned.
+
+An underground belt with empty space between its two ends is refused: it does not connect.
+
+### Layouts
+
+`layout: "vulcanus-ship"` builds [the Vulcanus ship](ship.md) group by group (`rig/src/routines/platform-layout.ts`). Every call compares
+the file with what stands and what is a ghost, does the next part for at most 42 s, and says how far it is; call it until `finished`.
+Nothing is remembered between calls, so a stop loses nothing.
+
+| Step | Behaviour |
+|---|---|
+| Order | foundation, filtered inserters, machines, other inserters. All go down as ghosts, also without stock: the hub builds each when its item arrives |
+| Collectors | need built floor, so they wait for a later call |
+| An inserter that takes from the hub | laid with its back to the hub, given its filters, then turned. No other inserter is placed until all filtered ones have theirs |
+| Recipe, direction, filters | set, read back, and named in `wrong` when they are not as in the file. A row without direction may face any way (gun turrets turn when they shoot) |
+| No room to turn (a crusher between others) | taken away and laid again |
+| Holes | the game allows no hole in a platform ("cannot form doughnuts"): the hub would leave the last tile of each ring open for good. Tiles the floor shuts in are added; the ship file has no holes |
+| Something else in the way, or floor where a collector or thruster needs empty space | refused, `in_the_way` names it, nothing is changed |
+| Not researched | left out and named: the ghost picker does not list it |
+
+| Answer | Meaning |
+|---|---|
+| `line` | `foundation 310 of 329 (19 ghosts), machines-belts-pipes 0 of 84 (84 ghosts), ...` |
+| `finished` | all of it stands as the file says; spares and magazines may still be missing |
+| `loads` (`dry_run`) | the rockets still to send, in order: `rockets` (how many alike), `kg`, `cargo` for `launch_rocket`. Foundation first, inserters after the machines, then spares, then magazines; later small items fill gaps. What is still on its way up is not known |
+| `make` (`dry_run`) | the same as counts per item |
+| `next` | one step: call again, the next rocket's cargo, wait for the hub, or `platform_go` |
+
+Magazines on the belts count as delivered, and 10 in each turret, once the inserter at the hub works.
+
+| Live, lab server, one client (2.1.28, load average 20 to 30) | Result |
+|---|---|
+| New platform, loads put into the hub by script as `next` names them | 11 calls, 4 of them build, 106 s in the tool, longest 43 s; 13 rockets; all 109 things and 329 tiles as in the file |
+| Every part in the hub before the first call | 3 build calls, 98 s; 200 iron plates and all spares still in the hub |
+| Stopped after 15 s, twice, once with an inserter's filters open | view left, the inserter faced away from the hub; the next calls finished it |
+| A wrong recipe, a missing one and a wrong filter on the standing ship | named, set right in one call of 5 s |
+| One flight to Vulcanus and back, fuel and magazines by script | 112 s and 128 s, no damage, nothing lost, 687 magazines used beside 27 over Vulcanus |
+
+Not tested: the loads carried by real rockets, and a small model making the calls.
 
 The remote view hides the character, so it is watched, only through what that view shows: a new attack alert within 60 tiles
 of the character (raised in the last 10 s), lost health or shield (of armour that has one) or an urgent order ends the call and

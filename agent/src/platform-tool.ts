@@ -1,6 +1,7 @@
 // The platform_build tool: ghosts on a space platform from the ground, what is missing and the rockets it takes
-// (rig/src/routines/platform-build.ts).
+// (rig/src/routines/platform-build.ts), from rows of its own or from a ready layout by name (rig/data/platforms).
 import { platformBuild, MAX_FILTERS, PLATFORM_BUILD, PLATFORM_SECONDS, type BuildHands, type Entry } from '../../rig/src/routines/platform-build.ts';
+import { layoutNames, readLayout } from '../../rig/src/routines/platform-layout.ts';
 import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 
@@ -36,11 +37,13 @@ export const platformTool = (watch: Tool['watch'], build: typeof platformBuild =
   name: 'platform_build',
   description:
     'Look at or build on your space platform from the ground (remote view): ghosts of foundation and machines, which the hub builds from what rockets brought; also upgrades, modules, removal; ' +
-    'says what is placed and what is still to be launched. dry_run true only looks. Layout and steps: playbook rocket-and-platform.',
+    'says what is placed and what is still to be launched. dry_run true only looks. Layout and steps: playbook rocket-and-platform. ' +
+    'With layout it builds a whole ready ship: each call does the next part (up to a minute), says how far it is and what to send up next; repeat until finished.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['platform', 'entities', 'dry_run'],
+    type: 'object', additionalProperties: false, required: ['platform', 'layout', 'entities', 'dry_run'],
     properties: {
       platform: { type: 'string', description: 'Empty when there is one.' },
+      layout: { type: 'string', description: `A ready plan by name, then entities is []: ${layoutNames().join(', ')}. Empty: entities is the plan.` },
       entities: loose({
         type: 'array', description: 'The plan; x, y in tiles from the hub middle (y south).',
         items: {
@@ -59,7 +62,7 @@ export const platformTool = (watch: Tool['watch'], build: typeof platformBuild =
           },
         },
       }),
-      dry_run: { type: 'boolean', description: 'true: only look.' },
+      dry_run: { type: 'boolean', description: 'true: only look; with layout also all loads still to send, as cargo for launch_rocket, and the parts to make.' },
     },
   },
   routine: { name: PLATFORM_BUILD.name, version: PLATFORM_BUILD.version },
@@ -69,9 +72,12 @@ export const platformTool = (watch: Tool['watch'], build: typeof platformBuild =
   async run(h, i) {
     const read = planRows(i.entities);
     if ('error' in read) return { ok: false, reason: read.error };
+    const name = String(i.layout ?? '').trim(), layout = name ? readLayout(name) : undefined;
+    if (layout && 'error' in layout) return { ok: false, reason: layout.error };
+    if (layout && read.rows.length) return { ok: false, reason: 'give layout or entities, not both: nothing was placed. Next: entities [] with the layout, or layout "" with your rows' };
     try {
       return await build(powerHands(h) as unknown as BuildHands, {
-        platform: String(i.platform ?? '').trim() || undefined, entities: read.rows, dryRun: i.dry_run === true,
+        platform: String(i.platform ?? '').trim() || undefined, entities: read.rows, ...(layout ? { layout } : {}), dryRun: i.dry_run === true,
       }) as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);

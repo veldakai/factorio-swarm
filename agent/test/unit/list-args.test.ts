@@ -53,7 +53,7 @@ test('the whole plan of the playbook reaches the routine, as objects or as JSON 
   const rows = plan();
   assert.equal(rows.length, 36);
   for (const entities of [rows, rows.map((r) => JSON.stringify(r)), JSON.stringify(rows)]) {
-    const { t, got } = tool(), input = { platform: '', entities, dry_run: false };
+    const { t, got } = tool(), input = { platform: '', layout: '', entities, dry_run: false };
     assert.equal(validateInput(t.input_schema, input), null);
     assert.equal((await t.run(hands, input)).ok, true);
     assert.deepEqual(got, [rows]);
@@ -63,15 +63,30 @@ test('the whole plan of the playbook reaches the routine, as objects or as JSON 
 test('an optional field sent as null is not given; filters arrive as a list', async () => {
   const { t, got } = tool();
   const row = { name: 'inserter', x: 0, y: 0 };
-  assert.equal((await t.run(hands, { platform: '', dry_run: false, entities: [{ ...row, direction: null, recipe: null, w: null, h: null, filters: null }, { ...row, filters: ['stone'] }] })).ok, true);
+  assert.equal((await t.run(hands, { platform: '', layout: '', dry_run: false, entities: [{ ...row, direction: null, recipe: null, w: null, h: null, filters: null }, { ...row, filters: ['stone'] }] })).ok, true);
   assert.deepEqual(got, [[row, { ...row, filters: ['stone'] }]]);
   for (const filters of [[], ['a', 'b', 'c', 'd', 'e', 'f'], 'stone', [1]]) assert.ok('error' in planRows([{ ...row, filters }]), JSON.stringify(filters));
   assert.ok('error' in planRows([{ ...row, x: null }]));
 });
 
+test('a layout goes by name; a wrong one lists the known ones, one beside rows is refused, and neither reaches the routine', async () => {
+  const got: { layout?: { name: string }; entities?: unknown[]; dryRun?: boolean }[] = [];
+  const t = platformTool(undefined, (async (_h: unknown, o: (typeof got)[number]) => { got.push(o); return { ok: true }; }) as never);
+  const input = { platform: '', layout: 'vulcanus-ship', entities: [], dry_run: true };
+  assert.equal(validateInput(t.input_schema, input), null);
+  assert.deepEqual(t.input_schema.required, ['platform', 'layout', 'entities', 'dry_run']); // required: the budget of optional parameters is spent
+  assert.equal((await t.run(hands, input)).ok, true);
+  assert.deepEqual([got.length, got[0].layout?.name, got[0].entities, got[0].dryRun], [1, 'vulcanus-ship', [], true]);
+  const wrong = await t.run(hands, { ...input, layout: 'ship' });
+  assert.match(String(!wrong.ok && wrong.reason), /no layout is called "ship"; there is: .*vulcanus-ship/);
+  const both = await t.run(hands, { ...input, entities: [{ name: 'inserter', x: 0, y: 0 }] });
+  assert.match(String(!both.ok && both.reason), /layout or entities, not both/);
+  assert.equal(got.length, 1);
+});
+
 test('modules and remove arrive; a row with them in another shape is refused', async () => {
   const { t, got } = tool(), row = { name: 'assembling-machine-3', x: 1.5, y: 6.5 };
-  assert.equal((await t.run(hands, { platform: '', dry_run: false, entities: [{ ...row, modules: '["speed-module"]', remove: null }, { ...row, modules: null, remove: true }] })).ok, true);
+  assert.equal((await t.run(hands, { platform: '', layout: '', dry_run: false, entities: [{ ...row, modules: '["speed-module"]', remove: null }, { ...row, modules: null, remove: true }] })).ok, true);
   assert.deepEqual(got, [[{ ...row, modules: ['speed-module'] }, { ...row, remove: true }]]);
   for (const more of [{ modules: 'speed-module' }, { modules: [1] }, { remove: 'yes' }]) assert.ok('error' in planRows([{ ...row, ...more }]), JSON.stringify(more));
 });
@@ -80,7 +95,7 @@ test('a wrong row is named with the right form, and the routine is not called', 
   const good = { name: 'inserter', x: 0, y: 0 };
   for (const bad of ['crusher', '{"name": "crusher"}', 5, null, [], { x: 1, y: 1 }, { name: 'crusher', x: '1', y: 1 }, { ...good, w: 'wide' }]) {
     const { t, got } = tool();
-    const r = await t.run(hands, { platform: '', entities: [good, bad], dry_run: false });
+    const r = await t.run(hands, { platform: '', layout: '', entities: [good, bad], dry_run: false });
     assert.match(String(!r.ok && r.reason), /^entities row 2 is wrong, nothing was placed: .*\{"name": "crusher", "x": -6, "y": -2\.5\}[^\n]*$/);
     assert.deepEqual(got, []);
   }

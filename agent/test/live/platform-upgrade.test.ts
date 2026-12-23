@@ -15,7 +15,7 @@ await truth('return 1').catch(() => truth('return 1'));
 const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any);
 const tools = defaultTools({});
 const build = async (entities: unknown[], dry_run = false) => {
-  const t0 = Date.now(), r = (await callTool(tools.get('platform_build')!, hands, { platform: '', entities, dry_run }, { limitMs: 600_000 })).result as any;
+  const t0 = Date.now(), r = (await callTool(tools.get('platform_build')!, hands, { platform: '', layout: '', entities, dry_run }, { limitMs: 600_000 })).result as any;
   console.log(`${((Date.now() - t0) / 1000).toFixed(1)} s`, JSON.stringify({ ok: r.ok, reason: r.reason, problems: r.problems, changes: r.changes, stands: r.stands, ghosts: r.ghosts, send: r.send, line: r.line, next: r.next }));
   return r;
 };

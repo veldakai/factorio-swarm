@@ -63,6 +63,8 @@ plant, t tank, p pipe, V thruster, f furnace, A assembler, s solar panel, = belt
 | `machines-belts-pipes` | |
 | `other-inserters` | last |
 
+`platform_build` with `layout` "vulcanus-ship" does all of this, see [Layouts](routines.md#layouts).
+
 Build nothing, foundation included, south of the thruster. Send the spares last.
 
 **No holes.** The game refuses the foundation tile that would close a ring around empty space, and says nothing: its

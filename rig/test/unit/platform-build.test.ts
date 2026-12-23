@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fitZoom, floorBuilt, misfits, moduleSteps, overStanding, riskyTurns, toRemove, needs, normalize, platformBuild, runs, shipping, loads, snap, filtersShown, spills, throwers, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
 import { ATTACK_GAP } from '../../src/routines/platform-view.ts';
 import { stoppable } from '../../src/cancel.ts';
+import type { Layout } from '../../src/routines/platform-layout.ts';
 import { DANGER, ALERT_TILES, type Proto, type Surface } from '../../src/routines/platform-look.ts';
 import { hasLua, runLua, type World } from './lua-fake.ts';
 
@@ -83,7 +84,7 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 const WALL = { key: 'entity_under_attack 5 0', d: 5, fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean; full?: boolean; blind?: boolean };
+type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; locked?: string[]; noSelect?: boolean; full?: boolean; blind?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false, window: null as Surface['things'][number] | null };
   const things = o.things ?? [];
@@ -104,6 +105,7 @@ function fake(o: FakeOptions = {}) {
   const reply = (lua: string): unknown => {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
     if (lua.includes('physical_position')) return { health: o.health === undefined ? 300 : o.health, shield: o.shield, now: o.now ?? 0, alerts: o.alerts ?? [] };
+    if (lua.includes('not r.enabled')) return o.locked ?? [];
     if (lua.includes('A.label')) { sent.push('cells'); return { names: o.cells ?? [], tab: 0, first: true }; }
     if (lua.includes('cursor_ghost')) { const t = o.blind ? undefined : things.find(hit); return { ...state, selected: t && (t.ghost ? 'entity-ghost' : t.name), at: t && { x: t.x, y: t.y }, zoom: 0.5, tick: 1 }; }
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
@@ -607,7 +609,7 @@ test('the playbook says how the cargo is made and that each launch needs a new r
   assert.match(text, /foundation is 20 steel-plate and 20 copper-cable, made by you with `craft` or in an assembling machine/);
   assert.match(text, /next one needs 50 new parts/);
   assert.match(text, /the rocket is ready to launch/);
-  assert.equal(text.trimEnd().split('\n').length, 60);
+  assert.equal(text.trimEnd().split('\n').length, 66);
 });
 
 test('the line says the free slots of the hub; at five or fewer also the biggest stacks and how to free them', async () => {
@@ -651,4 +653,87 @@ test('an inserter upgrade without direction is refused; with it, a call after a 
 
 test('removing the hub is refused', async () => {
   await refusedTwice([HUB_THING], [{ name: 'space-platform-hub', x: 0, y: 0, remove: true }], /the hub is not removed/);
+});
+
+const layout = (more: Partial<Layout> = {}): Layout => ({ name: 'small', hub: {}, spares: {}, groups: [
+  { name: 'foundation', rows: [{ name: FOUNDATION, x: 0, y: 0 }] },
+  { name: 'filtered', rows: [{ name: 'inserter', x: 4.5, y: 0.5, direction: 'west', filters: ['pipe'] }] },
+  { name: 'others', rows: [{ name: 'inserter', x: 4.5, y: 2.5 }, { name: 'inserter', x: 4.5, y: 3.5 }] },
+], ...more });
+const others = (): Layout => layout({ groups: layout().groups.filter((g) => g.name !== 'filtered') });
+const HUB_ROW = { name: 'space-platform-hub', ghost: false, x: 0, y: 0, dir: 0, w: 8, h: 8 };
+
+test('a layout, dry run: how far it is, the loads and the counts, and no click', async () => {
+  const f = fake({ stock: { inserter: 1 }, things: [HUB_ROW] });
+  const r = await platformBuild(f.h, { layout: layout({ spares: { crusher: 1 } }), dryRun: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.line!, /^foundation 1 of 1, filtered 0 of 1, others 0 of 2/);
+  assert.equal(r.finished, false);
+  assert.deepEqual(r.loads, [{ rockets: 1, kg: 140, cargo: [{ item: 'inserter', count: 2 }, { item: 'crusher', count: 1 }] }]);
+  assert.deepEqual(r.make, { inserter: 2, crusher: 1 });
+  assert.match(r.next!, /^call platform_build with layout small and dry_run false\. After that send up: launch_rocket, target one, cargo \[\{"item":"inserter","count":2\},/);
+  assert.ok(!f.sent.includes('click'));
+  assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+});
+
+test('a layout places what is left; a call without time places nothing and says to call again; the next one goes on', async () => {
+  const f = fake({ stock: { inserter: 2 }, things: [HUB_ROW], hand: 'inserter', cells: ['inserter'], builds: true });
+  const none = await platformBuild(f.h, { layout: others(), seconds: -1 });
+  assert.deepEqual([none.ok, none.placed, f.things.length], [true, 0, 1]);
+  assert.match(none.next!, /^call platform_build with layout small and dry_run false/);
+  const r = await platformBuild(f.h, { layout: others() });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual([r.placed, r.finished], [2, true]);
+  assert.match(r.line!, /^finished: foundation 1 of 1, others 2 of 2/);
+  assert.match(r.next!, /platform_go \(playbook ship-flight\)/);
+  const again = await platformBuild(f.h, { layout: others() });
+  assert.deepEqual([again.placed, again.finished, f.things.length], [0, true, 3]);
+});
+
+test('a filtered inserter of a layout is laid with its back to the hub, and without its filters no other inserter follows', async () => {
+  const f = fake({ stock: { inserter: 3 }, things: [HUB_ROW], hand: 'inserter', cells: ['inserter'], builds: true });
+  const turns = () => f.sent.filter((x) => x === 'rotate').length;
+  const r = await platformBuild(f.h, { layout: layout() });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /the filters could not be set/);
+  assert.equal(f.things.length, 2); // the hub and this one
+  assert.equal(turns(), 0); // it is turned to the hub only with its filters
+  assert.match(r.wrong!.join(), /lacks its filters \(pipe\)/);
+  assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+});
+
+test('a layout over other machines is refused, names them and changes nothing', async () => {
+  for (const dryRun of [true, false]) {
+    const f = fake({ stock: { inserter: 3 }, things: [HUB_ROW, { name: 'crusher', ghost: false, x: 4, y: 2.5, dir: 0, w: 2, h: 3 }], hand: 'inserter', cells: ['inserter'] });
+    const r = await platformBuild(f.h, { layout: others(), dryRun });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, /small does not fit on one, nothing was changed: in the way: crusher 4,2.5 where inserter goes/);
+    assert.deepEqual(r.in_the_way, ['crusher 4,2.5 where inserter goes']);
+    assert.doesNotMatch(r.next ?? '', /same layout/); // the same call would be refused again
+    assert.ok(!f.sent.includes('click') && !f.sent.includes('right'));
+    assert.equal(f.things.length, 2);
+  }
+});
+
+test('a part that is not researched is left out and named; what the hub is still building is said', async () => {
+  const f = fake({ things: [HUB_ROW], hand: 'inserter', cells: ['inserter'], locked: ['inserter'] });
+  const r = await platformBuild(f.h, { layout: others() });
+  assert.deepEqual([r.ok, r.placed], [true, 0]);
+  assert.match(r.problems![0], /not researched yet, so left out: inserter/);
+  assert.match(r.next!, /Research first what opens inserter/);
+  const g = fake({ things: [HUB_ROW, ...[2.5, 3.5].map((y) => ({ name: 'inserter', ghost: true, x: 4.5, y, dir: 0, w: 1, h: 1 }))], stock: { inserter: 2 } });
+  assert.match((await platformBuild(g.h, { layout: others(), dryRun: true })).next!, /^the hub is building from its stock/);
+});
+
+test('an attack while a layout is built ends the call; what stands stays for the next one', async () => {
+  const o: FakeOptions = { stock: { inserter: 2 }, things: [HUB_ROW], hand: 'inserter', cells: ['inserter'], builds: true };
+  const f = fake(o), click = f.h.click;
+  f.h.click = (async (p: { x: number; y: number }) => { const r = await click(p); o.alerts = [WALL]; return r; }) as typeof click;
+  const r = await platformBuild(f.h, { layout: others() });
+  assert.equal(r.interrupted, 'alarm');
+  assert.match(r.next!, /call again with the same layout/);
+  assert.equal(f.things.length, 2);
+  o.alerts = [];
+  f.h.click = click;
+  assert.equal((await platformBuild(f.h, { layout: others() })).finished, true);
 });

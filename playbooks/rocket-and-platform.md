@@ -1,7 +1,7 @@
 ---
 name: rocket-and-platform
-version: 12
-description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, and what comes after.
+version: 13
+description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the ship to Vulcanus as a ready layout, and what comes after.
 applies: starter-base-60, builder
 ---
 # From the silo to the first platform (2.1.28, no modules)
@@ -13,7 +13,7 @@ Silo: 1000 steel-plate, 1000 concrete, 200 processing-unit, 200 electric-engine-
 ## Space science on the platform
 Makes space science packs about 2 minutes after it stands (tested over Nauvis). No belts: inserters pass everything to and from the hub; the furnace feeds the assembler directly. To bare platform: 171 foundation (4 rockets), then in 2 mixed rockets 13 solar-panel, 2 asteroid-collector, 3 crusher, 12 inserter, 1 electric-furnace, 1 assembling-machine-2. Foundation first, then solar.
 1. Load: `launch_rocket`, target the platform's name, cargo the item, count 0 (what your bag has, one ton a rocket). Mixed cargo saves rockets: cargo as a list of item and count, `dry_run` says its weight; it flies only when the hub has room for all. First space-platform-foundation, 50 a rocket. Wait for the arrival. A full hub takes no rocket: `orbital_drop` frees it, one item kind per call (a mixed hub needs one call per kind).
-2. Call `platform_build` with all rows below as `entities`, `dry_run` false. It places what it can and says what is still to be launched. `dry_run` true only looks.
+2. Call `platform_build` with all rows below as `entities`, `layout` empty, `dry_run` false. It places what it can and says what is still to be launched. `dry_run` true only looks.
 3. Repeat from 1 until it says nothing is open. Collectors wait for their foundation; each faces empty space with its front row.
 4. Overflow, last: chunks fill the hub. With no inserter left in the hub, `platform_build` the row inserter 3.5, 4.5, north, `filters` metallic-asteroid-chunk, carbonic-asteroid-chunk, oxide-asteroid-chunk: it throws them into space. Only then launch 1 inserter for it.
 5. More packs (the assembler makes 15 a minute): `platform_build` the row assembling-machine-3, 1.5, 6.5, `modules` four times speed-module, over the old one: up to 45 a minute, the recipe stays. It draws 1.1 MW, so first add space-platform-foundation 7, 4, w 9, h 6 and 6 solar-panel at x 8.5, 11.5, 14.5 and y 5.5, 8.5. Launch what it names, then call again. `remove` true in a row takes a ghost or a machine away.
@@ -58,3 +58,9 @@ Makes space science packs about 2 minutes after it stands (tested over Nauvis). 
 | solar-panel | -5.5 | 1.5 | |
 
 The science packs lie in the hub. `place` a cargo-landing-pad (25 steel-plate, 10 processing-unit, 200 concrete) and call `pad_request` once: item space-science-pack, count 200. From then on the platform sends them down by itself; inserters take them out of the pad, onto a belt to the labs. `orbital_drop` is for other goods, or without a pad. Ore, carbon and ice pile up in the hub too. Thrusters need 500 each of red, green, blue and space science. The map is won at the solar system edge: Nauvis, Gleba or Fulgora (15000 km), Aquilo (30000 km), then 100000 km; its technology takes every science pack but promethium.
+## The ship to Vulcanus
+A platform of its own, never one that makes packs (the tool refuses that and names what is in the way). `platform_build` with `layout` "vulcanus-ship" and `entities` [] knows every row, recipe and filter; you type none.
+1. One starter pack, `launch_rocket` target "new". Then `dry_run` true: `make` is all to make on the ground (about 330 foundation, 300 firearm-magazine, spares), `loads` the 13 rockets in their order. Start the foundation early, it is 6600 steel-plate.
+2. `dry_run` false, again while `next` says so (3 calls of up to 45 s): all of it as ghosts, inserters with their filters. Do this before the first load.
+3. Send `loads` in order: each `cargo` goes into `launch_rocket` as it is. The hub builds by itself; after a load do what `next` says (the collectors want one more call once the floor stands).
+4. `line` says "finished" and `next` names no load: `platform_go`, playbook ship-flight.
