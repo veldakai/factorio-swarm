@@ -1060,3 +1060,4 @@
 {"at":"2026-12-23T06:46:35.308Z","item":"boiler-signs","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing 6 review findings on boiler signs"}
 {"at":"2026-12-23T06:47:26.990Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"revert rejected core defence landing; smallest rule for simultaneous attacks and repeated stops"}
 {"at":"2026-12-23T06:47:51.698Z","item":"fight-crowd","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fight weighs the crowd before walking in"}
+{"at":"2026-12-23T06:59:00.984Z","item":"boiler-signs","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix 3f847fb2"}
