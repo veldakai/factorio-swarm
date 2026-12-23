@@ -33,15 +33,15 @@ if s.planet then
   placed = g.autoplace_settings and g.autoplace_settings.entity and g.autoplace_settings.entity.settings or {}
 end
 local o = {}
-for name, e in pairs(prototypes.get_entity_filtered{{filter = 'type', type = A.type}}) do
-  local m = e.mineable_properties
+for name, proto in pairs(prototypes.get_entity_filtered{{filter = 'type', type = A.type}}) do
+  local m = proto.mineable_properties
   local burns = false -- mined, it leaves a fire that spreads and kills whoever stands there (the flaming ash tree)
-  for _, left in pairs(e.remains_when_mined or {}) do burns = burns or left.type == 'fire' end
+  for _, left in pairs(proto.remains_when_mined or {}) do burns = burns or left.type == 'fire' end
   if m.minable and m.products and not burns then
     local gives, fits = {}, A.word ~= nil and ('-' .. name .. '-'):find('-' .. A.word .. '-', 1, true) ~= nil
     for _, p in ipairs(m.products) do gives[#gives + 1] = p.name if p.name == A.gives then fits = true end end
     if fits then
-      local a = e.autoplace_specification
+      local a = proto.autoplace_specification
       o[#o + 1] = {name = name, time = m.mining_time, gives = gives, here = placed[name] ~= nil or (a ~= nil and a.control ~= nil and controls[a.control] ~= nil)}
     end
   end
