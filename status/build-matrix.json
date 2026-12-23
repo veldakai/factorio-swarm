@@ -333,7 +333,7 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing af2d3bb"
+          "note": "fixing review findings: walk memory refusals, fogged nests"
         },
         {
           "id": "order-done",
@@ -825,7 +825,7 @@
           "title": "The team finds and clears foreign items that block a belt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "lane-aware judge, splitter branches, split the belt read"
+          "note": "landed 41a0df6, awaiting review"
         }
       ]
     },

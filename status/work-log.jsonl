@@ -849,3 +849,5 @@
 {"at":"2026-12-23T01:35:37.552Z","item":"upkeep-near","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed 76823b8, ready for review"}
 {"at":"2026-12-23T01:35:54.321Z","item":"upkeep-near","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 3a07ebc..a64b1e7 power episode"}
 {"at":"2026-12-23T01:36:12.116Z","item":"team-answers","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"hear answering teammates; board_request chest lookup"}
+{"at":"2026-12-23T01:38:20.424Z","item":"belt-junk","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"landed 41a0df6, awaiting review"}
+{"at":"2026-12-23T01:38:30.726Z","item":"walk-detour","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fixing review findings: walk memory refusals, fogged nests"}
