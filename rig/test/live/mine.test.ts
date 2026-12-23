@@ -13,6 +13,8 @@ const { p, truth } = ctx;
 const hands = Object.assign(p, { looks: new Looks(p) });
 after(async () => { await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {}); p.close(); ctx.rcon.close(); });
 const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
+// A fresh server answers the first command with an achievements warning and no result: ask until it answers.
+for (let i = 0; ; i++) if (await truth('return true').then(() => true, (e) => { if (i >= 4) throw e; return false; })) break;
 const short = (r: object) => JSON.stringify({ ...r, built: undefined });
 
 test('14 drills on a narrow patch: powered, ore on both lanes of the output tile; a second call only looks', async (t) => {
@@ -25,6 +27,9 @@ test('14 drills on a narrow patch: powered, ore on both lanes of the output tile
     local tiles = {} for x = ${o.x - 50}, ${o.x + 50} do for y = ${o.y - 50}, ${o.y + 50} do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
     for _, e in ipairs(s.find_entities_filtered{area = box}) do if e.valid and e.type ~= 'character' then e.destroy() end end
     for x = ${o.x - 6}, ${o.x + 5} do for y = ${o.y - 12}, ${o.y + 11} do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 5000} end end
+    -- trees and a rock on the patch, as a forest edge has them
+    for x = -6, 5, 2 do for y = -12, 11, 2 do s.create_entity{name = 'tree-01', position = {${o.x} + x + 0.5 + (y % 4) / 4, ${o.y} + y + 0.5}} end end
+    s.create_entity{name = 'big-rock', position = {${o.x} + 2, ${o.y} + 2}}
     P.teleport({${o.x - 16}, ${o.y}}) P.force.chart(s, box)
     for n, c in pairs{['electric-mining-drill'] = 14, ['transport-belt'] = 120, ['underground-belt'] = 4, splitter = 2, ['small-electric-pole'] = 20} do P.insert{name = n, count = c} end
     return true`);
@@ -33,6 +38,7 @@ test('14 drills on a narrow patch: powered, ore on both lanes of the output tile
   const dry = await buildMine(hands, { ...want, dryRun: true });
   assert.ok(dry.ok, short(dry));
   t.diagnostic('dry run: ' + short(dry));
+  assert.ok(dry.oreTotal! > 0 && dry.hours! > 0, short(dry)); // amounts were read by hovering
   const r = await buildMine(hands, want);
   t.diagnostic(short(r));
   assert.ok(r.ok, short(r));

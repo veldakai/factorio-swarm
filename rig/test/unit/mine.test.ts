@@ -1,7 +1,7 @@
 // Unit: the build_mine planner on drawn patches.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entriesOf, planMine, type MinePlan, type MineSurvey, type Stand } from '../../src/routines/mine.ts';
+import { entriesOf, planMine, sampleTiles, type MinePlan, type MineSurvey, type Stand } from '../../src/routines/mine.ts';
 import { groundOf, TAKEN } from '../../src/routines/belt-route.ts';
 
 const IRON = 'iron-ore';
@@ -84,8 +84,9 @@ test('a half-built mine is completed: what stands is kept in the plan', () => {
     name: e.name, x: e.x, y: e.y, direction: e.direction ?? null,
     type: e.name === 'electric-mining-drill' ? 'mining-drill' : e.name === 'small-electric-pole' ? 'electric-pole' : 'transport-belt',
   }));
-  const again = plan(survey([[IRON, round]], [], standing));
+  const again = plan(survey([[IRON, round]], [], standing), { mine: new Set(first.drills.map((d) => `${d.x},${d.y}`)) } as any);
   assert.equal(again.standing, half.length);
+  assert.equal(again.others, 0);
   assert.deepEqual(entriesOf(again), entriesOf(first));
 });
 
@@ -97,4 +98,49 @@ test('an exit tile: the output belt is led there', () => {
 test('no ore at the point is a reason, not a plan', () => {
   const r = planMine(survey([[IRON, round]]), { ...wish, ore: 'coal' });
   assert.ok(!r.ok && /no coal seen/.test(r.reason));
+});
+
+test("standing drills of others are not counted: the number asked for is placed new", () => {
+  const first = plan(survey([[IRON, round]]), { drills: 6 });
+  const theirs: Stand[] = [
+    ...first.drills.slice(0, 4).map((e) => ({ name: e.name, type: 'mining-drill', x: e.x, y: e.y, direction: e.direction! })),
+    ...first.belts.map((e) => ({ name: e.name, type: 'transport-belt', x: e.x, y: e.y, direction: e.direction! })),
+  ];
+  const p = plan(survey([[IRON, round]], [], theirs), { drills: 6 });
+  assert.equal(p.drills.length, 6);
+  assert.equal(p.others, 4);
+  for (const d of p.drills) assert.ok(!theirs.some((t) => t.x === d.x && t.y === d.y));
+  assert.match(p.notes.join(' '), /4 drills that stand/);
+});
+
+/** Samples every 4 tiles with the amount given by y. */
+const sampled = (amount: (y: number) => number) => { const out = []; for (let x = -12; x <= 12; x += 4) for (let y = -20; y <= 20; y += 2) out.push({ x, y, amount: amount(y) }); return out; };
+
+test('rows are ranked by the ore amount, not by tiles: a poor wide part loses to a rich narrow one', () => {
+  const w = survey([[IRON, (x, y) => rect(-9, -18, 9, -4)(x, y) || rect(-4, -3, 4, 18)(x, y)]]);
+  w.amounts = sampled((y) => (y > 0 ? 5000 : 200));
+  const p = plan(w, { drills: 6, at: { x: 0, y: 0 } });
+  sound(p);
+  for (const d of p.drills) assert.ok(d.y > 0, `drill at ${d.x},${d.y} is on the poor side`);
+  assert.ok(p.oreTotal! > 100_000);
+  assert.equal(p.hours, Math.round(p.oreTotal! / p.perMinute / 6) / 10);
+});
+
+test('rows that would run dry within 30 minutes are left out, and the result says so', () => {
+  const w = survey([[IRON, rect(-4, -18, 4, 18)]]);
+  w.amounts = sampled((y) => (y > 0 ? 5000 : 5));
+  const p = plan(w, { drills: 30 });
+  assert.ok(p.drills.length < 30);
+  assert.match(p.notes.join(' '), /run dry/);
+  w.amounts = sampled(() => 5);
+  const r = planMine(w, wish);
+  assert.ok(!r.ok && /mined out/.test(r.reason));
+});
+
+test('sample tiles are few, on free ore only', () => {
+  const patch = new Set<string>();
+  for (let x = 0; x < 60; x++) for (let y = 0; y < 60; y++) patch.add(`${x},${y}`);
+  const got = sampleTiles(patch, new Set(['2,2']));
+  assert.ok(got.length > 3 && got.length <= 24);
+  assert.ok(!got.some((p) => p.x === 2.5 && p.y === 2.5));
 });

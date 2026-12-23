@@ -1074,8 +1074,9 @@ export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => cha
   name: 'build_mine',
   description:
     `Build a mine of ${MINE_MIN} to ${MINE_MAX} electric mining drills on an ore patch: belts across it with drills on both sides, small poles that power them, and one output belt (both lanes) to route_belt on from. ` +
-    'Give the ore, a point on the patch and the side the output leaves to. It takes the richest rows first, skips places that would also mine another ore, and keeps what stands already, so the same call completes a half-built mine. ' +
-    'Ask first with dry_run true: needs (all parts), missing (what your bag lacks: nothing is built then), output (the last belt tile and the way it runs) and ore_per_minute. ' +
+    'Give the ore, a point on the patch and the side the output leaves to. It hovers a few ore tiles to read their amounts, takes the richest rows first, leaves out rows that would run dry within 30 minutes and places that would also mine another ore, and clears trees and rocks in the way. ' +
+    'drills is the number of NEW drills: drills that stand on the patch already are not counted. Only the same call again, with the same arguments, counts its own drills and completes a half-built mine. ' +
+    'Ask first with dry_run true: needs (all parts), missing (what your bag lacks: nothing is built then), output (the last belt tile and the way it runs), ore_per_minute, and ore_total with estimated_hours (estimated from the hovered tiles). drills_placed and drills_already_there say what happened. ' +
     'After building it walks past the drills and returns drills_by_status, wrong (each drill that does not work, where it drops, the nearest pole when it has no power) and output_lanes. ' +
     'It does not connect power: join its poles to the electric network, then route_belt the output, then turrets.',
   input_schema: schema({
@@ -1105,6 +1106,8 @@ export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => cha
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}),
       ...(r.output ? { output: { tile: pos1(r.output.position), runs: r.output.direction }, drills: r.drills, belts: r.trunks, ore_per_minute: r.orePerMinute } : {}),
+      ...(r.oreTotal === undefined ? {} : { ore_total: r.oreTotal, estimated_hours: r.hours }),
+      drills_placed: r.placed['electric-mining-drill'] ?? 0, drills_already_there: r.drillsThere ?? 0, ...(some(r.cleared) ? { cleared: r.cleared } : {}),
       ...(some(r.needs) ? { needs: r.needs } : {}), ...(some(r.missing) ? { missing: r.missing } : {}), placed: r.placed, already_there: r.already, ...failedOut(r.failed),
       ...(r.check ? { drills_by_status: r.check.status, ...(r.check.wrong.length ? { wrong: r.check.wrong.slice(0, 8), wrong_total: r.check.wrong.length } : {}), ...(r.check.output ? { output_lanes: r.check.output } : {}) } : {}),
       ...(r.notes.length ? { notes: r.notes } : {}), ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,

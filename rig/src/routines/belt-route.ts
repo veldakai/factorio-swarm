@@ -407,7 +407,7 @@ export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline:
     if (signal?.aborted) return stopped(stopReason(signal)!);
     const left = (o.deadline - o.now()) / 1000;
     if (left < 5) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }
-    const r: PlanResult = await buildPlan(h, { entities: part, maxSeconds: Math.min(left, 30 + 2 * part.length), now: o.now, ...(signal ? { signal } : {}) });
+    const r: PlanResult = await buildPlan(h, { entities: part, maxSeconds: left, now: o.now, ...(signal ? { signal } : {}) });
     add(b.placed, billOf(r.placed)); add(b.cleared, r.started ? r.clear : {});
     b.already += r.already.length; b.turned += r.rotated.length; b.failed.push(...r.failed);
     if (r.belts_repaired) (b.belts_repaired ??= []).push(...r.belts_repaired);
