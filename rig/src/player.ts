@@ -146,7 +146,7 @@ const DROP_MAX = 50; // presses of the drop-item key per insert, so the most one
 const TURRET_FIRST = 10; // magazines each turret gets before any gets more (what a gun turret is given in play)
 const BURST_GAP_MS = 35;
 const TURRET_SPREAD = 30; // turrets farther than this from the first one of a call are not walked to
-const TURRET_SEEN_MS = 30_000; // a turret seen to hold enough is not opened again for this long
+const TURRET_SEEN_MS = 4000; // a turret seen to hold enough is not opened again for this long (never with an enemy near)
 const TURRET_CLEAR_TILES = 40; // more than the first go in only with no enemy on screen this close
 const BURST = 10; // presses of the drop-item key sent in a row into a turret before the count is read again
 /** How long insert_into counts out fuel before it puts in an easy number instead. */
@@ -1021,6 +1021,7 @@ export class Player {
    * to half a tile (a rounded coordinate): the nearest entity of that name there is mined.
    */
   async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number> }>> {
+    if (target.name === 'gun-turret') this.seenTurrets?.clear();
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: await this.noCharacter() };
     // An open GUI covers the cursor and the world action would fail as "not selectable": close it, as a player would.
@@ -1310,6 +1311,7 @@ export class Player {
    * walk false: takes no step; a spot that cannot be clicked from here is 'out of reach'.
    */
   async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Dir; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Dir }>> {
+    if (item === 'gun-turret') this.seenTurrets?.clear();
     const info: { name: string | false; type?: string | false; rot: boolean } = await senses.query(this.bridge,
       'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, type = r and r.type or false, rot = r and r.supports_direction and true or false}',
       { item });
@@ -1886,7 +1888,7 @@ export class Player {
           const position = spots[i];
           if (level && had[i] === undefined && !got[i]) {
             const n = this.turretHeld(position, item);
-            if (n !== undefined && n >= each) had[i] = n; // seen full a moment ago: not opened, not walked to
+            if (n !== undefined && n >= each && !(await this.enemyNear())) had[i] = n; // seen full a moment ago: not opened, not walked to
           }
           if (failed.has(i) || holds(i) >= target) continue;
           current = i;
@@ -1905,6 +1907,7 @@ export class Player {
             r = w.ok ? await this.inReach(e) : w;
           }
           if (!r.ok) {
+            this.seenTurrets?.clear(); // it may be lost
             const stop = (r as { interrupted?: StopReason }).interrupted;
             if (stop) throw new Cancelled(stop);
             first ||= r.reason;
@@ -1934,7 +1937,7 @@ export class Player {
           const kind = kinds[i];
           if (level && had[i] === undefined) {
             const lies = old ? null : lay;
-            if (lies !== undefined) had[i] = lies && (lies.name === kind || (betterAmmo(lies.name, kind) && lies.count >= each)) ? lies.count : 0;
+            if (lies !== undefined) had[i] = lies?.count ?? 0; // whatever kind: it is what the turret holds
             if (had[i] !== undefined) this.noteTurret([position, centres[i]], lies?.name ?? kind, had[i]!);
             if (holds(i) >= target) continue;
           }

@@ -18,6 +18,7 @@ export const SIDE_MS = 40 * 60_000;
 const CLICK_X = 11, CLICK_Y = 5;
 /** This many enemies moving in one screen read are an attack; fewer are strays. */
 export const GROUP = 3;
+const LOT_TILES = 20;
 // Attack readings within this of the newest one are weighed together: a fight on two sides.
 const TOGETHER_MS = 60_000;
 // Attacks from two opposite sides within this: the body stays on a side that is not the latest group's, and goes round.
@@ -25,6 +26,7 @@ export const BOTH_SIDES_MS = 5 * 60_000;
 const VISITS = 'turret_visits';
 // The distance within which insert_into walks to no further turret (TURRET_CLEAR_TILES in rig/src/player.ts).
 const CLEAR_TILES = 40;
+const SWEEPS = 4;
 const KIND = 'attack_from', KEPT = 30, SIGHT_TILES = 100, NEAR = 4, REACH_STAND = 8.5, WALK_MAX = 250;
 const BASE = ['assembling-machine', 'furnace', 'mining-drill', 'lab', 'boiler', 'generator'];
 
@@ -50,10 +52,18 @@ export function noteAttackSide(memory: Memory | undefined, c: Pick<Combat, 'tick
     return [...list.filter((q) => q !== same && now.wall - q.at <= SIDE_MS), { ...at, at: now.wall, n: n + (same?.at === now.wall ? same.n : 0) }].slice(-KEPT);
   };
   const group = moving.reduce((n, e) => n + e.count, 0) >= GROUP;
-  for (const e of moving) {
-    const p = e.mean ?? e.nearest; // where the lot of them is: one nearer stray does not turn it
-    if (group) attacks = add(attacks, p, e.count);
-    else strays = add(strays, p, e.count);
+  // where the lots of them are, kinds together: two opposite ones stay two, and one stray beside a lot is a stray
+  const lots: (Pos & { count: number })[] = [];
+  for (const g of moving.flatMap((e) => e.groups ?? [{ ...(e.mean ?? e.nearest), count: e.count }])) {
+    const lot = lots.find((l) => dist(l, g) <= LOT_TILES);
+    if (!lot) { lots.push({ x: g.x, y: g.y, count: g.count }); continue; }
+    lot.count += g.count;
+    lot.x += (g.x - lot.x) * g.count / lot.count; lot.y += (g.y - lot.y) * g.count / lot.count;
+  }
+  const big = lots.some((l) => l.count >= GROUP);
+  for (const l of lots) {
+    if (group && (!big || l.count >= GROUP)) attacks = add(attacks, l, l.count);
+    else strays = add(strays, l, l.count);
   }
   for (const a of alarms) attacks = add(attacks, a, 1);
   memory.remember(KIND, 'me', { attacks, strays }, now);
@@ -82,6 +92,7 @@ async function safeDirection(h: Hands, block: Pos): Promise<Pos | undefined> {
   const attacks = known(side?.attacks);
   const newest = Math.max(...attacks.map((p) => p.at));
   const seen = attacks.length ? towards(block, attacks.filter((p) => newest - p.at <= TOGETHER_MS)) : towards(block, known(side?.strays));
+  if (attacks.length && !seen) return undefined; // attacked from all round or two opposite sides alike: no side is safer
   const from = seen ?? (nest && unit(block, nest));
   if (from) return { x: -from.x, y: -from.y };
   const base = await h.nearby(40, { center: block, types: BASE, resources: false, limit: 200 });
@@ -197,15 +208,37 @@ async function magazines(h: Hands): Promise<{ bag: number; gun: number } | undef
   return { bag: count(inv.value), gun: count((await h.looks.weapons())?.ammo ?? []) };
 }
 
-/** What each turret of the call gets, cut to what the body can spare and shared evenly; a refusal when that is nothing. */
-function spareOnly(input: Record<string, unknown>, turrets: Pos[], have: { bag: number; gun: number }): { refused: ToolResult } | { loads?: Load[]; note?: string } {
+/** When the spare magazines do not fill all: the level wanted and what may be given. */
+type Short = { level: number; spare: number };
+
+/**
+ * What each turret of the call gets; a refusal when nothing can be spared. Short of magazines, this is the even share for the first
+ * visit: what turrets did not need of it then goes to the emptiest (topUp).
+ */
+function spareOnly(input: Record<string, unknown>, turrets: Pos[], have: { bag: number; gun: number }): { refused: ToolResult } | { loads?: Load[]; note?: string; short?: Short } {
   const total = have.bag + have.gun, spare = total - OWN_MAGAZINES, n = turrets.length;
   if (spare <= 0) return { refused: { ok: false, reason: `not given: you have ${total} magazines in gun and bag and keep ${OWN_MAGAZINES} for your own gun; craft or fetch more first` } };
   const count = typeof input.count === 'number' ? Math.min(input.count, 50) : undefined;
   if (spare >= (count === undefined ? 200 : count * n)) return count === undefined ? {} : { loads: turrets.map((t) => ({ ...t, count })) };
   const give = Math.min(spare, 50 * n), each = Math.floor(give / n), more = give % n;
   const loads = turrets.map((t, k) => ({ ...t, count: each + (k < more ? 1 : 0) })).filter((l) => l.count > 0);
-  return { loads, note: `at most ${spare} given: you keep ${OWN_MAGAZINES} magazines for your own gun` };
+  return { loads, short: { level: count ?? 50, spare: give }, note: `at most ${spare} given: you keep ${OWN_MAGAZINES} magazines for your own gun` };
+}
+
+/** What a turret was seen to hold (unknown when the hover failed) and got in this call. */
+type Got = { holds?: number; moved: number };
+const key = (p: Pos) => `${p.x},${p.y}`;
+
+/** The spare magazines still carried, one by one to the emptiest turret below the level; one not opened yet counts as empty. */
+function topUp(turrets: Pos[], got: Map<string, Got>, short: Short): Load[] {
+  let left = short.spare - [...got.values()].reduce((n, g) => n + g.moved, 0);
+  const low = turrets.flatMap((t) => { const g = got.get(key(t)); const holds = g ? g.holds : 0; return holds !== undefined && holds < short.level ? [{ ...t, holds, count: holds }] : []; });
+  for (; left > 0; left--) {
+    const next = low.filter((l) => l.count < short.level).sort((a, b) => a.count - b.count)[0];
+    if (!next) break;
+    next.count++;
+  }
+  return low.filter((l) => l.count > l.holds).map(({ x, y, count }) => ({ x, y, count }));
 }
 
 /** n counts the calls; a turret that got less than asked has half less, so it comes before those filled by the same call. */
@@ -221,11 +254,12 @@ const stoodBehind = async (h: Hands, r: ToolResult): Promise<ToolResult> => ({ .
  * Loads the turrets from as few places as reach them all from their own depth or behind. The place behind is tried once: when
  * that walk fails, the rest is loaded as the tool always did it.
  */
-async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknown>, loads: Load[], asked: Pos[], block: Block | undefined, ctx: Parameters<Tool['run']>[2]): Promise<ToolResult> {
+async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknown>, loads: Load[], asked: Pos[], block: Block | undefined, ctx: Parameters<Tool['run']>[2], short?: Short): Promise<ToolResult> {
   let away: Pos | undefined, walked = false, near = '';
   let left = loads;
   const results: ToolResult[] = [];
-  const turrets: unknown[] = [];
+  const answers = new Map<string, object>(), got = new Map<string, Got>();
+  let stopped = false, sweeps = 1;
   const filled: Pos[] = [];
   const tried: (Pos & { moved: number; want: number })[] = [];
   const item = String(input.item), seen = visits(h.looks.memory);
@@ -237,10 +271,15 @@ async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknow
       results.push(r);
       const each = (r as { turrets?: unknown[] }).turrets;
       const holds = (k: number) => (each?.[k] as { holds?: number } | undefined)?.holds;
-      turrets.push(...(each ?? (r.ok && !rest.length ? [{ x: first!.x, y: first!.y, moved: r.moved }] : [])));
+      const listed = each ?? (r.ok && !rest.length ? [{ x: first!.x, y: first!.y, moved: r.moved }] : []);
       // the answer lists the turrets in the order asked, by their centres
       const moved = (k: number) => Number(each ? (each[k] as { moved?: number } | undefined)?.moved : rest.length ? 0 : r.moved);
       filled.push(...[first!, ...rest].filter((l, k) => moved(k) > 0 || (holds(k) ?? 0) >= l.count));
+      [first!, ...rest].forEach((l, k) => {
+        const before = got.get(key(l))?.moved ?? 0, sum = before + (moved(k) || 0);
+        got.set(key(l), { holds: holds(k), moved: sum });
+        if (listed[k]) answers.set(key(l), { ...(listed[k] as object), moved: sum });
+      });
       tried.push(...[first!, ...rest].map((l, k) => ({ x: l.x, y: l.y, moved: holds(k) ?? (moved(k) || 0), want: Math.min(Number(input.count) || l.count, 50) })));
       if ((r as { interrupted?: unknown }).interrupted || ctx?.signal.aborted) return false;
     }
@@ -251,13 +290,14 @@ async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknow
   } catch (e) {
     if (ctx?.signal.aborted) throw e;
   }
+  for (;;) {
   while (left.length) {
     let part = left;
     if (away) {
       try {
         const me = (await h.self()).position;
         const longest = Math.min(...left.map((l) => rank(seen, item, l)));
-        const place = loadPlace(left, left.filter((l) => rank(seen, item, l) === longest), loads, away, me);
+        const place = loadPlace(left, left.filter((l) => rank(seen, item, l) === longest), asked.length ? asked : loads, away, me);
         if (place.serves.length) {
           const go = dist(place.at, me) > 0;
           if (go && results.length && (near = await enemyNear(h))) break;
@@ -274,13 +314,27 @@ async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknow
       }
     }
     left = left.filter((l) => !part.includes(l));
-    if (!(await call(part))) break;
+    if (!(await call(part))) { stopped = true; break; }
   }
+    // short of magazines: what some turrets did not need goes to the emptiest, seen on the visit before
+    if (!short || stopped || near || sweeps >= SWEEPS || (results.length && results.every((r) => !r.ok))) break;
+    left = topUp(asked, got, short);
+    if (!left.length) break;
+    if ((near = results.length ? await enemyNear(h) : '')) break;
+    sweeps++;
+  }
+  const turrets = [...answers.values()];
   let r = results.length === 1 && !near ? results[0]! : together(results, turrets, loads);
+  if (short && sweeps > 1) {
+    const missing = [...got.values()].reduce((n, g) => n + Math.max(0, short.level - (g.holds ?? g.moved)), 0);
+    const note = String(r.note ?? '').split('; ').filter((s) => s && !/^nothing given|got all \d+$/.test(s)).join('; ');
+    r = { ...r, requested: Number((r as { moved?: number }).moved) + missing, note: note || undefined } as ToolResult;
+  }
   const not = asked.filter((t) => !filled.some((f) => same(f, t)));
   const n = Math.ceil(Math.max(0, ...seen.map((v) => v.n))) + 1;
-  const kept = seen.filter((v) => v.item !== item || !tried.some((t) => same(t, v)));
-  h.looks.memory.remember(VISITS, 'me', [...kept, ...tried.map((t) => ({ x: t.x, y: t.y, item, n: t.moved < t.want ? n - 0.5 : n }))].slice(-200), { tick: 0, wall: Date.now() });
+  const last = [...new Map(tried.map((t) => [key(t), t])).values()];
+  const kept = seen.filter((v) => v.item !== item || !last.some((t) => same(t, v)));
+  h.looks.memory.remember(VISITS, 'me', [...kept, ...last.map((t) => ({ x: t.x, y: t.y, item, n: t.moved < t.want ? n - 0.5 : n }))].slice(-200), { tick: 0, wall: Date.now() });
   if (not.length) {
     const list = `not filled: ${not.map((t) => `${t.x},${t.y}`).join('; ')}`;
     const line = near ? `stopped, ${near}: ${asked.length - not.length} of ${asked.length} turrets filled, ${list}; call again when it is clear` : list;
@@ -308,14 +362,15 @@ export function fromSafeSide(tool: Tool): Tool {
     ...tool,
     async run(h, input, ctx) {
       let i = input, note: string | undefined, walked = false, loads: Load[] | undefined, found: Block | undefined;
-      let asked: Pos[] = [];
+      let asked: Pos[] = [], short: Short | undefined;
       const full: (Pos & { moved: number; holds: number })[] = [];
       try {
         const name = tool.name;
         const skip = (name === 'insert_into' && i.name !== 'gun-turret') || (name === 'place' && i.item !== 'gun-turret') || (name === 'build_ghosts' && i.dry_run === true);
         // a turret seen a moment ago to hold the count already costs no walk and no share of the magazines
         const spots = name === 'insert_into' && !skip && typeof i.count === 'number' && MAGAZINES.includes(String(i.item)) ? turretsOf(i) : undefined;
-        if (spots) {
+        // with enemies near a turret may have been lost and rebuilt since: it is opened
+        if (spots && !(await enemyNear(h))) {
           const want = Math.min(Number(i.count), 50);
           const p = (h.looks as unknown as Partial<Looks>).p;
           for (const t of spots) {
@@ -340,11 +395,11 @@ export function fromSafeSide(tool: Tool): Tool {
             const have = await magazines(h);
             const cut = have && spareOnly(i, turrets, have);
             if (cut && 'refused' in cut) return cut.refused;
-            ({ loads, note } = cut ?? {});
+            ({ loads, note, short } = cut ?? {});
           }
           // several turrets are served place by place below
           if (turrets && turrets.length > 1 && typeof i.count === 'number') loads ??= turrets.map((t) => ({ ...t, count: i.count as number }));
-          if (loads && asked.length === 1) {
+          if (loads && asked.length === 1 && !short) {
             i = { ...i, count: loads[0]!.count, also: [] };
             loads = undefined;
           }
@@ -354,7 +409,7 @@ export function fromSafeSide(tool: Tool): Tool {
       } catch (e) {
         if (ctx?.signal.aborted) throw e;
       }
-      let r = loads ? await loadFromBehind(tool, h, i, loads, asked, found, ctx) : await tool.run(h, i, ctx);
+      let r = loads ? await loadFromBehind(tool, h, i, loads, asked, found, ctx, short) : await tool.run(h, i, ctx);
       if (walked) r = await stoodBehind(h, r);
       const answered = (r as { turrets?: unknown[] }).turrets;
       if (full.length && answered) r = { ...r, turrets: [...answered, ...full] } as ToolResult;

@@ -258,8 +258,9 @@ self-defence. Biters at an agent's own body are still fought at once (self-defen
 **Turret blocks** (3 or more gun turrets within 12 tiles). `insert_into`, `place`,
 `build_ghosts` and `repair_area` there first walk behind the block: in reach, away from the
 latest attack this agent saw (3 or more moving enemies in one screen read, or a damage
-alarm; kept 40 minutes; each kind of enemy counts at the mean of its positions; those within
-a minute of the newest are weighed by number), else
+alarm; kept 40 minutes; enemies within 20 tiles of each other count as one lot at its mean;
+those within a minute of the newest are weighed by number; when attacks come from all round or
+from two opposite sides about alike, it stays where it is), else
 from the stray enemies it saw, else a nest it looked up, else the machines' side. One or two
 enemies never turn the side against a known attack. While attacks from two opposite sides
 are under 5 minutes old the body stays unless it stands on the side of the latest group, and
@@ -271,10 +272,13 @@ again goes on where it stopped. No way behind: it works as
 before. Coded refill routines are not covered. Unit tested only.
 
 **Turret level.** With a count, a magazine `insert_into` on a gun turret brings each to that
-many: only what is missing goes in, and the answer gives `holds` and `moved` (given) per
-turret. A turret seen in the last 30 s to hold enough is not walked to or opened (not kept
-over a restart). When the hover fails the whole count goes in. Coded routines still add.
-Unit tested only.
+many: only what is missing goes in, and the answer gives `holds` (whatever kind lies in it)
+and `moved` (given) per turret. A turret seen in the last 4 s to hold enough is not walked to
+or opened, unless an enemy is within 40 tiles; placing or picking up a turret, or one not
+reached, forgets this (not kept over a restart). When the hover fails the whole count goes in.
+At a block, when the spare magazines do not fill all, each turret first gets an even share,
+then what is left goes to the emptiest up to the count (a second walk). Coded routines still
+add. Unit tested only.
 
 **Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were, except those within 3 tiles of a chest or container that was acted on (what feeds or empties it may have changed status). A hover in the tick of the click can still show the old count: when the item that moved shows the same count as before, it reads again after the next tick (3 reads, 0.5 s at most) and, if still unchanged, records what it sees and says so in `now_in_it.note`. A look that fails leaves that one fact stale.
 

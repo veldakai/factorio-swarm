@@ -10,7 +10,7 @@ export const MAX_HALF = { x: 64, y: 40 };
 
 export type AlertType = 'entity_under_attack' | 'entity_destroyed' | 'turret_fire';
 export type Alert = { type: AlertType; name: string; x: number; y: number; tick: number };
-export type Enemy = { name: string; kind: string; count: number; nearest: Pos; /** the mean of their positions: where the lot of them is */ mean?: Pos; distance: number; /** how many of them are within CROWD_TILES */ near?: number; /** health of all of them together (the bars over them) */ hp?: number };
+export type Enemy = { name: string; kind: string; count: number; nearest: Pos; /** the mean of their positions: where the lot of them is */ mean?: Pos; /** the same in places apart, so that two sides do not cancel out */ groups?: (Pos & { count: number })[]; distance: number; /** how many of them are within CROWD_TILES */ near?: number; /** health of all of them together (the bars over them) */ hp?: number };
 /** An own turret on screen. loaded: it has ammunition (the screen shows an icon on an empty one). */
 export type Turret = Pos & { loaded?: boolean };
 export type Friend = Pos & { name: string };
@@ -65,6 +65,12 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', typ
     g.count = g.count + 1
     g.mean = g.mean or {x = 0, y = 0}
     g.mean = {x = g.mean.x + (p.x - g.mean.x) / g.count, y = g.mean.y + (p.y - g.mean.y) / g.count}
+    g.groups = g.groups or {}
+    local lot
+    for _, l in ipairs(g.groups) do if not lot and (l.x - p.x) ^ 2 + (l.y - p.y) ^ 2 <= 400 then lot = l end end
+    if not lot then lot = {x = p.x, y = p.y, count = 0}; g.groups[#g.groups+1] = lot end
+    lot.count = lot.count + 1
+    lot.x, lot.y = lot.x + (p.x - lot.x) / lot.count, lot.y + (p.y - lot.y) / lot.count
     g.hp = (g.hp or 0) + (e.health or 0)
     if d <= A.close then g.near = g.near + 1 end
     if d < g.distance then g.distance, g.nearest = d, p end

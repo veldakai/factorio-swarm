@@ -20,7 +20,7 @@ function world(lying: number[]) {
     clearCursor: async () => ({ ok: true }),
   });
   const run = (count = 20) => p.insertInto({ name: 'gun-turret', position: { x: 0, y: 0 } }, ITEM, count, { level: true, also: w.lying.slice(1).map((_, k) => ({ x: 3 * (k + 1), y: 0 })) });
-  return { w, run };
+  return { w, p, run };
 }
 
 test('a turret with 15 of 20 gets 5, and the answer says what it holds and what was given', async () => {
@@ -45,4 +45,36 @@ test('several turrets: each is brought to the level; exactly the level counts as
   const r = await f.run();
   assert.deepEqual([r.moved, r.requested, f.w.lying], [37, 37, [20, 20, 20]]);
   assert.deepEqual(r.turrets.map((t: any) => t.moved), [0, 17, 20]);
+});
+
+const fullThen = async (between: (f: ReturnType<typeof world>) => unknown) => {
+  const f = world([20]);
+  await f.run();
+  await between(f);
+  f.w.lying[0] = 0; // emptied, or lost and built again
+  return f;
+};
+
+test('emptied or rebuilt: after a few seconds, or a turret picked up or placed, it is opened and gets magazines', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const later = await fullThen(() => t.mock.timers.tick(4000));
+  assert.equal((await later.run()).moved, 20);
+  for (const act of [(p: any) => p.mine({ name: 'gun-turret', position: { x: 0, y: 0 } }), (p: any) => p.place('gun-turret', { x: 0, y: 0 })]) {
+    const f = await fullThen((f) => act(f.p).catch(() => {}));
+    assert.equal((await f.run()).moved, 20);
+  }
+});
+
+test('a turret seen full is opened when an enemy is near', async () => {
+  const f = await fullThen((f) => { f.p.bridge = { raw: async () => ({ ok: true, result: JSON.stringify({ close: 2 }) }) }; });
+  assert.equal((await f.run()).turrets[0].moved, 10);
+});
+
+test('a turret with 15 piercing magazines is reported as holding 15, not 0', async () => {
+  const f = world([0, 0]);
+  const { turretAmmo, dropItems } = f.p;
+  f.p.turretAmmo = async (e: any) => (e.position.x ? turretAmmo(e) : { name: 'piercing-rounds-magazine', count: 15 });
+  f.p.dropItems = async (e: any, i: string, n: number) => (e.position.x ? dropItems(e, i, n) : { moved: 0, why: '' });
+  const r = await f.run();
+  assert.equal(r.turrets[0].holds, 15);
 });

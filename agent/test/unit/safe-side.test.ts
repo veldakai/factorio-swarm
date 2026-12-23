@@ -346,3 +346,58 @@ test('turrets seen full a moment ago cost no walk; only the others are loaded', 
   await w.insert();
   assert.deepEqual([w.ran.at(-1)!.x, w.ran.at(-1)!.also], [2, []]);
 });
+
+test('short of magazines, the emptiest of 25 turrets get what they miss to the count, as far as the bag reaches', async () => {
+  const turrets: P[] = Array.from({ length: 25 }, (_, k) => ({ x: (k % 5) * 2, y: Math.floor(k / 5) * 2 }));
+  for (const bag of [100, 500]) {
+    const holds = turrets.map((_, k) => [0, 3, 12, 20, 60][k % 5]!);
+    const missing = holds.reduce((n, h) => n + Math.max(0, 20 - h), 0);
+    const w = world({ turrets, bag });
+    const tool = fromSafeSide({ name: 'insert_into', async run(_h: Hands, i: Record<string, unknown>) {
+      const spots = [`${i.x},${i.y}`, ...(i.also as string[])].map((s) => turrets.findIndex((t) => `${t.x},${t.y}` === s));
+      const listed = spots.map((k) => { const moved = Math.max(0, (i.count as number) - holds[k]!); holds[k]! += moved; return { ...turrets[k]!, moved, holds: holds[k]! }; });
+      return { ok: true, moved: listed.reduce((n, l) => n + l.moved, 0), turrets: listed };
+    } } as unknown as Tool);
+    const before = [...holds];
+    const r = await tool.run(w.hands, { name: 'gun-turret', ...turrets[0]!, item: 'firearm-magazine', count: 20, also: turrets.slice(1).map((p) => `${p.x},${p.y}`) }, undefined as never) as unknown as { moved: number; turrets: unknown[] };
+    const placed = holds.reduce((n, h, k) => n + h - before[k]!, 0);
+    assert.deepEqual([placed, r.moved, r.turrets.length], [Math.min(missing, bag - OWN_MAGAZINES), placed, 25], `${bag}`);
+    const got = holds.filter((h, k) => h > before[k]!), rest = holds.filter((h) => h < 20);
+    if (rest.length) assert.ok(Math.max(...got) - Math.min(...rest) <= 1, JSON.stringify(holds)); // the emptiest first
+  }
+});
+
+test('one turret, short of magazines: it gets what it misses, not the spare as a level', async () => {
+  const w = world({ bag: 25 });
+  let holds = 4;
+  const tool = fromSafeSide({ name: 'insert_into', async run(_h: Hands, i: Record<string, unknown>) {
+    const moved = Math.max(0, (i.count as number) - holds);
+    holds += moved;
+    return { ok: true, moved, turrets: [{ x: 0, y: 0, moved, holds }] };
+  } } as unknown as Tool);
+  const r = await tool.run(w.hands, { name: 'gun-turret', x: 0, y: 0, item: 'firearm-magazine', count: 20 }, undefined as never) as unknown as { moved: number };
+  assert.equal(r.moved, 5);
+});
+
+test('north and south in one read: two attacks, and neither side is walked to', async () => {
+  const w = world({ at: { x: 2, y: 5 }, foes: [], base: [{ x: 2, y: -30 }] });
+  const memory = (w.hands.looks as { memory: Memory }).memory;
+  noteAttackSide(memory, { tick: 100, alerts: [], enemies: [{ name: 'small-biter', kind: 'unit', count: 10, nearest: { x: 2, y: 30 }, mean: { x: 2, y: 0 }, distance: 30, groups: [{ x: 2, y: -30, count: 5 }, { x: 2, y: 30, count: 5 }] }] });
+  assert.equal(memory.recall<{ attacks: unknown[] }>('attack_from', 'me', { tick: 0, wall: Date.now() })!.value.attacks.length, 2);
+  await w.insert();
+  assert.equal(w.walks.length, 0);
+});
+
+test('8 west and 1 east in places apart: the side is the west', async () => {
+  const w = world({ at: { x: -3, y: -4 }, foes: [] });
+  noteAttackSide((w.hands.looks as { memory: Memory }).memory, { tick: 100, alerts: [], enemies: [{ name: 'small-biter', kind: 'unit', count: 9, nearest: { x: 20, y: 0 }, distance: 18, groups: [{ x: -35, y: 0, count: 8 }, { x: 20, y: 0, count: 1 }] }] });
+  await w.insert();
+  assert.ok(w.walks.at(-1)!.x > 4, JSON.stringify(w.walks));
+});
+
+test('seen full, but an enemy is near: the turrets are opened', async () => {
+  const w = world({ close: () => 1 });
+  (w.hands.looks as unknown as { p: Record<string, unknown> }).p.turretHeld = () => 60;
+  await w.insert();
+  assert.ok(w.ran.length);
+});
