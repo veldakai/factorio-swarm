@@ -122,6 +122,8 @@ test('a reported order to hold turrets still keeps the agent busy at them; a fai
     const hit = { x: 0, y: 0, name: 'gun-turret', tick: 1 }, type = 'entity_under_attack' as const;
     const id = await order(b, 'NOW kit: hold the forward turrets');
     await b.turretLooks('kit', [{ x: 62, y: 0, ammo: 10, tick: 1 }]);
+    // forward is judged against the base's known machines
+    await b.endFuel('mira', [{ key: 'd', name: 'burner-mining-drill', x: 1000, y: 0, fuel: 1, status: 'working', tick: 1 }]);
     await b.standing('kit', at(60));
     await b.answerAttack('mira', hit, type, at(100));
     assert.ok((await b.report(id, 'kit', state, 'x')).ok);
