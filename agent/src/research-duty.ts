@@ -150,7 +150,8 @@ export function researchDuty(o: DutyOptions) {
   const packsNow = async (): Promise<string[] | undefined> => {
     const p = await o.packs();
     if (p?.length) return (known = p);
-    return (known ??= await o.known?.());
+    if (!known) { const k = await o.known?.(); if (k?.length) known = k; } // none noted: not known
+    return known;
   };
   return {
     /** The state line, or undefined when it cannot be read. */

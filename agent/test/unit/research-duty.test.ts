@@ -135,3 +135,8 @@ test('technologies finished by an action are named also when something can be st
   assert.match(text!, /automation-2/);
   assert.match(text!, /oil-processing \(mine-entity crude-oil\)/);
 });
+
+test('a restart with no pack seen and none noted: the job is given, not held as if no pack were made', async () => {
+  const d = researchDuty({ glance: async () => null, view: async () => view([]), goals: async () => [], packs: async () => [], known: async () => [] });
+  assert.match((await d.job())!, /labs stand idle[^]*automation-2/);
+});

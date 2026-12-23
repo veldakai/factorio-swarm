@@ -140,12 +140,28 @@ test('first: the named technology and what it needs are dragged ahead of the oth
   assert.deepEqual(r.queue, f.queue);
 });
 
-test('a full queue: a chain that does not fit whole changes nothing, and nothing is pushed out, also with first', async () => {
+test('nine steps on an empty queue: the seven first are queued, the two left are named', async () => {
+  const names = Array.from({ length: 9 }, (_, i) => 'step' + 'abcdefghi'[i]);
+  const f = fakeScreen(Object.fromEntries(names.map((n, i) => [n, i ? [names[i - 1]!] : []])));
+  const r = await startResearchAll(f.p, [names[8]!]);
+  assert.ok(!r.ok && r.reason === 'research queue is full (7), did not fit: steph, stepi', JSON.stringify(r));
+  assert.deepEqual(f.queue, names.slice(0, 7));
+});
+
+test('a restart with no remembered packs and an empty production window refuses no red-science technology', async () => {
+  const f = fakeScreen({ lamp: [] }, [], { packs: { lamp: ['automation-science-pack'] } });
+  const looks = looksOver(f, () => []);
+  const r = await looks.startResearch(['lamp']);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['lamp']);
+});
+
+test('a full queue: of a chain that does not fit, the first steps are queued and nothing is pushed out, also with first', async () => {
   const six = ['laser', 'inserter', 'lamp', 'radar', 'wall', 'gate'];
   const f = fakeScreen(SILO, six);
   const r = await startResearchAll(f.p, ['carol']);
-  assert.ok(!r.ok && r.reason === 'research queue is full (7), did not fit: alpha, bravo, carol', JSON.stringify(r));
-  assert.deepEqual(f.queue, six);
+  assert.ok(!r.ok && r.reason === 'research queue is full (7), did not fit: bravo, carol', JSON.stringify(r));
+  assert.deepEqual(f.queue, [...six, 'alpha']);
   const g = fakeScreen(SILO, [...six, 'turret']);
   const s = await startResearchAll(g.p, ['bravo'], { first: true });
   assert.ok(!s.ok && s.reason === 'research queue is full (7), did not fit: alpha, bravo', JSON.stringify(s));

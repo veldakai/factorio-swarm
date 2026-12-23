@@ -439,10 +439,11 @@ export type Queued = {
 /**
  * Starts technologies, or adds them to the queue, in one visit to the screen: T, then for each one search
  * its name, click the result, click Start research. A technology's unresearched prerequisites that are not
- * queued yet are queued before it. What a name needs (its chain) is decided before the first click: a chain
- * that cannot be queued whole changes nothing, and no queue entry is ever taken out to make room. Everything is read with the screen open and verified by the force's
+ * queued yet are queued before it. What a name needs (its chain) is decided before the first click: of a chain
+ * that does not fit, the first prerequisites that do are queued and the rest is named; no queue entry is ever
+ * taken out to make room. Everything is read with the screen open and verified by the force's
  * research queue containing it. A name fails with a reason when it is unknown, researched, researched by an
- * action (craft, build) instead of labs, or needs such a one, or when its chain does not fit in the queue; the
+ * action (craft, build) instead of labs, or needs such a one, or when its chain does not fit whole; the
  * others are still queued. With first, the accepted technologies and what they need are then dragged to the
  * front of the queue (research progress is kept by the game).
  * The answer always says what is queued, also when the call was stopped part way. opts.search is what to
@@ -464,7 +465,8 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
   if (needs.size) {
     const seen = await (opts.made ? opts.made(p) : packsAvailable(windowLook(p)));
     if (!seen.ok) return { ok: false, reason: `could not see which science packs are made: ${seen.reason}` };
-    made = seen.packs;
+    // none seen and none remembered (a new process, quiet labs): unknown, which refuses nothing
+    if (seen.packs.size) made = seen.packs;
   }
   const o = await openScreen(p);
   if (!o.ok) return o;
@@ -494,9 +496,10 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
       if (needsUnmade) { why(`not queued: ${needsUnmade.at} needs ${needsUnmade.pack}, which nobody makes`); continue; }
       const fresh = s.chain!.map((c) => c.name).filter((n) => !wanted.includes(n));
       const add = fresh.filter((n) => !standing.includes(n));
-      if (add.length > room) { notFit.push(...add); continue; }
-      room -= add.length;
-      wanted.push(...fresh);
+      const left = add.slice(Math.max(0, room)); // the chain is in order: what fits are its first steps
+      notFit.push(...left.filter((n) => !notFit.includes(n)));
+      room -= add.length - left.length;
+      wanted.push(...fresh.filter((n) => !left.includes(n)));
       if (standing.includes(name)) out.already.push(name);
     }
     for (const name of wanted) {
