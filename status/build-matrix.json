@@ -1367,7 +1367,9 @@
           "title": "clear_nest refuses nests it cannot win: enemy kinds seen, health on the way in",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing b691921f"
+          "note": "reviewing b691921f",
+          "loadable": true,
+          "loadableAt": "0351ce0fb2d978a0ab88fd9750b5d17bb6d15108"
         },
         {
           "id": "nest-weapons-lab",
@@ -1406,7 +1408,9 @@
           "title": "Walker map has the true shape of cliffs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing true cliff shape cc5bc4f7"
+          "note": "reviewing true cliff shape cc5bc4f7",
+          "loadable": true,
+          "loadableAt": "0351ce0fb2d978a0ab88fd9750b5d17bb6d15108"
         },
         {
           "id": "planet-travel-3",
@@ -1440,28 +1444,32 @@
           "changed": "2026-12-23",
           "note": "review of 29c04abf: request types in the native bridge",
           "loadable": true,
-          "loadableAt": "3653b65f5dcc80c1cb4fb3d662b2ed430b389de7"
+          "loadableAt": "0351ce0fb2d978a0ab88fd9750b5d17bb6d15108"
         },
         {
           "id": "gather-near-home",
           "title": "gather keeps off nests and does not walk far unasked",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 97769553"
+          "note": "review 97769553",
+          "loadable": true,
+          "loadableAt": "0351ce0fb2d978a0ab88fd9750b5d17bb6d15108"
         },
         {
           "id": "vulcanus-base-3",
           "title": "Agents build the first Vulcanus base with base_layout in our research state",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "base_layout: groups that replace each other, claimed places, first landing, live stage A and B with the cargo of trip 1"
+          "note": "review of 27f1dfd2: base_layout, late input waits, fair play, merge"
         },
         {
           "id": "gather-near-home-2",
           "title": "gather keeps off known nests in every caller",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fixes done, merged main, unit tests green"
+          "note": "review fixes done, merged main, unit tests green",
+          "loadable": true,
+          "loadableAt": "0351ce0fb2d978a0ab88fd9750b5d17bb6d15108"
         },
         {
           "id": "walk-clear-of-nests",
@@ -1469,6 +1477,20 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "measuring what mira knew, then one distance rule for every walk"
+        },
+        {
+          "id": "nest-refuse-2",
+          "title": "Refused nests: no circle, kinds survive a restart, 400 piercing rule",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing c5a3bf2d"
+        },
+        {
+          "id": "drive-tool-2",
+          "title": "drive_to: spares teammates, stays seated among enemies, keeps its own car",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review findings 1 to 5 on drive_to, rebased on main"
         }
       ]
     },
@@ -2478,7 +2500,7 @@
           "changed": "2026-12-23",
           "note": "review 0b80643a: incremental loader",
           "loadable": true,
-          "loadableAt": "7d441bac62ffd0ec4169197603af6c527a808465"
+          "loadableAt": "0351ce0fb2d978a0ab88fd9750b5d17bb6d15108"
         }
       ]
     },
@@ -2737,7 +2759,7 @@
           "title": "Agents drive a car to far places and back with cargo",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "car motor, drive_to tool, trunk, live runs on an own lab server"
+          "note": "reviewing be8fffd0: safety, merge, live drive"
         }
       ]
     },

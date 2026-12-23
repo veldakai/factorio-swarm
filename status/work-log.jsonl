@@ -1341,3 +1341,8 @@
 {"at":"2026-12-23T22:13:11.467Z","item":"gather-near-home-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes done, merged main, unit tests green"}
 {"at":"2026-12-23T22:20:47.565Z","item":"walk-clear-of-nests","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"measuring what mira knew, then one distance rule for every walk"}
 {"at":"2026-12-23T22:21:09.426Z","item":"gear-armour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing e4f00e58"}
+{"at":"2026-12-23T22:22:36.601Z","item":"drive-tool","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing be8fffd0: safety, merge, live drive"}
+{"at":"2026-12-23T22:38:04.961Z","item":"nest-refuse-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings of nest-refuse built and unit tested; recorded at the end"}
+{"at":"2026-12-23T22:38:30.568Z","item":"nest-refuse-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c5a3bf2d"}
+{"at":"2026-12-23T22:39:37.274Z","item":"vulcanus-base-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 27f1dfd2: base_layout, late input waits, fair play, merge"}
+{"at":"2026-12-23T22:40:07.861Z","item":"drive-tool-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings 1 to 5 on drive_to, rebased on main"}
