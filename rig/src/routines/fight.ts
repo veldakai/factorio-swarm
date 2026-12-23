@@ -414,7 +414,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           } else if (r.kind === 'away') {
             if (!mover) { await sleep(250); continue; }
             // The crowd is gone and a few came after: they are faster than the player, so they are shot here.
-            if (!outweighed(c) && mover.distance <= gunReach(c.gun)) { await hold(true, mover.nearest); await sleep(250); continue; }
+            if (!fell.why && !outweighed(c) && mover.distance <= gunReach(c.gun)) { await hold(true, mover.nearest); await sleep(250); continue; }
             await hold(mover.distance <= CHASED_TILES, mover.nearest);
             const out = pickRefuge(c, mover.nearest, undefined).to;
             await walk(roundAcid(c.position, out, acid) ?? out, CHASED_TILES, end);
