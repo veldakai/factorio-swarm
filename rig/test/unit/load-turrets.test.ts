@@ -13,6 +13,7 @@ function fake(enemy: number | 'unreadable', held = 100) {
     bridge: { raw: async () => { if (enemy === 'unreadable') throw new Error('dead'); return { ok: true, result: JSON.stringify({ close: enemy }) }; } },
     have: async () => w.held,
     held: async () => w.held,
+    ammoSlots: async () => [],
     inReach: async (e: any) => ({ ok: true, entity: { ...e, type: 'ammo-turret' } }),
     dropItems: async (e: any, _item: string, n: number) => { w.got[spots.findIndex((s) => s.x === e.position.x)] += n; w.held -= n; return { moved: n, why: '' }; },
     clearCursor: async () => ({ ok: true }),

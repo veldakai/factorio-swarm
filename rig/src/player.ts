@@ -131,6 +131,8 @@ o.tab = rank(pr.group.name)
 o.landing = land and rank(land.g) or o.tab
 return helpers.table_to_json(o)`;
 
+export const SELECTED_GUN = `local c = game.get_player(A.player).character return tostring(c and c.selected_gun_index or 1)`;
+
 const sum = (items: { name: string; count: number }[]) => {
   const m = new Map<string, number>();
   for (const i of items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
@@ -150,7 +152,8 @@ const BURST = 10; // presses of the drop-item key sent in a row into a turret be
 const FUEL_EXACT_MS = 1500;
 const BAG_FULL = 'your bag is full: put something away first (insert_into a chest), then call again';
 const STACK_CLICKS = 5; // stack clicks sent in one go, about half a second: a stopped call ends between two
-const GUN_KEEP = 2; // magazines left in the own gun when something is armed from it (at least 1)
+const GUN_RESERVE = 10; // magazines left in the own gun's slot when its magazines are handed out
+const GUN_FLOOR = 2; // a call with a count that cannot be met otherwise goes down to this (1 when the slots hold no more)
 
 // Cursor offsets (tiles) select() tries around an entity's position: above it first (tall sprites), then the sides.
 const SELECT_OFFSETS: [number, number][] = [[0, -0.6], [0, -1.2], [-0.4, -0.6], [0.4, -0.6], [0, -1.8], [-0.4, 0], [0.4, 0], [-0.4, -1.2], [0.4, -1.2]];
@@ -1181,22 +1184,16 @@ export class Player {
    * ammunition) are always on screen; a left click on the slot picks its stack up, as a player does. Where the slot is comes from the
    * game's GUI tree (the slots under ToolEquipTable). Verified by the cursor.
    */
-  async takeFromAmmoSlot(item: string): Promise<Result<{ count: number }>> {
+  async takeFromAmmoSlot(item: string, index?: number): Promise<Result<{ count: number }>> {
     const s = await this.self();
     if (s.cursor?.name === item) return { ok: true, count: s.cursor.count };
     const slots: [number, string, number][] = await senses.query(this.bridge, AMMO_SLOTS, { player: this.name });
-    const slot = slots.find(([, n]) => n === item);
+    const slot = slots.find(([i, n]) => n === item && (index === undefined || i === index));
     if (!slot) return { ok: false, reason: 'not in inventory' };
     if (s.cursor) { const c = await this.clearCursor(); if (!c.ok) return c; }
-    const c = await this.closeGui(); // the slots are in the HUD: a window may cover them
-    if (!c.ok) return c;
-    const t = await readTree(this.bridge, this.window.pxPerPt);
-    const hud = t?.widgets.filter((w) => w.cls === 'InventoryGuiSlot' && t.widgets[w.parent].cls === 'ToolEquipTable') ?? [];
-    const ys = [...new Set(hud.map((w) => w.rect.y))].sort((a, b) => a - b);
-    const row = ys.length === 2 ? hud.filter((w) => w.rect.y === ys[1]).sort((a, b) => a.rect.x - b.rect.x) : [];
-    const w = row[slot[0] - 1];
-    if (!w) return { ok: false, reason: `your ${slot[2]} ${item} are in your weapon's ammo slot but its place on the screen was not found: clicked nothing` };
-    const at = centre(w.rect);
+    const found = await this.ammoSlotAt(slot);
+    if (!found.ok) return found;
+    const at = found.at;
     await this.click(at);
     const r = await this.until(() => this.self(), (x) => !!x.cursor, 800);
     if (r.value.cursor?.name !== item) {
@@ -1204,6 +1201,100 @@ export class Player {
       return { ok: false, reason: 'layout mismatch', got: r.value.cursor?.name ?? null, at };
     }
     return { ok: true, count: r.value.cursor.count };
+  }
+
+  /** Where the HUD's ammunition slot is, the window closed first: a window may cover it. */
+  private async ammoSlotAt([index, item, count]: [number, string, number]): Promise<Result<{ at: Pos }>> {
+    const c = await this.closeGui();
+    if (!c.ok) return c;
+    const t = await readTree(this.bridge, this.window.pxPerPt);
+    const hud = t?.widgets.filter((w) => w.cls === 'InventoryGuiSlot' && t.widgets[w.parent].cls === 'ToolEquipTable') ?? [];
+    const ys = [...new Set(hud.map((w) => w.rect.y))].sort((a, b) => a - b);
+    const row = ys.length === 2 ? hud.filter((w) => w.rect.y === ys[1]).sort((a, b) => a.rect.x - b.rect.x) : [];
+    const w = row[index - 1];
+    if (!w) return { ok: false, reason: `your ${count} ${item} are in your weapon's ammo slot but its place on the screen was not found: clicked nothing` };
+    return { ok: true, at: centre(w.rect) };
+  }
+
+  private async ammoSlots(): Promise<[number, string, number][]> {
+    const slots = await senses.query(this.bridge, AMMO_SLOTS, { player: this.name });
+    return Array.isArray(slots) ? slots : [];
+  }
+
+  /**
+   * Moves magazines (any ammunition) from the weapon's ammunition slots into the main inventory, as far as a call that hands out
+   * count of item to each of targets needs them there (no count: one stack). Shift+click on the HUD slot moves a whole stack; the slot
+   * that keeps the reserve is taken up, the reserve put back with right clicks and the rest dropped into a free bag slot.
+   * GUN_RESERVE stay for the own gun (the selected one; none when it holds another kind); a count that needs more goes down to
+   * GUN_FLOOR. kept says what stayed, when something was moved. Verified by the bag.
+   */
+  private async handOut(item: string, count: number | undefined, targets = 1): Promise<Result<{ kept?: string }>> {
+    const all = await this.ammoSlots();
+    const mine = all.filter(([, n]) => n === item);
+    if (!mine.length) return { ok: true };
+    const bag = await this.held(item);
+    const want = count === undefined ? await this.stackSize(item) : count * targets;
+    if (bag >= want) return { ok: true };
+    const total = mine.reduce((s, [, , c]) => s + c, 0);
+    const selected = Number(await senses.query(this.bridge, SELECTED_GUN, { player: this.name }));
+    const inGun = all.find(([i]) => i === selected);
+    const gun = inGun ? (inGun[1] === item ? inGun[0] : 0) : mine[0][0];
+    const floor = total > GUN_FLOOR ? GUN_FLOOR : 1;
+    const reserve = !gun ? 0 : Math.min(total, count === undefined ? GUN_RESERVE : Math.max(floor, Math.min(GUN_RESERVE, bag + total - want)));
+    const need = Math.min(want - bag, total - reserve);
+    if (need < 1) return bag ? { ok: true } : { ok: false, reason: `only ${total} ${item} in your own gun: ${count === undefined ? 'they stay there; give a count to hand them out' : 'the last one stays there'}` };
+    let owed = reserve, got = 0;
+    // The gun's own slot keeps the reserve first, and is touched last.
+    const order = [...mine].sort((a, b) => Number(b[0] === gun) - Number(a[0] === gun))
+      .map((slot) => { const keep = Math.min(owed, slot[2]); owed -= keep; return { slot, keep }; }).reverse();
+    for (const { slot, keep } of order) {
+      if (got >= need) break;
+      if (keep >= slot[2]) continue;
+      const moved = keep ? await this.unslotPart(slot, keep) : await this.unslotAll(slot);
+      if (!moved.ok) return moved;
+      got = (await this.held(item)) - bag;
+    }
+    const left = (await this.ammoSlots()).reduce((s, [, n, c]) => s + (n === item ? c : 0), 0);
+    return { ok: true, ...(left ? { kept: `${left} ${item} stay in your own gun` } : {}) };
+  }
+
+  /** Shift+click on an ammunition slot: its stack moves to the main inventory, with no window open. */
+  private async unslotAll(slot: [number, string, number]): Promise<Result> {
+    const c = await this.clearCursor();
+    if (!c.ok) return c;
+    const at = await this.ammoSlotAt(slot);
+    if (!at.ok) return at;
+    const before = await this.held(slot[1]);
+    await this.modClicks('Left Shift', [at.at]);
+    const r = await this.until(() => this.held(slot[1]), (n) => n > before, 800);
+    // held counts bag and hand only, so a rise is what left the slot
+    return r.held ? { ok: true } : { ok: false, reason: (await this.freeSlots()) === 0 ? BAG_FULL : `the ${slot[1]} did not leave the ammo slot` };
+  }
+
+  /** All but keep of one ammunition slot into the main inventory, by the hand. */
+  private async unslotPart(slot: [number, string, number], keep: number): Promise<Result> {
+    const [index, item] = slot;
+    const at = await this.ammoSlotAt(slot);
+    if (!at.ok) return at;
+    const taken = await this.takeFromAmmoSlot(item, index);
+    if (!taken.ok) return taken;
+    try {
+      const hand = async () => (await this.self()).cursor?.count ?? 0;
+      await this.rightClicks(at.at, keep, async () => taken.count - (await hand()), keep);
+      const size = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
+      const used = new Set((await this.bagSlots()).map(([i]) => i));
+      const free = Array.from({ length: size }, (_, i) => i + 1).find((i) => !used.has(i));
+      if (free === undefined) return { ok: false, reason: BAG_FULL };
+      const o = await this.openInventory();
+      if (!o.ok) return o;
+      const to = await this.guiSlot(null, 'character', free);
+      if (!to.ok) return to;
+      if (!(await this.putBack(to.at))) return { ok: false, reason: `the ${item} did not go into the bag` };
+      return { ok: true };
+    } finally {
+      await this.clearCursor().catch(() => {});
+      await this.closeGui().catch(() => {});
+    }
   }
 
   /** The direction the build cursor holds, as far as this Player knows (R turns it; picking a fresh stack resets it to north). */
@@ -1756,7 +1847,8 @@ export class Player {
     const got = spots.map(() => 0);
     const notes = new Set<string>();
     const failed = new Set<number>();
-    let from: string | undefined, keep = 0, first = '';
+    let first = '';
+    let handed: Result<{ kept?: string }> | undefined; // the magazines in the gun's slots, moved to the bag on the first visit
     const total = () => got.reduce((s, n) => s + n, 0);
     const centres: Pos[] = [...spots]; // each turret's own centre, once found: a spot asked may be anywhere on it
     const offCentre = () => centres.some((c, i) => dist(c, spots[i]) > 0);
@@ -1816,6 +1908,7 @@ export class Player {
             continue;
           }
           centres[i] = r.entity.position;
+          handed ??= await this.handOut(item, each, spots.length - failed.size);
           let old: { name: string; count: number } | undefined;
           if (kinds[i] === undefined) {
             const d = name === 'gun-turret' && MAGAZINES.includes(item) ? await this.kindFor(r.entity, item, looked.has(i), back) : { kind: item };
@@ -1831,16 +1924,9 @@ export class Player {
           const kind = kinds[i];
           let held = await this.held(kind);
           if (held === 0 && total() > 0) { notes.add(`no more ${kind} to give`); if (kind === item) break rounds; continue; } // the own gun is not opened half way
-          if (held === 0) {
-            const a = await this.takeFromAmmoSlot(item);
-            if (!a.ok) { first ||= a.reason; break rounds; }
-            held = await this.held(item);
-            from = "your weapon's ammo slot";
-            keep = held > GUN_KEEP ? GUN_KEEP : 1;
-          }
-          const n = Math.min(target - got[i], held - keep);
+          const n = Math.min(target - got[i], held);
           if (n < 1) {
-            first ||= from ? `only ${held} ${item} in your own gun: the last one stays there` : 'not in inventory';
+            first ||= handed.ok ? 'not in inventory' : handed.reason;
             notes.add(`no more ${item} to give`);
             break rounds;
           }
@@ -1907,11 +1993,10 @@ export class Player {
     if (!moved) return { ok: false, reason: first || 'nothing moved', moved: 0 };
     if (count > DROP_MAX) notes.add(`one call puts at most ${DROP_MAX} into a ${name}: call again for the rest`);
     if (spots.length > 1 && got.some((n) => n < each)) notes.add(`${got.filter((n) => n >= each).length} of ${spots.length} got all ${each}`);
-    const kept = from ? await this.held(item) : 0;
     for (const [n, c] of Object.entries(back)) notes.add(`${c} ${n} came out to you (your bag, or your gun's slot)`);
     return {
       ...cameBack(),
-      ok: true, moved, requested: count * spots.length, ...(kept && keep ? { kept: `${kept} ${item} stay in your own gun` } : {}),
+      ok: true, moved, requested: count * spots.length, ...(handed?.ok && handed.kept ? { kept: handed.kept } : {}),
       ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(spots.length > 1 || offCentre() ? { turrets: perTurret() } : {}),
     };
   }
@@ -1986,18 +2071,15 @@ export class Player {
   private async insertItems(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     const r = await this.inReach(e);
     if (!r.ok) return r;
-    let start = await this.held(item);
-    let from: string | undefined;
-    if (start === 0) {
-      // Crafted ammunition lands in the weapon's ammo slot (HUD, bottom left), not in the bag: take that stack into the hand.
-      const a = await this.takeFromAmmoSlot(item);
-      if (!a.ok) return { ...a, moved: 0 };
-      start = await this.held(item);
-      from = "your weapon's ammo slot";
-    }
+    // Crafted and quick-transferred ammunition lands in the weapon's ammo slots, not in the bag: it goes to the bag first.
+    const handed = await this.handOut(item, count);
+    if (!handed.ok) return { ...handed, moved: 0 };
+    const own = handed.kept ? { kept: handed.kept } : {};
     // A chest: stacks are moved inside its window, whatever the number.
-    if (!from && /chest/.test(e.name)) return this.fillChest(e, item, count);
-    if (count !== undefined && count < start && !from) {
+    if (/chest/.test(e.name)) { const put = await this.fillChest(e, item, count); return put.ok ? { ...put, ...own } : put; }
+    const start = await this.held(item);
+    if (!start) return { ok: false, reason: 'not in inventory', moved: 0 };
+    if (count !== undefined && count < start) {
       // Ctrl+click moves a whole stack. For an exact count the target decides where the item goes, and the count is split off
       // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
       // else the first empty one); a machine with a fuel inventory takes a fuel item there (a burner machine's fuel wins over
@@ -2051,22 +2133,19 @@ export class Player {
         throw err;
       }
       if (moved > count) return { ok: true, moved, requested: count, why: `${moved} went in instead of ${count}: the exact number could not be counted out quickly, and extra fuel is no harm` };
-      if (moved > 0) return { ok: true, moved, requested: count };
+      if (moved > 0) return { ok: true, moved, requested: count, ...own };
       if (why !== 'no slot takes it' && !/^assembling-machine/.test(e.name)) return { ok: false, reason: why, moved: 0 };
       // no known slot for this target (or an assembling machine's slot refused the split): fall through to the whole-stack move below
     }
     let last = start;
     try {
-      // The own gun is never emptied.
-      const keep = from ? (start > GUN_KEEP ? GUN_KEEP : 1) : 0;
-      const n = Math.min(count ?? start, start - keep);
-      if (from && n < 1) return { ok: false, reason: `only ${start} ${item} in your own gun: the last one stays there`, moved: 0 };
+      const n = Math.min(count ?? start, start);
       // Less than all of it: only presses can do that. A whole-stack move here would put in too much.
       if (n < start) {
         const d = await this.dropItems(r.entity, item, Math.min(n, DROP_MAX));
         if (!d.moved) return { ok: false, reason: d.why, moved: 0 };
         const part = count === undefined ? undefined : d.moved < Math.min(n, DROP_MAX) ? `the ${e.name} takes no more: the rest stays in your bag` : d.moved < n ? `one call puts at most ${DROP_MAX} into a ${e.name}: call again for the rest` : undefined;
-        return { ok: true, moved: d.moved, requested: count ?? null, ...(keep ? { kept: `${start - d.moved} ${item} stay in your own gun` } : {}), ...(part ? { why: part } : {}) };
+        return { ok: true, moved: d.moved, requested: count ?? null, ...own, ...(part ? { why: part } : {}) };
       }
       for (;;) {
         const pick = await this.pickItem(item);
@@ -2086,7 +2165,7 @@ export class Player {
         if (rest) return { ok: true, moved: start - last, requested: count ?? null, why: `the ${e.name} took only that much: the rest stays in your bag` };
         if (count === undefined || start - last >= count || last === 0) break;
       }
-      return { ok: true, moved: start - last, requested: count ?? null };
+      return { ok: true, moved: start - last, requested: count ?? null, ...own };
     } finally {
       await this.clearCursor().catch(() => {});
     }
@@ -2179,12 +2258,18 @@ export class Player {
    * Returns what was gained.
    */
   async takeFrom(e: { name: string; position: Pos }, item?: string, opts: { /** With item: click only a slot of the output, never the input or fuel. */ outputOnly?: boolean; /** Exactly this many; 0 or omitted: all. */ count?: number } = {}): Promise<Result<{ taken: Record<string, number>; requested?: number; why?: string }>> {
-    const bagged = async (): Promise<Map<string, number>> => sum((await this.self()).inventory);
+    const bagged = async (): Promise<Map<string, number>> => sum(await this.carried());
+    const inSlots = async () => sum((await this.ammoSlots()).map(([, name, count]) => ({ name, count })));
     let before: Map<string, number> | undefined;
     try {
       before = await bagged();
-      if (e.name === 'gun-turret') return await this.takeFromTurret(e, item, opts.count);
-      return opts.count ? await this.takeCount(e, item, opts.count, !!opts.outputOnly) : await this.takeAll(e, item, opts);
+      const slots = await inSlots();
+      const r = e.name === 'gun-turret' ? await this.takeFromTurret(e, item, opts.count)
+        : opts.count ? await this.takeCount(e, item, opts.count, !!opts.outputOnly) : await this.takeAll(e, item, opts);
+      if (!r.ok) return r;
+      // Quick-transferred ammunition may land in the gun's slots: say which of it did.
+      const landed = [...await inSlots()].map(([n, c]) => [n, Math.min(c - (slots.get(n) ?? 0), r.taken[n] ?? 0)] as const).filter(([, c]) => c > 0);
+      return landed.length ? { ...r, in_ammo_slots: Object.fromEntries(landed) } as typeof r : r;
     } catch (err) {
       if (!(err instanceof Cancelled)) throw err;
       await this.stoppedTransfer();
@@ -2224,13 +2309,13 @@ export class Player {
     if (!r.ok) return r;
     const c = await this.clearCursor();
     if (!c.ok) return c;
-    const before = sum((await this.self()).inventory);
+    const before = sum(await this.carried());
     const gain = (inv: { name: string; count: number }[]) => {
       const out: Record<string, number> = {};
       for (const [n, c] of sum(inv)) if (c > (before.get(n) ?? 0)) out[n] = c - (before.get(n) ?? 0);
       return out;
     };
-    const wait = () => this.until(async () => gain((await this.self()).inventory), (x) => Object.keys(x).length > 0, 800);
+    const wait = () => this.until(async () => gain(await this.carried()), (x) => Object.keys(x).length > 0, 800);
     if (item === undefined) {
       const g = await this.closeGui();
       if (!g.ok) return g;
@@ -2274,6 +2359,11 @@ export class Player {
   private async have(item: string): Promise<number> {
     const ammo: [number, string, number][] = await senses.query(this.bridge, AMMO_SLOTS, { player: this.name });
     return (await this.held(item)) + (Array.isArray(ammo) ? ammo : []).reduce((s, [, n, c]) => s + (n === item ? c : 0), 0);
+  }
+
+  /** Bag and ammunition slots, as the screen shows them. */
+  private async carried(): Promise<{ name: string; count: number }[]> {
+    return [...(await this.self()).inventory, ...(await this.ammoSlots()).map(([, name, count]) => ({ name, count }))];
   }
 
   private async bagSlots(): Promise<[number, string, number][]> {

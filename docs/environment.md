@@ -403,8 +403,14 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   be halved twice. So a count
   far from a whole or half stack costs one click per item of the difference. Measured on 2.1.25 (live test `insert-many`): about 1 s for 60 or
   100 of a stack, 9 s for 30 of 100. With no count, or all that is held, Ctrl+click moves whole stacks. If no
-  slot takes a split (no recipe, say), presses are used, never a whole stack. A turret
-  armed from the weapon's ammo slot leaves 2 magazines there.
+  slot takes a split (no recipe, say), presses are used, never a whole stack.
+- **Magazines in the weapon's ammo slots** (crafted, or quick-transferred by `takeFrom`) can be
+  handed out: `insertInto` first moves what it needs to the bag (Shift+click on the HUD slot; no
+  window). 10 stay in the selected gun's slot (none when it holds another kind); a count that
+  cannot be met otherwise goes down to 2 (1 when the slots hold 2 or fewer). The slot that keeps
+  some is split by hand: taken up, single right clicks back, the rest into a free bag slot.
+  `kept` says what stayed. `takeFrom` names what landed in the slots in `in_ammo_slots`.
+  Checked live on 2.1.25 with a turret, a chest, `take_from` and 2 x 10 into turrets.
 - **`releaseAll()`** releases every key and mouse button this Player may hold (it tracks what
   `key`, `click`, `seq` and the rest pressed). `ctrlClick` calls it when its sequence fails.
 - **Slot clicks.** Right click on a slot takes half, or with the same item in hand puts one

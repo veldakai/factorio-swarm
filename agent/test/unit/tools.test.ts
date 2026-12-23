@@ -719,12 +719,11 @@ test('insert_into says what moved against what was asked, and where it came from
   assert.equal((await run('insert_into', exact.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 10 })).note, undefined); // boundary: equal needs no note
   const less = fakeHands({ insertInto: async () => ({ ok: true, moved: 4, requested: 10 }) });
   assert.equal((await run('insert_into', less.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 10 })).note, 'moved 4 of 10 asked');
-  const slot = fakeHands({ insertInto: async () => ({ ok: true, moved: 12, requested: null, from: "your weapon's ammo slot" }) });
-  assert.equal((await run('insert_into', slot.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine' })).note, "the firearm-magazine came from your weapon's ammo slot; your weapon's ammo slot is now empty: craft more firearm-magazine if you want to stay armed (crafted ones go to your weapon first, so to arm another turret craft that many more on top)");
-  const both = fakeHands({ insertInto: async () => ({ ok: true, moved: 12, requested: 5, from: "your weapon's ammo slot" }) });
-  assert.ok(String((await run('insert_into', both.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 5 })).note).endsWith('on top); moved 12 of 5 asked: the whole stack went in'));
+  const slot = fakeHands({ insertInto: async () => ({ ok: true, moved: 12, requested: null, kept: '10 firearm-magazine stay in your own gun' }) });
+  const s = await run('insert_into', slot.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine' });
+  assert.deepEqual([s.kept, s.note], ['10 firearm-magazine stay in your own gun', undefined]); // what stayed in the gun reaches the agent
   const bag = fakeHands({ insertInto: async () => ({ ok: true, moved: 12, requested: null }) });
-  assert.equal((await run('insert_into', bag.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine' })).note, undefined); // from the bag: no empty-slot note
+  assert.equal((await run('insert_into', bag.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine' })).note, undefined); // nothing to add
 });
 
 test('look_inventory shows the weapon slots apart from the bag, and nothing else new', async () => {

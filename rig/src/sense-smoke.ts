@@ -14,7 +14,7 @@ import { readByHand } from './by-hand.ts';
 import { readCombat } from './combat.ts';
 import { readLosses } from './losses.ts';
 import { readOpened } from './machines.ts';
-import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SLOTS } from './player.ts';
+import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS } from './player.ts';
 import { readWindow } from './production.ts';
 import { INFO } from './recipes.ts';
 import { readView, researchGlance, searchText, techState } from './research.ts';
@@ -114,6 +114,7 @@ export const READS: SenseRead[] = [
   read('player.ts', 'AIM', (s) => lua(s, AIM)),
   read('player.ts', 'SLOTS', (s) => lua(s, SLOTS)),
   read('player.ts', 'AMMO_SLOTS', (s) => lua(s, AMMO_SLOTS)),
+  read('player.ts', 'SELECTED_GUN', (s) => lua(s, SELECTED_GUN)),
   read('player.ts', 'ENEMY_CLOSE', (s) => lua(s, ENEMY_CLOSE, { tiles: 40 })),
   read('player.ts', 'MAIN_SIZE', (s) => lua(s, MAIN_SIZE)),
   read('player.ts', 'CRAFTABLE', (s) => lua(s, CRAFTABLE, { recipe: BELT, shown: SHOWN_NAMES })),
@@ -169,7 +170,7 @@ const METHOD = 'a motor primitive (sends input); its Lua reads run as the player
 /** Functions of rig/src that call query and are not run here, each with the reason. */
 export const EXCEPTIONS: Record<string, string> = {
   ...Object.fromEntries(['aim', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'replaceEntity', 'craftOpen', 'insertItems', 'stashInto', 'guiSlot', 'putInSlot', 'putFromBag', 'enemyNear',
-    'have', 'bagSlots', 'freeSlots', 'stackSize', 'slotFinder', 'moveStacks', 'slotWithRoom']
+    'handOut', 'ammoSlots', 'unslotPart', 'have', 'bagSlots', 'freeSlots', 'stackSize', 'slotFinder', 'moveStacks', 'slotWithRoom']
     .map((m) => [`player.ts:Player.${m}`, METHOD])),
   'machines.ts:findSlot': 'needs an open window and the gui op; its one query is MAIN_SIZE',
   'recipes.ts:setRecipeOnScreen': 'sends input; its read is INFO',

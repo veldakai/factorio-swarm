@@ -255,7 +255,7 @@ export const lookInventory: Tool = {
   name: 'look_inventory',
   description:
     'Open the character screen (E) and read your inventory, then close it. Prefer it before crafting or building to know what you carry. ' +
-    'Returns item totals by name (the bag), guns and ammo_slot (your weapon slots at the bottom left of the screen: ammunition you craft lands there, not in the bag), the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes.',
+    'Returns item totals by name (the bag), guns and ammo_slot (your weapon slots at the bottom left of the screen: magazines you carry there are not counted in items; crafted or taken ones may land there, and insert_into hands them out), the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes.',
   input_schema: schema({ refresh }, []),
   async run(h, i) {
     const r = await h.looks.inventory({ refresh: i.refresh as boolean | undefined });
@@ -1659,10 +1659,6 @@ function movedNote(r: ToolResult, item: string): ToolResult {
   if (!r.ok || typeof r.moved !== 'number') return r;
   const asked = typeof r.requested === 'number' ? r.requested : null;
   const parts: string[] = [];
-  if (r.from) {
-    parts.push(`the ${item} came from ${r.from}`);
-    parts.push(`${r.from} is now empty: craft more ${item} if you want to stay armed (crafted ones go to your weapon first, so to arm another turret craft that many more on top)`);
-  }
   if (asked !== null && r.moved > asked) parts.push(`moved ${r.moved} of ${asked} asked: the whole stack went in`);
   else if (asked !== null && r.moved < asked) parts.push(`moved ${r.moved} of ${asked} asked`);
   if (typeof r.why === 'string') parts.push(r.why);
@@ -1682,7 +1678,7 @@ export const insertInto: Tool = changing({
     'Put items from your inventory into a chest or machine with the fast clicks, whole stacks at a time (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). Into a fuel slot, a furnace or an assembling machine a count of 20 or more may go in up to 20 percent short, which is much faster: moved and requested say how many. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
     'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. A better kind (piercing-rounds-magazine) changes out the old one. Several turrets: name the first by x and y and the others in also, one call: every turret gets 10 first, then the rest up to count only when no enemy is within 40 tiles. ' +
-    'Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes from that slot, and says so; 2 magazines stay in your gun (1 when it holds 2 or fewer).' + REACH_NOTE,
+    'Magazines you craft or take may sit in your weapon\'s ammo slots (look_inventory shows them as ammo_slot): insert_into moves them to the bag when it needs them and keeps 10 in your gun (a count that cannot be met otherwise goes down to 2); "kept" says what stayed.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Never more than this many (a lab or turret takes at most 50 per call); omit for one stack.' }, 1, 10000), also: { type: 'array', items: { type: 'string' }, description: 'Further gun turrets to load in the same call, each written x,y, with a count. An empty list for every other use.' } }, ['name', 'x', 'y', 'item', 'also']),
   async run(h, i) {
     const also = alsoSpots(i);

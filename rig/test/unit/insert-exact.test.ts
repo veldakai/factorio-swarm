@@ -15,7 +15,10 @@ function fake(e: typeof lab, over: Partial<World>) {
     bridge: { raw: async () => ({ ok: true, result: '{"fuel":false,"stack":200}' }) },
     inReach: async () => ({ ok: true, entity: e }),
     held: async () => w.held,
-    takeFromAmmoSlot: async () => { w.held = w.inGun; w.inGun = 0; w.cursor = true; return { ok: true, count: w.held }; },
+    ammoSlots: async () => (w.inGun ? [[1, 'x', w.inGun]] : []),
+    stackSize: async () => 200,
+    unslotAll: async () => { w.held += w.inGun; w.inGun = 0; return { ok: true }; },
+    unslotPart: async (_slot: unknown, keep: number) => { w.held += w.inGun - keep; w.inGun = keep; return { ok: true }; },
     openEntity: async () => ({ ok: true, opened: { name: e.name, type: e.type, inventories: {} } }),
     pickItem: async () => { w.cursor = true; return { ok: true, count: w.held }; },
     closeGui: async () => ({ ok: true }),
@@ -28,6 +31,7 @@ function fake(e: typeof lab, over: Partial<World>) {
       if (w.inside < w.room) { w.inside++; w.held--; }
       if (++w.presses === w.offAt) w.selected = false;
     },
+    aim: async () => ({ ok: true, screen: { x: 0, y: 0 } }),
     ctrlClick: async () => { w.stacks++; w.inside += w.held; w.held = 0; w.cursor = false; },
     until: async (read: () => Promise<any>, ok: (v: any) => boolean) => { const value = await read(); return { held: ok(value), value }; },
   });
@@ -74,18 +78,18 @@ test('a turret armed from the own gun leaves 2 in it', async () => {
 test('60 magazines in the gun and no count: 50 go, the rest stays', async () => {
   const f = fake(turret, { held: 0, inGun: 60 });
   assert.deepEqual(await f.run(), { ok: true, moved: 50, requested: null, kept: '10 x stay in your own gun' });
-  assert.equal(f.w.stacks, 0);
+  assert.deepEqual([f.w.inGun, f.w.inside, f.w.stacks], [10, 50, 1]); // from the bag now: one Ctrl+click, as any bag stack
 });
 
-test('a gun holding 2 gives 1; holding 1 gives none', async () => {
-  for (const count of [5, undefined]) {
-    const two = fake(turret, { held: 0, inGun: 2 });
-    assert.equal((await two.run(count)).moved, 1);
-    assert.equal(two.w.held, 1);
-    const one = fake(turret, { held: 0, inGun: 1 });
-    const r = await one.run(count);
+test('a gun holding 2 gives 1 to a count; holding 1, or without a count, gives none', async () => {
+  const two = fake(turret, { held: 0, inGun: 2 });
+  assert.equal((await two.run(5)).moved, 1);
+  assert.equal(two.w.inGun, 1);
+  for (const [inGun, count] of [[1, 5], [1, undefined], [2, undefined], [10, undefined]] as const) {
+    const f = fake(turret, { held: 0, inGun });
+    const r = await f.run(count);
     assert.deepEqual([r.ok, r.moved], [false, 0]);
-    assert.deepEqual([one.w.presses, one.w.stacks, one.w.held, one.w.cursor], [0, 0, 1, false]);
+    assert.deepEqual([f.w.presses, f.w.stacks, f.w.inGun, f.w.cursor], [0, 0, inGun, false]);
   }
 });
 
