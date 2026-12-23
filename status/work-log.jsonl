@@ -1093,3 +1093,4 @@
 {"at":"2026-12-23T08:48:42.400Z","item":"research-packs-flow","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"one speed rule for the research duty, replacing special cases"}
 {"at":"2026-12-23T08:49:59.185Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of a7f4f9b..54cb26c"}
 {"at":"2026-12-23T08:51:44.154Z","item":"front-line-safety","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"stop between turret places on enemies near; 10 min half-life; doc"}
+{"at":"2026-12-23T08:55:27.674Z","item":"research-packs-flow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 54cb26c..19e9485: topic speed rule"}
