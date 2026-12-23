@@ -522,10 +522,16 @@ export class Board {
       .sort(([n, v], [m, w]) => near(v, a) - near(w, a) || (n < m ? -1 : 1));
   }
 
+  /** 0: there already, or without an order and within CALL_TILES: such a one is called before an agent with an order. */
+  private ordered(s: State, place: Pos, n: string, w: Pos): number {
+    const d = near(w, place);
+    return d <= ATTACK_TILES || (d <= CALL_TILES && !(s.plans ?? []).some(orderFor(n))) ? 0 : 1;
+  }
+
   /** The one who answers: the nearest, a busy one last. held: a strong place with nothing lost takes only a near one without an order, or none. */
   private pick(s: State, a: Attack, held: boolean, emit: (e: Omit<BoardEvent, 'at'>) => void) {
     const list = this.alive(s, a).filter(([n, w]) => !held || (near(w, a) <= ONE_TILES && !(s.plans ?? []).some(orderFor(n))));
-    const best = list.sort(([n, v], [m, w]) => Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || Number(near(v, a) > CALL_TILES) - Number(near(w, a) > CALL_TILES))[0];
+    const best = list.sort(([n, v], [m, w]) => Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || Number(near(v, a) > CALL_TILES) - Number(near(w, a) > CALL_TILES))[0];
     if (!best) { a.unpicked = true; return; }
     a.by = best[0]; a.walk = walkMs(best[1], a);
     if (a.unpicked) a.later = true;
@@ -582,10 +588,12 @@ export class Board {
     emit({ kind: 'message', agent: 'board', to: 'all', text, tick: null });
   }
 
-  /** Once an attack that damaged something is over, refilling and repairing is offered to one agent without an order: near, or with no task. */
+  /** Once an attack that damaged something is over, refilling and repairing is offered to one agent without an order: near, or with no task; with every agent under an order, to the nearest. */
   private tidy(s: State, a: Attack) {
     if (a.tidy !== undefined || !a.hurt?.length || !(s.turrets ?? []).some((t) => near(t, a) <= ATTACK_TILES) || this.lone(s, a)) return;
-    const free = this.alive(s, a).filter(([m, w]) => !(s.plans ?? []).some(orderFor(m)) && (near(w, a) <= TIDY_TILES || !s.tasks.some((t) => t.state === 'claimed' && t.agent === m)));
+    const all = this.alive(s, a), unordered = all.filter(([m]) => !(s.plans ?? []).some(orderFor(m)));
+    // everybody under an order: still somebody's job, the nearest
+    const free = unordered.length ? unordered.filter(([m, w]) => near(w, a) <= TIDY_TILES || !s.tasks.some((t) => t.state === 'claimed' && t.agent === m)) : all.slice(0, 1);
     const n = (a.repair ? free.find(([m]) => m === a.by) : undefined)?.[0] ?? free[0]?.[0];
     if (n) a.tidy = n;
   }
@@ -620,7 +628,7 @@ export class Board {
     if (a.two && !a.helper && !lone) {
       const helper = Object.entries(s.where ?? {})
         .filter(([n, w]) => n !== a.by && w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && near(w, a) <= FAR_TILES && !this.busy(s, a, n, a))
-        .sort(([n, v], [m, w]) => near(v, a) - near(w, a) || (n < m ? -1 : 1))[0]?.[0];
+        .sort(([n, v], [m, w]) => this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || near(v, a) - near(w, a) || (n < m ? -1 : 1))[0]?.[0];
       if (helper) { a.helper = helper; emit({ kind: 'attack_second', agent: helper, x: a.x, y: a.y }); }
     }
     const asked = [...s.requests, ...s.messages].findLast((m) => m.from === a.by && m.at >= a.at && HELP_RE.test(m.text));
@@ -638,7 +646,7 @@ export class Board {
       && (!held || (near(w, a) <= ONE_TILES && !(s.plans ?? []).some(orderFor(n)))));
     const close = free.some(([, w]) => near(w, a) <= CALL_TILES);
     const next = free.filter(([n, w]) => n !== a.by && n !== a.helper && !a.late?.includes(n) && (!close || near(w, a) <= CALL_TILES))
-      .sort(([n, v], [m, w]) => Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || near(v, a) - near(w, a) || (n < m ? -1 : 1))[0];
+      .sort(([n, v], [m, w]) => Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || near(v, a) - near(w, a) || (n < m ? -1 : 1))[0];
     if (!next) return;
     (a.late ??= []).push(next[0]);
     a.hitAt = now; a.walk = walkMs(next[1], a); // this one's time, before another is called

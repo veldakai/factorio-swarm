@@ -600,8 +600,8 @@ test('with no base machine known, a turret is not taken as a forward one', () =>
   await b.addPlan('human:owner', 'NOW kit: hold the forward turrets');
   await b.turretLooks('kit', [{ x: 62, y: 0, ammo: 10, tick: 1 }]);
   await b.standing('kit', { ...at(60), armed: true });
-  await b.standing('juno', { ...at(100), armed: true });
-  assert.equal((await b.answerAttack('juno', hit(1), HIT, at(100))).by, 'kit');
+  await b.standing('juno', { ...at(CALL_TILES + 50), armed: true }); // a free one within CALL_TILES would be preferred anyway
+  assert.equal((await b.answerAttack('juno', hit(1), HIT, at(CALL_TILES + 50))).by, 'kit');
 }));
 
 test('an agent that got there and left again does not hear that the attack is over', () => withBoard(async (b, clock) => {
@@ -764,4 +764,41 @@ test('a game hour with three agents and 30 waves the turrets hold: at most 2 int
   woken = 0;
   alerts = [{ type: HIT, name: 'assembling-machine-1', x: 0, y: 0, tick: tick + 300 }];
   assert.equal(await run(5), 5);
+}));
+
+test('a free agent within CALL_TILES is picked, called next and called second before a nearer one with an order', async () => {
+  const x = { kit: 50, mira: 130 };
+  const ordered = async (b: Board) => { await b.addPlan('human:owner', 'NOW kit: smelt iron'); for (const [n, d] of Object.entries(x)) await b.standing(n, { ...at(d), armed: true }); };
+  await withBoard(async (b) => { // pick
+    await ordered(b);
+    assert.equal((await b.answerAttack('kit', hit(1), HIT, at(x.kit))).by, 'mira');
+  });
+  await withBoard(async (b, clock) => { // no answer: the next one
+    await ordered(b);
+    await b.standing('juno', { ...at(20), armed: true });
+    assert.equal((await b.answerAttack('kit', hit(1), HIT, at(x.kit))).by, 'juno');
+    clock.t += ANSWER_MS;
+    await b.standing('juno', { ...at(500), armed: true });
+    await b.answerAttack('kit', hit(1), HIT, at(x.kit));
+    assert.equal((await b.answerAttack('mira', hit(1), HIT, at(x.mira))).all, 'no answer');
+    assert.equal((await b.answerAttack('kit', hit(1), HIT, at(x.kit))).call, false);
+  });
+  await withBoard(async (b) => { // the second of two
+    await ordered(b);
+    await b.standing('juno', { ...at(20), armed: true, enemies: UPTO_ONE + 1 });
+    assert.equal((await b.answerAttack('juno', hit(1), HIT, { ...at(20), armed: true, enemies: UPTO_ONE + 1 })).by, 'juno');
+    assert.equal((await b.answerAttack('mira', hit(1), HIT, at(x.mira))).all, 'second');
+    assert.equal((await b.answerAttack('kit', hit(1), HIT, at(x.kit))).call, false);
+  });
+});
+
+test('with every agent under an order, refilling and repairing goes to the nearest one', () => withBoard(async (b, clock) => {
+  await stand4(b, 2);
+  await b.addPlan('human:owner', 'NOW: smelt iron');
+  await b.standing('juno', at(50));
+  await b.standing('kit', at(90));
+  await hitAt(b, 'wall', 0, 0, 1);
+  clock.t += OVER_MS;
+  const told = async (n: string, x: number) => (await b.attackCalls(n, at(x))).some((c) => c.verdict.tidy);
+  assert.deepEqual([await told('kit', 90), await told('juno', 50)], [false, true]);
 }));

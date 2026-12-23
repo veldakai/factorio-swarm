@@ -208,7 +208,9 @@ damage still comes 20 s after the first, and no loaded turret there was seen in 
 minutes. Then the nearest agent is called at once, whatever the table says above.
 
 After an attack on a place with turrets that damaged something, refilling and repairing is
-offered to one agent without a `NOW` order: one within 60 tiles or with no claimed task. It is
+offered to one agent without a `NOW` order: one within 60 tiles or with no claimed task; when
+every agent has an order, to the nearest. Wherever one agent is picked (first, next, second),
+one without an order within 200 tiles goes before one with an order. It is
 read at its next step and never breaks anything off. Destroyed turrets are also rebuilt by
 the rebuild job (see [team.md](team.md)). No map look shows biters: whether an attack
 still goes on is judged from the alerts and from agents' screens.
