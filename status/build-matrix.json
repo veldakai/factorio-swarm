@@ -366,9 +366,9 @@
         {
           "id": "team-answers",
           "title": "An agent hears the teammate who answers it",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
-          "note": "fixing review findings of ed43c3c: answer flooding, feed chests, wait_until filler progress, board write rate, item match"
+          "note": "review findings fixed and landed (7b0c0ad)"
         },
         {
           "id": "fight-still",
