@@ -27,7 +27,7 @@ A1 = assembling machine 1, A2 = assembling machine 2. A pair is A1 / A2 for the 
 | green circuit (1 iron, 3 cable) | 90: 2 / 1 | 180: 3 / 2 | A1 60, A2 90 |
 | cable for both circuits | 450: 4 / 3 | 900: 8 / 5 | A1 120, A2 180 |
 | gear; pipe (1 machine each at 30) | 30; 60: 1 + 1 | 60; 120: 2 + 2 | A1 60; A1 60 |
-| plastic bar: chemical plants | 90: 1 | 180: 2 | 120 |
+| plastic bar: chemical plants | 90: 2 | 180: 3 | 75 |
 | sulfur: chemical plants | 15: 1 | 30: 1 | 120 |
 | steel plate: stone furnaces (electric) | 30: 8 (4) | 60: 16 (8) | 3.75 (7.5) |
 
@@ -60,11 +60,9 @@ plastic for 90 a minute, not also sulfur: build the third for 30 blue.
 Paste with `build_plan`, `anchor_x` and `anchor_y` whole numbers (the north-west tile), `dry_run` true first.
 North is up. Belts run east; feed them from the west. Lists need power from a pole line nearby.
 
-### Plastic, 2 plants (240 bars a minute), 6 x 7 tiles
+### Plastic, 2 plants (about 145 bars a minute), 6 x 7 tiles
 
 Gas into either end of the pipe row (y 0). Coal on the belt at y 5, plastic leaves east at y 6.
-For one plant leave out every entry with x 3.5 or more.
-
 ```json
 [{"name":"pipe","x":0.5,"y":0.5},{"name":"pipe","x":1.5,"y":0.5},{"name":"pipe","x":2.5,"y":0.5},{"name":"pipe","x":3.5,"y":0.5},{"name":"pipe","x":4.5,"y":0.5},
  {"name":"pipe","x":5.5,"y":0.5},{"name":"chemical-plant","x":1.5,"y":2.5,"recipe":"plastic-bar"},{"name":"chemical-plant","x":4.5,"y":2.5,"recipe":"plastic-bar"},
