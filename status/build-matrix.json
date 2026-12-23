@@ -375,7 +375,7 @@
           "title": "A fight walks up to the enemy and shoots, it never stands still",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "zoom out in fights so 16 tiles N/S are on screen; no ok true while health still drops"
+          "note": "reviewing zoom-out fight"
         },
         {
           "id": "loss-details",
@@ -410,7 +410,7 @@
           "title": "A reported belt jam is cleared by the nearest free agent",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 31cf57d belt junk job"
+          "note": "fix history: gone, bounded retries, offer to busy agent"
         },
         {
           "id": "claims-yield",
@@ -432,6 +432,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "measuring 4sp/6w and 7sp/3w on lab server ns1"
+        },
+        {
+          "id": "upgrade-in-place",
+          "title": "An agent upgrades machines, belts, furnaces and inserters where they stand",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "upgrade tool: fast replace by hand, refusals in place/build_plan"
         }
       ]
     },
