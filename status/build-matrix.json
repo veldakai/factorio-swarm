@@ -389,7 +389,7 @@
           "title": "build_plan refuses a belt that runs into a standing belt by accident",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "join rule: empty side feed refused, two-item gap accepted"
+          "note": "fix landed in a6a315c"
         },
         {
           "id": "nest-aim",
@@ -418,6 +418,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "claims end by themselves; pipe-to-ground wording"
+        },
+        {
+          "id": "nest-approach",
+          "title": "clear_nest finds its way and says why it could not get there",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "nest approach: leg checks, long walk, true reasons"
         }
       ]
     },
@@ -1643,7 +1650,7 @@
         {
           "id": "oil-playbook",
           "title": "Playbook from crude oil to blue science",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "plastic rate fix landed"
         }
