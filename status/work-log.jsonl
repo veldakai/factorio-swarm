@@ -1141,3 +1141,7 @@
 {"at":"2026-12-23T10:19:15.048Z","item":"platform-build","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: remote-view fair play, work stop rules, playbook"}
 {"at":"2026-12-23T10:20:48.504Z","item":"turret-ammo-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c7bf587..63f9087 fight loading"}
 {"at":"2026-12-23T10:23:18.462Z","item":"turret-ammo-slots","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fight: load order, success when all enemies dead, reload from bag"}
+{"at":"2026-12-23T10:26:15.122Z","item":"long-orders","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review board cap order and many-line orders"}
+{"at":"2026-12-23T10:26:15.286Z","item":"chest-limit","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of the chest limit tool"}
+{"at":"2026-12-23T10:28:14.325Z","item":"long-orders","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fix: open line means finish_task blocked"}
+{"at":"2026-12-23T10:28:14.437Z","item":"chest-limit","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fix: chat notice only after the limit changed"}
