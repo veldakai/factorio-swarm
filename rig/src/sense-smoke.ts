@@ -21,7 +21,6 @@ import { readView, researchGlance, searchText, techState } from './research.ts';
 import { nearestUncharted, readShore, readShoreAvoiding } from './shore.ts';
 import { SHOWN_NAMES, shownName } from './shown-names.ts';
 import { readThreats } from './threats.ts';
-import { readNests } from './safe-route.ts';
 import { RECIPE } from './routines/assembler-row.ts';
 import { beltsStood } from './routines/belt-guard.ts';
 import { MINE_DRILLS, MINE_LOOK } from './routines/mine.ts';
@@ -108,7 +107,6 @@ export const READS: SenseRead[] = [
   read('research.ts', 'researchGlance', (s) => researchGlance(hands(s))),
   read('research.ts', 'techState', (s) => techState(hands(s), 'automation', searchText('automation'))),
   read('threats.ts', 'readThreats', (s) => readThreats(s.b, s.player, s.box)),
-  read('safe-route.ts', 'readNests', (s) => readNests(s.b, s.player, { x0: s.box.left_top.x, y0: s.box.left_top.y, x1: s.box.right_bottom.x, y1: s.box.right_bottom.y })),
   read('shore.ts', 'readShore', (s) => readShore(hands(s), s.box, s.pos)),
   read('shore.ts', 'readShoreAvoiding', (s) => readShoreAvoiding(hands(s), s.box, s.pos, [])),
   read('shore.ts', 'nearestUncharted', (s) => nearestUncharted(hands(s), s.pos, 320)),

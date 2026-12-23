@@ -1,8 +1,6 @@
-// A long walk keeps clear of the enemy nests and worms on the player's map, as a player who looks at it would: the sense
-// reads spawners and worm turrets in charted chunks (read only, no moving biters), planRoute is pure geometry over them.
-// Water and buildings are not planned here: the walk goes round those itself (player.ts).
-import type { Bridge } from './bridge.ts';
-import { CHARTED, query, type Pos } from './senses.ts';
+// A long walk keeps clear of the enemy nests and worms the player has seen on its map (player.ts gives them, see
+// threats.ts). planRoute is pure geometry over them. Water and buildings are not planned here: the walk goes round those itself (player.ts).
+import type { Pos } from './senses.ts';
 
 /** A walk this short goes straight. */
 export const SHORT_TILES = 60;
@@ -14,24 +12,10 @@ export const LONGEST = 2.5;
 export const LEG_TILES = 32;
 const CLUSTER_TILES = 8;
 const INSIDE_COST = 8; // in a circle that holds the start or the target: no deeper than needed
-const MAX_NESTS = 4000;
-
-const NESTS = `local P = game.get_player(A.player)
-` + CHARTED + `
-local out = {}
-for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x0, A.y0}, {A.x1, A.y1}}, force = 'enemy', type = {'unit-spawner', 'turret'}}) do
-  local p = e.position
-  if #out < A.max and charted(p.x, p.y) then out[#out+1] = {x = p.x, y = p.y} end
-end
-return helpers.table_to_json({nests = out})`;
+/** How much deeper than that end already is a way may go into such a circle. */
+const END_SLACK = 5;
 
 export type Area = { x0: number; y0: number; x1: number; y1: number };
-
-/** Spawners and worm turrets in the charted chunks of `area`: what the map shows a player there. */
-export async function readNests(b: Bridge, player: string, area: Area): Promise<Pos[]> {
-  const r = await query(b, NESTS, { player, ...area, max: MAX_NESTS });
-  return Array.isArray(r.nests) ? (r.nests as Pos[]) : []; // an empty Lua table arrives as {}
-}
 
 /** The ground a way of at most LONGEST times the straight line, and the circles round it, can lie in. */
 export function routeArea(from: Pos, to: Pos): Area {
@@ -46,7 +30,8 @@ export type Route =
   /** No way keeps off within the length allowed. */
   | { kind: 'blocked'; nest: Pos };
 
-type Circle = Pos & { r: number; inside: boolean };
+/** hard: no way goes nearer than this. It is r, or less for a circle that holds the start or the target. */
+type Circle = Pos & { r: number; hard: number };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const fromSegment = (p: Pos, a: Pos, b: Pos) => {
@@ -66,7 +51,8 @@ function clusters(nests: Pos[], from: Pos, to: Pos): Circle[] {
   return [...groups.values()].map((g) => {
     const c = { x: g.reduce((s, n) => s + n.x, 0) / g.length, y: g.reduce((s, n) => s + n.y, 0) / g.length };
     const r = KEEP_TILES + Math.max(...g.map((n) => dist(c, n)));
-    return { ...c, r, inside: dist(c, from) < r || dist(c, to) < r };
+    const ends = [dist(c, from), dist(c, to)].filter((d) => d < r);
+    return { ...c, r, hard: ends.length ? Math.max(0, Math.min(...ends) - END_SLACK) : r };
   });
 }
 
@@ -74,8 +60,8 @@ export function planRoute(from: Pos, to: Pos, nests: Pos[]): Route {
   const straight = dist(from, to);
   if (straight <= SHORT_TILES) return { kind: 'straight' };
   const circles = clusters(nests, from, to);
-  // A circle that holds an end is passed anyway: only the others make a walk go round.
-  const hit = circles.filter((c) => !c.inside && fromSegment(c, from, to) < c.r).sort((a, b) => dist(a, from) - dist(b, from))[0];
+  // A circle that holds an end counts only when the line goes clearly deeper into it than that end is.
+  const hit = circles.filter((c) => fromSegment(c, from, to) < c.hard).sort((a, b) => dist(a, from) - dist(b, from))[0];
   if (!hit) return { kind: 'straight' };
   const nest = nests.reduce((best, n) => (dist(n, hit) < dist(best, hit) ? n : best));
   const path = search(from, to, circles);
@@ -93,13 +79,13 @@ function search(from: Pos, to: Pos, circles: Circle[]): Pos[] | null {
   const a = routeArea(from, to);
   const w = Math.ceil((a.x1 - a.x0) / cell), h = Math.ceil((a.y1 - a.y0) / cell);
   const x = (i: number) => a.x0 + (i + 0.5) * cell, y = (j: number) => a.y0 + (j + 0.5) * cell;
-  const zone = new Uint8Array(w * h); // 1: too near, 2: near one that holds an end
+  const zone = new Uint8Array(w * h); // 1: too near, 2: near, in one that holds an end
   for (const c of circles) {
     for (let j = Math.max(0, Math.floor((c.y - c.r - a.y0) / cell)); j <= Math.min(h - 1, Math.ceil((c.y + c.r - a.y0) / cell)); j++) {
       for (let i = Math.max(0, Math.floor((c.x - c.r - a.x0) / cell)); i <= Math.min(w - 1, Math.ceil((c.x + c.r - a.x0) / cell)); i++) {
         if (Math.hypot(x(i) - c.x, y(j) - c.y) >= c.r) continue;
         const k = j * w + i;
-        if (!c.inside) zone[k] = 1; else if (!zone[k]) zone[k] = 2;
+        if (Math.hypot(x(i) - c.x, y(j) - c.y) < c.hard) zone[k] = 1; else if (!zone[k]) zone[k] = 2;
       }
     }
   }

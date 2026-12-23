@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEEP_TILES, LEG_TILES, LONGEST, planRoute, SHORT_TILES } from '../../src/safe-route.ts';
 import { Player } from '../../src/player.ts';
+import { Cancelled } from '../../src/cancel.ts';
 
 type Pos = { x: number; y: number };
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -61,14 +62,14 @@ test('200 nest objects are planned within the time allowed', () => {
 });
 
 /** The real Player over a fake map with these nests; `legs` records what steer is asked for. */
-function fake(nests: Pos[], stop?: number) {
-  const legs: { to: Pos; round: boolean }[] = [];
+function fake(nests: Pos[], stop?: number, start: Pos = START) {
+  const legs: { to: Pos; round: boolean; ms: number }[] = [];
   const bridge = { raw: async () => ({ ok: true, result: JSON.stringify({ nests }) }) };
   const p = new Player(bridge as never, 't') as any;
-  let at = START as Pos;
+  let at = start;
   p.view = async () => ({ position: at, render_mode: 'game' });
   p.steer = async (to: Pos, _t: number, _ms: number, _d: number, round: boolean) => {
-    legs.push({ to, round });
+    legs.push({ to, round, ms: _ms });
     if (legs.length === stop) return { ok: false, reason: 'stopped: alarm', interrupted: 'alarm', position: at };
     at = to;
     return { ok: true, position: to };
@@ -99,5 +100,54 @@ test('an alarm on the way ends the walk there', async () => {
 test('a call that says detours and round is not a journey: fights and clear_nest steer as before', async () => {
   const { p, legs } = fake(LIVE);
   await p.walkTo(TARGET, 1, 6000, 4, false);
-  assert.deepEqual(legs, [{ to: TARGET, round: false }]);
+  assert.deepEqual(legs, [{ to: TARGET, round: false, ms: 6000 }]);
+});
+
+for (const [name, nest] of [['ahead of the start', { x: 30, y: 0 }], ['before the target', { x: 270, y: 0 }]] as const) {
+  test(`a nest ${name}, its circle holding that end, is gone round at the side`, () => {
+    const from = { x: 0, y: 0 }, to = { x: 300, y: 0 };
+    const r = planRoute(from, to, [nest]);
+    assert.equal(r.kind, 'round');
+    if (r.kind !== 'round') return;
+    assert.deepEqual(r.points.at(-1), to);
+    // The end itself is 30 tiles from the nest: no nearer than 5 tiles less.
+    assert.ok(nearest(from, r.points, [nest]) >= 24, `${nearest(from, r.points, [nest])}`);
+  });
+}
+
+test('a detour that does not fit into 15 s: the walk goes straight and names the nest', async () => {
+  const from = { x: 0, y: 0 }, to = { x: 120, y: 0 }, nests = [{ x: 60, y: 0 }];
+  const tight = fake(nests, undefined, from);
+  const r = await tight.p.walkTo(to, 0.5, 15000);
+  assert.equal(r.ok, true);
+  assert.equal(r.note, 'the way passes a nest at 60,0: no time to go round');
+  assert.deepEqual(tight.legs, [{ to, round: true, ms: 15000 }]);
+  const roomy = fake(nests, undefined, from);
+  assert.match((await roomy.p.walkTo(to, 0.5, 45000)).note, /^went round/);
+});
+
+test('a way point fails and the known map has no way: the plain walk follows', async () => {
+  const { p, legs } = fake(LIVE);
+  const steer = p.steer;
+  p.steer = async (...a: unknown[]) => {
+    const r = await steer(...a);
+    return legs.length === 1 ? { ok: false, reason: 'stuck', position: r.position } : r;
+  };
+  p.walkRound = async () => ({ ok: false, reason: 'no way', position: START, distance: 1 });
+  const r = await p.walkTo(TARGET);
+  assert.equal(r.ok, true);
+  assert.match(r.note, /^found no way round, walked the plain way: the way passes a nest at -?\d+,-?\d+$/);
+  assert.equal(legs.length, 2);
+  assert.deepEqual(legs[1]!.to, TARGET);
+  assert.ok(legs[1]!.ms > 0);
+});
+
+test('a stop while the known map is searched ends the walk as interrupted', async () => {
+  const { p, legs } = fake(LIVE);
+  p.steer = async () => ({ ok: false, reason: 'stuck', position: START });
+  p.walkRound = async () => { throw new Cancelled('alarm'); };
+  p.standing = async (at: Pos) => at;
+  const r = await p.walkTo(TARGET);
+  assert.equal(r.interrupted, 'alarm');
+  assert.equal(legs.length, 0);
 });

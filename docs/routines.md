@@ -637,12 +637,18 @@ alerts, the own state and only the enemies on that screen (none on the zoomed-ou
 ## Long walks
 
 A walk over 60 tiles (`walk_to`, and the walks of routines) keeps 45 tiles off the nests and
-worms the map shows (`rig/src/safe-route.ts`: spawners and worm turrets in charted chunks, read
-once per 30 s). When the straight line passes one, it goes round by way points, up to 2.5 times
-the straight length, and says `went round the nest at x,y to keep clear`. When the start or the
-target lies inside that distance, only the rest goes round. With no such way it walks as usual
-and says `the way passes a nest at x,y`. Water and buildings are walked round on the way. Fights
-and `clear_nest` walk their own way. Unit tested; not verified in a game.
+worms the player has seen: those its map shows and worms seen on screen (the sense of
+`rig/src/threats.ts`; planning in `rig/src/safe-route.ts`). When the straight line passes one, it
+goes round by way points, up to 2.5 times the straight length, and says
+`went round the nest at x,y to keep clear`. Water and buildings are walked round on the way.
+Fights and `clear_nest` walk their own way. Unit tested; not verified in a game.
+
+| Case | What the walk does |
+| --- | --- |
+| Start or target within 45 tiles of a nest | goes round at the side only when the line goes more than 5 tiles nearer the nest than that end is |
+| No way round | walks as usual, says `the way passes a nest at x,y` |
+| The way round does not fit into the caller's time (130 ms a tile and 2 s spare) | walks as usual, says `the way passes a nest at x,y: no time to go round` |
+| A way point cannot be reached and the known map has no way either | walks the plain way, says `found no way round, walked the plain way` and names the nest |
 
 ## clear_nest
 
