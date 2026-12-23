@@ -89,6 +89,9 @@ return #out > 0 and helpers.table_to_json(out) or '[]'`;
 const ITEM = `local p = prototypes.item[A.item]
 return helpers.table_to_json{module = p ~= nil and p.type == 'module', stack = p and p.stack_size or 1}`;
 
+/** Whether an item is a module, and how many make a stack: what its tooltip shows. */
+export const readItem = (h: Pick<Player, 'bridge'>, item: string): Promise<{ module?: boolean; stack?: number }> => senses.query(h.bridge, ITEM, { item });
+
 /** What one rocket part is made of: the recipe the silo window shows. */
 export const readPart = (h: Pick<Player, 'bridge'>, recipe: string): Promise<PartRecipe> => senses.query(h.bridge, PART, { recipe });
 
@@ -288,7 +291,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     if (want > 0 && !bag[item]) problems.push(fresh ? `no ${STARTER_PACK} in the rocket or your bag: ${PACK_NEXT}` : `no ${item} in your bag: get ${want}${s.modules?.[item] ? ` (${s.modules[item]} are in the silo's own module slots: take_from gets them back)` : ''}`);
     else if (want > 0) {
       let left = Math.min(want, bag[item]);
-      const kind: { module?: boolean; stack?: number } = await senses.query(h.bridge, ITEM, { item });
+      const kind = await readItem(h, item);
       const own = kind.module || recipe!.some((i) => i.name === item);
       if (own) {
         const why = await intoCargo(item, left, kind.stack ?? 1);

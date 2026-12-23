@@ -34,7 +34,7 @@ import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
 import { readItems } from './item-filter.ts';
-import { readPart, readPlatforms } from './routines/launch-rocket.ts';
+import { readItem, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
 import * as platformLook from './routines/platform-look.ts';
 
@@ -169,6 +169,11 @@ export const READS: SenseRead[] = [
   read('routines/orbital-drop.ts', 'readHub', (s) => readHub(hands(s))),
   read('routines/orbital-drop.ts', 'readLanding', (s) => readLanding(hands(s), 'nauvis')),
   read('routines/launch-rocket.ts', 'readPlatforms', (s) => readPlatforms(hands(s))),
+  read('routines/launch-rocket.ts', 'readItem', async (s) => {
+    const r = await readItem(hands(s), 'speed-module');
+    if (!r.module || !((r.stack ?? 0) > 1)) throw new Error('a speed module does not read as a module with its stack size');
+    return r;
+  }),
   read('routines/launch-rocket.ts', 'readPart', async (s) => {
     const r = await readPart(hands(s), 'rocket-part');
     if (r.length !== 3) throw new Error(`a rocket part shows ${r.length} ingredients, not 3`);
