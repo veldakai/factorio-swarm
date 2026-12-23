@@ -422,7 +422,7 @@
         {
           "id": "nest-approach",
           "title": "clear_nest finds its way and says why it could not get there",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "walk home no longer shortens the fight; lure not counted in the way out"
         },
@@ -487,12 +487,12 @@
           "title": "Queue research chains, move to front, goal-led research job",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "third review of chain queueing ec7d483..2efdc24"
+          "note": "queue what fits; unknown packs are no refusal"
         },
         {
           "id": "launch-rocket",
           "title": "Launch a rocket from a silo and make a space platform",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "fix review findings: stop after click, silo cargo, assembly wait, inserter wording, charter playbook, test RCON retry"
         },
@@ -501,7 +501,7 @@
           "title": "Belt-fed boiler looks: rare, shared, on signs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review boiler-looks-3"
+          "note": "clear fed on healthy look, power read throw must not block fuelling, one message per outage"
         },
         {
           "id": "insert-exact",
@@ -515,28 +515,28 @@
           "title": "Orders: withdrawn, changed or new orders reach the running task at once",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "second round: review order-switch-2 34dbc98..b31a9f9"
+          "note": "nothing placed does not close an order"
         },
         {
           "id": "path-out",
           "title": "walk_to finds the way out where the hands walked in",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review walk_to way out past a pole"
+          "note": "live test closes connections; plan() tries 0.21 on offTarget"
         },
         {
           "id": "attack-triage",
           "title": "Attack call triage: who goes, no errands",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "second-round review of b96f821"
+          "note": "free agents before ordered ones; tidy offered when all have orders"
         },
         {
           "id": "turret-ammo",
           "title": "Turrets and the own gun move to piercing rounds",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "exchange turret ammo for better kind"
+          "note": "review findings: turret never left empty, take_from turrets, hover cost"
         },
         {
           "id": "nest-medium",
@@ -544,6 +544,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "medium worms in clear_nest: piercing rounds, limits, live runs"
+        },
+        {
+          "id": "craft-queue",
+          "title": "Craft says queue time; cancel_craft",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "queue time in craft results, cancel_craft, landing"
         }
       ]
     },

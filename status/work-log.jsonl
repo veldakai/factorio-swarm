@@ -1010,3 +1010,13 @@
 {"at":"2026-12-23T05:27:10.763Z","item":"order-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round: review order-switch-2 34dbc98..b31a9f9"}
 {"at":"2026-12-23T05:28:45.168Z","item":"boiler-looks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review boiler-looks-3"}
 {"at":"2026-12-23T05:30:41.267Z","item":"nest-medium","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"medium worms in clear_nest: piercing rounds, limits, live runs"}
+{"at":"2026-12-23T05:31:11.123Z","item":"turret-ammo","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 87b964c..6f4ac68"}
+{"at":"2026-12-23T05:31:29.891Z","item":"nest-approach","phase":"accepted"}
+{"at":"2026-12-23T05:31:30.001Z","item":"launch-rocket","phase":"accepted"}
+{"at":"2026-12-23T05:32:09.524Z","item":"craft-queue","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"queue time in craft results, cancel_craft, landing"}
+{"at":"2026-12-23T05:32:28.446Z","item":"turret-ammo","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review findings: turret never left empty, take_from turrets, hover cost"}
+{"at":"2026-12-23T05:32:36.872Z","item":"boiler-looks","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"clear fed on healthy look, power read throw must not block fuelling, one message per outage"}
+{"at":"2026-12-23T05:32:37.643Z","item":"attack-triage","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"free agents before ordered ones; tidy offered when all have orders"}
+{"at":"2026-12-23T05:32:37.902Z","item":"path-out","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"live test closes connections; plan() tries 0.21 on offTarget"}
+{"at":"2026-12-23T05:32:38.171Z","item":"order-switch","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"nothing placed does not close an order"}
+{"at":"2026-12-23T05:32:38.444Z","item":"research-chain","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"queue what fits; unknown packs are no refusal"}
