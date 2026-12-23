@@ -326,7 +326,7 @@
           "title": "An unanswered attack call goes to the next nearest, not to everybody",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "no all-clear notice for agents already there; clear hitAt after a lull"
+          "note": "reviewing attack-next-fix"
         },
         {
           "id": "walk-detour",
@@ -340,7 +340,7 @@
           "title": "An agent reports a NOW order done and it leaves the prompt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "closing review findings: repeat hint exemptions, key without reason, holder busy"
+          "note": "reviewing order-done-fix"
         },
         {
           "id": "upkeep-near",
@@ -1112,7 +1112,7 @@
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "checking build_mine before load"
+          "note": "fixing build_mine review findings: ore-amount ranking, new drill count, trees on patch, live test"
         }
       ]
     },
