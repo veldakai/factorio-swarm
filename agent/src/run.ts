@@ -368,7 +368,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered() } : {}) });
-    if (d.board && a.team && conn.memory) useUnbuildable(conn.memory, unbuildable(d.board.dir)); // drawn ghosts the team gave up
+    if (d.board && a.team && conn.memory) useUnbuildable(conn.memory, unbuildable(d.board.dir), () => d.board!.orders(a.agent)); // drawn ghosts the team gave up
     const wired = d.board ? withBoard(withResearchHold(toolset(), d.board), d.board, a.agent, conn.tick, own) : undefined;
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
       const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once

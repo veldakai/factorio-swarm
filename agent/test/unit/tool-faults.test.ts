@@ -9,7 +9,8 @@ import { placeInserter, INSERTERS, armReach, type InserterHands } from '../../..
 import { Memory } from '../../../rig/src/memory.ts';
 import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
 import { ghostSweep, TAKEN_MS, GIVEN_UP_MS, SWEEP_MS } from '../../src/ghost-sweep.ts';
-import { unbuildable, useUnbuildable, LASTING_MS, OTHER_GAME_TICKS } from '../../src/unbuildable.ts';
+import { Board } from '../../src/board.ts';
+import { unbuildable, useUnbuildable, AGAIN_MS, LASTING_MS, OTHER_GAME_TICKS } from '../../src/unbuildable.ts';
 import { nearTarget } from '../../src/near.ts';
 import { defaultTools, type Tool } from '../../src/tools.ts';
 
@@ -123,26 +124,67 @@ test('three agents on one board: calls that overlap with older ticks do not eras
   assert.equal(ada!.left(key, 4999 - OTHER_GAME_TICKS), undefined, 'far later stamp: another game');
 });
 
-test('a resting ghost is tried at once when asked for or drawn again, not by an agent on its own', async () => {
-  const dir = tmp(), memory = new Memory();
-  useUnbuildable(memory, unbuildable(dir));
-  let ghosts = [ghostOf(DRILL)], tries = 0;
-  const tool = buildGhostsTool({ name: 'build_plan', description: '', input_schema: {}, run: async () => {
-    tries++;
+function restingWorld() {
+  const dir = tmp(), w = { t: 1_000_000, tries: 0, ghosts: [ghostOf(DRILL)] };
+  const board = new Board(dir);
+  const plan = { name: 'build_plan', description: '', input_schema: {}, run: async () => {
+    w.tries++;
     return { ok: false, failed: [{ name: DRILL.name, at: `${DRILL.x}, ${DRILL.y}`, reason: 'no ore under it' }] };
-  } } as unknown as Tool);
-  const h = { nearby: async () => ghosts, self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }), chat: async () => ({ ok: true }),
-    looks: { memory, inventory: async () => ({ value: [{ name: DRILL.name, count: 1 }] }) } };
-  const call = (asked: boolean) => tool.run(h as never, { x: DRILL.x, y: DRILL.y, dry_run: false, area: '', asked }, undefined as never);
-  for (let i = 0; i < 3; i++) await call(false);
-  assert.equal(tries, 2);
-  await call(true);
-  assert.equal(tries, 3, 'an order or a player asks');
-  ghosts = [];
-  await call(false);
-  ghosts = [ghostOf(DRILL)];
-  await call(false);
-  assert.equal(tries, 4, 'gone and drawn again');
+  } } as unknown as Tool;
+  const tool = buildGhostsTool(plan);
+  const agents = ['ada', 'bo', 'cy'].map((name) => {
+    const memory = new Memory();
+    useUnbuildable(memory, unbuildable(dir, () => w.t), () => board.orders(name));
+    const h = { nearby: async () => w.ghosts, self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }), chat: async () => ({ ok: true }),
+      looks: { memory, inventory: async () => ({ value: [{ name: DRILL.name, count: 1 }] }) } };
+    return () => tool.run(h as never, { x: DRILL.x, y: DRILL.y, dry_run: false, area: '' }, undefined as never) as Promise<{ ghosts_left?: number }>;
+  });
+  const rest = async () => { await agents[0]!(); await agents[0]!(); assert.equal(w.tries, 2); w.tries = 0; };
+  /** 30 calls in 5 minutes, the three agents at once. */
+  const fiveMinutes = async () => {
+    const out: { ghosts_left?: number }[] = [];
+    for (let i = 0; i < 10; i++, w.t += 30_000) out.push(...await Promise.all(agents.map((call) => call())));
+    return out;
+  };
+  return { w, board, agents, rest, fiveMinutes };
+}
+
+test('a resting ghost under an order that names its place gets one try more for the whole team', async () => {
+  const { w, board, agents, rest, fiveMinutes } = restingWorld();
+  await rest();
+  await board.addPlan('human:lead', `NOW: build the drill at ${DRILL.x}, ${DRILL.y}`);
+  const out = await fiveMinutes();
+  assert.equal(w.tries, 1);
+  assert.ok(out.every((r) => !r.ghosts_left), 'the refused ghost is not reported as left to build');
+  assert.equal((await agents[1]!()).ghosts_left, undefined);
+  w.t = 1_000_000 + AGAIN_MS - 1;
+  await agents[1]!();
+  assert.equal(w.tries, 1);
+  w.t += 1;
+  assert.equal((await agents[1]!()).ghosts_left, 0);
+  assert.equal(w.tries, 2, 'ten minutes later, one more');
+});
+
+test('without an order that names the place a resting ghost is left; 5 tiles names it, more does not', async () => {
+  const { w, board, rest, fiveMinutes } = restingWorld();
+  await rest();
+  await board.addPlan('human:ann', `NOW: build at ${DRILL.x + 5.5}, ${DRILL.y}`);
+  await board.addPlan('ada', `build at ${DRILL.x}, ${DRILL.y}`);
+  await fiveMinutes();
+  assert.equal(w.tries, 0);
+  await board.addPlan('human:ann', `NOW: build at ${DRILL.x + 5}, ${DRILL.y}`);
+  await fiveMinutes();
+  assert.equal(w.tries, 1);
+});
+
+test('a resting ghost that was drawn again gets one try more', async () => {
+  const { w, agents, rest, fiveMinutes } = restingWorld();
+  await rest();
+  w.ghosts = [];
+  await agents[0]!();
+  w.ghosts = [ghostOf(DRILL)];
+  await fiveMinutes();
+  assert.equal(w.tries, 1);
 });
 
 test('open_entity with an empty name is answered like an unknown name', async () => {

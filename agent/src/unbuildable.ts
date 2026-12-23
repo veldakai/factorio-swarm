@@ -1,5 +1,6 @@
 // Drawn ghosts that cannot be built for a lasting reason (no ore, water, a cliff): after the second failure the team leaves them
-// for an hour. Kept beside the board (unbuildable.json), so every agent reads the same, also after a restart.
+// for an hour. Kept beside the board (unbuildable.json), so every agent reads the same, also after a restart. A resting ghost gets
+// one try more, for the whole team at most every AGAIN_MS, when an order names its place or it was drawn again.
 import fs from 'node:fs';
 import path from 'node:path';
 import { takeLock } from '../../rig/src/lock.ts';
@@ -7,6 +8,9 @@ import type { Memory } from '../../rig/src/memory.ts';
 
 export const LASTING_MS = 60 * 60_000;
 export const LASTING_TRIES = 2;
+export const AGAIN_MS = 10 * 60_000;
+/** An order names a ghost when its text gives a place this near, in tiles. */
+export const NAMED_TILES = 5;
 /** An entry stamped this far after the tick asked about is another game's (an older save); less is a call that overlapped. */
 export const OTHER_GAME_TICKS = (LASTING_MS / 1000) * 60;
 /** The reasons of build_plan that waiting or fetching parts does not change. */
@@ -15,14 +19,18 @@ export const LASTING = /^(no ore under it|water in the way|cliff[\w-]* (at .* )?
 type Pos = { x: number; y: number };
 export const ghostKey = (name: string, p: Pos): string => `${name}@${p.x},${p.y}`;
 export type Failure = { name: string; at: Pos; reason: string };
-type Entry = { fails: number; since: number; tick: number; reason: string; until?: number };
+type Entry = { fails: number; since: number; tick: number; reason: string; until?: number; /** Seen gone while it rested. */ gone?: boolean; /** The last try more. */ again?: number };
 
 export type Unbuildable = {
   /** Why this ghost is left, while it is. */
   left(key: string, tick: number): string | undefined;
   /** Counts the lasting ones among these failures; returns those the team leaves from now on. */
   failed(list: Failure[], tick: number): Promise<Failure[]>;
-  /** Forgets those in this part of the map whose ghost is gone: drawn there again, it is a new one. */
+  /** True for a resting ghost that may be tried once more: named by an order or drawn again, and no try more for AGAIN_MS. */
+  due(key: string, tick: number, named: boolean): boolean;
+  /** Takes that try for each of these that is still due; returns the keys this caller may try. */
+  retry(list: { key: string; named: boolean }[], tick: number): Promise<Set<string>>;
+  /** For the ghosts in this part of the map that are gone: forgets them, or, while they rest, notes that they went. */
   gone(here: (p: Pos) => boolean, standing: Set<string>): Promise<void>;
 };
 
@@ -40,17 +48,28 @@ export function unbuildable(dir: string, now: () => number = Date.now): Unbuilda
     } finally { release(); }
   };
   const otherGame = (e: Entry, tick: number) => e.tick - tick > OTHER_GAME_TICKS;
+  const resting = (e: Entry | undefined, tick: number): e is Entry => e?.until !== undefined && now() < e.until && !otherGame(e, tick);
+  const isDue = (e: Entry | undefined, tick: number, named: boolean) => resting(e, tick) && (named || !!e.gone) && now() - (e.again ?? -Infinity) >= AGAIN_MS;
   return {
+    due: (key, tick, named) => isDue(read()[key], tick, named),
+    async retry(list, tick) {
+      return change((all) => new Set(list.filter(({ key, named }) => {
+        const e = all[key];
+        if (!isDue(e, tick, named)) return false;
+        all[key] = { ...e!, again: now(), gone: false };
+        return true;
+      }).map((g) => g.key)));
+    },
     async gone(here, standing) {
       const lost = (all: Record<string, Entry>) => Object.keys(all).filter((k) => {
         const [x, y] = k.slice(k.lastIndexOf('@') + 1).split(',').map(Number);
-        return !standing.has(k) && here({ x: x!, y: y! });
+        return !all[k]!.gone && !standing.has(k) && here({ x: x!, y: y! });
       });
-      if (lost(read()).length) await change((all) => { for (const k of lost(all)) delete all[k]; });
+      if (lost(read()).length) await change((all) => { for (const k of lost(all)) { const e = all[k]!; if (e.until !== undefined && now() < e.until) e.gone = true; else delete all[k]; } });
     },
     left(key, tick) {
       const e = read()[key];
-      return e?.until !== undefined && now() < e.until && !otherGame(e, tick) ? e.reason : undefined;
+      return resting(e, tick) ? e.reason : undefined;
     },
     async failed(list, tick) {
       const lasting = list.filter((f) => LASTING.test(f.reason));
@@ -71,7 +90,16 @@ export function unbuildable(dir: string, now: () => number = Date.now): Unbuilda
   };
 }
 
+/** The places a text names as "x, y" (also inside a gps tag). */
+export const namedIn = (text: string): Pos[] => [...text.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+
 /** The team's book for the agent that owns this memory; without a team there is none and nothing is left out. */
 const books = new WeakMap<Memory, Unbuildable>();
-export const useUnbuildable = (memory: Memory, book: Unbuildable): void => void books.set(memory, book);
+const orderTexts = new WeakMap<Memory, () => Promise<{ text: string }[]>>();
+/** orders: the orders of the lead or a player this agent has to do now. */
+export const useUnbuildable = (memory: Memory, book: Unbuildable, orders?: () => Promise<{ text: string }[]>): void => {
+  books.set(memory, book);
+  if (orders) orderTexts.set(memory, orders);
+};
+export const orderPlaces = async (memory: Memory): Promise<Pos[]> => (await orderTexts.get(memory)?.().catch(() => []) ?? []).flatMap((o) => namedIn(o.text));
 export const bookOf = (memory: Memory): Unbuildable | undefined => books.get(memory);

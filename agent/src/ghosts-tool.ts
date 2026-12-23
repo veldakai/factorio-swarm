@@ -4,7 +4,7 @@ import { MAX_ENTRIES, type PlanEntry } from '../../rig/src/routines/build-plan.t
 import { shownEntry } from './inserter-plan.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
 import { richLine } from '../../rig/src/chat-text.ts';
-import { bookOf, ghostKey, type Failure } from './unbuildable.ts';
+import { bookOf, ghostKey, orderPlaces, NAMED_TILES, type Failure } from './unbuildable.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
 /** How far from the named place ghosts are looked for, in tiles. A long belt is followed over several calls. */
@@ -71,13 +71,12 @@ export function buildGhostsTool(plan: Tool): Tool {
       'Build what a player planned as ghosts (see-through entities; look_around lists them under ghosts), exactly as drawn: belts, inserters, poles, machines. Use it when somebody asks to finish or build the ghosts at a place. ' +
       `Give a place on or near them: it takes the ghosts within ${GHOST_RADIUS} tiles, nearest to you first, up to ${MAX_ENTRIES} a call, walks along and builds as many as your bag holds. Call it again until ghosts_left is 0. ` +
       'For a big plan of several equal parts give the area of one part ("x1, y1, x2, y2"): needs, short_of and ghosts_left then count that part only, and one part stands and works before the next is begun. ' +
-      'A ghost the team left unbuilt is skipped for an hour, unless asked is true. ' +
+      'A ghost the team left unbuilt is skipped for an hour. ' +
       'dry_run true only counts: ghosts by name, needs and what your bag is short of, so craft or fetch that first (a transport belt: craft 2 from 1 gear and 1 plate). Returns placed, short_of, ghosts_left, failed.',
     input_schema: {
-      type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run', 'area', 'asked'],
+      type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run', 'area'],
       properties: { x: { type: 'number', description: 'World x of a place on or near the ghosts.' }, y: { type: 'number', description: 'World y of it.' }, dry_run: { type: 'boolean', description: 'true: only count and say what is missing.' },
-        area: { type: 'string', description: 'One part of a big plan as "x1, y1, x2, y2" (west, north, east, south edge), for example "-79, 91, -21, 108"; "" for all of it.' },
-        asked: { type: 'boolean', description: 'true: an order names this place, or a player asks for it or drew it again; what the team left unbuilt is tried again. false when you take it up by yourself.' } },
+        area: { type: 'string', description: 'One part of a big plan as "x1, y1, x2, y2" (west, north, east, south edge), for example "-79, 91, -21, 108"; "" for all of it.' } },
     } as Tool['input_schema'],
     effect: { cells: (i) => [{ x1: Number(i.x) - 1, y1: Number(i.y) - 1, x2: Number(i.x) + 1, y2: Number(i.y) + 1 }] }, // the guarded hands judge every piece again
     deadlineSeconds: () => 260,
@@ -88,7 +87,10 @@ export function buildGhostsTool(plan: Tool): Tool {
       const inArea = (p: { x: number; y: number }) => !area || (p.x >= Math.min(area.x1, area.x2) && p.x <= Math.max(area.x1, area.x2) && p.y >= Math.min(area.y1, area.y2) && p.y <= Math.max(area.y1, area.y2));
       let whole: Ghost[] = [];
       const memory = h.looks.memory, book = bookOf(memory), tick = (await h.self()).tick;
-      const leftWhy = (g: Ghost) => (i.asked === true ? undefined : book?.left(ghostKey(g.name, g), tick));
+      const places = book ? await orderPlaces(memory) : [];
+      const named = (g: Ghost) => places.some((p) => Math.hypot(p.x - g.x, p.y - g.y) <= NAMED_TILES);
+      // a resting ghost that is due for its one try more is not left out
+      const leftWhy = (g: Ghost) => { const k = ghostKey(g.name, g), why = book?.left(k, tick); return why && !book!.due(k, tick, named(g)) ? why : undefined; };
       let leftOut: Ghost[] = [];
       const read = async (): Promise<Ghost[]> => { whole = await all(); const here = whole.filter(inArea); leftOut = here.filter(leftWhy); return here.filter((g) => !leftWhy(g)); };
       const leftSaid = () => (leftOut.length ? { left_unbuilt: leftOut.slice(0, 5).map((g) => `${g.name} at ${g.x}, ${g.y}: ${leftWhy(g)}`) } : {});
@@ -110,7 +112,14 @@ export function buildGhostsTool(plan: Tool): Tool {
       const shortOf = Object.keys(short).length ? { short_of: short } : {};
       if (i.dry_run === true) return { ok: true, dry_run: true, ghosts: ghosts.length, needs, ...shortOf } as ToolResult;
       const have = { ...bag };
-      const now = inOrder(ghosts, (await h.self()).position).filter((g) => (have[g.name] ?? 0) > 0 && (have[g.name]!--, true)).slice(0, MAX_ENTRIES);
+      let now = inOrder(ghosts, (await h.self()).position).filter((g) => (have[g.name] ?? 0) > 0 && (have[g.name]!--, true)).slice(0, MAX_ENTRIES);
+      // the try more is taken before building, so of agents calling at once only one has it
+      const again = now.filter((g) => book?.left(ghostKey(g.name, g), tick));
+      if (again.length) {
+        const mine = await book!.retry(again.map((g) => ({ key: ghostKey(g.name, g), named: named(g) })), tick).catch(() => new Set<string>());
+        now = now.filter((g) => !again.includes(g) || mine.has(ghostKey(g.name, g)));
+        if (!now.length) return { ok: false, reason: 'a teammate is trying what rests there: go on with your goal' } as ToolResult;
+      }
       if (!now.length) return { ok: false, reason: 'your bag holds none of what the ghosts need: craft or fetch it first', ghosts: ghosts.length, ...shortOf } as ToolResult;
       const r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
       // build_plan's answer gives each place as text, "x, y"
