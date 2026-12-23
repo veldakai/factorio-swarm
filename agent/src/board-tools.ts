@@ -1,5 +1,6 @@
 // The board as the operator sees it: six tools, the guard that refuses world-changing calls inside areas claimed by others,
 // and the hook that puts the active claims and open tasks (and quoted messages) into the prompt.
+import { armReach } from '../../rig/src/build.ts';
 import { ToolRegistry, loose, withReason, type Effect, type Hands, type Tool, type ToolResult, type Schema } from './tools.ts';
 import { listView } from './board-view.ts';
 import { Board, rectOf, type BoardEvent, type Claim, type Msg, type Rect, type TurretFact } from './board.ts';
@@ -29,7 +30,7 @@ export const EFFECTS: Record<string, Effect> = {
   gather: { body: 1 },
   rotate: { at: 'xy' }, pick_up_entity: { at: 'xy' },
   // an inserter reaches the tile behind and the tile in front: one tile more around it
-  place_inserter: { cells: (i) => [{ x1: Number(i.x) - 1.5, y1: Number(i.y) - 1.5, x2: Number(i.x) + 1.5, y2: Number(i.y) + 1.5 }] },
+  place_inserter: { cells: (i) => { const r = armReach(String(i.item)) + 0.5; return [{ x1: Number(i.x) - r, y1: Number(i.y) - r, x2: Number(i.x) + r, y2: Number(i.y) + r }]; } },
   // a belt run turns once: both L-shaped routes (the tool picks the clear one) are checked, a tile wide plus the margin
   lay_belt: { cells: (i) => {
     const [fx, fy, tx, ty] = [i.from_x, i.from_y, i.to_x, i.to_y].map(Number);
@@ -44,7 +45,7 @@ export const EFFECTS: Record<string, Effect> = {
 const SIZE: Record<string, number> = {
   'burner-mining-drill': 2, 'electric-mining-drill': 3, 'stone-furnace': 2, 'steel-furnace': 2, 'electric-furnace': 3, 'wooden-chest': 1, 'iron-chest': 1, 'steel-chest': 1,
   boiler: 3, 'steam-engine': 5, 'offshore-pump': 2, 'small-electric-pole': 1, 'medium-electric-pole': 1, lab: 3, 'assembling-machine-1': 3, 'assembling-machine-2': 3,
-  'transport-belt': 1, 'underground-belt': 1, splitter: 2, inserter: 1, 'burner-inserter': 1, 'long-handed-inserter': 1, pipe: 1,
+  'transport-belt': 1, 'underground-belt': 1, splitter: 2, inserter: 1, 'burner-inserter': 1, 'long-handed-inserter': 1, 'fast-inserter': 1, 'bulk-inserter': 1, 'stack-inserter': 1, pipe: 1,
 };
 const MARGIN = 0.5;
 const UNKNOWN_SIZE = 3;

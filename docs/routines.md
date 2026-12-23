@@ -958,6 +958,7 @@ The agent tools that take a name with x and y (look_at, open_entity, take_from, 
 put_in_slot, pick_from_slot; `agent/src/near.ts`) also accept a point up to
 1.5 tiles off: with nothing of that name there, the only one close by is taken and the answer says
 where it is. Two or more are listed, not guessed. look_at walks up to 250 tiles first.
+A name the game does not have (`chest`) is answered with what stands within 1.5 tiles.
 rotate and pick_up_entity act on the given point only: with nothing there, the failure names what
 stands within 1.5 tiles and where.
 
@@ -1033,7 +1034,8 @@ is just before the button goes down, drags with the left button held and reads
 every tile back (a missing tile is placed, a wrong-facing one turned). Reasons: `missing transport-belt: have N, need M`,
 `both routes are blocked at X,Y by NAME`, `belt at X,Y: ...`, `timeout`.
 `placeInserter({at, carries})` builds an inserter so it carries toward a direction, hovers it, reads its pickup and drop tile and what
-stands on each, and picks it up again when the arm points wrong.
+stands on each, and picks it up again when the arm points wrong. It takes every inserter item in the bag (`inserter`, `burner-`,
+`long-handed-`, `fast-`, `bulk-`, `stack-inserter`); a long-handed one takes and puts two tiles away.
 
 ## refuel_round
 

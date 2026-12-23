@@ -17,9 +17,10 @@ import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts';
 import { inserterReport, isInserter, rawDirection, rawEntries } from './inserter-plan.ts';
-import { layBelt, placeInserter, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
+import { layBelt, placeInserter, INSERTERS, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildGhostsTool, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
+import { ghostKey } from './unbuildable.ts';
 import { fightTool } from './fight-tool.ts';
 import { fromSafeSide } from './safe-side.ts';
 import { MAGAZINES } from '../../rig/src/routines/arm.ts';
@@ -284,7 +285,7 @@ export const lookAround: Tool = {
       const patches = first(v.resources, 10);
       const crossed = sorted.filter((e) => e.marked).slice(0, 10);
       const ghosts = sorted.filter((e) => e.ghost);
-      if (ghosts.length) rememberGhosts(h.looks.memory, ghosts.length, ghosts[0]!.position, { tick, wall: Date.now() });
+      if (ghosts.length) rememberGhosts(h.looks.memory, ghosts.length, ghosts[0]!.position, { tick, wall: Date.now() }, ghosts.map((e) => ghostKey(e.ghost!, e.position)));
       return {
         ...(ghosts.length ? { ghosts: { ...countBy(ghosts, (e) => e.ghost!).counts, nearest: pos(ghosts[0]!.position), farthest: pos(ghosts.at(-1)!.position), note: 'planned by a player; build_ghosts builds them as drawn' } } : {}),
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
@@ -903,12 +904,12 @@ export const pickUpEntity: Tool = changing({
 export const placeInserterTool: Tool = checkingPower(changing({
   name: 'place_inserter',
   description:
-    'Build an inserter on a tile so that it carries items toward a direction: it picks up from the tile behind it and drops on the tile in front. ' +
+    'Build an inserter on a tile so that it carries items toward a direction: it picks up from the tile behind it and drops on the tile in front (long-handed-inserter: two tiles behind and in front). ' +
     'Looks at where its arm points and tells you the tile and the thing at each end ("pickup_from", "drop_into"), or picks it up again if it points wrong. ' +
     'A burner inserter needs fuel afterwards (put_in_slot or insert_into). Fails with "not in inventory" or "not placed (blocked ...)".',
   input_schema: schema({
     x, y, carries: { ...direction, description: 'The way items travel: north, east, south or west.' },
-    item: { type: 'string', description: 'inserter or burner-inserter.', enum: ['inserter', 'burner-inserter'] },
+    item: { type: 'string', description: 'The inserter item in your bag.', enum: [...INSERTERS] },
   }),
   async run(h, i) {
     const r = await placeInserter(buildHands(h) as unknown as InserterHands, { at: { x: i.x as number, y: i.y as number }, carries: i.carries as (typeof DIRS)[number], item: i.item as string });

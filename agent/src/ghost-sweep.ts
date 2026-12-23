@@ -17,6 +17,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import type { Board } from './board.ts';
 import { seenAnchors } from './losses.ts';
 import { FIGHT } from './belt-duty.ts';
+import { bookOf } from './unbuildable.ts';
 import { recentTrouble } from './self-defence.ts';
 
 /** The team looks at most this often; an agent that was in a fight since the last look looks again as soon as it is over. */
@@ -25,8 +26,9 @@ export const SWEEP_MS = 5 * 60_000;
 export const TAKEN_MS = 30 * 60_000;
 /** A gap is an agent's after this long for each tile it is away: the nearest one that asks comes first. */
 export const MS_PER_TILE = 100;
-/** A place offered this often and still there is left out until its ghosts or what stands beside them change. */
+/** A place given out as a job this often and still there is left out until it changes, or for this long. */
 export const TRIES = 2;
+export const GIVEN_UP_MS = 3 * 60 * 60_000;
 /** The bag is opened for an offer only when the memory of it is older than this (game ticks). */
 export const BAG_TICKS = 2 * 60 * 60;
 /** Under an order: a gap this near with this few parts is closed on the way. */
@@ -180,7 +182,7 @@ export const sweepHandsOf = (h: SweepPlayer): SweepHands => ({
 });
 
 type Taken = { parts: string[]; by: string; at: number };
-type Known = Gap & { found: number; tries?: number; said?: boolean };
+type Known = Gap & { found: number; tries?: number; said?: boolean; /** when the last try was given out */ tried?: number };
 type State = { lookedAt: number; tick: number; gaps: Known[]; taken: Taken[] };
 export type SweepOptions = {
   agent: string;
@@ -245,7 +247,9 @@ export function ghostSweep(o: SweepOptions) {
       x.taken = x.taken.filter((t) => now() - t.at < TAKEN_MS);
       x.gaps = rankGaps(ghosts).map((g): Known => {
         const old = before.find((b) => b.sig === g.sig);
-        return { ...g, found: before.find((b) => same(b.parts ?? [], g.parts))?.found ?? now(), ...(old?.tries ? { tries: old.tries } : {}), ...(old?.said ? { said: true } : {}) };
+        return { ...g, found: before.find((b) => same(b.parts ?? [], g.parts))?.found ?? now(), 
+          // given up long enough ago: tried again, without a second line about it
+          ...(old?.tries && !(old.tries >= TRIES && now() - (old.tried ?? 0) >= GIVEN_UP_MS) ? { tries: old.tries, tried: old.tried } : {}), ...(old?.said ? { said: true } : {}) };
       });
       given = x.gaps.filter((g) => (g.tries ?? 0) >= TRIES && !g.said && !taken(x, g, now()));
       for (const g of given) g.said = true;
@@ -253,19 +257,20 @@ export function ghostSweep(o: SweepOptions) {
     });
     if (given.length) {
       const where = given.map((g) => `${parts(g)} at ${g.x}, ${g.y}`).join('; ');
-      await o.board.message(o.agent, 'all', `Left unbuilt after two tries, until something there changes: ${where}.`, combat.tick, true);
+      await o.board.message(o.agent, 'all', `Left unbuilt after two tries, for three hours or until something there changes: ${where}.`, combat.tick, true);
     }
     return next;
   };
 
   /** Takes for this agent the first gap that fits and that it has the parts for. */
-  const take = async (fits: (g: Known, away: number) => boolean): Promise<Gap | undefined> => {
+  const take = async (fits: (g: Known, away: number) => boolean, asJob: boolean): Promise<Gap | undefined> => {
     const combat = await o.hands.combat();
     if (underAttack(combat)) return undefined;
     const me = await o.hands.self();
     const s = await gaps(combat, me);
     if (combat.enemies.length) return undefined; // on the screen: here, on the way, or at the place
-    const open = s.gaps.filter((g) => (g.tries ?? 0) < TRIES && !taken(s, g, now()) && fits(g, dist(g, me.position)))
+    const left = (g: Gap) => g.parts.every((p) => bookOf(o.memory)?.left(p, combat.tick));
+    const open = s.gaps.filter((g) => (g.tries ?? 0) < TRIES && !left(g) && !taken(s, g, now()) && fits(g, dist(g, me.position)))
       .sort((a, b) => byStop(a, b) || dist(a, me.position) - dist(b, me.position));
     if (!open.length) return undefined;
     const all = recipes(), pick = (bag: Record<string, number>) => open.find((g) => canMake(g.need, bag, all));
@@ -284,7 +289,8 @@ export function ghostSweep(o: SweepOptions) {
     return change((x) => {
       if (taken(x, chosen, now())) return undefined; // a teammate was quicker
       x.taken.push({ parts: chosen.parts, by: o.agent, at: now() });
-      for (const g of x.gaps) if (g.sig === chosen.sig) g.tries = (g.tries ?? 0) + 1;
+      // a line on the way may be passed by: only a job counts as a try
+      for (const g of x.gaps) if (asJob && g.sig === chosen.sig) { g.tries = (g.tries ?? 0) + 1; g.tried = now(); }
       return chosen;
     });
   };
@@ -297,7 +303,7 @@ export function ghostSweep(o: SweepOptions) {
     /** For a free agent: the next gap as its job. */
     async job(): Promise<{ text: string; done(): Promise<void> } | undefined> {
       if (!free() || (await o.board.orders(o.agent)).length) return undefined;
-      const gap = await take((g, away) => now() - g.found >= away * MS_PER_TILE);
+      const gap = await take((g, away) => now() - g.found >= away * MS_PER_TILE, true);
       return gap && { text: `Close a gap before your goal. You alone have it: ${what(gap)}. ${call(gap)} Make what your bag lacks first. Then call finish_task with status done, or failed with the reason.`, done: async () => {} };
     },
     /** For an agent under an order: one line about a small gap close by. */
@@ -305,7 +311,7 @@ export function ghostSweep(o: SweepOptions) {
       if (!free()) return undefined;
       const orders = await o.board.orders(o.agent);
       if (!orders.length || orders.some((p) => FIGHT.test(p.text))) return undefined;
-      const gap = await take((g, away) => away <= WAY_TILES && Object.values(g.need).reduce((n, v) => n + v, 0) <= WAY_PARTS);
+      const gap = await take((g, away) => away <= WAY_TILES && Object.values(g.need).reduce((n, v) => n + v, 0) <= WAY_PARTS, false);
       return gap && `Close on the way, ${what(gap)}. ${call(gap)} Then go on with your order.`;
     },
   };

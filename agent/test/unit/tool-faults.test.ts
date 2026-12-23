@@ -1,0 +1,113 @@
+// Unit: three faults seen in play. Long-handed inserters are placed with their reach; a drawn ghost that cannot be built is left
+// for an hour with one chat line; a name the game does not have is answered with what stands there.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { placeInserter, INSERTERS, armReach, type InserterHands } from '../../../rig/src/build.ts';
+import { Memory } from '../../../rig/src/memory.ts';
+import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
+import { ghostSweep, TAKEN_MS, GIVEN_UP_MS, SWEEP_MS } from '../../src/ghost-sweep.ts';
+import { unbuildable, useUnbuildable, LASTING_MS } from '../../src/unbuildable.ts';
+import { nearTarget } from '../../src/near.ts';
+import { defaultTools, type Tool } from '../../src/tools.ts';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'faults-'));
+
+test('place_inserter offers every inserter item', () => {
+  const spec = defaultTools().specs().find((s) => s.name === 'place_inserter')!;
+  assert.deepEqual((spec.input_schema as unknown as { properties: { item: { enum: string[] } } }).properties.item.enum, [...INSERTERS]);
+  assert.ok(INSERTERS.includes('long-handed-inserter') && armReach('fast-inserter') === 1);
+});
+
+test('a long-handed inserter is checked two tiles behind and two in front; one tile is wrong for it', async () => {
+  const run = async (item: string, reach: number) => {
+    let picked = 0;
+    const ends = { pickup: { x: 10.5 - reach, y: 5.5 }, drop: { x: 10.5 + reach, y: 5.5 } };
+    const h = { name: 'a', place: async () => ({ ok: true, entity: { name: item, position: { x: 10.5, y: 5.5 } } }), closeGui: async () => ({ ok: true }), select: async () => ({ ok: true }),
+      pickUpEntity: async () => { picked++; return { ok: true }; }, releaseAll: async () => {}, clearCursor: async () => {},
+      bridge: { raw: async () => ({ ok: true, result: JSON.stringify(ends) }) } } as unknown as InserterHands;
+    return { r: await placeInserter(h, { at: { x: 10.5, y: 5.5 }, carries: 'east', item }), picked };
+  };
+  const long = await run('long-handed-inserter', 2);
+  assert.deepEqual([long.r.ok, long.r.ok && long.r.pickupTile, long.r.ok && long.r.dropTile], [true, { x: 8, y: 5 }, { x: 12, y: 5 }]);
+  assert.equal((await run('fast-inserter', 1)).r.ok, true);
+  const bad = await run('long-handed-inserter', 1);
+  assert.deepEqual([bad.r.ok, bad.picked], [false, 1]);
+});
+
+const DRILL = { name: 'electric-mining-drill', x: -236.5, y: 98.5 };
+const ghostOf = (g: { name: string; x: number; y: number }) => ({ name: 'entity-ghost', type: 'entity-ghost', ghost: g.name, position: { x: g.x, y: g.y }, direction: 0 });
+
+test('one hour, three agents, one board: a drill without ore is tried twice and said once; a part that is missing is tried on', async () => {
+  const dir = tmp(), PIPE = { name: 'pipe', x: -230.5, y: 98.5 };
+  let t = 1_000_000;
+  const tries: Record<string, number> = {}, said: string[] = [];
+  const plan = { name: 'build_plan', description: '', input_schema: {}, run: async (_h: unknown, i: { entities: { name: string; x: number; y: number }[] }) => {
+    const failed = i.entities.map((e) => { tries[e.name] = (tries[e.name] ?? 0) + 1; return { name: e.name, at: { x: e.x, y: e.y }, reason: e.name === 'pipe' ? 'no pipe left in the bag' : 'no ore under it that this drill mines' }; });
+    return { ok: false, reason: `${failed.length} of ${failed.length} entries cannot be built`, failed };
+  } } as unknown as Tool;
+  const tool = buildGhostsTool(plan);
+  const agents = ['ada', 'bo', 'cy'].map(() => {
+    const memory = new Memory();
+    useUnbuildable(memory, unbuildable(dir, () => t));
+    const h = { nearby: async () => [ghostOf(DRILL), ghostOf(PIPE)], self: async () => ({ position: { x: 0, y: 0 }, tick: t * 60 / 1000 }), chat: async (s: string) => { said.push(s); return { ok: true }; },
+      looks: { memory, inventory: async () => ({ value: [{ name: 'electric-mining-drill', count: 1 }, { name: 'pipe', count: 5 }] }) } };
+    return { memory, call: () => tool.run(h as never, { x: -236.5, y: 98.5, dry_run: false, area: '' }, undefined as never) };
+  });
+  const start = t;
+  for (; t < start + LASTING_MS - 60_000; t += 5 * 60_000) for (const a of agents) await a.call();
+  assert.equal(tries['electric-mining-drill'], 2);
+  assert.ok(tries.pipe! > 30, 'missing parts are tried again as before');
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /^Leaving the drawn electric mining drill at \[gps=-236,99\] unbuilt for an hour: there is no ore under it\.$/);
+  t = start + LASTING_MS - 1000;
+  const r = await agents[2]!.call() as unknown as { left_unbuilt: string[]; ghosts_left: number };
+  assert.deepEqual([r.left_unbuilt.length, r.ghosts_left], [1, 1]);
+  assert.match(ghostsLine(agents[0]!.memory, t * 60 / 1000)!, /\(1 seen\)/, 'the pipe stays an open job, the drill does not');
+  t += LASTING_MS;
+  await agents[0]!.call();
+  assert.equal(tries['electric-mining-drill'], 3, 'after an hour it is tried again');
+});
+
+function sweepWorld() {
+  const dir = tmp(), w = { t: 1_000_000, said: [] as string[] };
+  const memory = new Memory(), book = unbuildable(dir, () => w.t);
+  useUnbuildable(memory, book);
+  const board = { dir, message: async (_f: string, _to: string, text: string) => { w.said.push(text); return {} as never; }, orders: async () => [] as never, losses: async (_a: string, f: (b: never) => unknown) => f({ anchors: [], list: [] } as never) as never };
+  const ghost = { name: 'small-electric-pole', type: 'electric-pole', x: 0.5, y: 0.5, direction: 0, dark: ['1,1'] };
+  const hands = { self: async () => ({ position: { x: 0, y: 0 }, opened: 'none', cursor: null }), combat: async () => ({ tick: w.t * 60 / 1000, alerts: [], enemies: [] }) as never,
+    bag: async () => ({ 'small-electric-pole': 5 }), look: async () => [ghost] };
+  const agent = ghostSweep({ agent: 'ada', hands, board, memory, now: () => w.t, trouble: () => false });
+  return { w, agent, book };
+}
+
+test('the sweep gives no job for a place the team left unbuilt', async () => {
+  const { w, agent, book } = sweepWorld();
+  const fail = [{ name: 'small-electric-pole', at: { x: 0.5, y: 0.5 }, reason: 'water in the way' }];
+  await book.failed(fail, 1); await book.failed(fail, 2);
+  assert.equal(await agent.job(), undefined);
+  w.t += LASTING_MS;
+  assert.ok(await agent.job());
+});
+
+test('a given-up place is tried again after three hours, without a second line', async () => {
+  const { w, agent } = sweepWorld();
+  let jobs = 0;
+  for (let i = 0; i < 4; i++, w.t += TAKEN_MS) if (await agent.job()) jobs++;
+  assert.equal(jobs, 2);
+  w.t += GIVEN_UP_MS;
+  assert.ok(await agent.job());
+  w.t += SWEEP_MS;
+  assert.equal(w.said.length, 1);
+});
+
+test('a name the game does not have is answered with what stands there', async () => {
+  const stands = { name: 'iron-chest', type: 'container', position: { x: 1.5, y: 2.5 } };
+  const h = { nearby: async (_r: number, o: { names?: string[] }) => { if (o.names?.includes('chest')) throw new Error('Unknown entity name: chest'); return [stands]; } };
+  const tool = nearTarget({ name: 'open_entity', run: async () => { throw new Error('not reached'); } } as unknown as Tool);
+  const r = await tool.run(h as never, { name: 'chest', x: 1.5, y: 2.5 }, undefined as never) as { ok: boolean; reason: string };
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /no entity called "chest": near 1\.5, 2\.5 stands iron-chest at 1\.5, 2\.5/);
+});

@@ -3,6 +3,8 @@
 import { MAX_ENTRIES, type PlanEntry } from '../../rig/src/routines/build-plan.ts';
 import { shownEntry } from './inserter-plan.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
+import { richLine } from '../../rig/src/chat-text.ts';
+import { bookOf, ghostKey, type Failure } from './unbuildable.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
 /** How far from the named place ghosts are looked for, in tiles. A long belt is followed over several calls. */
@@ -12,13 +14,15 @@ export type Ghost = { name: string; x: number; y: number; direction: number; und
 
 /** Ghosts seen and not built yet stay on the agent's mind: a plan somebody drew is an open job until it stands. */
 const KIND = 'ghosts';
-export function rememberGhosts(memory: Memory, count: number, at: { x: number; y: number }, now: Clock): void {
-  if (count) memory.remember(KIND, 'me', { count, at }, now); else memory.forget(KIND, 'me');
+export function rememberGhosts(memory: Memory, count: number, at: { x: number; y: number }, now: Clock, keys: string[] = []): void {
+  if (count) memory.remember(KIND, 'me', { count, at, keys }, now); else memory.forget(KIND, 'me');
 }
 /** The line for the prompt while such a plan waits; undefined without one. */
 export function ghostsLine(memory: Memory, tick: number): string | undefined {
-  const g = memory.recall<{ count: number; at: { x: number; y: number } }>(KIND, 'me', { tick, wall: 0 })?.value;
-  return g && `Open job, before your goal: a player drew a plan of ghosts near ${g.at.x}, ${g.at.y} (${g.count} seen) and waits for it. Make or fetch the parts, all at once, and call build_ghosts there until ghosts_left is 0; if your teammate is on it, bring parts or go on with your goal.`;
+  const g = memory.recall<{ count: number; at: { x: number; y: number }; keys?: string[] }>(KIND, 'me', { tick, wall: 0 })?.value;
+  // ghosts the team leaves unbuilt are nobody's open job
+  const open = g ? g.count - (g.keys?.filter((k) => bookOf(memory)?.left(k, tick)).length ?? 0) : 0;
+  return g && open > 0 ? `Open job, before your goal: a player drew a plan of ghosts near ${g.at.x}, ${g.at.y} (${open} seen) and waits for it. Make or fetch the parts, all at once, and call build_ghosts there until ghosts_left is 0; if your teammate is on it, bring parts or go on with your goal.` : undefined;
 }
 
 /** The ghosts in building order: from the one nearest to `from`, always on to the nearest one left, so a belt is walked along once. */
@@ -52,6 +56,12 @@ export async function offTheDrawing(h: SeesGhosts, furnaces: { x: number; y: num
 
 export const planOf = (g: Ghost): PlanEntry => ({ name: g.name, x: g.x, y: g.y, direction: NAMES[Math.round(g.direction / 2) % 8], ...(g.underground ? { underground: g.underground } : {}) }) as PlanEntry;
 
+/** The one chat line when the team gives drawn things up: what and where a player needs to put it right. */
+export function leftLine(given: Failure[]): string {
+  const first = given[0]!, why = /^no ore/.test(first.reason) ? 'there is no ore under it' : /^water/.test(first.reason) ? 'water is in the way' : 'a cliff is in the way';
+  return richLine(`Leaving the drawn ${first.name.replace(/-/g, ' ')} at {1} unbuilt for an hour: ${why}.${given.length > 1 ? ` The same goes for ${given.length - 1} more beside it.` : ''}`, { places: [first.at] });
+}
+
 /** The tool, on top of build_plan, which walks, clears, builds and checks each piece. */
 export function buildGhostsTool(plan: Tool): Tool {
   return {
@@ -75,12 +85,17 @@ export function buildGhostsTool(plan: Tool): Tool {
       const area = four && { x1: four[0]!, y1: four[1]!, x2: four[2]!, y2: four[3]! };
       const inArea = (p: { x: number; y: number }) => !area || (p.x >= Math.min(area.x1, area.x2) && p.x <= Math.max(area.x1, area.x2) && p.y >= Math.min(area.y1, area.y2) && p.y <= Math.max(area.y1, area.y2));
       let whole: Ghost[] = [];
-      const read = async (): Promise<Ghost[]> => { whole = await all(); return whole.filter(inArea); };
+      const memory = h.looks.memory, book = bookOf(memory), tick = (await h.self()).tick;
+      const leftWhy = (g: Ghost) => book?.left(ghostKey(g.name, g), tick);
+      let leftOut: Ghost[] = [];
+      const read = async (): Promise<Ghost[]> => { whole = await all(); const here = whole.filter(inArea); leftOut = here.filter(leftWhy); return here.filter((g) => !leftWhy(g)); };
+      const leftSaid = () => (leftOut.length ? { left_unbuilt: leftOut.slice(0, 5).map((g) => `${g.name} at ${g.x}, ${g.y}: ${leftWhy(g)}`) } : {});
       const all = async (): Promise<Ghost[]> => (await h.nearby(GHOST_RADIUS, { center: area ? { x: (area.x1 + area.x2) / 2, y: (area.y1 + area.y2) / 2 } : { x: i.x as number, y: i.y as number }, types: ['entity-ghost'], resources: false, limit: 3000 }))
         .filter((e) => e.ghost).map((e) => ({ name: e.ghost!, x: e.position.x, y: e.position.y, direction: e.direction, ...(e.underground ? { underground: e.underground } : {}) }));
       const ghosts = await read();
-      const note = async (list: Ghost[]) => rememberGhosts(h.looks.memory, list.length, list[0] ?? { x: 0, y: 0 }, { tick: (await h.self()).tick, wall: Date.now() });
+      const note = async (list: Ghost[]) => rememberGhosts(h.looks.memory, list.length, list[0] ?? { x: 0, y: 0 }, { tick: (await h.self()).tick, wall: Date.now() }, list.map((g) => ghostKey(g.name, g)));
       await note(whole);
+      if (!ghosts.length && leftOut.length) return { ok: false, reason: 'only drawn things the team leaves unbuilt for now are there: do not try them or write about them, go on with your goal', ...leftSaid() } as ToolResult;
       if (!ghosts.length) return { ok: false, reason: area ? 'no ghosts in that area: this part stands, or the area is another one' : `no ghosts within ${GHOST_RADIUS} tiles of ${i.x}, ${i.y}: they are built already, or the place is another one` };
       const needs: Record<string, number> = {}, short: Record<string, number> = {};
       for (const g of ghosts) needs[g.name] = (needs[g.name] ?? 0) + 1;
@@ -93,9 +108,11 @@ export function buildGhostsTool(plan: Tool): Tool {
       const now = inOrder(ghosts, (await h.self()).position).filter((g) => (have[g.name] ?? 0) > 0 && (have[g.name]!--, true)).slice(0, MAX_ENTRIES);
       if (!now.length) return { ok: false, reason: 'your bag holds none of what the ghosts need: craft or fetch it first', ghosts: ghosts.length, ...shortOf } as ToolResult;
       const r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
+      const given = await book?.failed((r as { failed?: Failure[] }).failed ?? [], tick).catch(() => []) ?? [];
+      if (given.length) await h.chat(leftLine(given)).catch(() => {});
       const rest = await read().catch(() => ghosts), left = rest.length;
       await note(whole).catch(() => {});
-      return { ...r, ...shortOf, ghosts_left: left, ...(left ? { next: Object.keys(short).length ? 'get what short_of names, then call build_ghosts again' : 'call build_ghosts again at once' } : {}) } as ToolResult;
+      return { ...r, ...shortOf, ...leftSaid(), ghosts_left: left, ...(left ? { next: Object.keys(short).length ? 'get what short_of names, then call build_ghosts again' : 'call build_ghosts again at once' } : {}) } as ToolResult;
     },
   };
 }

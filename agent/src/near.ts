@@ -46,6 +46,14 @@ function namingNear(tool: Tool): Tool {
   };
 }
 
+/** A name the game does not have ("chest") makes the sense itself fail: say so, and what does stand there. */
+async function unknownName(h: Parameters<Tool['run']>[0], name: string, asked: Point): Promise<{ ok: false; reason: string }> {
+  const seen = await h.nearby(NEAR_TILES, { center: asked, limit: 8 }).catch(() => null);
+  const there = seen?.filter((e) => e.type !== 'resource' && e.type !== 'character').map((e) => `${e.ghost ? `ghost of ${e.ghost}` : e.name} at ${where(e.position)}`);
+  const stands = !there ? 'what stands there could not be read' : there.length ? `near ${where(asked)} stands ${there.join('; ')}` : `nothing stands near ${where(asked)}`;
+  return { ok: false, reason: `there is no entity called "${name}": ${stands}. Call again with one of these names` };
+}
+
 /** Wraps a tool of TOOLS or NAME_ONLY (others are returned as they are). A sense that fails changes nothing: the tool then says what is wrong. */
 export function nearTarget(tool: Tool): Tool {
   if (NAME_ONLY.has(tool.name)) return namingNear(tool);
@@ -57,7 +65,9 @@ export function nearTarget(tool: Tool): Tool {
       const asked = { x: i.x as number, y: i.y as number };
       if (!name || !Number.isFinite(asked.x) || !Number.isFinite(asked.y)) return tool.run(h, i, ctx);
       const around = (radius: number, names?: string[]) => h.nearby(radius, { center: asked, names, limit: 8 }).catch(() => null);
-      const here = await around(EXACT_TILES, [name]);
+      let unknown = false;
+      const here = await h.nearby(EXACT_TILES, { center: asked, names: [name], limit: 8 }).catch((e: unknown) => { unknown = /Unknown entity name/.test(String((e as Error)?.message ?? e)); return null; });
+      if (unknown) return unknownName(h, name, asked);
       if (here && here.length === 0) {
         const chest = CHEST.test(name) ? (await around(EXACT_TILES))?.find((e) => CHEST.test(e.name)) : undefined;
         if (chest) {

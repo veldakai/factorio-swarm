@@ -315,7 +315,7 @@ test('building tools: direction reaches the primitive, rotate and pick up pass t
   assert.match(validateInput(specs.place, { item: 'i', x: 1, y: 1, reason: '', direction: 'up' })!, /one of/);
   assert.equal(validateInput(specs.place, { item: 'i', x: 1, y: 1, reason: '', direction: 'north' }), null);
   assert.equal(validateInput(specs.setup_power, { name: 'lab', x: 1, y: 1 }), null);
-  assert.deepEqual(specs.place_inserter.properties.item.enum, ['inserter', 'burner-inserter']);
+  assert.deepEqual(specs.place_inserter.properties.item.enum, ['inserter', 'burner-inserter', 'long-handed-inserter', 'fast-inserter', 'bulk-inserter', 'stack-inserter']);
 });
 
 test('look_at a belt says its line; what feeds the boilers is picked up only at the second call', async () => {

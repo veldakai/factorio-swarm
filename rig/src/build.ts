@@ -687,13 +687,17 @@ export async function dropOf(b: Bridge, player: string, e: { name: string; posit
   return r.drop ? r : null;
 }
 
+/** Every inserter the game has, as items. A long-handed one takes and puts two tiles away, the others one. */
+export const INSERTERS = ['inserter', 'burner-inserter', 'long-handed-inserter', 'fast-inserter', 'bulk-inserter', 'stack-inserter'] as const;
+export const armReach = (item: string): number => (item === 'long-handed-inserter' ? 2 : 1);
+
 export type InserterHands = Pick<Player, 'place' | 'select' | 'bridge' | 'name' | 'insertInto' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'pickUpEntity'>;
 export type InserterResult = Result<{ entity: InserterEnds & { name: string }; pickupTile: Pos; dropTile: Pos; pickupFrom?: string; dropInto?: string; fuelled?: number }>;
 
 /**
  * Places an inserter on tile `at` that carries items toward `carries` (it picks up on the opposite side and drops on this side), by
  * hand: picks the item, turns the cursor, builds, then hovers it and reads where its arm points; a burner inserter is fuelled.
- * Pre: the item in the bag (and the fuel, for a burner inserter). Post: pickup tile and drop tile are the neighbours of `at` on the
+ * Pre: the item in the bag (and the fuel, for a burner inserter). Post: pickup tile and drop tile are one tile (long-handed: two) from `at` on the
  * wanted axis (read back), else the inserter is picked up again and the result says why. Names what stands on each end.
  */
 export async function placeInserter(h: InserterHands, o: { at: Pos; carries: Dir; item?: string; fuel?: { item: string; count: number } }): Promise<InserterResult> {
@@ -702,7 +706,8 @@ export async function placeInserter(h: InserterHands, o: { at: Pos; carries: Dir
     if (!isDir(o.carries)) return { ok: false, reason: `unknown direction "${o.carries}"` };
     if (item !== 'inserter' && item !== 'burner-inserter' && !/inserter$/.test(item)) return { ok: false, reason: `${item} is not an inserter` };
     const at = centre(o.at);
-    const want = { pick: { x: Math.floor(at.x - vec(o.carries).x), y: Math.floor(at.y - vec(o.carries).y) }, drop: { x: Math.floor(at.x + vec(o.carries).x), y: Math.floor(at.y + vec(o.carries).y) } };
+    const v = vec(o.carries), n = armReach(item);
+    const want = { pick: { x: Math.floor(at.x - n * v.x), y: Math.floor(at.y - n * v.y) }, drop: { x: Math.floor(at.x + n * v.x), y: Math.floor(at.y + n * v.y) } };
     const placed = await h.place(item, at, { direction: opposite(o.carries) }); // the entity faces the side it picks up from (measured)
     if (!placed.ok) return placed;
     const e = placed.entity;
