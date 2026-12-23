@@ -593,7 +593,7 @@
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "upkeep yields to urgent orders",
+          "note": "verdict ACCEPT WITH FIXES; loadable left to the lead",
           "loadable": true,
           "loadableAt": "38ddb02f5b5c375b662e84754d688de0d0964f2e"
         },

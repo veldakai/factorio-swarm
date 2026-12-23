@@ -1103,3 +1103,5 @@
 {"at":"2026-12-23T09:10:39.888Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 132422f..8f350b6 turret blocks"}
 {"at":"2026-12-23T09:12:53.457Z","item":"front-line-safety","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"safe-side: empty turrets filled again, partial fill not counted, side by enemy count"}
 {"at":"2026-12-23T09:13:09.931Z","item":"research-packs-flow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 8f350b6..de595ec: unknown stock, empty labs"}
+{"at":"2026-12-23T09:16:08.041Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing urgent-order landing"}
+{"at":"2026-12-23T09:18:21.278Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"verdict ACCEPT WITH FIXES; loadable left to the lead"}
