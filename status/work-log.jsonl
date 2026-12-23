@@ -1313,3 +1313,5 @@
 {"at":"2026-12-23T21:05:21.512Z","item":"turret-direction-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing a7c16d26"}
 {"at":"2026-12-23T21:05:41.276Z","item":"memory-size","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of b7191c1f..9633c45f"}
 {"at":"2026-12-23T21:08:14.138Z","item":"research-search","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 6c244df6"}
+{"at":"2026-12-23T21:12:34.437Z","item":"nest-refuse","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"refuse by enemy kind, stop baiting when hurt, playbook, armour tip"}
+{"at":"2026-12-23T21:12:38.578Z","item":"nest-weapons-lab","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"lab servers: comparing tank, creep, capsules, armour and turret blocks against nests at evolution 0.6 and 0.8"}

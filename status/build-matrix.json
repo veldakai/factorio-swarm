@@ -1183,7 +1183,8 @@
           "title": "clear_nest never walks into a nest bigger than it thinks",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of f344f45d: live nest runs and code"
+          "note": "review of f344f45d: live nest runs and code",
+          "loadable": false
         },
         {
           "id": "ship-lab-2",
@@ -1342,6 +1343,20 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "reviewing a7c16d26"
+        },
+        {
+          "id": "nest-refuse",
+          "title": "clear_nest refuses nests it cannot win: enemy kinds seen, health on the way in",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "refuse by enemy kind, stop baiting when hurt, playbook, armour tip"
+        },
+        {
+          "id": "nest-weapons-lab",
+          "title": "Which weapons clear nests at evolution 0.6 to 0.8: lab comparison",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "lab servers: comparing tank, creep, capsules, armour and turret blocks against nests at evolution 0.6 and 0.8"
         }
       ]
     },
