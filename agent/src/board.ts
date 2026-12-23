@@ -239,6 +239,14 @@ export class Board {
 
   // ----- storage -----
 
+  /** This agent's newest open request, read without the lock and without a write (asked every second of a wait; the file is replaced whole). */
+  lastRequest(agent: string): Request | undefined {
+    const file = path.join(this.dir, 'board.json');
+    if (!fs.existsSync(file)) return undefined;
+    const s = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<State>;
+    return s.requests?.filter((r) => r.from === agent && r.state === 'open' && this.now() - r.at < REQUEST_TTL_MS).at(-1);
+  }
+
   private async withLock<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T): Promise<T> {
     const prev = queues.get(this.dir) ?? Promise.resolve();
     const run = prev.catch(() => {}).then(() => this.locked(f));

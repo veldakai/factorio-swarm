@@ -1,5 +1,6 @@
 // What an agent itself saw lying in furnaces, chests and machines, offered to it before it asks its partner or digs by hand.
 import type { Memory } from '../../rig/src/memory.ts';
+import { namedItems, supplyChests } from './chests.ts';
 
 export const ago = (ms: number) => (ms < 90_000 ? `${Math.max(0, Math.round(ms / 1000))} s ago` : `${Math.round(ms / 60_000)} min ago`);
 
@@ -13,16 +14,17 @@ const RAW = /^(stone|coal|iron-ore|copper-ore)$/, RAW_MANY = 100, RAW_SEEN_MS = 
  */
 export function seenLying(memory: Memory | undefined, text: string, now = Date.now(), atLeast = 5): string {
   if (!memory) return '';
-  const t = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+  const supply = supplyChests(memory), held: string[] = memory.keys('at').flatMap((k) => memory.recall<{ contents?: { name: string }[] }>('at', k, { tick: 0, wall: now })?.value.contents?.map((c) => c.name) ?? []);
+  const named = namedItems(text, held);
   const found: { at: string; n: number }[] = [];
   for (const k of memory.keys('at')) {
     const f = memory.recall<{ name?: string; type?: string; position?: { x: number; y: number }; contents?: { name: string; count: number }[] }>('at', k, { tick: 0, wall: now });
     const v = f?.value;
     if (!f || f.invalid || now - f.wall > RAW_SEEN_MS || !v?.name || !v.position || !/^(furnace|container|logistic-container|assembling-machine)$/.test(v.type ?? '')) continue;
+    if (supply(v.name, v.position, Object.fromEntries((v.contents ?? []).map((c) => [c.name, c.count])))) continue;
     for (const c of v.contents ?? []) {
       if (now - f.wall > SEEN_MS && !(v.type === 'container' && RAW.test(c.name) && c.count >= RAW_MANY)) continue;
-      const item = c.name.replace(/-/g, ' ');
-      if (c.count < atLeast || !(t.includes(` ${item} `) || t.includes(` ${item}s `))) continue;
+      if (c.count < atLeast || !named.has(c.name)) continue;
       found.push({ n: c.count, at: `${c.count} ${c.name} in the ${v.name} at ${v.position.x}, ${v.position.y} (${ago(now - f.wall)})` });
     }
   }

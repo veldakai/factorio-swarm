@@ -310,8 +310,9 @@ with the `chat-line` reflex ([reflexes.md](reflexes.md)) and acts by who spoke.
 A teammate's line is heard as an answer (unit-tested with fakes, not yet seen live) when it begins with this agent's
 name, or comes within 3 minutes of this agent's own open board request or chat question and does not address someone
 else. It is put into the prompt as data with its map places and the request's id, ends a running `wait_until` (no other
-tool), and needs no reply. At most 3 such lines, newest first, gone after 5 minutes. A second line of the same teammate
-counts only after 5 minutes or after this agent asks again, so two agents cannot keep a conversation going.
+tool), and needs no reply. At most 3 such lines, newest first, gone after 5 minutes. One line per teammate
+in 5 minutes counts, question or not, and at most 12 an hour from all teammates, so two agents cannot keep a
+conversation going. Both limits start anew after a restart.
 
 An owner line is offered to the operator (question, order, remark, "stop"), whatever else is pending, with these norms:
 

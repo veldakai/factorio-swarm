@@ -65,8 +65,10 @@ const KEEP_HANDLED = 200;
 /** A teammate's line counts as an answer this long after my request or question. */
 export const ANSWER_MS = 3 * 60_000;
 const ANSWER_TICKS = 3 * 3600;
-/** A teammate's line is gone from the prompt after this long, and so long no second one of that teammate counts unasked. */
+/** A teammate's line is gone from the prompt after this long, and so long no second one of that teammate counts. */
 export const TOLD_MS = 5 * 60_000;
+/** Teammate lines taken in an hour, all teammates together. */
+export const TOLD_PER_HOUR = 12;
 const MAX_TOLD = 3;
 /** My own line that asks something. */
 const ASKS = /\?|^\s*(?:i )?need\b|\b(?:anyone|anybody|someone|who has|who can)\b/i;
@@ -115,7 +117,8 @@ export class Ears {
   private lastGuard = -Infinity;
   private lastTurnAt = -Infinity;
   private told: { line: string; at: number; offered: boolean }[] = [];
-  private readonly accepted = new Map<string, { tick: number; at: number }>(); // the last answer taken from each teammate
+  private readonly accepted = new Map<string, number>(); // when the last answer was taken from each teammate
+  private taken: number[] = []; // when each answer of the last hour was taken; like accepted, a restart starts anew
   private askTick = -Infinity; // my last chat line that asked something
   private lastAnswer = { at: -Infinity, value: false };
   private handledTicks: number[];
@@ -171,7 +174,8 @@ export class Ears {
         const request = await this.request();
         if (!this.answers(speaker, text, l.tick, this.askTick, request)) { this.span('chat_heard', l.tick, speaker, text, 'ignored: another agent'); continue; }
         const places = (l.pings ?? []).slice(0, MAX_PLACES).map((p) => `(${p.x}, ${p.y}${p.surface ? ' on ' + p.surface : ''})`).join(', ');
-        this.accepted.set(speaker, { tick: l.tick, at: this.ms() });
+        this.accepted.set(speaker, this.ms());
+        this.taken.push(this.ms());
         this.told.push({ line: `${speaker}, a teammate, quoted: ${quote(text)}${places ? ` (place named: ${places})` : ''}${request && this.ms() - request.at <= ANSWER_MS ? ` (heard after your request ${request.id})` : ''}`, at: this.ms(), offered: false });
         this.span('chat_heard', l.tick, speaker, text, "offered to the model: a teammate's answer");
         continue;
@@ -205,13 +209,14 @@ export class Ears {
     try { return await this.d.asked?.(); } catch { return undefined; }
   }
 
-  /** Whether a teammate's line is for me: it begins with my name or follows my open request or question, and is not one more of an exchange. */
+  /** Whether a teammate's line is for me: it begins with my name or follows my open request or question, and the limits allow one more. */
   private answers(from: string, text: string, tick: number, askTick: number, request?: { at: number }): boolean {
     const named = new RegExp(`^\\s*(?:(?:hey|hi|hello|yo)\\s+)?@?${re(this.d.me)}\\b`, 'i').test(text);
     const recent = (tick >= askTick && tick - askTick <= ANSWER_TICKS) || (!!request && this.ms() - request.at <= ANSWER_MS);
     if (!named && (!recent || this.toOtherAgent(text))) return false;
+    this.taken = this.taken.filter((t) => this.ms() - t < 3_600_000);
     const last = this.accepted.get(from);
-    return !last || this.ms() - last.at >= TOLD_MS || askTick > last.tick || (!!request && request.at > last.at);
+    return this.taken.length < TOLD_PER_HOUR && (last === undefined || this.ms() - last >= TOLD_MS);
   }
 
   /** Cheap signal for wait_until only: has a teammate answered me in a line no poll has taken yet? Never throws; at most one console read per minGapMs. */

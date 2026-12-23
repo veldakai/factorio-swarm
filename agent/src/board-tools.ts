@@ -201,10 +201,11 @@ export function sharesChests(reg: ToolRegistry, board: Board, agent: string, gam
   return out;
 }
 
-/** wait_until for an item in the bag that no craft makes: the first wait runs; asked again it is refused and told where the item lies. */
+/** wait_until for an item in the bag that no craft makes: the first wait runs; asked again with none of it gained since, it is refused and told where the item lies. */
 export function refusingIdleWait(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>): ToolRegistry {
   const out = new ToolRegistry();
-  const waited = new Map<string, number>(); // item: when its delivery wait ran out
+  const waited = new Map<string, { at: number; have: number }>(); // item: when its delivery wait ran out with none gained, and what was in the bag
+  const count = (s: { inventory?: { name: string; count: number }[] } | undefined, item: string) => (s?.inventory ?? []).filter((x) => x.name === item).reduce((n, x) => n + x.count, 0);
   for (const spec of reg.specs()) {
     const tool = reg.get(spec.name)!;
     out.add(spec.name !== 'wait_until' ? tool : {
@@ -212,14 +213,17 @@ export function refusingIdleWait(reg: ToolRegistry, board: Board, agent: string,
       async run(h: Hands, i: Record<string, unknown>, ctx) {
         if (i.until !== 'items' || i.where !== 'inventory') return tool.run(h, i, ctx);
         const item = String(i.what), self = await h.self().catch(() => undefined);
-        const have = (self?.inventory ?? []).filter((x) => x.name === item).reduce((n, x) => n + x.count, 0);
+        const have = count(self, item), last = waited.get(item);
         const idle = !!self?.crafting && !self.crafting.length && have < Number(i.count);
-        if (idle && Date.now() - (waited.get(item) ?? -Infinity) < DELIVERY_REFUSED_MS) {
+        if (idle && last && have <= last.have && Date.now() - last.at < DELIVERY_REFUSED_MS) {
           const at = await chestAnswer(h, board, agent, gameTick, item.replace(/-/g, ' '), Math.max(1, Number(i.count) - have));
           return { ok: false, reason: `not waiting: nothing delivers ${item} (no craft of yours runs) and you waited for it already. ${at ? `Fetch it: ${at}. Walk there and take_from.` : 'No chest of the team is known to hold enough: gather, craft or take_from a machine, or do other work.'}` };
         }
         const r = await tool.run(h, i, ctx);
-        if (idle && r.ok && r.held === false && !r.interrupted) waited.set(item, Date.now());
+        if (idle && r.ok && r.held === false && !r.interrupted) {
+          const now = await h.self().catch(() => undefined), after = now ? count(now, item) : have;
+          if (after > have) waited.delete(item); else waited.set(item, { at: Date.now(), have: after });
+        }
         return r;
       },
     });
