@@ -130,6 +130,31 @@ test('with zones: the agent of the zone is the one called when a turret falls, a
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a fallen turret the game lists for 28 s more is no new damage: the attack is over OVER_MS after it, and nobody is called to it', () => place(3, async ({ b, clock, pass }) => {
+  const fallen = { x: 0, y: 0, name: 'gun-turret', tick: 60_000 };
+  const ask = () => b.answerAttack('juno', fallen, FALLEN, juno(100));
+  assert.deepEqual(calls(await ask()), YES);
+  for (let t = 1000; t < OVER_MS; t += 1000) { pass(1000); assert.equal((await ask()).call, true, `${t} ms`); }
+  pass(1000);
+  assert.equal((await ask()).call, false);
+  // another agent that sees the listed alert now
+  assert.equal((await b.answerAttack('mira', fallen, FALLEN, { x: 50, y: 0, alive: true, armed: true })).call, false);
+  assert.ok(clock.t);
+}));
+
+test('who saw no enemy there and left counts once the damage has stopped, not while it arrives', () => place(3, async ({ b, hit, pass, saved }) => {
+  const quiet = () => !!(saved().attacks[0] as { quiet?: boolean }).quiet;
+  await b.standing('mira', { x: 200, y: 0, alive: true, armed: true });
+  await hit();
+  pass(1000);
+  await b.standing('juno', juno(5));
+  assert.equal(quiet(), false);
+  await b.standing('juno', juno(100));
+  pass(STILL_HIT_MS - 1000);
+  await b.attackCalls('mira', { x: 200, y: 0, alive: true, armed: true });
+  assert.equal(quiet(), true);
+}));
+
 test('the notes of a wide base are kept: a place looked at before 400 other turrets still needs nobody', () => place(8, async ({ b, hit, saved }) => {
   assert.ok(MAX_TURRET_NOTES >= 408);
   await b.turretLooks('kit', Array.from({ length: 400 }, (_, i) => ({ x: 1000 + 2 * i, y: 0, ammo: 10, tick: 1 })));

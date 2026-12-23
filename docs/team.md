@@ -211,6 +211,40 @@ As many as the place needs: none for a lone turret, one for a strong turret grou
 thin place with machines, everybody for a large attack or a call for help. The table is in
 [agent-runtime.md](agent-runtime.md) (**Attack notice**). Unit tested, not tried in a game.
 
+## Turrets that need nobody
+
+A place where only loaded turrets are hit calls no agent. Unit tested, replayed on snapshots of a
+live board and simulated; not tried in a game. Code: `alone` and `strain` in `agent/src/board.ts`.
+
+| What | Rule |
+| --- | --- |
+| Nobody is called | Only turrets or walls are hit, at most one turret, nothing has fallen, and at least 4 loaded turrets stand within 15 tiles of the one hit |
+| Loaded | At least 5 magazines by the last look or filling, which is at most 20 minutes old, less 10 for each attack there since. The board keeps notes of 600 turrets |
+| An agent is called at once when | A turret or another building falls. The turret hit was last seen with fewer than 5 magazines. A second turret is hit. More than 15 enemies were seen there (40 with 8 loaded turrets). An agent there sees worms or nests and nothing that moves. The damage goes on for 60 s, pauses under 2 minutes counted |
+| Who | The agent of the zone; without zones the nearest |
+| After it | Refilling and repairing is offered to one agent for when its work allows. It interrupts nothing |
+| Not known | An alert does not tell how healthy a turret is, nor what shoots at it. Those two are read from the signs above |
+| Fewer than 4 loaded turrets, or something else hit | The rules of [agent-runtime.md](agent-runtime.md) (**Attack notice**) |
+
+A place counts as quiet, or an attack as over, only when no new damage has arrived for 5 s. A
+destroyed thing stays in the game's alert list for 28 s: seen there again it is no new damage, and
+nobody is called to an attack that is over.
+
+Seven hours of the live session of 2026-12-23 (three agents): 444 attacks, 247 with no loss, 68
+with one loss and no enemy met, 129 with more. In 125 the first alarm was a hit turret; 110 of
+those had 4 turrets or more within 15 tiles (standing by the build records, taken as loaded).
+
+| Of these 110 | |
+| --- | --- |
+| Nothing fell | 54. No agent that went there met an enemy |
+| Something fell | 56, half of them within 7 s of the first hit |
+| Calls the rule saves | 142 of the 272 in the 125 attacks |
+| Loss with a known time, and an agent could have arrived before it | 11 of 44. In all 11 one had been called at the first hit and had set out before the turret fell |
+| Loss known only to a window of 30 s | 12: whether an earlier call would have helped cannot be told |
+
+`node agent/test/sim/alarms.ts` plays an hour of attacks drawn from those places with scripted
+agents (`--seeds`, `--agents`, `--at` for start positions, `--tree` to compare another checkout).
+
 ## Zones on a wide base
 
 On a base wider than 250 tiles with two or more agents, each agent looks after its own area, so
@@ -221,13 +255,13 @@ tried in a game. A smaller base or one agent: no zones, everything as above. Cod
 | What | How |
 | --- | --- |
 | Dividing | The places with gun turrets the team has looked at are cut into one area per agent, of about equal weight, through wide gaps. A place attacked more often weighs more. A single turret far out does not count. The areas are given out so that all agents together are nearest to theirs |
-| Stable | Kept on the board, also over a reload. Computed again when the agents have been others for 1 minute (a newcomer, or one dead or silent for 3 minutes) and once an hour |
+| Stable | Kept on the board, also over a reload. Computed again when the agents have been others for 1 minute (a newcomer, or one dead or silent for 3 minutes), once an hour, and at once when the owner sets or takes back a zone. The old ones stand until then |
 | Alarm | The zone's agent answers. One attack at a time: the next in its zone is told when the first is over |
 | Others are called | Only when the zone's agent is dead, without ammunition, sent back, fighting elsewhere or held by an `URGENT` order, when it died there or asked for help, or when the attack is large. They come from within 200 tiles, with their own zone quiet for 30 s and no `NOW` order open in it (or one that names no place). For a large attack, a death, a call for help or a zone agent held by an `URGENT` order that order does not count, and with nobody free within 200 tiles the nearest free one comes from farther |
 | `URGENT` orders | A zone agent under one is not called to a place over 40 tiles from itself and from the places the order names, also not to a core place, while another agent can go. All under `URGENT` orders, or the others on attacks of their own: the nearest goes |
-| Is somebody there? | Within 40 tiles of the place counts who fights there. Who comes to defend it, or stands there with no attack to answer, counts for its first 45 s without fighting (20 s once a turret has fallen there). Who is assigned to another attack does not count |
+| Is somebody there? | Within 40 tiles of the place counts who fights there. Who comes to defend it, or stands there with no attack to answer, counts for its first 45 s without fighting (20 s once a turret has fallen there), also when it sees no enemy and the damage goes on. Who is assigned to another attack does not count |
 | Overdue | Nobody there (as above) for 45 s of the attack, 20 s once a turret has fallen there, whatever the reason: the nearest other agent is called from any distance, also under an ordinary `NOW` order. If nobody gets there either, the next one, after 45 s (20 s) plus the walk of the one before. An `URGENT` order, an attack it answers already, or having been sent back from there keeps an agent out of it. A place its turrets hold, or one written off, is never overdue |
-| Who was called stays | Until the attack is over (no damage and no enemy for 10 s) or its own zone is attacked: also when it sees no enemy for a while and the damage goes on, or when the zone's agent can answer again. If it walks off meanwhile, or comes free after an attack at home, it hears the call again |
+| Who was called stays | Until the attack is over (no damage and no enemy for 10 s, or seen quiet with no new damage for 5 s) or its own zone is attacked: also when it sees no enemy for a while and the damage goes on, or when the zone's agent can answer again. If it walks off meanwhile, or comes free after an attack at home, it hears the call again |
 | Work | Refilling after an attack and loading turrets: each agent in its own zone. Lost buildings: the zone's agent first, anybody after 10 minutes. Fuel rounds go to the nearest agent, as before |
 | The agent sees | One line on the board text of its turn: `Your zone: x < -161. ...`. It forbids nothing: an agent may still help |
 | The owner sets them | `./swarm play zone --name S kit "x -150..-40, y > 100"`; `kit off` takes it back, also for an agent that has left the session; without an agent it shows them, as `swarm play status` does. A set zone wins until removed, on a small base too; agents without one share the rest |
