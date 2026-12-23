@@ -284,7 +284,7 @@ repository; not yet run against a live session.
 ## Reload (new code, same game)
 
 ```sh
-./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR] [--max-share PERCENT] [--to HASH]
+./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR] [--max-share PERCENT] [--to HASH] [--agents NAME,NAME]
 ```
 
 New limits given here hold from the reload on; without them the session keeps its own.
@@ -384,6 +384,26 @@ exactly one write, `SetInputSettings` on `swarm-overlay` with a new cache-bustin
 (`.../overlay?v=STAMP`), so the overlay page reloads once. It creates, removes or re-points
 no `feed:NAME@WINDOW` input and changes no scene. Not measured against a real OBS. Not verified: `--stream`, a paused
 game, a human connected during the reload.
+
+### Add or remove an agent
+
+```sh
+./swarm play reload --agents mira,kit,juno,otto   # the whole new list: otto is new
+./swarm play reload --agents mira,kit             # juno and otto leave
+```
+
+Status: working. Seen live once (one agent plus one, then removed; local server, no human, no
+model calls): the new agent ran 30 s after the command began, the other agent was away 1.2 s.
+
+| | What happens |
+| --- | --- |
+| Refused, nothing touched | An owner's name, a name whose client already runs, too little free memory (2.5 GB per new client) or too high a load. At most 4 agents |
+| Adding | The reload runs and the others play on. Then the new client starts (session's profile, parked, never in front), joins, and its agent starts with the session's options, billing and limits. The command waits and says how it went |
+| The client does not come up | One try. The agent is dropped, the command fails with the reason, the session goes on as before |
+| Removing | Its agent and its client are stopped, only if this session started them. Its tasks and claims go back to the board. Its spend still counts for the session cap |
+
+A paused game starts the new agent when it runs again. The team board keeps a removed name for a
+few minutes: a shared task or an order to all may wait that long for it.
 
 ## Stop
 

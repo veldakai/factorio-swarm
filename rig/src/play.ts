@@ -395,8 +395,9 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
     d.persist();
     try {
       await d.start(c.name);
+      const added = l.added;
       back(l);
-      d.note(`client ${c.name}: in game again (try ${l.tries})`);
+      d.note(added ? `client ${c.name}: in the game (added)` : `client ${c.name}: in game again (try ${l.tries})`);
     } catch (e) {
       l.error = (e as Error).message.slice(0, 160);
       if (l.added && d.giveUp) { if (d.mayAct()) { d.giveUp(c.name, l.error); d.persist(); } return; }
