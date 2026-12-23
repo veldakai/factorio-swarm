@@ -665,7 +665,7 @@
           "title": "Turrets are served from behind, own gun first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: repeated call skips filled turrets, fresh readings decide the side, all unfilled named; tools.ts lines moved",
+          "note": "safe-side: empty turrets filled again, partial fill not counted, side by enemy count",
           "loadable": true,
           "loadableAt": "3c0696b289cd7922adf57138337c8ad6c1baf3c8"
         }

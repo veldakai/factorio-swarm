@@ -1100,3 +1100,5 @@
 {"at":"2026-12-23T09:04:41.034Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"upkeep yields to urgent orders"}
 {"at":"2026-12-23T09:06:16.766Z","item":"research-packs-flow","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"unknown pack stock counts as slow; labs seen empty are sightings of 0"}
 {"at":"2026-12-23T09:07:27.247Z","item":"front-line-safety","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings: repeated call skips filled turrets, fresh readings decide the side, all unfilled named; tools.ts lines moved"}
+{"at":"2026-12-23T09:10:39.888Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 132422f..8f350b6 turret blocks"}
+{"at":"2026-12-23T09:12:53.457Z","item":"front-line-safety","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"safe-side: empty turrets filled again, partial fill not counted, side by enemy count"}
