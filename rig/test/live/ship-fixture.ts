@@ -1,5 +1,6 @@
 // Lab fixture for a ship layout (rig/data/platforms): has the hub build it from ghosts and its own stock, books what it does into the
 // game's storage, and flies it by schedule. Server console only: test code, never an agent's.
+import '../../src/live-guard.ts';
 import fs from 'node:fs';
 import { loadServer } from '../../src/server.ts';
 import { Rcon } from '../../src/rcon.ts';
