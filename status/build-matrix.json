@@ -665,7 +665,7 @@
           "title": "Turrets are served from behind, own gun first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "turret filling: level amounts, stale full memory, opposite sides, held count",
+          "note": "review of landing b176f8c..155868b",
           "loadable": true,
           "loadableAt": "afac6e632d48eb9586c197d6556b34477894e08c"
         },
