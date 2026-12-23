@@ -28,7 +28,7 @@ import { MINE_DRILLS, MINE_LOOK } from './routines/mine.ts';
 import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts';
 import { FEEDS, readSite } from './routines/build-plan.ts';
 import { readPath } from './routines/clear-belt.ts';
-import { readScreen } from './routines/clear-nest.ts';
+import { inSight, readScreen } from './routines/clear-nest.ts';
 import { lookOre, ON_BELT } from './routines/coal-feed.ts';
 import { gearHandsOf } from './routines/gear-up.ts';
 import { lanesAt } from './routines/smelter.ts';
@@ -151,6 +151,11 @@ export const READS: SenseRead[] = [
   read('routines/mine.ts', 'MINE_DRILLS', (s) => lua(s, MINE_DRILLS, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
   read('routines/clear-belt.ts', 'readPath', (s) => readPath(s.b, s.player, spot(s), spot(s)), noBelt),
   read('routines/clear-nest.ts', 'readScreen', (s) => readScreen(s.b, s.player)),
+  read('routines/clear-nest.ts', 'inSight', async (s) => {
+    const r = await inSight(s.b, s.player, [s.pos]);
+    if (r.length !== 1) throw new Error(`inSight gave ${r.length} answers for one place`);
+    return r;
+  }),
   read('routines/coal-feed.ts', 'lookOre', (s) => lookOre(hands<Parameters<typeof lookOre>[0]>(s), s.pos, { ...around(s), cells: new Uint8Array() })),
   read('routines/coal-feed.ts', 'ON_BELT', (s) => lua(s, ON_BELT, { list: [{ name: belt(s)?.name ?? BELT, ...spot(s), direction: belt(s)?.direction ?? 0 }] }), noBelt),
   read('routines/gear-up.ts', 'gearHandsOf', (s) => gearHandsOf(hands(s)).gear()),
