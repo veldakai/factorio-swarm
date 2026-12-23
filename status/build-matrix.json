@@ -501,7 +501,7 @@
           "title": "Belt-fed boiler looks: rare, shared, on signs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "power look into hands, per-network alarm, at-limit, 60s look"
+          "note": "review boiler-looks-3"
         },
         {
           "id": "insert-exact",
@@ -537,6 +537,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "exchange turret ammo for better kind"
+        },
+        {
+          "id": "nest-medium",
+          "title": "clear_nest takes a nest with medium worms",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "medium worms in clear_nest: piercing rounds, limits, live runs"
         }
       ]
     },

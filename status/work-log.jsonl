@@ -1008,3 +1008,5 @@
 {"at":"2026-12-23T05:17:06.137Z","item":"boiler-looks","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"power look into hands, per-network alarm, at-limit, 60s look"}
 {"at":"2026-12-23T05:21:58.994Z","item":"attack-triage","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second-round review of b96f821"}
 {"at":"2026-12-23T05:27:10.763Z","item":"order-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round: review order-switch-2 34dbc98..b31a9f9"}
+{"at":"2026-12-23T05:28:45.168Z","item":"boiler-looks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review boiler-looks-3"}
+{"at":"2026-12-23T05:30:41.267Z","item":"nest-medium","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"medium worms in clear_nest: piercing rounds, limits, live runs"}
