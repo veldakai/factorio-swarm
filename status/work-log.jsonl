@@ -1105,3 +1105,7 @@
 {"at":"2026-12-23T09:13:09.931Z","item":"research-packs-flow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 8f350b6..de595ec: unknown stock, empty labs"}
 {"at":"2026-12-23T09:16:08.041Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing urgent-order landing"}
 {"at":"2026-12-23T09:18:21.278Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"verdict ACCEPT WITH FIXES; loadable left to the lead"}
+{"at":"2026-12-23T09:19:18.488Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"upkeep vs urgent orders: interrupted rounds not unreachable, stuck urgent orders do not hold upkeep"}
+{"at":"2026-12-23T09:19:18.792Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 83b8929..afac6e6"}
+{"at":"2026-12-23T09:20:46.968Z","item":"front-line-safety","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"turrets: level not add; group direction by mean; opposite-side attacks"}
+{"at":"2026-12-23T09:21:09.266Z","item":"turret-ammo-slots","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"insert_into hands out magazines from the gun's ammo slots"}

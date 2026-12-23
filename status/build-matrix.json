@@ -593,9 +593,9 @@
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "verdict ACCEPT WITH FIXES; loadable left to the lead",
+          "note": "upkeep vs urgent orders: interrupted rounds not unreachable, stuck urgent orders do not hold upkeep",
           "loadable": true,
-          "loadableAt": "38ddb02f5b5c375b662e84754d688de0d0964f2e"
+          "loadableAt": "afac6e632d48eb9586c197d6556b34477894e08c"
         },
         {
           "id": "boiler-signs",
@@ -665,8 +665,16 @@
           "title": "Turrets are served from behind, own gun first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "safe-side: empty turrets filled again, partial fill not counted, side by enemy count",
-          "loadable": false
+          "note": "turrets: level not add; group direction by mean; opposite-side attacks",
+          "loadable": true,
+          "loadableAt": "afac6e632d48eb9586c197d6556b34477894e08c"
+        },
+        {
+          "id": "turret-ammo-slots",
+          "title": "Magazines never get stuck in the gun",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "insert_into hands out magazines from the gun's ammo slots"
         }
       ]
     },
