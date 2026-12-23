@@ -896,3 +896,8 @@
 {"at":"2026-12-23T02:47:59.868Z","item":"plan-feeds","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix landed in a6a315c"}
 {"at":"2026-12-23T02:49:25.018Z","item":"oil-playbook","phase":"accepted"}
 {"at":"2026-12-23T02:49:26.476Z","item":"nest-approach","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"nest approach: leg checks, long walk, true reasons"}
+{"at":"2026-12-23T02:50:21.158Z","item":"belt-junk-job","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"landed, ready for review"}
+{"at":"2026-12-23T02:50:36.132Z","item":"belt-junk-job","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 31cf57d belt junk job"}
+{"at":"2026-12-23T02:51:35.555Z","item":"plan-feeds","phase":"accepted"}
+{"at":"2026-12-23T02:51:36.078Z","item":"route-pipe","phase":"accepted"}
+{"at":"2026-12-23T02:52:13.316Z","item":"claims-yield","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landing"}

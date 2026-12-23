@@ -303,7 +303,7 @@
         {
           "id": "route-pipe",
           "title": "An agent lays a long pipeline and joins oil machines with it",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "fixes landed in ea71851, awaiting review"
         },
@@ -387,7 +387,7 @@
         {
           "id": "plan-feeds",
           "title": "build_plan refuses a belt that runs into a standing belt by accident",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "fix landed in a6a315c"
         },
@@ -410,14 +410,14 @@
           "title": "A reported belt jam is cleared by the nearest free agent",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "belt jam reports become team jobs"
+          "note": "review of 31cf57d belt junk job"
         },
         {
           "id": "claims-yield",
           "title": "Old claims do not block repairs and orders",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "claims end by themselves; pipe-to-ground wording"
+          "note": "landing"
         },
         {
           "id": "nest-approach",
