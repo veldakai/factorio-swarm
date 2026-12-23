@@ -431,7 +431,7 @@
           "title": "clear_nest takes nests of 8 spawners and 7 small worms",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "measuring 4sp/6w and 7sp/3w on lab server ns1"
+          "note": "landed 8c95a45..6409d27: 4 spawners + 6 small worms with 20 turrets; 7+3 refused"
         },
         {
           "id": "upgrade-in-place",
@@ -481,6 +481,20 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "reviewing a7e0814..773759b"
+        },
+        {
+          "id": "research-chain",
+          "title": "Queue research chains, move to front, goal-led research job",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "research chain queueing, first option, goal in research job"
+        },
+        {
+          "id": "launch-rocket",
+          "title": "Launch a rocket from a silo and make a space platform",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "learning the silo window in lab game lr2"
         }
       ]
     },
