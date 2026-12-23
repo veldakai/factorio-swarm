@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defaultChecks, run, LAND_NOTES, type Check } from './land.ts';
 import type { Item } from './matrix.ts';
+import { writeJson } from './paths.ts';
 
 export type Commit = { hash: string; subject: string; body: string; branch?: string };
 export type Left = { item: string; title: string; why: string; commits: string[] };
-export type Candidate = { hash: string; running: string; main: string; fresh: string[]; left: Left[]; warnings: string[] };
-export type CandidateOpts = { main: string; tree: string; running: string; items: Item[]; without?: string[]; checks?: Check[]; log?: (l: string) => void };
+export type Candidate = { hash: string; running: string; main: string; fresh: string[]; left: Left[]; direct: string[]; allowed: string[]; warnings: string[] };
+export type CandidateOpts = { main: string; tree: string; running: string; items: Item[]; without?: string[]; allow?: string[]; checks?: Check[]; log?: (l: string) => void };
 
 const git = (cwd: string, args: string[]): string => {
   const r = run('git', args, cwd);
@@ -32,7 +33,8 @@ function commits(main: string, range: string[]): Commit[] {
     if (!status) pending.push(c);
     const landed = tips.get(c.hash) ?? status;
     if (!landed) continue;
-    for (const p of pending) p.branch ??= landed;
+    // where the landing has notes, a commit without one was made directly on main: it belongs to no landing
+    if (!pending.some((p) => p.branch)) for (const p of pending) p.branch = landed;
     pending = [];
   }
   return all.filter((c) => !c.subject.startsWith('Status: '));
@@ -73,7 +75,10 @@ export function buildCandidate(o: CandidateOpts): Candidate {
   const left = new Map<string, Left>();
   const fresh = new Map<string, { title: string; n: number }>();
   const revert: { commit: Commit; item: string }[] = [];
+  const direct: string[] = [];
+  const unmatched = new Map<string, number>();
   for (const c of consider) {
+    if (!c.branch) { direct.push(`${c.hash.slice(0, 7)} ${c.subject}`); continue; }
     const item = itemOf(c.branch, o.items);
     const why = !item ? undefined
       : without.includes(item.id) ? '--without'
@@ -85,12 +90,18 @@ export function buildCandidate(o: CandidateOpts): Candidate {
       l.why = why; l.commits.push(c.hash); left.set(item.id, l);
       revert.push({ commit: c, item: item.id });
     } else {
-      const key = item?.id ?? `no matrix item (${c.branch ?? c.hash.slice(0, 7)})`;
-      const f = fresh.get(key) ?? { title: item?.title ?? c.subject, n: 0 };
-      f.n++; fresh.set(key, f);
+      if (!item) { unmatched.set(c.branch, (unmatched.get(c.branch) ?? 0) + 1); continue; }
+      const f = fresh.get(item.id) ?? { title: item.title, n: 0 };
+      f.n++; fresh.set(item.id, f);
     }
   }
   for (const w of without) if (!left.has(w)) throw new Error(`--without ${w}: no commit of ${w} is new against the running state`);
+  const allow = o.allow ?? [];
+  for (const b of allow) if (!unmatched.has(b)) throw new Error(`--allow ${b}: no new landing of ${b} without a matrix item`);
+  const uncleared = [...unmatched].filter(([b]) => !allow.includes(b));
+  if (uncleared.length) {
+    throw new Error(`landings of no matrix item, not cleared:\n${uncleared.map(([b, n]) => `  ${b} (${n} commit${n > 1 ? 's' : ''})`).join('\n')}\nload them with --allow ${uncleared.map(([b]) => b).join(' ')}, or add a matrix item of that name`);
+  }
 
   if (fs.existsSync(o.tree)) git(o.main, ['worktree', 'remove', '--force', o.tree]);
   git(o.main, ['worktree', 'prune']);
@@ -110,7 +121,8 @@ export function buildCandidate(o: CandidateOpts): Candidate {
     if (!r.ok) throw new Error(`${label} failed on the candidate:\n${r.out.split('\n').slice(-25).join('\n')}`);
   }
   return {
-    hash: git(o.tree, ['rev-parse', 'HEAD']), running, main: head, warnings, left: [...left.values()],
+    hash: git(o.tree, ['rev-parse', 'HEAD']), running, main: head, warnings, left: [...left.values()], direct,
+    allowed: [...unmatched].map(([b, n]) => `${b} (${n} commit${n > 1 ? 's' : ''})`),
     fresh: [...fresh].map(([id, f]) => `${id}: ${f.title} (${f.n} commit${f.n > 1 ? 's' : ''})`),
   };
 }
@@ -119,9 +131,36 @@ export function candidateLines(c: Candidate, name: string): string[] {
   return [
     `new against the running state ${c.running.slice(0, 7)}:`, ...(c.fresh.length ? c.fresh.map((l) => '  ' + l) : ['  nothing']),
     'left out:', ...(c.left.length ? c.left.map((l) => `  ${l.item}: ${l.why} (${l.commits.length} commit${l.commits.length > 1 ? 's' : ''})`) : ['  nothing']),
+    ...(c.allowed.length ? ['no matrix item, not cleared, loaded by --allow:', ...c.allowed.map((l) => '  ' + l)] : []),
+    ...(c.direct.length ? ['direct commits on main (no landing record, loaded):', ...c.direct.map((l) => '  ' + l)] : []),
     ...c.warnings.map((w) => 'warning: ' + w),
     `candidate ${c.hash.slice(0, 12)} passed tsc and the unit tests. Load it: ./swarm play reload --name ${name} --to ${c.hash.slice(0, 12)}`,
   ];
+}
+
+/** Keeps the last tested candidate in file: removed when a build starts, written only when it passed. */
+export function recordCandidate(file: string, build: () => Candidate): Candidate {
+  fs.rmSync(file, { force: true });
+  const c = build();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeJson(file, { hash: c.hash, running: c.running, main: c.main, at: new Date().toISOString() });
+  return c;
+}
+
+/** For a reload --to that fails: puts the session worktree back to where it was; says so, throws when it cannot. */
+export function treeRestorer(r: { tree: string; commit: string } | undefined): (() => string) | undefined {
+  return r && (() => {
+    git(r.tree, ['checkout', '-q', '--detach', r.commit]);
+    return `session worktree put back to ${r.commit.slice(0, 7)}`;
+  });
+}
+
+/** One line on the loadable mark of an item that has a landing on main; nothing for an item without one. */
+export function loadableLine(main: string, item: Item, items: Item[]): string | undefined {
+  if (!commits(main, ['HEAD']).some((c) => itemOf(c.branch, items)?.id === item.id)) return undefined;
+  return item.loadable === true
+    ? `${item.id}: marked loadable${item.loadableAt ? ` at ${item.loadableAt.slice(0, 7)}; later landings are not covered` : ''}`
+    : `${item.id}: landed but not marked loadable (swarm work loadable ${item.id} yes|no)`;
 }
 
 /** The worktree a session's supervisor runs from: its record, else the path on its command line. */

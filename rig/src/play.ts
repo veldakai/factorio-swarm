@@ -490,6 +490,8 @@ export type HandoverDeps = {
   stopStream: () => Promise<void>; startStream: () => Promise<void>;
   /** The two waits get the longest they may take (their own limit, cut to what is left of the whole reload). */
   spawnNew: () => Promise<void>; awaitAdopted: (maxMs: number) => Promise<void>; awaitDone: (maxMs: number) => Promise<void>; abandonNew: () => Promise<void>;
+  /** reload --to only: puts the session worktree back (treeRestorer in candidate.ts), before any agent is started again. */
+  restoreTree?: () => string;
 };
 export type HandoverResult = { ok: true } | { ok: false; error: string; restored: boolean; restoreErrors: string[] };
 /** The whole reload, up to the put-back, gives up after this long. */
@@ -556,8 +558,14 @@ export async function handover(d: HandoverDeps, o: { limitMs?: number; progressM
       try { await fn(); } catch (x) { restoreErrors.push(`${key}: ${(x as Error).message}`); }
     };
     await undo('new', d.abandonNew); // also when it failed half way: the spawn may have happened
-    const strays = restoreErrors.length > 0; // a step still running or an agent of the new supervisor still alive: starting the old ones would put two on one client
+    let strays = restoreErrors.length > 0; // a step still running or an agent of the new supervisor still alive: starting the old ones would put two on one client
     if (strays) d.step('not starting the old agents: a step or a stray agent of the new supervisor may still be alive; run swarm play stop and start again');
+    if (d.restoreTree) { // reload --to: the code goes back before anything is started from it
+      try { d.step(d.restoreTree()); } catch (x) {
+        restoreErrors.push(`worktree: ${(x as Error).message}`); strays = true;
+        d.step('not starting the old agents: the session worktree is still at the new code');
+      }
+    }
     await undo('stream', d.startStream);
     if (!strays) await undo('agents', d.startAgents);
     await undo('watch', d.resumeWatch);

@@ -5,7 +5,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { moveSession } from './candidate.ts';
+import { moveSession, treeRestorer } from './candidate.ts';
 import { run } from './land.ts';
 import { MAIN_ROOT, ROOT, RUNTIME, serverDir, readJson, writeJson } from './paths.ts';
 import { flag, isRunning, parseArgs, sleep, withTimeout } from './proc.ts';
@@ -340,13 +340,14 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       gate.begin();
       const waiting = restarts.hold(); // a crashed agent waiting for its restart is not started by this supervisor while the new one takes over
       let child: ChildProcess | undefined;
-      const req = readJson<{ cli?: string }>(path.join(sessionDir(o.name), 'reload-request.json'));
+      const req = readJson<{ cli?: string; restore?: { tree: string; commit: string } }>(path.join(sessionDir(o.name), 'reload-request.json'));
       const cli = req?.cli ?? path.join(ROOT, 'rig/src/cli.ts');
       s.ready = false;
       s.reload = { startedAt: Date.now(), steps: [], state: 'working' };
       const step = (text: string): void => { addReloadStep(s, text); say(text); persist(); };
       const r = await handover({
         step,
+        restoreTree: treeRestorer(req?.restore),
         pauseWatch: async () => { clearInterval(timer); const end = Date.now() + 15_000; while ((busy || keeper.busy()) && Date.now() < end) await sleep(100); if (busy) throw new Error('a watch step did not finish in 15 s'); if (keeper.busy()) throw new Error('a lost client is being started again: reload when it is in game'); },
         resumeWatch: () => startTimer(),
         stopAgents: async () => { const lines = await stopAgents(s, realStopDeps(GRACE_MS)); s.reload!.stoppedAt = Date.now(); return lines; },
@@ -516,7 +517,7 @@ async function reloadTo(name: string, to: string, caps: Caps): Promise<void> {
   const before = moveSession(tree, MAIN_ROOT, readJson<{ hash: string }>(candidatePath(name))?.hash, to);
   console.log(`session worktree ${tree}: ${before.slice(0, 7)} -> ${to}`);
   try {
-    await reloadCommand(name, caps, tree);
+    await reloadCommand(name, caps, tree, { tree, commit: before }); // the supervisor puts it back before it restarts agents
   } catch (e) {
     if (readSession(name)?.supervisor === s!.supervisor) {
       const back = run('git', ['checkout', '-q', '--detach', before], tree);
@@ -527,7 +528,7 @@ async function reloadTo(name: string, to: string, caps: Caps): Promise<void> {
 }
 
 /** swarm play reload: asks the running supervisor to hand the session to a new process with the code on disk, and prints each step. */
-async function reloadCommand(name: string, caps: Caps = {}, root: string = ROOT): Promise<void> {
+async function reloadCommand(name: string, caps: Caps = {}, root: string = ROOT, restore?: { tree: string; commit: string }): Promise<void> {
   const t0 = Date.now();
   const out = (l: string): void => console.log(`[+${((Date.now() - t0) / 1000).toFixed(1)}s] ${l}`);
   const s = readSession(name);
@@ -538,7 +539,7 @@ async function reloadCommand(name: string, caps: Caps = {}, root: string = ROOT)
   const chk = spawnSync(process.execPath, [here, 'play', 'adopt', '--name', name, '--check'], { cwd: root, encoding: 'utf8', timeout: 40_000 });
   if (chk.status !== 0) throw new Error(`not reloading, nothing was touched: ${((chk.stderr || chk.stdout || 'the check did not finish') + '').trim().split('\n').slice(-3).join(' | ')}`);
   fs.mkdirSync(sessionDir(name), { recursive: true });
-  writeJson(path.join(sessionDir(name), 'reload-request.json'), { cli: here, at: new Date().toISOString(), ...(Object.keys(caps).length ? { caps } : {}) });
+  writeJson(path.join(sessionDir(name), 'reload-request.json'), { cli: here, restore, at: new Date().toISOString(), ...(Object.keys(caps).length ? { caps } : {}) });
   process.kill(s!.supervisor, 'SIGUSR2');
   const seen = new Set<string>();
   const end = Date.now() + 5 * 60_000;

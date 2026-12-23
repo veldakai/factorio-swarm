@@ -7,7 +7,8 @@ import { flag, parseArgs, isRunning, withTimeout } from './proc.ts';
 import { Bridge } from './bridge.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
 import { bridgeRequest, cleanStaleClients, clientStatus, describeClean, loadClient, sockPath, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
-import { addItem, isState, listItems, readMatrix, setItemState, setLoadable, withStatusLock, writeMatrix } from './matrix.ts';
+import { loadableLine } from './candidate.ts';
+import { addItem, allItems, isState, listItems, readMatrix, setItemState, setLoadable, withStatusLock, writeMatrix } from './matrix.ts';
 import { guardSet, guardStatus, idleWarnings, land, listTrees, run as runCmd } from './land.ts';
 import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
 import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
@@ -281,6 +282,11 @@ function work(sub: string | undefined, rest: string[]): void {
     writeMatrix(m); // the matrix first: when it fails, no phase line is logged
     appendLine({ at: new Date().toISOString(), item, phase, agent: opt('agent'), model: opt('model'), note: opt('note'), commit: opt('commit'), run: opt('run') });
     console.log(`${item}: ${phase}`);
+    if (phase === 'accepted') {
+      const items = allItems(m).map((l) => l.item);
+      const mark = loadableLine(MAIN_ROOT, items.find((i) => i.id === item)!, items);
+      if (mark) console.log(mark);
+    }
   } else if (sub === 'loadable') {
     const [item, yn] = a.pos;
     if (!item || (yn !== 'yes' && yn !== 'no')) throw new Error('usage: swarm work loadable <item-id> yes|no');

@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board, MAX_HUMAN_PLANS } from '../../../agent/src/board.ts';
 import { LEAD, orderLines, postOrders } from '../../src/orders.ts';
-import { buildCandidate, itemOf, moveSession } from '../../src/candidate.ts';
+import { buildCandidate, candidateLines, itemOf, loadableLine, moveSession, recordCandidate, treeRestorer } from '../../src/candidate.ts';
+import { handover, type HandoverDeps } from '../../src/play.ts';
 import { LAND_NOTES } from '../../src/land.ts';
 import { parseMatrix, setLoadable, type Item, type Matrix } from '../../src/matrix.ts';
 
@@ -91,7 +92,7 @@ test('a revert conflict names the file; a failed check is an error; a fix landed
   const first = r.commit('a', '2\n', 'x');
   r.commit('a', '3\n', 'y');
   assert.throws(() => buildCandidate({ main: r.main, tree: r.tree, running, items: [item('x'), item('y', true)], checks: OK }), /revert conflict: .* of x .* in a;/);
-  assert.throws(() => buildCandidate({ main: r.main, tree: r.tree, running, items: [], checks: [{ cmd: 'false', args: [] }] }), /false\s+failed on the candidate/);
+  assert.throws(() => buildCandidate({ main: r.main, tree: r.tree, running, items: [item('x', true), item('y', true)], checks: [{ cmd: 'false', args: [] }] }), /false\s+failed on the candidate/);
   const c = buildCandidate({ main: r.main, tree: r.tree, running: first, items: [{ ...item('y', true), loadableAt: first }], checks: OK });
   assert.deepEqual(c.left.map((l) => l.why), ['landed after it was cleared']);
 });
@@ -115,4 +116,74 @@ test('the item of a branch, and the loadable mark', () => {
   assert.equal(setLoadable(m, 'x', true, 'abc').loadableAt, 'abc');
   assert.equal(setLoadable(m, 'x', false, 'abc').loadableAt, undefined);
   assert.throws(() => setLoadable(m, 'nope', true, 'abc'), /unknown item/);
+});
+
+test('a failed reload --to puts the session worktree back before any agent is started again', async () => {
+  const r = repo();
+  const one = r.commit('a', '1\n'), two = r.commit('a', '2\n');
+  git(r.main, 'worktree', 'add', '-q', '--detach', r.session, one);
+  const run = async (restore: { tree: string; commit: string }) => {
+    moveSession(r.session, r.main, two, two);
+    const log: string[] = [];
+    const nop = async () => {};
+    const d: HandoverDeps = { // a fake supervisor whose new process dies before it is done
+      step: (l) => log.push(l), restoreTree: treeRestorer(restore),
+      pauseWatch: nop, resumeWatch: () => {}, stopAgents: async () => [], save: async () => 'saved', stopStream: nop, startStream: nop,
+      spawnNew: nop, awaitAdopted: nop, awaitDone: async () => { throw new Error('died'); }, abandonNew: nop,
+      startAgents: async () => { log.push('agents start at ' + git(r.session, 'rev-parse', 'HEAD')); },
+    };
+    return { res: await handover(d), log };
+  };
+  const ok = await run({ tree: r.session, commit: one });
+  assert.equal(ok.res.ok, false);
+  const said = ok.log.indexOf(`session worktree put back to ${one.slice(0, 7)}`);
+  assert.ok(said >= 0 && said < ok.log.indexOf('agents start at ' + one), ok.log.join('\n'));
+  const bad = await run({ tree: r.session, commit: 'f'.repeat(40) });
+  assert.ok(!bad.res.ok && !bad.res.restored);
+  assert.ok(!bad.log.some((l) => l.startsWith('agents start')), bad.log.join('\n'));
+});
+
+test('a candidate that fails leaves no loadable hash from the one before', () => {
+  const r = repo();
+  const running = r.commit('a', '1\n');
+  const record = path.join(r.main + '-play', 'candidate.json');
+  const build = (checks: { cmd: string; args: string[] }[]) => () => buildCandidate({ main: r.main, tree: r.tree, running, items: [], checks });
+  recordCandidate(record, build(OK));
+  assert.equal(fs.existsSync(record), true);
+  assert.throws(() => recordCandidate(record, build([{ cmd: 'false', args: [] }])), /failed on the candidate/);
+  assert.equal(fs.existsSync(record), false);
+});
+
+test('a direct commit on main is not reverted with the next landing, and is listed', () => {
+  const r = repo();
+  const running = r.commit('a', '1\n');
+  r.commit('direct', 'd\n');
+  r.commit('bad', 'b\n', 'bad');
+  git(r.main, 'commit', '-q', '--allow-empty', '-m', 'Status: live matrix and work log at landing of bad');
+  const c = buildCandidate({ main: r.main, tree: r.tree, running, items: [item('bad')], checks: OK });
+  assert.equal(fs.existsSync(path.join(r.tree, 'direct')), true);
+  assert.equal(fs.existsSync(path.join(r.tree, 'bad')), false);
+  assert.equal(c.left[0].commits.length, 1);
+  assert.match(candidateLines(c, 'play').join('\n'), /direct commits on main[^\n]*\n  [0-9a-f]{7} change direct/);
+});
+
+test('a landing of no matrix item stops the candidate unless --allow names it', () => {
+  const r = repo();
+  const running = r.commit('a', '1\n');
+  r.commit('l', 'l\n', 'leftovers-1');
+  const o = { main: r.main, tree: r.tree, running, items: [], checks: OK };
+  assert.throws(() => buildCandidate(o), /no matrix item, not cleared:\n  leftovers-1 \(1 commit\)\nload them with --allow leftovers-1/);
+  assert.throws(() => buildCandidate({ ...o, allow: ['nope'] }), /--allow nope/);
+  const c = buildCandidate({ ...o, allow: ['leftovers-1'] });
+  assert.equal(fs.existsSync(path.join(r.tree, 'l')), true);
+  assert.match(candidateLines(c, 'play').join('\n'), /loaded by --allow:\n  leftovers-1/);
+});
+
+test('the loadable line of an accepted item with a landing', () => {
+  const r = repo();
+  const h = r.commit('a', '1\n', 'x-fix');
+  const items = [item('x'), item('y')];
+  assert.match(loadableLine(r.main, items[0], items)!, /x: landed but not marked loadable/);
+  assert.match(loadableLine(r.main, { ...item('x', true), loadableAt: h }, items)!, /x: marked loadable at [0-9a-f]{7}/);
+  assert.equal(loadableLine(r.main, items[1], items), undefined);
 });

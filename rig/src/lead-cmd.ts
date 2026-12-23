@@ -2,18 +2,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Board } from '../../agent/src/board.ts';
-import { buildCandidate, candidateLines, sessionTree } from './candidate.ts';
+import { buildCandidate, candidateLines, recordCandidate, sessionTree } from './candidate.ts';
 import { run } from './land.ts';
 import { lockDir, takeLock } from './lock.ts';
 import { allItems, readMatrix } from './matrix.ts';
 import { LEAD, orderLines, postOrders } from './orders.ts';
-import { MAIN_ROOT, writeJson } from './paths.ts';
+import { MAIN_ROOT } from './paths.ts';
 import { readSession, sessionDir, type Session } from './play.ts';
 import { parseArgs, flag } from './proc.ts';
 
 const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] | order [--name play] --draw TEXT [TEXT ...]
        swarm play orders [--name play] | unorder [--name play] ID
-       swarm play candidate [--name play] [--without ITEM ...]`;
+       swarm play candidate [--name play] [--without ITEM ...] [--allow BRANCH ...]`;
 
 export const candidatePath = (name: string): string => path.join(sessionDir(name), 'candidate.json');
 
@@ -24,12 +24,13 @@ export function treeOf(s: Session): string {
 }
 
 export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'candidate', rest: string[]): Promise<void> {
-  // --without takes every item named after it, so it is taken out before the flags are read
-  const without: string[] = [], argv: string[] = [];
-  for (let i = 0, taking = false; i < rest.length; i++) {
-    if (sub === 'candidate' && rest[i] === '--without') { taking = true; continue; }
-    if (rest[i].startsWith('--')) taking = false;
-    (taking ? without : argv).push(rest[i]);
+  // --without and --allow take every name after them, so they are taken out before the flags are read
+  const without: string[] = [], allow: string[] = [], argv: string[] = [];
+  let taking: string[] | undefined;
+  for (const x of rest) {
+    if (sub === 'candidate' && (x === '--without' || x === '--allow')) { taking = x === '--allow' ? allow : without; continue; }
+    if (x.startsWith('--')) taking = undefined;
+    (taking ?? argv).push(x);
   }
   const a = parseArgs(argv, ['add', 'draw']);
   const known = sub === 'order' ? ['name', 'add', 'draw'] : ['name'];
@@ -41,15 +42,15 @@ export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'candida
 
   if (sub === 'candidate') {
     if (a.pos.length) throw new Error(USAGE);
-    const running = run('git', ['rev-parse', 'HEAD'], treeOf(s));
-    if (!running.ok) throw new Error(`cannot read the running state: ${running.out}`);
     const tree = path.join(MAIN_ROOT, '.claude/worktrees', `candidate-${name}`);
     if (fs.existsSync(tree) && fs.realpathSync(treeOf(s)) === fs.realpathSync(tree)) throw new Error(`the session runs from ${tree}, which candidate would replace`);
     const release = await takeLock(lockDir('candidate', name), { what: 'another swarm play candidate', timeoutMs: 1000 });
     try {
-      const c = buildCandidate({ main: MAIN_ROOT, tree, running: running.out, items: allItems(readMatrix()).map((l) => l.item), without, log: (l) => console.log(l) });
-      fs.mkdirSync(sessionDir(name), { recursive: true });
-      writeJson(candidatePath(name), { hash: c.hash, running: c.running, main: c.main, at: new Date().toISOString() });
+      const c = recordCandidate(candidatePath(name), () => {
+        const running = run('git', ['rev-parse', 'HEAD'], treeOf(s));
+        if (!running.ok) throw new Error(`cannot read the running state: ${running.out}`);
+        return buildCandidate({ main: MAIN_ROOT, tree, running: running.out, items: allItems(readMatrix()).map((l) => l.item), without, allow, log: (l) => console.log(l) });
+      });
       candidateLines(c, name).forEach((l) => console.log(l));
     } finally { release(); }
     return;

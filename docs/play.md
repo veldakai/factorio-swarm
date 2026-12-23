@@ -265,11 +265,13 @@ after logging in again: `./swarm play stop`, then `./swarm play start` with the 
 | `./swarm play orders --name S` | Open orders per agent: id, age, status, reports |
 | `./swarm play unorder --name S ID` | Removes one |
 | `./swarm work loadable ITEM yes\|no` | The reviewer's mark. It covers what main holds at that time, not later fixes |
-| `./swarm play candidate --name S [--without ITEM ...]` | Builds main minus the uncleared items, runs `tsc` and the unit tests, prints what is new, what was left out and the hash |
-| `./swarm play reload --name S --to HASH` | Moves the session's worktree to that candidate and reloads. Only the hash the last `candidate` passed |
+| `./swarm play candidate --name S [--without ITEM ...] [--allow BRANCH ...]` | Builds main minus the uncleared items, runs `tsc` and the unit tests, prints what is new, what was left out and the hash. A failed run leaves no hash to load |
+| `./swarm play reload --name S --to HASH` | Moves the session's worktree to that candidate and reloads. Only the hash the last `candidate` passed. A failed reload puts the worktree back before agents restart |
 
 A commit belongs to the item named like its branch (or the item the branch name extends
-with `-...`), as recorded by `swarm land`. Commits of no item are loaded and listed as such.
+with `-...`), as recorded by `swarm land`. A landing of no item is not cleared: `candidate`
+stops until `--allow BRANCH` names it. Commits made directly on main are loaded and listed.
+`swarm work phase ITEM accepted` says whether a landed item is marked loadable.
 A revert conflict stops the candidate and names the file. Status: unit tests on a scratch
 repository; not yet run against a live session.
 
