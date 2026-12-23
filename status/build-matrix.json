@@ -1202,7 +1202,9 @@
           "title": "Broken line calls: no cut in rocket and platform tools, no building under attack, parts from the nearest chest",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "last fixes of the call to a broken line"
+          "note": "re-review of 697e6f72",
+          "loadable": true,
+          "loadableAt": "140afbed71e0b0068f3d8e8ff3290fc59624a6e0"
         },
         {
           "id": "planet-travel",
@@ -1224,6 +1226,27 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "lab server: build and measure the first Vulcanus base in stages"
+        },
+        {
+          "id": "losses-not-at-nests",
+          "title": "Rebuild duty never sends an agent to its death at a nest for a lost part",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "rebuild duty leaves losses at nests, twice-destroyed places and far single parts"
+        },
+        {
+          "id": "team-zones-5",
+          "title": "Turret rule for alarms lands; zones only when switched on; alarm areas in orders",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "zones off by default, line for an attack that is over, --alarms areas in orders"
+        },
+        {
+          "id": "losses-not-at-nests-2",
+          "title": "Losses near nests are left: 60 tiles, build_ghosts and the way too",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "nest check at 60 tiles, build_ghosts, the way, needed machines (the line before named a wrong agent type)"
         }
       ]
     },

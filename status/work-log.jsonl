@@ -1282,3 +1282,8 @@
 {"at":"2026-12-23T20:03:27.906Z","item":"agent-surfaces","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"places carry their surface; duties and calls only on the own one"}
 {"at":"2026-12-23T20:03:38.721Z","item":"vulcanus-base-lab","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"lab server: build and measure the first Vulcanus base in stages"}
 {"at":"2026-12-23T20:04:23.742Z","item":"team-zones-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 80d8a10a: alone rule, zones off, simulation"}
+{"at":"2026-12-23T20:07:09.557Z","item":"losses-not-at-nests","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"rebuild duty leaves losses at nests, twice-destroyed places and far single parts"}
+{"at":"2026-12-23T20:13:38.684Z","item":"team-zones-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"zones off by default, line for an attack that is over, --alarms areas in orders"}
+{"at":"2026-12-23T20:13:40.236Z","item":"artery-first-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 697e6f72"}
+{"at":"2026-12-23T20:17:04.980Z","item":"losses-not-at-nests-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"nest check at 60 tiles, build_ghosts, the way, needed machines"}
+{"at":"2026-12-23T20:17:10.342Z","item":"losses-not-at-nests-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"nest check at 60 tiles, build_ghosts, the way, needed machines (the line before named a wrong agent type)"}
