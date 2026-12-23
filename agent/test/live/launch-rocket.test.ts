@@ -67,6 +67,8 @@ test('a silo is placed, opened, fed an exact count and emptied by the plain tool
   assert.equal(put.moved, 15);
   const load = await call('insert_into', { ...e, item: 'iron-plate', count: 7, also: [] });
   assert.equal(load.moved, 7);
+  const over = await call('look_at', { ...e, refresh: true });
+  assert.match(JSON.stringify(over), /"processing-unit","count":15.*"iron-plate","count":7/);
   const open = await call('open_entity', e);
   assert.equal(open.opened.recipe, 'rocket-part');
   assert.deepEqual([open.opened.rocket.parts, open.opened.rocket.parts_needed, open.opened.rocket.stage], [0, 50, 'building_rocket']);

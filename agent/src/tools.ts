@@ -726,11 +726,12 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
   let list: Near[] = [];
   let me: { x: number; y: number } | undefined;
   let tried = 0;
-  try { list = (await h.nearby(2.5, { center: pos, resources: false, limit: 40 })) as unknown as Near[]; me = (await h.self()).position; } catch { return r; }
+  const big = item === 'rocket-silo' ? 4.2 : 0; // half of a silo: what stands anywhere under it blocks, and a step aside goes past its edge
+  try { list = (await h.nearby(2.5 + big, { center: pos, resources: false, limit: 40 })) as unknown as Near[]; me = (await h.self()).position; } catch { return r; }
   const near = (a: { x: number; y: number }, b: { x: number; y: number }, d: number) => Math.hypot(a.x - b.x, a.y - b.y) <= d;
   const covers = (e: Near, p: { x: number; y: number }, m: number) => !!e.box && p.x > e.box.left_top.x - m && p.x < e.box.right_bottom.x + m && p.y > e.box.left_top.y - m && p.y < e.box.right_bottom.y + m;
   const myself = (e: Near) => e.type === 'character' && !!me && near(e.position, me, 0.3);
-  const here = (e: Near) => e.type !== 'tree' ? covers(e, pos, 0.45) : covers(e, pos, 0.2);
+  const here = (e: Near) => (big ? covers(e, pos, big) : e.type !== 'tree' ? covers(e, pos, 0.45) : covers(e, pos, 0.2));
   const blockers = list.filter((e) => here(e) && e.type !== 'item-entity' && e.type !== 'corpse' && e.type !== 'resource');
   const onGround = list.filter((e) => e.type === 'item-entity' && covers(e, pos, 0.5));
   if (blockers.some(myself)) {
@@ -738,8 +739,8 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
     tried = 0;
     const drops = new Set(list.filter((e) => /mining-drill$/.test(e.name)).map((e) => dropTile(e.name, e.position, DIR_NAMES[e.direction / 2] ?? 'north')).filter(Boolean).map((p) => tileOf(p!)));
     const ring: { x: number; y: number }[] = [];
-    for (const rad of [2, 3]) for (let k = 0; k < 8; k++) ring.push({ x: pos.x + rad * Math.cos((k * Math.PI) / 4), y: pos.y + rad * Math.sin((k * Math.PI) / 4) });
-    const free = ring.filter((c) => !drops.has(tileOf(c)) && !list.some((e) => e.type !== 'character' && e.type !== 'item-entity' && covers(e, c, 0.5)));
+    for (const rad of big ? [5, 6] : [2, 3]) for (let k = 0; k < 8; k++) ring.push({ x: pos.x + rad * Math.cos((k * Math.PI) / 4), y: pos.y + rad * Math.sin((k * Math.PI) / 4) });
+    const free = ring.filter((c) => Math.max(Math.abs(c.x - pos.x), Math.abs(c.y - pos.y)) > big + (big ? 0.5 : 0) && !drops.has(tileOf(c)) && !list.some((e) => e.type !== 'character' && e.type !== 'item-entity' && covers(e, c, 0.5)));
     free.sort((a, b) => Math.hypot(a.x - me!.x, a.y - me!.y) - Math.hypot(b.x - me!.x, b.y - me!.y));
     let moved = false;
     for (const c of free.slice(0, 3)) { // a tile the walk cannot reach (water, a cliff, closed in) fails the walk: the next candidate

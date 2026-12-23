@@ -1,0 +1,52 @@
+---
+name: rocket-and-platform
+version: 1
+description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket, and what comes after.
+applies: starter-base-60, builder
+---
+# From the silo to the first platform
+
+Numbers are from this game (2.1.28, no modules).
+
+## What it takes
+
+| Thing | Made from |
+| --- | --- |
+| rocket-silo (1) | 1000 steel-plate, 1000 concrete, 200 processing-unit, 200 electric-engine-unit, 100 pipe |
+| one rocket: 50 parts | 50 processing-unit, 50 low-density-structure, 50 rocket-fuel (one of each a part) |
+| space-platform-starter-pack (1) | 60 space-platform-foundation, 20 steel-plate, 20 processing-unit |
+| 60 space-platform-foundation | 1200 steel-plate, 1200 copper-cable |
+| 50 low-density-structure | 1000 copper-plate, 100 steel-plate, 250 plastic-bar |
+| 50 processing-unit | 1000 electronic-circuit, 100 advanced-circuit, 250 sulfuric-acid |
+| 50 rocket-fuel | 500 solid-fuel, 500 light-oil |
+
+- All of it together takes 270 processing-unit and 2320 steel-plate (the steel in the electric engines not counted).
+- Rocket fuel, processing units and electric engines need a machine with a fluid; foundation and the pack can be made by hand.
+- The technology rocket-silo gives the silo, the rocket part, the foundation, the starter pack and the first platform.
+  The technology space-platform needs no packs: it is done when the first platform exists.
+
+## Order of steps
+
+1. While the silo is still short, start the starter pack: its 1200 steel are the slow part.
+2. Place the silo with `place` (x, y is its middle, 9 x 9 tiles). It draws up to 4 MW: look at the power first.
+3. Bring parts by inserter or by hand. The silo holds one stack of each (100, 50, 20): rocket fuel has to be topped up.
+   50 parts take 150 s, raising the rocket about 15 s more.
+4. `launch_rocket` with `dry_run` true, target "new": it says parts made, what is missing, the cargo and the next step.
+5. With the parts and one starter pack in your bag, `launch_rocket` with `dry_run` false. It puts them in, waits, launches,
+   and returns when the platform is in orbit, about 28 s after the launch.
+6. The silo builds the next rocket at once from what it is given.
+
+## After the first platform
+
+- It has a hub, 100 tiles of foundation and 10 foundation in its store, no power and no defence.
+- Send cargo with `launch_rocket`, target the platform's name. One rocket lifts one ton: 50 foundation, 10 asteroid-collector,
+  10 crusher, 50 solar-panel, 50 gun-turret, 100 firearm-magazine, 50 inserter or 5 thruster.
+- First things up there: solar panels, an asteroid collector (building it unlocks the space science pack), then crushers and
+  an assembling machine for space science (1 carbon, 1 ice, 2 iron plates).
+- Thrusters need 500 units of red, green, blue and space science.
+
+## The end of the road
+
+The map is won when a platform of ours arrives at the edge of the solar system: from Nauvis over Gleba or Fulgora (15000 km)
+to Aquilo (30000 km), then 100000 km. The technology for the edge takes every science pack but the promethium one, so the
+other planets come first.

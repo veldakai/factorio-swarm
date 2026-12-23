@@ -350,7 +350,7 @@ export type Hovered = {
   direction?: number; // belts, undergrounds, splitters and inserters only: the arrows a player sees (an inserter's is the side it picks up from)
   health?: { now: number; max: number };
   amount?: number; // ore tiles
-  contents?: Item[]; // chests: their items; crafting machines: "Contents" = ingredients and products together
+  contents?: Item[]; // chests: their items; crafting machines: "Contents" = ingredients and products together, a silo's cargo with them
   recipe?: string; // assembling machines and furnaces: the recipe the panel and the icon on the machine show
   fuel?: Item[]; // burner machines
   ammo?: Item[]; // ammo turrets
@@ -391,9 +391,10 @@ if t == 'mining-drill' then
 end
 if t == 'container' or t == 'logistic-container' or t == 'linked-container' then
   contents = items(e.get_inventory(defines.inventory.chest))
-elseif t == 'assembling-machine' or t == 'furnace' then
+elseif t == 'assembling-machine' or t == 'furnace' or t == 'rocket-silo' then
   local m, order = {}, {}
-  for _, inv in ipairs{e.get_inventory(defines.inventory.crafter_input) or false, e.get_inventory(defines.inventory.crafter_output) or false} do
+  for _, inv in ipairs{e.get_inventory(defines.inventory.crafter_input) or false, e.get_inventory(defines.inventory.crafter_output) or false,
+    t == 'rocket-silo' and e.get_inventory(defines.inventory.rocket_silo_rocket) or false} do -- a silo's panel lists the cargo with the parts
     for _, it in ipairs(inv and inv.get_contents() or {}) do
       local k = it.name .. '|' .. (it.quality or 'normal')
       if not m[k] then m[k] = {name = it.name, count = 0, quality = it.quality}; order[#order+1] = k end

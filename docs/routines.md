@@ -21,6 +21,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 | `clear_nest` | 7 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, or up to 4 spawners and 6 small worms, 10 together, with 20 turrets; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
+| `launch_rocket` | 1 | working: a rocket from parts and starter pack to a platform in orbit, and cargo to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -779,6 +780,43 @@ wins; an emptied chest goes off. Machines' own inventories are not stocks.
 | Every model step | one line: own magazines, stocks with place and count |
 
 Turret feeding by the model is only asked to take from stocks first.
+
+## launch_rocket
+
+`launchRocket` (`rig/src/routines/launch-rocket.ts`, tool `launch_rocket`) takes a standing silo to a launched rocket.
+
+| Input | Meaning |
+|---|---|
+| `x`, `y` | the silo |
+| `target` | `new` for a new platform, else the name of a platform in orbit here |
+| `cargo`, `count` | what to load for a platform by name (0: all that fits); a new platform takes one starter pack by itself |
+| `max_seconds` | longest wait for the parts, up to 420 |
+| `dry_run` | only the state and the next step |
+
+What the silo does (measured on 2.1.28, no modules):
+
+| Point | Fact |
+|---|---|
+| Recipe | fixed, no choice: a rocket part is 1 processing unit, 1 low density structure, 1 rocket fuel, 3 s |
+| Rocket | 50 parts; then about 15 s until it can be launched. The counter starts again for the next rocket meanwhile |
+| Slots | one stack of each ingredient (100, 50, 20). The cargo is taken before the rocket is built |
+| Window | Deliver cargo (opens the list of platforms in orbit here, sorted by name; a click launches), Build new space platform (needs the starter pack; opens the remote view and a dialog with name and Create; Create launches), Travel to space platform |
+| Flight | 20 s until the silo is free, 28 s from Create to a platform with a hub; cargo is there within half a minute after the rocket has left |
+
+Steps: list of platforms (map open), walk, open the silo, cargo in, parts from the bag in as the silo uses them, wait, click,
+verify. Launched means the new platform is in the list with its hub, or the silo showed the rocket leave. When parts, pack or power are
+missing, what the bag holds goes in, nothing is launched, and the reason names all that is missing. Every refusal has a
+`Next:`. The live run with 50 of each part and a pack in the bag took 199 s.
+
+| Limit | Behaviour |
+|---|---|
+| Rocket part ingredients as cargo | refused: the quick transfer puts them into the ingredient slots |
+| Two platforms of one name, or a list longer than shown | refused, nothing clicked |
+| A stop (chat, death) before Create | nothing launched. The dialog keeps the keyboard in its name box, so `closeMap` presses Escape first |
+| Naming the platform, travelling, building on it | not done; the game's own name is kept |
+
+A silo works with the plain tools too: `place` (its middle; a character on the 9 x 9 tiles steps off), `insert_into` (also exact
+counts), `take_from` (also cargo), `open_entity` and `read_opened` (`rocket`: parts, parts needed, stage; role `cargo`).
 
 ## repair_area
 
