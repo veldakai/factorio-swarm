@@ -355,6 +355,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "shown-name search, no-pack-left notice, failed-name hold"
+        },
+        {
+          "id": "rotate-carries",
+          "title": "Turning an inserter uses the direction it carries, like placing one",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "rotate on inserters takes carry direction"
         }
       ]
     },
