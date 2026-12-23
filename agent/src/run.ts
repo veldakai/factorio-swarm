@@ -47,6 +47,7 @@ import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm } from './research-duty.ts';
+import { beltDuty, beltHandsOf } from './belt-duty.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
@@ -393,13 +394,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const geared2 = withGear(stocked, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick }));
       const mended = withRepair(geared2, repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick,
         ...(team_ ? { claim: async (x) => (await team_.claimFuel(a.agent, [repairKey(x)], CLAIM_MS)).length > 0 } : {}) }));
+      // belts blocked by foreign items come after fuel, arms, gear and repair
+      const unjammed = withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick: conn.tick, ...(team_ ? { board: team_ } : {}) }));
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
       // A fuel round and a stand-by wait are watched for biters like a tool is.
-      const upkeep: typeof made = { ...mended, supply: (s) => coded(() => mended.supply(s)), step: (s) => coded(async () => {
+      const upkeep: typeof made = { ...unjammed, supply: (s) => coded(() => unjammed.supply(s)), step: (s) => coded(async () => {
         await notice.flush();
-        if (!defence) return mended.step(s);
+        if (!defence) return unjammed.step(s);
         await defence.defend();
-        const c = await stoppable((signal) => mended.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
+        const c = await stoppable((signal) => unjammed.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
         if (c.why === 'alarm') { await defence.defend(); return c.value ?? { ran: true, ok: false, line: 'Fuel upkeep was stopped by an attack.' }; }
         if (c.error !== undefined) throw c.error;
         return c.value;

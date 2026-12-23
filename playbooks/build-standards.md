@@ -1,6 +1,6 @@
 ---
 name: build-standards
-version: 3
+version: 4
 description: Load whenever you place buildings: how to lay out a small base that humans can read and extend.
 applies: burner-city, builder
 ---
@@ -25,6 +25,11 @@ it. Each rule has its reason after the dash.
   - Room to grow without tearing down.
 - Machines face north (place cannot rotate): plan rows so outputs land on the north side.
   - The same orientation everywhere is easier to read and to place.
+
+## Belts
+
+- One line, one item; two only as one per lane. Put nothing else on it, and drop nothing onto it that its machines do not take.
+  - What does not belong blocks everything behind it: the belt stands, and the machines and boilers it feeds starve.
 
 ## Where things go
 

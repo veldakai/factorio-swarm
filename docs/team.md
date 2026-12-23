@@ -166,6 +166,23 @@ and the job say to look into a lab first. A line is at most 160 characters.
 Code: `agent/src/science.ts`. Tested with fixtures; not yet seen in a running game. Agents do
 not share their looks for this, so two agents can name different steps.
 
+## Belts blocked by the wrong item
+
+A belt whose last tiles hold what nobody there takes stands still, and what it feeds starves.
+The team clears it itself, between model steps, with no model call
+(`agent/src/belt-duty.ts`, `rig/src/belt-junk.ts`).
+
+| What | How |
+|---|---|
+| Looks at | Belt ends (and ends into the side of a line) with items, on ground the force sees now: the items, the machines the inserters there feed, whether they wait |
+| Blocked | An item no machine on the line takes is within 3 tiles of the end, and a machine or boiler fed from there waits for input or fuel. Full belts of wanted items, lines into a chest or another belt, and ends that feed nothing are not reported |
+| Who and when | One agent at a time, about every 2.5 minutes, after fuel, arms, gear and repair; not in a fight |
+| Does | Walks there, lifts the stretch that holds the foreign items with `clear_belt`'s hands, keeps them in the bag, writes one board line: what, where, which inserter or drill drops it |
+| Again within 20 minutes | No second clearing: a team task to stop the named source |
+
+Limits: the wanted items on a lifted tile come along too; undergrounds and splitters are not
+lifted; inserter filters are not read.
+
 ## Rebuilding after an attack
 
 Working in unit tests only; the sense has not run against a game.
