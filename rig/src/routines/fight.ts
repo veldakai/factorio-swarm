@@ -16,6 +16,8 @@ export const CLOSE_TILES = 13; // a pistol reaches 15
 export const QUIET_MS = 3000;
 /** A fight starts by loading a gun that holds fewer magazines than this, when the bag has some. */
 export const LOAD_BELOW = 10;
+/** A gun with fewer is loaded before the next shot, also with an enemy in range: it would run dry in the middle of the attack. */
+export const LOAD_FIRST_BELOW = 3;
 const LOAD_MS = 10_000;
 /** The fight zooms out until the screen shows this far up and down: a crowd is seen well before a spitter (13 tiles) reaches. */
 export const FIGHT_SEE = 28;
@@ -348,10 +350,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       if (r.error && !(r.error instanceof Cancelled)) blocked = `your gun was not loaded: ${(r.error as Error).message}`;
       c = await look();
     };
-    // A low gun is loaded from the bag: before anything else, or, with something in it and an enemy in range, at the next pause.
+    // A low gun is loaded from the bag: before anything else, or, with LOAD_FIRST_BELOW or more in it and an enemy in range, at the next pause.
     let owed = false;
     if (lowGun(c)) {
-      if (c.magazines && inRange(c)) owed = true;
+      if (c.magazines >= LOAD_FIRST_BELOW && inRange(c)) owed = true;
       else await load();
     }
     const why = unarmed(c);
@@ -377,7 +379,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (o.signal?.aborted) { const s = o.signal.reason as Error | undefined; reason = s instanceof Cancelled ? s.message : `stopped: ${s?.message ?? 'interrupted'}`; break; }
         c = await look();
         if (c.health === null) { reason = 'you died'; break; }
-        if (owed && lowGun(c) && (!c.magazines || !inRange(c))) { await load(); continue; }
+        if (owed && lowGun(c) && (c.magazines < LOAD_FIRST_BELOW || !inRange(c))) { await load(); continue; }
         if (c.loadedSlot === null && !fell) { reason = `out of ammunition: ${MAGAZINE_HINT}`; break; }
         if (now() >= end) {
           const left = foesOf(c), one = left[0];

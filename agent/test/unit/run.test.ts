@@ -209,6 +209,32 @@ test('a stop while a tool keeps sending keys: after the latch only neutral input
   }
 });
 
+test('an attacked agent with an empty gun and 30 magazines in the bag loads while it waits for the model', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    let attacked = false, magazines = 0, spare = 30;
+    let loaded = () => {};
+    const done = new Promise<void>((r) => { loaded = r; });
+    const loads: (string | undefined)[] = [];
+    const fh = fakeHands();
+    Object.assign(fh.hands, {
+      loadGun: async (item?: string) => { loads.push(item); magazines = 10; spare = 20; attacked = false; loaded(); return { ok: true, loaded: 10 }; },
+      key: async () => {}, tap: async () => {}, wheel: async () => {}, moveMouse: async () => {}, toScreen: (p: unknown) => p,
+      view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, density: 1, render_mode: 'game' }),
+    });
+    const combat = async () => ({ tick: 100, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: magazines ? 'firearm-magazine' : null, magazines,
+      loadedSlot: magazines ? 1 : null, selectedSlot: 1, spare, armour: null, alerts: [], turrets: [],
+      enemies: attacked ? [{ name: 'small-biter', kind: 'unit', count: 1, nearest: { x: 3, y: 0 }, distance: 3 }] : [] });
+    let duringCall: unknown;
+    const waiting = async () => { attacked = true; await Promise.race([done, new Promise((r) => setTimeout(r, 5000).unref())]); duringCall = [...loads]; return say('all done'); };
+    const t = deps(dir, new ScriptedModel([waiting as any]));
+    await executeRun({ ...args, maxSteps: 1 }, { ...t.d, connect: async () => ({ hands: fh.hands, close: () => {}, memory: new Memory(), tick: async () => 100, combat }) });
+    assert.deepEqual(duringCall, [undefined]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('guardRejections: an unhandled rejection after the signal is ignored; before it the error is rethrown', async () => {
   const ctl = new AbortController();
   const off = guardRejections(ctl.signal);

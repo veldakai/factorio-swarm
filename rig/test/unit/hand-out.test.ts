@@ -167,6 +167,24 @@ test('a full bag, magazines only in the gun: given down to the reserve', async (
   assert.deepEqual([r.ok, r.moved, f.gun(), f.w.hand], [true, 15, 10, undefined]);
 });
 
+for (const full of [false, true]) {
+  test(`a split stopped in the middle leaves nothing on the cursor${full ? ', with a full bag too' : ''}`, async () => {
+    const f = full ? fullBag([[1, M, 40]]) : fake([[1, M, 40]]);
+    delete f.p.unslotPart; // the real one
+    const stop = new AbortController();
+    const gate = () => { const c = inputStop(); if (c) throw c; };
+    const clear = f.p.clearCursor, back = f.p.putBack;
+    Object.assign(f.p, {
+      rightClicks: async () => { stop.abort(new Cancelled('chat')); gate(); },
+      putBack: async (at: unknown) => { gate(); return back(at); },
+      clearCursor: async () => { gate(); return clear(); },
+    });
+    await stoppable(() => f.p.unslotPart([1, M, 40], 10), { hands: {}, limitMs: 1000, signals: [stop.signal] });
+    assert.equal(f.w.hand, undefined);
+    if (full) assert.equal(f.gun(), 40);
+  });
+}
+
 test('a load stopped in the middle leaves nothing on the cursor', async () => {
   const f = fake([[1, M, 3], [2, M, 50]]);
   const stop = new AbortController();

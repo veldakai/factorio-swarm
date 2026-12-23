@@ -623,8 +623,8 @@ the screen while health falls or a worm is in sight. The result names the worm a
 `walk_to` to a place in a known reach warns in its answer. `clear_nest` has its own rules.
 
 It needs a gun with magazines in the ammunition slot. A gun holding fewer than 10 is loaded from
-the bag (`loadGun`): before the fight, or, when it holds some and an enemy is in the gun's range,
-at the next pause. Self-defence loads an empty gun the same way. It does not pick up armour, throw
+the bag (`loadGun`): before the fight, or, when it holds 3 or more and an enemy is in the gun's
+range, at the next pause (at once when it falls under 3). Self-defence loads an empty gun the same way. It does not pick up armour, throw
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on
 screen, health, gun; reads only).
 

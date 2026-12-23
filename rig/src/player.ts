@@ -1366,9 +1366,9 @@ export class Player {
     const [index, item] = slot;
     const at = await this.ammoSlotAt(slot);
     if (!at.ok) return at;
-    const taken = await this.takeFromAmmoSlot(item, index);
-    if (!taken.ok) return taken;
     try {
+      const taken = await this.takeFromAmmoSlot(item, index);
+      if (!taken.ok) return taken;
       const hand = async () => (await this.self()).cursor?.count ?? 0;
       await this.rightClicks(at.at, keep, async () => taken.count - (await hand()), keep);
       const size = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
@@ -1382,8 +1382,13 @@ export class Player {
       if (!(await this.putBack(to.at))) return { ok: false, reason: `the ${item} did not go into the bag` };
       return { ok: true };
     } finally {
-      await this.clearCursor().catch(() => {});
-      await this.closeGui().catch(() => {});
+      // Also in a stopped call. With a full bag a stopped call puts the stack back into its slot: it has nowhere else to go.
+      const stopped = !!inputStop();
+      await cleanup(async () => {
+        await this.clearCursor().catch(() => {});
+        try { if (stopped && (await this.self()).cursor) await this.putBack(at.at); } catch { /* the hand stays as it is */ }
+        await this.closeGui().catch(() => {});
+      }, FINISH_MS);
     }
   }
 
