@@ -379,7 +379,7 @@ test('the playbook says how the cargo is made and that each launch needs a new r
 test('the line says the free slots of the hub; at five or fewer also the biggest stacks and how to free them', async () => {
   const stock = { crusher: 1, 'iron-plate': 9 };
   const few = await platformBuild(fake({ stock, free: 5 }).h, {});
-  assert.match(few.line!, /; hub: 5 of 59 slots free, biggest: 9 iron-plate, 1 crusher; free slots with orbital_drop \(it sends items down to the planet\)$/);
+  assert.match(few.line!, /; hub: 5 of 59 slots free, biggest: 9 iron-plate, 1 crusher; free slots with orbital_drop \(it sends items down to the planet, one item per call: a mixed hub needs one call per kind\)$/);
   const room = await platformBuild(fake({ stock, free: 6 }).h, {});
   assert.match(room.line!, /; hub: 6 of 59 slots free$/);
 });

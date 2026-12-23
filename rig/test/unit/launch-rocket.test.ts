@@ -218,7 +218,7 @@ test('a full hub is said before anything is loaded or clicked, also in dry_run; 
     const { h, log } = hands({ platforms: [mike], open, bag: { 'iron-plate': 100 }, hub: { stock, free: 0, size: 59 } });
     const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate' }, dryRun });
     assert.equal(r.ok, false);
-    assert.equal(r.reason, 'the hub of mike is full (59 of 59 slots: 23 metallic-asteroid-chunk, 20 carbonic-asteroid-chunk, 12 oxide-asteroid-chunk, ...): the game lets no rocket go there. Next: free slots with orbital_drop (it sends items down to the planet), then call again');
+    assert.equal(r.reason, 'the hub of mike is full (59 of 59 slots: 23 metallic-asteroid-chunk, 20 carbonic-asteroid-chunk, 12 oxide-asteroid-chunk, ...): the game lets no rocket go there. Next: free slots with orbital_drop (it sends items down to the planet, one item per call: a mixed hub needs one call per kind), then call again');
     assert.ok(log.includes('hover') && !log.some((l) => /insert|click/.test(l)), log.join());
   }
   const r = await launchRocket(hands({ platforms: [mike], open, hub: { stock, free: 1, size: 59 } }).h, { at, target: 'mike', dryRun: true });

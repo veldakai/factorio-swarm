@@ -72,7 +72,7 @@ export async function readStock(h: Hands): Promise<Hub | null> {
 
 /** A hub with this many free slots or fewer is called out. */
 const FEW_SLOTS = 5;
-const FREE_SLOTS = 'free slots with orbital_drop (it sends items down to the planet)';
+const FREE_SLOTS = 'free slots with orbital_drop (it sends items down to the planet, one item per call: a mixed hub needs one call per kind)';
 const biggest = (stock: Record<string, number>): string => {
   const all = Object.entries(stock).sort((a, b) => b[1] - a[1]);
   return all.slice(0, 3).map(([n, k]) => `${k} ${n}`).join(', ') + (all.length > 3 ? ', ...' : '');
