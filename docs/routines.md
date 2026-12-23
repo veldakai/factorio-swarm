@@ -634,6 +634,16 @@ grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, 
 screen, health, gun; reads only). While the player looks elsewhere (remote view, map) it gives the
 alerts, the own state and only the enemies on that screen (none on the zoomed-out chart).
 
+## Long walks
+
+A walk over 60 tiles (`walk_to`, and the walks of routines) keeps 45 tiles off the nests and
+worms the map shows (`rig/src/safe-route.ts`: spawners and worm turrets in charted chunks, read
+once per 30 s). When the straight line passes one, it goes round by way points, up to 2.5 times
+the straight length, and says `went round the nest at x,y to keep clear`. When the start or the
+target lies inside that distance, only the rest goes round. With no such way it walks as usual
+and says `the way passes a nest at x,y`. Water and buildings are walked round on the way. Fights
+and `clear_nest` walk their own way. Unit tested; not verified in a game.
+
 ## clear_nest
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
