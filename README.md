@@ -16,7 +16,7 @@ own real game client, the way a person plays: keyboard, mouse, screen.
 
 Agents play, alone and in a team. They mostly carry out a hand-written charter by hand
 labour; they do not yet build a base that runs itself ([review](docs/review.md), ratings
-in [maturity.md](docs/maturity.md)). Factorio 2.1.25, macOS arm64.
+in [maturity.md](docs/maturity.md)). Factorio 2.1.28, macOS arm64.
 
 | Part | State |
 | --- | --- |
@@ -65,6 +65,7 @@ Without agents:
 | [goals.md](docs/goals.md) | Charters: goal trees with checks |
 | [team.md](docs/team.md) | Several agents on one map |
 | [routines.md](docs/routines.md) | Coded procedures the model can call |
+| [ship.md](docs/ship.md) | The space platform that flies to Vulcanus: layout, parts, loads, measurements |
 | [reflexes.md](docs/reflexes.md) | Typed small-model decisions |
 | [evaluation.md](docs/evaluation.md) | How agents are tested and scored |
 | [observability.md](docs/observability.md) | The Grafana dashboard, build matrix and work log |
