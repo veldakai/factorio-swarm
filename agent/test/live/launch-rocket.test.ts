@@ -119,6 +119,7 @@ test('cargo goes to the platform named, among several', { timeout: 200_000 }, as
   const r = await launch({ target: 'mike', cargo: 'iron-plate', count: 20 });
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(r.put_in, { 'iron-plate': 20 });
+  assert.match(r.line, /^launched: the rocket has left for mike/);
   await plain();
   const there = await p.until(server, (s) => s.list.some((q: any) => q.plates > 0), 40_000, 1000);
   assert.deepEqual(there.value.list.filter((q: any) => q.plates > 0).map((q: any) => [q.name, q.plates]), [['mike', 20]]);

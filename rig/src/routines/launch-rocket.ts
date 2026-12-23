@@ -117,7 +117,7 @@ export function describe(s: SiloState): string {
   return `${rocket}${need}; ${cargo}${s.status === 'no_power' || s.status === 'low_power' ? `; status ${s.status}` : ''}`;
 }
 
-const PACK_NEXT = `make one ${STARTER_PACK} (20 steel-plate, 20 processing-unit, 60 space-platform-foundation: craft does it by hand, 60 s) and call again with it in your bag`;
+const PACK_NEXT = `make one ${STARTER_PACK} (20 steel-plate, 20 processing-unit, 60 space-platform-foundation: craft does it by hand, 60 s) and carry it here`;
 
 /** What to do next, from what the silo, the bag and the list of platforms show. */
 export function nextStep(s: SiloState, bag: Counts, target: string, here: Platform[]): string {
@@ -267,6 +267,8 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     res.platform = up.value ?? made.value;
     if (!up.held) refuse(`the rocket was launched but platform ${made.value!.name} has no hub yet (${res.platform!.state}). Next: call with dry_run in half a minute`);
     res.ok = true;
+    res.line = `launched: platform ${res.platform!.name} is in orbit above ${res.platform!.location}`;
+    delete res.silo; // read before the launch
     res.next = `platform ${res.platform!.name} is in orbit: send it what it needs with launch_rocket, target ${res.platform!.name}`;
   };
 
@@ -287,6 +289,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     if (!gone.held) refuse('the rocket was launched but the silo still shows it leaving. Next: call with dry_run in half a minute');
     res.platform = (await readPlatforms(h)).list.find((p) => p.name === o.target);
     res.ok = true;
+    res.line = `launched: the rocket has left for ${o.target}`;
     res.next = `the cargo reaches ${o.target} within half a minute`;
   };
 
