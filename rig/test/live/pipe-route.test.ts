@@ -131,3 +131,25 @@ test('from an offshore pump with a boiler against the body, the pipe is laid fro
   assert.ok(r.ok && !r.next, JSON.stringify(r));
   assert.equal(await count(), Object.values(r.needs!).reduce((a, b) => a + b, 0));
 });
+
+test('with the body walled in, what is in reach is built from there and the call says soon what is missing', async (t) => {
+  const home = await arena(truth, { x: 0, y: 24 });
+  const o = { x: Math.floor(home.x), y: Math.floor(home.y) };
+  await truth(`local s = P.surface
+    s.request_to_generate_chunks({${o.x + 30}, ${o.y}}, 4) s.force_generate_chunk_requests()
+    P.force.chart(s, {{${o.x - 60}, ${o.y - 60}}, {${o.x + 100}, ${o.y + 60}}})
+    local tiles = {}
+    for x = ${o.x - 10}, ${o.x + 70} do for y = ${o.y - 12}, ${o.y + 12} do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
+    for _, e in ipairs(s.find_entities_filtered{area = {{${o.x - 10}, ${o.y - 12}}, {${o.x + 70}, ${o.y + 12}}}}) do if e.type ~= 'character' then e.destroy() end end
+    P.teleport({${o.x + 3.5}, ${o.y - 0.5}})
+    for x = ${o.x + 1}, ${o.x + 5} do for _, y in ipairs{${o.y - 2}, ${o.y + 1}} do s.create_entity{name = 'stone-wall', position = {x + 0.5, y + 0.5}, force = P.force} end end
+    for y = ${o.y - 1}, ${o.y} do for _, x in ipairs{${o.x + 1}, ${o.x + 5}} do s.create_entity{name = 'stone-wall', position = {x + 0.5, y + 0.5}, force = P.force} end end
+    P.insert{name = 'pipe', count = 100} P.insert{name = 'pipe-to-ground', count = 40}
+    return true`);
+  await settle(1500);
+  const r = await layPipe(hands, { from: { x: o.x + 0.5, y: o.y + 4.5 }, to: { x: o.x + 60.5, y: o.y + 4.5 } });
+  t.diagnostic(JSON.stringify(r));
+  assert.ok(!r.ok && /parts stand, \d+ missing/.test(r.reason), JSON.stringify(r));
+  assert.ok(Object.keys(r.placed).length > 0, 'what was in reach is built');
+  assert.ok(r.seconds < 45, `ended after ${r.seconds} s`);
+});
