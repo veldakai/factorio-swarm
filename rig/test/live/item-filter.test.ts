@@ -1,4 +1,5 @@
 // Live: the item filter of an inserter and a splitter, set and cleared by mouse, compared with the server's truth.
+import '../../src/live-guard.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { arena, connect } from './fixture.ts';
