@@ -382,7 +382,7 @@
           "title": "What was destroyed is rebuilt as it stood, with direction, recipe and contents",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 699be58 and 9ca9daa"
+          "note": "details eviction keeps recipes over the cap"
         },
         {
           "id": "plan-feeds",
@@ -417,7 +417,7 @@
           "title": "Old claims do not block repairs and orders",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "landing"
+          "note": "reviewing 0cb18b4"
         },
         {
           "id": "nest-approach",
@@ -439,6 +439,20 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "upgrade tool: fast replace by hand, refusals in place/build_plan"
+        },
+        {
+          "id": "map-far",
+          "title": "A look at a far place on the map arrives",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "far map centring in looks.ts"
+        },
+        {
+          "id": "plan-carries",
+          "title": "Inserters in plans are given by the way they carry",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "carries in build_plan and place"
         }
       ]
     },
