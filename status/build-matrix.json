@@ -663,7 +663,7 @@
           "title": "Turrets are served from behind, own gun first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "safe-side: expiring enemy sides, all spare magazines, one walk behind, stand not on enemy side"
+          "note": "stop between turret places on enemies near; 10 min half-life; doc"
         }
       ]
     },

@@ -1091,3 +1091,5 @@
 {"at":"2026-12-23T08:42:51.088Z","item":"front-line-safety","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"safe-side: expiring enemy sides, all spare magazines, one walk behind, stand not on enemy side"}
 {"at":"2026-12-23T08:45:34.702Z","item":"research-packs-flow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of dfe4e47..a7f4f9b: scarce-pack switching"}
 {"at":"2026-12-23T08:48:42.400Z","item":"research-packs-flow","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"one speed rule for the research duty, replacing special cases"}
+{"at":"2026-12-23T08:49:59.185Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of a7f4f9b..54cb26c"}
+{"at":"2026-12-23T08:51:44.154Z","item":"front-line-safety","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"stop between turret places on enemies near; 10 min half-life; doc"}
