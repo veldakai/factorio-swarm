@@ -4,18 +4,27 @@ import type { Bridge } from '../bridge.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import type { Pos } from '../senses.ts';
-import { inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
+import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
-import { closeCount, crowdLimit, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, strength, without, type FellBack, type Refuge } from '../refuge.ts';
+import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Refuge } from '../refuge.ts';
 import { aimShot, type AimHands } from './aim.ts';
 
-export const FIGHT = { name: 'fight', version: 2 };
+export const FIGHT = { name: 'fight', version: 3 };
 export const MAX_FIGHT_SECONDS = 150;
 export const ARRIVE_TILES = 15;
 export const CLOSE_TILES = 13; // a pistol reaches 15
 export const QUIET_MS = 3000;
-/** The fight zooms out until the screen shows this far up and down: a spitter reaches 13 tiles. */
-export const FIGHT_SEE = 16;
+/** The fight zooms out until the screen shows this far up and down: a crowd is seen well before a spitter (13 tiles) reaches. */
+export const FIGHT_SEE = 28;
+/** Out of reach of a crowd with nowhere to go: no enemy nearer than this. */
+export const STAND_OFF = 32;
+/** Behind turrets a crowd may still be on its way: this long with none on screen ends it. */
+export const HOLD_QUIET_MS = 8000;
+/** What one loaded gun turret holds, in small biters. Measured with 6 turrets against mixed waves at evolution 0.45:
+ *  58 was held (one turret lost), 117 overran them. */
+const TURRET_WORTH = 15;
+/** Turrets that cannot hold what comes: stand this far behind them, out of sight of what fights them. */
+export const DEEP_BEHIND = 70;
 /** Health lost this near to the end: something still hits, so the fight does not report success. */
 export const STILL_LOSING_MS = 2000;
 const ZOOM_WAIT_MS = 100, ZOOM_WAITS = 10;
@@ -77,6 +86,8 @@ export type FightHands = AimHands & {
 };
 export type FightOptions = {
   target: Pos; maxSeconds: number; signal?: AbortSignal;
+  /** Loaded gun turrets this player saw earlier (kept over restarts by the caller), with the game tick of the sight. */
+  known?: (Pos & { tick: number })[];
   /** Only enemies within this many tiles of where the fight began count: self-defence does not chase. */
   leash?: number;
   read?: () => Promise<Combat>; now?: () => number; sleep?: (ms: number) => Promise<void>;
@@ -232,7 +243,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     worms = noteWorms(owner, sighted);
     // Acid does not show in the combat read: looked for while health falls, a worm is in sight or acid was there.
     // A remembered worm near enough to be on screen is looked for: it may be dead.
-    if (sighted.length || acid.length || now() < fallingUntil || worms.some((w) => dist(w, last!.position) < SEE_HALF)) {
+    if (sighted.length || acid.length || now() < fallingUntil || last.enemies.some((e) => e.name.includes('spitter')) || worms.some((w) => dist(w, last!.position) < SEE_HALF)) {
       try {
         const s = await screen();
         worms = noteWorms(owner, s.nests.filter((n) => n.worm), s.box);
@@ -280,8 +291,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   let escape: Pos | undefined, escapeFrom: Pos | undefined, legs = 0, still = 0;
   try {
     await h.closeMap(); // with the map open neither the health nor the enemies can be read
+    for (const t of o.known ?? []) noteSeen(owner, { tick: t.tick, turrets: [{ x: t.x, y: t.y, loaded: true }] });
     let c = await look();
     startTick = c.tick;
+    const outweighed = (x: Combat) => weigh(x, o.target).worth > capacity(x);
     const start = c.position;
     const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => !isWorm(e)).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash));
     const why = unarmed(c);
@@ -342,10 +355,12 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           from = undefined; quiet = undefined;
         }
         const low = hurt < HURT_BELOW && now() < fallingUntil;
-        if (!fell && mover && (strength(c) > crowdLimit(c.gun) || (low && now() - (fellAt.get(owner) ?? -Infinity) >= FALL_BACK_EVERY_MS))) {
+        const crowded = outweighed(c);
+        if (!fell && mover && (crowded || (low && now() - (fellAt.get(owner) ?? -Infinity) >= FALL_BACK_EVERY_MS))) {
           fellAt.set(owner, now());
-          refuge = pickRefuge(c, mover.nearest, low ? cover(known(), c.position, worms) : known());
-          fell = { ...(strength(c) > crowdLimit(c.gun) ? {} : { why: 'hurt' as const }), enemies: c.enemies.filter(moves).reduce((n, e) => n + e.count, 0), limit: crowdLimit(c.gun), gun: c.gun, toward: refuge.kind, at: refuge.to, turrets: refuge.turrets.length, reached: false };
+          refuge = pickRefuge(c, mover.nearest, low && !crowded ? cover(known(), c.position, worms) : known(), o.target);
+          const w = weigh(c, o.target);
+          fell = { ...(crowded ? { need: Math.min(16, Math.max(4, Math.ceil(w.worth / TURRET_WORTH))) } : { why: 'hurt' as const }), enemies: crowded ? w.count : c.enemies.filter(moves).reduce((n, e) => n + e.count, 0), limit: Math.round(capacity(c)), gun: c.gun, toward: refuge.kind, at: refuge.to, turrets: refuge.turrets.length, reached: false };
           quiet = undefined; stuck = 0; from = undefined;
         }
         if (fell) {
@@ -354,12 +369,24 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           const at = (p: Refuge) => dist(c.position, p.to) <= (p.kind === 'teammate' ? 5 : 1.5);
           stuck = r.kind !== 'away' && !at(r) && from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
           // What it was going to (or stands behind) is no good: emptied, destroyed, gone, or the way to it is blocked.
+          // More than these turrets and this player hold: far behind them, where the turrets are what gets attacked.
+          if (r.kind === 'turrets' && !fell.why && !fell.short && mover) {
+            const holds = r.turrets.length * TURRET_WORTH + capacity(c), worth = weigh(c, o.target).worth;
+            if (worth > holds) {
+              const mid = { x: r.turrets.reduce((n, t) => n + t.x, 0) / r.turrets.length, y: r.turrets.reduce((n, t) => n + t.y, 0) / r.turrets.length };
+              const d = dist(mid, mover.nearest) || 1;
+              r = refuge = { ...r, to: { x: round(mid.x + (mid.x - mover.nearest.x) / d * DEEP_BEHIND), y: round(mid.y + (mid.y - mover.nearest.y) / d * DEEP_BEHIND) } };
+              fell.short = Math.ceil((worth - holds) / TURRET_WORTH);
+              Object.assign(fell, { at: r.to, reached: false });
+              stuck = 0; from = undefined;
+            }
+          }
           const gone = stuck >= 3 || (r.kind === 'turrets'
-            ? !r.turrets.some((t) => m.turrets.has(spot(t))) || (at(r) && !c.turrets.some((x) => x.loaded && r.turrets.some((t) => spot(t) === spot(x))))
+            ? !r.turrets.some((t) => m.turrets.has(spot(t))) || (at(r) && !fell.short && !c.turrets.some((x) => x.loaded && r.turrets.some((t) => spot(t) === spot(x))))
             : r.kind === 'teammate' && at(r) && !c.friends?.some((f) => dist(f, c.position) <= 10));
           if (gone) for (const t of r.kind === 'turrets' ? r.turrets : [r.to]) bad.add(spot(t));
           if (gone || (r.kind === 'away' && mover)) { // while running, a turret that comes into sight is taken
-            const next = pickRefuge(c, mover?.nearest ?? o.target, without(fell.why ? cover(m, c.position, worms) : m, bad));
+            const next = pickRefuge(c, mover?.nearest ?? o.target, without(fell.why ? cover(m, c.position, worms) : m, bad), o.target);
             if (gone || next.kind !== 'away') {
               r = refuge = next;
               Object.assign(fell, { toward: r.kind, at: r.to, turrets: r.turrets.length, reached: false });
@@ -367,10 +394,17 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             }
           }
           fell.reached ||= r.kind !== 'away' && at(r);
-          if (!(back ? hunter : mover)) {
+          // Kept out of a crowd with nowhere to go: one far enough off is as good as none.
+          const standOff = !fell.why && r.kind === 'away', clear = fell.short ? DEEP_BEHIND : STAND_OFF;
+          if (!(back ? hunter : mover) || (standOff && mover!.distance > clear)) {
             await hold(false);
             quiet ??= now();
-            if (now() - quiet >= QUIET_MS) { ok = fell.reached; reason = 'fell back from a crowd; no enemy on screen any more'; break; }
+            if (now() - quiet >= (!fell.why && r.kind === 'turrets' ? HOLD_QUIET_MS : QUIET_MS)) {
+              ok = fell.reached && !fell.short;
+              reason = fell.short ? 'the turrets cannot hold them: stayed far behind' : standOff ? 'did not go in: too many for the open and no loaded gun turret known; stayed out of reach' : 'fell back from a crowd; no enemy on screen any more';
+              break;
+            }
+            if (standOff) { await sleep(250); continue; } // far enough: no further
           } else quiet = undefined;
           if (fell.why && fell.reached && hurt >= HEALED) { ok = true; reason = 'fell back when hurt; health is back'; break; }
           if (fell.reached) {
@@ -379,12 +413,15 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             await sleep(250);
           } else if (r.kind === 'away') {
             if (!mover) { await sleep(250); continue; }
+            // The crowd is gone and a few came after: they are faster than the player, so they are shot here.
+            if (!outweighed(c) && mover.distance <= gunReach(c.gun)) { await hold(true, mover.nearest); await sleep(250); continue; }
             await hold(mover.distance <= CHASED_TILES, mover.nearest);
-            await walk(pickRefuge(c, mover.nearest, undefined).to, CHASED_TILES, end);
+            const out = pickRefuge(c, mover.nearest, undefined).to;
+            await walk(roundAcid(c.position, out, acid) ?? out, CHASED_TILES, end);
           } else {
             from = c.position;
             await hold(!!mover && mover.distance <= BITING_TILES, mover?.nearest);
-            await walk(r.to, BITING_TILES, end);
+            await walk(roundAcid(c.position, r.to, acid) ?? r.to, BITING_TILES, end);
           }
           continue;
         }
@@ -436,10 +473,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             // Nothing happens from here: go to another side of it, by a way round if there is one.
             const side = SIDES[sides++ % SIDES.length];
             const to = { x: round(near.nearest.x + side.x * SIDE_TILES), y: round(near.nearest.y + side.y * SIDE_TILES) };
-            const why = reaching(to, worms) ? 'a worm reaches it' : await walk(to, CLOSE_TILES, end, 1, ROUND_MS);
+            const why = reaching(to, worms) ? 'a worm reaches it' : await walk(to, CLOSE_TILES, end, 1, ROUND_MS, false, outweighed);
             blocked = `no hit on the ${near.name} from ${round(stall.at.x)}, ${round(stall.at.y)}; tried its ${side.name} side${why ? ` (${why})` : ''}`;
             stall = undefined;
-          } else if (near.distance > CLOSE_TILES && !into) await walk(near.nearest, CLOSE_TILES, end, CLOSE_TILES - 1, ROUND_MS, false, (x) => (foesOf(x)[0]?.distance ?? 0) <= CLOSE_TILES);
+          } else if (near.distance > CLOSE_TILES && !into) await walk(near.nearest, CLOSE_TILES, end, CLOSE_TILES - 1, ROUND_MS, false, (x) => (foesOf(x)[0]?.distance ?? 0) <= CLOSE_TILES || outweighed(x));
           else await sleep(250);
           continue;
         }

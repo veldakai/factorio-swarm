@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Cancelled, givenUp, rest, runningSignal } from '../../src/cancel.ts';
 import type { Combat } from '../../src/combat.ts';
-import { closeCount, crowdLimit, fallBackText, giveUpBelow, noteSeen, pickRefuge, retreatBelow, strength } from '../../src/refuge.ts';
+import { capacity, weigh, closeCount, crowdLimit, fallBackText, giveUpBelow, noteSeen, pickRefuge, retreatBelow, strength } from '../../src/refuge.ts';
 import { fight, type FightHands } from '../../src/routines/fight.ts';
 import type { Pos } from '../../src/senses.ts';
 
@@ -98,8 +98,33 @@ test('the limits by gun, and exactly at the limit the player stands', () => {
   const e = (count: number, name = 'small-biter') => ({ enemies: [{ name, kind: 'unit', count, nearest: { x: 5, y: 0 }, distance: 5 }] });
   assert.equal(strength(e(15)) > crowdLimit('submachine-gun'), false);
   assert.equal(strength(e(16)) > crowdLimit('submachine-gun'), true);
-  assert.equal(strength(e(2, 'medium-biter')), 20);
+  assert.equal(strength(e(2, 'medium-biter')), 14); // two are still fought in the open
   assert.equal(closeCount({ enemies: [{ ...e(40).enemies[0]!, near: 4 }] }), 4);
+});
+
+test('weighing: kinds and numbers within 40 tiles of the way against gun, armour, health and who stands beside', () => {
+  const me = { gun: 'submachine-gun', armour: null, health: 250, maxHealth: 250, position: { x: 0, y: 0 }, friends: [] };
+  const seen = (name: string, count: number, x: number, y = 0) => ({ position: me.position, enemies: [{ name, kind: 'unit', count, nearest: { x, y }, distance: Math.hypot(x, y) }] });
+  const too = (name: string, count: number) => weigh(seen(name, count, 30), { x: 30, y: 0 }).worth > capacity(me);
+  assert.deepEqual([too('small-biter', 5), too('medium-biter', 2), too('medium-biter', 3), too('small-biter', 20), too('small-spitter', 35)], [false, false, true, true, true]);
+  assert.equal(weigh(seen('small-biter', 20, 100, 40), { x: 100, y: 0 }).count, 20); // exactly 40 off the way
+  assert.equal(weigh(seen('small-biter', 20, 100, 41), { x: 100, y: 0 }).count, 0);
+  assert.equal(capacity({ ...me, armour: 'heavy-armor' }), 22.5);
+  assert.equal(capacity({ ...me, health: 125 }), 7.5);
+  assert.equal(capacity({ ...me, friends: [{ name: 'ada', x: 3, y: 0 }] }), 30);
+});
+
+test('a crowd at the place and no turret known: it does not go in and says what is missing', async () => {
+  let t = 0;
+  const walked: Pos[] = [], at = { x: 0, y: 0 };
+  const hands = { ...world(1, []).hands, walkTo: async (to: Pos) => { walked.push(to); Object.assign(at, to); return { ok: true }; } };
+  const read = async (): Promise<Combat> => ({ tick: 0, position: { ...at }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: [],
+    enemies: [{ name: 'medium-biter', kind: 'unit', count: 20, nearest: { x: 36, y: 0 }, distance: 36 - at.x }] });
+  const r = await fight(hands, { target: { x: 36, y: 0 }, maxSeconds: 60, read, now: () => t, sleep: async (ms) => { t += ms; } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /did not go in/);
+  assert.equal(r.fell_back?.need, 10);
+  assert.ok(walked.every((p) => p.x <= 0), JSON.stringify(walked));
 });
 
 test('the health to step back at grows with the enemies close by', () => {
@@ -117,7 +142,7 @@ test('where to go: seen loaded turrets (not empty ones, not past the enemy), els
   assert.equal(pickRefuge(c, enemy, m).kind, 'teammate');
   assert.deepEqual(pickRefuge(c, enemy, undefined), { kind: 'away', to: { x: -15, y: 0 }, turrets: [] });
   const text = fallBackText({ enemies: 60, limit: 15, gun: 'submachine-gun', toward: 'away', at: { x: -15, y: 0 }, turrets: 0, reached: false });
-  assert.equal(text, '60 enemies came at you, more than your submachine-gun can handle (about 15 small biters), and no loaded gun turret is known within 60 tiles: you ran away from them. Biters run faster than you: you need gun turrets with ammunition between you and them, and the team. Call the team in chat.');
+  assert.equal(text, '60 enemies seen there, too many to meet in the open with your submachine-gun (about 15 small biters), and no loaded gun turret is known within 80 tiles: you stayed out of their reach and did not go in. Missing: gun turrets with 10 magazines each between you and them, or a second agent with magazines. Do not walk into them: build the turrets well back from them, or call the team in chat.');
 });
 
 test('no turret and no teammate: it runs, and the key is released', async () => {

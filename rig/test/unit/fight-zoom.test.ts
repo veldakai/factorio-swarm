@@ -1,4 +1,4 @@
-// Unit: the fight zooms out until 16 tiles up and down are on screen, puts the zoom back, and does not report success while
+// Unit: the fight zooms out until 28 tiles up and down are on screen, puts the zoom back, and does not report success while
 // health still drops.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,15 +35,15 @@ function world(o: { health?: (t: number) => number; stuck?: boolean; fail?: () =
   return { run, events, read, hands, wheels, seenAt, reads, notch: () => notch };
 }
 
-test('zooms out until 16 tiles up and down are seen, sees the enemy at 11.5, and puts the zoom back', async () => {
+test('zooms out until 28 tiles up and down are seen, sees the enemy at 11.5, and puts the zoom back', async () => {
   const w = world();
   const r = await w.run();
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.enemies_seen['small-spitter'], 1);
-  assert.equal(w.wheels.filter((n) => n < 0).length, 8); // the enemy dies mid zoom now, the zoom still goes all the way
-  assert.ok(7.5 * 1.1 ** 8 >= FIGHT_SEE);
+  assert.equal(w.wheels.filter((n) => n < 0).length, 14); // the enemy dies mid zoom now, the zoom still goes all the way
+  assert.ok(7.5 * 1.1 ** 14 >= FIGHT_SEE);
   assert.equal(w.notch(), 0);
-  assert.equal(w.wheels.at(-1), 8);
+  assert.equal(w.wheels.at(-1), 14);
 });
 
 test('an enemy already on screen: the shoot key goes down before the first wheel step', async () => {
@@ -70,7 +70,7 @@ test('a far look that finds a foe leaves the zoom to the fight that follows: one
   assert.ok(w.notch() > 0);
   await w.run();
   assert.equal(w.notch(), 0);
-  assert.deepEqual(w.wheels, [...Array(8).fill(-1), 8]);
+  assert.deepEqual(w.wheels, [...Array(14).fill(-1), 14]);
 });
 
 test('a far look that no fight follows puts the zoom back by itself', async () => {

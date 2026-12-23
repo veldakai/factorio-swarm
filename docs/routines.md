@@ -558,7 +558,7 @@ running out.
 Defends a place against biters (`rig/src/routines/fight.ts`, tool `fight {x, y, max_seconds}`).
 It walks to within 15 tiles, holds the game's shoot-enemy key (Space) while enemies are on
 screen, and lets go when the screen is quiet. First it zooms out with the mouse wheel until the
-screen shows 16 tiles up and down (a spitter reaches 13); what is already on screen is shot at while it
+screen shows 28 tiles up and down (a crowd is seen before a spitter, 13 tiles, reaches); what is already on screen is shot at while it
 zooms. It zooms back when it ends (the wheel has fixed steps: 1.5 comes back as 1.49). A worm
 that reaches further can still hit from off the screen. The key fires at the enemy nearest to the
 mouse, stays silent when that one is out of gun range, and only picks enemies about 10
@@ -574,7 +574,7 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 | On the way (over 15 tiles off), health under 50 % and falling | turns back to the nearest remembered loaded turret that is not ahead, else to where it started; ok false, `turned_back`. Crowd fall-back, shooting (8 tiles) and give-up stay on; back and still hunted (within 25 tiles or coming nearer), it goes on to the nearest known turrets; only such an enemy delays the end, and one out of the gun's reach that has come no nearer for 5 s does not |
 | Health under 45 % and falling | falls back (as from a crowd, turrets within 40 tiles); stays until 80 % or quiet; not within 15 s of another fall back |
 | The place to go to is in a worm's reach | does not walk there, ok false |
-| More come than the gun can handle | falls back (below), also in self-defence |
+| More is seen than the player takes on in the open | goes behind turrets or stays out of reach (below), also on the way and in self-defence |
 | Health under 40 % | steps back, towards own turrets if some are on screen, still shooting |
 | Health under 25 % | steps back further and gives up |
 | Several enemies within 20 tiles | both health limits rise 5 points for each one beyond 3, up to 75 % to give up |
@@ -591,24 +591,27 @@ area (at most 30 tiles, towards the nearest own turrets it knows), says so once 
 interrupted for it again. A look at most every 10 s. A step is reported only when it was walked.
 What these looks show (enemies, acid) is remembered for the death notice.
 
-**Crowds.** Within 20 tiles, more than about 15 small biters for a submachine gun, or 8 for a
-pistol, are too many for one player (`rig/src/refuge.ts`; bigger enemies count for more).
-The limit is those shot while they run in from the gun's range plus those whose bites cost
-under three quarters of the health. Small biters run 12 tiles/s, a player 9, so there is no
-outrunning them.
+**Crowds.** At every look the fight weighs the moving enemies on screen within 40 tiles of
+the body, the place or the way between (`rig/src/refuge.ts`), in small biters: small spitter
+0.7, medium spitter 3, medium biter 7, big 10. Against that stands what the player takes on in
+the open: 15 with a submachine gun, 8 with a pistol, times 1.2 to 3 for armour, times the share
+of health under 70 %, once more for each teammate within 20 tiles. So 5 small or 2 medium biters
+are fought where the body is; 3 medium are not.
 
-| Known | It does |
+| Known, when too much is seen | It does |
 | --- | --- |
-| Loaded gun turrets seen in the last 30 minutes, within 60 tiles, not beyond the enemy | walks behind the nearest group, gun silent until they are within 3 tiles, shoots from there |
+| Loaded gun turrets seen in the last 30 minutes, within 80 tiles, not beyond the enemy | walks behind a group (first one between the enemy and the place, else the nearest), gun silent until enemies are within 3 tiles, shoots from there; ends after 8 s with none on screen |
+| Those turrets cannot hold it (over 15 small biters each plus the player) | stands 70 tiles behind them instead, out of reach while they shoot; ok false, says how many turrets are missing |
+| A few run after it on the way out | stops and shoots them |
 | Only a teammate seen in the last minute | runs to the teammate |
-| Neither | runs straight away, shooting once they are within 8 tiles |
+| Neither | does not go in: backs off until the nearest is over 32 tiles away, shooting only within 8; ok false, says how many turrets or a second agent are missing |
 
-The agent is told how many came, where it went, how many turrets stand there and what to do.
 A turret found empty, or gone when its place is on the screen, is forgotten; that, or a way
-that is blocked, makes it pick again. While running, a turret coming into sight is taken.
-During a long walk the screen is still read twice a second.
-Turrets and teammates are remembered from the screen only, and forgotten on a restart.
-Proven against a simulated crowd in unit tests, not yet in the game.
+that is blocked, makes it pick again. While running, a turret coming into sight is taken, and
+acid on the straight way is walked round. During a long walk the screen is still read twice a
+second. Turrets are kept in the agent's memory, so a restart does not lose them. The line of
+a large attack names the nearest loaded group the agent knows, or says to bring turrets.
+Small biters run 12 tiles/s and a player 9: a crowd that is already chasing cannot be outrun.
 
 Worms are those on screen, or seen by this player before on screen or on the map (forgotten on a restart); acid is read from
 the screen while health falls or a worm is in sight. The result names the worm and its reach, and

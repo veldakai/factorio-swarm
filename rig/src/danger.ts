@@ -1,7 +1,7 @@
 // Where a body must not stand outside clear_nest: in the reach of a worm (its own or remembered) or on acid, and the way out of it.
 // Ranges and the acid margin are those of the turret creep (routines/clear-nest.ts).
 import { ACID_CLEAR, wormRange } from './routines/clear-nest.ts';
-import { moves, pickRefuge, type Memo } from './refuge.ts';
+import { moves, offWay, pickRefuge, type Memo } from './refuge.ts';
 import type { Combat, Enemy } from './combat.ts';
 import type { Pos } from './senses.ts';
 
@@ -24,6 +24,14 @@ export const inWay = (from: Pos, to: Pos, worms: Worm[]): Worm | undefined => wo
 const pastEnemies = (at: Pos, t: Pos, enemies: Enemy[]): boolean => enemies.some((e) => moves(e) && dist(at, e.nearest) < dist(at, t) &&
   ((t.x - at.x) * (e.nearest.x - at.x) + (t.y - at.y) * (e.nearest.y - at.y)) / (dist(at, t) * dist(at, e.nearest) || 1) > 0.7);
 export const acidAt = (at: Pos, acid: Pos[]): Pos | undefined => acid.find((a) => dist(a, at) < ACID_CLEAR);
+/** A point beside the first acid on the straight way, to walk round it; undefined when the way is clear or both sides have acid. */
+export function roundAcid(from: Pos, to: Pos, acid: Pos[]): Pos | undefined {
+  const hit = acid.filter((a) => offWay(from, to, a) < ACID_CLEAR && dist(a, from) >= ACID_CLEAR && dist(a, to) >= ACID_CLEAR)
+    .sort((a, b) => dist(a, from) - dist(b, from))[0];
+  if (!hit) return undefined;
+  const d = dist(from, to) || 1, px = -(to.y - from.y) / d, py = (to.x - from.x) / d, far = ACID_CLEAR + 2;
+  return [1, -1].map((s) => ({ x: Math.round((hit.x + px * far * s) * 10) / 10, y: Math.round((hit.y + py * far * s) * 10) / 10 })).find((p) => !acidAt(p, acid));
+}
 
 /** The remembered turrets worth walking to: near enough and out of every worm's reach. */
 export const cover = (m: Memo, at: Pos, worms: Worm[]): Memo => ({

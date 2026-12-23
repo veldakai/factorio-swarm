@@ -3,8 +3,9 @@
 // that is still away hears when the attack is over, and its walk there ends.
 import type { Alert, Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { REFUGE_TILES } from '../../rig/src/refuge.ts';
 import { fight, FIGHT, MAX_FIGHT_SECONDS, threatening, type FightHands } from '../../rig/src/routines/fight.ts';
-import { fallBackText } from '../../rig/src/refuge.ts';
+import { fallBackText, weigh, crowdLimit } from '../../rig/src/refuge.ts';
 import { wormText } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { seenAnchors } from './losses.ts';
@@ -50,6 +51,29 @@ const sizeText = ({ enemies, buildings }: { enemies: number; buildings: number }
   const known = [enemies ? `${enemies} enemies seen there` : '', buildings ? `${buildings} building${buildings === 1 ? '' : 's'} hit` : ''].filter(Boolean).join(', ');
   return ` Large attack: ${known}. Bring ammunition and turrets.`;
 };
+
+type SeenTurret = { x: number; y: number; tick: number };
+/** Turrets are remembered this long (as in rig/src/refuge.ts), in the agent's memory so that a restart does not lose them. */
+const TURRET_TICKS = 30 * 60 * 60, MOST_TURRETS = 80;
+const GROUP = 8;
+export const knownTurrets = (m: Memory, tick: number): SeenTurret[] => (m.recall<SeenTurret[]>(KIND, 'turrets', { tick, wall: 0 })?.value ?? []).filter((t) => tick - t.tick < TURRET_TICKS && tick >= t.tick);
+/** What this screen shows of own turrets: loaded ones are kept, one seen empty is dropped. */
+export function noteTurrets(m: Memory | undefined, c: Pick<Combat, 'tick' | 'turrets'>): void {
+  if (!m || !c.turrets?.length) return;
+  const there = new Set(c.turrets.map((t) => `${t.x},${t.y}`));
+  const loaded = c.turrets.filter((t) => t.loaded).map((t) => ({ x: t.x, y: t.y, tick: c.tick }));
+  m.remember(KIND, 'turrets', [...loaded, ...knownTurrets(m, c.tick).filter((t) => !there.has(`${t.x},${t.y}`))].slice(0, MOST_TURRETS), { tick: c.tick, wall: Date.now() });
+}
+
+/** For a large attack: where the nearest loaded turrets are, so that the place named to fight is not in the crowd. */
+export function turretLine(at: { x: number; y: number }, known: SeenTurret[]): string {
+  const d = (t: { x: number; y: number }, p: { x: number; y: number }) => Math.hypot(t.x - p.x, t.y - p.y);
+  const first = [...known].sort((a, b) => d(a, at) - d(b, at))[0];
+  if (!first || d(first, at) > REFUGE_TILES) return ' No loaded gun turret is known near it: do not walk in; take gun turrets and magazines, or go with a second agent.';
+  const group = known.filter((t) => d(t, first) <= GROUP);
+  const x = Math.round(group.reduce((n, t) => n + t.x, 0) / group.length), y = Math.round(group.reduce((n, t) => n + t.y, 0) / group.length);
+  return ` Nearest loaded turrets you know: ${group.length} at ${x}, ${y}, ${Math.round(d({ x, y }, at))} tiles from it. Call fight there, not at a place among the enemy.`;
+}
 
 /** me and v: with a board and teammates; without them the line is the one for a player alone. */
 export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: string, v?: AttackVerdict): string {
@@ -121,6 +145,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       at = now();
       reading = (async () => {
         const next = await read().catch(() => undefined);
+        if (next) noteTurrets(memory, next);
         const v = next && team ? await ask(next, team) : new Map<Alert, AttackVerdict>();
         c = next; verdicts = v; // together: a new screen never stands beside old verdicts
       })().finally(() => { reading = undefined; });
@@ -173,7 +198,9 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       const at = `${Math.round(n.a.x)},${Math.round(n.a.y)}`, from = memory.recall<Record<string, string>>(KIND, 'from', { tick: c!.tick, wall: 0 })?.value ?? {};
       if (called(n) && !n.v?.over && n.v) memory.remember(KIND, 'from', { ...from, [at]: `${Math.round(c!.position.x)}, ${Math.round(c!.position.y)}` }, { tick: c!.tick, wall: Date.now() });
       const back = n.v?.over && !n.v.tidy && from[at] ? ` You were at ${from[at]}.` : '';
-      return attackText(n.a, c!, team?.agent, n.v) + back;
+      const large = !!n.v?.large || weigh({ enemies: c!.enemies, position: n.a }, n.a).worth > crowdLimit('submachine-gun');
+      const cover = large && !n.v?.over && called(n) ? turretLine(n.a, knownTurrets(memory, c!.tick)) : '';
+      return attackText(n.a, c!, team?.agent, n.v) + cover + back;
     },
   };
 }
@@ -191,7 +218,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
   description:
     'Defend a place against biters: walks towards x, y and shoots the nearest enemy (holding the shoot key, as a player does) while enemies are on screen, ' +
     'closing in when they are out of range and stepping back when hurt (towards your turrets); gives up under a quarter of your health, earlier against many. ' +
-    'When more come than your gun can handle (about 15 small biters with a submachine gun, 8 with a pistol) it falls back behind loaded gun turrets you have seen, or runs, and says so in fell_back and advice. Use it at once when an ATTACK line or a player reports one. ' +
+    'When what it sees is more than you can meet in the open (about 15 small biters or 2 medium with a submachine gun) it goes behind loaded gun turrets you have seen and shoots from there, or stays out of reach and says what is missing, in fell_back and advice. Use it at once when an ATTACK line or a player reports one. ' +
     `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more). Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}), or out of ammunition; a chat line stops it too. ` +
     'Returns ok, enemies_seen, enemies_left, health, magazines_left and what was destroyed.',
   input_schema: {
@@ -224,9 +251,12 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     }, OVER_POLL_MS);
     const signals = [...(ctx ? [ctx.signal] : []), ended.signal];
     let r;
+    // turrets seen before this process started count too
+    let known: SeenTurret[] = [];
+    try { if (h.looks?.memory) known = knownTurrets(h.looks.memory, (await h.self()).tick); } catch { /* only notes */ }
     try {
       r = await fight(powerHands(h) as unknown as FightHands, { target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), signal: AbortSignal.any(signals),
-        onLook: (c, acid) => noteFoes(h.looks.memory, c, acid) });
+        known, onLook: (c, acid) => { noteFoes(h.looks.memory, c, acid); noteTurrets(h.looks?.memory, c); } });
     } finally { if (poll) clearInterval(poll); }
     try { // what was remembered around the fight may be untrue now; a fight that ended well is no news any more
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);

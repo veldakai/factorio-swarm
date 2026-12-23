@@ -7,9 +7,13 @@ import type { Pos } from './senses.ts';
 /** Enemies that move and are this near count: for the crowd and for when to step back. */
 export const CROWD_TILES = 20;
 /** A longer walk than this to a turret is not made. */
-export const REFUGE_TILES = 60;
+export const REFUGE_TILES = 80;
+/** Enemies this near the player, the place or the way between are weighed before walking into the open. */
+export const WEIGH_TILES = 40;
 /** Turrets this close to the nearest one are one group. */
 const GROUP_TILES = 8;
+/** A gun turret's reach. */
+const TURRET_COVERS = 18;
 /** Stand this far behind the group, seen from the enemy: still well inside the turrets' 18 tiles. */
 const BEHIND = 8;
 const TURRET_TICKS = 30 * 60 * 60, FRIEND_TICKS = 60 * 60;
@@ -21,7 +25,7 @@ const fresh = (age: number, most: number) => age >= 0 && age <= most;
 const GUNS: Record<string, { perSecond: number; range: number }> = { pistol: { perSecond: 4, range: 15 }, 'submachine-gun': { perSecond: 10, range: 18 } };
 const BITER_SPEED = 12, BITER_DPS = 12, SHOTS_PER_BITER = 3, HEALTH_BUDGET = 250 * 0.75;
 /** How many small biters one of these is worth (by the shots it takes, capped). */
-const WORTH: Record<string, number> = { 'small-spitter': 0.7, 'medium-spitter': 4, 'medium-biter': 10, 'big-spitter': 10, 'big-biter': 10, 'behemoth-spitter': 10, 'behemoth-biter': 10 };
+const WORTH: Record<string, number> = { 'small-spitter': 0.7, 'medium-spitter': 3, 'medium-biter': 7, 'big-spitter': 10, 'big-biter': 10, 'behemoth-spitter': 10, 'behemoth-biter': 10 };
 
 /** Small biters one player can stand against: those shot while they run in from the gun's range, plus those whose bites,
  *  while the rest is shot, cost no more than three quarters of the health. Submachine gun 15, pistol (and anything else) 8. */
@@ -32,6 +36,31 @@ export function crowdLimit(gun: string | null): number {
 }
 
 export const moves = (e: Enemy): boolean => e.kind !== 'turret' && e.kind !== 'unit-spawner';
+
+/** The distance of p from the straight way from a to b. */
+export const offWay = (a: Pos, b: Pos, p: Pos): number => {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const k = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k);
+};
+
+/** What is seen near the player, the place or the way there, in small biters (and in heads). A group counts by its nearest one. */
+export function weigh(c: Pick<Combat, 'enemies' | 'position'>, target: Pos): { worth: number; count: number } {
+  const seen = c.enemies.filter((e) => moves(e) && offWay(c.position, target, e.nearest) <= WEIGH_TILES);
+  return { worth: seen.reduce((n, e) => n + e.count * (WORTH[e.name] ?? 1), 0), count: seen.reduce((n, e) => n + e.count, 0) };
+}
+
+const ARMOUR: Record<string, number> = { 'light-armor': 1.2, 'heavy-armor': 1.5, 'modular-armor': 2, 'power-armor': 2.5, 'power-armor-mk2': 3, 'mech-armor': 3 };
+/** Below this share of health the limit shrinks with it. */
+const WHOLE = 0.7;
+
+/** How much this player takes on in the open, in small biters: gun, armour, health, and teammates beside it. Turrets are not
+ *  counted here: they are where a player goes when this is too little (pickRefuge). */
+export function capacity(c: Pick<Combat, 'gun' | 'armour' | 'health' | 'maxHealth' | 'friends' | 'position'>): number {
+  const hp = c.health === null ? 0 : c.health / c.maxHealth;
+  const beside = (c.friends ?? []).filter((f) => Math.hypot(f.x - c.position.x, f.y - c.position.y) <= CROWD_TILES).length;
+  return crowdLimit(c.gun) * (ARMOUR[c.armour ?? ''] ?? 1) * (hp < WHOLE ? hp : 1) * (1 + beside);
+}
 /** How many of this kind are within CROWD_TILES. */
 const close = (e: Enemy) => e.near ?? (e.distance <= CROWD_TILES ? e.count : 0);
 export const closeCount = (c: Pick<Combat, 'enemies'>): number => c.enemies.filter(moves).reduce((n, e) => n + close(e), 0);
@@ -98,12 +127,14 @@ export type Refuge = { kind: 'turrets' | 'teammate' | 'away'; to: Pos; turrets: 
 
 /** Where to go from a crowd whose nearest member is at `enemy`. A turret or teammate that lies towards the enemy is left out,
  *  except a turret that stands between the player and the enemy: behind it is the place to be. */
-export function pickRefuge(c: Pick<Combat, 'tick' | 'position'>, enemy: Pos, known: Memo | undefined): Refuge {
+export function pickRefuge(c: Pick<Combat, 'tick' | 'position'>, enemy: Pos, known: Memo | undefined, attacked?: Pos): Refuge {
   const at = c.position, behind = (t: Pos) => (dist(at, t) <= 8 && dist(at, t) < dist(at, enemy)) || // beside it, and not beyond the enemy
     ((t.x - at.x) * (enemy.x - at.x) + (t.y - at.y) * (enemy.y - at.y)) / (dist(at, t) * (dist(at, enemy) || 1)) < 0.3;
   const between = (t: Pos) => dist(at, t) < dist(at, enemy) && dist(t, enemy) < dist(at, enemy);
+  const shields = (t: Pos) => !!attacked && offWay(enemy, attacked, t) <= TURRET_COVERS && dist(t, attacked) < dist(enemy, attacked) + TURRET_COVERS;
   const turrets = [...(known?.turrets.values() ?? [])].filter((t) => fresh(c.tick - t.tick, TURRET_TICKS) && dist(at, t) <= REFUGE_TILES && (behind(t) || between(t)))
-    .sort((a, b) => dist(at, a) - dist(at, b));
+    // first those between the enemy and what it attacks, then the nearest
+    .sort((a, b) => Number(!shields(a)) - Number(!shields(b)) || dist(at, a) - dist(at, b));
   if (turrets.length) {
     const group = turrets.filter((t) => dist(t, turrets[0]!) <= GROUP_TILES);
     const mid = { x: group.reduce((n, t) => n + t.x, 0) / group.length, y: group.reduce((n, t) => n + t.y, 0) / group.length };
@@ -115,12 +146,13 @@ export function pickRefuge(c: Pick<Combat, 'tick' | 'position'>, enemy: Pos, kno
   return { kind: 'away', to: along(at, { x: 2 * at.x - enemy.x, y: 2 * at.y - enemy.y }, 15), turrets: [] };
 }
 
-export type FellBack = { /** hurt: health was low and falling, whatever the number */ why?: 'hurt'; enemies: number; limit: number; gun: string | null; toward: Refuge['kind']; at: Pos; turrets: number; reached: boolean };
+export type FellBack = { /** Turrets that were missing where it went: it stood far behind them. */ short?: number; /** It did not go in: gun turrets that would be needed to hold what was seen. */ need?: number; /** hurt: health was low and falling, whatever the number */ why?: 'hurt'; enemies: number; limit: number; gun: string | null; toward: Refuge['kind']; at: Pos; turrets: number; reached: boolean };
 
 /** What the model reads after falling back. */
 export function fallBackText(f: FellBack): string {
   const to = `${Math.round(f.at.x)}, ${Math.round(f.at.y)}`;
-  const head = f.why ? `your health was low and falling with ${f.enemies} enemies near` : `${f.enemies} enemies came at you, more than your ${f.gun ?? 'gun'} can handle (about ${f.limit} small biters)`;
+  const head = f.why ? `your health was low and falling with ${f.enemies} enemies near` : `${f.enemies} enemies seen there, too many to meet in the open with your ${f.gun ?? 'gun'} (about ${f.limit} small biters)`;
+  if (f.toward === 'turrets' && f.short) return `${head}, and the ${f.turrets} loaded gun turrets at ${to} cannot hold them: you stood far behind them. Missing: about ${f.short} more gun turrets with 10 magazines each, or a second agent. Do not go up to them; call the team in chat.`;
   if (f.toward === 'turrets') return `${head}: you ${f.reached ? 'fell back behind' : 'were falling back to'} ${f.turrets} loaded gun turret${f.turrets === 1 ? '' : 's'} at ${to}. Put more gun turrets with ammunition there and call the team in chat.`;
-  return `${head}, and no loaded gun turret is known within ${REFUGE_TILES} tiles: you ${f.toward === 'teammate' ? `ran towards a teammate at ${to}` : 'ran away from them'}. Biters run faster than you: you need gun turrets with ammunition between you and them, and the team. Call the team in chat.`;
+  return `${head}, and no loaded gun turret is known within ${REFUGE_TILES} tiles: you ${f.toward === 'teammate' ? `ran towards a teammate at ${to}` : 'stayed out of their reach and did not go in'}. Missing: ${f.need ? `about ${f.need} gun turrets` : 'gun turrets'} with 10 magazines each between you and them, or a second agent with magazines. Do not walk into them: build the turrets well back from them, or call the team in chat.`;
 }
