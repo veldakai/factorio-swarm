@@ -352,9 +352,9 @@
         {
           "id": "research-names",
           "title": "Research finds every technology by its shown name and says which pack holds it back",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
-          "note": "fixing b5022a8 review: research pack set when unused for an hour, or only green recently; recheck in 60s while held"
+          "note": "review findings fixed and landed 80f9ec1, awaiting review"
         },
         {
           "id": "rotate-carries",

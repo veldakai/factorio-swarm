@@ -863,3 +863,5 @@
 {"at":"2026-12-23T01:53:37.654Z","item":"walk-detour","phase":"review","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review fixes of af2d3bb landed, awaiting review"}
 {"at":"2026-12-23T01:54:23.571Z","item":"loss-details","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"remember entity details, rebuild_losses, grouped loss list"}
 {"at":"2026-12-23T01:54:52.810Z","item":"belt-junk","phase":"accepted"}
+{"at":"2026-12-23T01:57:10.343Z","item":"research-names","phase":"review","agent":"implementer","model":"claude-sonnet-5-6","note":"review findings fixed and landed 80f9ec1, awaiting review"}
+{"at":"2026-12-23T01:57:22.735Z","item":"research-names","phase":"accepted"}
