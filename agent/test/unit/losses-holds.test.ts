@@ -123,7 +123,7 @@ test('the parts of a production line are offered before turrets, with what stand
   const s = await setup(), m = new Memory();
   m.remember('around', 'a', { entities: [{ name: 'assembling-machine-2', position: { x: 6.5, y: 6.5 }, recipe: 'automation-science-pack' }] }, { tick: 1, wall: 0 });
   const g = await s.board.losses('kit', (b) => {
-    b.list = [{ name: 'gun-turret', kind: 'ammo-turret', x: 100.5, y: 0.5, tick: 1, at: 0 }, loss(40.5, { near: true }), { name: 'stone-wall', kind: 'wall', x: 60.5, y: 0.5, tick: 1, at: 0 }];
+    b.list = [{ name: 'gun-turret', kind: 'ammo-turret', x: 100.5, y: 0.5, tick: 1, at: b.now }, loss(40.5, { near: true }), { name: 'stone-wall', kind: 'wall', x: 60.5, y: 0.5, tick: 1, at: 0 }];
     return claimGroup({ ...b, now: b.now + 60_000 }, 'kit', { x: 100, y: 0 });
   });
   assert.equal(g![0]!.name, 'small-electric-pole');

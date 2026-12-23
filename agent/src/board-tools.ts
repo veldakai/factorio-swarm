@@ -8,7 +8,7 @@ import { tagPlaces } from '../../rig/src/chat-text.ts';
 import { TEAMMATE_NORM } from './prompt.ts';
 import type { Ownership, OwnershipMode } from './ownership.ts';
 import type { Memory } from '../../rig/src/memory.ts';
-import { isListed, lossLines } from './losses.ts';
+import { isListed, lossLines, prepared } from './losses.ts';
 import { rebuildTool } from './rebuild.ts';
 import { watchPlace } from './hands-guard.ts';
 import { ago, seenLying, SEEN_MS } from './seen-lying.ts';
@@ -116,6 +116,7 @@ function rechecked(h: Hands, board: Board, agent: string): Hands {
 /** Tools whose acts are judged again, with the help rules, by the guarded hands under them (hands-guard.ts): here only an unreadable position stops them, the claims are checked there. The routines that plan first (build_plan, route_belt, build_coal_feed, build_smelter, build_mine, build_assemblers) are judged entity by entity there. lay_belt is not in it: it drags with the mouse (seq), which no gated method sees. */
 const JUDGED_BELOW = new Set(['place', 'place_inserter', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab', 'take_from', 'pick_from_slot', 'pick_up_entity', 'build_plan', 'build_ghosts', 'fix_power', 'route_belt', 'route_pipe', 'build_coal_feed', 'build_smelter', 'build_mine', 'build_assemblers']);
 const MAX_REMEMBERED = 200;
+const PREPARES = new Set(['take_from', 'pick_from_slot', 'gather', 'mine', 'craft', 'wait']);
 
 export function guardTools(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
   const out = new ToolRegistry();
@@ -127,6 +128,8 @@ export function guardTools(reg: ToolRegistry, board: Board, agent: string): Tool
       ...tool,
       async run(h: Hands, i: Record<string, unknown>): Promise<ToolResult> {
         if (!eff) return { ok: false, reason: `refused: ${tool.name} is not classified for the board (it must declare whether it changes the world and where)`, refused: true };
+        // fetching and making parts keeps the loss reservations it holds (losses.ts)
+        if (PREPARES.has(tool.name)) await board.losses(agent, (book) => prepared(book.list, agent, book.now)).catch(() => {});
         if (eff === 'read' || eff === 'global') return tool.run(h, i);
         const f = await footprint(eff, tool, h, i);
         if ('reason' in f) return { ok: false, reason: f.reason, refused: true };
