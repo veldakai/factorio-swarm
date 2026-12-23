@@ -201,6 +201,10 @@ test('places: x= y=, ranges, and a count of things is no place', () => {
   assert.equal(tilesTo(namedIn('x -240..-230, y 95..100')[0]!, DRILL), 0);
   assert.deepEqual(namedIn('craft 5, 10 belts and 2, 4 transport belts'), []);
   assert.deepEqual(namedIn('at 5, 10 build the belts'), [{ x: 5, y: 10 }]);
+  assert.deepEqual(namedIn('5, 10 belts'), []);
+  for (const end of ['.', ',', ')', '.\nnext']) assert.deepEqual(namedIn(`build at -236.5, 98.5${end}`), [{ x: -236.5, y: 98.5 }], end);
+  assert.deepEqual(namedIn('at -236.5, 98.5\n'), [{ x: -236.5, y: 98.5 }]);
+  assert.deepEqual(namedIn('the -236, 98 ore patch'), [{ x: -236, y: 98 }]);
 });
 
 test('only the order of the current task counts', async () => {

@@ -96,7 +96,7 @@ const N = String.raw`(-?\d+(?:\.\d+)?)`, TO = String.raw`(?:\s*(?:\.\.|to)\s*` +
 /** "x=1 y=2", "x 1..5, y 2..6". */
 const LABELLED = new RegExp(String.raw`\bx\s*[=:]?\s*` + N + TO + String.raw`\s*[,;]?\s*(?:and\s+)?y\s*[=:]?\s*` + N + TO, 'gi');
 /** "x, y"; not when a thing to be counted follows, as in "5, 10 belts". */
-const PAIR = new RegExp(N + String.raw`\s*,\s*` + N + String.raw`(?![\d.])(?!\s+(?:(?:transport|underground|electric|burner|stone|steel|iron|copper|more)[\s-]+)*(?:belts|inserters|splitters|poles|pipes|furnaces|drills|chests|assemblers|machines|turrets|walls|labs|boilers|engines|pumps|rails|plates|gears|circuits|ore|coal|science|packs)\b)`, 'g');
+const PAIR = new RegExp(N + String.raw`\s*,\s*` + N + String.raw`(?!\d|\.\d)(?!\s+(?:(?:transport|underground|electric|burner|stone|steel|iron|copper|more)[\s-]+)*(?:belts|inserters|splitters|poles|pipes|furnaces|drills|chests|assemblers|machines|turrets|walls|labs|boilers|engines|pumps|rails|plates|gears|circuits|packs)\b)`, 'g');
 export const namedIn = (text: string): Place[] => [
   ...[...text.matchAll(LABELLED)].map((m): Place => (m[2] || m[4] ? { x: Number(m[1]), y: Number(m[3]), x2: Number(m[2] ?? m[1]), y2: Number(m[4] ?? m[3]) } : { x: Number(m[1]), y: Number(m[3]) })),
   ...[...text.matchAll(PAIR)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) })),
