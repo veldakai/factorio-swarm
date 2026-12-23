@@ -674,16 +674,23 @@
           "title": "Magazines never get stuck in the gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing landing 155868b..2f5c685",
+          "note": "review findings: load gun outside fight, shoot first, clear cursor on stop, full bag hand-out",
           "loadable": true,
-          "loadableAt": "6ba107567dda1a636853fd8881aa3f8c4a79b7fc"
+          "loadableAt": "99c2afbcc6de54b364e173c59316b0b34b9454b6"
         },
         {
           "id": "play-tool-faults-1",
           "title": "Small tool faults seen in play",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "inserter items in place_inserter, lasting ghost failures, open_entity unknown name"
+          "note": "review findings: stamp failure tick, player/lead retries of resting ghosts, empty open_entity name"
+        },
+        {
+          "id": "chest-limit",
+          "title": "Agents can limit the slots of a chest",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "limit_chest tool: red X by mouse, read back"
         }
       ]
     },

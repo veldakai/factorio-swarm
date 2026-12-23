@@ -1120,3 +1120,7 @@
 {"at":"2026-12-23T09:46:19.798Z","item":"platform-build","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fixing review findings of a907382 and 36d2e42"}
 {"at":"2026-12-23T09:47:12.567Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of landing b176f8c..155868b"}
 {"at":"2026-12-23T09:49:39.409Z","item":"turret-ammo-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing landing 155868b..2f5c685"}
+{"at":"2026-12-23T09:52:45.470Z","item":"play-tool-faults-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 2f5c685..99c2afb"}
+{"at":"2026-12-23T09:52:45.520Z","item":"turret-ammo-slots","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: load gun outside fight, shoot first, clear cursor on stop, full bag hand-out"}
+{"at":"2026-12-23T09:56:32.020Z","item":"play-tool-faults-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review findings: stamp failure tick, player/lead retries of resting ghosts, empty open_entity name"}
+{"at":"2026-12-23T09:56:52.932Z","item":"chest-limit","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"limit_chest tool: red X by mouse, read back"}
