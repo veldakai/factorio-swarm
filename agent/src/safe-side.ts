@@ -3,7 +3,9 @@
 import type { Memory } from '../../rig/src/memory.ts';
 import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import type { Combat } from '../../rig/src/combat.ts';
-import type { Pos } from '../../rig/src/senses.ts';
+import { query, type Pos } from '../../rig/src/senses.ts';
+import { ENEMY_CLOSE } from '../../rig/src/player.ts';
+import type { Looks } from '../../rig/src/looks.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 
 /** A turret belongs to a block with this many turrets (itself counted) within this many tiles. */
@@ -11,9 +13,13 @@ export const BLOCK_TURRETS = 3, BLOCK_TILES = 12;
 /** Magazines the body keeps in gun and bag when it works at a block. */
 export const OWN_MAGAZINES = 20;
 /** A seen enemy or alarm is forgotten this long after it was last seen (wall time, so also after a restart). */
-export const SIDE_MS = 15 * 60_000;
+export const SIDE_MS = 40 * 60_000;
 // A reading counts half as much per SIDE_HALF_MS of age. A click from a stand place is safe within CLICK_X / CLICK_Y tiles (the screen) and REACH_STAND.
-const SIDE_HALF_MS = 2 * 60_000, CLICK_X = 11, CLICK_Y = 5;
+const SIDE_HALF_MS = 10 * 60_000, CLICK_X = 11, CLICK_Y = 5;
+// Up to RECENT_MS old a reading never counts below RECENT_WEIGHT: over a third, so three of them outweigh any single one.
+const RECENT_MS = 30 * 60_000, RECENT_WEIGHT = 0.34;
+// The distance within which insert_into walks to no further turret (TURRET_CLEAR_TILES in rig/src/player.ts).
+const CLEAR_TILES = 40;
 const KIND = 'attack_side', KEPT = 30, SIGHT_TILES = 100, NEAR = 4, REACH_STAND = 8.5, WALK_MAX = 250;
 const BASE = ['assembling-machine', 'furnace', 'mining-drill', 'lab', 'boiler', 'generator'];
 
@@ -46,7 +52,7 @@ function towards(block: Pos, points: Seen[], wall: number): Pos | undefined {
   for (const p of points) {
     const age = wall - p.at;
     if (!(age <= SIDE_MS) || dist(p, block) <= NEAR || dist(p, block) > SIGHT_TILES) continue;
-    const w = 0.5 ** (age / SIDE_HALF_MS), u = unit(block, p);
+    const w = Math.max(0.5 ** (age / SIDE_HALF_MS), age <= RECENT_MS ? RECENT_WEIGHT : 0), u = unit(block, p);
     x += w * u.x; y += w * u.y; all += w;
   }
   return !all || Math.hypot(x, y) < 0.3 * all ? undefined : unit({ x: 0, y: 0 }, { x, y });
@@ -118,6 +124,17 @@ function loadPlace(left: Pos[], all: Pos[], away: Pos, me: Pos): { at: Pos; serv
   return best;
 }
 
+/** Why no further walk is taken, or '': insert_into's own check, the enemies the minimap shows. */
+async function enemyNear(h: Hands): Promise<string> {
+  try {
+    const { p } = h.looks as unknown as Looks; // the sense needs the bridge; it only reads
+    const c: { close: number } = await query(p.bridge, ENEMY_CLOSE, { player: p.name, tiles: CLEAR_TILES });
+    return c.close > 0 ? `an enemy is within ${CLEAR_TILES} tiles` : '';
+  } catch (e) {
+    return `could not look for enemies (${(e as Error).message.slice(0, 60)})`;
+  }
+}
+
 type Load = Pos & { count: number };
 /** The turrets of an insert_into call; undefined when "also" holds one that is badly written (the tool says so). */
 function turretsOf(i: Record<string, unknown>): Pos[] | undefined {
@@ -152,7 +169,7 @@ const stoodBehind = async (h: Hands, r: ToolResult): Promise<ToolResult> => ({ .
  * that walk fails, the rest is loaded as the tool always did it.
  */
 async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknown>, loads: Load[], block: Block | undefined, ctx: Parameters<Tool['run']>[2]): Promise<ToolResult> {
-  let away: Pos | undefined, walked = false;
+  let away: Pos | undefined, walked = false, near = '';
   let left = loads;
   const results: ToolResult[] = [];
   const turrets: unknown[] = [];
@@ -181,6 +198,7 @@ async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknow
         const place = loadPlace(left, loads, away, me);
         if (place.serves.length) {
           const go = dist(place.at, me) > 0;
+          if (go && results.length && (near = await enemyNear(h))) break;
           if (go && (dist(me, place.at) > WALK_MAX || !(await h.walkTo(place.at, 1)).ok)) away = undefined;
           else {
             walked ||= go;
@@ -195,7 +213,12 @@ async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknow
     left = left.filter((l) => !part.includes(l));
     if (!(await call(part))) break;
   }
-  let r = results.length === 1 ? results[0]! : together(results, turrets, loads);
+  let r = results.length === 1 && !near ? results[0]! : together(results, turrets, loads);
+  if (near) {
+    const filled = turrets.filter((t) => Number((t as { moved?: number }).moved) > 0).length;
+    const stop = `stopped, ${near}: ${filled} of ${loads.length} turrets filled, not filled: ${left.map((l) => `${l.x},${l.y}`).join('; ')}; call again when it is clear`;
+    r = { ...r, note: [r.note, stop].filter(Boolean).join('; ') } as ToolResult;
+  }
   if (walked) r = await stoodBehind(h, r);
   return r;
 }

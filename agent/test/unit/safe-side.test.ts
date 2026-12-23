@@ -12,7 +12,7 @@ const BLOCK = [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }];
 const given = (ran: Record<string, unknown>[]) => ran.flatMap((i) => Array<number>(1 + ((i.also as string[] | undefined)?.length ?? 0)).fill(i.count as number));
 
 /** A body at `at`, a row of turrets along y = 0, attacks seen from the north unless `foes` says otherwise. */
-function world(o: { at?: P; turrets?: P[]; foes?: P[]; alarms?: P[]; nests?: P[]; base?: P[]; bag?: number; gun?: number; walk?: (to: P) => boolean } = {}) {
+function world(o: { at?: P; turrets?: P[]; foes?: P[]; alarms?: P[]; nests?: P[]; base?: P[]; bag?: number; gun?: number; walk?: (to: P) => boolean; close?: () => number } = {}) {
   const memory = new Memory();
   let me = o.at ?? { x: 0, y: -4 };
   const walks: P[] = [], ran: Record<string, unknown>[] = [];
@@ -24,6 +24,8 @@ function world(o: { at?: P; turrets?: P[]; foes?: P[]; alarms?: P[]; nests?: P[]
       : q.types?.[0] === 'entity-ghost' ? [] : (o.base ?? []).map((position) => ({ name: 'assembling-machine-1', position }))),
     walkTo: async (to: P) => { walks.push(to); if (o.walk && !o.walk(to)) return { ok: false, reason: 'no path' }; me = to; return { ok: true, position: to }; },
     looks: {
+      // the bridge answers the one sense asked here: how many enemies the minimap shows close by
+      p: { name: 'tester', bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ close: o.close?.() ?? 0 }) }) } },
       memory,
       inventory: async () => ({ ok: true, value: [{ name: 'firearm-magazine', count: o.bag ?? 100 }] }),
       weapons: async () => ({ guns: [], ammo: o.gun ? [{ name: 'firearm-magazine', count: o.gun }] : [] }),
@@ -101,8 +103,8 @@ test('only what is over 20 goes in, shared over the turrets of the call', async 
 const LIVE: P[] = [-251, -248, -244].flatMap((x) => [96, 104, 112, 120].map((y) => ({ x, y }))).slice(0, 11);
 const WEST = [{ x: -285, y: 108 }], EAST = [{ x: -210, y: 108 }];
 /** A call for every turret of the block, from the east, attacks from the west. Each tool call notes where the body stood. */
-function live(o: { bag?: number; walk?: (to: P) => boolean; count?: number } = {}) {
-  const w = world({ turrets: LIVE, foes: WEST, at: { x: -232, y: 108 }, bag: o.bag, walk: o.walk });
+function live(o: { bag?: number; walk?: (to: P) => boolean; count?: number; close?: () => number } = {}) {
+  const w = world({ turrets: LIVE, foes: WEST, at: { x: -232, y: 108 }, bag: o.bag, walk: o.walk, close: o.close });
   const stood: { me: P; spots: P[] }[] = [];
   const tool = fromSafeSide({ name: 'insert_into', async run(h: Hands, i: Record<string, unknown>) {
     w.ran.push(i);
@@ -147,6 +149,20 @@ test('no way behind: one walk in the call, then all in one call as before', asyn
   assert.equal(given(w.ran).length, 11);
 });
 
+test('an enemy at 20 tiles after the first place: no second walk, the turrets not filled are named', async () => {
+  let loaded = false;
+  const w = live({ bag: 200, close: () => (loaded ? 1 : 0) });
+  const ran = w.ran.push.bind(w.ran);
+  w.ran.push = (...a) => { loaded = true; return ran(...a); };
+  const r = await w.run() as { note: string; moved: number; requested: number };
+  assert.equal(w.walks.length, 1);
+  assert.equal(w.ran.length, 1);
+  const filled = w.stood[0]!.spots, left = LIVE.filter((t) => !filled.some((f) => f.x === t.x && f.y === t.y));
+  assert.ok(left.length > 0);
+  assert.deepEqual([r.moved, r.requested], [filled.length * 10, 110]);
+  assert.ok(r.note.includes(`stopped, an enemy is within 40 tiles: ${filled.length} of 11 turrets filled, not filled: ${left.map((t) => `${t.x},${t.y}`).join('; ')}`), r.note);
+});
+
 test('newer attacks count more, old ones expire, a repeated one is refreshed', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const see = (w: ReturnType<typeof world>, foes: P[]) => noteAttackSide(w.hands.looks.memory, { tick: 100, alerts: [], enemies: foes.map((p) => ({ name: 'small-biter', kind: 'unit', count: 1, nearest: p, distance: 30 })) });
@@ -154,13 +170,26 @@ test('newer attacks count more, old ones expire, a repeated one is refreshed', a
   const setup = () => world({ turrets: LIVE.slice(4, 8), foes: [], at: { x: -248, y: 80 } });
   const rows = Array.from({ length: 10 }, (_, k) => ({ x: -210, y: 80 + 4 * k }));
 
-  for (const minutes of [10, 16]) {
+  const westRows = rows.map((p) => ({ x: -285, y: p.y }));
+  const column = (x: number, n: number) => Array.from({ length: n }, (_, k) => ({ x, y: 104 + 4 * k }));
+  // a lasting change of side: many new ones outweigh many of 10 and 16 min ago, three outweigh those over 30 min old
+  for (const [minutes, west] of [[10, westRows], [16, westRows], [31, column(-285, 3)]] as const) {
     const w = setup();
     see(w, rows);
     t.mock.timers.tick(minutes * 60_000);
-    for (let k = 0; k < 50; k++) see(w, WEST);
+    see(w, west);
     assert.ok((await stands(w))!.x > -248, `east after ${minutes} min`);
   }
+  const eight = setup();
+  see(eight, column(-285, 8));
+  t.mock.timers.tick(8 * 60_000);
+  see(eight, EAST);
+  assert.ok((await stands(eight))!.x > -248, 'one fresh reading does not turn over eight of 8 min ago');
+  const three = setup();
+  see(three, column(-285, 3));
+  t.mock.timers.tick(30 * 60_000);
+  see(three, EAST);
+  assert.ok(!((await stands(three))?.x! < -248), 'nor three of 30 min ago');
   const both = setup();
   see(both, EAST);
   t.mock.timers.tick(60_000);
@@ -176,6 +205,6 @@ test('newer attacks count more, old ones expire, a repeated one is refreshed', a
 
   const old = setup();
   see(old, EAST);
-  t.mock.timers.tick(15 * 60_000 + 1);
-  assert.equal(await stands(old), undefined, 'forgotten after 15 min');
+  t.mock.timers.tick(40 * 60_000 + 1);
+  assert.equal(await stands(old), undefined, 'forgotten after 40 min');
 });
