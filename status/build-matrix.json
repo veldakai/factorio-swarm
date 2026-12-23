@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 99c2afb..23fe407"
+          "note": "body read in remote view, missing recipe named open, ghost retries, playbook"
         },
         {
           "id": "lead-tools",
@@ -674,7 +674,7 @@
           "title": "Magazines never get stuck in the gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: load gun outside fight, shoot first, clear cursor on stop, full bag hand-out",
+          "note": "reviewing 23fe407..2fc440b",
           "loadable": true,
           "loadableAt": "99c2afbcc6de54b364e173c59316b0b34b9454b6"
         },
