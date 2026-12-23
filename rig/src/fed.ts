@@ -97,7 +97,8 @@ type Thing = { name: string; position: Pos; direction?: number; box?: Box; conte
 
 /** What the agent remembers standing where, sorted by place. */
 type Index = { version: string; screens: Screen[]; near: (p: Pos, r: number) => Seen[] };
-type Seen = Thing & { tick: number };
+/** holds: the names of what was seen in it or under it. */
+type Seen = Omit<Thing, 'contents' | 'mining_target'> & { tick: number; holds: Set<string> };
 type Screen = { tick: number; value: { rect?: { left_top: Pos; right_bottom: Pos }; entities?: Thing[] } };
 const KINDS = ['around', 'at', 'placed'];
 const CELL = 4;
@@ -108,14 +109,23 @@ function indexOf(memory: Memory): Index {
   const old = indexes.get(memory);
   if (old?.version === version) return old;
   const screens = memory.keys('around').map((k) => memory.recall<Screen['value']>('around', k, ZERO)!);
-  const cells = new Map<string, { n: number; t: Seen }[]>();
-  let n = 0;
-  const add = (t: Seen) => {
-    const key = `${Math.floor(t.position.x / CELL)},${Math.floor(t.position.y / CELL)}`, c = cells.get(key);
-    if (c) c.push({ n: n++, t }); else cells.set(key, [{ n: n++, t }]);
+  const cells = new Map<string, { n: number; t: Seen }[]>(), known = new Map<string, Seen>();
+  /** One entry for a thing however often it was seen: the newest look says whether it still stands, what it held is kept from all. */
+  const add = (e: Thing, tick: number) => {
+    const { x, y } = e.position, b = e.box;
+    const id = `${e.name}|${x}|${y}|${e.direction}|${b ? [b.left_top.x, b.left_top.y, b.right_bottom.x, b.right_bottom.y].join() : ''}`;
+    let t = known.get(id);
+    if (!t) {
+      known.set(id, (t = { name: e.name, position: e.position, direction: e.direction, box: b, tick, holds: new Set() }));
+      const key = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`, c = cells.get(key), entry = { n: known.size, t };
+      if (c) c.push(entry); else cells.set(key, [entry]);
+    }
+    t.tick = Math.max(t.tick, tick);
+    for (const c of e.contents ?? []) t.holds.add(c.name);
+    if (e.mining_target) t.holds.add(e.mining_target.name);
   };
-  for (const s of screens) for (const e of s.value.entities ?? []) add({ ...e, tick: s.tick });
-  for (const kind of ['at', 'placed']) for (const k of memory.keys(kind)) { const f = memory.recall<Partial<Thing>>(kind, k, ZERO)!; if (f.value?.name && f.value.position) add({ ...(f.value as Thing), tick: f.tick }); }
+  for (const s of screens) for (const e of s.value.entities ?? []) add(e, s.tick);
+  for (const kind of ['at', 'placed']) for (const k of memory.keys(kind)) { const f = memory.recall<Partial<Thing>>(kind, k, ZERO)!; if (f.value?.name && f.value.position) add(f.value as Thing, f.tick); }
   /** The things within r tiles (and a few more), in the order they were remembered. */
   const near = (p: Pos, r: number) => {
     const out: { n: number; t: Seen }[] = [];
@@ -135,10 +145,10 @@ const HALF = 5;
  */
 export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
   const { screens, near } = indexOf(memory);
-  const covers = (t: Thing, p: Pos) => (t.box
+  const covers = (t: Pick<Thing, 'name' | 'position' | 'box'>, p: Pos) => (t.box
     ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
     : Math.max(Math.abs(p.x - t.position.x), Math.abs(p.y - t.position.y)) < (/furnace$|drill$/.test(t.name) ? 1 : 0.6));
-  const machine: Thing = near(m.position, 1).find((t) => t.box && same(t, m)) ?? m;
+  const machine = near(m.position, 1).find((t) => t.box && same(t, m)) ?? m;
   /** A later screen that shows the spot without this inserter: it was taken away. */
   const gone = (i: Seen) => screens.some((s) => {
     const r = s.value.rect, p = i.position;
@@ -152,7 +162,7 @@ export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
     const pickup = { x: p.x + v.x * reach, y: p.y + v.y * reach };
     const sources = near(pickup, HALF).filter((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, pickup));
     // What was seen at the pickup carries no fuel: a belt or chest of ore, a drill on ore. Unseen or empty says nothing.
-    const seen = sources.flatMap((t) => [...(t.contents ?? []), ...(t.mining_target ? [t.mining_target] : [])]);
-    return sources.length > 0 && (!seen.length || seen.some((c) => FUEL.test(c.name))) && !gone(i);
+    const seen = sources.flatMap((t) => [...t.holds]);
+    return sources.length > 0 && (!seen.length || seen.some((c) => FUEL.test(c))) && !gone(i);
   });
 }
