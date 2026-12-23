@@ -927,7 +927,9 @@
           "title": "Stale lab sightings do not count as available packs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 76e247c5"
+          "note": "reviewing 76e247c5",
+          "loadable": true,
+          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
         },
         {
           "id": "pad-request",
@@ -955,7 +957,8 @@
           "title": "clear_nest: out of worm reach in time, unreachable spots, a wave during the assault",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 99c64b31: end of the assault, meetWave, live nest runs"
+          "note": "review of 99c64b31: end of the assault, meetWave, live nest runs",
+          "loadable": false
         },
         {
           "id": "safe-route-6",
@@ -983,7 +986,9 @@
           "title": "play reload: keep a client that would not stop",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: keep a failed client that would not stop; doc claim"
+          "note": "review findings: keep a failed client that would not stop; doc claim",
+          "loadable": true,
+          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
         },
         {
           "id": "ship-lab",
@@ -1004,35 +1009,41 @@
           "title": "launch_rocket loads modules as cargo",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 3ebfcbfb"
+          "note": "review of 3ebfcbfb",
+          "loadable": true,
+          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
         },
         {
           "id": "mixed-cargo",
           "title": "launch_rocket takes several kinds of items in one rocket",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "launch_rocket: a list of cargo kinds in one rocket"
+          "note": "review of ab744f82: mixed cargo in one rocket"
         },
         {
           "id": "small-frictions-2",
           "title": "Review fixes of small play frictions",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "three review fixes: walk retry, craft seconds, pod grace"
+          "note": "three review fixes: walk retry, craft seconds, pod grace",
+          "loadable": true,
+          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
         },
         {
           "id": "platform-upgrade-2",
           "title": "platform_build review fixes",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fixes: three platform_build refusals"
+          "note": "review fixes: three platform_build refusals",
+          "loadable": true,
+          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
         },
         {
           "id": "team-zones-2",
           "title": "Zones: overdue places call others, best assignment, zone off for a removed agent",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing review findings: overdue places, large attacks, assignment, zone off"
+          "note": "second review: fixes for attacked places without anybody, merge with main"
         },
         {
           "id": "safe-route-7",
@@ -1046,14 +1057,18 @@
           "title": "Landing pad requests: review fixes and combined branch",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "combining evening-2 with pad-request and its review fixes"
+          "note": "combining evening-2 with pad-request and its review fixes",
+          "loadable": true,
+          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
         },
         {
           "id": "boiler-signs-3",
           "title": "Boiler looks: a failed pole read is no health, one hourly walk per team",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 294c17ac"
+          "note": "review of 294c17ac",
+          "loadable": true,
+          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
         },
         {
           "id": "platform-go",
@@ -1061,6 +1076,58 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "finding out what the hub window offers for the schedule, then the platform_go tool"
+        },
+        {
+          "id": "nest-medium-4",
+          "title": "clear_nest: a wave is met by standing turrets only, out of worm reach; all turrets fetched",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing 2b6dc674: gone turrets, waiting post, live nest runs",
+          "loadable": false
+        },
+        {
+          "id": "team-zones-3",
+          "title": "Zones: a called defender stays, URGENT orders hold, only a real defender counts as present",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "third round: attackWatch probes, lull, quiet rule, simulated hour"
+        },
+        {
+          "id": "fight-over",
+          "title": "A fight that ends because the attack is over is a success",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing 8dc7f6f6"
+        },
+        {
+          "id": "boiler-signs-4",
+          "title": "Skipped hourly boiler looks claim nothing; land with far fight and boiler looks",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "evening-5 assembled and fix committed at 4f00c6a9, not landed (recorded after the work)"
+        },
+        {
+          "id": "mixed-cargo-2",
+          "title": "Several kinds of cargo in one rocket, with review fixes",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "re-review of fix commit efaef9e2",
+          "loadable": true,
+          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
+        },
+        {
+          "id": "craft-thruster",
+          "title": "craft finds the recipe when the search shows more than expected",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing craft-thruster 2d60dee0"
+        },
+        {
+          "id": "nest-medium-5",
+          "title": "clear_nest: a wave does not stop a winning assault on a nest",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "waves do not stop a winning assault: strength by research, retreat cap, cover walk, refill cap"
         }
       ]
     },

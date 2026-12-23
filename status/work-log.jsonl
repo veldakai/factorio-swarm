@@ -1247,3 +1247,17 @@
 {"at":"2026-12-23T18:34:51.423Z","item":"boiler-signs-3","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: failed pole read, one hourly boiler walk"}
 {"at":"2026-12-23T18:35:28.771Z","item":"boiler-signs-3","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 294c17ac"}
 {"at":"2026-12-23T18:36:00.686Z","item":"platform-go","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finding out what the hub window offers for the schedule, then the platform_go tool"}
+{"at":"2026-12-23T18:42:11.630Z","item":"team-zones-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"second review: fixes for attacked places without anybody, merge with main"}
+{"at":"2026-12-23T18:42:34.844Z","item":"nest-medium-4","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"four fixes to meetWave and the pack-up, with tests"}
+{"at":"2026-12-23T18:45:14.891Z","item":"mixed-cargo","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of ab744f82: mixed cargo in one rocket"}
+{"at":"2026-12-23T18:45:25.862Z","item":"nest-medium-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 2b6dc674: gone turrets, waiting post, live nest runs"}
+{"at":"2026-12-23T18:50:42.965Z","item":"team-zones-3","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"Zones: called defenders stay, URGENT holds, real defenders only"}
+{"at":"2026-12-23T18:52:17.990Z","item":"fight-over","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"finding who interrupts fights, then honest endings"}
+{"at":"2026-12-23T18:53:54.118Z","item":"boiler-signs-4","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"evening-5 assembled and fix committed at 4f00c6a9, not landed (recorded after the work)"}
+{"at":"2026-12-23T18:58:59.625Z","item":"mixed-cargo-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"mixed cargo merged with main, review fixes, not landed"}
+{"at":"2026-12-23T18:59:37.765Z","item":"mixed-cargo-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix commit efaef9e2"}
+{"at":"2026-12-23T19:00:26.637Z","item":"fight-over","phase":"review","agent":"work-reviewer","model":"claude-opus-5-6","note":"reviewing 8dc7f6f6"}
+{"at":"2026-12-23T19:02:27.593Z","item":"craft-thruster","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"craft: model the crafting search list so thruster is found"}
+{"at":"2026-12-23T19:02:57.128Z","item":"nest-medium-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"waves do not stop a winning assault: strength by research, retreat cap, cover walk, refill cap"}
+{"at":"2026-12-23T19:03:37.591Z","item":"team-zones-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"third round: attackWatch probes, lull, quiet rule, simulated hour"}
+{"at":"2026-12-23T19:05:45.409Z","item":"craft-thruster","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing craft-thruster 2d60dee0"}
